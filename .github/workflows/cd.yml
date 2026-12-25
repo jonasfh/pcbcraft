@@ -70,6 +70,9 @@ jobs:
         if: steps.target.outputs.configured == 'true'
         with:
           node-version: '22'
+      # The runner containers share one /cargo volume. A sibling job's cache restore
+      # rewrites the registry under a running compile, which shows up as missing
+      # sources or a vanished rustc. Give each job its own cargo home.
       - name: Use a job-private cargo home
         if: steps.target.outputs.configured == 'true'
         shell: bash
@@ -109,9 +112,6 @@ jobs:
           npm run check
           npm run test:links
           npm run test:csp
-      # The runner containers share one /cargo volume. A sibling job's cache restore
-      # rewrites the registry under a running compile, which shows up as missing
-      # sources or a vanished rustc. Give each job its own cargo home.
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         if: steps.target.outputs.configured == 'true'
         with:

@@ -109,6 +109,9 @@ struct EtagCache {
     /// Refresh failures in a row. Reset on a successful refresh.
     #[serde(default)]
     consecutive_failures: u64,
+    /// `fetched_at` of the snapshot this cache belongs to.
+    #[serde(default)]
+    snapshot_fetched_at: Option<String>,
 }
 
 impl EtagCache {
@@ -121,6 +124,20 @@ impl EtagCache {
         let text =
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Load the cache only when it belongs to the snapshot on disk.
+    fn load_paired(root: &Path, snapshot: Option<&Value>) -> Result<Self, String> {
+        let cache = Self::load(root)?;
+        let Some(snapshot) = snapshot else {
+            return Ok(Self::default());
+        };
+        let snap_at = snapshot["fetched_at"].as_str().unwrap_or("");
+        let cache_at = cache.snapshot_fetched_at.as_deref().unwrap_or("");
+        if snap_at.is_empty() || cache_at != snap_at {
+            return Ok(Self::default());
+        }
+        Ok(cache)
     }
 
     /// Save the cache to disk.
@@ -144,6 +161,7 @@ impl EtagCache {
             "last_full": self.last_full,
             "last_incremental": self.last_incremental,
             "consecutive_failures": self.consecutive_failures,
+            "snapshot_fetched_at": self.snapshot_fetched_at,
         })
     }
 
@@ -748,7 +766,10 @@ pub fn generate(
             .clone()
     };
     let runs = list("runs");
-    let releases = list("releases");
+    let releases: Vec<Value> = list("releases")
+        .into_iter()
+        .filter(|r| numbered_release_tag(s(r, "tag")))
+        .collect();
     let first_release = releases
         .iter()
         .map(|r| s(r, "published_at").to_string())
@@ -1158,6 +1179,18 @@ fn json_array(value: &Value) -> Vec<Value> {
     value.as_array().cloned().unwrap_or_default()
 }
 
+/// A numbered `v*` tag. Rolling names such as `main-latest` are not releases.
+fn numbered_release_tag(tag: &str) -> bool {
+    tag.starts_with('v') && tag.len() > 1 && tag.as_bytes()[1].is_ascii_digit()
+}
+
+/// Keep a published numbered release. Drop drafts, pre-releases and rolling names.
+fn numbered_release(release: &Value) -> bool {
+    release["draft"].as_bool() != Some(true)
+        && release["prerelease"].as_bool() != Some(true)
+        && numbered_release_tag(s(release, "tag_name"))
+}
+
 fn load_snapshot(root: &Path) -> Result<Value, String> {
     let snapshot_path = root.join(SNAPSHOT_PATH);
     let text = std::fs::read_to_string(&snapshot_path)
@@ -1224,12 +1257,12 @@ fn fetch_snapshot(
     root: &Path,
 ) -> Result<(Value, RequestStats), String> {
     let mut stats = RequestStats::default();
-    let mut cache = EtagCache::load(root)?;
     let cached_snap = if root.join(SNAPSHOT_PATH).is_file() {
         Some(load_snapshot(root)?)
     } else {
         None
     };
+    let mut cache = EtagCache::load_paired(root, cached_snap.as_ref())?;
 
     let issues_path = format!("repos/{repo}/issues?state=all");
     let (issues_page, issues_etag) = api_pages(
@@ -1308,7 +1341,7 @@ fn fetch_snapshot(
             cache.releases_etag = etag.or(cache.releases_etag.clone());
             json_array(&body)
                 .iter()
-                .filter(|r| r["draft"].as_bool() != Some(true))
+                .filter(|r| numbered_release(r))
                 .map(|r| json!({"tag": s(r, "tag_name"), "published_at": s(r, "published_at")}))
                 .collect::<Vec<_>>()
         }
@@ -1336,6 +1369,7 @@ fn fetch_snapshot(
     };
 
     cache.consecutive_failures = 0;
+    cache.snapshot_fetched_at = Some(fetched_at.to_string());
     cache.save(root)?;
     Ok((
         json!({

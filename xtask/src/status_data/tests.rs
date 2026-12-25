@@ -468,6 +468,7 @@ struct RecordedCall {
 struct ScriptClient {
     calls: Vec<RecordedCall>,
     fail: bool,
+    releases: String,
 }
 
 impl ScriptClient {
@@ -475,6 +476,7 @@ impl ScriptClient {
         Self {
             calls: Vec::new(),
             fail: false,
+            releases: "[]".to_string(),
         }
     }
 }
@@ -505,7 +507,7 @@ impl ApiClient for ScriptClient {
         } else if path.contains("/actions/") {
             r#"{"workflow_runs":[]}"#.to_string()
         } else if path.contains("/releases?") {
-            "[]".to_string()
+            self.releases.clone()
         } else if path.contains("/branches/main") {
             r#"{"commit":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"#.to_string()
         } else {
@@ -646,6 +648,68 @@ fn old_stale_snapshot_fails_the_run() -> Result<(), String> {
         return Err(
             "a second failure on a snapshot older than 7 days must fail the run".to_string(),
         );
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    Ok(())
+}
+
+#[test]
+fn numbered_v_releases_ignore_rolling_and_prerelease_tags() {
+    let mut snap = snapshot();
+    snap["releases"] = json!([
+        {"tag": "main-latest", "published_at": "2026-10-30T16:00:00Z"},
+        {"tag": "v0.1.0", "published_at": "2026-10-29T16:00:00Z"}
+    ]);
+    let doc = make(&snap);
+    assert_eq!(doc["source"]["latest_release"], "v0.1.0");
+    assert_eq!(issue(&doc, 642)["state"], "released");
+}
+
+#[test]
+fn a_refresh_keeps_only_numbered_releases() -> Result<(), String> {
+    let root = scratch("numbered-releases")?;
+    let mut client = ScriptClient::new();
+    client.releases = r#"[
+        {"tag_name":"main-latest","published_at":"2026-10-30T16:00:00Z","draft":false,"prerelease":true},
+        {"tag_name":"v0.1.0","published_at":"2026-10-29T16:00:00Z","draft":false,"prerelease":false},
+        {"tag_name":"nightly","published_at":"2026-10-30T12:00:00Z","draft":false,"prerelease":false}
+    ]"#
+    .to_string();
+    run_with_client(&["--refresh".to_string()], &root, &mut client)?;
+    let snap = read_json(&root.join("site/src/data/status-snapshot.json"))?;
+    let tags: Vec<&str> = snap["releases"]
+        .as_array()
+        .ok_or("releases missing")?
+        .iter()
+        .filter_map(|r| r["tag"].as_str())
+        .collect();
+    if tags != ["v0.1.0"] {
+        return Err(format!("snapshot kept {tags:?}, expected only v0.1.0"));
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    Ok(())
+}
+
+#[test]
+fn a_cache_that_does_not_match_the_snapshot_is_dropped() -> Result<(), String> {
+    let root = scratch("cache-pair")?;
+    run_with_client(&["--refresh".to_string()], &root, &mut ScriptClient::new())?;
+    let mut snap = read_json(&root.join("site/src/data/status-snapshot.json"))?;
+    snap["fetched_at"] = json!("2020-01-01T00:00:00Z");
+    std::fs::write(
+        root.join("site/src/data/status-snapshot.json"),
+        render(&snap)?,
+    )
+    .map_err(|e| format!("snapshot: {e}"))?;
+
+    let mut warm = ScriptClient::new();
+    run_with_client(&["--refresh".to_string()], &root, &mut warm)?;
+    let first = warm
+        .calls
+        .first()
+        .ok_or("the refresh makes at least one request")?;
+    if first.etag.is_some() {
+        return Err("a cache from another snapshot must not send If-None-Match".to_string());
     }
     let _ = std::fs::remove_dir_all(&root);
     Ok(())
