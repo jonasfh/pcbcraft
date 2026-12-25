@@ -9303,22 +9303,15 @@ mod tests {
         Ok(())
     }
 
-    /// Every files-on-disk side effect of a window goes below the folder its
-    /// session carries, and a session built by a test has none.
+    /// Keeps window file writes inside the session folder.
     ///
-    /// Intent: no test may write into the real configuration, cache or data
-    /// folders. Two checks keep that true without running the suite twice
-    /// (the whole suite as a child took over ten minutes on a busy runner):
-    /// - a bounded set of stories that touch every path that leaked before
-    ///   (the 3D view's model cache, the open-library source cache, saved
-    ///   settings, recents, library folders, the sourcing and datasheet
-    ///   panels) runs in a child process whose home, configuration and cache
-    ///   folders are empty sentinels, and any file that shows up in one means
-    ///   a test reached the real folders;
-    /// - a source scan (`real_folders_are_named_only_where_a_session_has_a_folder`)
-    ///   fails when a new file starts naming those folders.
+    /// # Rules
+    /// - A test session has no folder. Tests must not write the real config, cache or data folders.
+    /// - A child process runs the stories in `COVERED` with empty sentinel folders.
+    /// - A source scan fails when a new file names those folders.
     ///
-    /// Add a story's module to `COVERED` when it exercises a new on-disk path.
+    /// # Do not
+    /// - Add a story that writes on disk without listing its module in `COVERED`.
     #[test]
     fn the_ui_suite_leaves_the_real_configuration_folder_untouched() -> Result<(), String> {
         const INNER: &str = "PCBCRAFT_CONFIG_PROOF_INNER";
