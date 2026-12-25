@@ -3,7 +3,8 @@
 //! # Rules
 //! - Load installed libraries on a worker. Debounce typing. Drop stale replies.
 //! - Show built-in and project parts until the person types or picks a category.
-//! - Keep filters in `App::dock`. Hide a set from this list only. Place a drag with `part.place`.
+//! - Keep filters in `App::dock`. Hide a set from this list only.
+//! - Dragging a card places the symbol or footprint as one undo step (`part.place`). An installed part is copied into the project library.
 //! - Cache footprint cards as top-view textures. Store favourites in preferences. Rank typed searches with `library_rank`.
 //!
 //! # Dependencies

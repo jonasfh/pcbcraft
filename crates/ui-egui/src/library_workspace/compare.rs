@@ -3,7 +3,8 @@
 //! # Rules
 //! - Build the table with `rows` over `PartFacts`.
 //! - Treat a missing value as different from a listed value. Show "Not listed".
-//! - Mark a difference with a word and an icon. Cache prices at the chosen quantity with a date.
+//! - Mark a difference with a word and an icon.
+//! - The page shows cached prices at the chosen quantity. The note under the table prints their date.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/library_workspace/facts.rs (`PartFacts`)
