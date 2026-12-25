@@ -5608,7 +5608,7 @@ struct GraphicParams {
 ///
 /// # Rules
 /// - Factor is 0.01 to 100; optional anchor must be in range or bounding-box centre is used.
-/// - Scaled vertices and stroke width must stay in drawing range unless `keep_width` is true.
+/// - Scaled vertices and the width are checked in every case. `keep_width` leaves the width unscaled.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -5691,7 +5691,9 @@ struct GraphicPointParams {
 /// Parameters of `label.place`: add a schematic label on a net.
 ///
 /// # Rules
-/// - Kind must be a known label kind except bus; give net id or typed name, not both required alone.
+/// - Kind is a known label kind other than bus.
+/// - At least one of net id or typed name. Both together rename the net or merge it into the named one.
+/// - A junction refuses a typed name.
 /// - Junction labels must sit on a drawn wire vertex; bus kinds use `label.place_bus`.
 ///
 /// # Dependencies
