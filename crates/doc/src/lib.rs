@@ -1461,6 +1461,14 @@ impl Default for Pad {
     }
 }
 impl Pad {
+    /// Closed outline of the drilled hole in footprint coordinates.
+    ///
+    /// # Rules
+    /// - Empty when the pad has no geometry or no drill entry.
+    /// - Reuses the pad outline logic with the drill size and offset applied.
+    ///
+    /// # Dependencies
+    /// - crates/library/src/lib.rs
     pub fn drill_outline_points(&self) -> Vec<Point> {
         let Some(g) = &self.geometry else {
             return vec![];
@@ -1617,6 +1625,10 @@ impl Pad {
             _ => self.diameter / 2.0,
         }
     }
+    /// Radius of a disc about the pad origin that reaches all copper, in millimetres.
+    ///
+    /// # Rules
+    /// - Custom polygons use the farthest vertex; pads without geometry use `diameter / 2`.
     pub fn bounding_radius(&self) -> f64 {
         self.geometry
             .as_ref()
@@ -1712,11 +1724,24 @@ pub fn chamfered_rect(size: Point, chamfer: pcbcraft_library::PadChamfer) -> Vec
     }
     points
 }
+/// One placed part on the board: parent component, pose and local pads.
+///
+/// # Rules
+/// - Copper side comes from `side`; individual pads do not store their own board side.
+/// - Drill detail is in these fields (`pads[].geometry.drill`).
+/// - Only graphics come from the library link.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Footprint {
+    /// Stable id within the project.
     pub id: Id,
+    /// Schematic component this footprint instantiates.
     pub component: Id,
+    /// Footprint origin on the board, in millimetres.
     pub position: Point,
+    /// Rotation in degrees about the footprint origin.
     pub rotation: f64,
     /// True when this footprint is locked in place so placement commands refuse
     /// to move it. Absent means unlocked.
@@ -1727,6 +1752,7 @@ pub struct Footprint {
     /// Board side the part is mounted on; absent means the top. Pad copper and
     /// the silk, mask and paste layers are derived from it, never stored per pad.
     pub side: Option<Layer>,
+    /// Pads in footprint-local coordinates, merged from the library at placement time.
     pub pads: Vec<Pad>,
     /// Source subtrees of an imported file this model has no field for, kept
     /// as text and written back on export. Empty for natively made objects.
@@ -1797,6 +1823,13 @@ impl Footprint {
         }
         g.layers.iter().map(|l| swap_board_side_layer(l)).collect()
     }
+    /// Points that span the placed footprint for extents and previews.
+    ///
+    /// # Rules
+    /// - Pad copper outlines plus library graphics; a placeholder rectangle when the library link is missing.
+    ///
+    /// # Dependencies
+    /// - crates/library/src/lib.rs
     pub fn drawing_points(&self, project: &Project) -> Vec<Point> {
         let mut points: Vec<Point> = self.pads.iter().flat_map(|p| p.outline_points()).collect();
         if let Some(library) = project
@@ -1811,6 +1844,7 @@ impl Footprint {
         }
         points
     }
+    /// World position of the pad with this number, if the footprint defines it.
     pub fn pad_position(&self, number: &str) -> Option<Point> {
         self.pads
             .iter()
@@ -1845,11 +1879,14 @@ pub const FORMAT_VERSION: u32 = 2;
 pub const MAX_COPPER_LAYERS: u8 = 32;
 
 impl Layer {
+    /// Top outer copper (stack index 0).
     #[allow(clippy::upper_case_acronyms, non_upper_case_globals)]
     pub const Front: Layer = Layer(0);
+    /// Bottom outer copper (stack index 1 in the default two-layer stack).
     #[allow(clippy::upper_case_acronyms, non_upper_case_globals)]
     pub const Back: Layer = Layer(1);
 
+    /// Builds a copper layer from its stack index; rejects at or above [`MAX_COPPER_LAYERS`].
     pub fn from_index(index: u8) -> Result<Self, String> {
         if index >= MAX_COPPER_LAYERS {
             Err(format!(
@@ -1860,6 +1897,7 @@ impl Layer {
         }
     }
 
+    /// Stack index (0 is top).
     pub fn index(self) -> u8 {
         self.0
     }
@@ -1955,13 +1993,27 @@ impl<'de> Deserialize<'de> for Layer {
         deserializer.deserialize_str(LayerVisitor)
     }
 }
+/// A copper segment on one layer, straight or along a recorded arc.
+///
+/// # Rules
+/// - Endpoints, width and optional arc midpoint are in millimetres.
+/// - Belongs to exactly one net for connectivity and clearance checks.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Track {
+    /// Stable id within the board.
     pub id: Id,
+    /// Net this track conducts.
     pub net: Id,
+    /// Start vertex in board coordinates, in millimetres.
     pub start: Point,
+    /// End vertex in board coordinates, in millimetres.
     pub end: Point,
+    /// Copper width in millimetres.
     pub width: f64,
+    /// Copper layer the segment is etched on.
     pub layer: Layer,
     /// Midpoint of a circular arc through start and end; absent means a
     /// straight segment.
@@ -1989,6 +2041,7 @@ impl Track {
 /// conducts only on the layers in its span.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Via {
+    /// Stable id within the board.
     pub id: Id,
     /// Net the via belongs to; 0 means no net yet (a stitching or thermal
     /// via assigned later), which the design checks report.
@@ -2131,8 +2184,11 @@ pub const MICRO_VIA_MAX_DEPTH: f64 = 0.25;
 /// to the zone; the zone keeps its clearance from copper of other nets.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct CopperZone {
+    /// Stable id within the board.
     pub id: Id,
+    /// Net this pour belongs to.
     pub net: Id,
+    /// Copper layer the zone is poured on.
     pub layer: Layer,
     /// Closed outline in millimetres: at least three distinct vertices with the
     /// first vertex repeated last.
@@ -2277,10 +2333,17 @@ impl CopperZone {
         self.kind.as_deref() == Some("teardrop")
     }
 }
+/// A circular opening cut through the board substrate.
+///
+/// # Rules
+/// - Centre and radius are in millimetres; the opening is not plated and carries no net.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Cutout {
+    /// Stable id within the board.
     pub id: Id,
+    /// Centre of the circle in board coordinates, in millimetres.
     pub center: Point,
+    /// Radius of the cut in millimetres.
     pub radius: f64,
 }
 /// A rectangular area that silences one check code for objects inside it.
@@ -2288,9 +2351,11 @@ pub struct Cutout {
 pub struct RuleRegion {
     /// Lower-left corner in millimetres.
     pub x: f64,
+    /// Lower edge in millimetres.
     pub y: f64,
     /// Extent in millimetres; must be positive.
     pub width: f64,
+    /// Height in millimetres; must be positive.
     pub height: f64,
 }
 
@@ -2308,6 +2373,7 @@ impl RuleRegion {
 /// A text label drawn on the board, such as an assembly note or a marking.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct BoardText {
+    /// Stable id within the board.
     pub id: Id,
     /// The exact string to draw.
     pub text: String,
@@ -2568,6 +2634,7 @@ pub const MAX_OUTPUT_KINDS: usize = 38;
 /// runs.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct OutputJob {
+    /// Display name of this fabrication output recipe (1 to 64 non-blank bytes).
     pub name: String,
     /// Export kinds, each one of [`OUTPUT_KINDS`].
     pub kinds: Vec<String>,
