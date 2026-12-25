@@ -401,7 +401,7 @@ jobs:
         run: |
           snap_file="dist/pcbcraft-$PCBCRAFT_DIST_TAG-linux-${{ matrix.arch }}.snap"
           sudo snap install --dangerous "$snap_file"
-          snap info --verbose "$snap_file" | head -n 12
+          snap info --verbose "$snap_file" | sed -n "1,12p"
           pcbcraft.cli help >/dev/null
       - name: Version-less snap name for latest download links
         shell: bash
