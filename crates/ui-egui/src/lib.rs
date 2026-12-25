@@ -840,7 +840,7 @@ enum CompareKind {
 ///
 /// # Rules
 /// - Keys for model connections stay in the system keychain; this struct never stores them.
-/// - Missing fields take the serde defaults so an older saved file still loads.
+/// - Added fields take serde defaults. `dark`, `grid`, `accent` and `pad_labels` must be present.
 ///
 /// # Dependencies
 /// - crates/ui-egui/src/keymap.rs
@@ -2119,7 +2119,7 @@ impl App {
     ///
     /// # Rules
     /// - Capture mode skips the home screen. An empty project opens home when capture is off.
-    /// - The browser build may restore an empty session from stored recovery text under [`pcbcraft_io_limit`].
+    /// - The browser build may restore an empty session from stored recovery text under `pcbcraft_io_limit`.
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/fonts.rs
