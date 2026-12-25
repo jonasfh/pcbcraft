@@ -157,25 +157,11 @@ fn pin_schema() -> Value {
 /// - No handler opens a dialog; the UI, the CLI and MCP all call the same ids.
 ///
 /// # Implementations
-/// - crates/engine/src/lib.rs (`run_command`, `run_command_part_1` through `run_command_part_23`)
-/// - crates/engine/src/authoring.rs
-/// - crates/engine/src/online.rs
-/// - crates/engine/src/tuning.rs
-/// - crates/engine/src/via_protection.rs
-/// - crates/engine/src/backdrill.rs
-/// - crates/engine/src/part.rs
-/// - crates/engine/src/part_save.rs
-/// - crates/engine/src/calc.rs
-/// - crates/engine/src/teardrop.rs
-/// - crates/engine/src/images.rs
-/// - crates/engine/src/packages.rs
-/// - crates/engine/src/outline.rs
-/// - crates/engine/src/datasheet_annotations.rs
-/// - crates/engine/src/snapmaker.rs
-/// - crates/engine/src/layout.rs
-/// - crates/engine/src/publication.rs
-/// - crates/engine/src/sim.rs
-/// - crates/engine/src/probe.rs
+/// - crates/engine/src/lib.rs (run_command and run_command_part handlers)
+/// - crates/engine/src/authoring.rs, crates/engine/src/online.rs, crates/engine/src/tuning.rs, crates/engine/src/via_protection.rs
+/// - crates/engine/src/backdrill.rs, crates/engine/src/part.rs, crates/engine/src/part_save.rs, crates/engine/src/calc.rs
+/// - crates/engine/src/teardrop.rs, crates/engine/src/images.rs, crates/engine/src/packages.rs, crates/engine/src/outline.rs
+/// - crates/engine/src/datasheet_annotations.rs, crates/engine/src/snapmaker.rs, crates/engine/src/layout.rs, crates/engine/src/publication.rs, crates/engine/src/sim.rs, crates/engine/src/probe.rs
 ///
 /// # Do not
 /// - Add an id here without a handler in one of the listed files.
@@ -6211,7 +6197,12 @@ fn resolve_library_path(p: &Project, path: &str) -> String {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
-///
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LibraryLinkParams {
+    name: String,
+    path: String,
+}
 /// Parameters of `library.unlink`: remove one nickname from the project library table.
 ///
 /// # Rules
@@ -6219,7 +6210,11 @@ fn resolve_library_path(p: &Project, path: &str) -> String {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
-///
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LibraryUnlinkParams {
+    name: String,
+}
 /// Parameters of `padstack.define`: create or replace a reusable pad copper and drill template.
 ///
 /// # Rules
@@ -6229,17 +6224,6 @@ fn resolve_library_path(p: &Project, path: &str) -> String {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LibraryLinkParams {
-    name: String,
-    path: String,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LibraryUnlinkParams {
-    name: String,
-}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PadstackDefineParams {
@@ -6259,7 +6243,11 @@ struct PadstackDefineParams {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
-///
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PadstackRemoveParams {
+    name: String,
+}
 /// Parameters of `padstack.rename` and `padstack.duplicate`: rename or copy a padstack under a new name.
 ///
 /// # Rules
@@ -6268,7 +6256,12 @@ struct PadstackDefineParams {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
-///
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PadstackRenameParams {
+    name: String,
+    new_name: String,
+}
 /// Parameters of `footprint.set_pad_stack`: reshape one placed pad to match a defined padstack.
 ///
 /// # Rules
@@ -6278,17 +6271,6 @@ struct PadstackDefineParams {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PadstackRemoveParams {
-    name: String,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PadstackRenameParams {
-    name: String,
-    new_name: String,
-}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SetPadStackParams {
@@ -6406,25 +6388,6 @@ struct StubRulesParams {
     class: Id,
     max_stub: Value,
 }
-/// Parameters of `netclass.clearance`: replace the clearance value on one net class.
-///
-/// # Rules
-/// - Clearance must be finite, above 0, and at most 100 mm.
-/// - The class id must exist.
-///
-/// # Dependencies
-/// - crates/doc/src/lib.rs
-///
-/// Parameters of `netclass.set`: rename a class or tune width, via and differential-pair defaults.
-///
-/// # Rules
-/// - At least one field must change; duplicate values for the class are refused.
-/// - Names are 1 to 128 bytes and must stay unique among classes.
-/// - Width, via outer, via drill, and pair width stay within documented mm limits; pair gap is at most 10 mm.
-/// - Via drill must stay smaller than the outer via diameter after merging with existing values.
-///
-/// # Dependencies
-/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FastSignalParams {
@@ -6456,12 +6419,30 @@ struct RadiusRulesParams {
     class: Id,
     min_radius: Value,
 }
+/// Parameters of `netclass.clearance`: replace the clearance value on one net class.
+///
+/// # Rules
+/// - Clearance must be finite, above 0, and at most 100 mm.
+/// - The class id must exist.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ClassClearanceParams {
     class: Id,
     clearance: f64,
 }
+/// Parameters of `netclass.set`: rename a class or tune width, via and differential-pair defaults.
+///
+/// # Rules
+/// - At least one field must change; duplicate values for the class are refused.
+/// - Names are 1 to 128 bytes and must stay unique among classes.
+/// - Width, via outer, via drill, and pair width stay within documented mm limits; pair gap is at most 10 mm.
+/// - Via drill must stay smaller than the outer via diameter after merging with existing values.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
@@ -6522,25 +6503,6 @@ struct NetLengthParams {
     #[serde(default)]
     tolerance: Option<f64>,
 }
-/// Parameters of `netclass.assign_pattern`: bulk-assign nets whose names match a wildcard pattern.
-///
-/// # Rules
-/// - Pattern is 1 to 64 bytes and must contain `*` or `?`.
-/// - At least one net name must match; the class must exist and stay within 256 nets after adds.
-/// - Matched nets are removed from other classes before joining the target class.
-///
-/// # Dependencies
-/// - crates/doc/src/lib.rs
-///
-/// Parameters of `netclass.assign`: put one net into a class or clear its class.
-///
-/// # Rules
-/// - The net must exist; an optional class id must name a defined class.
-/// - The net is removed from every class before it is added to the target class.
-/// - A class that already holds 256 nets refuses another net unless the net is already a member.
-///
-/// # Dependencies
-/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NetImpedanceParams {
@@ -6550,12 +6512,30 @@ struct NetImpedanceParams {
     #[serde(default)]
     tolerance_pct: Option<f64>,
 }
+/// Parameters of `netclass.assign_pattern`: bulk-assign nets whose names match a wildcard pattern.
+///
+/// # Rules
+/// - Pattern is 1 to 64 bytes and must contain `*` or `?`.
+/// - At least one net name must match; the class must exist and stay within 256 nets after adds.
+/// - Matched nets are removed from other classes before joining the target class.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NetClassPatternParams {
     class: Id,
     pattern: String,
 }
+/// Parameters of `netclass.assign`: put one net into a class or clear its class.
+///
+/// # Rules
+/// - The net must exist; an optional class id must name a defined class.
+/// - The net is removed from every class before it is added to the target class.
+/// - A class that already holds 256 nets refuses another net unless the net is already a member.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NetClassAssignParams {

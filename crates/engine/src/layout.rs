@@ -1,31 +1,18 @@
-//! `layout.report`: a read-only picture of where parts sit and how long the
-//! connections between them are.
+//! `layout.report` and related layout commands; placement and wirelength are read-only unless a command applies or polishes.
 //!
-//! Context: the report is the shared input for people, the assistant and later
-//! placers. It reads the project, changes nothing, and is dispatched like the
-//! other read-only commands in `lib.rs` (no revision bump, no undo entry).
+//! # Rules
+//! - `scope` is required; an empty scope is refused (`crates/engine/src/scope.rs`).
+//! - `layout.report` is read-only JSON in stable order; numbers round to 0.0001 mm.
+//! - Part boxes are pad and graphic extents on the board side; gap checks use those boxes.
+//! - Alignment groups are two or more in-scope parts with centres on one x or y within `ALIGN_TOLERANCE_MM`.
+//! - Wirelength uses `crates/engine/src/wirelength.rs`; `unrouted_mm` is open copper length; `unrouted` counts open airwires (`crates/rules/src/lib.rs`).
+//! - `layout.place_suggest` scores candidates only; `layout.place_apply` and `layout.place_polish` mutate in one undo step.
 //!
-//! Local rules:
-//! - `scope` is required and an empty scope is refused (`crates/engine/src/scope.rs`).
-//! - Output is plain JSON in a fixed order: parts by reference then id, nets by
-//!   name then id, pairs with the earlier reference first. Numbers are rounded
-//!   to 0.0001 mm so two runs on the same design are byte-identical.
-//! - A part's box is the extent of its pads and drawn graphics in board
-//!   coordinates (no courtyard margin). Gaps and overlaps compare boxes on the
-//!   same board side.
-//! - Alignment groups are two or more in-scope parts whose centres share an x
-//!   (a column) or a y (a row) within `ALIGN_TOLERANCE_MM`.
-//! - Wirelength numbers come from `crates/engine/src/wirelength.rs`; `unrouted_mm`
-//!   is the length still open after existing copper. The key `unrouted` is the count of open airwires on the net.
-//! - `layout.place_suggest` returns candidate positions for a satellite part
-//!   near an anchor part, scored by proximity. It changes nothing.
-//! - `layout.place_apply` applies a placement in one undo step and refuses if
-//!   the project revision has changed.
-//! - `layout.place_polish` runs the bounded annealing polish over the unlocked
-//!   parts and moves them in one undo step; see `polish`.
-//!
-//! Dependencies: `crates/engine/src/scope.rs`, `crates/engine/src/wirelength.rs`,
-//! `crates/rules/src/lib.rs` (`airwires`), `crates/doc/src/lib.rs`.
+//! # Dependencies
+//! - crates/engine/src/scope.rs
+//! - crates/engine/src/wirelength.rs
+//! - crates/rules/src/lib.rs
+//! - crates/doc/src/lib.rs
 use super::{CommandSpec, Error, schema};
 use crate::scope::{self, Scope};
 use crate::wirelength;
