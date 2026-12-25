@@ -77,10 +77,14 @@ Without one the part goes on Main.
 
 ## Your own distributor keys
 
-Below the part search the Library dock has one key card per distributor: Digi-Key and Mouser. A card
+Below the part search the Library dock has one key card per distributor: Digi-Key, Mouser,
+element14, LCSC and JLCPCB. A card
 lists the steps to make a developer key on that site and has the fields it needs: a client id and a
-client secret for Digi-Key, an API key for Mouser. Secret fields are masked. With no key stored the
-Digi-Key card starts open and the Mouser card waits for a click.
+client secret for Digi-Key, an API key for Mouser, an API key and a regional store id for element14,
+an API key and secret for LCSC, and an app id, access key and secret key for JLCPCB. The last three
+vendors review each application before they grant access, and these sources have been checked against
+recorded answers only. JLCPCB looks up its part codes (such as C1525), not keywords. Secret fields are masked. With no key stored the
+Digi-Key card starts open and the others wait for a click.
 
 - Save key keeps the values on this computer through the key store in
   `crates/library/src/credentials.rs`: the system keychain, or a plain file in the settings folder

@@ -1,6 +1,7 @@
 //! Distributor part sources in the Library dock, built from the keys a person stored.
-//! The distributors are Digi-Key and Mouser. The dock asks every configured source
-//! beside the open library, and one setup card per distributor takes the person's own key.
+//! The distributors are Digi-Key, Mouser, element14, LCSC and JLCPCB. The dock asks every
+//! configured source beside the open library, and one setup card per distributor takes the
+//! person's own key.
 //!
 //! # Rules
 //! - A source exists only while every one of its stored values is non-empty. With no key the
@@ -23,6 +24,9 @@
 //! - crates/library/src/credentials.rs
 //! - crates/library/src/digikey.rs
 //! - crates/library/src/mouser.rs
+//! - crates/library/src/element14.rs
+//! - crates/library/src/lcsc.rs
+//! - crates/library/src/jlcpcb.rs
 //! - crates/library/src/sources.rs
 //! - crates/engine/src/source_cache.rs
 //! - crates/ui-egui/src/sources.rs
@@ -34,7 +38,10 @@ use crate::library_workspace::facts::date_text;
 use pcbcraft_engine::source_cache::{CachedSearch, PartSourceCache, default_response_cache_dir};
 use pcbcraft_library::credentials::{KeyStore, MemoryKeyStore, keys};
 use pcbcraft_library::digikey::DigiKeySource;
+use pcbcraft_library::element14::Element14Source;
 use pcbcraft_library::http_client::HttpClient;
+use pcbcraft_library::jlcpcb::JlcpcbSource;
+use pcbcraft_library::lcsc::LcscSource;
 use pcbcraft_library::mouser::MouserSource;
 use pcbcraft_library::sources::{PartResult, PartSource, SourceError};
 use std::sync::atomic::Ordering;
@@ -69,6 +76,11 @@ enum FieldLabel {
     ClientId,
     ClientSecret,
     ApiKey,
+    ApiSecret,
+    StoreId,
+    AppId,
+    AccessKey,
+    SecretKey,
 }
 
 impl FieldLabel {
@@ -77,6 +89,11 @@ impl FieldLabel {
             Self::ClientId => t!("library.dock.source.client_id"),
             Self::ClientSecret => t!("library.dock.source.client_secret"),
             Self::ApiKey => t!("library.dock.source.api_key"),
+            Self::ApiSecret => t!("library.dock.source.api_secret"),
+            Self::StoreId => t!("library.dock.source.store_id"),
+            Self::AppId => t!("library.dock.source.app_id"),
+            Self::AccessKey => t!("library.dock.source.access_key"),
+            Self::SecretKey => t!("library.dock.source.secret_key"),
         }
     }
 }
@@ -122,6 +139,65 @@ const VENDORS: &[Vendor] = &[
         }],
         test_query: "resistor",
         build: |http, store| Arc::new(MouserSource::new(http, store)),
+    },
+    Vendor {
+        name: "element14",
+        card_id: "element14_card",
+        fields: &[
+            Field {
+                key: keys::ELEMENT14_API_KEY,
+                label: FieldLabel::ApiKey,
+                secret: true,
+            },
+            Field {
+                key: keys::ELEMENT14_STORE_ID,
+                label: FieldLabel::StoreId,
+                secret: false,
+            },
+        ],
+        test_query: "resistor",
+        build: |http, store| Arc::new(Element14Source::new(http, store)),
+    },
+    Vendor {
+        name: "LCSC",
+        card_id: "lcsc_card",
+        fields: &[
+            Field {
+                key: keys::LCSC_API_KEY,
+                label: FieldLabel::ApiKey,
+                secret: true,
+            },
+            Field {
+                key: keys::LCSC_API_SECRET,
+                label: FieldLabel::ApiSecret,
+                secret: true,
+            },
+        ],
+        test_query: "resistor",
+        build: |http, store| Arc::new(LcscSource::new(http, store)),
+    },
+    Vendor {
+        name: "JLCPCB",
+        card_id: "jlcpcb_card",
+        fields: &[
+            Field {
+                key: keys::JLCPCB_APP_ID,
+                label: FieldLabel::AppId,
+                secret: false,
+            },
+            Field {
+                key: keys::JLCPCB_ACCESS_KEY,
+                label: FieldLabel::AccessKey,
+                secret: true,
+            },
+            Field {
+                key: keys::JLCPCB_SECRET_KEY,
+                label: FieldLabel::SecretKey,
+                secret: true,
+            },
+        ],
+        test_query: "C1525",
+        build: |http, store| Arc::new(JlcpcbSource::new(http, store)),
     },
 ];
 
