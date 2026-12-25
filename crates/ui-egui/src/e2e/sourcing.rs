@@ -155,11 +155,10 @@ fn a_newcomer_leaves_a_part_out_of_the_parts_list() -> Result<(), String> {
         .ok_or("part missing")?;
     let listed = |app: &App| -> Result<(bool, bool), String> {
         let bill = pcbcraft_io::bom_references(&app.project, None)?;
-        let placement = pcbcraft_io::placement_text(&app.project)?;
-        let row = format!("{reference},");
+        let placed = pcbcraft_io::placement_rows(&app.project)?;
         Ok((
             bill.contains(&reference),
-            placement.lines().any(|line| line.starts_with(&row)),
+            placed.iter().any(|row| row.reference == reference),
         ))
     };
     assert_eq!(listed(&app)?, (true, true), "the part starts in both files");
