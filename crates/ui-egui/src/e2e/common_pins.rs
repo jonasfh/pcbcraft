@@ -72,14 +72,14 @@ fn fourteen_pads() -> FootprintDefinition {
 
 /// Click the library card of the project's own symbol in the left dock.
 fn tap_project_card(ctx: &egui::Context, app: &mut App, part: &str) -> Result<(), String> {
-    let start = format!("button:{part}, ");
+    let start = format!("Button {part}, ");
     let name = {
         let _tall = TallScope::enter();
         interactive_rects(ctx, app)
             .into_iter()
             .map(|(name, _)| name)
             .find(|name| name.starts_with(&start))
-            .ok_or_else(|| format!("the library has no card for {part}: {:?}", interactive_rects(ctx, app).iter().map(|x| x.0.clone()).collect::<Vec<_>>()))?
+            .ok_or_else(|| format!("the library has no card for {part}"))?
     };
     tap_named_holding(ctx, app, &name, egui::Modifiers::NONE)
 }
@@ -187,9 +187,7 @@ fn a_newcomer_places_a_quad_amp_with_shared_supply_pins() -> Result<(), String> 
         "button:Assign footprint in Library \u{2192}",
     )?;
     tap_id(&ctx, &mut app, "button:Assign to selection")?;
-    app.refresh();
-    tap_id(&ctx, &mut app, "button:Edit")?;
-    tap_id(&ctx, &mut app, "button:Update board from schematic")?;
+    // The board follows the schematic by itself in a new design.
     app.refresh();
     let pads: Vec<_> = app
         .project
