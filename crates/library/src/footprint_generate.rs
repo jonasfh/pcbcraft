@@ -21,20 +21,20 @@ const GRID_MM: f64 = 0.01;
 /// Land pattern density level (IPC-7351B) governs clearance, pad size and silk stroke.
 ///
 /// # Rules
-/// - Most (A): densest layout, tightest clearance
+/// - Most (A): loosest layout, largest courtyard margin of 0.50 mm
 /// - Nominal (B): standard production layout
-/// - Least (C): loosest layout, most clearance
+/// - Least (C): densest layout, smallest courtyard margin of 0.10 mm
 ///
 /// # Do not
 /// - Change density constants without IPC-7351B reference update
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LandPatternDensity {
-    /// Level A (most): densest layout and smallest courtyard excess.
+    /// Level A (most): loosest layout and largest courtyard excess.
     Most,
     /// Level B (nominal): default production layout.
     Nominal,
-    /// Level C (least): loosest layout and largest courtyard margin.
+    /// Level C (least): densest layout and smallest courtyard margin.
     Least,
 }
 
