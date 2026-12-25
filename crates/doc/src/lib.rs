@@ -6,7 +6,7 @@
 //!
 //! # Rules
 //! - Object ids are unique and never 0.
-//! - `Project::validate` rejects a design that breaks a bound; it is not saved.
+//! - `Project::validate` rejects a design that breaks a bound before a command commits.
 //! - Unknown source trees stay in `PreservedSource` and write back on export.
 //!
 //! # Dependencies
@@ -4745,13 +4745,24 @@ pub struct PlacedPartLink {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orderable_part_id: Option<String>,
 }
+/// Library records copied into this project so the design stays self contained.
+///
+/// # Rules
+/// - Size and uniqueness limits live on [`ProjectLibrary::validate`].
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectLibrary {
+    /// Provenance notices stored with the embedded library.
     #[serde(default)]
     pub notices: Vec<String>,
+    /// Symbol definitions embedded in the project.
     pub symbols: Vec<pcbcraft_library::SymbolDefinition>,
+    /// Footprint definitions embedded in the project.
     pub footprints: Vec<pcbcraft_library::FootprintDefinition>,
+    /// Catalogue parts embedded in the project.
     #[serde(default)]
     pub parts: Vec<pcbcraft_library::Part>,
     /// Parameters, alternates and provenance for project-library parts that
@@ -4780,6 +4791,17 @@ pub struct ProjectLibrary {
     pub allow_library_footprint_edits: bool,
 }
 impl ProjectLibrary {
+    /// Checks the project's embedded library against its size and uniqueness limits.
+    ///
+    /// # Rules
+    /// - At most 256 symbols, 256 footprints, 256 parts, 256 notices and 64 interface profiles.
+    /// - Each notice is at most 128 KiB. Symbol names, footprint names, part ids and part MPNs are unique.
+    /// - Sidecars validate and reject duplicate names. Substitutes and pin maps name symbols that exist.
+    ///
+    /// # Dependencies
+    /// - crates/library/src/lib.rs
+    /// - crates/library/src/records.rs
+    /// - crates/library/src/part_types.rs
     pub fn validate(&self) -> Result<(), String> {
         if self.notices.len() > 256 || self.notices.iter().any(|s| s.len() > 128 * 1024) {
             return Err("library provenance notice limit exceeded".into());
@@ -4901,6 +4923,14 @@ pub fn outline_area(points: &[Point]) -> f64 {
     outline_signed_area(points).abs()
 }
 
+/// Checks a zone outline: closed, 3 to 256 vertices, in range, nonzero area.
+///
+/// # Rules
+/// - The first vertex is repeated last, so the point count is 4 to 257.
+/// - Every vertex passes [`Point::valid`]. Absolute shoelace area is at least 1e-6.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
 pub fn validate_closed_outline(outline: &[Point]) -> Result<(), String> {
     if outline.len() < 4 || outline.len() > 257 {
         return Err("a zone outline needs 3 to 256 vertices".into());
@@ -5018,10 +5048,15 @@ impl Default for Project {
     }
 }
 
+/// One palette row used to place a common two-pin schematic part.
 pub struct Template {
+    /// Kind slug stored on the placed component.
     pub kind: &'static str,
+    /// Name shown in the palette.
     pub label: &'static str,
+    /// Reference prefix such as `R` or `C`.
     pub prefix: &'static str,
+    /// Default value string for a new part of this kind.
     pub value: &'static str,
 }
 /// Bounded parse of a component value string for companion rule validation.
@@ -5059,25 +5094,37 @@ pub fn parse_companion_value(value: &str) -> Option<f64> {
 /// One companion-part rule persisted on the project or copied from a profile row.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct CompanionRule {
+    /// Stable id of this rule, 1 to 64 bytes.
     pub id: String,
+    /// Display name of this rule, 1 to 64 bytes.
     pub name: String,
+    /// Net name patterns, at most 16, each 1 to 64 bytes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub net_patterns: Vec<String>,
+    /// Required companion kind, 1 to 32 bytes.
     pub required_kind: String,
+    /// Optional minimum companion value string, 1 to 32 bytes when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value_min: Option<String>,
+    /// Optional maximum companion value string, 1 to 32 bytes when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value_max: Option<String>,
+    /// Optional `before_kind` string, 1 to 32 bytes when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_kind: Option<String>,
+    /// Optional `anchor_kind` string, 1 to 32 bytes when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor_kind: Option<String>,
+    /// Optional `sink_kind` string, 1 to 32 bytes when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sink_kind: Option<String>,
+    /// Optional companion count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<u32>,
+    /// Optional exact-count flag.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exactly: Option<bool>,
+    /// Optional role string, at most 32 bytes when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
     /// Finding code to emit; defaults to `missing_companion` when unset.
@@ -5124,6 +5171,7 @@ impl CompanionRule {
                 .is_none_or(|s| !s.is_empty() && s.len() <= 32)
     }
 }
+/// Built-in palette rows for resistor, LED, capacitor, connector and protection diode.
 pub const TEMPLATES: &[Template] = &[
     Template {
         kind: "resistor",
@@ -5156,6 +5204,15 @@ pub const TEMPLATES: &[Template] = &[
         value: "TVS",
     },
 ];
+/// Builds a two-pin schematic part for a palette kind or another vocabulary kind.
+///
+/// # Rules
+/// - Palette kinds take the matching [`TEMPLATES`] value and pin names.
+/// - Other valid kinds except `library` get a blank value and pins `1` and `2`.
+/// - `library` and unknown kinds return `None`.
+///
+/// # Dependencies
+/// - crates/doc/src/component_kind.rs
 pub fn component_template(
     kind: &str,
     id: Id,
@@ -5212,6 +5269,7 @@ pub fn component_template(
     })
 }
 impl Project {
+    /// Units a project may name: millimetre, mil and inch.
     pub const UNITS: [&'static str; 3] = ["mm", "mil", "inch"];
 
     /// The named parameter recorded under `name`, if the design has one.
@@ -5300,9 +5358,11 @@ impl Project {
         Ok(())
     }
 
+    /// The schematic component with this id, if the project has one.
     pub fn component(&self, id: Id) -> Option<&Component> {
         self.components.iter().find(|c| c.id == id)
     }
+    /// The schematic component with this reference, if the project has one.
     pub fn component_by_reference(&self, reference: &str) -> Option<&Component> {
         self.components.iter().find(|c| c.reference == reference)
     }
@@ -5330,15 +5390,18 @@ impl Project {
                 .collect(),
         )
     }
+    /// The board footprint with this id, if the board has one.
     pub fn footprint(&self, id: Id) -> Option<&Footprint> {
         self.board.footprints.iter().find(|f| f.id == id)
     }
+    /// The pin named by `r`, if that component and pin number exist.
     pub fn pin(&self, r: &PinRef) -> Option<&Pin> {
         self.component(r.component)?
             .pins
             .iter()
             .find(|p| p.number == r.pin)
     }
+    /// World position of the pin named by `r`, in millimetres.
     pub fn pin_position(&self, r: &PinRef) -> Option<Point> {
         self.component(r.component)?
             .pin_world_position(&r.pin, r.unit)
@@ -5364,6 +5427,7 @@ impl Project {
         let db = direction(&w.to)?;
         Some(orthogonal_path(a, b, da, db))
     }
+    /// The name of net `id`, or `"unassigned"` when no net has that id.
     pub fn net_name(&self, id: Id) -> &str {
         self.nets
             .iter()
@@ -5446,19 +5510,16 @@ impl Project {
     pub fn copper_layer_count(&self) -> u8 {
         self.board.copper_count()
     }
-    /// The bottom copper layer of this board: the last stackup copper row, and
-    /// index 1 on a two-layer board.
+    /// The bottom copper layer of this board: the last stackup copper row.
     ///
     /// # Rules
-    /// - Bottom is always the last copper layer. `Layer::Back` is the bottom
-    ///   only on a two-layer board; elsewhere it is the first inner layer.
+    /// - Bottom is always the last copper layer. `Layer::Back` is the bottom only on a two-layer board.
     ///
     /// # Dependencies
-    /// - crates/doc/src/lib.rs, where the layer count is counted.
+    /// - crates/doc/src/lib.rs
     ///
     /// # Do not
-    /// - Compare a track, zone, text or via end against `Layer::Back`; use
-    ///   [`Project::is_bottom`].
+    /// - Compare a track, zone, text or via end against `Layer::Back`; use [`Project::is_bottom`].
     pub fn bottom_layer(&self) -> Layer {
         Layer::from_index(self.copper_layer_count().saturating_sub(1)).unwrap_or(Layer::Back)
     }
@@ -5654,20 +5715,15 @@ impl Project {
             format!("In{}.Cu", idx)
         }
     }
-    /// The position-based copper name of a layer on this board, safe to put in
-    /// a command: `F.Cu` for the top, `B.Cu` for the last layer, `In<i>.Cu`
-    /// for the inner layer at index `i`.
-    ///
-    /// Why: a bare `Layer` serialised on its own has no stackup in view, so
-    /// index 1 turns into `B.Cu`, which a four-layer board reads as its
-    /// bottom. Commands built from a layer the user picked must name it here.
+    /// Position-based copper name: `F.Cu` top, `B.Cu` last, `In<i>.Cu` inner.
+    /// A bare `Layer` has no stackup, so index 1 serialises as `B.Cu`.
     ///
     /// # Rules
     /// - Always reads back to the same index through [`Project::resolve_copper_layer`].
     /// - Independent of the names a stackup row was given.
     ///
     /// # Dependencies
-    /// - crates/doc/src/lib.rs (`resolve_copper_layer` reads the name back)
+    /// - crates/doc/src/lib.rs
     ///
     /// # Do not
     /// - Put `json!(layer)` in a command when a project is at hand.
@@ -5926,6 +5982,9 @@ impl Project {
         }
         best.1
     }
+    /// Schematic page of the pin or port nearest an end of `wire` on the same net.
+    ///
+    /// A wire with no net, or with no matching pin or port, reports page 0.
     pub fn schematic_drawn_wire_page(&self, wire: &DrawnWire) -> Id {
         let Some(net) = wire.net else {
             return 0;
@@ -6053,6 +6112,7 @@ impl Project {
     pub fn rule_disabled(&self, code: &str) -> bool {
         self.rule_severity.get(code).is_some_and(|s| s == "off")
     }
+    /// True when `type_name` is one of [`PIN_ELECTRICAL_TYPES`].
     pub fn pin_electrical_type_valid(type_name: &str) -> bool {
         PIN_ELECTRICAL_TYPES.contains(&type_name)
     }
@@ -6224,6 +6284,11 @@ impl Project {
     pub fn user_layer(&self, id: Id) -> Option<&ArtLayer> {
         self.board.user_layers.iter().find(|l| l.id == id)
     }
+    /// Every object id the project currently holds, in a fixed collection order.
+    ///
+    /// # Rules
+    /// - Includes schematic objects, board objects, artifacts, probes and library parts.
+    /// - Does not include nets' member lists or library symbols and footprints.
     pub fn ids(&self) -> impl Iterator<Item = Id> + '_ {
         self.components
             .iter()
@@ -6301,6 +6366,18 @@ impl Project {
         Ok(())
     }
 
+    /// Checks the whole project against size, identity and reference rules.
+    ///
+    /// # Rules
+    /// - Format is `pcbcraft` and version is 1 through [`FORMAT_VERSION`].
+    /// - Object ids from [`Project::ids`] are unique and nonzero. The project holds at most [`MAX_OBJECTS`] objects.
+    /// - `unit` is one of [`Project::UNITS`]. Nested records run their own checks first.
+    ///
+    /// # Dependencies
+    /// - crates/doc/src/sheet_instances.rs
+    ///
+    /// # Do not
+    /// - Treat a passing check as a full electrical or fabrication review.
     pub fn validate(&self) -> Result<(), String> {
         self.library.validate()?;
         self.validate_part_links()?;
@@ -7610,6 +7687,14 @@ impl Project {
     }
 }
 
+/// Collects schematic unit numbers used by a library symbol.
+///
+/// # Rules
+/// - Only pins and graphics with `body_style` 0 or 1 count. A pin with unit 0 counts as unit 1. Graphics with unit 0 are skipped.
+/// - Unit 1 must be present. Units are 1 to 32, and there are at most 32 of them.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 pub fn symbol_units(def: &pcbcraft_library::SymbolDefinition) -> Result<BTreeSet<u32>, String> {
     let units: BTreeSet<_> = def
         .pins
@@ -7685,6 +7770,16 @@ pub fn collapse_symbol_pins(
     Ok(pins)
 }
 
+/// Places a library symbol as a schematic component with collapsed pins.
+///
+/// # Rules
+/// - Pins collapse first, then the definition validates. Lossy unsupported features refuse placement.
+/// - Extra units sit on a 3-column grid from the given origin.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
+/// - crates/library/src/validation.rs
+/// - crates/doc/src/component_kind.rs
 pub fn library_component(
     definition: pcbcraft_library::SymbolDefinition,
     library: String,
@@ -7770,6 +7865,17 @@ pub fn library_component(
 /// `FootprintDefinition::validate` in `pcbcraft-library`.
 pub const MAX_SUPPORTED_FOOTPRINT_PADS: usize = 20_000;
 
+/// Checks that a library footprint can be placed on a board.
+///
+/// # Rules
+/// - The definition must pass its own validate, with 1 to [`MAX_SUPPORTED_FOOTPRINT_PADS`] pads.
+/// - Edge.Cuts graphics, copper graphics and leftover unsupported primitives are refused.
+/// - Numbered front SMD or plated through-hole pads use the supported shapes. Drills sit inside the pad.
+/// - Unplated mechanical pads with a drill and no copper layer are accepted, with or without a number.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
+/// - crates/library/src/validation.rs
 pub fn validate_footprint_support(
     definition: &pcbcraft_library::FootprintDefinition,
 ) -> Result<(), String> {
