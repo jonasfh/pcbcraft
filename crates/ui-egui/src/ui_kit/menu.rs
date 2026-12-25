@@ -1,6 +1,7 @@
 //! One designed panel for every right-click menu. Callers build [`Entry`] values and receive the picked value.
 //! # Rules
 //! - Only one context menu is open. The keyboard drives it. App single-key shortcuts pause.
+//! - The destructive group comes last.
 //! # Dependencies
 //! - crates/ui-egui/src/theme.rs (tokens, radii, heights)
 //! - crates/ui-egui/src/fonts.rs (`Role`)

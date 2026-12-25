@@ -1,4 +1,7 @@
 //! Test-only gates for the kit: accessible names and developer wording.
+//! # Rules
+//! - The developer wording exemption list may only shrink.
+//! - Accessible name and tooltip exemption lists stay at no entries.
 //! # Dependencies
 //! - crates/ui-egui/src/a11y.rs (accessible names)
 //! - crates/ui-egui/src/ui_kit/gallery.rs (kit controls under test)

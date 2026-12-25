@@ -1,7 +1,8 @@
 //! Turns Shift, Ctrl and Alt, the pointer target and the active tool into an action.
 //!
 //! # Rules
-//! - Callers build a [`Held`] with [`Held::new`] or [`held_now`] and ask this module.
+//! - Canvas and tool code never read `modifiers.shift`, `.ctrl` or `.alt`. They ask this module through [`Held`].
+//! - `no_raw_modifier_reads_outside_resolver` enforces that rule.
 //! - Action ids persist in preferences. Add ids. Keep existing names.
 //! - Pure logic. This module uses no `App` and paints nothing.
 //! # Dependencies
