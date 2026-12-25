@@ -15,7 +15,12 @@ fn load(name: &str) -> String {
 }
 
 fn snapshot() -> Value {
-    serde_json::from_str(&load("snapshot.json")).unwrap_or(Value::Null)
+    let mut snap: Value = serde_json::from_str(&load("snapshot.json")).unwrap_or(Value::Null);
+    let runs: Value = serde_json::from_str(&load("ci-runs.json")).unwrap_or(Value::Null);
+    if let Some(obj) = snap.as_object_mut() {
+        obj.insert("runs".to_string(), runs);
+    }
+    snap
 }
 
 fn schema() -> Value {
@@ -385,6 +390,110 @@ fn roadmap_subset_sets_scope() {
     assert_eq!(lines.iter().filter(|l| l["scope"] == "subset").count(), 1);
     // The generator reports the line but never changes the checkbox.
     assert!(!doc["warnings"].to_string().contains("partial interface"));
+}
+
+#[test]
+fn timeline_counts_match_fixture() -> Result<(), String> {
+    let tmp = std::env::temp_dir().join(format!("pcbcraft_status_timeline_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let git = |args: &[&str], date: Option<&str>| -> Result<(), String> {
+        let mut cmd = std::process::Command::new("git");
+        cmd.args(args).current_dir(&tmp).env("TZ", "UTC");
+        if let Some(d) = date {
+            cmd.env("GIT_AUTHOR_DATE", d).env("GIT_COMMITTER_DATE", d);
+        }
+        let out = cmd.output().map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).into_owned())
+        }
+    };
+    git(&["init"], None)?;
+    git(&["config", "user.name", "fixture"], None)?;
+    git(&["config", "user.email", "fixture@example.invalid"], None)?;
+
+    let write_roadmap = |body: &str| -> Result<(), String> {
+        std::fs::write(tmp.join("ROADMAP.md"), body).map_err(|e| e.to_string())
+    };
+
+    // Day 1: two in-scope lines, none checked.
+    write_roadmap("# Roadmap\n\n## M1: One\n\n- [ ] First line (#1)\n- [ ] Second line (#2)\n")?;
+    git(&["add", "ROADMAP.md"], None)?;
+    git(&["commit", "-m", "day one"], Some("2026-01-01T10:00:00Z"))?;
+
+    // Day 2 morning: three in-scope lines, one checked.
+    write_roadmap(
+        "# Roadmap\n\n## M1: One\n\n- [x] First line (#1)\n- [ ] Second line (#2)\n- [ ] Third line (#3)\n",
+    )?;
+    git(&["add", "ROADMAP.md"], None)?;
+    git(
+        &["commit", "-m", "day two morning"],
+        Some("2026-01-02T09:00:00Z"),
+    )?;
+
+    // Day 2 evening: last commit of the day. Two checked. One subset line is out of scope.
+    write_roadmap(
+        "# Roadmap\n\n## M1: One\n\n- [x] First line (#1)\n- [x] Second line (#2)\n- [ ] Third line (#3)\n- [x] Partial work (#4 subset)\n",
+    )?;
+    git(&["add", "ROADMAP.md"], None)?;
+    git(
+        &["commit", "-m", "day two evening"],
+        Some("2026-01-02T18:00:00Z"),
+    )?;
+
+    let timeline = crate::status_git::roadmap_timeline(&tmp).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(&tmp);
+
+    // Hand count: two days, and day 2 uses the evening commit.
+    assert_eq!(timeline["point_count"], 2, "{timeline}");
+    let points = timeline["points"].as_array().ok_or("points")?;
+    assert_eq!(points.len(), 2);
+    assert_eq!(points[0]["date"], "2026-01-01");
+    assert_eq!(points[0]["in_scope"], 2);
+    assert_eq!(points[0]["checked"], 0);
+    assert_eq!(points[1]["date"], "2026-01-02");
+    assert_eq!(points[1]["in_scope"], 3);
+    assert_eq!(points[1]["checked"], 3);
+    Ok(())
+}
+
+#[test]
+fn issues_line_in_a_merge_body_names_both_issues() {
+    let nums = crate::status_git::issues_from_message(
+        "Merge pull request #12 from example/branch",
+        "Work\n\nIssues: wdunn001/pcbcraft-fork-archive#7, wdunn001/pcbcraft-fork-archive#9\n",
+    );
+    assert_eq!(nums, vec![7, 9]);
+}
+
+#[test]
+fn subject_paren_number_is_the_fallback_for_git() {
+    let nums = crate::status_git::issues_from_message("Fix cache (#781)", "");
+    assert_eq!(nums, vec![781]);
+    let merge_subject =
+        crate::status_git::issues_from_message("Merge pull request #753 from wdunn001/feat", "");
+    assert!(merge_subject.is_empty());
+}
+
+#[test]
+fn no_git_tag_means_no_release_from_git() -> Result<(), String> {
+    let tmp = std::env::temp_dir().join(format!("pcbcraft_status_tags_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let out = std::process::Command::new("git")
+        .args(["init"])
+        .current_dir(&tmp)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+    }
+    let tags = crate::status_git::release_tags(&tmp)?;
+    let _ = std::fs::remove_dir_all(&tmp);
+    assert!(tags.is_empty());
+    Ok(())
 }
 
 #[test]
