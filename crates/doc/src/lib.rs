@@ -631,6 +631,9 @@ pub struct Net {
     pub id: Id,
     /// Unique net name, 1 to 128 bytes.
     pub name: String,
+    /// True when the net is local to its page and never joins a same-named net on another page.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
     /// The sheet instance whose copy of the schematic created this net.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instance: Option<Id>,
@@ -5969,6 +5972,15 @@ impl Project {
         }
         pages.into_iter().collect()
     }
+    /// True when `net` may be set private: nets carrying power symbols, global
+    /// labels or hierarchy ports are always public.
+    pub fn net_allows_private(&self, net: Id) -> bool {
+        !self
+            .labels
+            .iter()
+            .any(|l| l.net == net && (l.kind == "power" || l.kind == "global"))
+            && !self.ports.iter().any(|p| p.net == net)
+    }
     fn schematic_wire_page(&self, wire: &Wire) -> Option<Id> {
         let from = self.component(wire.from.component)?.sheet;
         let to = self.component(wire.to.component)?.sheet;
@@ -6620,8 +6632,13 @@ impl Project {
         let nets: BTreeSet<_> = self.nets.iter().map(|n| n.id).collect();
         let mut names = BTreeSet::new();
         for n in &self.nets {
-            if n.name.is_empty() || n.name.len() > 128 || !names.insert(&n.name) {
+            if n.name.is_empty() || n.name.len() > 128 || (!n.private && !names.insert(&n.name)) {
                 return Err("invalid or duplicate net name".into());
+            }
+            if n.private && !self.net_allows_private(n.id) {
+                return Err(
+                    "a net carrying a power or global symbol or port cannot be private".into(),
+                );
             }
             if n.target_length
                 .is_some_and(|t| !t.is_finite() || t <= 0.0 || t > 100_000.0)

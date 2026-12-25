@@ -630,10 +630,23 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "net.rename",
-            "Rename an existing net; the new name must be unique",
+            "Rename an existing net; the new name must be unique among public nets",
             schema(
                 json!({"id":id_schema(),"name":{"type":"string"}}),
                 &["id", "name"],
+            ),
+        ),
+        (
+            "net.set_private",
+            "Set a net private to one schematic page or public again",
+            schema(
+                json!({
+                    "id": id_schema(),
+                    "private": {"type": "boolean"},
+                    "keep_page": id_schema(),
+                    "join": {"type": "boolean"}
+                }),
+                &["id", "private"],
             ),
         ),
         (
@@ -4418,7 +4431,12 @@ fn import_nets(p: &mut Project, next: &mut Id, a: &NetlistImportParams) -> Resul
     let mut created = 0usize;
     let mut assigned = 0usize;
     for (name, pins) in &plan {
-        let id = match p.nets.iter().find(|n| &n.name == name).map(|n| n.id) {
+        let id = match p
+            .nets
+            .iter()
+            .find(|n| !n.private && &n.name == name)
+            .map(|n| n.id)
+        {
             Some(id) => id,
             None => {
                 let id = allocate(next)?;
@@ -5023,6 +5041,7 @@ fn command_triggers_board_sync(command: &str) -> bool {
             | "variant.clear_footprint"
             | "net.create"
             | "net.rename"
+            | "net.set_private"
             | "net.swap"
             | "net.connect"
             | "net.disconnect"
@@ -8170,6 +8189,14 @@ struct RenameParams {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct SetPrivateParams {
+    id: Id,
+    private: bool,
+    keep_page: Option<Id>,
+    join: Option<bool>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct MoveToSheet {
     id: Id,
     sheet: Id,
@@ -9738,7 +9765,12 @@ fn bus_members(
     let mut created = 0;
     for i in 0..count {
         let name = format!("{stem}{i}");
-        let id = match p.nets.iter().find(|n| n.name == name).map(|n| n.id) {
+        let id = match p
+            .nets
+            .iter()
+            .find(|n| !n.private && n.name == name)
+            .map(|n| n.id)
+        {
             Some(id) => id,
             None => {
                 let id = allocate(next)?;
@@ -10110,6 +10142,7 @@ fn merge_design_block_template(
         p.nets.push(Net {
             id: *id_map.get(&net.id).ok_or_else(missing)?,
             name: net.name.clone(),
+            private: net.private,
             target_length: net.target_length,
             length_tolerance: net.length_tolerance,
             instance: None,
@@ -11617,6 +11650,7 @@ fn run_command(
         | "footprint.find"
         | "net.create"
         | "net.rename"
+        | "net.set_private"
         | "board.unroute"
         | "net.unroute"
         | "track.cleanup"
@@ -13488,7 +13522,17 @@ fn run_command_part_3(
             if a.name.is_empty() || a.name.len() > 128 {
                 return Err(Error::Invalid("net name must be 1 to 128 bytes".into()));
             }
-            if p.nets.iter().any(|n| n.id != a.id && n.name == a.name) {
+            let is_private = p
+                .nets
+                .iter()
+                .find(|n| n.id == a.id)
+                .ok_or_else(missing)?
+                .private;
+            if !is_private
+                && p.nets
+                    .iter()
+                    .any(|n| n.id != a.id && !n.private && n.name == a.name)
+            {
                 return Err(Error::Invalid("net name already in use".into()));
             }
             let net = p
@@ -13498,6 +13542,136 @@ fn run_command_part_3(
                 .ok_or_else(missing)?;
             net.name = a.name;
             Ok(json!({"id": a.id}))
+        }
+        "net.set_private" => {
+            let a: SetPrivateParams = parse(params)?;
+            let (already_private, net_name) = p
+                .nets
+                .iter()
+                .find(|n| n.id == a.id)
+                .map(|n| (n.private, n.name.clone()))
+                .ok_or_else(missing)?;
+            if a.private {
+                if !p.net_allows_private(a.id) {
+                    return Err(Error::Invalid(
+                        "a net carrying a power or global symbol or port cannot be set private"
+                            .into(),
+                    ));
+                }
+                if already_private {
+                    return Ok(json!({"id": a.id, "private": true, "split": []}));
+                }
+                let pages = p.net_pages(a.id);
+                if pages.len() <= 1 {
+                    if let Some(net) = p.nets.iter_mut().find(|n| n.id == a.id) {
+                        net.private = true;
+                    }
+                    return Ok(json!({"id": a.id, "private": true, "split": []}));
+                }
+                let keep_page = a
+                    .keep_page
+                    .ok_or_else(|| Error::Invalid("choose which page keeps this net".into()))?;
+                if !pages.contains(&keep_page) {
+                    return Err(Error::Invalid(
+                        "keep_page must be one of the pages carrying this net".into(),
+                    ));
+                }
+                let wire_pages: Vec<(usize, Id)> = p
+                    .drawn_wires
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, w)| w.net == Some(a.id))
+                    .map(|(i, w)| (i, p.schematic_drawn_wire_page(w)))
+                    .collect();
+                let label_pages: Vec<(usize, Id)> = p
+                    .labels
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| l.net == a.id)
+                    .map(|(i, l)| (i, p.schematic_label_page(l)))
+                    .collect();
+                let pin_wire_pages: Vec<(usize, Id)> = p
+                    .wires
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, w)| w.net == a.id)
+                    .filter_map(|(i, w)| Some((i, p.component(w.from.component)?.sheet)))
+                    .collect();
+                let mut page_to_net = std::collections::BTreeMap::new();
+                let mut split_ids = Vec::new();
+                for &page in &pages {
+                    if page != keep_page {
+                        let new_id = allocate(next)?;
+                        p.nets.push(Net {
+                            id: new_id,
+                            name: net_name.clone(),
+                            private: true,
+                            ..Default::default()
+                        });
+                        page_to_net.insert(page, new_id);
+                        split_ids.push(new_id);
+                    }
+                }
+                if let Some(net) = p.nets.iter_mut().find(|n| n.id == a.id) {
+                    net.private = true;
+                }
+                let mut moved_pins: Vec<(Id, String, Id)> = Vec::new();
+                for comp in &mut p.components {
+                    if let Some(&new_id) = page_to_net.get(&comp.sheet) {
+                        for pin in &mut comp.pins {
+                            if pin.net == Some(a.id) {
+                                pin.net = Some(new_id);
+                                moved_pins.push((comp.id, pin.number.clone(), new_id));
+                            }
+                        }
+                    }
+                }
+                for fp in &mut p.board.footprints {
+                    for (comp_id, pin_num, new_id) in &moved_pins {
+                        if fp.component == *comp_id {
+                            for pad in fp.pads.iter_mut().filter(|pad| pad.number == *pin_num) {
+                                pad.net = Some(*new_id);
+                            }
+                        }
+                    }
+                }
+                for (i, page) in wire_pages {
+                    if let Some(&new_id) = page_to_net.get(&page) {
+                        p.drawn_wires[i].net = Some(new_id);
+                    }
+                }
+                for (i, page) in label_pages {
+                    if let Some(&new_id) = page_to_net.get(&page) {
+                        p.labels[i].net = new_id;
+                    }
+                }
+                for (i, page) in pin_wire_pages {
+                    if let Some(&new_id) = page_to_net.get(&page) {
+                        p.wires[i].net = new_id;
+                    }
+                }
+                Ok(json!({"id": a.id, "private": true, "keep_page": keep_page, "split": split_ids}))
+            } else {
+                let target = p
+                    .nets
+                    .iter()
+                    .find(|n| n.id != a.id && !n.private && n.name == net_name)
+                    .map(|n| n.id);
+                if let Some(target) = target {
+                    if a.join == Some(false) {
+                        return Err(Error::Invalid(
+                            "a public net with this name already exists".into(),
+                        ));
+                    }
+                    p.merge_net(a.id, target);
+                    Ok(json!({"id": target, "private": false, "merged_into": target}))
+                } else {
+                    if let Some(net) = p.nets.iter_mut().find(|n| n.id == a.id) {
+                        net.private = false;
+                    }
+                    Ok(json!({"id": a.id, "private": false, "merged_into": null}))
+                }
+            }
         }
         // board.unroute: removes every track and via from the board; revision and undo apply as for any command.
         "board.unroute" => {
@@ -13517,6 +13691,11 @@ fn run_command_part_3(
         }
         "net.unroute" => {
             let a: NetUnrouteParams = parse(params)?;
+            if p.nets.iter().any(|n| n.id == a.net && n.private) {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a hierarchy port".into(),
+                ));
+            }
             if !p.nets.iter().any(|n| n.id == a.net) {
                 return Err(missing());
             }
@@ -13812,6 +13991,11 @@ fn run_command_part_4(
             if a.pins.is_empty() || a.pins.len() > 128 {
                 return Err(Error::Invalid("invalid pin list or unknown net".into()));
             }
+            if p.nets.iter().any(|n| n.id == a.net && n.private) {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a hierarchy port".into(),
+                ));
+            }
             if !p.nets.iter().any(|n| n.id == a.net) {
                 return Err(Error::Invalid("invalid pin list or unknown net".into()));
             }
@@ -13852,6 +14036,11 @@ fn run_command_part_4(
         }
         "copper.set_net" => {
             let a: CopperNetParams = parse(params)?;
+            if p.nets.iter().any(|n| n.id == a.net && n.private) {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a hierarchy port".into(),
+                ));
+            }
             if !p.nets.iter().any(|n| n.id == a.net) {
                 return Err(Error::Invalid("unknown net".into()));
             }
@@ -13954,6 +14143,11 @@ fn run_command_part_4(
         }
         "netclass.assign" => {
             let a: NetClassAssignParams = parse(params)?;
+            if p.nets.iter().any(|n| n.id == a.net && n.private) {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a hierarchy port".into(),
+                ));
+            }
             if !p.nets.iter().any(|n| n.id == a.net) {
                 return Err(missing());
             }
@@ -16723,6 +16917,11 @@ fn run_command_part_9(
         }
         "schematic.net_pages" => {
             let a: NetPagesParams = parse(params)?;
+            if p.nets.iter().any(|n| n.id == a.net && n.private) {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a hierarchy port".into(),
+                ));
+            }
             if !p.nets.iter().any(|n| n.id == a.net) {
                 return Err(Error::Invalid("unknown net".into()));
             }
@@ -16761,6 +16960,11 @@ fn run_command_part_9(
             {
                 return Err(Error::Invalid(
                     "port name must be 1 to 63 letters, digits or underscores".into(),
+                ));
+            }
+            if p.nets.iter().any(|n| n.id == a.net && n.private) {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a hierarchy port".into(),
                 ));
             }
             if !p.nets.iter().any(|n| n.id == a.net) {
@@ -17026,7 +17230,7 @@ fn run_command_part_10(
                     Some(wanted) => p
                         .nets
                         .iter()
-                        .find(|n| n.name == wanted)
+                        .find(|n| !n.private && n.name == wanted)
                         .map(|n| n.id)
                         .ok_or_else(|| Error::Invalid(format!("net {wanted} does not exist")))?,
                     None => p
@@ -17769,7 +17973,11 @@ fn run_command_part_11(
                 None => a.net.ok_or_else(missing)?,
                 Some(raw) => {
                     let name = checked_net_name(raw)?;
-                    let named = p.nets.iter().find(|n| n.name == name).map(|n| n.id);
+                    let named = p
+                        .nets
+                        .iter()
+                        .find(|n| !n.private && n.name == name)
+                        .map(|n| n.id);
                     match (a.net, named) {
                         (Some(net), Some(target)) if net != target => {
                             merge_net_into(p, net, target)?;
@@ -17797,6 +18005,20 @@ fn run_command_part_11(
                     }
                 }
             };
+            if (a.kind == "power" || a.kind == "global")
+                && p.nets.iter().any(|n| n.id == net && n.private)
+            {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a power or global symbol".into(),
+                ));
+            }
+            if (a.kind == "power" || a.kind == "global")
+                && p.nets.iter().any(|n| n.id == net && n.private)
+            {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a power or global symbol".into(),
+                ));
+            }
             if a.kind == "junction"
                 && !p
                     .drawn_wires
@@ -17966,7 +18188,11 @@ fn run_command_part_11(
             let mut a = a;
             if let Some(raw) = a.name.take() {
                 let name = checked_net_name(&raw)?;
-                let found = p.nets.iter().find(|n| n.name == name).map(|n| n.id);
+                let found = p
+                    .nets
+                    .iter()
+                    .find(|n| !n.private && n.name == name)
+                    .map(|n| n.id);
                 a.net = Some(match found {
                     Some(id) => id,
                     None => {
@@ -18006,6 +18232,13 @@ fn run_command_part_11(
             }
             let kind = a.kind.unwrap_or_else(|| p.labels[index].kind.clone());
             let net = a.net.unwrap_or_else(|| p.labels[index].net);
+            if (kind == "power" || kind == "global")
+                && p.nets.iter().any(|n| n.id == net && n.private)
+            {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a power or global symbol".into(),
+                ));
+            }
             let style = match a.style.as_deref() {
                 Some(chosen) => label_style(&kind, Some(chosen))?,
                 None if kind == "power" => p.labels[index].style.clone(),
@@ -18985,6 +19218,11 @@ fn run_command_part_13(
         }
         "via.stitch" => {
             let a: StitchParams = parse(params)?;
+            if p.nets.iter().any(|n| n.id == a.net && n.private) {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a hierarchy port".into(),
+                ));
+            }
             if !p.nets.iter().any(|n| n.id == a.net) {
                 return Err(missing());
             }
@@ -19056,6 +19294,11 @@ fn run_command_part_13(
         "zone.place" => {
             let a: ZoneParams = parse(params)?;
             let layer = command_layer(p, params, a.layer)?;
+            if p.nets.iter().any(|n| n.id == a.net && n.private) {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a hierarchy port".into(),
+                ));
+            }
             if !p.nets.iter().any(|n| n.id == a.net) {
                 return Err(missing());
             }
@@ -20613,6 +20856,11 @@ fn run_command_part_16(
         }
         "board.select_net" => {
             let a: BoardSelectNetParams = parse(params)?;
+            if p.nets.iter().any(|n| n.id == a.net && n.private) {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a hierarchy port".into(),
+                ));
+            }
             if !p.nets.iter().any(|n| n.id == a.net) {
                 return Err(missing());
             }
@@ -24460,6 +24708,11 @@ fn run_command_part_23(
             if !positive(a.width) || a.width > 100.0 {
                 return Err(Error::Invalid("width must be within 0 to 100 mm".into()));
             }
+            if p.nets.iter().any(|n| n.id == a.net && n.private) {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a hierarchy port".into(),
+                ));
+            }
             if !p.nets.iter().any(|n| n.id == a.net) {
                 return Err(missing());
             }
@@ -24482,6 +24735,11 @@ fn run_command_part_23(
                     return Err(Error::Invalid("from_layer must be a string or null".into()));
                 }
             };
+            if p.nets.iter().any(|n| n.id == a.net && n.private) {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a hierarchy port".into(),
+                ));
+            }
             if !p.nets.iter().any(|n| n.id == a.net) {
                 return Err(missing());
             }

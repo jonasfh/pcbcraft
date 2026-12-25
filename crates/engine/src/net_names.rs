@@ -301,4 +301,109 @@ mod tests {
         assert_eq!(net_named(&s, "X").len(), 1);
         Ok(())
     }
+
+    #[test]
+    fn setting_a_multi_page_net_private_splits_other_pages_and_undoes_in_one_step()
+    -> Result<(), Error> {
+        let mut s = Session::default();
+        let sheet1 =
+            s.execute("schematic.new_sheet", json!({"name": "Page 1"}), None)?["result"]["id"]
+                .as_u64()
+                .ok_or_else(missing)?;
+        let r1 = s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"R1","value":"1k","position":{"x":10.0,"y":10.0},"sheet":0}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let r2 = s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"R2","value":"1k","position":{"x":10.0,"y":10.0},"sheet":sheet1}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let net = s.execute("net.create", json!({"name":"SIG"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "net.connect",
+            json!({"net":net,"pins":[{"component":r1,"pin":"1"},{"component":r2,"pin":"1"}]}),
+            None,
+        )?;
+        assert!(
+            s.execute("net.set_private", json!({"id":net,"private":true}), None)
+                .is_err(),
+            "multi-page net requires keep_page"
+        );
+        let out = s.execute(
+            "net.set_private",
+            json!({"id":net,"private":true,"keep_page":0}),
+            None,
+        )?;
+        assert_eq!(out["result"]["private"], json!(true));
+        let split = out["result"]["split"].as_array().ok_or_else(missing)?;
+        assert_eq!(split.len(), 1);
+        assert_eq!(
+            net_named(&s, "SIG").len(),
+            2,
+            "each page now has its own private SIG"
+        );
+        assert!(s.project.nets.iter().all(|n| n.private));
+
+        // Placing a label named SIG on a bare wire must not join either private net.
+        bare_wire(&mut s, 30.0)?;
+        s.execute(
+            "label.place",
+            json!({"kind":"label","name":"SIG","position":{"x":5.0,"y":30.0}}),
+            None,
+        )?;
+        assert_eq!(
+            net_named(&s, "SIG").len(),
+            3,
+            "new public SIG stays separate"
+        );
+
+        // Setting the original private net public again joins it to the public SIG in one undo step.
+        let pub_out = s.execute("net.set_private", json!({"id":net,"private":false}), None)?;
+        assert!(pub_out["result"]["merged_into"].is_u64());
+        assert_eq!(net_named(&s, "SIG").len(), 2, "merged back into public SIG");
+
+        s.undo()?;
+        assert_eq!(
+            net_named(&s, "SIG").len(),
+            3,
+            "one undo restores the private net"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn power_global_and_port_nets_cannot_be_set_private() -> Result<(), Error> {
+        let mut s = Session::default();
+        s.execute(
+            "label.place",
+            json!({"kind":"power","name":"VCC","style":"bar","position":{"x":5.0,"y":5.0}}),
+            None,
+        )?;
+        let vcc = net_named(&s, "VCC")[0];
+        assert!(
+            s.execute("net.set_private", json!({"id":vcc,"private":true}), None)
+                .is_err()
+        );
+        let sig = s.execute("net.create", json!({"name":"SIG"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "label.place",
+            json!({"kind":"global","net":sig,"position":{"x":5.0,"y":10.0}}),
+            None,
+        )?;
+        assert!(
+            s.execute("net.set_private", json!({"id":sig,"private":true}), None)
+                .is_err()
+        );
+        Ok(())
+    }
 }
