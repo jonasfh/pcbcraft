@@ -1,4 +1,14 @@
-//! Bounded KiCad library readers. Geometry is millimetres in screen (y-down) coordinates.
+//! Crate root: symbol and footprint types read from library interchange files.
+//! Submodule parsers and online sources live beside this file; types here are shared.
+//!
+//! # Rules
+//! - Coordinates are millimetres in screen (y-down) space unless a field says otherwise.
+//! - Parsed structs keep `raw_source` and `unsupported` for faithful export.
+//!
+//! # Dependencies
+//! - crates/library/src/reader.rs
+//! - crates/library/src/sexpr.rs
+//! - crates/library/src/sources.rs
 pub mod cad;
 pub mod cad_cache;
 pub mod component_kind;
@@ -57,6 +67,7 @@ pub mod source_hosts;
 pub mod source_log;
 #[cfg(not(target_arch = "wasm32"))]
 mod source_sign;
+/// Online and fixture part sources (`PartSource` and distributor adapters).
 pub mod sources;
 pub mod static_registry;
 mod symbol_check;
@@ -176,20 +187,31 @@ pub use wrl::{read_wrl_file, read_wrl_mesh};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SymbolDefinition {
+    /// Symbol name; must be unique within the library file.
     pub name: String,
+    /// Default reference prefix, for example `U` or `R`.
     pub reference: String,
+    /// Default value property from the symbol.
     pub value: String,
+    /// Description property from the symbol.
     pub description: String,
+    /// Keyword string used when searching the library.
     pub keywords: String,
+    /// Default footprint filter string from the symbol.
     pub footprint: String,
     /// Name of the collection this part belongs to, for example "Common
     /// parts". Empty means the part has no set and is listed on its own.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub set: String,
+    /// Pins across all units and alternate bodies.
     pub pins: Vec<SymbolPin>,
+    /// Body graphics, each tied to a unit and alternate body index.
     pub graphics: Vec<UnitGraphic>,
+    /// Parent symbol name when this definition extends another symbol.
     pub extends: Option<String>,
+    /// Original interchange text kept for round-trip export.
     pub raw_source: String,
+    /// Source constructs the reader recorded but does not model.
     pub unsupported: Vec<String>,
     /// Unknown S-expression snippets from the source file, re-emitted on export.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -211,14 +233,21 @@ pub struct SymbolDefinition {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SymbolPin {
+    /// Pin number as written in the library file.
     pub number: String,
+    /// Pin name from the library file.
     pub name: String,
+    /// Connection point in y-down millimetres.
     pub position: Point,
     /// KiCad angle, counterclockwise in a y-up Cartesian frame.
     pub angle: f64,
+    /// Stem length from `position` toward the symbol body.
     pub length: f64,
+    /// Electrical type token from the interchange format.
     pub electrical_type: String,
+    /// Symbol unit index this pin belongs to.
     pub unit: u32,
+    /// Alternate body index within the unit.
     pub body_style: u32,
     /// File token after the electrical type: line, inverted, clock, and the
     /// other standard shape keywords. Not the unit alternate-body index.
@@ -247,6 +276,7 @@ pub const PIN_GRAPHICAL_STYLES: &[&str] = &[
     "non_logic",
 ];
 impl SymbolPin {
+    /// True when `style` is a known pin graphical decoration token.
     pub fn graphical_style_supported(style: &str) -> bool {
         PIN_GRAPHICAL_STYLES.contains(&style)
     }
@@ -434,8 +464,11 @@ impl SymbolPin {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UnitGraphic {
+    /// Symbol unit index for this graphic.
     pub unit: u32,
+    /// Alternate body index within the unit.
     pub body_style: u32,
+    /// Bounded primitive drawn for this unit and body.
     pub primitive: Graphic,
 }
 /// A bounded graphic primitive from a symbol or footprint.
@@ -454,44 +487,78 @@ pub struct UnitGraphic {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Graphic {
+    /// Straight stroke between two points.
     Line {
+        /// Start point in y-down millimetres.
         start: Point,
+        /// End point in y-down millimetres.
         end: Point,
+        /// Stroke width in millimetres.
         width: f64,
+        /// Layer name from the interchange file.
         layer: String,
     },
+    /// Axis-aligned rectangle outline or fill.
     Rectangle {
+        /// One corner in y-down millimetres.
         start: Point,
+        /// Opposite corner in y-down millimetres.
         end: Point,
+        /// Outline width in millimetres.
         width: f64,
+        /// Fill mode token from the interchange file.
         fill: String,
+        /// Layer name from the interchange file.
         layer: String,
     },
+    /// Circle or ring on a layer.
     Circle {
+        /// Centre in y-down millimetres.
         center: Point,
+        /// Radius in millimetres.
         radius: f64,
+        /// Outline width in millimetres.
         width: f64,
+        /// Fill mode token from the interchange file.
         fill: String,
+        /// Layer name from the interchange file.
         layer: String,
     },
+    /// Circular arc through three points.
     Arc {
+        /// Arc start in y-down millimetres.
         start: Point,
+        /// Point on the arc between start and end.
         mid: Point,
+        /// Arc end in y-down millimetres.
         end: Point,
+        /// Stroke width in millimetres.
         width: f64,
+        /// Layer name from the interchange file.
         layer: String,
     },
+    /// Open or closed polyline.
     Polyline {
+        /// Vertices in order, y-down millimetres.
         points: Vec<Point>,
+        /// Stroke width in millimetres.
         width: f64,
+        /// Fill mode token from the interchange file.
         fill: String,
+        /// Layer name from the interchange file.
         layer: String,
     },
+    /// Text label on a layer.
     Text {
+        /// Anchor position in y-down millimetres.
         position: Point,
+        /// Rotation in degrees from the interchange file.
         angle: f64,
+        /// Literal text content.
         text: String,
+        /// Text size as (width, height) in millimetres.
         size: Point,
+        /// Layer name from the interchange file.
         layer: String,
     },
 }
@@ -509,7 +576,9 @@ pub enum Graphic {
 /// - Assume pin order is meaningful; nets are unordered.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionNet {
+    /// Net name from the routing session file.
     pub name: String,
+    /// Pins on the net as (reference designator, pin number) pairs.
     pub pins: Vec<(String, String)>,
 }
 /// A footprint definition parsed from the interchange format.
@@ -528,10 +597,15 @@ pub struct SessionNet {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FootprintDefinition {
+    /// Footprint name; unique within the library file.
     pub name: String,
+    /// Description from footprint properties.
     pub description: String,
+    /// Keyword string used when searching the library.
     pub keywords: String,
+    /// Copper pads on the footprint.
     pub pads: Vec<FootprintPad>,
+    /// Outline and documentation graphics on the footprint.
     pub graphics: Vec<Graphic>,
     /// A 3D model reference when the footprint carries one. The transform is
     /// kept exactly as the source states it; this tool records and re-emits
@@ -548,7 +622,9 @@ pub struct FootprintDefinition {
     /// width, depth and height instead of pad-derived defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub box_body: Option<FootprintBoxBody>,
+    /// Original interchange text kept for round-trip export.
     pub raw_source: String,
+    /// Source constructs the reader recorded but does not model.
     pub unsupported: Vec<String>,
     /// Unknown S-expression snippets from the source file, re-emitted on export.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
