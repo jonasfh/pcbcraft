@@ -1,10 +1,7 @@
-//! Repository automation. Every CI job calls one of these subcommands, so a
-//! failing job can be reproduced locally with the same command.
-//!
+//! CI `cargo xtask` subcommands; replay any workflow job locally.
 //! # Rules
-//! - Every CI job calls one subcommand; add the subcommand here before the job.
-//! - Subcommands print what they run and fail with a non-zero exit code.
-//!
+//! - One subcommand per CI job.
+//! - Print the command; exit non-zero on failure.
 //! # Dependencies
 //! - .github/workflows/ci.yml
 //! - docs/ci.md
@@ -14,9 +11,8 @@
 //! - xtask/src/status_data.rs
 //! - xtask/src/i18n.rs
 //! - xtask/src/a11y.rs
-//!
 //! # Do not
-//! - Add a CI step that has no `cargo xtask` command behind it.
+//! - Add a CI step with no matching `cargo xtask` subcommand.
 mod a11y;
 mod changeset;
 mod compliance_lists;
