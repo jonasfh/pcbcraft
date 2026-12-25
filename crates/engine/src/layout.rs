@@ -1,12 +1,12 @@
-//! `layout.report` and related layout commands; placement and wirelength are read-only unless a command applies or polishes.
+//! Layout report and placement commands. Report and suggest change nothing.
 //!
 //! # Rules
-//! - `scope` is required; an empty scope is refused (`crates/engine/src/scope.rs`).
-//! - `layout.report` is read-only JSON in stable order; numbers round to 0.0001 mm.
-//! - Part boxes are pad and graphic extents on the board side; gap checks use those boxes.
-//! - Alignment groups are two or more in-scope parts with centres on one x or y within `ALIGN_TOLERANCE_MM`.
-//! - Wirelength uses `crates/engine/src/wirelength.rs`; `unrouted_mm` is open copper length; `unrouted` counts open airwires (`crates/rules/src/lib.rs`).
-//! - `layout.place_suggest` scores candidates only; `layout.place_apply` and `layout.place_polish` mutate in one undo step.
+//! - `scope` is required and an empty scope is refused (`crates/engine/src/scope.rs`).
+//! - Report output is JSON in stable order, with numbers rounded to 0.0001 mm.
+//! - Part boxes are pad and graphic extents. Gaps compare boxes on the same board side.
+//! - Alignment groups are two or more parts with centres within `ALIGN_TOLERANCE_MM` on x or y.
+//! - `unrouted_mm` is open copper length and `unrouted` counts open airwires.
+//! - `layout.place_apply` refuses a stale revision when one is passed.
 //!
 //! # Dependencies
 //! - crates/engine/src/scope.rs
