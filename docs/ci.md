@@ -205,12 +205,12 @@ lines. The tracker is `wdunn001/pcbcraft`.
   (not committed). `--refresh` rewrites the snapshot with about 10 GitHub API requests
   (`GITHUB_TOKEN` is used when set); if the refresh fails the cached snapshot is used and
   the output says `stale: true`. `--no-network` refuses `--refresh` and reads git plus
-  the fixtures only.
+  the cached snapshot only.
 - Merge evidence comes from `git log --first-parent` of the checkout. Issue numbers
   come from an `Issues:` line in the merge body, then `(#N)` in the subject. A snapshot
   pull with the same merge sha fills the numbers when the commit message names none.
 - CI proof is the first completed green run on the merge commit or a later main commit.
-  The recorded runs live in `xtask/tests/fixtures/status/ci-runs.json`.
+  The runs come from the snapshot. With no recorded runs, nothing counts as Built.
 - Releases come from `git tag --list 'v*'` and `git merge-base --is-ancestor`. With no
   tags, `source.latest_release` is null and nothing is released.
 - The ROADMAP timeline replays `git log --format=%H%x09%cs -- ROADMAP.md`, one point

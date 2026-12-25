@@ -655,3 +655,32 @@ fn old_stale_snapshot_fails_the_run() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn an_offset_commit_date_is_converted_to_utc() -> Result<(), String> {
+    let tmp = std::env::temp_dir().join(format!("pcbcraft_status_offset_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let git = |args: &[&str]| -> Result<(), String> {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(&tmp)
+            .env("GIT_COMMITTER_DATE", "2026-10-29T23:30:00-05:00")
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+        }
+        Ok(())
+    };
+    git(&["init"])?;
+    git(&["commit", "--allow-empty", "-m", "late evening"])?;
+    git(&["tag", "-a", "v0.1.0", "-m", "first"])?;
+    let merges = crate::status_git::first_parent_merges(&tmp)?;
+    let tags = crate::status_git::release_tags(&tmp)?;
+    let _ = std::fs::remove_dir_all(&tmp);
+    assert_eq!(merges[0].merged_at, "2026-10-30T04:30:00Z");
+    assert_eq!(tags[0]["published_at"], "2026-10-30T04:30:00Z");
+    Ok(())
+}

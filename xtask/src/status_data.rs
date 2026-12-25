@@ -25,7 +25,6 @@
 //! - xtask/src/status_schema.rs
 //! - xtask/src/status_git.rs
 //! - xtask/tests/fixtures/status/snapshot.json
-//! - xtask/tests/fixtures/status/ci-runs.json
 //!
 //! # Do not
 //! - Call the network from a test or from a run without `--refresh`.
@@ -1365,21 +1364,6 @@ fn apply_git_evidence(root: &Path, snap: &mut Value) -> Result<(), String> {
             "timeline".to_string(),
             crate::status_git::roadmap_timeline(root)?,
         );
-        if obj
-            .get("runs")
-            .and_then(Value::as_array)
-            .map(|a| a.is_empty())
-            .unwrap_or(true)
-        {
-            let fixture = root.join("xtask/tests/fixtures/status/ci-runs.json");
-            if fixture.is_file() {
-                let text = std::fs::read_to_string(&fixture)
-                    .map_err(|e| format!("{}: {e}", fixture.display()))?;
-                let runs: Value =
-                    serde_json::from_str(&text).map_err(|e| format!("ci-runs.json: {e}"))?;
-                obj.insert("runs".to_string(), runs);
-            }
-        }
     }
     Ok(())
 }
@@ -1388,7 +1372,8 @@ fn apply_git_evidence(root: &Path, snap: &mut Value) -> Result<(), String> {
 ///
 /// # Rules
 /// - Without `--refresh` nothing touches the network.
-/// - `--no-network` refuses `--refresh` and reads git plus the fixtures.
+/// - `--no-network` refuses `--refresh` and reads git plus the cached snapshot.
+/// - A snapshot with no CI runs proves nothing; no test fixture stands in for them.
 /// - A failed refresh falls back to the cached snapshot and marks the output `stale`.
 /// - `--check FILE` only validates an existing output against the schema.
 pub fn run(args: &[String], root: &Path) -> Result<(), String> {

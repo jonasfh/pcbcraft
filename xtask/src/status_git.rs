@@ -52,19 +52,9 @@ pub fn is_git_repo(root: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Turns `2026-10-29T16:19:10+00:00` (or already-Z) into `...Z`.
-fn utc_stamp(raw: &str) -> String {
-    let t = raw.trim();
-    if t.ends_with('Z') {
-        return t.to_string();
-    }
-    if let Some(head) = t.get(..19)
-        && (t.contains('+') || t.rfind('-').map(|i| i > 10).unwrap_or(false))
-    {
-        return format!("{head}Z");
-    }
-    t.to_string()
-}
+/// `git` date format for UTC stamps. `format-local` converts the committer's offset
+/// into the `TZ` of the process, which `git` sets to UTC.
+const UTC_FORMAT: &str = "format-local:%Y-%m-%dT%H:%M:%SZ";
 
 /// Issue numbers named by a merge message.
 ///
@@ -152,7 +142,8 @@ pub fn first_parent_merges(root: &Path) -> Result<Vec<GitMerge>, String> {
             "log",
             "--first-parent",
             "--reverse",
-            "--format=%H%x00%cI%x00%s%x00%b%x1e",
+            &format!("--date={UTC_FORMAT}"),
+            "--format=%H%x00%cd%x00%s%x00%b%x1e",
         ],
     )?;
     let mut out = Vec::new();
@@ -163,7 +154,7 @@ pub fn first_parent_merges(root: &Path) -> Result<Vec<GitMerge>, String> {
         }
         let mut parts = rec.splitn(4, '\0');
         let sha = parts.next().unwrap_or("").trim().to_string();
-        let date = utc_stamp(parts.next().unwrap_or(""));
+        let date = parts.next().unwrap_or("").trim().to_string();
         let subject = parts.next().unwrap_or("").to_string();
         let body = parts.next().unwrap_or("").to_string();
         if sha.is_empty() {
@@ -271,7 +262,7 @@ pub fn release_tags(root: &Path) -> Result<Vec<Value>, String> {
         root,
         &[
             "for-each-ref",
-            "--format=%(refname:short)%09%(creatordate:iso-strict)",
+            &format!("--format=%(refname:short)%09%(creatordate:{UTC_FORMAT})"),
             "refs/tags/v*",
         ],
     )?;
@@ -283,7 +274,7 @@ pub fn release_tags(root: &Path) -> Result<Vec<Value>, String> {
         if tag.is_empty() {
             continue;
         }
-        out.push(json!({"tag": tag, "published_at": utc_stamp(date)}));
+        out.push(json!({"tag": tag, "published_at": date}));
     }
     Ok(out)
 }
