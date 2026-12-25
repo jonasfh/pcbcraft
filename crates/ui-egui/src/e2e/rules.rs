@@ -613,7 +613,7 @@ fn a_newcomer_cannot_apply_a_profile_until_its_connections_exist() -> Result<(),
     let ctx = egui::Context::default();
     open_usb_preview(&ctx, &mut app)?;
     assert!(
-        paints_text_tall(&ctx, &mut app, "no connection matches USB_*")?,
+        paints_text_tall(&ctx, &mut app, "Class USB: no connection matches USB_*")?,
         "the preview says nothing matches yet"
     );
     tap_id(&ctx, &mut app, "button:Apply profile")?;
