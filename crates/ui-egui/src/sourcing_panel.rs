@@ -1,12 +1,6 @@
 //! The Sourcing section of a part's Properties: maker, numbers, lifecycle and suppliers.
-//!
-//! Context: issues #227 and #804. The section edits `Component::sourcing`, the typed
-//! record the bill of materials reads. It sits under Manufacturing in `part_properties`.
-//! Local rules: every edit is one engine command (`component.set_sourcing`,
-//! `component.set_supplier`); a text box commits on Enter or when it loses focus; every
-//! control has a tooltip and an accessible name from the catalog. The text being typed
-//! lives in egui memory keyed by part and field, so no `App` field is added; it resets
-//! whenever the document value changes (undo, redo, import).
+//! The section edits `Component::sourcing` for the bill of materials.
+//! Edits use `component.set_sourcing` or `component.set_supplier`. Draft text lives in egui memory keyed by part and field.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/ui_kit/section.rs, form_row.rs, button.rs
