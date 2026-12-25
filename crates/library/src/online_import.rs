@@ -4,6 +4,7 @@
 //! # Rules
 //! - Pick the symbol by name from the fetched file; do not guess.
 //! - Keep a footprint 3D reference only when the model file was fetched and cached.
+//!   It then points at the cached file and keeps its transform.
 //! - Open-library callers use [`crate::open_import::import_open`] and `fetch_3d` for models.
 //! - Validate every definition here so bad files fail before the engine runs.
 //! - Footprint-only import uses [`generic_symbol_for`] so pads and pins stay aligned.

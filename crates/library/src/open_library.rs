@@ -63,7 +63,8 @@ pub enum FetchError {
 /// # Rules
 /// - Plain GET with no credentials or cookies; refuse answers over [`MAX_FILE_BYTES`].
 /// - Map HTTP 404 to [`FetchError::NotFound`] and 429 to [`FetchError::RateLimited`].
-/// - Non-blocking transports return [`FetchError::Pending`]; poll again next frame.
+/// - Non-blocking transports return [`FetchError::Pending`], so ask again next frame.
+///   `WebTransport::waiting` in crates/library/src/web_transport.rs says when to stop.
 ///
 /// # Do not
 /// - Retry in a loop; the source decides what to do with a failure.

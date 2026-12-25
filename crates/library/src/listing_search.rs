@@ -1,6 +1,6 @@
 //! One search across the project, installed libraries, samples, open library
-//! and distributors. Providers normalize answers to [`PartListing`] records,
-//! merge them, dedupe by manufacturer part number and rank.
+//! and distributors. This file turns each answer into [`PartListing`] records,
+//! merges them, drops repeated manufacturer part numbers and ranks the rest.
 //!
 //! # Rules
 //! - No network, keys or files here. Providers wrap `PartSource`, `OpenLibrarySource`, or parsed symbols.
