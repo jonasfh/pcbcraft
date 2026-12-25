@@ -143,6 +143,8 @@ pub(crate) struct Dock {
     pub(crate) series: crate::library_dock_series::SeriesState,
     /// The resistor or capacitor generator being configured, if any.
     pub(crate) passive: crate::library_dock_passive::PassiveState,
+    /// The "Add a downloaded file" area.
+    pub(crate) drop: crate::library_drop::DropState,
     /// Folders to read instead of the user's installed ones (tests).
     pub(crate) roots: Option<Vec<std::path::PathBuf>>,
     sent: String,
@@ -230,6 +232,7 @@ impl Default for Dock {
             tag: None,
             series: Default::default(),
             passive: Default::default(),
+            drop: Default::default(),
             roots: None,
             sent: String::new(),
             wanted: String::new(),
@@ -510,6 +513,7 @@ impl App {
         ui.add_space(6.0);
         self.dock_chips(ui);
         ui.add_space(4.0);
+        self.dock_file_drop(ui);
         let want_installed =
             !self.dock.hide_installed && (!query.is_empty() || !self.dock.kinds.is_empty());
         let signature = if want_installed {
