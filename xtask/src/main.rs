@@ -1,7 +1,9 @@
-//! CI `cargo xtask` subcommands; replay any workflow job locally.
+//! CI `cargo xtask` subcommands. Replay any workflow job locally.
+//!
 //! # Rules
-//! - One subcommand per CI job.
-//! - Print the command; exit non-zero on failure.
+//! - One subcommand per CI job. Add the subcommand before the job.
+//! - Print the command and exit non-zero on failure.
+//!
 //! # Dependencies
 //! - .github/workflows/ci.yml
 //! - docs/ci.md
@@ -11,6 +13,7 @@
 //! - xtask/src/status_data.rs
 //! - xtask/src/i18n.rs
 //! - xtask/src/a11y.rs
+//!
 //! # Do not
 //! - Add a CI step with no matching `cargo xtask` subcommand.
 mod a11y;

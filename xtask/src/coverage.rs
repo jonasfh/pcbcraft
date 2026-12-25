@@ -1,8 +1,8 @@
-//! Coverage gate: `cargo-llvm-cov` tests against `ci/coverage.json` and the baseline lcov file.
+//! Coverage gate: checks `cargo-llvm-cov` lcov output against `ci/coverage.json` and the baseline.
 //!
 //! # Rules
-//! - Exclusions match `ci/coverage.json`; strip `#[cfg(test)]` when reading source.
-//! - Baseline updates only with `--bless`.
+//! - Only `ci/coverage.json` exclusions apply, each with a reason. Test modules are stripped.
+//! - `ci/coverage-baseline.json` is rewritten only with `--bless`.
 //! - `workspace` or `patch` minimum, plus per-crate ratchet.
 //!
 //! # Dependencies
