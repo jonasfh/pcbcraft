@@ -122,7 +122,7 @@ These are the shipping defaults, not a full user keymap.
 
 ## Screen readers
 
-The desktop app hands its controls to the screen reader through AccessKit, so Narrator on Windows and VoiceOver on macOS can read the buttons, menus, tabs and settings by name. Linux support is not claimed yet. The canvas buttons Fit, Move and Rotate have names too. Nothing is sent until a screen reader asks, so the app costs nothing extra for everyone else.
+The desktop app hands its controls to the screen reader through AccessKit, so Narrator on Windows and VoiceOver on macOS can read the buttons, menus, tabs and settings by name. Linux support is not claimed yet. The canvas buttons Fit, Move and Rotate have names too. Nothing is sent until a screen reader asks, so the app costs nothing extra for everyone else. The WCAG 2.2 map is in [accessibility-wcag.md](accessibility-wcag.md).
 
 ## Contribute
 
@@ -144,4 +144,5 @@ Every pull request also adds one change file under `.changes/`
 | Crate layers | [architecture.md](architecture.md) |
 | How the first subset was checked | [validation.md](validation.md) |
 | Adapted code and library licenses | [ATTRIBUTION.md](../ATTRIBUTION.md) |
+| WCAG 2.2 map | [accessibility-wcag.md](accessibility-wcag.md) |
 | Doc map | [README.md](README.md) |
