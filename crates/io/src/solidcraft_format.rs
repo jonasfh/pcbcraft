@@ -3,7 +3,8 @@
 //! - Read and write meshes, components, occurrences, appearances, materials, metadata.
 //! - Writers declare [`SUPPORTED_FORMAT`] (`solidcraft/22`). Frame is mm, Z up.
 //! - Keep unknown JSON keys in side maps across a read then write.
-//! - Blobs at `blobs/{sha256}.{ext}`. `SCMESH01` is magic, counts, f64 xyz, u32 indices.
+//! - Blobs at `blobs/{sha256}.{ext}`.
+//! - `SCMESH01` is magic, two u64 counts, little-endian f64 positions, u32 indices.
 //! - Cap [`MAX_CONTAINER_ENTRIES`] and [`MAX_CONTAINER_EXPANDED`]. Refuse unsafe names. Check hashes.
 //! # Dependencies
 //! - crates/io/src/lib.rs (io crate root)

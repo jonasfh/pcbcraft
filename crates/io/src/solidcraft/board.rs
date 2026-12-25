@@ -2,7 +2,9 @@
 //! # Rules
 //! - Format is [`SOLIDCRAFT_FORMAT`]. Frame matches [`crate::BoardMesh`] (mm, Z up).
 //! - Board bodies sit in the root. Each footprint is a component named by reference.
-//! - Transforms are rigid. Model pose bakes into the mesh. Metadata uses [`SOLIDCRAFT_METADATA_KEY`].
+//! - Transforms are rigid. Model pose bakes into the mesh.
+//! - Metadata uses [`SOLIDCRAFT_METADATA_KEY`] and is keyed by body name.
+//! - The reference designator is the match key on re-import. A change to either key breaks re-import.
 //! # Dependencies
 //! - crates/io/src/board_mesh.rs ([`BoardMesh`], [`MeshPart`], [`crate::model_matrix`])
 //! - crates/doc/src/lib.rs (`Project`, `Footprint`)
