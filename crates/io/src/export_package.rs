@@ -1,24 +1,12 @@
 //! Export packages: name templates, the writer table and the package builder.
-//!
-//! Context: issue #224 (child of #214). A package is a `PackageDef` record
-//! (`crates/doc/src/package_def.rs`); this module turns one into bytes. It expands the
-//! name templates, runs each content through the existing writers, and hands the files to
-//! the deterministic ZIP writer in `package.rs` (manifest first, fixed stamps, 256 file cap).
-//!
-//! Local rules:
-//! - [`CONTENT_FORMATS`] is the only list of writer ids. A format whose writer does not
-//!   exist yet is listed as unavailable with its reason and the issue that tracks it; a
-//!   package that uses one is unavailable and never builds a partial file set.
-//! - An option a format does not know is refused, never ignored.
-//! - Nothing here reads the clock. `{date}` and `{rev}` come from the project's own
-//!   metadata, so two exports of one design are byte-identical.
-//!
+//! # Rules
+//! - A `PackageDef` becomes a ZIP. [`CONTENT_FORMATS`] lists writer ids. A missing writer makes the package unavailable. Unknown options are refused. `{date}` and `{rev}` come from project metadata.
 //! # Dependencies
 //! - crates/doc/src/package_def.rs (`PackageDef`, `check_template`)
 //! - crates/io/src/package.rs (`package_zip`, `package_manifest`, `PackageEntry`)
-//! - crates/io/src/lib.rs (the writers), crates/io/src/gerber_job.rs (`gerber_job_at`)
+//! - crates/io/src/lib.rs (the writers)
+//! - crates/io/src/gerber_job.rs (`gerber_job_at`)
 //! - crates/io/data/packages.json (the bundled records)
-//!
 //! # Do not
 //! - Add a writer id without a row in [`CONTENT_FORMATS`] and a branch in `render_content`.
 //! - Read the wall clock or the file system while building.

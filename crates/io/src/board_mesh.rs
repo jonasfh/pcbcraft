@@ -1,21 +1,13 @@
-//! Pure 3D mesh builder for the board. No rendering and no UI types: the
-//! engine, the MCP server and any later viewer read the same triangle lists.
-//!
-//! Frame: x and y are the board's own millimetre coordinates (the same ones
-//! the STEP and VRML writers use), z is up. The bottom face of the board
-//! slab sits at z = 0 and the top face at z = board thickness. Every triangle
-//! winds counter-clockwise when seen from outside its solid.
-//!
-//! What it builds: the board slab with its outline, circular cutouts,
-//! unplated holes, via and pad drills; top and bottom copper (pads, tracks,
-//! vias, poured zones, fiducials, net ties) as thin prisms; a solder mask
-//! sheet with pad openings; silk strokes; and one body per placed footprint.
-//! Bodies come from [`crate::parametric_body`] (footprint name, stored
-//! description, then pad pattern), with leads and pin-1 marks. A footprint
-//! that references a model carries the exact placement matrix ([`model_matrix`]),
-//! and [`with_models`] swaps the parametric mesh for the loaded model's triangles.
-//!
-//! Limits are explicit: [`BoardMesh::warnings`] says what was skipped and why.
+//! Pure 3D mesh builder for the board. No rendering. No UI types.
+//! # Rules
+//! - Engine, MCP and later viewers share the triangle lists.
+//! - x and y are board millimetres, matching the STEP and VRML writers. z is up.
+//! - The slab sits from z = 0 to board thickness. Triangles wind counter-clockwise from outside.
+//! - The mesh holds the slab, holes, copper prisms, mask, silk and one body per footprint.
+//! - [`crate::parametric_body`] builds bodies with leads and pin-1 marks.
+//! - [`model_matrix`] and [`with_models`] place loaded models. [`BoardMesh::warnings`] names skips.
+//! # Dependencies
+//! - crates/io/src/parametric_body.rs (parametric footprint bodies)
 #[path = "board_mesh_bench.rs"]
 mod board_mesh_bench;
 use crate::mesh_material::{MaterialClass, parametric_body_material};
