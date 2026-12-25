@@ -1,4 +1,13 @@
 //! Read-only library-quality checks on authored footprints.
+//!
+//! # Rules
+//! - Checks only read the definition; they return findings and never mutate pads or graphics.
+//! - Stable `code` strings on each finding are part of the library contract.
+//!
+//! # Dependencies
+//! - crates/library/src/lib.rs `FootprintDefinition`, `Graphic`, `Model3D`
+//! - crates/library/src/footprint_pad_outline.rs `pad_outline_closed`, `pad_outlines_overlap`
+//! - crates/geom/src/lib.rs segment and polygon helpers
 use crate::footprint_pad_outline::{pad_outline_closed, pad_outlines_overlap};
 use crate::{FootprintDefinition, Graphic, Model3D};
 use pcbcraft_geom::{Point, point_in_polygon, polygon_edges, segments_cross};
@@ -28,15 +37,14 @@ const REFDES_LAYER: &str = "F.Fab";
 /// - `Error` findings must be fixed before the footprint can be published.
 /// - `Warning` findings are advisory and may be accepted by the library owner.
 ///
-/// # Dependencies
-/// - crates/library/src/footprint_check.rs None.
-///
 /// # Do not
 /// - Add intermediate severity levels; the two-tier model is intentional.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FindingSeverity {
+    /// Must be fixed before the footprint is treated as library quality.
     Error,
+    /// Advisory; the library owner may accept the footprint anyway.
     Warning,
 }
 
@@ -47,16 +55,17 @@ pub enum FindingSeverity {
 /// - `severity` indicates how critical the issue is
 /// - `message` and `hint` describe the problem and fix
 ///
-/// # Dependencies
-/// - crates/library/src/footprint_check.rs `FindingSeverity`
-///
 /// # Do not
 /// - Change `code` values without updating all callers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FootprintFinding {
+    /// Stable machine-readable id (for example `lib_pad_overlap`).
     pub code: String,
+    /// How critical the issue is for publication.
     pub severity: FindingSeverity,
+    /// Plain sentence describing the problem.
     pub message: String,
+    /// Suggested fix shown beside the message.
     pub hint: String,
 }
 
