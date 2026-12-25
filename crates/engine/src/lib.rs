@@ -4442,11 +4442,12 @@ pub(crate) fn allocate(next: &mut Id) -> Result<Id, Error> {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Parameters of `component.add`: place a new component on the board.
+/// Parameters of `component.add`: place a new schematic component from a palette kind.
 ///
 /// # Rules
-/// - `kind` must be `component`, `footprint`, or `schematic`.
-/// - Position must be within board bounds.
+/// - `kind` must be a known template kind or another valid component kind except `library`.
+/// - Optional reference is auto-numbered; optional rotation must be finite and is normalized mod 360.
+/// - Optional sheet id must exist when it is not the main page.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -4463,13 +4464,14 @@ struct Add {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Parameters of `library.place`: place a component from a library file.
+/// Parameters of `component.place_library`: place one symbol loaded from a library file.
 ///
 /// # Rules
-/// - `path` must be a valid library file path.
-/// - `symbol` must exist in the library.
+/// - Path resolves through the project library table; the symbol name must exist in that file.
+/// - Optional sheet id must exist when it is not the main page.
 ///
 /// # Dependencies
+/// - crates/engine/src/library.rs
 /// - crates/doc/src/lib.rs
 struct PlaceLibrary {
     path: String,
@@ -4699,12 +4701,13 @@ fn translate_object(p: &mut Project, id: Id, dx: f64, dy: f64) -> Result<(), Err
 fn footprint_locked(project: &pcbcraft_doc::Project, id: Id) -> bool {
     project.is_locked(id)
 }
-/// Parameters of `footprint.assign`: assign a footprint library file to a part.
+/// Parameters of `footprint.assign`: attach a library footprint file to one component.
 ///
 /// # Rules
-/// - The part id must exist; the path must resolve to a valid footprint file.
+/// - The component id must exist; the path resolves and must load a valid footprint.
 ///
 /// # Dependencies
+/// - crates/engine/src/library.rs
 /// - crates/doc/src/lib.rs
 ///
 #[derive(Deserialize)]
@@ -4713,12 +4716,14 @@ struct AssignFootprint {
     id: Id,
     path: String,
 }
-/// Parameters of `footprint.assign_pattern`: assign a footprint pattern to multiple parts.
+/// Parameters of `footprint.assign_pattern`: assign one footprint to every matching reference.
 ///
 /// # Rules
-/// - The pattern string must match at least one part; the path must resolve to a valid footprint file.
+/// - Pattern is 1 to 64 bytes with `*` or `?`; path is 1 to 1024 bytes and must load a valid footprint.
+/// - Components whose pad numbers differ from the footprint are skipped; at least one assign is required.
 ///
 /// # Dependencies
+/// - crates/engine/src/library.rs
 /// - crates/doc/src/lib.rs
 ///
 #[derive(Deserialize)]
@@ -4727,12 +4732,14 @@ struct AssignPatternParams {
     pattern: String,
     path: String,
 }
-/// Parameters of `symbol.refresh`: reload a component symbol from its library source.
+/// Parameters of `symbol.refresh`: reload a library symbol onto every matching placed component.
 ///
 /// # Rules
-/// - The component id must exist and reference a library symbol.
+/// - Path is 1 to 1024 bytes; symbol name is 1 to 64 bytes.
+/// - Skips components whose pin numbers or units would change; at least one assign is required.
 ///
 /// # Dependencies
+/// - crates/engine/src/library.rs
 /// - crates/doc/src/lib.rs
 ///
 #[derive(Deserialize)]
@@ -4741,12 +4748,14 @@ struct RefreshSymbolParams {
     path: String,
     symbol: String,
 }
-/// Parameters of `footprint.refresh`: reload a footprint from its library source.
+/// Parameters of `footprint.refresh`: reload a footprint onto every matching placed component.
 ///
 /// # Rules
-/// - The footprint id must exist and reference a library footprint.
+/// - Send exactly one of `library` (table nickname) or `name` (project library footprint).
+/// - Skips components whose pad numbers would change; at least one assign is required.
 ///
 /// # Dependencies
+/// - crates/engine/src/library.rs
 /// - crates/doc/src/lib.rs
 ///
 #[derive(Deserialize)]
@@ -4755,12 +4764,13 @@ struct RefreshFootprintParams {
     library: Option<String>,
     name: Option<String>,
 }
-/// Parameters of `table.assign`: assign a spreadsheet to a part for parameter synchronization.
+/// Parameters of `footprint.assign_table`: assign footprints from reference-to-path rows.
 ///
 /// # Rules
-/// - The part id must exist; the path must resolve to a valid spreadsheet file.
+/// - The table needs 1 to 64 rows; each reference is 1 to 64 bytes without wildcards.
 ///
 /// # Dependencies
+/// - crates/io/src/lib.rs
 /// - crates/doc/src/lib.rs
 ///
 #[derive(Deserialize)]
@@ -4775,12 +4785,13 @@ struct AssignTableRow {
     reference: String,
     path: String,
 }
-/// Parameters of `file.assign`: attach a file reference to a part or footprint.
+/// Parameters of `footprint.assign_file`: load reference-to-footprint rows from a file and assign them.
 ///
 /// # Rules
-/// - The id must exist; the path must resolve to a valid file.
+/// - Path is 1 to 1024 bytes; file text is parsed as an assignment table.
 ///
 /// # Dependencies
+/// - crates/io/src/lib.rs
 /// - crates/doc/src/lib.rs
 ///
 #[derive(Deserialize)]
@@ -5158,11 +5169,11 @@ fn assign_to(
     }
     Some(())
 }
-/// Parameters of `object.move`: move an object to an absolute position.
+/// Parameters of `component.move`: set absolute position for a component or one unit.
 ///
 /// # Rules
-/// - The id must exist; the position must be in range; locked objects are refused.
-/// - Unit index is 0-based and must be valid for multi-unit components.
+/// - The component id must exist; unit defaults to 1 for the body position.
+/// - A non-default unit index must match a unit row on the component.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -5174,11 +5185,11 @@ struct Move {
     position: Point,
     unit: Option<u32>,
 }
-/// Parameters of `object.rotate`: rotate an object by a given number of degrees.
+/// Parameters of `component.rotate`: set rotation in degrees for a component or one unit.
 ///
 /// # Rules
-/// - The id must exist; degrees is a finite number; locked objects are refused.
-/// - Unit index is 0-based and must be valid for multi-unit components.
+/// - Degrees must be finite; the stored value is normalized with `rem_euclid(360)`.
+/// - Unit defaults to 1 for the body rotation.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -5190,10 +5201,10 @@ struct Rotate {
     degrees: f64,
     unit: Option<u32>,
 }
-/// Parameters of `object.set_value`: set the value field of a component, track, via, or text.
+/// Parameters of `component.value`: replace the value string on one component.
 ///
 /// # Rules
-/// - The id must exist; the value is a plain string with no length limit.
+/// - The component id must exist.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -5218,10 +5229,11 @@ struct SetKindParams {
     id: Id,
     kind: String,
 }
-/// Parameters of `object.set_name`: set the name field of a component, net, or layer.
+/// Parameters of `project.rename` and `net.create`: a plain name string.
 ///
 /// # Rules
-/// - The id must exist; the name is a plain string with no length limit.
+/// - `project.rename` stores the string as the project title.
+/// - `net.create` allocates a new net id and assigns `name`.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -5231,10 +5243,11 @@ struct SetKindParams {
 struct Name {
     name: String,
 }
-/// Parameters of `object.set_meta`: set a metadata field on a project object.
+/// Parameters of `project.set_meta`: set one project-level metadata entry.
 ///
 /// # Rules
-/// - The id must exist; the key is 1 to 64 bytes; the value is a JSON value.
+/// - Key is 1 to 32 lowercase ASCII letters, digits or underscores; value fits 4 KiB.
+/// - Duplicate key and value is refused; at most 16 metadata entries on the project.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -5245,10 +5258,12 @@ struct MetaParams {
     key: String,
     value: String,
 }
-/// Parameters of `parameter.set`: set a design parameter on a component, track, or via.
+/// Parameters of `parameter.set`: set a named design parameter and refresh every bound object.
 ///
 /// # Rules
-/// - The id must exist; the key is 1 to 64 bytes; the value is a JSON value.
+/// - Name must pass `valid_parameter_name`; value is finite within plus or minus 10000 mm.
+/// - Note fits 256 bytes; at most 128 parameters on the project.
+/// - Re-writes every object bound to the name in the same command.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -5261,10 +5276,11 @@ struct ParameterSetParams {
     #[serde(default)]
     note: Option<String>,
 }
-/// Parameters of `parameter.remove`: remove a design parameter from a component, track, or via.
+/// Parameters of `parameter.remove`: drop a named parameter from the project table.
 ///
 /// # Rules
-/// - The id must exist; the key is 1 to 64 bytes.
+/// - The name must exist; when objects still bind to it, `unbind` must be true or the command is refused.
+/// - Clears bindings for that name before removing the parameter row.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -5276,10 +5292,10 @@ struct ParameterRemoveParams {
     #[serde(default)]
     unbind: bool,
 }
-/// Parameters of `project.set_unit`: set the project measurement unit system.
+/// Parameters of `project.set_unit`: change the project unit label string.
 ///
 /// # Rules
-/// - Unit must be `mm` or `inches`.
+/// - Assigning the unit already in use is refused.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -5302,12 +5318,14 @@ struct ProjectSetUnitParams {
 struct ProjectSetAutoSyncParams {
     auto_sync: bool,
 }
-/// Parameters of `project.archive_path`: set the path for project archive backups.
+/// Parameters of `project.export_archive` and `project.import_archive`: a filesystem path for a zip archive.
 ///
 /// # Rules
-/// - The path must be writable and resolvable.
+/// - Export writes a project zip with an atomic write; import replaces the whole project from zip bytes.
+/// - I/O errors surface as `Error::Invalid`.
 ///
 /// # Dependencies
+/// - crates/io/src/lib.rs
 /// - crates/doc/src/lib.rs
 ///
 #[derive(Deserialize)]
@@ -5365,10 +5383,10 @@ fn laser_job_mirror_default() -> String {
 fn laser_job_isolation_default() -> f64 {
     0.05
 }
-/// Parameters of `object.meta_key`: get or list metadata keys on a project object.
+/// Parameters of `project.clear_meta`: remove one project metadata entry by key.
 ///
 /// # Rules
-/// - The id must exist; the key is optional for listing all keys.
+/// - The key must exist in `Project::meta` or the command is refused.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -5378,10 +5396,12 @@ fn laser_job_isolation_default() -> f64 {
 struct MetaKeyParams {
     key: String,
 }
-/// Parameters of `component.replace`: replace a component with a different part number.
+/// Parameters of `project.replace`: find and replace text across the project.
 ///
 /// # Rules
-/// - The id must exist; the new part number must resolve to a valid component definition.
+/// - `scope` is one of `all`, `components`, `nets`, `text`; any other value is refused.
+/// - A replacement equal to the search text is refused.
+/// - `dry_run` reports the hits without changing the project.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -5400,10 +5420,11 @@ struct ReplaceParams {
 fn replace_all_scope() -> String {
     "all".into()
 }
-/// Parameters of `wire.connect`: create a wire connection between two endpoints.
+/// Parameters of `net.connect` and `net.disconnect`: a net id and a list of pin references.
 ///
 /// # Rules
-/// - Both endpoints must be valid pad or point references; the net must exist or be creatable.
+/// - `net.connect` assigns up to 128 pins on an existing net; pins already on another net are refused.
+/// - `net.disconnect` requires 1 to 128 pins that are currently on the net.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -5414,10 +5435,10 @@ struct Connect {
     net: Id,
     pins: Vec<PinRef>,
 }
-/// Parameters of `copper.net`: assign a copper pour or plane to a net.
+/// Parameters of `copper.set_net`: move one track, via or zone to a different net.
 ///
 /// # Rules
-/// - The id must exist; the net name must be valid.
+/// - The copper id must exist; the net must exist; already on that net is refused.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -5679,11 +5700,26 @@ struct BusLabelSetParams {
 struct NoConnectParams {
     pin: PinRef,
 }
+/// Parameters of `net.unroute`: remove every track and via that carries one net.
+///
+/// # Rules
+/// - The net id must exist; the net must have at least one track or via or the command is refused.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NetUnrouteParams {
     net: Id,
 }
+/// Parameters of `track.cleanup`: remove zero-length segments and merge collinear tracks.
+///
+/// # Rules
+/// - Optional net and layer filters must name an existing net when set.
+/// - Stops with an error when too many segments would change at once.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TrackCleanupParams {
@@ -5692,18 +5728,40 @@ struct TrackCleanupParams {
     #[serde(default)]
     layer: Option<Layer>,
 }
+/// Parameters of `net.tie`: merge one net into another and delete the source net.
+///
+/// # Rules
+/// - Source and target must differ and both exist; every pin, wire, label and copper on the source moves to the target.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NetTieParams {
     source: Id,
     target: Id,
 }
+/// Parameters of `net.swap`: exchange the names of two nets.
+///
+/// # Rules
+/// - The two net ids must differ and both must exist.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NetSwapParams {
     id_a: Id,
     id_b: Id,
 }
+/// Parameters of `pins.set_all_no_connect` and `pins.clear_all_no_connect`: one component id.
+///
+/// # Rules
+/// - `pins.set_all_no_connect` flags every unconnected pin on the component; skips pins already wired or flagged.
+/// - `pins.clear_all_no_connect` removes every no-connect flag on that component.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ComponentRef {
@@ -6322,6 +6380,14 @@ struct StitchParams {
     #[serde(default = "default_stitch_spacing")]
     spacing: f64,
 }
+/// Parameters of `netclass.add`: create a net class with clearance, width and optional members.
+///
+/// # Rules
+/// - Name is 1 to 128 bytes and unique; clearance and width are finite, above 0 and at most 100 mm.
+/// - At most 256 nets; each net must exist and must not already belong to another class.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NetClassParams {
@@ -6513,6 +6579,13 @@ struct ClassSetParams {
 struct ClassRemoveParams {
     class: Id,
 }
+/// Parameters of `net.set_length`: set routed-length target and tolerance on one net.
+///
+/// # Rules
+/// - Target and tolerance are finite millimetre values up to 100000 when set; tolerance needs a target.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NetLengthParams {
@@ -7242,6 +7315,14 @@ struct NetlistPin {
     reference: String,
     pin: String,
 }
+/// Parameters of `component.find`: optional reference, value and kind filters for a read-only search.
+///
+/// # Rules
+/// - At least one filter field must be set; reference patterns need `*` or `?` and fit 1 to 64 bytes.
+/// - Value and kind filters are exact matches within their length limits.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FindParams {
@@ -7474,6 +7555,14 @@ fn set_component_field(
         (None, None) => Err(Error::Invalid("component has no such field".into())),
     }
 }
+/// Parameters of `part.attach_source`: record manufacturer, MPN and distributor fields on one component.
+///
+/// # Rules
+/// - Manufacturer and MPN must be non-empty after trim; string fields have documented byte limits without control characters.
+/// - Writes named component fields and adds library records for the source part.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AttachSourceParams {
@@ -7560,6 +7649,14 @@ fn bounded_record_id(id: &str) -> Result<(), Error> {
     }
     Ok(())
 }
+/// Parameters of `component.field`: set or clear one named field on a component.
+///
+/// # Rules
+/// - Name the part by exactly one of `id` or `reference`; key is 1 to 64 bytes.
+/// - Value at most 256 bytes; omit or null to clear; at most 32 fields per component.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FieldParams {
@@ -7616,12 +7713,26 @@ struct ComplianceFindingMuteParams {
     manufacturer: Option<String>,
     reason: String,
 }
+/// Parameters of `component.reference`: change the reference designator on one component.
+///
+/// # Rules
+/// - Reference is 1 to 64 bytes and must stay unique among components.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReferenceParams {
     id: Id,
     reference: String,
 }
+/// Parameters of `net.rename`: change the name of one net.
+///
+/// # Rules
+/// - Name is 1 to 128 bytes and must stay unique among nets.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RenameParams {
@@ -8022,6 +8133,13 @@ struct ZonePourParams {
 struct ZoneFillQuery {
     id: Id,
 }
+/// Parameters of `component.mirror`: flip symbol geometry around a local axis.
+///
+/// # Rules
+/// - `axis` is `horizontal` or `vertical`; mirrored unit positions must stay in range.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MirrorParams {
@@ -8503,6 +8621,14 @@ struct ComponentFilter {
     #[serde(default)]
     kind: Option<String>,
 }
+/// Parameters of `footprint.find`: filter placed footprints by component criteria or lock state.
+///
+/// # Rules
+/// - When reference or value is set, wildcard and length rules match `component.find`.
+/// - Optional `locked` filters by the board footprint lock flag; an empty filter lists every placed footprint.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FootprintFindParams {
@@ -8853,6 +8979,14 @@ struct ArrayParams {
     dx: f64,
     dy: f64,
 }
+/// Parameters of `components.reannotate`: renumber letter-prefixed references in placement order.
+///
+/// # Rules
+/// - `start` is 1 to 1000000; optional `prefix` is 1 to 16 ASCII letters.
+/// - `dry_run` lists planned renames without applying them.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReannotateParams {
@@ -11545,6 +11679,7 @@ fn run_command_part_1(
             p.parameters.remove(&a.name);
             Ok(json!({"name": a.name, "released": users}))
         }
+        // parameter.list: lists every design parameter and what each one drives; params must be `{}`.
         "parameter.list" => {
             if params.as_object().is_none_or(|m| !m.is_empty()) {
                 return Err(Error::Invalid(
@@ -12773,6 +12908,7 @@ fn run_command_part_3(
             net.name = a.name;
             Ok(json!({"id": a.id}))
         }
+        // board.unroute: removes every track and via from the board; revision and undo apply as for any command.
         "board.unroute" => {
             if params.as_object().is_none_or(|m| !m.is_empty()) {
                 return Err(Error::Invalid("board.unroute takes an empty object".into()));
