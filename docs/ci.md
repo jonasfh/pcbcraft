@@ -213,6 +213,9 @@ lines. The tracker is `wdunn001/pcbcraft`.
   network. Rewrite the golden with `STATUS_BLESS=1 cargo test -p xtask status`.
 - Pull requests merged before the tracker moved name old issue numbers; the generator
   maps them through each issue's "Migrated from" line.
+- The website page `/status/` reads `site/src/data/status.json`. Sample data in
+  `site/src/data/status.sample.json` is used only when that file is missing and
+  `SITE_STATUS_SAMPLE=1`.
 
 ## Seeing UI changes
 
