@@ -4654,9 +4654,9 @@ impl ProjectLibrary {
     /// Checks the project's embedded library against its size and uniqueness limits.
     ///
     /// # Rules
-    /// - At most 256 symbols, 256 footprints, 256 parts and 256 provenance notices.
+    /// - At most 256 symbols, 256 footprints, 256 parts, 256 notices and 64 interface profiles.
     /// - Each notice is at most 128 KiB. Symbol names, footprint names, part ids and part MPNs are unique.
-    /// - Sidecars, substitutes and pin maps name symbols that exist in this library.
+    /// - Sidecars validate and reject duplicate names. Substitutes and pin maps name symbols that exist.
     ///
     /// # Dependencies
     /// - crates/library/src/lib.rs
@@ -6230,7 +6230,7 @@ impl Project {
     ///
     /// # Rules
     /// - Format is `pcbcraft` and version is 1 through [`FORMAT_VERSION`].
-    /// - Object ids from [`Project::ids`] are unique, nonzero and at most [`MAX_OBJECTS`].
+    /// - Object ids from [`Project::ids`] are unique and nonzero. The project holds at most [`MAX_OBJECTS`] objects.
     /// - `unit` is one of [`Project::UNITS`]. Nested records run their own checks first.
     ///
     /// # Dependencies
@@ -7550,7 +7550,7 @@ impl Project {
 /// Collects schematic unit numbers used by a library symbol.
 ///
 /// # Rules
-/// - Only pins and graphics with `body_style` 0 or 1 count. Unit 0 is treated as unit 1.
+/// - Only pins and graphics with `body_style` 0 or 1 count. A pin with unit 0 counts as unit 1. Graphics with unit 0 are skipped.
 /// - Unit 1 must be present. Units are 1 to 32, and there are at most 32 of them.
 ///
 /// # Dependencies
@@ -7730,7 +7730,8 @@ pub const MAX_SUPPORTED_FOOTPRINT_PADS: usize = 20_000;
 /// # Rules
 /// - The definition must pass its own validate, with 1 to [`MAX_SUPPORTED_FOOTPRINT_PADS`] pads.
 /// - Edge.Cuts graphics, copper graphics and leftover unsupported primitives are refused.
-/// - Numbered front SMD or plated through-hole pads use the supported shapes; drills sit inside the pad.
+/// - Numbered front SMD or plated through-hole pads use the supported shapes. Drills sit inside the pad.
+/// - Unplated mechanical pads with a drill and no copper layer are accepted, with or without a number.
 ///
 /// # Dependencies
 /// - crates/library/src/lib.rs
