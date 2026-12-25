@@ -631,13 +631,14 @@ fn a_newcomer_opens_the_design_setup_wizard_from_settings() -> Result<(), String
 fn a_newcomer_turns_off_one_letter_shortcuts_and_w_no_longer_starts_wiring() -> Result<(), String> {
     let mut app = fresh();
     let ctx = egui::Context::default();
-    app.change_tab(Tab::Settings);
+    app.open_preferences(crate::preferences::TAB_KEYS);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_id(&ctx, &mut app, "checkbox:Single-key tool shortcuts")?;
     assert!(
         !app.preferences.single_key_shortcuts,
-        "the Settings switch turns single-key shortcuts off"
+        "the Preferences > Keys switch turns single-key shortcuts off"
     );
+    app.prefs_ui.open = false;
 
     app.change_tab(Tab::Schematic);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);

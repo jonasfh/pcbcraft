@@ -5294,11 +5294,6 @@ impl App {
                 .color(self.muted()),
         );
         route_drag::shove_checkbox(self, ui);
-        ui.checkbox(
-            &mut self.preferences.single_key_shortcuts,
-            t!("settings.settings_tab.single_key_shortcuts"),
-        )
-        .on_hover_text(t!("settings.settings_tab.single_key_shortcuts.tip"));
         ui.add_space(16.0);
         ui.label(
             egui::RichText::new(t!("settings.settings_tab.board_geometry"))
