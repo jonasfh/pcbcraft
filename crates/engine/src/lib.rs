@@ -2318,6 +2318,14 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
+            "rules.crosstalk_limits",
+            "Set the limits of the parallel crosstalk and electrically long checks: the gap between parallel tracks in trace widths (default 3) and the share of the rise-time edge length above which a run is long (default one sixth); give one or both",
+            schema(
+                json!({"gap_widths":{"type":"number","minimum":1,"maximum":10,"description":"edge to edge gap in trace widths"},"edge_fraction":{"type":"number","minimum":0.05,"maximum":1,"description":"share of the rise-time edge length"}}),
+                &[],
+            ),
+        ),
+        (
             "erc.matrix_set",
             "Set one cell of the pin-type connection matrix used by ERC",
             schema(
@@ -6596,6 +6604,14 @@ struct RuleEsdMaxMmParams {
 #[serde(deny_unknown_fields)]
 struct RuleStitchMmParams {
     distance_mm: f64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuleCrosstalkParams {
+    #[serde(default)]
+    gap_widths: Option<f64>,
+    #[serde(default)]
+    edge_fraction: Option<f64>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -11087,7 +11103,8 @@ fn run_command(
         | "erc.matrix_reset"
         | "rules.severity"
         | "rules.esd_max_distance_mm"
-        | "rules.stitch_distance_mm" => {
+        | "rules.stitch_distance_mm"
+        | "rules.crosstalk_limits" => {
             run_command_part_16(config, p, next, command, params, record_revision, mutating)
         }
         "rules.decoupling_set"
@@ -20138,6 +20155,32 @@ fn run_command_part_16(
             }
             p.stitch_distance_mm = a.distance_mm;
             Ok(json!({"stitch_distance_mm": a.distance_mm}))
+        }
+        "rules.crosstalk_limits" => {
+            let a: RuleCrosstalkParams = parse(params)?;
+            if a.gap_widths.is_none() && a.edge_fraction.is_none() {
+                return Err(Error::Invalid("give gap_widths or edge_fraction".into()));
+            }
+            if a.gap_widths.is_some_and(|v| !(1.0..=10.0).contains(&v)) {
+                return Err(Error::Invalid(
+                    "crosstalk gap must be 1 to 10 trace widths".into(),
+                ));
+            }
+            if a.edge_fraction.is_some_and(|v| !(0.05..=1.0).contains(&v)) {
+                return Err(Error::Invalid(
+                    "crosstalk edge fraction must be 0.05 to 1".into(),
+                ));
+            }
+            if let Some(v) = a.gap_widths {
+                p.crosstalk_gap_widths = v;
+            }
+            if let Some(v) = a.edge_fraction {
+                p.crosstalk_edge_fraction = v;
+            }
+            Ok(json!({
+                "gap_widths": p.crosstalk_gap_widths,
+                "edge_fraction": p.crosstalk_edge_fraction,
+            }))
         }
         _ => Err(Error::Invalid(format!("unknown command: {command}"))),
     }
