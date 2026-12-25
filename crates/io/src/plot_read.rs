@@ -32,6 +32,7 @@ const MAX_HITS: usize = 50_000;
 /// the file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlotHint {
+    /// Text carried in a Gerber comment or parser note.
     pub message: String,
 }
 
@@ -39,14 +40,23 @@ pub struct PlotHint {
 /// layers when previewing fabrication output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlotLayerKind {
+    /// Top copper layer.
     FrontCopper,
+    /// Bottom copper layer.
     BackCopper,
+    /// Board outline or mechanical edge layer.
     Edge,
+    /// Drill drawing or map layer.
     DrillMap,
+    /// Solder mask layer.
     Mask,
+    /// Paste stencil layer.
     Paste,
+    /// Silkscreen layer.
     Silk,
+    /// Synthetic layer built from drill hits for preview.
     DrillOverlay,
+    /// Filename did not match a known layer role.
     Unknown,
 }
 
@@ -54,25 +64,35 @@ pub enum PlotLayerKind {
 /// millimetres; `function` is the attr_X attribute when the file carried one.
 #[derive(Clone, Debug)]
 pub struct PlotAperture {
+    /// Gerber D-code number.
     pub code: u32,
+    /// Raw `%ADD` definition text from the file.
     pub template: String,
+    /// Parsed width in millimetres.
     pub width_mm: f64,
+    /// Parsed height in millimetres.
     pub height_mm: f64,
+    /// `FileFunction` attribute when the file declared one.
     pub function: Option<String>,
 }
 
 /// One aperture flash at a point, named by its D-code.
 #[derive(Clone, Debug)]
 pub struct PlotFlash {
+    /// Centre x in millimetres.
     pub x_mm: f64,
+    /// Centre y in millimetres.
     pub y_mm: f64,
+    /// D-code used for this flash.
     pub aperture: u32,
 }
 
 /// One draw (line or arc) between points, stroked with its aperture.
 #[derive(Clone, Debug)]
 pub struct PlotStroke {
+    /// Polyline vertices in millimetres.
     pub points: Vec<(f64, f64)>,
+    /// D-code used to stroke this path.
     pub aperture: u32,
 }
 
@@ -84,19 +104,30 @@ pub struct PlotStroke {
 ///   over the cap is refused, not truncated.
 #[derive(Clone, Debug)]
 pub struct PlotLayer {
+    /// Filename or layer label from the archive.
     pub id: String,
+    /// Guessed role from the filename.
     pub kind: PlotLayerKind,
+    /// Preview colour as RGB 0..255.
     pub color: [u8; 3],
+    /// True when the layer used clear polarity overall.
     pub polarity_negative: bool,
+    /// D-code table for this layer.
     pub apertures: Vec<PlotAperture>,
+    /// Flash commands.
     pub flashes: Vec<PlotFlash>,
+    /// Drawn strokes and arcs.
     pub strokes: Vec<PlotStroke>,
+    /// Filled region contours, each a closed ring in millimetres.
     pub regions: Vec<Vec<(f64, f64)>>,
     /// Per region, true when it was written with clear polarity (`%LPC*%`),
     /// that is a hole cut out of copper drawn before it.
     pub region_clear: Vec<bool>,
+    /// Total flash statements in the source file.
     pub flash_count: usize,
+    /// Total draw statements in the source file.
     pub draw_count: usize,
+    /// Non-fatal parse notes for this layer.
     pub hints: Vec<PlotHint>,
 }
 
