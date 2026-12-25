@@ -1,3 +1,18 @@
+//! Project-library command handlers for symbols, footprints, imports, and editor geometry.
+//! `commands()` registers ids and JSON schemas; `run` applies one undoable library change per call.
+//!
+//! # Rules
+//! - Handlers reject out-of-range input with `Error::Invalid`; see each param struct for details.
+//!
+//! # Dependencies
+//! - crates/engine/src/lib.rs
+//! - crates/doc/src/lib.rs
+//! - crates/library/src/lib.rs
+//! - crates/geom/src/lib.rs
+//! - crates/io/src/lib.rs
+//!
+//! # Do not
+//! - Edit the parent command registry in `crates/engine/src/lib.rs`.
 use super::*;
 use pcbcraft_library::{
     FootprintDefinition, FootprintPad, Graphic, LandPatternDensity, LandPatternParams,
