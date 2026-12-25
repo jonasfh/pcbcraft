@@ -142,3 +142,47 @@ fn a_newcomer_exports_a_bom_with_supplier_part_numbers() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_leaves_a_part_out_of_the_parts_list() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let (ctx, mut app) = board(dir.path());
+    let id = open_first_part_properties(&ctx, &mut app)?;
+    let reference = app
+        .project
+        .component(id)
+        .map(|c| c.reference.clone())
+        .ok_or("part missing")?;
+    let listed = |app: &App| -> Result<(bool, bool), String> {
+        let bill = pcbcraft_io::bom_references(&app.project, None)?;
+        let placement = pcbcraft_io::placement_text(&app.project)?;
+        let row = format!("{reference},");
+        Ok((
+            bill.contains(&reference),
+            placement.lines().any(|line| line.starts_with(&row)),
+        ))
+    };
+    assert_eq!(listed(&app)?, (true, true), "the part starts in both files");
+
+    tap_properties(&ctx, &mut app, "checkbox:Include in parts list")?;
+    app.refresh();
+    assert_eq!(
+        listed(&app)?,
+        (false, true),
+        "unticking the parts list leaves the placement file alone: {}",
+        app.message
+    );
+    tap_properties(&ctx, &mut app, "checkbox:Include in placement file")?;
+    app.refresh();
+    assert_eq!(listed(&app)?, (false, false), "{}", app.message);
+
+    tap_properties(&ctx, &mut app, "checkbox:Include in parts list")?;
+    app.refresh();
+    assert_eq!(
+        listed(&app)?,
+        (true, false),
+        "ticking it again brings the part back: {}",
+        app.message
+    );
+    Ok(())
+}
