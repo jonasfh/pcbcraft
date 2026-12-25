@@ -85,6 +85,7 @@ mod project_status;
 mod properties;
 mod reference_panel;
 mod route_drag;
+mod rule_profiles;
 mod rules_dialog;
 mod rules_fab;
 mod schematic_port;
@@ -1489,6 +1490,7 @@ pub struct App {
     host: Box<dyn pcbcraft_mcp::ProjectHost>,
     webfs: webfs::State,
     chooser: path_chooser::State,
+    profile_picker: rule_profiles::Picker,
     value: String,
     x: f64,
     y: f64,
@@ -2350,6 +2352,7 @@ impl App {
             host: Box::new(pcbcraft_mcp::NativeHost),
             webfs: webfs::State::default(),
             chooser: path_chooser::State::default(),
+            profile_picker: rule_profiles::Picker::default(),
             value: String::new(),
             x: 0.0,
             y: 0.0,
@@ -5976,6 +5979,7 @@ impl App {
                 json!({"name": name, "clearance": 0.2, "width": 0.25}),
             );
         }
+        self.rule_profiles_ui(ui);
         ui.add_space(4.0);
         for class in self.project.net_classes.clone() {
             let editing = self.rule_draft.is_some_and(|(id, _, _)| id == class.id);
@@ -5984,6 +5988,7 @@ impl App {
                     ui.label(egui::RichText::new(&class.name).strong());
                     ui.label(t!("rules.rules_tab.len_nets", len = class.nets.len()))
                         .on_hover_text(t!("rules.rules_tab.len_nets.tip"));
+                    self.profile_mark(ui, class.profile.as_deref());
                     if !editing {
                         if ui
                             .tap_button(t!("rules.rules_tab.tune"))
@@ -6551,21 +6556,16 @@ impl App {
                 );
             }
         }
-        let pairs: Vec<(Id, String, Id, Id, f64)> = self
-            .project
-            .board
-            .diff_pairs
-            .iter()
-            .map(|d| (d.id, d.name.clone(), d.net_p, d.net_n, d.gap))
-            .collect();
+        let pairs = self.project.board.diff_pairs.clone();
         if !pairs.is_empty() {
             ui.label(
                 egui::RichText::new(t!("rules.rules_tab.pairs_you_have_declared"))
                     .small()
                     .color(self.muted()),
             );
-            for (id, name, p, n, gap) in pairs {
-                ui.horizontal(|ui| {
+            for pair in pairs {
+                let (id, name, p, n, gap) = (pair.id, pair.name, pair.net_p, pair.net_n, pair.gap);
+                ui.horizontal_wrapped(|ui| {
                     ui.label(t!(
                         "rules.rules_tab.name_v0_v1_gap_gap",
                         name = name,
@@ -6573,6 +6573,7 @@ impl App {
                         v1 = name_of(n),
                         gap = gap
                     ));
+                    self.profile_mark(ui, pair.profile.as_deref());
                     if ui
                         .tap_button(t!("rules.rules_tab.remove"))
                         .on_hover_text(t!("rules.rules_tab.remove2.tip"))

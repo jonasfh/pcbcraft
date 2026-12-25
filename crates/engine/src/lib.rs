@@ -2504,7 +2504,7 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "rules.profile_read",
-            "Read one interface rule profile by built-in id or file path and return its bus template name and unsupported fields",
+            "Read one interface rule profile by built-in id or file path: the nets it catches, its pairs, every value with its source, its bus template name and unsupported fields",
             schema(
                 json!({
                     "id":{"type":"string","minLength":1,"maxLength":64,"description":"built-in or library profile id"},
@@ -3276,6 +3276,11 @@ impl Session {
         Ok(
             json!({"revision":self.revision,"result":result.get("results").and_then(Value::as_array).and_then(|a|a.first()).cloned().unwrap_or(Value::Null)}),
         )
+    }
+    /// What applying an interface profile would do to this design: the profile
+    /// as `rules.profile_read` returns it, with the design untouched.
+    pub fn profile_preview(&self, params: &Value) -> Result<Value, Error> {
+        profiles::profile_read(&self.project, params).map_err(Error::Invalid)
     }
     /// Run a read-only command against the current design without changing it
     /// or the undo history.
@@ -33714,6 +33719,25 @@ mod tests {
                     .collect()
             })
             .unwrap_or_default()
+    }
+    #[test]
+    fn a_profile_preview_names_the_matched_nets_and_marks_default_values() -> Result<(), Error> {
+        let mut s = Session::default();
+        s.execute("net.create", json!({"name":"USB_D+"}), None)?;
+        let before = s.project.clone();
+        let preview = s.profile_preview(&json!({"id":"usb2"}))?;
+        assert_eq!(s.project, before, "a preview changes nothing");
+        assert_eq!(preview["classes"][0]["nets"], json!(["USB_D+"]));
+        assert_eq!(preview["pairs"][0]["missing"], json!(["USB_D-"]));
+        let cited = |field: &str| {
+            preview["values"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|r| r["field"] == field))
+                .map(|r| r["cited"] == true)
+        };
+        assert_eq!(cited("net_class.width"), Some(false));
+        assert_eq!(cited("companion.placement_distance_max_mm"), Some(true));
+        Ok(())
     }
     #[test]
     fn a_class_via_limit_reaches_the_engine_checks_and_can_be_cleared() -> Result<(), Error> {
