@@ -1,24 +1,15 @@
-//! Board tab: finish and the layer table (the shape cards live in `board_shape.rs`).
+//! Board tab: finish and the layer table. Shape cards live in `board_shape.rs`.
 //!
-//! Context: mockup `dialog-project-board`. Finish and the plated edge are board
-//! facts; the stackup card edits the recorded layer rows (material, thickness, Dk, Df,
-//! copper weight) and the number of copper layers.
-//! Local rules: layer rows are written with `board.set_layer_record`, which wants name,
-//! kind and thickness on every call, so `record_params` always sends all three.
-//! The copper count changes only through `board.stackup_add_pair` and
-//! `board.stackup_remove_layer`, which keep copper already drawn on its layer.
+//! # Rules
+//! - Finish and plated edge are board facts. Stackup edits layer rows. `record_params` sends name, kind and thickness.
+//! - Copper count changes only through `board.stackup_add_pair` and `board.stackup_remove_layer`.
 //!
 //! # Dependencies
-//! - crates/doc/src/lib.rs (`LayerRecord`), crates/doc/src/material.rs (`MATERIALS`)
-//! - crates/engine/src/lib.rs (`board.set_finish`, `board.set_stackup`,
-//!   `board.set_machining`, `board.set_layer_record`, `board.remove_layer_record`,
-//!   `board.stackup_add_pair`, `board.stackup_remove_layer`, `board.clear_layer_records`)
-//!
-//! Corner treatment (None, Round, Chamfer on export) is not offered: the old corner styles
-//! only rebuilt a rectangle from a width and a height, which no free-form outline has.
+//! - crates/doc/src/material.rs (`MATERIALS`; `LayerRecord` in crates/doc/src/lib.rs)
+//! - crates/engine/src/lib.rs (board finish, stackup, machining, layer-record commands)
 //!
 //! # Do not
-//! - Compute outline vertices here; the engine owns the geometry.
+//! - Compute outline vertices here. The engine owns the geometry.
 use super::{NUMBER_WIDTH, SELECT_WIDE, SELECT_WIDTH, mm_spec, note, num, secondary};
 use crate::ui_kit::button::{self, Size};
 use crate::ui_kit::card::{card, card_flush};
