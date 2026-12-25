@@ -1,7 +1,7 @@
 # Missing-docs warnings per crate. CI fails if a count rises above its number.
 # Lower the number in the same commit that removes warnings.
 [missing_docs]
-pcbcraft-geom = 29
+pcbcraft-geom = 0
 pcbcraft-sim = 0
 pcbcraft-doc = 587
 pcbcraft-library = 883
