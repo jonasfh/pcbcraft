@@ -679,10 +679,13 @@ impl FootprintBoxBody {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FootprintRules {
+    /// Local copper clearance override in millimetres when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clearance: Option<f64>,
+    /// Solder mask opening margin in millimetres; negative shrinks the opening.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask_margin: Option<f64>,
+    /// Solder paste opening margin in millimetres; negative shrinks the opening.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paste_margin: Option<f64>,
 }
@@ -702,11 +705,15 @@ pub struct FootprintRules {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Model3D {
+    /// Model file path as written in the source footprint.
     pub path: String,
+    /// Translation from the footprint origin in millimetres.
     #[serde(default)]
     pub offset: [f64; 3],
+    /// Per-axis scale factor; defaults to 1 when omitted in the source.
     #[serde(default = "unit_scale")]
     pub scale: [f64; 3],
+    /// Rotation about X, Y and Z in degrees.
     #[serde(default)]
     pub rotate: [f64; 3],
     /// Base64 compact model travelling with the project when the source file is absent.
@@ -718,6 +725,7 @@ pub struct Model3D {
     /// Stable body id for re-import alignment across CAD edits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_id: Option<String>,
+    /// Exact model S-expression copied from the source file.
     pub raw_source: String,
 }
 fn unit_scale() -> [f64; 3] {
@@ -740,14 +748,23 @@ fn unit_scale() -> [f64; 3] {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FootprintPad {
+    /// Pad number as written in the library file.
     pub number: String,
+    /// Pad type token from the source (for example smd or thru_hole).
     pub pad_type: String,
+    /// Shape name string before `shape_kind` classification.
     pub shape: String,
+    /// Pad centre in y-down millimetres relative to the footprint origin.
     pub position: Point,
+    /// Pad rotation in degrees.
     pub rotation: f64,
+    /// Pad size (x, y) in millimetres.
     pub size: Point,
+    /// Copper and mask layer names from the source.
     pub layers: Vec<String>,
+    /// Through-hole drill specification; `None` for surface-mount pads.
     pub drill: Option<Drill>,
+    /// Corner radius ratio for `roundrect` pads.
     pub roundrect_ratio: Option<f64>,
     /// Corner cuts of a `chamfered` pad; absent for every other shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -756,6 +773,7 @@ pub struct FootprintPad {
     /// The rectangular anchor given by `size` must lie inside it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub polygon: Vec<Point>,
+    /// Exact pad S-expression copied from the source file.
     pub raw_source: String,
 }
 /// Most vertices accepted in a custom pad polygon.
@@ -785,9 +803,13 @@ pub const MAX_PAD_POLYGON_VERTICES: usize = 256;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChamferCorners {
+    /// Chamfer the top-left corner in pad-local y-down coordinates.
     pub top_left: bool,
+    /// Chamfer the top-right corner in pad-local y-down coordinates.
     pub top_right: bool,
+    /// Chamfer the bottom-left corner in pad-local y-down coordinates.
     pub bottom_left: bool,
+    /// Chamfer the bottom-right corner in pad-local y-down coordinates.
     pub bottom_right: bool,
 }
 impl ChamferCorners {
@@ -808,18 +830,38 @@ impl ChamferCorners {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PadChamfer {
+    /// Chamfer depth as a fraction of the shorter pad side, in (0, 0.5].
     pub ratio: f64,
+    /// Which pad corners are chamfered.
     pub corners: ChamferCorners,
 }
-/// Typed view of a pad's copper shape.
+/// Classified copper shape for a footprint pad.
+///
+/// # Rules
+/// - Values come from `FootprintPad::shape_kind`, not from hand-parsing `shape`.
+/// - `Unsupported` means the stored shape string did not match a known pattern.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs `FootprintPad::shape_kind`
+/// - crates/library/src/footprint_pad_outline.rs uses the classified shape for outlines.
+///
+/// # Do not
+/// - Re-emit the source from this enum alone; use the pad's `shape` string on export.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PadShape<'a> {
+    /// Circular pad.
     Circle,
+    /// Rectangular pad.
     Rect,
+    /// Oval pad with independent x and y size.
     Oval,
+    /// Rectangular pad with rounded corners; `ratio` is the `roundrect_rratio` value.
     RoundRect { ratio: f64 },
+    /// Rectangular pad with chamfered corners.
     Chamfered(PadChamfer),
+    /// Pad outline from a custom polygon vertex list.
     Custom { polygon: &'a [Point] },
+    /// Shape string or geometry the reader could not classify.
     Unsupported,
 }
 impl FootprintPad {
@@ -865,7 +907,9 @@ impl FootprintPad {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Drill {
+    /// Hole size (x, y) as diameters in millimetres; equal values mean a round hole.
     pub size: Point,
+    /// Drill centre offset from the pad centre in y-down millimetres.
     pub offset: Point,
 }
 
