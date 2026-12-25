@@ -4,8 +4,7 @@
 //! - Unknowns: node voltages 1.., then one current per voltage source. Ground is 0 V.
 //! - `check` runs first; refused circuits are never factored.
 //! - Partial pivoting; pivot under 1e-18 is singular and names the node or source.
-//! - One singular retry adds a 1e-12 S shunt from every node to ground.
-//! - Index order only: no hash maps, no recursion; loops bound by matrix size.
+//! - One singular retry adds a 1e-12 S shunt from every node to ground; index order only, no hash maps.
 //!
 //! # Dependencies
 //! - docs/adr-0001-simulation.md sections 2 and 4

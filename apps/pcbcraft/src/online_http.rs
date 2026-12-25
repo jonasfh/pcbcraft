@@ -1,11 +1,9 @@
-//! Desktop [`Fetcher`] for online CAD sources. The library crate stays
-//! network-free; only this file opens a socket for it.
+//! Desktop [`Fetcher`] for online CAD sources; only this file opens sockets for the library crate.
 //!
 //! # Rules
 //! - Plain GET over HTTPS to an allowlisted host. No cookies, credentials or user info in the URL.
-//! - Each call has a timeout, a size cap and a User-Agent with PCBCraft and its version.
-//! - Redirects are manual, at most [`MAX_REDIRECTS`], same host only.
-//! - Calls wait at least [`Policy::min_gap`]; hosts see a few requests per second at most.
+//! - Each call has timeout, size cap and User-Agent with PCBCraft and its version.
+//! - Manual redirects, at most [`MAX_REDIRECTS`], same host only; spacing at least [`Policy::min_gap`].
 //! - Offline mode returns before any socket opens.
 //! - `Fetcher::get` blocks on a worker thread; [`HttpFetcher::get_in_background`] serves the UI thread.
 //!

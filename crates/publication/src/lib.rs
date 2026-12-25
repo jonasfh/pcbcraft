@@ -1,8 +1,6 @@
 //! Privacy, licence and bundle checks for shared publications.
-//!
-//! Shared by app upload, static-registry CI and the portal service.
-//! Hard failures block upload; review items go to the human queue.
-//!
+//! Shared by app upload, static-registry CI and the portal service; hard failures block upload.
+//! Review items go to the human queue.
 //! # Rules
 //! - Privacy hits hard-fail with remove-and-retry.
 //! - Licence pairs come from `data/licence_compat.toml`; unknown pairs are review.

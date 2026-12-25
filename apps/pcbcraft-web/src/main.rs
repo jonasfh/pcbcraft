@@ -1,14 +1,8 @@
 //! Browser entry: starts egui on the page canvas.
-//!
-//! Page copy around the wasm is in `index.html` and `webgpu-check.js`.
-//! Wording must match `web.needs_webgpu`, `web.crashed`, `web.reload`,
-//! `web.reload.tip` (`the_page_message_matches_the_catalog`).
-//! The script checks WebGPU or WebGL 2 before wasm loads.
-//! Failed start or panic after load shows the crash notice with reload.
-//!
-//! Parts use `browser_fetch.rs` via `crates/library/src/web_transport.rs`.
-//! The assistant uses `browser_keys.rs` for keys and requests.
-//!
+//! Page copy in `index.html` and `webgpu-check.js` must match
+//! `web.needs_webgpu`, `web.crashed`, `web.reload`, `web.reload.tip`.
+//! WebGPU or WebGL 2 is checked before wasm loads; crash after load shows reload.
+//! Parts: `browser_fetch.rs` and `web_transport.rs`. Assistant: `browser_keys.rs`.
 //! # Dependencies
 //! - `apps/pcbcraft-web/src/browser_keys.rs` (assistant keys and requests, wasm only)
 //! - `apps/pcbcraft-web/src/browser_fetch.rs` (the browser transport, wasm only)
@@ -16,7 +10,6 @@
 //! - `apps/pcbcraft-web/index.html`
 //! - `apps/pcbcraft-web/webgpu-check.js`
 //! - `apps/pcbcraft-web/Trunk.toml` (the loader that waits for the check)
-//!
 //! # Do not
 //! - Add text literals here; read them from the catalog.
 
