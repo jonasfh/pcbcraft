@@ -148,7 +148,18 @@ fn class_matches(p: &Project, doc: &InterfaceProfileDocument) -> Vec<Value> {
     doc.net_class
         .iter()
         .map(|class| {
-            let (ids, unmatched) = resolve_nets_for_class(p, class, None);
+            let (ids, mut unmatched) = resolve_nets_for_class(p, class, None);
+            unmatched.extend(
+                class
+                    .patterns
+                    .iter()
+                    .filter(|pattern| {
+                        !p.nets
+                            .iter()
+                            .any(|net| class_pattern_matches(pattern, &net.name))
+                    })
+                    .cloned(),
+            );
             let nets: Vec<&str> = p
                 .nets
                 .iter()
@@ -175,6 +186,20 @@ fn pair_matches(p: &Project, doc: &InterfaceProfileDocument) -> Vec<Value> {
         .collect()
 }
 
+/// Every rule area, keepout and placement row the profile would write.
+fn preview_areas(doc: &InterfaceProfileDocument) -> Vec<Value> {
+    doc.rule_area
+        .iter()
+        .chain(doc.keepout.iter())
+        .chain(doc.placement.iter())
+        .map(|a| {
+            json!({"name": a.name, "net": a.net, "layer": a.layer, "forbid": a.forbid,
+                   "footprint_ref": a.footprint_ref, "clearance": a.clearance,
+                   "x": a.x, "y": a.y, "width": a.width, "height": a.height})
+        })
+        .collect()
+}
+
 /// Every number the profile would set. `cited` is true when the profile names a
 /// document for it; a bare tag or no source marks a built-in default.
 fn preview_values(doc: &InterfaceProfileDocument) -> Vec<Value> {
@@ -191,12 +216,17 @@ fn preview_values(doc: &InterfaceProfileDocument) -> Vec<Value> {
     };
     let mut out = Vec::new();
     for class in &doc.net_class {
-        for (field, value) in [
-            ("net_class.clearance", class.clearance),
-            ("net_class.width", class.width),
+        for (field, value, unit) in [
+            ("net_class.clearance", class.clearance, "mm"),
+            ("net_class.width", class.width, "mm"),
+            ("net_class.min_width", class.min_width, "mm"),
+            ("net_class.max_width", class.max_width, "mm"),
+            ("net_class.target_length", class.target_length, "mm"),
+            ("net_class.length_tolerance", class.length_tolerance, "mm"),
+            ("net_class.target_impedance", class.target_impedance, "ohm"),
         ] {
             if let Some(value) = value {
-                out.push(row(field, &class.name, value, "mm", source_of(field)));
+                out.push(row(field, &class.name, value, unit, source_of(field)));
             }
         }
     }
@@ -211,6 +241,25 @@ fn preview_values(doc: &InterfaceProfileDocument) -> Vec<Value> {
         if let Some(value) = pair.length_tolerance {
             let field = "pair.length_tolerance";
             out.push(row(field, &pair.name, value, "mm", source_of(field)));
+        }
+        if let Some(spec) = &pair.impedance {
+            let source = source_of("pair.impedance");
+            let target = spec.target;
+            out.push(row(
+                "pair.impedance",
+                &pair.name,
+                target,
+                "ohm",
+                source.clone(),
+            ));
+            let percent = spec.tolerance.unwrap_or(0.0) * 100.0;
+            out.push(row(
+                "pair.impedance_tolerance",
+                &pair.name,
+                percent,
+                "percent",
+                source,
+            ));
         }
     }
     for rule in &doc.pair_rule {
@@ -287,6 +336,7 @@ pub fn profile_read(p: &Project, params: &Value) -> Result<Value, String> {
         obj.insert("classes".into(), json!(class_matches(p, &doc)));
         obj.insert("pairs".into(), json!(pair_matches(p, &doc)));
         obj.insert("values".into(), json!(preview_values(&doc)));
+        obj.insert("areas".into(), json!(preview_areas(&doc)));
     }
     Ok(preview)
 }

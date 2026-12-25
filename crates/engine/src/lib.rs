@@ -33737,6 +33737,33 @@ mod tests {
         };
         assert_eq!(cited("net_class.width"), Some(false));
         assert_eq!(cited("companion.placement_distance_max_mm"), Some(true));
+        let value = |field: &str| {
+            preview["values"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|r| r["field"] == field))
+                .and_then(|r| r["value"].as_f64())
+        };
+        assert_eq!(value("pair.impedance"), Some(90.0));
+        assert_eq!(value("pair.impedance_tolerance"), Some(10.0));
+        Ok(())
+    }
+    #[test]
+    fn a_profile_preview_lists_the_areas_it_would_draw() -> Result<(), Box<dyn std::error::Error>> {
+        let path = std::env::temp_dir().join(format!("pcbcraft-areas-{}.toml", std::process::id()));
+        std::fs::write(
+            &path,
+            concat!(
+                "schema = 1\n[profile]\nid = \"areas\"\nname = \"Areas\"\n",
+                "category = \"bus\"\nsummary = \"one keepout\"\n",
+                "[[keepout]]\nname = \"antenna\"\nforbid = \"tracks\"\n",
+                "clearance = 0.5\nx = 1.0\ny = 2.0\nwidth = 10.0\nheight = 4.0\n",
+            ),
+        )?;
+        let preview = Session::default().profile_preview(&json!({"path": path}))?;
+        std::fs::remove_file(&path)?;
+        assert_eq!(preview["areas"][0]["name"], "antenna");
+        assert_eq!(preview["areas"][0]["forbid"], "tracks");
+        assert_eq!(preview["areas"][0]["width"], 10.0);
         Ok(())
     }
     #[test]

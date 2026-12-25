@@ -552,6 +552,14 @@ fn a_newcomer_adds_the_usb_profile_and_sees_the_pair_rule() -> Result<(), String
         "the preview names the pair it would make"
     );
     assert!(
+        paints_text_tall(&ctx, &mut app, "Impedance, USB: 90 ohm (default)")?,
+        "the preview shows the impedance the pair would be given"
+    );
+    assert!(
+        paints_text_tall(&ctx, &mut app, "Impedance tolerance, USB: 10 % (default)")?,
+        "the preview shows how far the impedance may stray"
+    );
+    assert!(
         app.project.net_classes.is_empty(),
         "looking at the preview changes nothing"
     );
@@ -616,11 +624,18 @@ fn a_newcomer_cannot_apply_a_profile_until_its_connections_exist() -> Result<(),
         paints_text_tall(&ctx, &mut app, "Class USB: no connection matches USB_*")?,
         "the preview says nothing matches yet"
     );
-    tap_id(&ctx, &mut app, "button:Apply profile")?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let usable = controls_tall(&ctx, &mut app);
+    assert!(
+        usable.iter().any(|id| id == "button:Back"),
+        "the preview is on screen: {usable:?}"
+    );
+    assert!(
+        !usable.iter().any(|id| id == "button:Apply profile"),
+        "Apply profile is greyed until the connections exist"
+    );
     assert!(
         app.project.net_classes.is_empty() && app.project.board.diff_pairs.is_empty(),
-        "the greyed Apply button does nothing"
+        "nothing changed"
     );
     Ok(())
 }

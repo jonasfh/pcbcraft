@@ -63,7 +63,31 @@ fn value_label(field: &str) -> String {
         "pair.gap" => t!("rules.profile.field.pair_gap"),
         "pair.length_tolerance" => t!("rules.profile.field.pair_length"),
         "pair_rule.clearance" => t!("rules.profile.field.keep_apart"),
+        "net_class.min_width" => t!("rules.profile.field.min_width"),
+        "net_class.max_width" => t!("rules.profile.field.max_width"),
+        "net_class.target_length" => t!("rules.profile.field.target_length"),
+        "net_class.length_tolerance" => t!("rules.profile.field.pair_length"),
+        "net_class.target_impedance" | "pair.impedance" => t!("rules.profile.field.impedance"),
+        "pair.impedance_tolerance" => t!("rules.profile.field.impedance_tolerance"),
         _ => t!("rules.profile.field.distance"),
+    }
+}
+
+/// One rule area the profile would draw, with what it keeps out.
+fn area_line(area: &Value) -> String {
+    let number = |key: &str| area.get(key).and_then(Value::as_f64).unwrap_or_default();
+    let line = t!(
+        "rules.profile.area",
+        name = text(area, "name"),
+        width = number("width"),
+        height = number("height"),
+        x = number("x"),
+        y = number("y"),
+        clearance = number("clearance")
+    );
+    match text(area, "forbid") {
+        "" => line,
+        forbid => t!("rules.profile.area.forbid", line = line, forbid = forbid),
     }
 }
 
@@ -221,12 +245,29 @@ impl App {
         }
         ui.add_space(4.0);
         for row in rows(plan, "values") {
-            let line = t!(
-                "rules.profile.value",
-                label = value_label(text(row, "field")),
-                item = text(row, "item"),
-                value = row.get("value").and_then(Value::as_f64).unwrap_or_default()
-            );
+            let label = value_label(text(row, "field"));
+            let item = text(row, "item");
+            let value = row.get("value").and_then(Value::as_f64).unwrap_or_default();
+            let line = match text(row, "unit") {
+                "ohm" => t!(
+                    "rules.profile.value.ohm",
+                    label = label,
+                    item = item,
+                    value = value
+                ),
+                "percent" => t!(
+                    "rules.profile.value.percent",
+                    label = label,
+                    item = item,
+                    value = value
+                ),
+                _ => t!(
+                    "rules.profile.value",
+                    label = label,
+                    item = item,
+                    value = value
+                ),
+            };
             if row.get("cited").and_then(Value::as_bool) == Some(true) {
                 ui.label(line).on_hover_text(text(row, "source"));
             } else {
@@ -236,6 +277,9 @@ impl App {
                 )
                 .on_hover_text(t!("rules.profile.default.tip"));
             }
+        }
+        for area in rows(plan, "areas") {
+            ui.label(area_line(area));
         }
         let unchecked = names(plan, "unsupported");
         if !unchecked.is_empty() {
