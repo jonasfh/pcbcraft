@@ -93,6 +93,10 @@ Limits: some findings can be false alarms. When fabrication limits are set on th
 
 The 3D view cuts drills, mounting holes and cutouts through the board. A cutout that crosses the board edge shows as a notch. When something cannot be cut, the line under the view says what was left out and how many.
 
+## Assembly marks in 3D
+
+The 3D view paints assembly marks in a dark magenta, on the top and on the bottom, so they stand apart from pads and tracks. The mask is open over each one.
+
 ## Libraries
 
 Open **Libraries**. Search a symbol, preview it, **Place in schematic**. Select

@@ -59,6 +59,10 @@ pub enum PartKind {
     Board,
     CopperTop,
     CopperBottom,
+    /// Optical assembly marks on the top face, kept apart from the copper so they stand out.
+    MarkTop,
+    /// Optical assembly marks on the bottom face.
+    MarkBottom,
     MaskTop,
     MaskBottom,
     SilkTop,
@@ -73,6 +77,8 @@ impl PartKind {
             Self::Board => "board",
             Self::CopperTop => "copper_top",
             Self::CopperBottom => "copper_bottom",
+            Self::MarkTop => "mark_top",
+            Self::MarkBottom => "mark_bottom",
             Self::MaskTop => "mask_top",
             Self::MaskBottom => "mask_bottom",
             Self::SilkTop => "silk_top",
@@ -903,7 +909,7 @@ impl Builder<'_> {
 fn board_part_materials(kind: PartKind, gold_finish: bool) -> (MaterialClass, MaterialClass) {
     match kind {
         PartKind::Board => (MaterialClass::Ceramic, MaterialClass::Ceramic),
-        PartKind::CopperTop | PartKind::CopperBottom => {
+        PartKind::CopperTop | PartKind::CopperBottom | PartKind::MarkTop | PartKind::MarkBottom => {
             if gold_finish {
                 (MaterialClass::GoldContact, MaterialClass::GoldContact)
             } else {
@@ -1573,10 +1579,6 @@ pub fn board_mesh_with_dir(
                 let hole = (via.drill > 0.0).then(|| circle_ring(via.position, via.drill / 2.0));
                 b.prism(&ring, hole.into_iter().collect(), z0, z1, &mut warnings)?;
             }
-            for f in p.board.fiducials.iter().filter(|f| f.layer == side) {
-                let ring = circle_ring(f.position, f.diameter / 2.0);
-                b.prism(&ring, vec![], z0, z1, &mut warnings)?;
-            }
             if top {
                 for tie in &p.board.netties {
                     let (s, c) = tie.rotation.to_radians().sin_cos();
@@ -1605,6 +1607,24 @@ pub fn board_mesh_with_dir(
             }
             if !b.part.indices.is_empty() {
                 parts.push(b.part);
+            }
+            let kind = if top {
+                PartKind::MarkTop
+            } else {
+                PartKind::MarkBottom
+            };
+            let mut marks = new_builder(
+                MeshPart::new(kind, kind.name().into()),
+                &mut budget,
+                cap,
+                wall,
+            );
+            for f in p.board.fiducials.iter().filter(|f| f.layer == side) {
+                let ring = circle_ring(f.position, f.diameter / 2.0);
+                marks.prism(&ring, vec![], z0, z1, &mut warnings)?;
+            }
+            if !marks.part.indices.is_empty() {
+                parts.push(marks.part);
             }
         }
     }
@@ -1638,6 +1658,12 @@ pub fn board_mesh_with_dir(
                         openings.extend(clean_ring(&grow(&ring, margin)));
                     }
                 }
+            }
+            // A mark is bare copper, so the mask is open over it.
+            let side = if top { Layer::Front } else { Layer::Back };
+            for f in p.board.fiducials.iter().filter(|f| f.layer == side) {
+                let ring = circle_ring(f.position, f.diameter / 2.0 + MASK_MARGIN);
+                openings.extend(clean_ring(&ring));
             }
             if holes.len() + openings.len() > MAX_HOLES_PER_POLYGON {
                 warnings.note("mask sheets had too many openings; pad openings were left out");
@@ -2215,6 +2241,35 @@ mod tests {
             warnings.finish(),
             vec!["400 holes were left out because their surface could not be triangulated"]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn one_assembly_mark_on_each_side_makes_one_part_on_each_side() -> Check {
+        let mut p = base();
+        for (id, x, layer) in [(201, 8.0, Layer::Front), (202, 20.0, Layer::Back)] {
+            p.board.fiducials.push(pcbcraft_doc::Fiducial {
+                id,
+                position: Point::new(x, 10.0),
+                diameter: 1.0,
+                layer,
+            });
+        }
+        let mesh = board_mesh(&p, MeshLayers::default())?;
+        for (kind, z0) in [
+            (PartKind::MarkTop, p.board.thickness),
+            (PartKind::MarkBottom, -COPPER_THICKNESS),
+        ] {
+            assert_eq!(mesh.parts.iter().filter(|m| m.kind == kind).count(), 1);
+            let (lo, hi) = part(&mesh, kind)?.bounds().ok_or("an empty mark")?;
+            assert!(close(lo[2], z0) && close(hi[2], z0 + COPPER_THICKNESS));
+        }
+        assert!(
+            mesh.parts
+                .iter()
+                .all(|m| !matches!(m.kind, PartKind::CopperTop | PartKind::CopperBottom))
+        );
+        assert!(mesh.warnings.is_empty(), "{:?}", mesh.warnings);
         Ok(())
     }
 
