@@ -89,6 +89,10 @@ The Checks tab runs after every edit and lists what it finds, grouped by check.
 
 Limits: some findings can be false alarms. When fabrication limits are set on the board, minimum track width, drill size, and annular ring on vias and plated pads are checked, and drills that touch or overlap are errors. You can apply a named fabrication preset that sets all the limits at once and records where the values came from. Clearance between two named net classes can be set independently of the board default. Pin-type rules beyond ERC, zones and hierarchy are not covered yet. Each check can be set to warning or turned off in the project rules. Hide this hides one finding; Quiet this area hides a check inside a box around the finding.
 
+## The 3D view
+
+The 3D view cuts drills, mounting holes and cutouts through the board. A cutout that crosses the board edge shows as a notch. When something cannot be cut, the line under the view says what was left out and how many.
+
 ## Libraries
 
 Open **Libraries**. Search a symbol, preview it, **Place in schematic**. Select

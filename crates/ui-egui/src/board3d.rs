@@ -746,6 +746,14 @@ pub(crate) fn show(view: &mut View3d, ui: &mut egui::Ui, env: &mut Env<'_>) -> O
             .font(crate::fonts::Role::Caption.font())
             .color(env.muted),
         );
+        // What the mesh builder had to leave out, such as holes it could not cut.
+        for line in view.mesh.iter().flat_map(|(_, mesh)| &mesh.warnings) {
+            ui.label(
+                egui::RichText::new(format!("· {line}"))
+                    .font(crate::fonts::Role::Caption.font())
+                    .color(env.muted),
+            );
+        }
         if kept.len() > 3 {
             ui.label(
                 egui::RichText::new(format!(
