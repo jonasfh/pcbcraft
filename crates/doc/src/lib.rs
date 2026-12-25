@@ -346,7 +346,7 @@ pub struct LibraryFootprint {
 ///
 /// # Rules
 /// - `id` must be unique among components, footprints and other top-level objects.
-/// - Pin nets and sheet membership are checked in `Project::validate`.
+/// - `Project::validate` checks pin nets. It checks `sheet` only for sheet instance copies.
 ///
 /// # Dependencies
 /// - crates/library/src/lib.rs
