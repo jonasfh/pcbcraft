@@ -87,22 +87,26 @@ fn golden(id: &str) -> Result<(), String> {
 
 #[test]
 fn golden_cpl_mm() -> Result<(), String> {
-    golden("cpl_mm")
+    golden("cpl_mm")?;
+    Ok(())
 }
 
 #[test]
 fn golden_cpl_inch_split_by_side() -> Result<(), String> {
-    golden("cpl_inch")
+    golden("cpl_inch")?;
+    Ok(())
 }
 
 #[test]
 fn golden_xyrs_mil() -> Result<(), String> {
-    golden("xyrs_mil")
+    golden("xyrs_mil")?;
+    Ok(())
 }
 
 #[test]
 fn golden_bottom_view_mm() -> Result<(), String> {
-    golden("bottom_view_mm")
+    golden("bottom_view_mm")?;
+    Ok(())
 }
 
 #[test]

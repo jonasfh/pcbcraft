@@ -51,7 +51,7 @@ fn manifest(p: &Project, preset: NamingPreset) -> Result<String, String> {
 
 fn check_golden(file: &str, got: &str) -> Result<(), String> {
     let path = root().join("tests/fixtures/gerber_presets").join(file);
-    if std::env::var("UPDATE_GOLDEN").is_ok() {
+    if pcbcraft_testkit::blessing() {
         std::fs::write(&path, got).map_err(|e| e.to_string())?;
         return Ok(());
     }

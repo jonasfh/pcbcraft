@@ -8588,7 +8588,7 @@ mod tests {
             if done(app) {
                 return true;
             }
-            std::thread::sleep(std::time::Duration::from_millis(25));
+            e2e::support::worker_pause();
         }
         false
     }
@@ -10346,7 +10346,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "timed bench: run with cargo xtask bench"]
+    #[ignore = "timed bench: run with cargo xtask bench, #883"]
     fn large_board_ten_thousand_pads_stays_within_its_budget() -> Result<(), String> {
         use std::time::Duration;
         let project = large_board()?;

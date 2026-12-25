@@ -41533,7 +41533,8 @@ mod tests {
     #[test]
     fn copper_plot_artifact_goes_stale_after_edit_and_clears_on_regenerate() -> Result<(), Error> {
         // The plot carries its creation time; pin the clock so the staleness check never sees a tick.
-        pcbcraft_io::with_fixed_clock(1_800_000_000, copper_plot_stale_body)
+        pcbcraft_io::with_fixed_clock(1_800_000_000, copper_plot_stale_body)?;
+        Ok(())
     }
 
     fn copper_plot_stale_body() -> Result<(), Error> {

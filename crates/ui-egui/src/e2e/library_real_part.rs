@@ -54,7 +54,7 @@ fn a_newcomer_types_a_chip_number_clicks_the_card_and_gets_a_real_part() -> Resu
         let started = pcbcraft_clock::instant_now();
         while !placed() && started.elapsed() < std::time::Duration::from_secs(15) {
             frame(&ctx, &mut app, vec![], none);
-            std::thread::sleep(std::time::Duration::from_millis(25));
+            crate::e2e::support::worker_pause();
         }
         if placed() {
             break;

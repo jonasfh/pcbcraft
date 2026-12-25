@@ -48,7 +48,7 @@ fn files_tab(recents: &IsolatedRecents) -> Result<(egui::Context, App, [String; 
         if app.files_home.settled(&app.files_listed()) {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        crate::e2e::support::worker_pause();
     }
     Ok((ctx, app, files))
 }

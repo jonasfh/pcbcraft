@@ -186,7 +186,7 @@ pub fn golden(name: &str, actual: &str) -> T {
         .join("tests")
         .join("golden")
         .join(name);
-    if std::env::var_os("PCBCRAFT_UPDATE_GOLDEN").is_some() {
+    if pcbcraft_testkit::blessing() {
         std::fs::write(&path, actual).map_err(|e| format!("{}: {e}", path.display()))?;
         return Ok(());
     }

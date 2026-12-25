@@ -83,8 +83,17 @@ pub(crate) fn waits_until(
         if started.elapsed() > WORKER_ANSWER_LIMIT {
             return false;
         }
-        std::thread::sleep(std::time::Duration::from_millis(25));
+        worker_pause();
     }
+}
+
+/// Gives a worker thread the processor between two frames of a waiting story.
+///
+/// # Rules
+/// - This is the one pause in the stories. Every wait for a worker goes
+///   through it, inside a loop with a limit.
+pub(crate) fn worker_pause() {
+    std::thread::sleep(std::time::Duration::from_millis(25));
 }
 
 /// Draw frames until `needle` is on screen, giving a worker thread up to
@@ -102,7 +111,7 @@ pub(crate) fn waits_for_text(
         if started.elapsed() > WORKER_ANSWER_LIMIT {
             return Ok(false);
         }
-        std::thread::sleep(std::time::Duration::from_millis(25));
+        worker_pause();
     }
 }
 

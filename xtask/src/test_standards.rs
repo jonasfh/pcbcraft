@@ -276,6 +276,12 @@ mod tests {
     }
 
     #[test]
+    fn braces_and_quotes_inside_raw_strings_do_not_end_a_test_early() {
+        let src = "#[test]\nfn reads() {\n    let json = r#\"{\"a\":{}}\n    }\"#;\n    assert!(!json.is_empty());\n}\n";
+        assert!(scan("crates/a/src/lib.rs", src).is_empty());
+    }
+
+    #[test]
     fn ignore_needs_a_reason_and_an_issue_number() {
         let bad = "#[ignore]\n#[ignore = \"needs a display\"]\n";
         assert_eq!(rules("crates/a/src/lib.rs", bad), vec!["ignore", "ignore"]);

@@ -35,7 +35,7 @@ fn golden(name: &str, actual: &str) -> Result<(), String> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/golden")
         .join(name);
-    if std::env::var("UPDATE_GOLDEN").is_ok() {
+    if pcbcraft_testkit::blessing() {
         std::fs::write(&path, actual).map_err(|e| e.to_string())?;
     }
     let want = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -56,7 +56,8 @@ fn export(s: &mut Session, id: &str, dir: &Path) -> Result<serde_json::Value, St
 #[test]
 fn the_prototype_fab_package_matches_its_golden_file_list() -> Result<(), String> {
     // The files carry a creation time; pin the clock so two exports never straddle a second.
-    pcbcraft_io::with_fixed_clock(1_800_000_000, the_prototype_fab_package_body)
+    pcbcraft_io::with_fixed_clock(1_800_000_000, the_prototype_fab_package_body)?;
+    Ok(())
 }
 
 fn the_prototype_fab_package_body() -> Result<(), String> {

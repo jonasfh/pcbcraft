@@ -269,7 +269,7 @@ fn a_newcomer_opens_a_part_datasheet_from_properties() -> Result<(), String> {
         {
             return Ok(());
         }
-        std::thread::sleep(std::time::Duration::from_millis(25));
+        crate::e2e::support::worker_pause();
     }
     Err("page 1 should appear in the reader pane".into())
 }
