@@ -17,6 +17,10 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+/// Serialises `library.*` read tools so parallel ui tests do not contend on the
+/// in-process symbol cache or on overlapping scans of the same fixture trees.
+static LIBRARY_READ_TOOL_LOCK: Mutex<()> = Mutex::new(());
+
 const MAX_LIBRARY_BYTES: u64 = 32 * 1024 * 1024;
 fn regular_metadata(path: &Path) -> Result<std::fs::Metadata, String> {
     let metadata = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -1065,6 +1069,16 @@ fn drop_in_part_arg(v: &Value, key: &str) -> Result<pcbcraft_library::DropInPart
 }
 
 pub fn read_tool(config: &UserConfig, name: &str, args: &Value) -> Result<Value, String> {
+    let library_tool = name.starts_with("library.");
+    let _library_turn = if library_tool {
+        Some(
+            LIBRARY_READ_TOOL_LOCK
+                .lock()
+                .map_err(|_| "library read lock unavailable")?,
+        )
+    } else {
+        None
+    };
     let text = |key: &str| {
         args.get(key)
             .and_then(Value::as_str)
@@ -1479,6 +1493,48 @@ mod tests {
         assert_eq!(results["entries"].as_array().map(Vec::len), Some(1));
         Ok(())
     }
+
+    #[test]
+    fn parallel_library_source_writes_stay_on_their_own_config_files() -> Result<(), String> {
+        use std::sync::{Arc, Barrier};
+        let ready = Arc::new(Barrier::new(8));
+        let mut handles = Vec::with_capacity(8);
+        for slot in 0..8 {
+            let ready = Arc::clone(&ready);
+            handles.push(std::thread::spawn(move || -> Result<(), String> {
+                ready.wait();
+                let root = TestDirectory::new()?;
+                let config = UserConfig::in_folder(root.0.join("settings"));
+                let vendor = root.0.join(format!("vendor-{slot}"));
+                std::fs::create_dir_all(vendor.join("footprints")).map_err(|e| e.to_string())?;
+                std::fs::write(
+                    vendor.join("Parts.kicad_sym"),
+                    "(kicad_symbol_lib (version 20250114))",
+                )
+                .map_err(|e| e.to_string())?;
+                add_folder(
+                    &config,
+                    vendor.to_str().ok_or("folder path is not text")?,
+                    None,
+                )?;
+                let file = config.file("library-sources.json")?;
+                let saved =
+                    std::fs::read_to_string(&file).map_err(|e| format!("config read: {e}"))?;
+                assert!(
+                    saved.contains(&vendor.to_string_lossy().into_owned()),
+                    "slot {slot} wrote its own config"
+                );
+                Ok(())
+            }));
+        }
+        for handle in handles {
+            handle
+                .join()
+                .map_err(|_| "parallel library source thread panicked")??;
+        }
+        Ok(())
+    }
+
     #[test]
     fn added_folders_join_the_one_library_and_can_be_removed_again() -> Result<(), String> {
         let root = TestDirectory::new()?;
