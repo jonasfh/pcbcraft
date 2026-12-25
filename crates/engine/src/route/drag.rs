@@ -23,6 +23,7 @@ const JOIN: f64 = 1e-6;
 /// - `Orthogonal` is refused. It has no obstacle checks.
 /// - The two ends may not meet. The new end must lie on the board.
 /// - Carry a piece only on the same net and layer. A via-joined piece stays put.
+/// - Drop a carried piece whose far end is the new position. That straightens a corner away.
 /// # Dependencies
 /// - crates/engine/src/route/mod.rs (`run` path search and shove)
 /// # Do not

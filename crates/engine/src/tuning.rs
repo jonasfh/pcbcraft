@@ -1,7 +1,8 @@
 //! Impedance estimates, length-match groups and the meander length tuner.
 //! # Rules
 //! - Microstrip: Hammerstad and Jensen 1980 with thickness correction. Pairs: edge-coupled zero-thickness.
-//! - Groups hold 2 to 256 nets. DRC flags spread. Lengths omit vias and pads.
+//! - Groups hold 2 to 256 distinct nets. Lengths omit vias and pads.
+//! - DRC flags a group whose routed lengths differ by more than its tolerance.
 //! - Tuning replaces one straight track. Curves, pair nets and blocked runs are refused.
 //! # Dependencies
 //! - crates/geom/src/impedance.rs (closed-form impedance and width-solver)
