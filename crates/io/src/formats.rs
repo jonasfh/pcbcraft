@@ -2,7 +2,9 @@
 //! # Rules
 //! - Menus, desktop filters and the browser `accept` list come from [`FORMATS`] only.
 //! - A row describes a format and names its command. Readers and writers stay where they are.
-//! - Each format has one [`Scope`]. Save as and Export as scopes never overlap. The first [`for_path`] match wins. A [`Run`] names a real command.
+//! - Each format has one [`Scope`]. Save as and Export as scopes never overlap.
+//! - The first [`for_path`] match wins. A [`Run`] names a real command.
+//! - Every option with a `param` names a documented parameter. Tests in `crates/mcp/src/lib.rs` check both.
 //! - Package contents name ids from [`crate::export_package::CONTENT_FORMATS`].
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`OUTPUT_KINDS`, checked by the mcp tests)

@@ -1,6 +1,9 @@
 //! Export packages: name templates, the writer table and the package builder.
 //! # Rules
-//! - A `PackageDef` becomes a ZIP. [`CONTENT_FORMATS`] lists writer ids. A missing writer makes the package unavailable. Unknown options are refused. `{date}` and `{rev}` come from project metadata.
+//! - A `PackageDef` becomes a ZIP with a 256 file cap.
+//! - [`CONTENT_FORMATS`] lists writer ids. A format with no writer is unavailable, with its reason and tracking issue.
+//! - A package that uses an unavailable format never builds a partial file set.
+//! - Unknown options are refused. `{date}` and `{rev}` come from project metadata.
 //! # Dependencies
 //! - crates/doc/src/package_def.rs (`PackageDef`, `check_template`)
 //! - crates/io/src/package.rs (`package_zip`, `package_manifest`, `PackageEntry`)

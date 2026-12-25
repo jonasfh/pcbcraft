@@ -1,7 +1,7 @@
 //! Read a bracketed board interchange file into a native project.
 //! # Rules
 //! - `project.import` format `board` accepts ordinal-net and named-net files.
-//! - An odd construct is a notice in [`ImportReport`]. Only a non-board file is an error.
+//! - The reader never panics. An odd construct is a notice in [`ImportReport`]. Only a non-board file is an error.
 //! - Fresh sequential ids. Source uuids stay as preserved text. The outline starts at the origin.
 //! # Dependencies
 //! - crates/library/src/reader.rs (reads each footprint definition)
