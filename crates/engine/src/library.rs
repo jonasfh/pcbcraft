@@ -1,7 +1,7 @@
 //! Native library discovery and cached read queries, separate from document mutation.
 //!
 //! Host folders and installed roots feed the browser catalog, search, and
-//! read-only MCP tools. Nothing here changes the open design.
+//! MCP tools, some of which write library folders. Nothing here changes the open design.
 //!
 //! # Rules
 //! - `library.list` filters with one `PartFilter`, pages grouped by source, and
@@ -1117,9 +1117,11 @@ fn drop_in_part_arg(v: &Value, key: &str) -> Result<pcbcraft_library::DropInPart
     serde_json::from_value(v.clone()).map_err(|e| format!("{key}: {e}"))
 }
 
-/// Dispatches read-only `library.*`, `parts.search` and `design.recents` tool names.
+/// Dispatches `library.*`, `parts.search` and `design.recents` tool names.
 ///
 /// # Rules
+/// - `library.add_folder`, `library.remove_folder`, `library.set_source_role` and
+///   `library.publish` write. The other names only read.
 /// - Unknown names fall through to [`crate::registry::read_tool`].
 /// - Arguments are validated per tool; bounds match the underlying functions in this file.
 ///

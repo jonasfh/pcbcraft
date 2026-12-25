@@ -82,7 +82,8 @@ pub static BUILT_INS: &[BuiltInProfile] = &[
     builtin!("component-kinds", "component-kinds.toml"),
 ];
 
-/// Field names profiles may bind to value sources on parts.
+/// Profile fields the engine can apply. Any other value source field is reported
+/// as unsupported.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
