@@ -1,10 +1,12 @@
-//! Browser [`Fetcher`] for online CAD sources; never blocks.
-//! [`Dispatch`] starts fetches; [`WebTransport::answer`] finishes them. Recorded tests avoid browser code.
-//!
+//! Browser [`Fetcher`] for online CAD sources. It never blocks and holds no browser code,
+//! so tests run natively.
 //! # Rules
 //! - HTTPS GET to an allowlisted host without credentials in the URL.
-//! - At most [`MAX_IN_FLIGHT`] requests, [`MIN_GAP`] between starts. One fetch per URL.
-//! - Offline answers before dispatch. CORS failure sets [`WebTransport::blocked`].
+//! - The first ask goes to [`Dispatch`] and answers [`FetchError::Pending`].
+//!   Later asks wait, or read the answer [`WebTransport::answer`] kept for a short while.
+//! - At most [`MAX_IN_FLIGHT`] requests, starts [`MIN_GAP`] apart. The rest wait their turn.
+//! - Offline answers before dispatch. A refused cross origin read turns the transport off
+//!   and sets [`WebTransport::blocked`].
 //!
 //! # Dependencies
 //! - crates/library/src/open_library.rs (`Fetcher`, `FetchError`)

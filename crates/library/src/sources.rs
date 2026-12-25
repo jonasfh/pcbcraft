@@ -107,7 +107,8 @@ pub enum SourceError {
 
 /// Bounded part search with stock, prices, lifecycle and datasheet links.
 /// # Rules
-/// - `id()` cache key. `search()` at most `MAX_RESULTS`. `fetch()` returns `NotFound` when unknown.
+/// - `id()` is the cache key. `search()` returns at most `MAX_RESULTS`.
+/// - `fetch()` returns `NotFound` when the part number is unknown.
 /// # Dependencies
 /// - crates/library/src/sources.rs (`PartResult`, `SourceError`, `SetupCard`, `Attribution`)
 /// # Implementations
@@ -115,9 +116,9 @@ pub enum SourceError {
 /// - crates/library/src/digikey.rs (`DigiKeySource`)
 /// - crates/library/src/mouser.rs (`MouserSource`)
 /// # Do not
-/// - Truncate to `MAX_RESULTS`; never return unbounded lists.
-/// - Hold mutable state without sync (`Send + Sync` required).
-/// - Use `NotFound`, not `Invalid`, when a part number has no match.
+/// - Return unbounded result lists.
+/// - Hold mutable state without synchronization.
+/// - Return `Invalid` for a part number that has no match.
 pub trait PartSource: Send + Sync {
     /// Short stable identifier used as the cache key.
     fn id(&self) -> &str;

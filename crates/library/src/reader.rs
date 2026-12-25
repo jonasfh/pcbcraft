@@ -1,7 +1,7 @@
 //! Readers for symbol, footprint and design-session library files.
 //! Parsers bound output and record unsupported features in `unsupported`.
 //! # Rules
-//! - Finite coordinates. Inheritance is depth-limited and cycle-checked.
+//! - Coordinates are finite and bounded. Inheritance is depth-limited and cycle-checked.
 //! - Duplicate symbol names are errors. Unsupported features stay in `raw_source`.
 //!
 //! # Dependencies
