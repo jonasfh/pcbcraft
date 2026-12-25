@@ -277,3 +277,46 @@ fn a_net_class_limit_loosens_the_distance_and_goes_with_its_class() -> Result<()
     assert!(rig.s.project.decoupling.class_max_mm.is_empty());
     Ok(())
 }
+
+#[test]
+fn a_neighbouring_ground_pad_is_not_a_ground_via() -> Result<(), Error> {
+    let mut rig = rig()?;
+    let c1 = rig.c1;
+    route(&mut rig, c1, 1.0)?;
+    let g = pad(&rig.s, c1, "2")?;
+    rig.s.execute(
+        "pad.add",
+        json!({"position":{"x":g.0 + 1.2,"y":g.1},"shape":"rect","width":1.0,"height":1.0,"net":rig.gnd}),
+        None,
+    )?;
+    assert_eq!(found(&rig.s, "decoupling_ground_via").len(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_ground_pour_counts_only_on_the_capacitor_side() -> Result<(), Error> {
+    let mut rig = rig()?;
+    let c1 = rig.c1;
+    route(&mut rig, c1, 1.0)?;
+    let g = pad(&rig.s, c1, "2")?;
+    let outline: Vec<Value> = [
+        (-2.0, -2.0),
+        (2.0, -2.0),
+        (2.0, 2.0),
+        (-2.0, 2.0),
+        (-2.0, -2.0),
+    ]
+    .iter()
+    .map(|d| json!({"x":g.0 + d.0,"y":g.1 + d.1}))
+    .collect();
+    let zone = id(&rig.s.execute(
+        "zone.place",
+        json!({"net":rig.gnd,"layer":"B.Cu","outline":outline}),
+        None,
+    )?)?;
+    assert_eq!(found(&rig.s, "decoupling_ground_via").len(), 1);
+    rig.s
+        .execute("zone.set_layer", json!({"id":zone,"layer":"F.Cu"}), None)?;
+    assert!(found(&rig.s, "decoupling_ground_via").is_empty());
+    Ok(())
+}

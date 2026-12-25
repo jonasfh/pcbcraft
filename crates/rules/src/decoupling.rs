@@ -409,7 +409,12 @@ fn ground_return_gap(project: &Project, items: &[Copper], cap: &CapPath<'_>) -> 
         .filter(|item| item.net == ground && item.id != footprint)
     {
         let plated_via = item.bridge.as_ref().is_some_and(|(_, kind)| kind == "via");
-        let ring = item.outline.as_ref().filter(|ring| ring.len() > 2);
+        // A pour is return copper on its own layer only, and another part's
+        // pad never is, whatever shape it has.
+        let ring = item
+            .outline
+            .as_ref()
+            .filter(|ring| !item.pad && item.layer == pad.layer && ring.len() > 2);
         if !plated_via && ring.is_none() {
             continue;
         }
