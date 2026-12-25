@@ -8,6 +8,7 @@
 //! - crates/geom/src/impedance.rs
 //! - crates/geom/src/meander.rs
 //! - crates/geom/src/hull.rs
+//! - crates/geom/src/overlay.rs
 //! - crates/geom/src/poly.rs
 //! - crates/geom/src/track_corner.rs
 /// Transmission-line impedance models for printed traces.
