@@ -915,3 +915,36 @@ fn a_newcomer_flips_the_board_and_finds_the_back_marks() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_adds_a_slot_and_sees_it_in_the_3d_view() -> Result<(), String> {
+    let (ctx, mut app, _) = open_3d()?;
+    let (x, y) = (
+        app.project.board.width / 2.0,
+        app.project.board.height / 2.0,
+    );
+    // Near the far end of the slot, clear of the round part at its start.
+    let far_end = Point::new(x + 3.9, y + 0.2);
+    assert!(
+        slab_covers(&app, far_end)?,
+        "before the slot the board is solid there"
+    );
+    let before = app.view3d.board_slab_vertex_count();
+    let milled = app.tool_call(
+        "hole.slot",
+        json!({ "start": { "x": x - 4.0, "y": y }, "end": { "x": x + 4.0, "y": y }, "width": 2.0 }),
+    );
+    assert!(milled, "the slot is milled");
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        app.view3d.board_slab_vertex_count() > before,
+        "the 3D board gains the walls of the slot"
+    );
+    assert!(
+        !slab_covers(&app, far_end)?,
+        "the board is open along the whole slot"
+    );
+    Ok(())
+}

@@ -3021,6 +3021,17 @@ mod tests {
                 > part(&without, PartKind::Board)?.positions.len(),
             "the showcase mounting holes are cut into the 3D slab"
         );
+        for hole in &p.board.holes {
+            let slab = part(&with_holes, PartKind::Board)?;
+            // Slightly off centre, so the point does not sit on a triangle edge.
+            let at = Point::new(hole.position.x + 0.013, hole.position.y + 0.017);
+            assert!(!covered(slab, at), "hole {} is covered", hole.id);
+            assert!(
+                covered(part(&without, PartKind::Board)?, at),
+                "without its hole the board is solid at {}",
+                hole.id
+            );
+        }
         Ok(())
     }
 }
