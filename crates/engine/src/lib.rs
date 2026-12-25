@@ -5767,12 +5767,29 @@ struct NetSwapParams {
 struct ComponentRef {
     component: Id,
 }
+/// Parameters of `output_job.add`: record a named output job with a list of export kinds.
+///
+/// # Rules
+/// - Name is 1 to 64 bytes after trim and unique.
+/// - Kinds must be known export kinds and at most the project kind limit; duplicates are dropped.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OutputJobAddParams {
     name: String,
     kinds: Vec<String>,
 }
+/// Parameters of `output_job.run`: write the files of one recorded output job to a directory.
+///
+/// # Rules
+/// - The command cannot run as a read-only call; the job name must exist; the directory path is 1 to 4096 bytes.
+/// - Linked artifacts for that job are exported when present; otherwise each job kind is rendered, including optional UV print settings.
+///
+/// # Dependencies
+/// - crates/engine/src/artifacts.rs
+/// - crates/io/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OutputJobRunParams {
@@ -5859,6 +5876,13 @@ fn default_yy1_side() -> String {
 fn default_yy1_layout() -> String {
     "native".into()
 }
+/// Parameters of `output_job.remove`: delete one recorded output job by name.
+///
+/// # Rules
+/// - The name must match an existing output job.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OutputJobRef {
@@ -5915,6 +5939,15 @@ struct ArtifactStaleParams {
     #[serde(default)]
     ids: Vec<Id>,
 }
+/// Parameters of `output_job.package`: write a zip package from a recorded job or a list of kinds.
+///
+/// # Rules
+/// - Path is 1 to 4096 bytes and names a file, not a folder.
+/// - A recorded job and an explicit kind list cannot both be given; an empty kind list uses the fabrication bundle.
+/// - An optional variant name must exist on the project.
+///
+/// # Dependencies
+/// - crates/io/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OutputJobPackageParams {
@@ -6637,6 +6670,14 @@ struct NetClassAssignParams {
     #[serde(default)]
     class: Option<Id>,
 }
+/// Parameters of `bom.export`: build the bill of materials as rows and CSV text.
+///
+/// # Rules
+/// - At most 16 field names, each 1 to 64 bytes; empty fields use the project's BOM columns.
+/// - At most 4096 component ids; `group` defaults to true.
+///
+/// # Dependencies
+/// - crates/io/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BomParams {
@@ -6700,6 +6741,15 @@ struct RuleRegionParams {
     width: f64,
     height: f64,
 }
+/// Parameters of `rules.include_region`: lift one or all region exclusions for a check code.
+///
+/// # Rules
+/// - `code` is 1 to 32 bytes and must already have region exclusions.
+/// - Omit `index` to drop every region for that code; a given index must be in range.
+/// - Removing the last region also drops the code from the exclusion map.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RuleRegionLiftParams {
@@ -6760,12 +6810,29 @@ struct PanelExportParams {
 fn default_rail() -> f64 {
     3.0
 }
+/// Parameters of `rules.area_set_height`: set or clear the height limit on one rule area.
+///
+/// # Rules
+/// - The area id must exist.
+/// - A given height is 0.1 to 100 mm; `null` clears the limit.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AreaHeightParams {
     id: Id,
     height: Option<f64>,
 }
+/// Parameters of `board.layer_add`: add a drawn user layer to the board.
+///
+/// # Rules
+/// - Name is 1 to 64 bytes and unique; a board holds at most 32 drawn layers.
+/// - Kind defaults to other; side defaults to top, and only a silk layer may sit on the bottom.
+/// - Optional dot pitch is 0.1 to 20 mm and dot size is 0.05 to 10 mm; perforation layers start dotted.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LayerAddParams {
@@ -6783,29 +6850,68 @@ struct LayerAddParams {
     #[serde(default)]
     side: Option<String>,
 }
+/// Parameters of `board.layer_delete`: remove one drawn user layer and its figures.
+///
+/// # Rules
+/// - The layer id must exist.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LayerRefParams {
     layer: Id,
 }
+/// Parameters of `board.layer_rename`: rename one drawn user layer.
+///
+/// # Rules
+/// - The layer id must exist; the new name is 1 to 64 bytes and unique among drawn layers.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LayerNameParams {
     layer: Id,
     name: String,
 }
+/// Parameters of `board.layer_kind_set`: change the job kind of one drawn user layer.
+///
+/// # Rules
+/// - The layer id must exist.
+/// - Kind is cut, perforation, silk, mask, engrave, fabrication or other.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LayerKindParams {
     layer: Id,
     kind: String,
 }
+/// Parameters of `board.layer_dotted_set` and `board.layer_visible_set`: set the dotted or visible flag on one drawn layer.
+///
+/// # Rules
+/// - The layer id must exist.
+/// - `on` writes `dotted` or `visible` according to the command id.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LayerFlagParams {
     layer: Id,
     on: bool,
 }
+/// Parameters of `board.layer_line_add`: add a line figure to one drawn layer.
+///
+/// # Rules
+/// - Endpoints lie in -1000 to 2000 mm and are at least 0.001 mm apart.
+/// - The layer must exist and hold at most 512 figures.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
+/// - crates/geom/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LayerLineParams {
@@ -6815,6 +6921,14 @@ struct LayerLineParams {
     x2: f64,
     y2: f64,
 }
+/// Parameters of `board.layer_rect_add`: add a rectangle figure to one drawn layer.
+///
+/// # Rules
+/// - Width and height are 0.001 to 1000 mm; origin and opposite corner lie in -1000 to 2000 mm.
+/// - The layer must exist and hold at most 512 figures.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LayerRectParams {
@@ -6824,6 +6938,14 @@ struct LayerRectParams {
     width: f64,
     height: f64,
 }
+/// Parameters of `board.layer_circle_add`: add a circle figure to one drawn layer.
+///
+/// # Rules
+/// - Radius is 0.001 to 500 mm; the centre lies in -1000 to 2000 mm.
+/// - The layer must exist and hold at most 512 figures.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LayerCircleParams {
@@ -6832,12 +6954,28 @@ struct LayerCircleParams {
     y: f64,
     radius: f64,
 }
+/// Parameters of `board.layer_poly_add`: add a polyline figure to one drawn layer.
+///
+/// # Rules
+/// - The outline has 2 to 64 corners, each in -1000 to 2000 mm, and corners must be distinct.
+/// - The layer must exist and hold at most 512 figures.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LayerPolyParams {
     layer: Id,
     points: Vec<[f64; 2]>,
 }
+/// Parameters of `board.layer_text_add`: add a text figure to one drawn layer.
+///
+/// # Rules
+/// - Text is 1 to 128 bytes after trim; height defaults to 1 mm and must be 0.2 to 50 mm.
+/// - The origin lies in -1000 to 2000 mm; the layer must exist and hold at most 512 figures.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LayerTextParams {
@@ -6848,6 +6986,13 @@ struct LayerTextParams {
     #[serde(default)]
     size: Option<f64>,
 }
+/// Parameters of `board.layer_shape_delete`: remove one figure from a drawn layer by index.
+///
+/// # Rules
+/// - The layer must exist and `index` must be inside that layer's figure list.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LayerShapeParams {
@@ -6887,6 +7032,15 @@ fn art_range(x: f64, y: f64) -> Result<(), Error> {
         Err(Error::Invalid("layer figure is out of range".into()))
     }
 }
+/// Parameters of `rules.area_add`: add a rectangular rule area or keepout on the board.
+///
+/// # Rules
+/// - Clearance is finite, above 0 and at most 100 mm; the rectangle stays inside -1000 to 1000 mm with sides at most 1000 mm.
+/// - Optional name and footprint reference are 1 to 64 bytes; optional net must exist; optional max height is 0.1 to 100 mm.
+/// - A board holds at most 64 rule areas. `forbid` is parsed when present; `keepout` true stores a default keepout when `forbid` is absent.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
@@ -7098,6 +7252,14 @@ struct StackupRenameParams {
     name: String,
     new_name: String,
 }
+/// Parameters of `board.set_machining`: record edge plating and machining tolerances on the board.
+///
+/// # Rules
+/// - At least one of `edge_plating`, `drill_tolerance` or `edge_tolerance` is required.
+/// - Each given tolerance is finite and within 0 to 1 mm.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MachiningParams {
@@ -7116,6 +7278,15 @@ struct ConformalCoatKeepoutParams {
     side: String,
     polarity: String,
 }
+/// Parameters of `board.set_diffpair`: create or update a named differential pair.
+///
+/// # Rules
+/// - Name is nonempty after trim; the two nets are distinct, nonzero and present; gap is 0.02 to 10 mm.
+/// - Length tolerance is 0 to 100 mm; impedance is 1 to 2000 ohms and its tolerance is 0 to 1 and needs a target.
+/// - A board holds at most 64 pairs; a name clash with other nets is refused unless `id` names the pair to update.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DiffPairParams {
@@ -7134,12 +7305,27 @@ struct DiffPairParams {
     #[serde(default)]
     id: Option<Id>,
 }
+/// Parameters of `board.rename_diffpair`: rename one differential pair.
+///
+/// # Rules
+/// - The pair id must exist; the new name is nonempty after trim and unique among pairs.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DiffPairRenameParams {
     id: Id,
     name: String,
 }
+/// Parameters of `board.set_pair_rule` and `board.remove_pair_rule`: set or drop clearance between two nets.
+///
+/// # Rules
+/// - Set requires a finite clearance above 0 and at most 100 mm, two distinct nonzero nets that exist, and at most 64 pair rules for a new pair.
+/// - Remove refuses a clearance field and looks up the unordered net pair.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PairRuleParams {
@@ -7148,11 +7334,26 @@ struct PairRuleParams {
     #[serde(default)]
     clearance: Option<f64>,
 }
+/// Parameters of `bom.set_fields`: replace the bill of materials column list.
+///
+/// # Rules
+/// - The list has 1 to 16 fields; each key is nonempty, at most 64 bytes, and unique; each label is at most 64 bytes.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BomFieldsParams {
     fields: Vec<pcbcraft_doc::BomField>,
 }
+/// Parameters of `file.attach` and `file.remove`: attach or remove a named text file on the project.
+///
+/// # Rules
+/// - Attach: name is 1 to 128 bytes after trim; data is at most 256 KiB; a project holds at most 32 files unless the name already exists.
+/// - Remove: a reference image that still uses the file blocks the delete; the name must exist.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileParams {
@@ -7160,6 +7361,14 @@ struct FileParams {
     #[serde(default)]
     data: String,
 }
+/// Parameters of `variant.create`: add a named assembly variant.
+///
+/// # Rules
+/// - Name is 1 to 64 bytes after trim and unique; a project holds at most 16 variants.
+/// - Optional note is at most 256 bytes; DNP ids are at most 512 and must name existing components.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct VariantCreateParams {
@@ -7169,6 +7378,13 @@ struct VariantCreateParams {
     #[serde(default)]
     dnp: Vec<Id>,
 }
+/// Parameters of `variant.set_note`: set or clear the note on one variant.
+///
+/// # Rules
+/// - The variant name must exist; a given note is at most 256 bytes; an empty note is stored as none.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct VariantNoteParams {
@@ -7176,6 +7392,14 @@ struct VariantNoteParams {
     #[serde(default)]
     note: Option<String>,
 }
+/// Parameters of `variant.set_dnp`: add or remove do-not-populate parts on one variant.
+///
+/// # Rules
+/// - The variant must exist; at most 512 ids, each naming an existing component.
+/// - `dnp` defaults to true; an empty id list with `dnp` true clears the list.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct VariantDnpParams {
@@ -7184,6 +7408,14 @@ struct VariantDnpParams {
     #[serde(default)]
     dnp: Option<bool>,
 }
+/// Parameters of `variant.set_footprint` and `variant.clear_footprint`: swap or restore one component footprint on a variant.
+///
+/// # Rules
+/// - Set needs a footprint name of 1 to 128 bytes and a variant name of 1 to 64 bytes; both the variant and component must exist.
+/// - A variant holds at most 512 footprint swaps; clear refuses a footprint field and requires an existing swap.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct VariantFootprintParams {
@@ -7192,6 +7424,13 @@ struct VariantFootprintParams {
     #[serde(default)]
     footprint: Option<String>,
 }
+/// Parameters of `variant.remove`: delete one assembly variant by name.
+///
+/// # Rules
+/// - The trimmed name must match an existing variant.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct VariantNameParams {
@@ -8751,6 +8990,14 @@ fn align_center(item: (Id, bool, f64, f64, f64, f64), axis_x: bool) -> f64 {
 fn default_stitch_spacing() -> f64 {
     1.0
 }
+/// Parameters of `board.resize`: replace the board outline with a rectangle of the given size.
+///
+/// # Rules
+/// - Width and height are finite and above zero.
+/// - The command also answers `board.set_rectangle`; outline arcs are cleared.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Resize {
@@ -8923,6 +9170,14 @@ fn apply_fab_limits(rules: &mut FabRules, a: &FabLimitsSetParams) -> Result<(), 
     Ok(())
 }
 
+/// Parameters of `board.rules.set`: set board clearance and/or fabrication minima.
+///
+/// # Rules
+/// - At least one of clearance or a fabrication minimum is required.
+/// - Clearance must pass the 0.001 to 100 mm fabrication range check.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BoardRulesSetParams {
@@ -8958,6 +9213,13 @@ struct ClassPairRemoveParams {
 struct PresetApplyParams {
     name: String,
 }
+/// Parameters of `board.cutout.add`: add a circular cutout to the board.
+///
+/// # Rules
+/// - After the command, project validation requires a valid centre, a positive radius, and a circle strictly inside the board.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Cut {
@@ -20540,6 +20802,15 @@ fn run_command_part_17(
             }
         }
         "checks.custom_add" => {
+            /// Parameters of `checks.custom_add`: add a named check the designer defines.
+            ///
+            /// # Rules
+            /// - Name is 1 to 80 bytes after trim; a design holds at most 32 custom checks.
+            /// - `measure` is one of the five listed plain measures; `limit` is finite, above 0 and at most 100000.
+            /// - `severity` defaults to `warning` and must be `error` or `warning`.
+            ///
+            /// # Dependencies
+            /// - crates/doc/src/lib.rs
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
             struct CustomAdd {
@@ -20595,6 +20866,13 @@ fn run_command_part_17(
             Ok(json!({"id": id}))
         }
         "checks.custom_remove" => {
+            /// Parameters of `checks.custom_remove`: delete one custom check by id.
+            ///
+            /// # Rules
+            /// - The id must match a check already on the design.
+            ///
+            /// # Dependencies
+            /// - crates/doc/src/lib.rs
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
             struct CustomRemove {
@@ -20718,8 +20996,10 @@ fn run_command_part_17(
             }
             Ok(json!({"id": a.id}))
         }
+        // rules.profile_list: lists built-in interface rule profiles.
         "rules.profile_list" => Ok(profiles::profile_list()),
         "rules.profile_read" => profiles::profile_read(p, params).map_err(Error::Invalid),
+        // rules.profile_apply: applies one interface rule profile by id or path.
         "rules.profile_apply" => profiles::profile_apply(p, next, params).map_err(Error::Invalid),
         "plugins.list" => plugins::plugins_list(params).map_err(Error::Invalid),
         "plugins.export" => plugins::plugins_export(p, params).map_err(Error::Invalid),
@@ -21043,6 +21323,7 @@ fn run_command_part_18(
             p.board.machining = Some(notes.clone());
             Ok(json!({"machining": notes}))
         }
+        // board.clear_machining: drops machining notes; params must be an empty object.
         "board.clear_machining" => {
             if params.as_object().is_none_or(|m| !m.is_empty()) {
                 return Err(Error::Invalid(
@@ -21320,6 +21601,7 @@ fn run_command_part_18(
             p.bom_fields = a.fields;
             Ok(json!({"count": p.bom_fields.len()}))
         }
+        // bom.clear_fields: clears the bill of materials column list; params must be an empty object.
         "bom.clear_fields" => {
             if params.as_object().is_none_or(|m| !m.is_empty()) {
                 return Err(Error::Invalid(
@@ -22221,6 +22503,7 @@ fn run_command_part_20(
         "bom.export" => bom_export(p, params),
         "gerber.files" => gerber_export::run(p, params, mutating),
         "compliance.report" => compliance_report_write(p, params),
+        // board.sync: rebuilds board footprints from the schematic; refused on a board-only import.
         "board.sync" => {
             if params.as_object().is_none_or(|m| !m.is_empty()) {
                 return Err(Error::Invalid("board.sync takes an empty object".into()));
