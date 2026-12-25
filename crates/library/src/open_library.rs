@@ -59,7 +59,6 @@ pub enum FetchError {
 }
 
 /// Gets the bytes behind a URL. Desktop and web builds each bring one.
-///
 /// # Rules
 /// - Plain GET with no credentials or cookies; refuse answers over [`MAX_FILE_BYTES`].
 /// - Map HTTP 404 to [`FetchError::NotFound`] and 429 to [`FetchError::RateLimited`].
@@ -68,6 +67,7 @@ pub enum FetchError {
 ///
 /// # Do not
 /// - Retry in a loop; the source decides what to do with a failure.
+///
 /// # Implementations
 /// - `apps/pcbcraft/src/online_http.rs`
 /// - `crates/library/src/web_transport.rs`
