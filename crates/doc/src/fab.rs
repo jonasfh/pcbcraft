@@ -44,31 +44,36 @@ pub struct FabRules {
     /// `None` means no floor is recorded. Valid range is 0.001 to 100 (`fab_bound`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_npth: Option<f64>,
-    /// Minimum annular ring on a via, in millimetres, measured on the finished hole.
+    /// Minimum annular ring on a via, in millimetres, measured on the drill tool
+    /// (finished hole plus `plating_allowance`).
     /// `None` means no floor is recorded. Valid range is 0.001 to 100 (`fab_bound`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_ring_via: Option<f64>,
-    /// Minimum annular ring on a plated through-hole pad, in millimetres.
+    /// Minimum annular ring on a plated through-hole pad, in millimetres, measured
+    /// on the drill tool (finished hole plus `plating_allowance`).
     /// `None` means no floor is recorded. Valid range is 0.001 to 100 (`fab_bound`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_ring_pth: Option<f64>,
-    /// Minimum centre-to-centre spacing between two vias, in millimetres.
+    /// Minimum wall-to-wall spacing between the drills of two vias, in millimetres.
     /// `None` means no floor is recorded. Valid range is 0.001 to 100 (`fab_bound`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hole_to_hole_via: Option<f64>,
-    /// Minimum centre-to-centre spacing from a hole to a pad centre, in millimetres.
+    /// Minimum wall-to-wall spacing between two drills where one is a pad drill or
+    /// a mounting hole, in millimetres. A via and a mounting hole take the smaller
+    /// of this and `hole_to_hole_via`.
     /// `None` means no floor is recorded. Valid range is 0.001 to 100 (`fab_bound`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hole_to_hole_pad: Option<f64>,
-    /// Minimum spacing from a via barrel to copper, in millimetres.
+    /// Minimum spacing from a via hole wall to copper of another net, in millimetres.
     /// `None` means no floor is recorded. Valid range is 0.001 to 100 (`fab_bound`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hole_to_copper_via: Option<f64>,
-    /// Minimum spacing from a plated hole to copper, in millimetres.
+    /// Minimum spacing from a plated pad hole wall to copper of another net, in
+    /// millimetres.
     /// `None` means no floor is recorded. Valid range is 0.001 to 100 (`fab_bound`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hole_to_copper_pth: Option<f64>,
-    /// Minimum spacing from a non-plated hole to copper, in millimetres.
+    /// Minimum spacing from a non-plated hole wall to copper of any net, in millimetres.
     /// `None` means no floor is recorded. Valid range is 0.001 to 100 (`fab_bound`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hole_to_copper_npth: Option<f64>,
