@@ -42544,6 +42544,12 @@ mod tests {
 
     #[test]
     fn package_twice_is_byte_identical_and_leaves_the_design_alone() -> Result<(), Error> {
+        // The files carry a creation time; pin the clock so two exports never straddle a second.
+        pcbcraft_io::with_fixed_clock(1_800_000_000, package_twice_body)?;
+        Ok(())
+    }
+
+    fn package_twice_body() -> Result<(), Error> {
         let mut s = Session::sample()?;
         let first = std::env::temp_dir().join(format!("pcbcraft-again-{}.zip", std::process::id()));
         let second =
