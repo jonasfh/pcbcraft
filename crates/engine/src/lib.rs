@@ -6211,7 +6211,12 @@ fn resolve_library_path(p: &Project, path: &str) -> String {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
-///
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LibraryLinkParams {
+    name: String,
+    path: String,
+}
 /// Parameters of `library.unlink`: remove one nickname from the project library table.
 ///
 /// # Rules
@@ -6219,7 +6224,11 @@ fn resolve_library_path(p: &Project, path: &str) -> String {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
-///
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LibraryUnlinkParams {
+    name: String,
+}
 /// Parameters of `padstack.define`: create or replace a reusable pad copper and drill template.
 ///
 /// # Rules
@@ -6229,17 +6238,6 @@ fn resolve_library_path(p: &Project, path: &str) -> String {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LibraryLinkParams {
-    name: String,
-    path: String,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LibraryUnlinkParams {
-    name: String,
-}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PadstackDefineParams {
@@ -6259,7 +6257,11 @@ struct PadstackDefineParams {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
-///
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PadstackRemoveParams {
+    name: String,
+}
 /// Parameters of `padstack.rename` and `padstack.duplicate`: rename or copy a padstack under a new name.
 ///
 /// # Rules
@@ -6268,7 +6270,12 @@ struct PadstackDefineParams {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
-///
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PadstackRenameParams {
+    name: String,
+    new_name: String,
+}
 /// Parameters of `footprint.set_pad_stack`: reshape one placed pad to match a defined padstack.
 ///
 /// # Rules
@@ -6278,17 +6285,6 @@ struct PadstackDefineParams {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PadstackRemoveParams {
-    name: String,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PadstackRenameParams {
-    name: String,
-    new_name: String,
-}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SetPadStackParams {
@@ -6406,22 +6402,10 @@ struct StubRulesParams {
     class: Id,
     max_stub: Value,
 }
-/// Parameters of `netclass.clearance`: replace the clearance value on one net class.
+/// Parameters of `netclass.fast_signal`: mark whether class member nets count as fast signals.
 ///
 /// # Rules
-/// - Clearance must be finite, above 0, and at most 100 mm.
 /// - The class id must exist.
-///
-/// # Dependencies
-/// - crates/doc/src/lib.rs
-///
-/// Parameters of `netclass.set`: rename a class or tune width, via and differential-pair defaults.
-///
-/// # Rules
-/// - At least one field must change; duplicate values for the class are refused.
-/// - Names are 1 to 128 bytes and must stay unique among classes.
-/// - Width, via outer, via drill, and pair width stay within documented mm limits; pair gap is at most 10 mm.
-/// - Via drill must stay smaller than the outer via diameter after merging with existing values.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -6456,12 +6440,30 @@ struct RadiusRulesParams {
     class: Id,
     min_radius: Value,
 }
+/// Parameters of `netclass.clearance`: replace the clearance value on one net class.
+///
+/// # Rules
+/// - Clearance must be finite, above 0, and at most 100 mm.
+/// - The class id must exist.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ClassClearanceParams {
     class: Id,
     clearance: f64,
 }
+/// Parameters of `netclass.set`: rename a class or tune width, via and differential-pair defaults.
+///
+/// # Rules
+/// - At least one field must change; duplicate values for the class are refused.
+/// - Names are 1 to 128 bytes and must stay unique among classes.
+/// - Width, via outer, via drill, and pair width stay within documented mm limits; pair gap is at most 10 mm.
+/// - Via drill must stay smaller than the outer via diameter after merging with existing values.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
@@ -6522,25 +6524,6 @@ struct NetLengthParams {
     #[serde(default)]
     tolerance: Option<f64>,
 }
-/// Parameters of `netclass.assign_pattern`: bulk-assign nets whose names match a wildcard pattern.
-///
-/// # Rules
-/// - Pattern is 1 to 64 bytes and must contain `*` or `?`.
-/// - At least one net name must match; the class must exist and stay within 256 nets after adds.
-/// - Matched nets are removed from other classes before joining the target class.
-///
-/// # Dependencies
-/// - crates/doc/src/lib.rs
-///
-/// Parameters of `netclass.assign`: put one net into a class or clear its class.
-///
-/// # Rules
-/// - The net must exist; an optional class id must name a defined class.
-/// - The net is removed from every class before it is added to the target class.
-/// - A class that already holds 256 nets refuses another net unless the net is already a member.
-///
-/// # Dependencies
-/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NetImpedanceParams {
@@ -6550,12 +6533,30 @@ struct NetImpedanceParams {
     #[serde(default)]
     tolerance_pct: Option<f64>,
 }
+/// Parameters of `netclass.assign_pattern`: bulk-assign nets whose names match a wildcard pattern.
+///
+/// # Rules
+/// - Pattern is 1 to 64 bytes and must contain `*` or `?`.
+/// - At least one net name must match; the class must exist and stay within 256 nets after adds.
+/// - Matched nets are removed from other classes before joining the target class.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NetClassPatternParams {
     class: Id,
     pattern: String,
 }
+/// Parameters of `netclass.assign`: put one net into a class or clear its class.
+///
+/// # Rules
+/// - The net must exist; an optional class id must name a defined class.
+/// - The net is removed from every class before it is added to the target class.
+/// - A class that already holds 256 nets refuses another net unless the net is already a member.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NetClassAssignParams {
@@ -7201,28 +7202,42 @@ struct PadTableParams {
     #[serde(default)]
     component: Option<Id>,
 }
-/// Parameters for netlist commands: `netlist.export`, `netlist.import` and `netlist.import_session`.
+/// Parameters of `netlist.export`: list nets, member pins, and unconnected pins.
 ///
 /// # Rules
-/// - Export lists nets with member pins; optional net id filters to one net; read-only.
-/// - Import assigns pins to nets from a payload; limits on nets, pins and name length.
-/// - Import session reads a router file and applies the same import rules.
+/// - Optional net id filters to one net and must exist when set.
+/// - Read-only; does not mutate the project.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
-/// - crates/io/src/lib.rs
-/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NetlistExportParams {
     #[serde(default)]
     net: Option<Id>,
 }
+/// Parameters of `netlist.import`: assign component pins to nets from a JSON netlist.
+///
+/// # Rules
+/// - One to 256 nets with up to 4096 pins total; each net lists 1 to 128 pins with bounded names.
+/// - Unknown references, duplicate pin listings, and conflicting assignments are refused.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NetlistImportParams {
     nets: Vec<NetlistNet>,
 }
+/// Parameters of `netlist.import_session`: read a router session file and import its netlist.
+///
+/// # Rules
+/// - Path is 1 to 1024 bytes; parsed nets pass through the same rules as `netlist.import`.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
+/// - crates/io/src/lib.rs
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SessionImportParams {
@@ -7752,16 +7767,13 @@ struct AddPointParams {
     index: u32,
     position: Point,
 }
-/// Parameters for wire commands: `wire.remove_point`, `wire.move` and `wire.set_point`.
+/// Parameters of `wire.remove_point`: delete one vertex from a drawn wire.
 ///
 /// # Rules
-/// - Remove point requires at least two vertices remaining; labels block deletion.
-/// - Move translates all vertices by a delta; unchanged moves are refused.
-/// - Set point moves one vertex; it cannot duplicate a neighbour.
-/// - Junction labels on moved or removed points follow or block accordingly.
+/// - At least two vertices must remain; a junction label on the vertex blocks removal.
+/// - Index must be in range.
 ///
 /// # Dependencies
-/// - crates/doc/src/lib.rs
 /// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -7769,12 +7781,28 @@ struct RemovePointParams {
     id: Id,
     index: u32,
 }
+/// Parameters of `wire.move`: translate every vertex of one drawn wire.
+///
+/// # Rules
+/// - Delta must be in range; a move that leaves every vertex unchanged is refused.
+/// - Junction labels on the wire move with the vertices when they share the wire net.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WireMoveParams {
     id: Id,
     delta: Point,
 }
+/// Parameters of `wire.set_point`: move one vertex of a drawn wire.
+///
+/// # Rules
+/// - Position must be in range and differ from the old vertex; neighbours cannot coincide.
+/// - Junction labels on that vertex follow the move when they share the wire net.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WirePointParams {
@@ -8155,15 +8183,10 @@ struct GraphicMoveParams {
 struct ObjectGroupParams {
     members: Vec<Id>,
 }
-/// Parameters for graphic grouping commands and linear dimensions.
+/// Parameters of `graphic.group`: tie existing graphics into one group.
 ///
 /// # Rules
-/// - Group ties 2 to 512 graphics; ids must exist, be unique and ungrouped.
-/// - A project defines at most 256 graphic groups.
-/// - Ungroup removes the group without deleting its graphics.
-/// - Translate moves every graphic in a group; vertices must stay in range.
-/// - Dimension adds a linear callout; layer is schematic or board.
-/// - Dimension offset defaults to 2 mm and must be within 100 mm.
+/// - Two to 512 unique graphics that are not already grouped; at most 256 groups per project.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -8172,17 +8195,39 @@ struct ObjectGroupParams {
 struct GraphicGroupParams {
     graphics: Vec<Id>,
 }
+/// Parameters of `graphic.ungroup`: delete a graphic group without deleting its members.
+///
+/// # Rules
+/// - The group id must exist.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GraphicGroupIdParams {
     id: Id,
 }
+/// Parameters of `graphic.translate`: move every graphic in one group by a delta.
+///
+/// # Rules
+/// - Group id must exist; every moved vertex must stay in range.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GraphicTranslateParams {
     id: Id,
     delta: Point,
 }
+/// Parameters of `dimension.add`: add a linear dimension as a group of four graphics.
+///
+/// # Rules
+/// - Layer is schematic or board; ends must differ and stay in range.
+/// - Offset defaults to 2 mm and must be within 100 mm; room must remain under graphic and group caps.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DimensionParams {
