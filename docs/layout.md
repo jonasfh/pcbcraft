@@ -57,6 +57,15 @@ A net or its net class can record a return path rule with `net.set_properties` o
 
 Each finding names the rule. The check looks at the nets marked fast and the two sides of a differential pair, and samples the track centre line every 0.25 mm.
 
+## rules.crosstalk_limits and the crosstalk checks
+
+`rules.crosstalk_limits {"gap_widths": 3.0, "edge_fraction": 0.1667}` sets two limits of the crosstalk estimate; give one or both. They apply to nets in a class with a rise time.
+
+- `gap_widths`, 1 to 10, default 3: the `parallel_crosstalk` check looks at parallel tracks whose edge to edge gap is under this many trace widths.
+- `edge_fraction`, 0.05 to 1, default one sixth: a side by side run is reported by `parallel_crosstalk`, and a routed net by `net_electrically_long`, when it is longer than this share of the rise-time edge length.
+
+The defaults are not written to the saved file, so older files load with them. The change is one undo step. A value outside the range is refused and the design stays as it was. These are rules of thumb and not a field solver.
+
 ## pad.add, pad.edit and pad.remove
 
 These commands add, change and remove single copper pads from the canvases. The Layout Pad tool, Add pad in the right-click menu of a placed part and the Pad item of the Schematic strip send them.
