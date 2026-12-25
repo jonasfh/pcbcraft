@@ -1211,7 +1211,8 @@ impl App {
                 Self::library_delete_pick(draft, pick);
                 self.library.editor.pick = None;
             }
-            if ui.input(|i| i.key_pressed(egui::Key::R))
+            if self.single_key_shortcuts_enabled()
+                && ui.input(|i| i.key_pressed(egui::Key::R))
                 && let Some(pick) = self.library.editor.pick
             {
                 Self::library_rotate_pick(draft, pick);
