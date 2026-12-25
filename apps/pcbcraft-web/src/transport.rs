@@ -1,14 +1,13 @@
-//! Browser transport for the open library source: queued GETs drained by
-//! [`BrowserTransport::drain_one`], with the same host rules as the desktop client.
+//! Open-library transport in the browser: queued GETs drained by
+//! [`BrowserTransport::drain_one`], same host rules as the desktop client.
 //!
 //! # Rules
 //! - Plain GET, no credentials. Answers over [`MAX_FILE_BYTES`] are refused.
-//! - `Fetcher::get` returns [`FetchError::Failed`] with [`PENDING_MESSAGE`] while
-//!   the queue has not finished; call `poll` and try again.
-//! - Cross-origin reads against the library host were checked on 2026-10-30:
-//!   anonymous GET on the GitLab project API returns `Access-Control-Allow-Origin: *`
-//!   (see `recorded-cross-origin.txt` in this folder). If a future probe fails,
-//!   [`online_disabled_message`] explains that only file-drop import remains.
+//! - `Fetcher::get` returns [`FetchError::Failed`] with [`PENDING_MESSAGE`] until
+//!   the queue finishes; call `poll` and try again.
+//! - Library-host CORS was probed 2026-10-30 (`recorded-cross-origin.txt`):
+//!   anonymous GitLab API GET returns `Access-Control-Allow-Origin: *`.
+//!   If a later probe fails, [`online_disabled_message`] leaves file-drop only.
 //!
 //! # Dependencies
 //! - crates/library/src/open_library.rs

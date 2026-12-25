@@ -1,11 +1,11 @@
 //! Direct-current solver: modified nodal analysis with a hand-written dense LU.
 //!
 //! # Rules
-//! - Unknowns: voltages of nodes 1.., then one current per voltage source. Ground is 0 V.
-//! - `check` runs first; a circuit it refuses is never factored.
-//! - Partial pivoting; a pivot under 1e-18 is a singular error naming the node or source.
-//! - If the plain matrix is singular, one retry adds a 1e-12 S shunt from every node to ground.
-//! - Index order, no hash maps, no recursion; every loop is bounded by the matrix size.
+//! - Unknowns: node voltages 1.., then one current per voltage source. Ground is 0 V.
+//! - `check` runs first; refused circuits are never factored.
+//! - Partial pivoting; pivot under 1e-18 is singular and names the node or source.
+//! - One singular retry adds a 1e-12 S shunt from every node to ground.
+//! - Index order only: no hash maps, no recursion; loops bound by matrix size.
 //!
 //! # Dependencies
 //! - docs/adr-0001-simulation.md sections 2 and 4
