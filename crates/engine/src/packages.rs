@@ -1,10 +1,12 @@
 //! Export packages: `package.list`, `package.save`, `package.remove`, `package.export`.
-//!
 //! # Rules
-//! - An unavailable package refuses with its reasons. It writes nothing.
-//! - A bad `previous` ZIP refuses the command. `previous` is read first, at most `MAX_PREVIOUS_PACKAGE_BYTES`.
+//! - `package.export` writes under a directory. It records the revision and content hash
+//!   in `Project::package_runs`.
+//! - An unavailable package refuses with its reasons and writes nothing.
+//! - `previous` is read first, at most `MAX_PREVIOUS_PACKAGE_BYTES`. A bad one refuses the command.
 //! - A project package may not reuse a bundled id. A program path never opens a dialog.
 //! # Dependencies
+//! - crates/io/data/packages.json (bundled packages)
 //! - crates/io/src/export_package.rs (templates, writer table, builder)
 //! - crates/doc/src/package_def.rs (`PackageDef` records)
 //! - crates/engine/src/artifacts.rs (`command_is_read_only` lists `package.list`)

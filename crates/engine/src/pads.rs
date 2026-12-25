@@ -1,10 +1,13 @@
 //! Pad commands: `pad.add`, `pad.edit`, `pad.remove`.
 //! # Rules
 //! - A free pad is a `test_point` part with one pin and a one-pad footprint.
-//! - An added pad appends to the embedded footprint. The part gains a pin of the same number.
-//! - A starter part gets an embedded footprint from its current pads before the edit.
-//! - `top` and `bottom` are surface pads. `through` needs a drill. Another surface side is refused unless the pad is the only pad.
-//! - `kind` is plain, exposed or notched. `paste` belongs to a notched pad. A failed call changes nothing.
+//! - An added pad joins the embedded footprint and the part gains a pin of the same number.
+//!   A starter part first gets that footprint from its current pads.
+//! - `top` and `bottom` are surface pads and `through` needs a drill. A surface pad on the
+//!   other side is refused unless it is the only pad.
+//! - An exposed pad is surface only, with open mask and no paste. A plain pad takes paste.
+//! - A notched pad is a rectangle with one notch, stored as a custom polygon, with `paste`.
+//! - `kind` is read back from the stored layers and polygon. A failed call changes nothing.
 //! # Dependencies
 //! - crates/engine/src/lib.rs (`CommandSpec`, `schema`, `parse`, `assign`, `component_pads`, `allocate`)
 //! - crates/doc/src/lib.rs (`Component`, `Footprint`, `Pad`, `Pin`)
