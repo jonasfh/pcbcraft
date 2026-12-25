@@ -1,4 +1,4 @@
-//! Export package records: a package is data, with listed contents, not code.
+//! Export package records. A package is plain data that lists its contents.
 //!
 //! # Rules
 //! - Each content names a writer format, options and a file name template.
