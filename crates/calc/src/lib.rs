@@ -1,13 +1,13 @@
 //! Pure calculator engine for Help (#394) and user calculators (#350).
-//! One function per calculator; no UI or design state.
+//! One function per calculator, with no UI or design state.
 //! Commands, MCP and Help read formulas and labels from here.
 //!
-//! Layer 0 beside geom: no pcbcraft runtime deps; `toml` is dev-only for
+//! Layer 0 beside geom: no pcbcraft or runtime dependencies. `toml` is dev-only for
 //! `tests/golden.rs`.
 //!
 //! # Rules
-//! - `data/calculators.toml` owns inputs, ranges, formulas and goldens.
-//!   `meta::CALCULATORS` mirrors it; the golden test checks both.
+//! - `data/calculators.toml` owns inputs, ranges, formulas, sources, accuracy labels
+//!   and goldens. `meta::CALCULATORS` mirrors it. The golden test checks both.
 //! - Each calculator takes one input struct and returns `Result<Output, Error>`.
 //!   Out-of-range values are `Error::OutOfRange` with the closed interval.
 //! - Show each result's metadata `accuracy` label beside the value.

@@ -285,7 +285,7 @@ fn primary_tag(tag: &str) -> &str {
 /// Tags without a rule here follow English.
 ///
 /// # Rules
-/// French and Portuguese `many` needs million-scale counts; this app maps them to `other`.
+/// French and Portuguese `many` needs million-scale counts, so this app maps them to `other`.
 ///
 /// # Dependencies
 /// None.
