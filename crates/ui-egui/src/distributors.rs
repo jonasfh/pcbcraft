@@ -98,6 +98,9 @@ impl FieldLabel {
     }
 }
 
+/// Makes a distributor's source from the transport and the key store.
+type Build = fn(Arc<dyn HttpClient>, Arc<dyn KeyStore>) -> Arc<dyn PartSource>;
+
 /// A distributor the dock has a card for.
 struct Vendor {
     /// The name its source reports on every part.
@@ -106,7 +109,7 @@ struct Vendor {
     fields: &'static [Field],
     /// The search that proves a key works.
     test_query: &'static str,
-    build: fn(Arc<dyn HttpClient>, Arc<dyn KeyStore>) -> Arc<dyn PartSource>,
+    build: Build,
 }
 
 /// The distributors, in the order the dock lists their cards and asks them.
