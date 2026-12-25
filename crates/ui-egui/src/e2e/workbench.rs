@@ -596,3 +596,65 @@ fn a_newcomer_sets_up_a_four_layer_board_with_the_wizard() -> Result<(), String>
     );
     Ok(())
 }
+
+fn window_covers_area(ctx: &egui::Context, app: &mut App, area_id: egui::Id) -> Result<(), String> {
+    let at = ctx
+        .memory(|m| m.area_rect(area_id))
+        .ok_or_else(|| format!("{area_id:?} should be on screen"))?
+        .center();
+    let run = |app: &mut App| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    SCREEN,
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                app.show(ui);
+                egui::Window::new("Overlap")
+                    .fixed_pos(at - egui::vec2(20.0, 20.0))
+                    .fixed_size(egui::vec2(200.0, 100.0))
+                    .show(ui.ctx(), |ui| {
+                        ui.label("A window over the control");
+                    });
+            },
+        );
+        output.textures_delta.clear();
+    };
+    run(app);
+    run(app);
+    let top = ctx
+        .layer_id_at(at)
+        .ok_or("something should be drawn over the control")?;
+    assert_ne!(
+        top.id, area_id,
+        "a window that overlaps the control is drawn over it"
+    );
+    assert_eq!(
+        ctx.layer_id_at(at).map(|l| l.order),
+        Some(egui::Order::Middle),
+        "the window, not the canvas card, is on top at the probe"
+    );
+    let foreground_layer = egui::LayerId::new(egui::Order::Foreground, area_id);
+    assert!(
+        !ctx
+            .memory(|m| m.areas().visible_layer_ids().contains(&foreground_layer)),
+        "the card stays below menus and popups, which are Foreground"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_menus_and_windows_over_the_view_toggles() -> Result<(), String> {
+    let mut app = fresh();
+    app.tool_call("sample_design", json!({}));
+    app.refresh();
+    let ctx = egui::Context::default();
+    app.change_tab(Tab::Pcb);
+    settled(&ctx, &mut app);
+    window_covers_area(&ctx, &mut app, egui::Id::new("layout-view-toggles"))?;
+    window_covers_area(&ctx, &mut app, egui::Id::new("fit-fab"))?;
+    Ok(())
+}
