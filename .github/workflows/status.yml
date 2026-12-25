@@ -1,0 +1,128 @@
+# Rebuild the site status snapshot on a 6-hour schedule, on main, and by hand.
+# The snapshot is part of the built site artifact. See docs/ci.md.
+name: Status data
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      bad_token:
+        description: Force a refresh failure with a bad token
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: status-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Refresh status data
+    runs-on: [self-hosted, pcbcraft-laptop]
+    permissions:
+      contents: read
+    env:
+      REPO_DEPLOY_ENV: ${{ vars.PCBCRAFT_DEPLOY_ENV }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restore the status data cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            site/src/data/status-cache.json
+            site/src/data/status-snapshot.json
+            site/src/data/status.json
+          key: status-cache-${{ github.run_id }}
+          restore-keys: status-cache-
+      - name: Use a job-private cargo home
+        shell: bash
+        run: echo "CARGO_HOME=$RUNNER_TEMP/cargo" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: 1.99.1
+      - name: Keep the previous status files
+        run: |
+          if [ -f site/src/data/status.json ]; then
+            cp site/src/data/status.json site/src/data/status-before.json
+          fi
+          if [ -f site/src/data/status-snapshot.json ]; then
+            cp site/src/data/status-snapshot.json site/src/data/status-before-snapshot.json
+          fi
+      - name: Refresh status data
+        env:
+          GITHUB_TOKEN: ${{ github.event.inputs.bad_token == 'true' && 'invalid-token' || github.token }}
+          BAD_TOKEN: ${{ github.event.inputs.bad_token }}
+        run: |
+          if [ "${BAD_TOKEN}" = "true" ]; then
+            export GITHUB_TOKEN=invalid-token
+          fi
+          cargo xtask status-data --refresh
+          cargo xtask status-data --check site/src/data/status.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Build the site
+        working-directory: site
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Decide whether a scheduled run deploys
+        id: deploy
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          deploy=true
+          if [ "$EVENT" = schedule ]; then
+            deploy=false
+            if [ -f site/src/data/status-before.json ] && ! cmp -s site/src/data/status-before.json site/src/data/status.json; then
+              deploy=true
+            fi
+            if [ ! -f site/src/data/status-before.json ]; then
+              deploy=true
+            fi
+            age=$(python3 -c 'import json,datetime,sys
+          snap=json.load(open("site/src/data/status-before-snapshot.json")) if __import__("os").path.isfile("site/src/data/status-before-snapshot.json") else {}
+          ts=snap.get("fetched_at") or ""
+          if not ts:
+            print(24)
+          else:
+            then=datetime.datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ")
+            now=datetime.datetime.utcnow()
+            print(int((now-then).total_seconds()//3600))
+          ')
+            if [ "${age:-24}" -ge 24 ]; then
+              deploy=true
+            fi
+          fi
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+      - id: target
+        name: Find the deploy target
+        if: steps.deploy.outputs.deploy == 'true'
+        run: |
+          file="${REPO_DEPLOY_ENV:-${PCBCRAFT_DEPLOY_ENV:-}}"
+          if [ -z "$file" ] || [ ! -r "$file" ]; then
+            echo "no deploy target configured"
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy target file found"
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "file=$file" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy the site
+        if: steps.deploy.outputs.deploy == 'true' && steps.target.outputs.configured == 'true'
+        env:
+          DEPLOY_ENV_FILE: ${{ steps.target.outputs.file }}
+          DEPLOY_DIST: ${{ github.workspace }}/site/dist
+          DEPLOY_VERSION: ${{ github.sha }}
+        run: |
+          DEPLOY_VERSION="${DEPLOY_VERSION:0:12}"
+          export DEPLOY_VERSION
+          site/scripts/deploy.sh deploy

@@ -201,14 +201,26 @@ Writes `site/src/data/status.json` for the website status page: per feature (fro
 first green CI run after each merge, and the tests that prove it; plus the `ROADMAP.md`
 lines. The tracker is `wdunn001/pcbcraft`.
 
-- Offline by default. It reads a cached snapshot, `site/src/data/status-snapshot.json`
-  (not committed). `--refresh` rewrites the snapshot with about 10 GitHub API requests
-  (`GITHUB_TOKEN` is used when set); if the refresh fails the cached snapshot is used and
-  the output says `stale: true`.
+- Offline by default. It reads a cached snapshot, `site/src/data/status-snapshot.json`.
+  `--refresh` rewrites the snapshot (`GITHUB_TOKEN` is used when set). A warm cache in
+  `site/src/data/status-cache.json` sends `If-None-Match`; a 304 does not count against
+  the rate limit. After the first full pass the generator also sends `since=`. The cache
+  only avoids refetching: deleting it still yields the same status.
+- If the refresh fails, the last snapshot is reused and the output says `stale: true`.
+  The job still exits 0 and writes a warning. A second failure in a row on a snapshot
+  older than 7 days exits non-zero so the owner notices.
+- The Status data workflow runs on push to `main`, on `workflow_dispatch`, and on the
+  schedule `23 */6 * * *`. The scheduled run rebuilds the site artifact and deploys only
+  when `status.json` changed or the snapshot is older than 24 hours. The deploy job also
+  runs `cargo xtask status-data --refresh` before the site build.
+- The Site job on a pull request runs `cargo xtask status-data --check` against a file
+  built from the recorded fixture, so the pull request does not need the network.
+  `--check` validates `site/src/data/status.schema.json` and the `features.yaml` joins.
+- Each refresh writes a job summary: counted requests, `x-ratelimit-remaining`, warning
+  count, and the stale flag.
 - A state is Built only with a merged pull request and a green run; Released only with a
   release published after the merge. A feature with no `test:` evidence that matches a
   `#[test]` function is reported as `no-test`.
-- `--check FILE` validates a generated file against `site/src/data/status.schema.json`.
 - Tests use the recorded snapshot in `xtask/tests/fixtures/status/` and never touch the
   network. Rewrite the golden with `STATUS_BLESS=1 cargo test -p xtask status`.
 - Pull requests merged before the tracker moved name old issue numbers; the generator
