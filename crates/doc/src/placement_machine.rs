@@ -1,5 +1,4 @@
-//! Pick and place planning: which nozzle, feeder, speed and heights each surface-mount
-//! part gets from rules and per-part overrides.
+//! Pick and place planning: nozzle, feeder, speed and heights from rules and overrides.
 //!
 //! # Rules
 //! - Pure planning from a Project and a PickPlaceSection; no file or UI code.
