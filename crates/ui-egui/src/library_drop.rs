@@ -73,19 +73,27 @@ impl App {
                         ui.set_width(ui.available_width());
                         ui.add(egui::Label::new(t!("library.drop.hint")).wrap());
                         ui.add_space(6.0);
-                        let label = ui.label(t!("library.drop.note"));
+                        ui.label(t!("library.drop.note"));
                         let note = self
                             .dock
                             .drop
                             .note
                             .get_or_insert_with(|| default_note.to_string());
-                        ui.add(
-                            crate::targets::text_field(note)
-                                .char_limit(250)
-                                .desired_width(f32::INFINITY),
-                        )
-                        .on_hover_text(t!("library.drop.note.tip"))
-                        .labelled_by(label.id);
+                        let field = ui
+                            .add(
+                                crate::targets::text_field(note)
+                                    .char_limit(250)
+                                    .desired_width(f32::INFINITY),
+                            )
+                            .on_hover_text(t!("library.drop.note.tip"));
+                        let enabled = field.enabled();
+                        field.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::WidgetType::TextEdit,
+                                enabled,
+                                t!("library.drop.note"),
+                            )
+                        });
                     });
             })
             .header_response
