@@ -504,8 +504,8 @@ jobs:
       - name: Check status data from the recorded fixture
         working-directory: .
         run: |
-          cargo xtask status-data --snapshot xtask/tests/fixtures/status/snapshot.json --out site/src/data/status.json
-          cargo xtask status-data --check site/src/data/status.json
+          cargo xtask status-data --snapshot xtask/tests/fixtures/status/snapshot.json --out "$RUNNER_TEMP/status.json"
+          cargo xtask status-data --check "$RUNNER_TEMP/status.json"
       - run: npm ci --no-audit --no-fund
       - run: npm run test:contrast
       - run: npm run test:features
