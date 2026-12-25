@@ -21,8 +21,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-/// The transport used until the live one lands: it answers nothing, so only
-/// files already kept on this computer are served.
+/// Offline transport: it answers nothing, so only files already kept here are served.
 ///
 /// Contract: crates/library/src/open_library.rs (Fetcher)
 pub(super) struct CacheOnly;
@@ -86,8 +85,7 @@ fn short_size(bytes: u64) -> String {
     }
 }
 
-/// One plain line about a result's stock.
-/// A plain-language stock line for the part card.
+/// One plain line about a result's stock, plus the first price break if any.
 pub(super) fn stock_line(part: &PartResult) -> String {
     let stock = if part.stock == 0 {
         "out of stock".to_string()
@@ -128,16 +126,15 @@ impl App {
         };
         t!("library.dock.cache_line", size = size, cap = cap, age = age)
     }
-    /// The remote half of the part list. Local parts are drawn by the caller.
-    /// The online part source behind the Online toggle: the sample source
-    /// until a live one is wired in, asked for the typed query. Returns the
-    /// results with the source's credit line, and draws the notes a person
-    /// needs when there are none (source off, nothing typed, error).
+    /// Online parts for the library list, with each source's credit line.
     ///
     /// # Rules
     /// - Reads go through the cached source; nothing is fetched without a query.
-    /// - In the browser build the transport never blocks: a search that left requests waiting is dropped and
-    ///   asked again next frame, and a refused host shows its explanation.
+    /// - A browser search that left requests waiting is asked again next frame.
+    ///
+    /// # Dependencies
+    /// - crates/library/src/open_library.rs
+    /// - crates/library/src/sources.rs
     pub(super) fn online_parts(&mut self, ui: &mut egui::Ui) -> Vec<(PartResult, String)> {
         let mut parts = self.distributor_parts(ui);
         parts.extend(self.open_parts(ui));
@@ -401,6 +398,13 @@ impl App {
     }
     /// After a source part is placed, write its maker and numbers onto the
     /// new component in one step.
+    ///
+    /// # Rules
+    /// - Does nothing when no part is pending or the tool is not Place.
+    /// - The write is the `part.attach_source` engine command.
+    ///
+    /// # Do not
+    /// - Mutate the project directly; send an engine command instead.
     pub(super) fn attach_pending_source(&mut self, component: Id) {
         let Some(part) = self.pending_source.take() else {
             return;
