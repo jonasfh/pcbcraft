@@ -1,9 +1,9 @@
-//! Online part sources for the library list: search, cache line and attach.
+//! Part sources in the library list: remote cards sit beside local parts. The open library (`OpenLibrarySource`) lists and imports them.
 //!
 //! # Rules
-//! - Desktop uses a blocking transport; the browser uses a non-blocking one.
-//! - `CacheOnly` never touches the network; tests inject a fetcher.
-//! - A browser search repeats until the transport has nothing waiting.
+//! - Desktop uses `with_online_fetcher`. The browser uses `with_web_transport`. `CacheOnly` stays offline. Tests use `App::use_open_source`.
+//! - A browser search repeats each frame until the transport is idle. A cross-origin refusal shows its explanation.
+//! - The Online results line says what is kept locally. It says how old the oldest saved list is. Offline mode shows saved parts only.
 //!
 //! # Dependencies
 //! - crates/library/src/open_library.rs
