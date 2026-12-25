@@ -304,8 +304,10 @@ From a checkout on the deploy runner (or any machine with the env file and ssh a
 
 ```
 DEPLOY_ENV_FILE=/path/to/env site/scripts/deploy.sh list
-DEPLOY_ENV_FILE=/path/to/env site/scripts/deploy.sh rollback          # previous release
-DEPLOY_ENV_FILE=/path/to/env site/scripts/deploy.sh rollback NAME     # a named release
+DEPLOY_ENV_FILE=/path/to/env \
+  site/scripts/deploy.sh rollback
+DEPLOY_ENV_FILE=/path/to/env \
+  site/scripts/deploy.sh rollback NAME
 ```
 
 A rollback is one atomic symlink swap and runs the same smoke check afterwards.
@@ -344,7 +346,8 @@ On Windows x86_64 with Rust (MSVC toolchain) and the .NET SDK:
 
 ```powershell
 dotnet tool install --global wix --version 5.0.2
-wix extension add -g WixToolset.UI.wixext/5.0.2 WixToolset.Util.wixext/5.0.2
+wix extension add -g WixToolset.UI.wixext/5.0.2 `
+  WixToolset.Util.wixext/5.0.2
 bash packaging/windows/make-icon.sh icons
 # or use committed assets/brand/generated/windows/pcbcraft.ico
 pwsh packaging/windows/package.ps1
