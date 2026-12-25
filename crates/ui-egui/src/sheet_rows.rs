@@ -389,6 +389,38 @@ impl App {
         self.count_line(ui, page, "symbols");
     }
 
+    /// Stroke width and text size while a schematic drawing tool is armed.
+    pub(crate) fn sheet_draw_tool_options(&mut self, ui: &mut egui::Ui) {
+        let page = self.active_page;
+        ui.label(fonts::caption(t!("props.sheet.drawing.defaults")));
+        let settings = self.project.page_settings_of(page);
+        let mut width = settings.line_width;
+        let spec = NumberSpec {
+            unit: "mm",
+            step: 0.05,
+            min: 0.05,
+            max: 10.0,
+            places: 2,
+            width: 110.0,
+        };
+        let label = if matches!(self.tool, Tool::SheetText) {
+            t!("library.graphic.text_size")
+        } else {
+            t!("props.sheet.drawing.width")
+        };
+        let tip = if matches!(self.tool, Tool::SheetText) {
+            t!("props.sheet.drawing.width.tip")
+        } else {
+            t!("props.sheet.drawing.width.tip")
+        };
+        let changed = form_row(ui, ROW, &label, None, None, |ui| {
+            number_field(ui, ("tool-line-width", page), &mut width, &spec, &label, &tip).changed()
+        });
+        if changed {
+            self.set_page_setting(page, "line_width", &format!("{width}"));
+        }
+    }
+
     fn drawing_fields(&mut self, ui: &mut egui::Ui, page: Id) {
         self.count_line(ui, page, "drawing");
         ui.add_space(theme::SPACE[1]);

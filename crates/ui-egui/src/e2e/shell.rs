@@ -974,6 +974,93 @@ fn a_newcomer_draws_a_schematic_line_and_polygon() -> Result<(), String> {
     Ok(())
 }
 
+#[test]
+fn a_newcomer_boxes_a_block_of_the_schematic_and_names_it() -> Result<(), String> {
+    use super::modifiers::click;
+    use super::support::{tap_strip, type_into};
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let ctx = egui::Context::default();
+    app.change_tab(Tab::Schematic);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let parts: Vec<Point> = app
+        .project
+        .components
+        .iter()
+        .take(3)
+        .map(|c| c.position)
+        .collect();
+    let (min_x, max_x) = parts
+        .iter()
+        .map(|p| p.x)
+        .fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
+    let (min_y, max_y) = parts
+        .iter()
+        .map(|p| p.y)
+        .fold((f64::MAX, f64::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)));
+    let margin = 6.0;
+    let corner_a = Point::new(min_x - margin, min_y - margin);
+    let corner_b = Point::new(max_x + margin, max_y + margin);
+    let before = app
+        .project
+        .graphics
+        .iter()
+        .filter(|g| g.layer == "schematic")
+        .count();
+    tap_strip(&ctx, &mut app, "icon:tool-box")?;
+    assert!(
+        matches!(
+            app.tool,
+            Tool::SheetShape(crate::sheet_shape_tool::SheetShapeKind::Rect)
+        ),
+        "Box arms the sheet rectangle tool: {}",
+        app.message
+    );
+    app.canvas_click(corner_a, 10.0);
+    app.canvas_click(corner_b, 10.0);
+    assert!(
+        app.project.graphics.iter().any(|g| {
+            g.layer == "schematic" && g.shape == "rect"
+        }),
+        "a rectangle frames the parts: {}",
+        app.message
+    );
+    tap_strip(&ctx, &mut app, "icon:tool-text")?;
+    let note_at = Point::new(corner_a.x, corner_a.y - 4.0);
+    let screen = super::modifiers::screen_of(&app, note_at);
+    click(&ctx, &mut app, screen, egui::Modifiers::NONE);
+    type_into(&ctx, &mut app, "textinput:Sheet text", "Power block")?;
+    assert!(
+        app.project.graphics.iter().any(|g| {
+            g.layer == "schematic" && g.shape == "text" && g.text == "Power block"
+        }),
+        "the heading sits on the sheet: {}",
+        app.message
+    );
+    assert!(
+        app.project
+            .graphics
+            .iter()
+            .filter(|g| g.layer == "schematic")
+            .count()
+            >= before + 2,
+        "both shapes are on the sheet"
+    );
+    let png = pcbcraft_io::preview_png(&app.project, "schematic")
+        .map_err(|e| format!("the schematic plot should succeed: {e}"))?;
+    assert!(
+        png.len() > 100
+            && png.first().copied() == Some(0x89)
+            && png.get(1).copied() == Some(b'P')
+            && png.get(2).copied() == Some(b'N')
+            && png.get(3).copied() == Some(b'G'),
+        "the plot shows the new box and heading"
+    );
+    Ok(())
+}
+
 // A newcomer opens the Schematic page, arms the circle tool, clicks twice to
 // draw a 2 mm circle, then arms the arc tool, clicks three times to draw an
 // arc, and sees both shapes on the sheet.

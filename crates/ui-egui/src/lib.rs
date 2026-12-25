@@ -7299,6 +7299,13 @@ impl App {
                             .inner_margin(egui::Margin::ZERO)
                             .show(ui, |ui| self.draw_tool_options(ui));
                     }
+                    if self.tab == Tab::Schematic
+                        && matches!(self.tool, Tool::SheetShape(_) | Tool::SheetText)
+                    {
+                        egui::Frame::NONE
+                            .inner_margin(egui::Margin::ZERO)
+                            .show(ui, |ui| self.sheet_draw_tool_options(ui));
+                    }
                     if matches!(self.tool, Tool::Pad) {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::ZERO)
@@ -9212,6 +9219,9 @@ mod tests {
             "board.sync",
             "board.resize",
             "object.delete",
+            "wire.connect",
+            "pin.no_connect",
+            "graphic.add",
         ] {
             let want = registry
                 .iter()

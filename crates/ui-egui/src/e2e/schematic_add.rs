@@ -1,6 +1,5 @@
-//! Stories for the Schematic tool bar after the slim-down (#1171): one Add menu
-//! for labels, power, buses, ports and flags, no Wire or Place part button, and
-//! placing that keeps going until Esc.
+//! Stories for the Schematic tool strip: wiring and drawing on the row, one Add
+//! menu for labels, power, buses and ports, and placing that keeps going until Esc.
 
 use super::super::*;
 use super::board::right_click;
@@ -44,14 +43,18 @@ fn undo(app: &mut App) -> Result<(), String> {
 #[test]
 fn a_newcomer_finds_labels_and_flags_under_add() -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Schematic);
-    for gone in ["icon:tool-wire", "icon:tool-place-part", "icon:tool-label"] {
+    for gone in ["icon:tool-place-part", "icon:tool-label"] {
         assert!(
             !on_screen(&ctx, &mut app, gone),
             "{gone} is not a button on the Schematic strip"
         );
     }
+    assert!(
+        on_screen(&ctx, &mut app, "icon:tool-wire"),
+        "Wire sits on the Schematic strip"
+    );
     tap_strip(&ctx, &mut app, "icon:tool-add")?;
-    for name in ["Label", "Power symbol", "Bus", "Port", "No connect"] {
+    for name in ["Label", "Power symbol", "Bus", "Port"] {
         assert!(
             paints_text(&ctx, &mut app, name)?,
             "the Add menu lists {name}"
@@ -131,8 +134,8 @@ fn a_newcomer_flags_a_pin_no_connect_and_keeps_going() -> Result<(), String> {
 fn a_newcomer_moves_a_part_by_dragging_it() -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Schematic);
     assert!(
-        !on_screen(&ctx, &mut app, "icon:tool-move"),
-        "the Schematic strip has no Move button: dragging does the job"
+        on_screen(&ctx, &mut app, "icon:tool-move"),
+        "Move sits on the Schematic strip"
     );
     let c = app.schematic.center;
     app.run(
