@@ -51,6 +51,15 @@ It runs the bounded annealing polish over the unlocked parts. The polish tries s
 
 `impedance.apply_width {"net": 3}` sets every track of a net to the width that meets the net's impedance target, solved from the stackup of the layer each track is on. A higher target needs a narrower track and a lower target a wider one, and the hint on the `impedance_target` finding says which. The whole change is one undo step. The answer lists the tracks it changed and the tracks it skipped because no width reaches the target on their layer. A net in a differential pair is refused because a pair needs a gap change. A net without a target, or with no solvable track, is refused too, and the design stays as it was. The widths come from closed form estimates, so check a controlled impedance order with the board maker.
 
+## rules.crosstalk_limits and the crosstalk checks
+
+`rules.crosstalk_limits {"gap_widths": 3.0, "edge_fraction": 0.1667}` sets two limits of the crosstalk estimate; give one or both. They apply to nets in a class with a rise time.
+
+- `gap_widths`, 1 to 10, default 3: the `parallel_crosstalk` check looks at parallel tracks whose edge to edge gap is under this many trace widths.
+- `edge_fraction`, 0.05 to 1, default one sixth: a side by side run is reported by `parallel_crosstalk`, and a routed net by `net_electrically_long`, when it is longer than this share of the rise-time edge length.
+
+The defaults are not written to the saved file, so older files load with them. The change is one undo step. A value outside the range is refused and the design stays as it was. These are rules of thumb and not a field solver.
+
 ## pad.add, pad.edit and pad.remove
 
 These commands add, change and remove single copper pads from the canvases. The Layout Pad tool, Add pad in the right-click menu of a placed part and the Pad item of the Schematic strip send them.
