@@ -1,4 +1,15 @@
 //! Canonical project data. No UI or protocol dependencies.
+//!
+//! Types here are the saved design: schematic, board, library and settings.
+//! Stored coordinates are millimetres unless a field says otherwise.
+//!
+//! # Rules
+//! - `Project::validate` rejects a design that breaks a bound.
+//! - Unknown source trees stay in `PreservedSource` and write back on export.
+//!
+//! # Dependencies
+//! - crates/geom/src/lib.rs
+//! - crates/library/src/lib.rs
 mod backdrill;
 pub use backdrill::{BACKDRILL_MAX_MM, BackDrill, BackDrillFrom};
 mod probe;
@@ -2778,15 +2789,15 @@ impl Project {
         Ok(())
     }
 }
-/// An unplated through hole: a drill that passes through the board without
-/// plating or a net.
 /// A net tie: two touching round pads that bridge exactly two nets at one
 /// point, used to split a plane while keeping a single controlled crossing.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct NetTie {
+    /// Stable id of this tie.
     pub id: Id,
     /// The two nets this tie bridges; they must differ.
     pub net_a: Id,
+    /// Second net of the pair; must differ from `net_a`.
     pub net_b: Id,
     /// Centre of the bridge, midway between the two pads, in millimetres.
     pub position: Point,
@@ -2808,7 +2819,9 @@ impl NetTie {
 /// is written into the mechanical outputs so an enclosure can be aligned to it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Datum {
+    /// Stable id of this datum.
     pub id: Id,
+    /// Name, 1 to 32 letters, digits, `_` or `-`, unique on the board.
     pub name: String,
     /// Position in millimetres; ignored while `hole` is set, because the
     /// datum then sits at the centre of that hole.
@@ -2869,6 +2882,7 @@ impl EnclosureRef {
 /// pick-and-place camera uses to locate and orient the board.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Fiducial {
+    /// Stable id of this mark.
     pub id: Id,
     /// Centre of the mark, in millimetres.
     pub position: Point,
@@ -2892,7 +2906,9 @@ fn front_layer() -> Layer {
 /// between the two.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Hole {
+    /// Stable id of this hole.
     pub id: Id,
+    /// Drill centre, or the near centre of a slot, in millimetres.
     pub position: Point,
     /// Drill diameter in millimetres; for a slot this is its width.
     pub diameter: f64,
@@ -3168,12 +3184,16 @@ impl LayerRecord {
 /// documentation art.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum ArtKind {
+    /// A cutter follows this layer.
     #[serde(rename = "cut")]
     Cut,
+    /// A snap-off perforation a cutter or mill follows.
     #[serde(rename = "perforation")]
     Perforation,
+    /// Custom silk a UV printer prints.
     #[serde(rename = "silk")]
     Silk,
+    /// Custom solder mask a UV printer prints.
     #[serde(rename = "mask")]
     Mask,
     /// Laser-engraved marks on the board surface.
@@ -3182,6 +3202,7 @@ pub enum ArtKind {
     /// Board outline shown to the fabrication house.
     #[serde(rename = "fabrication")]
     Fabrication,
+    /// Reference or documentation art; no machine job.
     #[serde(rename = "other")]
     Other,
 }
@@ -3500,6 +3521,7 @@ impl ArtSide {
 /// printer output.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ArtLayer {
+    /// Stable id of this drawn layer.
     pub id: Id,
     /// Display name, unique per board, for example "Card Outline".
     pub name: String,
@@ -3780,6 +3802,18 @@ impl BoardEnclosure {
     }
 }
 
+/// Physical board: outline, copper, holes and the rules that size them.
+///
+/// # Rules
+/// - Width, height, thickness and clearance are finite and greater than zero.
+/// - `width` and `height` cache the far corner of the outline extent.
+///
+/// # Dependencies
+/// - crates/doc/src/layer_shape.rs#refresh_extent
+/// - crates/doc/src/outline.rs
+///
+/// # Do not
+/// - Write `width` or `height` except through `Board::refresh_extent`.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Board {
     /// Derived from the outline and layer shapes (the far corner of the extent);
@@ -3788,7 +3822,9 @@ pub struct Board {
     /// Derived from the outline and layer shapes (the far corner of the extent);
     /// never edit this. `Board::refresh_extent` is the only writer.
     pub height: f64,
+    /// Board thickness in millimetres.
     pub thickness: f64,
+    /// Default copper clearance in millimetres.
     pub clearance: f64,
     /// Recorded fabrication minimums and preset metadata.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3852,7 +3888,9 @@ pub struct Board {
     /// outline. Silkscreen, mask and paste follow their copper layer.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub layer_shapes: BTreeMap<String, LayerShape>,
+    /// Footprints placed on the board, one per placed component.
     pub footprints: Vec<Footprint>,
+    /// Copper tracks on the board.
     pub tracks: Vec<Track>,
     /// Plated through-hole vias joining front and back copper.
     #[serde(default)]
@@ -3882,6 +3920,7 @@ pub struct Board {
     /// Poured copper zones, one polygon per zone on a single layer.
     #[serde(default)]
     pub zones: Vec<CopperZone>,
+    /// Circular holes cut through the board, strictly inside the outline.
     pub cutouts: Vec<Cutout>,
     /// Text labels drawn on the board.
     #[serde(default)]
@@ -3910,7 +3949,9 @@ impl BomField {
 /// datasheet excerpt, stored verbatim so it travels with the design.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct EmbeddedFile {
+    /// Attachment name, unique in the project, 1 to 128 characters.
     pub name: String,
+    /// File body: plain text, or base64 when `encoding` is `base64`.
     pub data: String,
     /// `text` (the default) or `base64` for binary attachments such as PNG
     /// images, stored as standard base64 text.
@@ -3973,7 +4014,9 @@ impl ReferenceImage {
 /// multi-graphic annotation can be repositioned in a single step.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct GraphicGroup {
+    /// Stable id of this group.
     pub id: Id,
+    /// Ids of the grouped graphics, two to 512 distinct members.
     pub graphics: Vec<Id>,
 }
 impl GraphicGroup {
@@ -4046,15 +4089,14 @@ impl Variant {
 /// one the design places.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct FootprintOverride {
+    /// Component whose package this variant swaps.
     pub component: Id,
+    /// Footprint name this variant populates, 1 to 128 characters.
     pub footprint: String,
 }
 fn default_project_unit() -> String {
     "mm".into()
 }
-/// One row of the project library table: a nickname mapped to the folder
-/// that holds library files, so library commands can address
-/// `nickname/file.kicad_mod` without a machine-specific folder.
 /// One named, reusable pad cross-section: the shape, size and optional drill
 /// a footprint pad takes on when the stack is applied to it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -4072,6 +4114,12 @@ pub struct Padstack {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roundrect_ratio: Option<f64>,
 }
+/// One row of the project library table: a nickname mapped to a folder of
+/// library files, so a command can address a file by nickname.
+///
+/// # Rules
+/// - At most 64 rows. Nicknames are unique, 1 to 64 characters, with no slash.
+/// - A path is 1 to 1024 characters.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct LibraryLink {
     /// Nickname used as the first path segment by library commands.
@@ -4371,21 +4419,39 @@ fn farad_value(text: &str) -> Option<f64> {
     };
     (number > 0.0 && number < 1.0e9).then_some(number * scale)
 }
+/// One saved design: schematic, board, library and project settings.
+///
+/// # Rules
+/// - `format` is `pcbcraft` and `version` is 1 through [`FORMAT_VERSION`].
+/// - `name` is 1 to 256 bytes. Stored coordinates stay millimetres.
+/// - Object ids are unique and non-zero.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
+/// - crates/doc/src/layer_names.rs
+///
+/// # Do not
+/// - Treat `unit` as a change to stored coordinates; they stay millimetres.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(remote = "Self")]
 pub struct Project {
+    /// File format marker; must be `pcbcraft`.
     pub format: String,
+    /// Format version this file uses, 1 through [`FORMAT_VERSION`].
     pub version: u32,
     /// File marker: copper layers are named by stackup (see [`LayerNaming`]).
     #[serde(default, skip_deserializing)]
     pub layer_naming: LayerNaming,
+    /// Project display name, 1 to 256 bytes.
     pub name: String,
     /// The unit this design is read in: "mm", "mil" or "inch". Stored
     /// coordinates stay millimetres; inch fabrication output is converted,
     /// while mil is a reading and reporting convention.
     #[serde(default = "default_project_unit")]
     pub unit: String,
+    /// Schematic components in the design.
     pub components: Vec<Component>,
+    /// Named electrical nets.
     pub nets: Vec<Net>,
     /// Named net classes carrying clearance and default width rules.
     #[serde(default)]
@@ -4537,7 +4603,9 @@ pub struct Project {
     /// Shop machine profiles copied from presets or imported from TOML.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub machine_profiles: Vec<MachineProfile>,
+    /// Logical pin-to-pin wires.
     pub wires: Vec<Wire>,
+    /// Free-form schematic wires with explicit vertices.
     #[serde(default)]
     pub drawn_wires: Vec<DrawnWire>,
     /// Free-standing drawing primitives for schematic and board graphics.
@@ -4549,7 +4617,9 @@ pub struct Project {
     /// Pins explicitly marked unconnected.
     #[serde(default)]
     pub no_connects: Vec<NoConnectFlag>,
+    /// Physical board of this design.
     pub board: Board,
+    /// Symbols, footprints and parts embedded in this design.
     #[serde(default)]
     pub library: ProjectLibrary,
     /// When true, schematic edits that change parts, footprints or nets
