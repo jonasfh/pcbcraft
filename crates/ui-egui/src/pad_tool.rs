@@ -2,7 +2,8 @@
 //!
 //! # Rules
 //! - A free pad is a one-pad part from `pad.add`. A placed pad uses `pad.edit` and `pad.remove`.
-//! - The form edits a `PadFields` value. The Pad tool keeps a draft. A placed part sends only changed fields. Every control has a tooltip.
+//! - The form edits a `PadFields` value. The Pad tool keeps a draft. A placed part sends only changed fields.
+//! - Every control has a tooltip. Nothing here paints a glyph from text.
 //!
 //! # Dependencies
 //! - crates/engine/src/pads.rs (`pad.add`, `pad.edit`, `pad.remove`)

@@ -1,13 +1,14 @@
 //! Board tab: finish and the layer table. Shape cards live in `board_shape.rs`.
-//!
 //! # Rules
-//! - Finish and plated edge are board facts. Stackup edits layer rows. `record_params` sends name, kind and thickness.
-//! - Copper count changes only through `board.stackup_add_pair` and `board.stackup_remove_layer`.
-//!
+//! - Finish and the plated edge are board facts.
+//! - The stackup card edits material, thickness, Dk, Df, copper weight.
+//! - `board.set_layer_record` wants name, kind, thickness on every call. `record_params` sends all three.
+//! - Copper count changes only through `board.stackup_add_pair` and `board.stackup_remove_layer`. Drawn copper stays on its layer.
+//! - Corner treatment on export is left out. The old styles rebuilt a rectangle from width and height. A free-form outline has neither.
 //! # Dependencies
-//! - crates/doc/src/material.rs (`MATERIALS`; `LayerRecord` in crates/doc/src/lib.rs)
-//! - crates/engine/src/lib.rs (board finish, stackup, machining, layer-record commands)
-//!
+//! - crates/doc/src/lib.rs (`LayerRecord`)
+//! - crates/doc/src/material.rs (`MATERIALS`)
+//! - crates/engine/src/lib.rs (`board.set_layer_record`, `board.stackup_add_pair`, `board.stackup_remove_layer`)
 //! # Do not
 //! - Compute outline vertices here. The engine owns the geometry.
 use super::{NUMBER_WIDTH, SELECT_WIDE, SELECT_WIDTH, mm_spec, note, num, secondary};

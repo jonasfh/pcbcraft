@@ -6,7 +6,8 @@
 //! # Dependencies
 //! - crates/ui-egui/src/tool_modifiers.rs (bindings, rows, hotkeys)
 //! - crates/ui-egui/src/canvas/gestures.rs (calls `status_hint`)
-//! - crates/ui-egui/src/preferences/keys.rs (calls `keys_card`; lib.rs calls `tip` and `menu_rows`)
+//! - crates/ui-egui/src/preferences/keys.rs (calls `keys_card`)
+//! - crates/ui-egui/src/lib.rs (calls `tip` and `menu_rows`)
 //!
 //! # Do not
 //! - Hard-code a chord in a string. Build it from the binding.

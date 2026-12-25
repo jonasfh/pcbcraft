@@ -5,6 +5,7 @@
 //! - Selection, findings and the lit net are marks built per frame. Caps keep one frame under [`WORK_BUDGET`].
 //! - Pinned state, width, opacity and position persist per tab in `Preferences::minimap`.
 //! - Eject keeps the map on screen until it is docked back. Desktop only. The browser build offers pin only.
+//! - Eject does not open an OS window. That waits on the workbench pop-out (#460).
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/canvas.rs (Map button, `view_bounds`, calls `minimap_show`)
