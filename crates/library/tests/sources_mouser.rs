@@ -43,3 +43,34 @@ fn mouser_search_parses_a_recorded_response() -> Result<(), pcbcraft_library::so
     assert!(!found[0].price_breaks.is_empty());
     Ok(())
 }
+
+#[test]
+fn a_rejected_mouser_key_gives_a_plain_message()
+-> Result<(), pcbcraft_library::sources::SourceError> {
+    let store = Arc::new(MemoryKeyStore::default());
+    store
+        .set(credentials::keys::MOUSER_API_KEY, "wrong-key")
+        .map_err(source_err)?;
+    let url = "https://api.mouser.com/api/v1/search/partnumber?partNumber=R1&apiKey=wrong-key";
+    let http = Arc::new(RecordedHttp::new(vec![(
+        HttpRequest {
+            method: "GET".into(),
+            url: url.into(),
+            headers: Default::default(),
+            body: Vec::new(),
+        },
+        HttpResponse {
+            status: 200,
+            headers: Default::default(),
+            body: br#"{"Errors":[{"Id":0,"Code":"Invalid","Message":"Invalid unique identifier.","ResourceKey":"InvalidIdentifier"}],"SearchResults":null}"#.to_vec(),
+        },
+    )]));
+    let refused = MouserSource::new(http, store).search("R1");
+    assert_eq!(
+        refused,
+        Err(pcbcraft_library::sources::SourceError::Unavailable(
+            pcbcraft_library::source_errors::UNAPPROVED_KEY_MESSAGE.into()
+        ))
+    );
+    Ok(())
+}
