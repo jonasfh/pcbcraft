@@ -2332,9 +2332,9 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "rules.decoupling_set",
-            "Set how close a capacitor must be to an integrated circuit power pin for the missing_decoupling check, and the capacitor value its findings suggest; give at least one field",
+            "Set how close a capacitor must be to an integrated circuit power pin, for the whole project or for the power nets of one net class, and the capacitor value findings suggest; give at least one of max_distance_mm and suggested_value",
             schema(
-                json!({"max_distance_mm":{"type":"number","minimum":0.1,"maximum":50,"description":"pad centre to pad centre, millimetres; default 3"},"suggested_value":{"type":"string","maxLength":32,"description":"capacitor value findings suggest, default 100 nF"}}),
+                json!({"max_distance_mm":{"type":["number","null"],"minimum":0.1,"maximum":50,"description":"copper path from power pad to capacitor pad, millimetres; default 2; null with class removes that class limit"},"class":{"type":"integer","minimum":1,"description":"net class id; the distance then applies only to power nets of this class"},"suggested_value":{"type":"string","maxLength":32,"description":"capacitor value findings suggest, default 100 nF"}}),
                 &[],
             ),
         ),
@@ -13727,6 +13727,7 @@ fn run_command_part_5(
                 .position(|k| k.id == a.class)
                 .ok_or_else(missing)?;
             let freed = p.net_classes.remove(index).nets.len();
+            p.decoupling.class_max_mm.remove(&a.class);
             p.class_pairs
                 .retain(|r| r.class_a != a.class && r.class_b != a.class);
             Ok(json!({"removed":a.class,"nets_released":freed}))
@@ -20173,15 +20174,36 @@ fn run_command_part_17(
             struct Params {
                 max_distance_mm: Option<f64>,
                 suggested_value: Option<String>,
+                class: Option<Id>,
             }
             let a: Params = parse(params)?;
-            if a.max_distance_mm.is_none() && a.suggested_value.is_none() {
+            // `null` clears a class limit, so tell it apart from a missing field.
+            let clears = params.get("max_distance_mm").is_some_and(Value::is_null);
+            if a.max_distance_mm.is_none() && a.suggested_value.is_none() && !clears {
                 return Err(Error::Invalid(
                     "give max_distance_mm, suggested_value or both".into(),
                 ));
             }
+            if clears && a.class.is_none() {
+                return Err(Error::Invalid(
+                    "max_distance_mm may be null only together with class".into(),
+                ));
+            }
             let mut rule = p.decoupling.clone();
-            if let Some(d) = a.max_distance_mm {
+            if let Some(class) = a.class {
+                if !p.net_classes.iter().any(|k| k.id == class) {
+                    return Err(missing());
+                }
+                if a.suggested_value.is_some() {
+                    return Err(Error::Invalid(
+                        "suggested_value is one setting for the project, not per class".into(),
+                    ));
+                }
+                match a.max_distance_mm {
+                    Some(d) => rule.class_max_mm.insert(class, d),
+                    None => rule.class_max_mm.remove(&class),
+                };
+            } else if let Some(d) = a.max_distance_mm {
                 rule.max_distance_mm = d;
             }
             if let Some(v) = a.suggested_value {
@@ -20190,7 +20212,7 @@ fn run_command_part_17(
             rule.validate().map_err(Error::Invalid)?;
             p.decoupling = rule;
             Ok(
-                json!({"max_distance_mm": p.decoupling.max_distance_mm, "suggested_value": p.decoupling.suggested_value}),
+                json!({"max_distance_mm": p.decoupling.max_distance_mm, "suggested_value": p.decoupling.suggested_value, "class_max_mm": p.decoupling.class_max_mm}),
             )
         }
         "rules.exclude" => {
@@ -33546,8 +33568,8 @@ mod tests {
     fn decoupling_distance_is_set_saved_and_refused_when_out_of_range() -> Result<(), Error> {
         let mut s = Session::default();
         assert!(
-            (s.project.decoupling.max_distance_mm - 3.0).abs() < 1e-9,
-            "projects start with a 3 mm decoupling limit"
+            (s.project.decoupling.max_distance_mm - 2.0).abs() < 1e-9,
+            "projects start with a 2 mm decoupling limit"
         );
         s.execute(
             "rules.decoupling_set",

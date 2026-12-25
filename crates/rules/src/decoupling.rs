@@ -21,8 +21,9 @@
 //!   capacitor and no copper path to it is left to `unrouted`.
 //! - The path walks the same touching graph `airwires` builds: tracks cost
 //!   their length, vias the board thickness, pads and poured copper nothing.
-//!   The limit comes from `DecouplingRule::distance_for_value`, so a project
-//!   limit other than the 3.0 mm default wins outright.
+//!   The limit comes from `DecouplingRule::limit_for`: the limit of the power
+//!   net's class when set, else a project limit other than the 2.0 mm default,
+//!   else the tier of the capacitor value.
 //! - One finding per power pin per code, in component then pin order, so
 //!   repeated runs give the same list.
 //!
@@ -386,8 +387,10 @@ fn step_cost(item: &Copper, thickness: f64) -> f64 {
     }
 }
 
-/// Millimetres from a capacitor ground pad to the nearest return copper, or
-/// `None` when the pad is off the board or its net is not a return path.
+/// Millimetres from a capacitor ground pad to the nearest return copper,
+/// infinite when the net has no via or pour at all. `None` when the check does
+/// not apply: the pad is off the board, its net is not a return path, or the
+/// pad is drilled and so reaches the other layers by itself.
 fn ground_return_gap(project: &Project, items: &[Copper], cap: &CapPath<'_>) -> Option<f64> {
     let pin = cap.part.pins.iter().find(|p| p.number == cap.ground_pad)?;
     let ground = pin.net?;
@@ -397,7 +400,10 @@ fn ground_return_gap(project: &Project, items: &[Copper], cap: &CapPath<'_>) -> 
     let footprint = footprint_of(project, cap.part.id)?;
     let index = copper_index(project, items, footprint, &cap.ground_pad)?;
     let pad = items.get(index)?;
-    let mut best: Option<f64> = None;
+    if pad.bridge.is_some() {
+        return None;
+    }
+    let mut best = f64::INFINITY;
     for item in items
         .iter()
         .filter(|item| item.net == ground && item.id != footprint)
@@ -416,11 +422,9 @@ fn ground_return_gap(project: &Project, items: &[Copper], cap: &CapPath<'_>) -> 
         } else {
             super::gap(pad, item)
         };
-        if best.is_none_or(|current| distance < current) {
-            best = Some(distance.max(0.0));
-        }
+        best = best.min(distance.max(0.0));
     }
-    best
+    Some(best)
 }
 
 /// Name of the net the capacitor ground pad sits on, empty when it has none.
@@ -482,7 +486,7 @@ fn is_return_net(project: &Project, net: Id) -> bool {
 ///   `unrouted`, and an unplaced part is never guessed at.
 ///
 /// # Dependencies
-/// - crates/doc/src/lib.rs `DecouplingRule::distance_for_value` gives the limit.
+/// - crates/doc/src/lib.rs `DecouplingRule::limit_for` gives the limit.
 /// - crates/rules/src/lib.rs `copper`, `touching` and `Grid` give the path.
 ///
 /// # Do not
@@ -532,7 +536,12 @@ pub(crate) fn decoupling_path_findings(project: &Project) -> Vec<Finding> {
                 // No copper path at all, which `unrouted` already reports.
                 continue;
             };
-            let limit = rule.distance_for_value(&cap.part.value);
+            let class = project
+                .net_classes
+                .iter()
+                .find(|k| k.nets.contains(&net))
+                .map(|k| k.id);
+            let limit = rule.limit_for(class, &cap.part.value);
             if cap.mm > limit + 1e-9 {
                 result.push(path_finding(
                     project,
@@ -552,16 +561,20 @@ pub(crate) fn decoupling_path_findings(project: &Project) -> Vec<Finding> {
             if let Some(gap_mm) = ground_return_gap(project, items, &cap)
                 && gap_mm > GROUND_RETURN_MM
             {
+                let nearest = if gap_mm.is_finite() {
+                    format!("the nearest return copper is {gap_mm:.1} mm away")
+                } else {
+                    "the net has no via or pour".to_string()
+                };
                 result.push(path_finding(
                     project,
                     "decoupling_ground_via",
                     format!(
                         "{} ground pad on {} has no ground via or ground pour within {:.1} mm; \
-                         the nearest return copper is {:.1} mm away",
+                         {nearest}",
                         cap.part.reference,
                         ground_net_name(project, &cap),
                         GROUND_RETURN_MM,
-                        gap_mm
                     ),
                     Some(format!(
                         "add a via on {} next to the capacitor ground pad",
