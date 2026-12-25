@@ -77,7 +77,7 @@ tooltips     [--strict] check tooltip text against docs/tooltips.md
   e2e          full a_newcomer suite plus the tooltip and story coverage gate
   showcase     regenerate the sample projects in examples/ from engine commands
   test-standards [--bless] test hygiene ratchet over crates/ and apps/ against ci/test-standards-baseline.txt
-  screenshots  [--out DIR] [--bin PATH] capture the desktop UI views as PNG files
+  screenshots  [--out DIR] [--bin PATH] [--sheet PAGE] capture the desktop UI views as PNG files
   visual-gate  compare current screenshots against baselines in target/baselines (run screenshots first)
   board3d-bench  run the six-hundred-part 3D render regression test
   status-data  [--refresh] write site/src/data/status.json from the cached tracker snapshot
@@ -730,10 +730,29 @@ fn option_value(args: &[String], key: &str) -> Option<String> {
         .cloned()
 }
 
+/// App arguments for one screenshot view, forwarding `--sheet PAGE` to schematic captures.
+fn view_capture_args(view_args: &[&str], sheet: Option<&str>) -> Vec<String> {
+    let mut out: Vec<String> = view_args.iter().map(|s| (*s).to_string()).collect();
+    let schematic = view_args
+        .windows(2)
+        .any(|w| w[0] == "--tab" && w[1] == "schematic");
+    let has_sheet_page = view_args.iter().enumerate().any(|(i, a)| {
+        *a == "--sheet" && view_args.get(i + 1).is_some_and(|n| !n.starts_with('-'))
+    });
+    if schematic && sheet.is_some() && !has_sheet_page {
+        if let Some(page) = sheet {
+            out.push("--sheet".into());
+            out.push(page.into());
+        }
+    }
+    out
+}
+
 /// Run the desktop app once per view with `--capture`. Needs a display; in CI
 /// this runs under Xvfb with Mesa's software Vulkan driver.
 fn screenshots(args: &[String]) -> Result<(), String> {
     let root = root()?;
+    let sheet = option_value(args, "--sheet");
     let out = option_value(args, "--out")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("target").join("screenshots"));
@@ -758,8 +777,12 @@ fn screenshots(args: &[String]) -> Result<(), String> {
         let png = out.join(format!("{stem}.png"));
         let _ = std::fs::remove_file(&png);
         let png_arg = png.to_string_lossy().into_owned();
-        let mut full: Vec<&str> = view_args.to_vec();
-        full.extend(["--size", CAPTURE_SIZE, "--capture", &png_arg]);
+        let mut full = view_capture_args(view_args, sheet.as_deref());
+        full.extend(
+            ["--size", CAPTURE_SIZE, "--capture", &png_arg]
+                .into_iter()
+                .map(str::to_owned),
+        );
         // A fresh configuration folder per view, so saved preferences (left tab, recents)
         // never leak from one capture into the next or from the person running this.
         let scratch = out.join(".config").join(stem);
@@ -770,7 +793,7 @@ fn screenshots(args: &[String]) -> Result<(), String> {
         }
         println!("+ {} {}", bin.display(), full.join(" "));
         let mut child = Command::new(&bin)
-            .args(&full)
+            .args(full)
             .env("XDG_CONFIG_HOME", &config)
             .env("XDG_DATA_HOME", &data)
             .current_dir(&root)
@@ -1163,6 +1186,37 @@ fn visual_gate(_args: &[String]) -> Result<(), String> {
             differences.len(),
             differences.join("\n")
         ))
+    }
+}
+
+#[cfg(test)]
+mod screenshot_args_tests {
+    use super::view_capture_args;
+
+    #[test]
+    fn a_newcomer_captures_all_sheets_in_sequence() {
+        let schematic = &["--sample", "--tab", "schematic"];
+        let pages = ["Main", "Compute", "2"];
+        let mut seen = Vec::new();
+        for page in pages {
+            let args = view_capture_args(schematic, Some(page));
+            assert!(
+                args.windows(2).any(|w| w[0] == "--sheet" && w[1] == page),
+                "each page name is forwarded: {args:?}"
+            );
+            seen.push(args);
+        }
+        assert_eq!(seen.len(), 3, "every listed page gets its own capture line");
+    }
+
+    #[test]
+    fn layout_screens_keep_a_bare_sheet_flag() {
+        let layout = &["--sample", "--tab", "pcb", "--sheet"];
+        let args = view_capture_args(layout, Some("ignored"));
+        assert!(
+            !args.iter().any(|a| a == "ignored"),
+            "layout views already name --sheet for the bottom panel"
+        );
     }
 }
 

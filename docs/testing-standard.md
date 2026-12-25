@@ -27,7 +27,7 @@ shrinking. A property test names its seed in the test, so a failure reproduces.
 - Every visible control has an id, a tooltip and a story; `cargo xtask e2e` fails on the ones that do not (docs/ci.md, e2e-exemptions.txt). Pull request CI runs it in the E2E job.
 - Every acceptance line of an issue maps to a story, and the issue names it.
 - Stories do not depend on timing. Wait for a condition ("the label is painted", "the dialog is closed") with a bounded number of frames, never a fixed count that merely seems enough, and never a sleep.
-- Screenshots: `cargo xtask screenshots` captures the views listed in `VIEWS` in xtask/src/main.rs; add a row for a new tab or dialog. A story that needs a picture uses the capture helpers in crates/ui-egui/src/e2e/support.rs.
+- Screenshots: `cargo xtask screenshots` captures the views listed in `VIEWS` in xtask/src/main.rs; add a row for a new tab or dialog. Pass `--sheet PAGE` to aim schematic captures at one page by name or id. A story that needs a picture uses the capture helpers in crates/ui-egui/src/e2e/support.rs.
 
 ## Unit tests
 

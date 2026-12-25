@@ -16,6 +16,7 @@ mod audit;
 mod board;
 mod board3d;
 mod board_shape;
+mod capture_sheet;
 mod board_side;
 mod bom_flavours;
 mod bottom_sheet;

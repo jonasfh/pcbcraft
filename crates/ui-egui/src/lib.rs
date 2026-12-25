@@ -1564,6 +1564,8 @@ pub struct App {
     capture_menu_tag: Option<String>,
     /// Capture option: open the bottom sheet on its Findings tab.
     capture_sheet: bool,
+    /// Capture option: show this schematic page (name or id) before the image.
+    capture_schematic_sheet: Option<String>,
     frames: u32,
     library: library::Browser,
     pub(crate) compare_open: bool,
@@ -2000,6 +2002,12 @@ impl App {
         self.capture_sheet |= open;
         self
     }
+    /// Capture option: show schematic page `token` (name or id) and fit it.
+    /// Ignored outside capture mode.
+    pub fn with_capture_schematic_page(mut self, token: Option<String>) -> Self {
+        self.capture_schematic_sheet = token;
+        self
+    }
     /// Fill the Library tab's search box and open that tab, so a `--capture`
     /// image can show a search result.
     pub fn with_capture_search(mut self, query: Option<String>) -> Self {
@@ -2422,6 +2430,7 @@ impl App {
             capture_menu_tag: None,
             // `--tab checks` is Layout with the Findings sheet expanded.
             capture_sheet: tab == Some("checks"),
+            capture_schematic_sheet: None,
             frames: 0,
             binding_capture: None,
             profile_name_draft: String::new(),
@@ -8044,11 +8053,7 @@ impl App {
             // the Layers tree; `page:Compute/symbols` selects its Symbols row instead.
             self.capture_select = None;
             let (page, row) = rest.split_once('/').unwrap_or((rest.as_str(), ""));
-            let id = (0..=self.project.sheets.iter().map(|s| s.id).max().unwrap_or(0)).find(|id| {
-                (*id == 0 || self.project.sheets.iter().any(|s| s.id == *id))
-                    && (self.page_name(*id) == page || id.to_string() == page)
-            });
-            if let Some(id) = id {
+            if let Some(id) = self.resolve_page_token(page) {
                 self.show_page(id);
                 if row.is_empty() {
                     self.select(None);
@@ -8057,6 +8062,13 @@ impl App {
                     self.select_sheet_row(id, row);
                 }
             }
+        }
+        if self.frames == 3
+            && let Some(token) = self.capture_schematic_sheet.take()
+            && let Some(id) = self.resolve_page_token(&token)
+        {
+            self.show_page(id);
+            self.needs_fit = true;
         }
         if self.frames == 3
             && let Some(reference) = self.capture_select.take()
