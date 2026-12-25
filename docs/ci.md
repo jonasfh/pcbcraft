@@ -296,6 +296,10 @@ text files for `gzip_static`, writes a checksum manifest, rsyncs the lot into a 
 directory, verifies the manifest on the target, swaps `current` atomically and prunes to the
 newest `DEPLOY_KEEP` releases (at least two).
 
+A deploy without a demo bundle, such as the Status data refresh, copies `demo/` from the live
+release on the target, with its checksums from the live manifest, and smoke-tests it.
+`npm run test:deploy` in `site/` runs `deploy.sh` against a local stub target.
+
 The smoke step then needs `DEPLOY_CHECK_URL`: the site root and `/demo/` must answer 200, and
 the hashed `*_bg.wasm` and JavaScript the demo page names must resolve, the wasm starting
 with the WebAssembly magic bytes. When the smoke fails, `deploy.sh` switches `current` back

@@ -510,6 +510,7 @@ jobs:
       - run: npm run test:contrast
       - run: npm run test:features
       - run: npm run test:changelog
+      - run: npm run test:deploy
       - run: npm run test:docs-map
       - run: npm run check
       - run: npm run build
