@@ -1,4 +1,17 @@
 //! Canonical project data. No UI or protocol dependencies.
+//!
+//! The model every other crate reads. Edits reach it only through engine commands.
+//!
+//! # Rules
+//! - Collections are bounded (`MAX_ITEMS`) and `Project::validate` checks reference integrity.
+//! - No UI, MCP or file-system code in this crate.
+//!
+//! # Dependencies
+//! - crates/geom/src/lib.rs
+//! - crates/library/src/lib.rs
+//! - crates/doc/src/fab.rs
+//! - crates/doc/src/fill.rs
+//! - crates/doc/src/panel.rs
 mod backdrill;
 pub use backdrill::{BACKDRILL_MAX_MM, BackDrill, BackDrillFrom};
 mod probe;
@@ -149,8 +162,10 @@ impl PreservedSource {
 /// Most bytes of kept source text one project holds in total.
 pub const MAX_PRESERVED_PROJECT_BYTES: usize = 8 * 1024 * 1024;
 
+/// Zone pour computation and keepout helpers for copper fills.
 pub mod fill;
 pub mod firmware_design;
+/// Re-exports used by rules and export when computing or inspecting zone pour.
 pub use fill::{
     KeepoutHit, KeepoutKind, ZoneFill, keepout_hits, layer_obstacles, zone_fill, zone_fills,
 };
@@ -161,7 +176,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+/// Opaque numeric id shared by every object in a project.
 pub type Id = u64;
+/// Default cap on how many entries one bounded collection on a project may hold.
 pub const MAX_ITEMS: usize = 2048;
 /// Most objects of every kind one project may hold; real multilayer boards
 /// carry several thousand tracks and vias.
@@ -178,16 +195,31 @@ pub struct PinAppearance {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub direction: Option<f64>,
 }
+/// One pin on a component symbol with schematic placement and optional net tie.
+///
+/// # Rules
+/// - `electrical_type` must be one of [`PIN_ELECTRICAL_TYPES`] for ERC matrices.
+/// - `net`, when set, must refer to an existing net id after project validation.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Pin {
+    /// Pin number string as shown on the symbol (not necessarily numeric).
     pub number: String,
+    /// Pin name from the library or edited on the schematic.
     pub name: String,
+    /// Pin anchor in the component local frame, in millimetres.
     pub offset: Point,
+    /// Net id when the pin is wired; none when floating.
     pub net: Option<Id>,
+    /// ERC electrical type, such as `passive` or `power_in`.
     #[serde(default = "passive")]
     pub electrical_type: String,
+    /// Facing angle in degrees when the library supplies one.
     #[serde(default)]
     pub direction: Option<f64>,
+    /// Schematic unit that owns this pin copy (1 through 32).
     #[serde(default = "first_unit")]
     pub unit: u32,
     /// Extra schematic copies of this physical pin on other units.
@@ -228,10 +260,14 @@ fn first_unit() -> u32 {
 fn poured() -> bool {
     true
 }
+/// Placement of one extra schematic unit for a multi-unit symbol.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct SymbolUnitPlacement {
+    /// Unit index this placement applies to (not the primary unit).
     pub unit: u32,
+    /// Unit origin on the sheet, in millimetres.
     pub position: Point,
+    /// Rotation in degrees around the unit origin.
     pub rotation: f64,
 }
 fn passive() -> String {
@@ -282,30 +318,61 @@ pub fn default_pin_matrix_level(type_a: &str, type_b: &str) -> &'static str {
         _ => "ok",
     }
 }
+/// Library symbol definition embedded on a component.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct LibrarySymbol {
+    /// Source library name the definition was copied from.
     pub library: String,
+    /// Active schematic unit within the symbol definition.
     pub unit: u32,
+    /// Geometry and pin template for drawing and ERC.
     pub definition: pcbcraft_library::SymbolDefinition,
 }
+/// Library footprint definition embedded on a component.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct LibraryFootprint {
+    /// Source library name the footprint was copied from.
     pub library: String,
+    /// Pad and outline geometry for the board view.
     pub definition: pcbcraft_library::FootprintDefinition,
 }
+/// One schematic part with identity, pins and optional library embeds.
+///
+/// # Rules
+/// - `id` must be unique among components, footprints and other top-level objects.
+/// - Pin nets and sheet membership are checked in `Project::validate`.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Component {
+    /// Stable object id within the project.
     pub id: Id,
+    /// Designator shown on the schematic, such as `R1`.
     pub reference: String,
+    /// Value field, such as a part value or device name.
     pub value: String,
+    /// Component kind slug used for ERC and BOM grouping.
     pub kind: String,
+    /// Symbol origin on the sheet, in millimetres.
     pub position: Point,
+    /// Symbol rotation in degrees.
     pub rotation: f64,
+    /// Pins belonging to this component.
     pub pins: Vec<Pin>,
+    /// Extra unit placements when the symbol has multiple bodies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub units: Vec<SymbolUnitPlacement>,
+    /// Embedded symbol when the part draws from a library definition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library_symbol: Option<LibrarySymbol>,
+    /// Embedded footprint when the part has board pads from a library.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library_footprint: Option<LibraryFootprint>,
     /// Project-library part this component references, when set.
@@ -387,7 +454,9 @@ fn is_root_sheet(id: &Id) -> bool {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Sheet {
+    /// Sheet id; must be unique among listed sheets and match components using it.
     pub id: Id,
+    /// Page title shown in the hierarchy and title block.
     pub name: String,
     /// Parent page in the hierarchy, when this page is shown as a child box.
     #[serde(default, skip_serializing_if = "Option::is_none")]
