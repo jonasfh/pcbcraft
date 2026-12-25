@@ -4506,6 +4506,21 @@ pub struct Project {
         skip_serializing_if = "is_default_stitch_mm"
     )]
     pub stitch_distance_mm: f64,
+    /// How many trace widths apart (edge to edge) two parallel tracks must be for the
+    /// `parallel_crosstalk` check to leave them alone, 1 to 10. The default of 3 stays out of
+    /// the saved file until it is changed.
+    #[serde(
+        default = "default_crosstalk_gap_widths",
+        skip_serializing_if = "is_default_crosstalk_gap_widths"
+    )]
+    pub crosstalk_gap_widths: f64,
+    /// The share of the rise-time edge length above which a side by side run or a routed net
+    /// counts as long, 0.05 to 1. The default of one sixth stays out of the saved file.
+    #[serde(
+        default = "default_crosstalk_edge_fraction",
+        skip_serializing_if = "is_default_crosstalk_edge_fraction"
+    )]
+    pub crosstalk_edge_fraction: f64,
     /// Per-check-code severity overrides: "error", "warning" or "off" to
     /// silence a check whose findings this design accepts as normal.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -4585,6 +4600,22 @@ fn default_stitch_distance_mm() -> f64 {
 
 fn is_default_stitch_mm(v: &f64) -> bool {
     v.is_finite() && (*v - default_stitch_distance_mm()).abs() < 1e-9
+}
+
+fn default_crosstalk_gap_widths() -> f64 {
+    3.0
+}
+
+fn is_default_crosstalk_gap_widths(v: &f64) -> bool {
+    v.is_finite() && (*v - default_crosstalk_gap_widths()).abs() < 1e-9
+}
+
+fn default_crosstalk_edge_fraction() -> f64 {
+    1.0 / 6.0
+}
+
+fn is_default_crosstalk_edge_fraction(v: &f64) -> bool {
+    v.is_finite() && (*v - default_crosstalk_edge_fraction()).abs() < 1e-9
 }
 /// Which library records a placed component uses.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -4849,6 +4880,8 @@ impl Default for Project {
             constraints: vec![],
             esd_max_distance_mm: default_esd_max_distance_mm(),
             stitch_distance_mm: default_stitch_distance_mm(),
+            crosstalk_gap_widths: default_crosstalk_gap_widths(),
+            crosstalk_edge_fraction: default_crosstalk_edge_fraction(),
             rule_severity: Default::default(),
             rule_exclusions: Default::default(),
             rule_regions: Default::default(),
@@ -6252,6 +6285,12 @@ impl Project {
             || self.stitch_distance_mm > 50.0
         {
             return Err("stitching distance must be 0.1 to 50 mm".into());
+        }
+        if !(1.0..=10.0).contains(&self.crosstalk_gap_widths) {
+            return Err("crosstalk gap must be 1 to 10 trace widths".into());
+        }
+        if !(0.05..=1.0).contains(&self.crosstalk_edge_fraction) {
+            return Err("crosstalk edge fraction must be 0.05 to 1".into());
         }
         self.decoupling.validate()?;
         if self.panel.enabled {
