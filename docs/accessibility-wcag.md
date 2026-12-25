@@ -110,11 +110,15 @@ the shared crate walk the same AccessKit tree the desktop adapter publishes.
 
 What was reviewed for this page:
 
-- Native: window title, AccessKit feature flags, named canvas buttons, interface
-  scale, target size, contrast tokens, reduce motion, status live region, and
-  the accessibility gate lists.
-- Browser: `apps/pcbcraft-web/index.html` title, language, viewport, loading
-  status and reduce-motion CSS, plus the shared UI crate the wasm build uses.
+- Native: the desktop sample was built and captured. The window showed File,
+  Edit, View and Help, the six main tabs, named canvas zoom controls, the
+  Layers tree with names beside colour, and a status line with Ready, error
+  count and warning count. AccessKit feature flags, interface scale, target
+  size, contrast tokens, reduce motion and the status live region were read
+  in code.
+- Browser: `apps/pcbcraft-web` checked for wasm32. The page markup was read
+  for title, language, viewport, loading status and reduce-motion CSS. The
+  wasm bundle smoke needs the trunk tool, which this review did not run.
 
 A live Narrator, VoiceOver or browser screen reader session was not run for
 this document.
