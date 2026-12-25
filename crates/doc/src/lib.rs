@@ -1,4 +1,13 @@
-//! Canonical project data. No UI or protocol dependencies.
+//! Canonical project data: components, nets, schematic objects, the board and
+//! the embedded library. No UI or protocol dependencies.
+//!
+//! # Rules
+//! - Coordinates are millimetres. Object ids are unique and never 0.
+//! - `Project::validate` is the bound check; an invalid project is not saved.
+//!
+//! # Dependencies
+//! - crates/geom/src/lib.rs
+//! - crates/library/src/lib.rs
 mod backdrill;
 pub use backdrill::{BACKDRILL_MAX_MM, BackDrill, BackDrillFrom};
 mod probe;
@@ -461,7 +470,9 @@ impl PageSettings {
 /// it says the key applies to this component and has not been filled in.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ComponentField {
+    /// Property name, unique on the component, 1 to 64 bytes.
     pub key: String,
+    /// Property text, at most 256 bytes. A blank value is allowed.
     pub value: String,
 }
 /// Legacy component property that keeps a part out of the bill of materials.
@@ -488,6 +499,15 @@ impl Component {
             .find(|f| f.key == key)
             .map(|f| f.value.as_str())
     }
+    /// Schematic position and rotation of one unit of a multi-unit symbol.
+    ///
+    /// # Rules
+    /// - The primary unit uses this component's `position` and `rotation`.
+    /// - Other units look up `units`. A missing placement returns `None`.
+    /// - With no library symbol, unit 1 is the primary unit.
+    ///
+    /// # Dependencies
+    /// - crates/geom/src/lib.rs
     pub fn unit_placement(&self, unit: u32) -> Option<(Point, f64)> {
         if unit == self.library_symbol.as_ref().map(|s| s.unit).unwrap_or(1) {
             Some((self.position, self.rotation))
@@ -581,13 +601,31 @@ impl Component {
         }
         points
     }
+    /// World position of pin `number` on the unit that owns that pin.
+    ///
+    /// # Rules
+    /// - Calls `pin_world_position` with no unit override.
+    /// - Returns `None` when the pin or its unit placement is missing.
+    ///
+    /// # Dependencies
+    /// - crates/geom/src/lib.rs
     pub fn pin_position(&self, number: &str) -> Option<Point> {
         self.pin_world_position(number, None)
     }
 }
+/// One named electrical net. Names are unique in a project and 1 to 128 bytes.
+///
+/// # Rules
+/// - `id` is unique among project objects and is never 0.
+/// - Optional length and electrical fields are checked in `Project::validate`.
+///
+/// # Dependencies
+/// - crates/doc/src/net_properties.rs
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Net {
+    /// Stable object id, never 0.
     pub id: Id,
+    /// Unique net name, 1 to 128 bytes.
     pub name: String,
     /// The sheet instance whose copy of the schematic created this net.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -639,6 +677,7 @@ pub struct Net {
 /// readable without any query language.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct CustomCheck {
+    /// Stable object id, never 0.
     pub id: Id,
     /// Plain words for what this check means, shown wherever it reports.
     pub name: String,
@@ -656,7 +695,9 @@ pub struct CustomCheck {
 /// the board default.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct NetClass {
+    /// Stable object id, never 0.
     pub id: Id,
+    /// Unique class name, 1 to 128 bytes.
     pub name: String,
     /// Minimum copper clearance between members of this class and other
     /// copper, in millimetres.
@@ -764,6 +805,7 @@ pub struct NetClass {
 pub struct NetPairRule {
     /// Ids of the two nets the rule sits between.
     pub a: Id,
+    /// Id of the second net. Must differ from `a` and must not be 0.
     pub b: Id,
     /// Minimum copper separation between the two nets, in millimetres.
     pub clearance: f64,
@@ -785,6 +827,7 @@ impl NetPairRule {
 /// side with a fixed coupling gap and, optionally, matched total lengths.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct DiffPair {
+    /// Stable object id, never 0.
     pub id: Id,
     /// Pair name, for example "USB_D".
     pub name: String,
@@ -950,6 +993,7 @@ impl Default for Keepout {
 /// one tolerance of each other, such as the data lines of a parallel bus.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct LengthGroup {
+    /// Stable object id, never 0.
     pub id: Id,
     /// Group name, for example "DDR_DATA0".
     pub name: String,
@@ -1001,6 +1045,7 @@ impl LengthGroup {
 /// while every trace stays out.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct RuleArea {
+    /// Stable object id, never 0.
     pub id: Id,
     /// Optional note describing the area, such as a sensor or high-voltage
     /// zone.
@@ -1093,19 +1138,38 @@ impl RuleArea {
                 .is_none_or(|r| !r.is_empty() && r.len() <= 64)
     }
 }
+/// One pin on one placed component, used as a wire end or a no-connect target.
+///
+/// # Rules
+/// - `component` must name a component in the project.
+/// - `pin` is the pin number string on that component.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct PinRef {
+    /// Component that owns the pin.
     pub component: Id,
+    /// Pin number on that component.
     pub pin: String,
     /// Schematic unit copy when the same physical pin repeats on several units.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<u32>,
 }
+/// A logical schematic connection between two pins on one net.
+///
+/// # Rules
+/// - `net` must exist, and both pins must already carry that net.
+/// - Connectivity is stored here. It is not inferred from drawing.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Wire {
+    /// Stable object id, never 0.
     pub id: Id,
+    /// Net this wire belongs to.
     pub net: Id,
+    /// Pin at the start of the connection.
     pub from: PinRef,
+    /// Pin at the end of the connection.
     pub to: PinRef,
 }
 /// A named annotation attached to a logical net: a local, global,
@@ -1114,6 +1178,7 @@ pub struct Wire {
 /// one name always end up on one net.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Label {
+    /// Stable object id, never 0.
     pub id: Id,
     /// `label`, `global`, `hierarchical`, `power` or `junction`.
     pub kind: String,
@@ -1136,6 +1201,7 @@ pub struct Label {
 impl Label {
     /// The symbols a power symbol can take: ground, bar, arrow and negative.
     pub const POWER_STYLES: [&'static str; 4] = ["ground", "bar", "arrow", "negative"];
+    /// Allowed `Label::kind` values: label, global, hierarchical, power, junction, bus.
     pub const KINDS: [&'static str; 6] = [
         "label",
         "global",
@@ -1149,7 +1215,9 @@ impl Label {
 /// suppresses its unconnected-pin violation.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct NoConnectFlag {
+    /// Stable object id, never 0.
     pub id: Id,
+    /// Pin that is intentionally left unconnected.
     pub pin: PinRef,
 }
 /// A named hierarchy port placed on a schematic page, declaring that a net
@@ -1158,11 +1226,15 @@ pub struct NoConnectFlag {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Port {
+    /// Stable object id, never 0.
     pub id: Id,
+    /// Port name, unique on its page, 1 to 63 bytes.
     pub name: String,
+    /// Net the port carries.
     pub net: Id,
     /// The page the port sits on; 0 is the root page.
     pub sheet: Id,
+    /// Port position in millimetres.
     pub position: Point,
     /// Signal direction at this port: input, output, bidirectional or passive.
     #[serde(default = "default_port_direction")]
@@ -1179,6 +1251,7 @@ fn default_port_direction() -> String {
 /// Connectivity stays explicit: `net` is assigned by a command, never inferred from crossings.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct DrawnWire {
+    /// Stable object id, never 0.
     pub id: Id,
     /// Logical net carried by this wire, or none until it is assigned.
     pub net: Option<Id>,
@@ -1189,6 +1262,7 @@ pub struct DrawnWire {
 /// graphics. Shapes are explicit; nothing is inferred from geometry.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Graphic {
+    /// Stable object id, never 0.
     pub id: Id,
     /// `schematic` or `board`.
     pub layer: String,
@@ -1342,16 +1416,30 @@ pub struct PadDrill {
     /// True when the hole wall is plated.
     pub plated: bool,
 }
+/// One copper or mechanical pad on a placed footprint.
+///
+/// # Rules
+/// - Plated pads need a unique number, a valid offset and a positive diameter.
+/// - Unplated pads may have an empty number and a zero diameter, and carry no net.
+/// - When `geometry` is set, its number and position must match this pad.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Pad {
+    /// Pad number. Unique on the footprint when it is not empty.
     pub number: String,
+    /// Pad centre in footprint-local millimetres.
     pub offset: Point,
+    /// Smaller copper size in millimetres, or the circle diameter.
     pub diameter: f64,
+    /// Net this pad carries, when it is connected.
     pub net: Option<Id>,
     /// True when this pad is castellated: plated and cut at a board edge so
     /// another board can be soldered onto it. Absent means not castellated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub castellated: Option<bool>,
+    /// Imported pad shape, size, drill and layers, when the footprint has them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub geometry: Option<pcbcraft_library::FootprintPad>,
 }
