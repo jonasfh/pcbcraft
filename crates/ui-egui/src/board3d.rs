@@ -299,6 +299,19 @@ impl View3d {
         }
         best
     }
+    /// The picture the view would rest on at this size, for tests that read colours.
+    #[cfg(test)]
+    pub(crate) fn still_picture(&self, w: usize, h: usize) -> Option<egui::ColorImage> {
+        let (_, mesh) = self.mesh.as_ref()?;
+        let look = raster::Look {
+            gold: true,
+            selected: None,
+            ss: 1,
+            mask: raster::MASK_SRGB,
+            silk: raster::SILK_SRGB,
+        };
+        Some(raster::render(mesh, &self.basis(), w, h, &look))
+    }
     /// Why the mesh could not be built, if it could not.
     pub(crate) fn build_error(&self) -> Option<String> {
         self.error.clone()
