@@ -60,12 +60,10 @@ pub struct FootprintFinding {
     pub hint: String,
 }
 
-/// Whether `layer` is a courtyard layer. The one predicate every courtyard
-/// reader shares, so a footprint drawn on any of the three layers is seen by
-/// the library checks, the overlap check and the 3D alignment alike.
+/// Whether `layer` is a courtyard layer. Shared by library checks, overlap and 3D alignment.
 ///
 /// # Rules
-/// - `pcbcraft.courtyard`, `F.CrtYd` and `B.CrtYd` are courtyard layers.
+/// - `pcbcraft.courtyard`, `F.CrtYd` and `B.CrtYd` count as courtyard layers.
 ///
 /// # Do not
 /// - Compare layer names to a courtyard literal anywhere else.
