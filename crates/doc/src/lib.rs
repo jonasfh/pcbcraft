@@ -1644,7 +1644,8 @@ pub fn chamfered_rect(size: Point, chamfer: pcbcraft_library::PadChamfer) -> Vec
 ///
 /// # Rules
 /// - Copper side comes from `side`; individual pads do not store their own board side.
-/// - Graphic and drill detail live on the library footprint, not in these fields.
+/// - Drill detail is in these fields (`pads[].geometry.drill`).
+/// - Only graphics come from the library link.
 ///
 /// # Dependencies
 /// - crates/library/src/lib.rs
