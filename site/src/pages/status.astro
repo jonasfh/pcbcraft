@@ -7,12 +7,13 @@ import PlatformTiers from '../components/status/PlatformTiers.astro';
 import Timeline from '../components/status/Timeline.astro';
 import Definitions from '../components/status/Definitions.astro';
 import StateBadge from '../components/status/StateBadge.astro';
-import { STALE_BANNER, STATE_LABELS } from '../data/status-definitions';
+import { BLOCKED_FLAG, STALE_BANNER, STATE_LABELS } from '../data/status-definitions';
 import {
   ciResultText,
   isStale,
   loadStatusData,
   milestoneNames,
+  ownerUntestedMark,
   releaseNotice,
   shortSha,
   timelinePoints,
@@ -83,8 +84,10 @@ const unscoped = data.issues.filter((issue) => !issue.milestone);
           {unscoped.map((issue) => (
             <li>
               <StateBadge state={issue.state} />
-              {issue.blocked && <span class="flag">Blocked</span>}
-              {issue.state === 'built' && !issue.owner_tested && <span class="flag">owner has not run it</span>}
+              {issue.blocked && <span class="flag" title="This issue is blocked">{BLOCKED_FLAG}</span>}
+              {ownerUntestedMark(issue) && (
+                <span class="flag" title="Merged, and the owner has not run it">{ownerUntestedMark(issue)}</span>
+              )}
               <a href={issue.url} title={`Open issue ${issue.number}`}>{issue.title}</a>
             </li>
           ))}

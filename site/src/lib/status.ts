@@ -1,9 +1,15 @@
 // Typed wrappers around status-core.js for the Astro pages.
 // loadStatusData uses Vite globs so the prerender bundle still finds the JSON files.
+import { existsSync, readFileSync } from 'node:fs';
+
 const realMods = import.meta.glob('../data/status.json', { eager: true, import: 'default' });
 const sampleMods = import.meta.glob('../data/status.sample.json', { eager: true, import: 'default' });
 
 export function loadStatusData(): StatusData {
+  const override = process.env.SITE_STATUS_JSON;
+  if (override && existsSync(override)) {
+    return JSON.parse(readFileSync(override, 'utf8')) as StatusData;
+  }
   const real = Object.values(realMods)[0] as StatusData | undefined;
   if (real) return real;
   const sampleOn = process.env.SITE_STATUS_SAMPLE === '1';

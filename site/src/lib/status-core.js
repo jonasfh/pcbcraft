@@ -7,24 +7,20 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  NO_RELEASE_NOTICE,
+  OWNER_UNTESTED_MARK,
+  STALE_AFTER_DAYS,
+  STATE_LABELS,
+} from '../data/status-definitions.ts';
 
-export const STATE_LABELS = {
-  planned: 'Planned',
-  ready: 'Ready',
-  'in-progress': 'In progress',
-  'awaiting-test': 'Awaiting test',
-  built: 'Built',
-  released: 'Released',
-  unlinked: 'Unlinked',
-};
-
-export const OWNER_UNTESTED_MARK = 'owner has not run it';
-export const NO_RELEASE_NOTICE = 'No release yet';
-export const STALE_AFTER_DAYS = 7;
+export { NO_RELEASE_NOTICE, OWNER_UNTESTED_MARK, STALE_AFTER_DAYS, STATE_LABELS };
 
 const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
 
 export function loadStatusData(dir = DATA_DIR, env = process.env) {
+  const override = env.SITE_STATUS_JSON;
+  if (override && existsSync(override)) return JSON.parse(readFileSync(override, 'utf8'));
   const real = join(dir, 'status.json');
   const sample = join(dir, 'status.sample.json');
   if (existsSync(real)) return JSON.parse(readFileSync(real, 'utf8'));

@@ -22,10 +22,10 @@ const builtLine = points.map((p, i) => `${x(i)},${y(p.lines_built)}`).join(' ');
   {points.length === 0 ? (
     <p>{TIMELINE_MISSING}</p>
   ) : (
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby="timeline-title" class="chart">
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby="timeline-title" class="chart" data-points={points.length}>
       <title id="timeline-title">Roadmap lines in scope and lines built, one point per day</title>
-      <polyline fill="none" stroke="currentColor" class="scope" stroke-width="2" points={scopeLine}></polyline>
-      <polyline fill="none" stroke="currentColor" class="built" stroke-width="2" points={builtLine}></polyline>
+      <polyline fill="none" stroke="currentColor" class="scope" stroke-width="2" points={scopeLine} data-count={points.length}></polyline>
+      <polyline fill="none" stroke="currentColor" class="built" stroke-width="2" points={builtLine} data-count={points.length}></polyline>
     </svg>
   )}
   <div class="scroll">
@@ -45,7 +45,7 @@ const builtLine = points.map((p, i) => `${x(i)},${y(p.lines_built)}`).join(' ');
           </tr>
         ) : (
           points.map((point) => (
-            <tr>
+            <tr data-date={point.date} data-scope={point.lines_in_scope} data-built={point.lines_built}>
               <td>{point.date}</td>
               <td>{point.lines_in_scope}</td>
               <td>{point.lines_built}</td>
