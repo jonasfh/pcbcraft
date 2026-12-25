@@ -254,9 +254,7 @@ impl App {
             .collapsible(false)
             .default_width(420.0)
             .show(ctx, |ui| {
-                ui.label(
-                    "Walk through the first board choices in one place. You can reopen this from Settings.",
-                );
+                ui.label(pcbcraft_text::t!("setup.wizard.intro"));
                 ui.add_space(6.0);
                 match w.step {
                     Step::BoardSize => {
@@ -276,22 +274,18 @@ impl App {
                     }
                     Step::Layers => {
                         ui.label(crate::fonts::title("Copper layers"));
-                        ui.label("Pick a starter stack. You can tune layers later in Settings.");
+                        ui.label(pcbcraft_text::t!("setup.wizard.stack_hint"));
                         ui.horizontal(|ui| {
                             if ui
                                 .selectable_label(!w.four_layers, "Two layers")
-                                .on_hover_text(
-                                    "Top and bottom copper with a core, the usual starter.",
-                                )
+                                .on_hover_text(pcbcraft_text::t!("setup.wizard.two_layers.tip"))
                                 .clicked()
                             {
                                 w.four_layers = false;
                             }
                             if ui
                                 .selectable_label(w.four_layers, "Four layers")
-                                .on_hover_text(
-                                    "Two inner planes for ground and cleaner signals.",
-                                )
+                                .on_hover_text(pcbcraft_text::t!("setup.wizard.four_layers.tip"))
                                 .clicked()
                             {
                                 w.four_layers = true;
@@ -300,7 +294,7 @@ impl App {
                     }
                     Step::FabPreset => {
                         ui.label(crate::fonts::title("Fabrication preset"));
-                        ui.label("Apply minimum track, space, and drill rules from a named preset.");
+                        ui.label(pcbcraft_text::t!("setup.wizard.preset_hint"));
                         let selected = w
                             .preset_name()
                             .map(str::to_owned)
@@ -311,9 +305,7 @@ impl App {
                                 for (i, name) in FAB_PRESET_NAMES.iter().enumerate() {
                                     if ui
                                         .selectable_value(&mut w.preset_index, i, *name)
-                                        .on_hover_text(
-                                            "Named fabrication minimums stored with the design.",
-                                        )
+                                        .on_hover_text(pcbcraft_text::t!("setup.wizard.preset.tip"))
                                         .clicked()
                                     {
                                         ui.close();
@@ -322,9 +314,7 @@ impl App {
                             })
                             .response
                             .named("Fabrication preset")
-                            .on_hover_text(
-                                "Pick a preset; its minimums show on the Rules tab after you finish.",
-                            );
+                            .on_hover_text(pcbcraft_text::t!("setup.wizard.preset.pick.tip"));
                     }
                     Step::Defaults => {
                         ui.label(crate::fonts::title("Default spacing"));
@@ -343,8 +333,8 @@ impl App {
                     }
                     Step::NetClasses => {
                         ui.label(crate::fonts::title("Starter net classes"));
-                        ui.label("Power and Signal classes you can assign nets to later.");
-                        ui.label("Power");
+                        ui.label(pcbcraft_text::t!("setup.wizard.classes_hint"));
+                        ui.label(pcbcraft_text::t!("setup.wizard.class_power"));
                         mm_field(
                             ui,
                             "Power clearance",
@@ -357,7 +347,7 @@ impl App {
                             "Track width for the Power class, 0.01 to 10 millimetres.",
                             &mut w.power_width,
                         );
-                        ui.label("Signal");
+                        ui.label(pcbcraft_text::t!("setup.wizard.class_signal"));
                         mm_field(
                             ui,
                             "Signal clearance",
@@ -391,10 +381,7 @@ impl App {
                         ));
                         ui.label(format!(
                             "Classes Power ({:.3}/{:.3} mm) and Signal ({:.3}/{:.3} mm).",
-                            w.power_clearance,
-                            w.power_width,
-                            w.signal_clearance,
-                            w.signal_width
+                            w.power_clearance, w.power_width, w.signal_clearance, w.signal_width
                         ));
                     }
                 }
@@ -405,8 +392,8 @@ impl App {
                 let mut wizard_seen = false;
                 ui.horizontal(|ui| {
                     if ui
-                        .button("Skip")
-                        .on_hover_text("Close the wizard without changing the design.")
+                        .button(pcbcraft_text::t!("setup.wizard.skip"))
+                        .on_hover_text(pcbcraft_text::t!("setup.wizard.skip.tip"))
                         .clicked()
                     {
                         w.open = false;
@@ -414,8 +401,8 @@ impl App {
                     }
                     if w.step != Step::BoardSize
                         && ui
-                            .button("Back")
-                            .on_hover_text("Return to the previous step.")
+                            .button(pcbcraft_text::t!("setup.wizard.back"))
+                            .on_hover_text(pcbcraft_text::t!("setup.wizard.back.tip"))
                             .clicked()
                     {
                         w.retreat();
@@ -423,8 +410,8 @@ impl App {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if w.step == Step::Summary {
                             if ui
-                                .button("Finish")
-                                .on_hover_text("Apply these choices as one undoable step.")
+                                .button(pcbcraft_text::t!("setup.wizard.finish"))
+                                .on_hover_text(pcbcraft_text::t!("setup.wizard.finish.tip"))
                                 .clicked()
                             {
                                 match w.finish_commands() {
@@ -439,12 +426,13 @@ impl App {
                                 }
                             }
                         } else if ui
-                            .button("Next")
-                            .on_hover_text("Continue to the next step.")
+                            .button(pcbcraft_text::t!("setup.wizard.next"))
+                            .on_hover_text(pcbcraft_text::t!("setup.wizard.next.tip"))
                             .clicked()
-                            && let Err(e) = w.advance() {
-                                self.message = e;
-                            }
+                            && let Err(e) = w.advance()
+                        {
+                            self.message = e;
+                        }
                     });
                 });
                 if wizard_seen {
