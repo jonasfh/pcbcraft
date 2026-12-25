@@ -1,10 +1,12 @@
 //! Distributor part sources in the Library dock, built from the keys a person stored.
-//! Today the one distributor is Digi-Key. The dock asks every configured source
-//! beside the open library, and a setup card in the dock takes the person's own key.
+//! The distributors are Digi-Key, Mouser, element14, LCSC and JLCPCB. The dock asks every
+//! configured source beside the open library, and one setup card per distributor takes the
+//! person's own key.
 //!
 //! # Rules
-//! - A source exists only while both of its stored values are non-empty. With no key the
+//! - A source exists only while every one of its stored values is non-empty. With no key the
 //!   dock builds no source and shows no error.
+//! - With no key at all the first card starts open; the others wait for a click.
 //! - The key is read and written through the `KeyStore` the host gave the window. A project
 //!   file never holds it.
 //! - One source object lives as long as its keys do, so its request pacing carries across
@@ -21,6 +23,10 @@
 //! # Dependencies
 //! - crates/library/src/credentials.rs
 //! - crates/library/src/digikey.rs
+//! - crates/library/src/mouser.rs
+//! - crates/library/src/element14.rs
+//! - crates/library/src/lcsc.rs
+//! - crates/library/src/jlcpcb.rs
 //! - crates/library/src/sources.rs
 //! - crates/engine/src/source_cache.rs
 //! - crates/ui-egui/src/sources.rs
@@ -32,14 +38,15 @@ use crate::library_workspace::facts::date_text;
 use pcbcraft_engine::source_cache::{CachedSearch, PartSourceCache, default_response_cache_dir};
 use pcbcraft_library::credentials::{KeyStore, MemoryKeyStore, keys};
 use pcbcraft_library::digikey::DigiKeySource;
+use pcbcraft_library::element14::Element14Source;
 use pcbcraft_library::http_client::HttpClient;
+use pcbcraft_library::jlcpcb::JlcpcbSource;
+use pcbcraft_library::lcsc::LcscSource;
+use pcbcraft_library::mouser::MouserSource;
 use pcbcraft_library::sources::{PartResult, PartSource, SourceError};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
-
-/// The search that proves a key works.
-const TEST_QUERY: &str = "resistor";
 
 /// A pacing wait this short is waited out once on the search worker instead of shown as an error.
 const SHORT_WAIT_SECS: u64 = 2;
@@ -55,6 +62,157 @@ enum KeyStatus {
     Saved,
     SaveFailed(String),
     Removed,
+}
+
+/// One value a setup card asks for.
+struct Field {
+    key: &'static str,
+    label: FieldLabel,
+    secret: bool,
+}
+
+#[derive(Clone, Copy)]
+enum FieldLabel {
+    ClientId,
+    ClientSecret,
+    ApiKey,
+    ApiSecret,
+    StoreId,
+    AppId,
+    AccessKey,
+    SecretKey,
+}
+
+impl FieldLabel {
+    fn text(self) -> String {
+        match self {
+            Self::ClientId => t!("library.dock.source.client_id"),
+            Self::ClientSecret => t!("library.dock.source.client_secret"),
+            Self::ApiKey => t!("library.dock.source.api_key"),
+            Self::ApiSecret => t!("library.dock.source.api_secret"),
+            Self::StoreId => t!("library.dock.source.store_id"),
+            Self::AppId => t!("library.dock.source.app_id"),
+            Self::AccessKey => t!("library.dock.source.access_key"),
+            Self::SecretKey => t!("library.dock.source.secret_key"),
+        }
+    }
+}
+
+/// Makes a distributor's source from the transport and the key store.
+type Build = fn(Arc<dyn HttpClient>, Arc<dyn KeyStore>) -> Arc<dyn PartSource>;
+
+/// A distributor the dock has a card for.
+struct Vendor {
+    /// The name its source reports on every part.
+    name: &'static str,
+    card_id: &'static str,
+    fields: &'static [Field],
+    /// The search that proves a key works.
+    test_query: &'static str,
+    build: Build,
+}
+
+/// The distributors, in the order the dock lists their cards and asks them.
+const VENDORS: &[Vendor] = &[
+    Vendor {
+        name: "Digi-Key",
+        card_id: "digikey_card",
+        fields: &[
+            Field {
+                key: keys::DIGIKEY_CLIENT_ID,
+                label: FieldLabel::ClientId,
+                secret: false,
+            },
+            Field {
+                key: keys::DIGIKEY_CLIENT_SECRET,
+                label: FieldLabel::ClientSecret,
+                secret: true,
+            },
+        ],
+        test_query: "resistor",
+        build: |http, store| Arc::new(DigiKeySource::new(http, store)),
+    },
+    Vendor {
+        name: "Mouser",
+        card_id: "mouser_card",
+        fields: &[Field {
+            key: keys::MOUSER_API_KEY,
+            label: FieldLabel::ApiKey,
+            secret: true,
+        }],
+        test_query: "resistor",
+        build: |http, store| Arc::new(MouserSource::new(http, store)),
+    },
+    Vendor {
+        name: "element14",
+        card_id: "element14_card",
+        fields: &[
+            Field {
+                key: keys::ELEMENT14_API_KEY,
+                label: FieldLabel::ApiKey,
+                secret: true,
+            },
+            Field {
+                key: keys::ELEMENT14_STORE_ID,
+                label: FieldLabel::StoreId,
+                secret: false,
+            },
+        ],
+        test_query: "resistor",
+        build: |http, store| Arc::new(Element14Source::new(http, store)),
+    },
+    Vendor {
+        name: "LCSC",
+        card_id: "lcsc_card",
+        fields: &[
+            Field {
+                key: keys::LCSC_API_KEY,
+                label: FieldLabel::ApiKey,
+                secret: true,
+            },
+            Field {
+                key: keys::LCSC_API_SECRET,
+                label: FieldLabel::ApiSecret,
+                secret: true,
+            },
+        ],
+        test_query: "resistor",
+        build: |http, store| Arc::new(LcscSource::new(http, store)),
+    },
+    Vendor {
+        name: "JLCPCB",
+        card_id: "jlcpcb_card",
+        fields: &[
+            Field {
+                key: keys::JLCPCB_APP_ID,
+                label: FieldLabel::AppId,
+                secret: false,
+            },
+            Field {
+                key: keys::JLCPCB_ACCESS_KEY,
+                label: FieldLabel::AccessKey,
+                secret: true,
+            },
+            Field {
+                key: keys::JLCPCB_SECRET_KEY,
+                label: FieldLabel::SecretKey,
+                secret: true,
+            },
+        ],
+        test_query: "C1525",
+        build: |http, store| Arc::new(JlcpcbSource::new(http, store)),
+    },
+];
+
+/// The typed values and last test of one distributor's card.
+#[derive(Default)]
+struct Card {
+    /// One typed value per field of the vendor.
+    typed: Vec<String>,
+    status: KeyStatus,
+    stored: bool,
+    /// Opens or closes the card on the next frame, then clears.
+    force_open: Option<bool>,
 }
 
 /// A search over the configured sources, and what it answered.
@@ -73,7 +231,7 @@ struct Answer {
     notes: Vec<String>,
 }
 
-/// The Digi-Key card and the sources built from stored keys.
+/// The setup cards and the sources built from stored keys.
 #[derive(Default)]
 pub(super) struct Distributors {
     access: Option<(Arc<dyn HttpClient>, Arc<dyn KeyStore>)>,
@@ -81,38 +239,38 @@ pub(super) struct Distributors {
     cache: Arc<Mutex<PartSourceCache>>,
     /// Keys were stored or removed since the sources were built.
     dirty: bool,
-    stored: bool,
     asked: Option<Asked>,
     answer: Option<Answer>,
-    client_id: String,
-    client_secret: String,
-    status: KeyStatus,
-    /// Opens or closes the card on the next frame, then clears.
-    force_open: Option<bool>,
+    /// One per entry of `VENDORS`.
+    cards: Vec<Card>,
+}
+
+/// True when every value of the vendor is stored and not blank.
+fn has_keys(vendor: &Vendor, keys_in: &dyn KeyStore) -> bool {
+    vendor.fields.iter().all(|field| {
+        keys_in
+            .get(field.key)
+            .ok()
+            .flatten()
+            .is_some_and(|v| !v.trim().is_empty())
+    })
 }
 
 /// The sources the stored keys switch on, in the order the dock lists them.
 ///
 /// # Rules
-/// - Digi-Key is on when both of its values are stored and not blank.
+/// - A source is on when every one of its values is stored and not blank.
 /// - A key store that cannot be read counts as no key.
 pub(super) fn configured_sources(
     keys_in: &dyn KeyStore,
     http: &Arc<dyn HttpClient>,
     store: &Arc<dyn KeyStore>,
 ) -> Vec<Arc<dyn PartSource>> {
-    let has = |name: &str| {
-        keys_in
-            .get(name)
-            .ok()
-            .flatten()
-            .is_some_and(|v| !v.trim().is_empty())
-    };
-    let mut sources: Vec<Arc<dyn PartSource>> = Vec::new();
-    if has(keys::DIGIKEY_CLIENT_ID) && has(keys::DIGIKEY_CLIENT_SECRET) {
-        sources.push(Arc::new(DigiKeySource::new(http.clone(), store.clone())));
-    }
-    sources
+    VENDORS
+        .iter()
+        .filter(|v| has_keys(v, keys_in))
+        .map(|v| (v.build)(http.clone(), store.clone()))
+        .collect()
 }
 
 /// Judge one test search: any answer from the source, even an empty one, means the key works.
@@ -132,9 +290,19 @@ impl App {
         store: Arc<dyn KeyStore>,
     ) -> Self {
         self.distributors.access = Some((http, store));
+        self.distributors.cards = VENDORS
+            .iter()
+            .map(|v| Card {
+                typed: vec![String::new(); v.fields.len()],
+                ..Card::default()
+            })
+            .collect();
         self.distributors.dirty = true;
         self.distributors_refresh();
-        self.distributors.force_open = Some(!self.distributors.stored);
+        let none_stored = self.distributors.sources.is_empty();
+        if let Some(first) = self.distributors.cards.first_mut() {
+            first.force_open = Some(none_stored);
+        }
         self
     }
 
@@ -149,7 +317,9 @@ impl App {
             return;
         };
         d.sources = configured_sources(store.as_ref(), &http, &store);
-        d.stored = !d.sources.is_empty();
+        for (vendor, card) in VENDORS.iter().zip(&mut d.cards) {
+            card.stored = has_keys(vendor, store.as_ref());
+        }
         d.asked = None;
         d.answer = None;
         self.distributors_expire();
@@ -192,7 +362,7 @@ impl App {
         }
     }
 
-    /// The Digi-Key card and the results of the configured sources for the typed query.
+    /// The setup cards and the results of the configured sources for the typed query.
     ///
     /// # Rules
     /// - Nothing is drawn when the host gave no key store.
@@ -202,7 +372,9 @@ impl App {
             return Vec::new();
         }
         self.distributors_refresh();
-        self.digikey_card(ui);
+        for index in 0..VENDORS.len() {
+            self.source_card(ui, index);
+        }
         if self.distributors.sources.is_empty() {
             return Vec::new();
         }
@@ -214,8 +386,15 @@ impl App {
             .part_sources
             .offline_flag()
             .is_some_and(|f| f.load(Ordering::SeqCst));
+        let names = self
+            .distributors
+            .sources
+            .iter()
+            .map(|s| s.name().to_owned())
+            .collect::<Vec<_>>()
+            .join(", ");
         if offline {
-            note(ui, &t!("library.dock.digikey.offline"));
+            note(ui, &t!("library.dock.source.offline", name = names));
         }
         let query = self.part_search.trim().to_owned();
         if query.chars().count() < 2 {
@@ -260,7 +439,7 @@ impl App {
             });
         }
         if self.distributors.asked.is_some() {
-            note(ui, &t!("library.dock.digikey.searching"));
+            note(ui, &t!("library.dock.source.searching", name = names));
         }
         let Some(answer) = self.distributors.answer.as_ref() else {
             return Vec::new();
@@ -271,69 +450,80 @@ impl App {
         if answer.parts.is_empty() && answer.notes.is_empty() && answer.query == query {
             note(
                 ui,
-                &t!("library.dock.digikey.nothing", query = answer.query),
+                &t!(
+                    "library.dock.source.nothing",
+                    name = names,
+                    query = answer.query
+                ),
             );
         }
-        let credit = self
-            .distributors
-            .sources
-            .first()
-            .map(|s| s.attribution().text)
-            .unwrap_or_default();
         answer
             .parts
             .iter()
-            .map(|p| (p.clone(), credit.clone()))
+            .map(|p| {
+                let credit = self
+                    .distributors
+                    .sources
+                    .iter()
+                    .find(|s| s.name() == p.source)
+                    .map(|s| s.attribution().text)
+                    .unwrap_or_default();
+                (p.clone(), credit)
+            })
             .collect()
     }
 
-    /// The setup card: steps, the two fields, Save, Test and Remove, and where the key lives.
-    fn digikey_card(&mut self, ui: &mut egui::Ui) {
+    /// One setup card: steps, the fields, Save, Test and Remove, and where the key lives.
+    fn source_card(&mut self, ui: &mut egui::Ui, index: usize) {
         let Some((http, store)) = self.distributors.access.clone() else {
             return;
         };
         let muted = self.muted();
-        let setup = DigiKeySource::new(http.clone(), store.clone()).setup();
+        let nothing_stored = self.distributors.sources.is_empty();
+        let (Some(vendor), Some(card)) =
+            (VENDORS.get(index), self.distributors.cards.get_mut(index))
+        else {
+            return;
+        };
+        let name = vendor.name;
+        let setup = (vendor.build)(http.clone(), store.clone()).setup();
         // A finished test replaces the "testing" line.
-        if let KeyStatus::Testing(rx) = &self.distributors.status {
+        if let KeyStatus::Testing(rx) = &card.status {
             match rx.try_recv() {
-                Ok(Ok(_)) => self.distributors.status = KeyStatus::Connected,
-                Ok(Err(why)) => self.distributors.status = KeyStatus::Rejected(why),
+                Ok(Ok(_)) => card.status = KeyStatus::Connected,
+                Ok(Err(why)) => card.status = KeyStatus::Rejected(why),
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.distributors.status = KeyStatus::Rejected(String::new());
+                    card.status = KeyStatus::Rejected(String::new());
                 }
             }
         }
-        let open = self.distributors.force_open.take();
-        egui::CollapsingHeader::new(t!("library.dock.digikey.title"))
-            .id_salt("digikey_card")
-            .default_open(!self.distributors.stored)
+        let open = card.force_open.take();
+        let (mut save, mut test, mut remove) = (false, false, false);
+        egui::CollapsingHeader::new(t!("library.dock.source.title", name = name))
+            .id_salt(vendor.card_id)
+            .default_open(index == 0 && nothing_stored)
             .open(open)
             .show(ui, |ui| {
-                ui.label(egui::RichText::new(t!("library.dock.digikey.steps")).strong());
+                ui.label(egui::RichText::new(t!("library.dock.source.steps")).strong());
                 for (n, step) in setup.steps.iter().enumerate() {
                     ui.label(format!("{}. {step}", n + 1));
                 }
-                ui.hyperlink_to(t!("library.dock.digikey.portal"), &setup.portal_url)
-                    .on_hover_text(t!("library.dock.digikey.portal.tip"));
-                for (label, secret) in [
-                    (t!("library.dock.digikey.client_id"), false),
-                    (t!("library.dock.digikey.client_secret"), true),
-                ] {
+                ui.hyperlink_to(
+                    t!("library.dock.source.portal", name = name),
+                    &setup.portal_url,
+                )
+                .on_hover_text(t!("library.dock.source.portal.tip"));
+                for (field, value) in vendor.fields.iter().zip(&mut card.typed) {
+                    let label = field.label.text();
                     ui.label(&label);
-                    let value = if secret {
-                        &mut self.distributors.client_secret
-                    } else {
-                        &mut self.distributors.client_id
-                    };
-                    let field = ui.add(
+                    let edit = ui.add(
                         egui::TextEdit::singleline(value)
-                            .password(secret)
+                            .password(field.secret)
                             .desired_width(f32::INFINITY),
                     );
-                    let enabled = field.enabled();
-                    field.widget_info(|| {
+                    let enabled = edit.enabled();
+                    edit.widget_info(|| {
                         egui::WidgetInfo::labeled(
                             egui::WidgetType::TextEdit,
                             enabled,
@@ -342,118 +532,138 @@ impl App {
                     });
                 }
                 ui.horizontal(|ui| {
-                    if ui
-                        .button(t!("library.dock.digikey.save"))
-                        .on_hover_text(t!("library.dock.digikey.save.tip"))
-                        .clicked()
-                    {
-                        self.digikey_save(store.as_ref());
-                    }
-                    if ui
-                        .button(t!("library.dock.digikey.test"))
-                        .on_hover_text(t!("library.dock.digikey.test.tip"))
-                        .clicked()
-                    {
-                        self.digikey_test(ui.ctx(), http.clone(), store.as_ref());
-                    }
-                    if self.distributors.stored
+                    save = ui
+                        .button(t!("library.dock.source.save"))
+                        .on_hover_text(t!("library.dock.source.save.tip", name = name))
+                        .clicked();
+                    test = ui
+                        .button(t!("library.dock.source.test"))
+                        .on_hover_text(t!("library.dock.source.test.tip", name = name))
+                        .clicked();
+                    remove = card.stored
                         && ui
-                            .button(t!("library.dock.digikey.remove"))
-                            .on_hover_text(t!("library.dock.digikey.remove.tip"))
-                            .clicked()
-                    {
-                        self.digikey_remove(store.as_ref());
-                    }
+                            .button(t!("library.dock.source.remove"))
+                            .on_hover_text(t!("library.dock.source.remove.tip"))
+                            .clicked();
                 });
-                let line = match &self.distributors.status {
-                    KeyStatus::Idle if self.distributors.stored => {
-                        t!("library.dock.digikey.stored_now")
+                let line = match &card.status {
+                    KeyStatus::Idle if card.stored => t!("library.dock.source.stored_now"),
+                    KeyStatus::Idle => t!("library.dock.source.no_key"),
+                    KeyStatus::Testing(_) => t!("library.dock.source.testing"),
+                    KeyStatus::Connected => t!("library.dock.source.connected", name = name),
+                    KeyStatus::Rejected(why) => {
+                        t!("library.dock.source.rejected", name = name, why = why)
                     }
-                    KeyStatus::Idle => t!("library.dock.digikey.no_key"),
-                    KeyStatus::Testing(_) => t!("library.dock.digikey.testing"),
-                    KeyStatus::Connected => t!("library.dock.digikey.connected"),
-                    KeyStatus::Rejected(why) => t!("library.dock.digikey.rejected", why = why),
-                    KeyStatus::Saved => t!("library.dock.digikey.saved"),
-                    KeyStatus::SaveFailed(why) => t!("library.dock.digikey.save_failed", why = why),
-                    KeyStatus::Removed => t!("library.dock.digikey.removed"),
+                    KeyStatus::Saved => t!("library.dock.source.saved", name = name),
+                    KeyStatus::SaveFailed(why) => {
+                        t!("library.dock.source.save_failed", why = why)
+                    }
+                    KeyStatus::Removed => t!("library.dock.source.removed"),
                 };
                 ui.label(line);
                 let where_kept = match store.storage_warning() {
-                    Some(warning) => t!("library.dock.digikey.where_file", warning = warning),
-                    None => t!("library.dock.digikey.where_keychain"),
+                    Some(warning) => t!("library.dock.source.where_file", warning = warning),
+                    None => t!("library.dock.source.where_keychain"),
                 };
                 ui.label(crate::fonts::caption(where_kept).color(muted));
             });
-    }
-
-    /// Store both typed values, then empty the secret field.
-    fn digikey_save(&mut self, store: &dyn KeyStore) {
-        let (id, secret) = (
-            self.distributors.client_id.trim().to_owned(),
-            self.distributors.client_secret.trim().to_owned(),
-        );
-        if id.is_empty() || secret.is_empty() {
-            self.distributors.status = KeyStatus::SaveFailed(t!("library.dock.digikey.need_both"));
-            return;
+        if save {
+            self.source_save(index, store.as_ref());
         }
-        let saved = store
-            .set(keys::DIGIKEY_CLIENT_ID, &id)
-            .and_then(|()| store.set(keys::DIGIKEY_CLIENT_SECRET, &secret));
-        self.distributors.status = match saved {
-            Ok(()) => KeyStatus::Saved,
-            Err(e) => KeyStatus::SaveFailed(e.to_string()),
-        };
-        if matches!(self.distributors.status, KeyStatus::Saved) {
-            self.distributors.client_id.clear();
-            self.distributors.client_secret.clear();
-            self.distributors_forget();
-            self.distributors.dirty = true;
-            self.distributors_refresh();
+        if test {
+            self.source_test(ui.ctx(), index, http, store.as_ref());
+        }
+        if remove {
+            self.source_remove(index, store.as_ref());
         }
     }
 
-    /// Run one search with the typed values, or the stored ones when the fields are empty.
-    fn digikey_test(
-        &mut self,
-        ctx: &egui::Context,
-        http: Arc<dyn HttpClient>,
-        store: &dyn KeyStore,
-    ) {
-        let typed = |s: &str| Some(s.trim().to_owned()).filter(|v| !v.is_empty());
-        let id = typed(&self.distributors.client_id)
-            .or_else(|| store.get(keys::DIGIKEY_CLIENT_ID).ok().flatten());
-        let secret = typed(&self.distributors.client_secret)
-            .or_else(|| store.get(keys::DIGIKEY_CLIENT_SECRET).ok().flatten());
-        let (Some(id), Some(secret)) = (id, secret) else {
-            self.distributors.status = KeyStatus::Rejected(t!("library.dock.digikey.need_both"));
+    /// Store every typed value, then empty the fields.
+    fn source_save(&mut self, index: usize, store: &dyn KeyStore) {
+        let (Some(vendor), Some(card)) =
+            (VENDORS.get(index), self.distributors.cards.get_mut(index))
+        else {
             return;
         };
-        let rx = library_dock::spawn_read(ctx, move || {
-            let temp: Arc<dyn KeyStore> = Arc::new(MemoryKeyStore::default());
-            temp.set(keys::DIGIKEY_CLIENT_ID, &id)
-                .and_then(|()| temp.set(keys::DIGIKEY_CLIENT_SECRET, &secret))
-                .map_err(|e| e.to_string())?;
-            let source = DigiKeySource::new(http, temp);
-            judge(source.search(TEST_QUERY))
-        });
-        self.distributors.status = KeyStatus::Testing(rx);
-    }
-
-    /// Delete the stored values and return the card to its first state.
-    fn digikey_remove(&mut self, store: &dyn KeyStore) {
-        let gone = store
-            .delete(keys::DIGIKEY_CLIENT_ID)
-            .and_then(|()| store.delete(keys::DIGIKEY_CLIENT_SECRET));
-        self.distributors.client_id.clear();
-        self.distributors.client_secret.clear();
-        self.distributors.status = match gone {
-            Ok(()) => KeyStatus::Removed,
-            Err(e) => KeyStatus::SaveFailed(e.to_string()),
-        };
+        if card.typed.iter().any(|v| v.trim().is_empty()) {
+            card.status = KeyStatus::SaveFailed(t!("library.dock.source.need_all"));
+            return;
+        }
+        let saved = vendor
+            .fields
+            .iter()
+            .zip(&card.typed)
+            .try_for_each(|(field, value)| store.set(field.key, value.trim()));
+        if let Err(e) = saved {
+            card.status = KeyStatus::SaveFailed(e.to_string());
+            return;
+        }
+        card.status = KeyStatus::Saved;
+        card.typed.iter_mut().for_each(String::clear);
         self.distributors_forget();
         self.distributors.dirty = true;
         self.distributors_refresh();
-        self.distributors.force_open = Some(true);
+    }
+
+    /// Run one search with the typed values, or the stored ones for empty fields.
+    fn source_test(
+        &mut self,
+        ctx: &egui::Context,
+        index: usize,
+        http: Arc<dyn HttpClient>,
+        store: &dyn KeyStore,
+    ) {
+        let (Some(vendor), Some(card)) =
+            (VENDORS.get(index), self.distributors.cards.get_mut(index))
+        else {
+            return;
+        };
+        let values: Option<Vec<(&'static str, String)>> = vendor
+            .fields
+            .iter()
+            .zip(&card.typed)
+            .map(|(field, typed)| {
+                Some(typed.trim().to_owned())
+                    .filter(|v| !v.is_empty())
+                    .or_else(|| store.get(field.key).ok().flatten())
+                    .map(|v| (field.key, v))
+            })
+            .collect();
+        let Some(values) = values else {
+            card.status = KeyStatus::Rejected(t!("library.dock.source.need_all"));
+            return;
+        };
+        let (build, query) = (vendor.build, vendor.test_query);
+        let rx = library_dock::spawn_read(ctx, move || {
+            let temp: Arc<dyn KeyStore> = Arc::new(MemoryKeyStore::default());
+            for (key, value) in &values {
+                temp.set(key, value).map_err(|e| e.to_string())?;
+            }
+            judge(build(http, temp).search(query))
+        });
+        card.status = KeyStatus::Testing(rx);
+    }
+
+    /// Delete the vendor's stored values and return its card to its first state.
+    fn source_remove(&mut self, index: usize, store: &dyn KeyStore) {
+        let (Some(vendor), Some(card)) =
+            (VENDORS.get(index), self.distributors.cards.get_mut(index))
+        else {
+            return;
+        };
+        let gone = vendor
+            .fields
+            .iter()
+            .try_for_each(|field| store.delete(field.key));
+        card.typed.iter_mut().for_each(String::clear);
+        card.status = match gone {
+            Ok(()) => KeyStatus::Removed,
+            Err(e) => KeyStatus::SaveFailed(e.to_string()),
+        };
+        card.force_open = Some(true);
+        self.distributors_forget();
+        self.distributors.dirty = true;
+        self.distributors_refresh();
     }
 
     /// True when no search is wanted or the wanted one has answered.
@@ -473,13 +683,12 @@ impl App {
                     .is_some_and(|a| a.query == query && a.offline == offline))
     }
 
-    /// Where the Digi-Key card stands, for a failing story to print.
+    /// Where the cards stand, for a failing story to print.
     #[cfg(test)]
     pub(super) fn distributors_state(&self) -> String {
         let d = &self.distributors;
         format!(
-            "stored: {}, sources: {}, search running: {}, answered: {}",
-            d.stored,
+            "sources: {}, search running: {}, answered: {}",
             d.sources.len(),
             d.asked.is_some(),
             d.answer.as_ref().map_or(0, |a| a.parts.len())
@@ -517,13 +726,13 @@ fn ask(
 }
 
 /// The line that dates an answer: the oldest price in it, online or saved.
-fn dated_note(found: &CachedSearch, offline: bool) -> Option<String> {
+fn dated_note(name: &str, found: &CachedSearch, offline: bool) -> Option<String> {
     let taken = found.results.iter().map(|p| p.retrieved_at).min()?;
     let date = date_text(taken);
     Some(if offline {
-        t!("library.dock.digikey.saved_from", date = date)
+        t!("library.dock.source.saved_from", name = name, date = date)
     } else {
-        t!("library.dock.digikey.dated", date = date)
+        t!("library.dock.source.dated", name = name, date = date)
     })
 }
 
@@ -539,14 +748,22 @@ fn search_all(
     for source in sources {
         match ask(cache, source.as_ref(), query, offline) {
             Ok(mut found) => {
-                notes.extend(dated_note(&found, offline));
+                notes.extend(dated_note(source.name(), &found, offline));
                 parts.append(&mut found.results);
             }
             Err(SourceError::NotFound(_)) => {}
             Err(SourceError::Unavailable(_)) if offline => {
-                notes.push(t!("library.dock.digikey.nothing_stored", query = query));
+                notes.push(t!(
+                    "library.dock.source.nothing_stored",
+                    name = source.name(),
+                    query = query
+                ));
             }
-            Err(e) => notes.push(t!("library.dock.digikey.failed", why = e.to_string())),
+            Err(e) => notes.push(t!(
+                "library.dock.source.failed",
+                name = source.name(),
+                why = e.to_string()
+            )),
         }
     }
     serde_json::json!({"parts": parts, "notes": notes})
@@ -565,7 +782,7 @@ fn answer_of(query: String, offline: bool, done: Result<Value, String>) -> Answe
             query,
             offline,
             parts: Vec::new(),
-            notes: vec![t!("library.dock.digikey.failed", why = why)],
+            notes: vec![why],
         },
     }
 }
