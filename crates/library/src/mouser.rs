@@ -1,4 +1,8 @@
 //! Live distributor source for the Mouser Search API.
+//!
+//! # Rules
+//! - A part number search is a `POST` with a JSON `SearchByPartRequest` body and the
+//!   key in the `apiKey` query, as the vendor's API reference describes it.
 
 // The vendor wire format names its fields in Pascal case.
 #![allow(non_snake_case)]
@@ -74,18 +78,17 @@ impl MouserSource {
     fn search_live(&self, query: &str) -> Result<Vec<PartResult>, SourceError> {
         let key = self.api_key()?;
         self.take_token()?;
-        let url = format!(
-            "{SEARCH_BASE}?partNumber={}&apiKey={}",
-            url_encode(query),
-            url_encode(&key)
-        );
+        let url = format!("{SEARCH_BASE}?apiKey={}", url_encode(&key));
+        let body = serde_json::json!({
+            "SearchByPartRequest": { "mouserPartNumber": query }
+        });
         let response = self
             .http
             .call(&HttpRequest {
-                method: "GET".into(),
+                method: "POST".into(),
                 url,
-                headers: Default::default(),
-                body: Vec::new(),
+                headers: [("Content-Type".to_owned(), "application/json".to_owned())].into(),
+                body: body.to_string().into_bytes(),
             })
             .map_err(map_http_err)?;
         if response.status == 429 {
