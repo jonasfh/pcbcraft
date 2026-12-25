@@ -1,6 +1,9 @@
-//! The Sourcing section of a part's Properties: maker, numbers, lifecycle and suppliers.
-//! The section edits `Component::sourcing` for the bill of materials.
-//! Edits use `component.set_sourcing` or `component.set_supplier`. Draft text lives in egui memory keyed by part and field.
+//! The Sourcing section of a part's Properties: maker, numbers, lifecycle, suppliers.
+//!
+//! # Rules
+//! - Edits go through `component.set_sourcing` or `component.set_supplier`.
+//! - A text box commits on Enter or when it loses focus.
+//! - Draft text lives in egui memory keyed by part and field. It resets when the document value changes.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/ui_kit/section.rs, form_row.rs, button.rs

@@ -1,7 +1,9 @@
-//! Machines tab: machine profiles on the project, plus library machines that can be copied onto it.
-//! A profile holds work area, output dialect and per-process settings of one shop machine.
-//! Project settings edits name, notes and work area. Process sections stay in the profile file (`machine.import`).
-//! A profile is replaced whole through `machine.set`. Only the edited field changes.
+//! Machines tab: project machine profiles, plus library machines that can be copied onto it.
+//!
+//! # Rules
+//! - A profile holds work area, output dialect, per-process settings of one shop machine.
+//! - Project settings edits name, notes, work area. Process sections stay in the profile file (`machine.import`).
+//! - A profile is replaced whole through `machine.set`. Only the edited field changes.
 //!
 //! # Dependencies
 //! - crates/doc/src/machine_profile.rs (`MachineProfile`)

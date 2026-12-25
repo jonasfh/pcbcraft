@@ -1,6 +1,8 @@
-//! File > Project settings: rules and defaults that travel with the design, in tabs by concern.
-//! Tabs: Board, Design rules, Net classes, Electrical rules, Machines, Title block, Builds. Edits use `App::run`. Cancel uses `Session::replace`.
-//!
+//! File > Project settings: rules and defaults that travel with the design.
+//! Tabs: Board, Design rules, Net classes, Electrical rules, Machines, Title block, Builds.
+//! # Rules
+//! - Every edit goes through `App::run` as one undo step. The checks re-run at once.
+//! - Cancel restores the project as it was when the dialog opened. That uses one `Session::replace`.
 //! # Dependencies
 //! - crates/ui-egui/src/ui_kit/dialog.rs (frame, tabs, footer, keys)
 //! - crates/ui-egui/src/ui_kit/form_row.rs, number_field.rs, select.rs, card.rs

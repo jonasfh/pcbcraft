@@ -1,7 +1,9 @@
 //! Design rules tab: fabrication preset picker, one field per limit, check strictness, custom checks.
-//! A missing limit reads "not set". A button records a starting number.
-//! A preset writes every number in one undo step (`rules.preset_apply`). A hand edit writes one key (`board.rules.set`).
-//! The origin word is "preset NAME" while the number still equals the preset value.
+//!
+//! # Rules
+//! - A missing limit reads "not set". A button records a starting number.
+//! - A preset writes every number in one undo step (`rules.preset_apply`). A hand edit writes one key (`board.rules.set`).
+//! - The origin word is "preset NAME" while the number still equals the preset value.
 //!
 //! # Dependencies
 //! - crates/doc/src/fab.rs (`FabRules`, `fab_preset`, `fab_preset_list`)

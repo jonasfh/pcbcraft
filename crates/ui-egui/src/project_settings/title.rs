@@ -1,7 +1,9 @@
-//! Title block tab: title, company, author, revision, date and paper size for every schematic sheet.
-//! Values live in `Project::meta` under lower-case keys. The sheet reads `title`, `revision`, `date` and `paper`.
-//! Company and author travel with the file for exports. The sheet leaves those two fields undrawn.
-//! A field writes when the person leaves it with a changed value. An emptied field clears its key.
+//! Title block tab: title, company, author, revision, date, paper size for every schematic sheet.
+//!
+//! # Rules
+//! - Values live in `Project::meta` under lower-case keys. The sheet reads `title`, `revision`, `date`, `paper`.
+//! - Company and author travel with the file for exports. The sheet leaves those two fields undrawn.
+//! - A field writes when the person leaves it with a changed value. An emptied field clears its key.
 //!
 //! # Dependencies
 //! - crates/engine/src/lib.rs (`project.set_meta`, `project.clear_meta`)
