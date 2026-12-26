@@ -5,7 +5,7 @@
 # layout, then lower the number. Never raise one. Tracked in #923; 320-point escapes in #674.
 clipped | Pcb | 1280 | 1
 clipped | Pcb | 320 | 3
-escaped | Pcb | 320 | 4
+escaped | Pcb | 320 | 2
 clipped | Rules | 1280 | 3
 clipped | Rules | 320 | 2
 escaped | Rules | 320 | 35
@@ -15,4 +15,4 @@ clipped | PlotFiles | 320 | 3
 escaped | PlotFiles | 320 | 2
 clipped | Pcb, lower dock page 2 | 1280 | 1
 clipped | Pcb, lower dock page 2 | 320 | 3
-escaped | Pcb, lower dock page 2 | 320 | 4
+escaped | Pcb, lower dock page 2 | 320 | 2
