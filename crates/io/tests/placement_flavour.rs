@@ -389,3 +389,21 @@ fn a_flavour_record_with_a_bad_value_is_refused() -> Result<(), String> {
     assert!(f.validate().is_err(), "a populate flag needs its column");
     Ok(())
 }
+
+#[test]
+fn a_flavoured_file_leaves_out_a_part_unticked_for_placement() -> Result<(), String> {
+    let mut p = fixture()?;
+    let listed = |p: &Project| -> Result<bool, String> {
+        let out = placement_flavoured(p, &flavour("cpl_mm")?, &PlacementOptions::default())?;
+        Ok(out.files.iter().any(|(_, text)| {
+            text.lines()
+                .any(|l| l.split(',').any(|cell| cell.trim_matches('"') == "R1"))
+        }))
+    };
+    assert!(listed(&p)?, "R1 is listed while ticked");
+    for c in p.components.iter_mut().filter(|c| c.reference == "R1") {
+        c.include_in_placement = false;
+    }
+    assert!(!listed(&p)?, "R1 is left out once unticked");
+    Ok(())
+}
