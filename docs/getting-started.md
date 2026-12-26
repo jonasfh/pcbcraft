@@ -34,6 +34,11 @@ xvfb-run -a -s '-screen 0 1600x1100x24' \
   cargo run -p pcbcraft -- --sample --capture /tmp/pcbcraft.png
 ```
 
+To capture one schematic page by name or number, add `--tab schematic --sheet PAGE`.
+The view fits the whole page. `cargo xtask screenshots` accepts the same
+`--sheet PAGE` flag for schematic views. A typo in `PAGE` makes the run fail
+instead of saving another page.
+
 Windows uses the same `cargo run -p pcbcraft -- --sample` line natively.
 
 ## CLI and MCP
