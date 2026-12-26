@@ -91,6 +91,7 @@ mod placement_machine_ui;
 mod plot_viewer;
 mod pour_panel;
 mod preferences;
+pub mod presence_bar;
 mod probe_tool;
 mod project_settings;
 mod project_status;
@@ -1654,6 +1655,8 @@ pub struct App {
     recovery_open: bool,
     /// The folder this window autosaves into and offers snapshots from.
     recovery_dir: Option<std::path::PathBuf>,
+    /// Roster row for everyone else in a collaborative room.
+    presence_bar: craft_ui::presence::PresenceBar,
     /// The browser build reloaded a design from page storage; show the top banner.
     browser_recovery_banner: bool,
     /// Remove `recovery` from page storage on the next `save` call.
@@ -2547,6 +2550,7 @@ impl App {
             recovery_open: !recovery_offer.is_empty(),
             recovery_offer,
             recovery_dir: recovery,
+            presence_bar: presence_bar::new_presence_bar(),
             browser_recovery_banner: false,
             browser_recovery_forget: false,
             sheet_text_position: None,
@@ -2562,6 +2566,25 @@ impl App {
             _ => {}
         }
         app
+    }
+
+    /// Replace the room roster in the presence bar (everyone else in the room).
+    pub fn set_room_presence(&mut self, others: Vec<presence_bar::RoomPeer>) {
+        self.presence_bar = presence_bar::new_presence_bar();
+        self.presence_bar
+            .set(presence_bar::peers_from_roster(&others));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_room_presence_for_test(&mut self, others: &[(&str, &str)]) {
+        let peers = others
+            .iter()
+            .map(|(id, name)| presence_bar::RoomPeer {
+                id: (*id).to_string(),
+                display: (*name).to_string(),
+            })
+            .collect();
+        self.set_room_presence(peers);
     }
 
     fn tour_modal_open(&self) -> bool {
@@ -3899,6 +3922,12 @@ impl App {
                         self.edit_menu(ui);
                         self.view_menu(ui);
                         self.help_menu(ui);
+                    }
+                    // Inside the menu row: the bar is one row high, so anything below it is clipped.
+                    if self.presence_bar.shared() {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            presence_bar::show_presence(ui, &mut self.presence_bar);
+                        });
                     }
                 });
             });

@@ -1,17 +1,9 @@
-//! Tooltip content lint behind `cargo xtask tooltips`.
+//! `cargo xtask tooltips` enforces docs/tooltips.md on hover text in the UI crate.
 //!
-//! Context: docs/tooltips.md is the standard and its checklist is what this file
-//! enforces. The scan is a plain source read, so it needs no build and runs in
-//! a second. It reads `.on_hover_text(` and `.on_disabled_hover_text(` string
-//! literals under crates/ui-egui/src, and `key.tip = text` lines in
-//! crates/text/strings/en.txt once the text catalog (#349) is on main.
-//!
-//! Rules: a finding is `file:line`, a rule name and the tip text. Exemptions
-//! live in crates/ui-egui/tooltip-exemptions.txt and each needs a reason. The
-//! default run lists findings and exits zero; `--strict` fails on any finding
-//! or any exemption that no longer matches. Tips built at run time (a
-//! `command_tip(..)` call, a variable) have no literal and are skipped.
-//! The e2e gate (#393) calls `run` with `--strict` once the audit is clean.
+//! # Rules
+//! - Findings are `file:line`, rule name and text.
+//! - Exemptions need a reason in tooltip-exemptions.txt.
+//! - Scan and exit behaviour are on [`run`].
 //!
 //! # Dependencies
 //! - docs/tooltips.md
@@ -88,7 +80,13 @@ pub struct Finding {
     pub tip: Tip,
 }
 
-/// Run the `tooltips` subcommand from the repo root. `--strict` makes findings fatal.
+/// Run the `tooltips` subcommand from the repo root.
+///
+/// # Rules
+/// - Scans `.on_hover_text(`, `.on_disabled_hover_text(` and `key.tip =` literals.
+/// - Runtime-built tips are not scanned.
+/// - Default run lists findings and exits zero.
+/// - `--strict` fails on findings or stale exemptions.
 pub fn run(args: &[String]) -> Result<(), String> {
     let strict = args.iter().any(|a| a == "--strict");
     let root = Path::new(".");
