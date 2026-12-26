@@ -666,18 +666,20 @@ impl App {
         if main_open_on {
             right_w += 190.0;
         }
-        let strip_hint = crate::tool_hint(&self.tool);
-        let hint_w = ui
-            .painter()
-            .layout_no_wrap(
-                strip_hint.clone(),
-                Role::Caption.font(),
-                egui::Color32::PLACEHOLDER,
-            )
-            .size()
-            .x
-            .min(TOOLBAR_HINT_MAX)
-            + 24.0;
+        // Idle (Select) paints nothing: the mouse legend belongs to a tool that waits for a click.
+        let strip_hint = (!matches!(self.tool, Tool::Select)).then(|| crate::tool_hint(&self.tool));
+        let hint_w = strip_hint.as_ref().map_or(0.0, |hint| {
+            ui.painter()
+                .layout_no_wrap(
+                    hint.clone(),
+                    Role::Caption.font(),
+                    egui::Color32::PLACEHOLDER,
+                )
+                .size()
+                .x
+                .min(TOOLBAR_HINT_MAX)
+                + 24.0
+        });
         right_w += hint_w;
         let more_label = t!("toolbar.more");
         let more_w = 2.0 * PAD + label_width(ui, &more_label) + 16.0 + 8.0;
@@ -778,7 +780,9 @@ impl App {
                 });
             }
             let options_w = right_w - hint_w;
-            self.toolbar_strip_hint(ui, &t, &strip_hint, options_w);
+            if let Some(hint) = &strip_hint {
+                self.toolbar_strip_hint(ui, &t, hint, options_w);
+            }
             if pcb {
                 self.toolbar_options(ui, &t);
             } else if main_open_on {
