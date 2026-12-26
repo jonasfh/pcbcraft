@@ -19,7 +19,7 @@
 //!   window thread.
 //! - Project settings is the dialog of `project_settings/`, opened from here and from the
 //!   File menu; this tab has no page of its own for it.
-//! - Every string comes from the catalog (`crates/text/strings/en.txt`, keys `files.*`).
+//! - Every string comes from the catalog (`crates/text/strings/en.json`, keys `files.*`).
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/workspace.rs (`FilesWorkspace` calls `files_toolbar`, `files_center`)
@@ -1055,7 +1055,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/engine/src/net_names.rs (`NetMerge` is the shape of each entry)
-    /// - crates/text/strings/en.txt (`schematic.merge.notice`)
+    /// - crates/text/strings/en.json (`schematic.merge.notice`)
     ///
     /// # Do not
     /// - Merge anything here: the engine already did, as one undo step.

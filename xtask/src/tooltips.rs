@@ -3,8 +3,8 @@
 //! Context: docs/tooltips.md is the standard and its checklist is what this file
 //! enforces. The scan is a plain source read, so it needs no build and runs in
 //! a second. It reads `.on_hover_text(` and `.on_disabled_hover_text(` string
-//! literals under crates/ui-egui/src, and `key.tip = text` lines in
-//! crates/text/strings/en.txt once the text catalog (#349) is on main.
+//! literals under crates/ui-egui/src, and `key.tip` entries in
+//! crates/text/strings/en.json.
 //!
 //! Rules: a finding is `file:line`, a rule name and the tip text. Exemptions
 //! live in crates/ui-egui/tooltip-exemptions.txt and each needs a reason. The
@@ -31,7 +31,7 @@ const EXEMPTIONS: &str = "crates/ui-egui/tooltip-exemptions.txt";
 /// Rust sources scanned for tooltip literals.
 const SOURCE_DIR: &str = "crates/ui-egui/src";
 /// The text catalog, read when present.
-const CATALOG: &str = "crates/text/strings/en.txt";
+const CATALOG: &str = "crates/text/strings/en.json";
 
 /// Words that say a tooltip names a limit.
 const LIMIT_WORDS: [&str; 16] = [
@@ -189,16 +189,22 @@ pub fn scan_source(file: &str, text: &str) -> Vec<Tip> {
     tips
 }
 
-/// Read `key.tip = text` lines from the catalog; the label is the sibling `key` entry.
+/// Read `key.tip` entries from the catalog; the label is the sibling `key` entry.
 pub fn scan_catalog(file: &str, text: &str) -> Vec<Tip> {
     let mut entries = std::collections::BTreeMap::new();
-    for (n, line) in text.lines().enumerate() {
-        let line = line.trim();
-        if line.starts_with('#') {
-            continue;
+    if file.ends_with(".json") || text.trim_start().starts_with('{') {
+        for (n, (k, v)) in pcbcraft_text::parse_json(text).0.into_iter().enumerate() {
+            entries.insert(k, (n + 1, v));
         }
-        if let Some((k, v)) = line.split_once('=') {
-            entries.insert(k.trim().to_string(), (n + 1, v.trim().to_string()));
+    } else {
+        for (n, line) in text.lines().enumerate() {
+            let line = line.trim();
+            if line.starts_with('#') {
+                continue;
+            }
+            if let Some((k, v)) = line.split_once('=') {
+                entries.insert(k.trim().to_string(), (n + 1, v.trim().to_string()));
+            }
         }
     }
     entries
@@ -511,7 +517,7 @@ mod tests {
 
     #[test]
     fn catalog_scan_pairs_a_tip_with_its_label() {
-        let tips = scan_catalog("en.txt", "# c\napp.home = Home\napp.home.tip = Home\n");
+        let tips = scan_catalog("en.json", r#"{"app.home": "Home", "app.home.tip": "Home"}"#);
         assert_eq!(tips.len(), 1);
         assert_eq!(tips[0].label.as_deref(), Some("Home"));
         assert_eq!(rules(tips[0].clone()), ["too-short", "repeats-label"]);
