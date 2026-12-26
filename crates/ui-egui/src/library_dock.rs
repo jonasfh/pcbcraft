@@ -2233,11 +2233,7 @@ impl App {
             None
         };
         if let Some((label, ink, stroke)) = pill_text {
-            let badge = painter.layout_no_wrap(
-                label,
-                crate::fonts::Role::Caption.font(),
-                ink,
-            );
+            let badge = painter.layout_no_wrap(label, crate::fonts::Role::Caption.font(), ink);
             let left = text_left + source_width + 6.0;
             if left + badge.size().x + 8.0 < rect.right() - 6.0 {
                 let pill = Rect::from_min_size(
@@ -2394,11 +2390,7 @@ impl App {
             CardAction::UpdateOnline {
                 symbol_name,
                 footprint_name,
-            } => self.start_online_part_update(
-                ctx,
-                &symbol_name,
-                footprint_name.as_deref(),
-            ),
+            } => self.start_online_part_update(ctx, &symbol_name, footprint_name.as_deref()),
         }
     }
 

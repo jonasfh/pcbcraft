@@ -25,9 +25,7 @@ use std::sync::atomic::Ordering;
 pub(crate) enum UpdateOutcome {
     Unknown,
     UpToDate,
-    UpdateAvailable {
-        sku: String,
-    },
+    UpdateAvailable { sku: String },
     Failed(String),
 }
 
@@ -97,10 +95,7 @@ impl App {
             return;
         };
         drop(session);
-        let Some(entries) = out
-            .pointer("/result/entries")
-            .and_then(Value::as_array)
-        else {
+        let Some(entries) = out.pointer("/result/entries").and_then(Value::as_array) else {
             return;
         };
         for entry in entries {
@@ -290,7 +285,11 @@ impl App {
     }
 
     /// After `library.import_online` replace, offer to refresh placed instances.
-    pub(super) fn online_update_replace_done(&mut self, symbol_name: &str, footprint_name: Option<String>) {
+    pub(super) fn online_update_replace_done(
+        &mut self,
+        symbol_name: &str,
+        footprint_name: Option<String>,
+    ) {
         let placed = self.project.components.iter().any(|c| {
             c.library_symbol
                 .as_ref()

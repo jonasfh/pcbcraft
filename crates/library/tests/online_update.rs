@@ -37,8 +37,8 @@ fn blob_revision_changed_needs_two_non_empty_ids() {
 #[test]
 fn current_blob_id_reads_the_recorded_listing() -> Result<(), Boxed> {
     let rec = Recorded::new()?;
-    let source = OpenLibrarySource::new(Box::new(rec), CadCache::in_memory())
-    .with_clock(Box::new(|| 1_000));
+    let source =
+        OpenLibrarySource::new(Box::new(rec), CadCache::in_memory()).with_clock(Box::new(|| 1_000));
     let mut p = Provenance {
         source_id: "open-library".into(),
         source_name: "Open library".into(),

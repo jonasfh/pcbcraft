@@ -29,11 +29,7 @@ fn a_newcomer_sees_an_update_badge_and_keeps_placed_parts_until_confirming() -> 
         waits_until(&ctx, &mut app, |app| app.project.components.len() == 1),
         "placing the part adds it to the schematic"
     );
-    let before = shared
-        .lock()
-        .map_err(|_| "session")?
-        .project
-        .components[0]
+    let before = shared.lock().map_err(|_| "session")?.project.components[0]
         .library_symbol
         .as_ref()
         .map(|s| s.definition.description.clone())
@@ -56,11 +52,7 @@ fn a_newcomer_sees_an_update_badge_and_keeps_placed_parts_until_confirming() -> 
     );
     authoring::tests::tap(&ctx, &mut app, "Keep placed parts")?;
     frame(&ctx, &mut app, vec![], none);
-    let after = shared
-        .lock()
-        .map_err(|_| "session")?
-        .project
-        .components[0]
+    let after = shared.lock().map_err(|_| "session")?.project.components[0]
         .library_symbol
         .as_ref()
         .map(|s| s.definition.description.clone())

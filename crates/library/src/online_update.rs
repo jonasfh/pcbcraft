@@ -42,10 +42,7 @@ pub fn open_sku_from_upstream(kind: CadKind, upstream_path: &str) -> Option<Stri
     let l = layout(kind);
     let (folder, file) = upstream_path.rsplit_once('/')?;
     let library = folder.strip_suffix(l.suffix)?;
-    let name = l
-        .extensions
-        .iter()
-        .find_map(|ext| file.strip_suffix(ext))?;
+    let name = l.extensions.iter().find_map(|ext| file.strip_suffix(ext))?;
     if kind == CadKind::Footprint {
         return Some(format!(
             "{}{}/{}",
