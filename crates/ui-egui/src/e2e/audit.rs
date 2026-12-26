@@ -538,7 +538,7 @@ fn no_button_label_is_longer_than_three_words() -> Result<(), String> {
         problems.sort();
         problems.dedup();
         Err(format!(
-            "{} long button label(s); shorten each or add `id | reason` to button-label-exemptions.txt:\n{}",
+            "{} long button labels; shorten each or add `id | reason` to button-label-exemptions.txt:\n{}",
             problems.len(),
             problems.join("\n")
         ))
