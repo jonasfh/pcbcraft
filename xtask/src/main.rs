@@ -7,6 +7,7 @@
 //! # Dependencies
 //! - .github/workflows/ci.yml
 //! - docs/ci.md
+//! - xtask/src/ci_contract.rs
 //! - xtask/src/coverage.rs
 //! - xtask/src/doc_check.rs
 //! - xtask/src/tooltips.rs
@@ -19,6 +20,7 @@
 //! - Add a CI step with no matching `cargo xtask` subcommand.
 mod a11y;
 mod changeset;
+mod ci_contract;
 mod compliance_lists;
 mod coverage;
 mod doc_check;
@@ -40,7 +42,7 @@ use std::time::Duration;
 const USAGE: &str = "usage: cargo xtask <command>
 
   ci           policy, fmt, clippy, test, wasm and docs (run before committing)
-  lint         stage 1: conflict markers, workflow files, fmt, policy, layers, docs check, strings check [--json]
+  lint         stage 1: conflict markers, workflow files, ci-contract, fmt, policy, layers, docs check, strings check [--json]
   policy       dependency layers and lint configuration
   layers       dependency layers only
   fmt          rustfmt check
@@ -65,18 +67,6 @@ const USAGE: &str = "usage: cargo xtask <command>
   e2e          full a_newcomer suite plus the tooltip and story coverage gate
   changeset    check | require | list: judge a pull request's change file, require one for product changes, or print them as JSON
   changelog    [--version X] print the unreleased change files as a changelog section, or archive them
-  showcase     regenerate the sample projects in examples/ from engine commands
-tooltips     [--strict] check tooltip text against docs/tooltips.md
-  docs         rustdoc with warnings denied
-  docs check   documentation standard: paths, trait implementation lists, AGENTS.md, missing-docs ratchet
-  deny         cargo-deny licenses, advisories, bans and sources
-  msrv         check the workspace with the declared rust-version toolchain
-  bless-parity regenerate the reference-project parity goldens
-  strings      extract | check: list text catalog keys, or fail on a bad catalog
-  a11y         accessibility gate: names, duplicates, target size, keyboard reach, contrast, motion
-  i18n         [--write] localization gate: key parity, placeholders, literals, pseudo-locale, fonts
-  coverage     [--bless] [--base REF] [--no-run] tests under cargo-llvm-cov, per-crate table, gate and ratchet
-  e2e          full a_newcomer suite plus the tooltip and story coverage gate
   showcase     regenerate the sample projects in examples/ from engine commands
   test-standards [--bless] test hygiene ratchet over crates/ and apps/ against ci/test-standards-baseline.txt
   screenshots  [--out DIR] [--bin PATH] [--sheet PAGE] capture the desktop UI views as PNG files
@@ -937,6 +927,7 @@ fn lint_stage(args: &[String]) -> Result<(), String> {
     let results = vec![
         lint::timed("conflict-markers", || lint::conflict_markers(&root)),
         lint::timed("workflows", || lint::workflows(&root)),
+        lint::timed("ci-contract", || ci_contract::check(&root)),
         lint::timed("fmt", fmt),
         lint::timed("policy", lint_policy),
         lint::timed("layers", layers),

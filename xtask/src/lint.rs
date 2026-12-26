@@ -7,6 +7,7 @@
 //!
 //! # Dependencies
 //! - xtask/src/main.rs
+//! - xtask/src/ci_contract.rs
 //! - .github/workflows/ci.yml
 //! - docs/ci.md
 //!
