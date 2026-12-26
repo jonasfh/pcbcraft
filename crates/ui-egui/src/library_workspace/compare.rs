@@ -12,10 +12,13 @@
 //! # Do not
 //! - Convert a price between currencies.
 use super::facts::{PartFacts, date_text, price_text};
+use super::model::part_project;
 use super::overview::{flag_words, key_parameters, lifecycle_words};
 use super::*;
 use crate::ui_kit::checkbox::checkbox;
 use crate::ui_kit::segmented::{Segment, segmented};
+use library_dock::Card;
+use pcbcraft_library::FootprintDefinition;
 
 /// The order quantities the page offers.
 pub(crate) const QUANTITIES: [u32; 3] = [1, 100, 1000];
@@ -79,7 +82,109 @@ pub(crate) fn rows(parts: &[PartFacts], quantity: u32) -> Vec<CompareRow> {
         .collect()
 }
 
+/// Pad span in millimetres for matching footprint preview scale.
+fn footprint_span_mm(def: &FootprintDefinition) -> f32 {
+    if def.pads.is_empty() {
+        return 1.0;
+    }
+    let mut lo = def.pads[0].position;
+    let mut hi = lo;
+    for pad in &def.pads[1..] {
+        lo.x = lo.x.min(pad.position.x);
+        lo.y = lo.y.min(pad.position.y);
+        hi.x = hi.x.max(pad.position.x);
+        hi.y = hi.y.max(pad.position.y);
+    }
+    let wx = (hi.x - lo.x).abs() as f32;
+    let wy = (hi.y - lo.y).abs() as f32;
+    wx.max(wy).max(0.1)
+}
+
 impl App {
+    /// Footprint and 3D previews of compared parts at one scale.
+    fn library_compare_previews(
+        &mut self,
+        ui: &mut egui::Ui,
+        cards: &[Card],
+        t: &theme::Tokens,
+    ) {
+        if cards.is_empty() {
+            return;
+        }
+        let spans: Vec<f32> = cards
+            .iter()
+            .filter_map(|c| self.dock_card_footprint(c).map(|d| footprint_span_mm(&d)))
+            .collect();
+        let scale = spans.iter().copied().fold(0.0_f32, f32::max).max(1.0);
+        crate::ui_kit::card::card(
+            ui,
+            &t!("libws.compare.previews"),
+            Some(&t!("libws.compare.previews.tip")),
+            |_| {},
+            |ui| {
+                ui.columns(cards.len(), |cols| {
+                    for (col, card) in cols.iter_mut().zip(cards) {
+                        let span = self
+                            .dock_card_footprint(card)
+                            .map(|d| footprint_span_mm(&d))
+                            .unwrap_or(scale);
+                        let side = 140.0 * (span / scale);
+                        col.label(fonts::strong(&card.name()).color(t.text));
+                        col.add_space(theme::SPACE[1]);
+                        let (rect, _) = col.allocate_exact_size(
+                            egui::vec2(col.available_width(), side + theme::SPACE[3]),
+                            egui::Sense::hover(),
+                        );
+                        let fp_rect = egui::Rect::from_center_size(
+                            egui::pos2(rect.center().x, rect.top() + side * 0.5 + 4.0),
+                            egui::vec2(side.min(rect.width()), side),
+                        );
+                        col.painter().rect_filled(rect, 4.0, self.surface());
+                        let painted = self.dock_paint_footprint_sized(col, fp_rect, card);
+                        if !painted {
+                            col.painter().text(
+                                fp_rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                t!("libws.preview.none"),
+                                fonts::Role::Body.font(),
+                                t.muted,
+                            );
+                        }
+                        col.add_space(theme::SPACE[2]);
+                        let model_h = side;
+                        if let Some(def) = self.dock_card_footprint(card) {
+                            let (project, _centre) = part_project(&def);
+                            let mut view =
+                                board3d::View3d::for_config(&self.user_config());
+                            view.fit();
+                            view.dist *= f64::from(scale / span.max(0.1));
+                            let mut env = board3d::Env {
+                                project: &project,
+                                revision: 1,
+                                selected: None,
+                                bg: self.surface(),
+                                muted: t.muted,
+                                design_dir: None,
+                                message: None,
+                            };
+                            board3d::viewport(
+                                &mut view,
+                                col,
+                                &mut env,
+                                egui::vec2(col.available_width(), model_h),
+                            );
+                        } else {
+                            col.label(
+                                fonts::caption(t!("libws.compare.preview_3d_missing"))
+                                    .color(t.muted),
+                            );
+                        }
+                    }
+                });
+            },
+        );
+    }
+
     /// The compare table of every open part.
     pub(super) fn library_compare_page(&mut self, ui: &mut egui::Ui) {
         let t = theme::tokens(ui.ctx());
@@ -151,6 +256,7 @@ impl App {
                 );
             });
         });
+        self.library_compare_previews(ui, &cards, &t);
         let only = self.libws.compare_only_diff;
         let highlight = self.libws.compare_highlight;
         crate::ui_kit::card::card(

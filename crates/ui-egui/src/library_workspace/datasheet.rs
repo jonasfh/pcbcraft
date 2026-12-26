@@ -1,8 +1,8 @@
-//! The Datasheet page: the datasheet link, the key details and a PDF reader with search,
+//! The Datasheet page: the datasheet link, the key details and PDF readers with search,
 //! selectable text and a spoken description of the page.
 //!
-//! Context: issues #695 and #713. The page keeps what it always showed (the link, the key
-//! details and a button that opens the datasheet in the browser) and adds a reader beneath.
+//! Context: issues #695, #713 and #364. Each open part keeps its own reader state (up to
+//! eight). Two or three readers can show side by side with optional linked page scrolling.
 //! The reader draws one page at a time, steps through pages, finds words across the whole
 //! file, lets a person drag over text and copy it, and says plainly when a page has no text.
 //!
@@ -43,6 +43,99 @@ const TEXTURE_KEEP: usize = 6;
 const SEARCH_MAX: usize = 128;
 /// Width of the search box.
 const SEARCH_WIDTH: f32 = 180.0;
+/// Most part readers with cached textures at once.
+pub(crate) const MAX_READERS: usize = 8;
+
+/// One reader slot per open part, with split view and linked page controls.
+#[derive(Default)]
+pub(crate) struct ReaderBank {
+    slots: HashMap<String, ViewerState>,
+    order: Vec<String>,
+    pub(crate) focus: String,
+    /// How many parts to show side by side on the Datasheet page: 1, 2 or 3.
+    pub(crate) split: usize,
+    /// When true, changing the page in one split column moves the others too.
+    pub(crate) linked_pages: bool,
+}
+
+impl ReaderBank {
+    /// The reader for `key`, creating or touching it.
+    pub(crate) fn viewer(&mut self, key: &str) -> &mut ViewerState {
+        if !self.slots.contains_key(key) {
+            while self.slots.len() >= MAX_READERS {
+                let Some(old) = self.order.first().cloned() else {
+                    break;
+                };
+                self.forget(&old);
+            }
+            self.order.push(key.to_owned());
+        } else {
+            self.order.retain(|k| k != key);
+            self.order.push(key.to_owned());
+        }
+        self.focus.clone_from(key);
+        self.slots.entry(key.to_owned()).or_default()
+    }
+
+    /// Drop a part reader and its textures.
+    pub(crate) fn forget(&mut self, key: &str) {
+        if let Some(mut v) = self.slots.remove(key) {
+            v.close();
+        }
+        self.order.retain(|k| k != key);
+        if self.focus == key {
+            self.focus = self.order.last().cloned().unwrap_or_default();
+        }
+    }
+
+    /// Page pictures held across every open reader.
+    pub(crate) fn texture_total(&self) -> usize {
+        self.slots.values().map(|v| v.texture_count()).sum()
+    }
+
+    /// True when the focused reader has a document.
+    pub(crate) fn is_open(&self) -> bool {
+        self.slots
+            .get(&self.focus)
+            .is_some_and(ViewerState::is_open)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn single(&self) -> &ViewerState {
+        self.slots
+            .get(&self.focus)
+            .or_else(|| self.slots.values().next())
+            .expect("library datasheet stories open one reader at a time")
+    }
+
+    #[cfg(test)]
+    pub(crate) fn single_mut(&mut self) -> &mut ViewerState {
+        let key = if self.focus.is_empty() {
+            self.slots.keys().next().cloned()
+        } else {
+            Some(self.focus.clone())
+        };
+        let key = key.expect("library datasheet stories open one reader at a time");
+        self.slots
+            .get_mut(&key)
+            .expect("library datasheet stories open one reader at a time")
+    }
+
+    /// Move every reader in `keys` to `page` when linked pages is on.
+    pub(crate) fn link_page(&mut self, source: &str, page: usize, keys: &[String]) {
+        if let Some(v) = self.slots.get_mut(source) {
+            v.go_to(page);
+        }
+        if !self.linked_pages {
+            return;
+        }
+        for key in keys {
+            if key != source && let Some(v) = self.slots.get_mut(key) {
+                v.go_to(page);
+            }
+        }
+    }
+}
 
 /// The reader: the open document, the page on show and everything cached for it.
 #[derive(Default)]
@@ -69,6 +162,10 @@ pub(crate) struct ViewerState {
     pub(crate) error: Option<String>,
     /// The values read from the datasheet, decoded from the project's extraction files.
     pub(crate) values: ValuesCache,
+    /// Page zoom relative to the default fit-to-width scale.
+    pub(crate) zoom: f32,
+    /// Set when the person steps to another page; the bank may link other readers.
+    pending_page: Option<usize>,
 }
 
 impl ViewerState {
@@ -89,6 +186,11 @@ impl ViewerState {
     /// True while a document is open.
     pub(crate) fn is_open(&self) -> bool {
         self.doc.is_some()
+    }
+
+    /// How many page textures are cached right now.
+    pub(crate) fn texture_count(&self) -> usize {
+        self.textures.len()
     }
 
     /// Show another page and drop the text selection.
@@ -198,7 +300,7 @@ impl ViewerState {
     }
 
     /// Read the local PDF the person asked for and open it.
-    fn read_local(&mut self, url: &str) {
+    pub(crate) fn read_local(&mut self, url: &str) {
         let Some((_, bytes)) = crate::datasheet::read_file_url(url) else {
             self.error = Some(t!("libws.ds.read_failed"));
             return;
@@ -210,7 +312,32 @@ impl ViewerState {
 
     /// The row with the page controls and the copy button.
     fn page_bar(&mut self, ui: &mut egui::Ui, pages: usize, t: &theme::Tokens) {
+        self.pending_page = None;
         ui.horizontal_wrapped(|ui| {
+            if secondary_button(
+                ui,
+                None,
+                &t!("libws.ds.zoom_out"),
+                &t!("libws.ds.zoom_out.tip"),
+                Size::Small,
+                self.zoom > 0.5,
+            )
+            .clicked()
+            {
+                self.zoom = (self.zoom - 0.25).max(0.5);
+            }
+            if secondary_button(
+                ui,
+                None,
+                &t!("libws.ds.zoom_in"),
+                &t!("libws.ds.zoom_in.tip"),
+                Size::Small,
+                self.zoom < 3.0,
+            )
+            .clicked()
+            {
+                self.zoom = (self.zoom + 0.25).min(3.0);
+            }
             if secondary_button(
                 ui,
                 None,
@@ -221,7 +348,9 @@ impl ViewerState {
             )
             .clicked()
             {
-                self.go_to(self.page.saturating_sub(1));
+                let page = self.page.saturating_sub(1);
+                self.pending_page = Some(page);
+                self.go_to(page);
             }
             ui.label(
                 fonts::text(
@@ -240,7 +369,9 @@ impl ViewerState {
             )
             .clicked()
             {
-                self.go_to(self.page + 1);
+                let page = (self.page + 1).min(pages.saturating_sub(1));
+                self.pending_page = Some(page);
+                self.go_to(page);
             }
             let chosen = self.selected();
             if secondary_button(
@@ -342,7 +473,8 @@ impl ViewerState {
         if !has_text {
             ui.label(fonts::text(fonts::Role::Body, t!("libws.ds.no_text")).color(t.muted));
         }
-        let width = ui.available_width();
+        let zoom = self.zoom.clamp(0.5, 3.0);
+        let width = ui.available_width() * zoom;
         let size = egui::vec2(width, width * ph / pw);
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
         let to_page = |pos: egui::Pos2| {
@@ -433,25 +565,35 @@ impl ViewerState {
     }
 
     /// The reader card: controls above, the page below.
-    fn show(&mut self, ui: &mut egui::Ui, t: &theme::Tokens) {
+    fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: &theme::Tokens,
+        title: &str,
+        allow_close: bool,
+    ) -> bool {
         let Some(pages) = self.doc.as_ref().map(Document::page_count) else {
-            return;
+            return false;
         };
         let mut close = false;
         card(
             ui,
-            &t!("libws.ds.reader"),
+            title,
             None,
             |ui| {
-                close = secondary_button(
-                    ui,
-                    None,
-                    &t!("libws.ds.close"),
-                    &t!("libws.ds.close.tip"),
-                    Size::Small,
-                    true,
-                )
-                .clicked();
+                if allow_close
+                    && secondary_button(
+                        ui,
+                        None,
+                        &t!("libws.ds.close"),
+                        &t!("libws.ds.close.tip"),
+                        Size::Small,
+                        true,
+                    )
+                    .clicked()
+                {
+                    close = true;
+                }
             },
             |ui| {
                 self.page_bar(ui, pages, t);
@@ -466,20 +608,39 @@ impl ViewerState {
                 self.page_body(ui, t);
             },
         );
-        if close {
-            self.close();
-        }
+        close
     }
 }
 
 impl App {
     /// The Datasheet page: the link, the key details, then the reader when a PDF is open.
-    pub(super) fn library_datasheet_page(&mut self, ui: &mut egui::Ui, f: &PartFacts) {
+    pub(super) fn library_datasheet_page(
+        &mut self,
+        ui: &mut egui::Ui,
+        card: &library_dock::Card,
+        f: &PartFacts,
+    ) {
         let t = theme::tokens(ui.ctx());
-        let viewer = &mut self.libws.datasheet;
-        if viewer.is_open() && f.datasheet.as_deref() != Some(viewer.owner.as_str()) {
-            viewer.close();
+        let key = card.key();
+        let open_keys: Vec<String> = self.libws.parts.iter().map(|p| p.card.key()).collect();
+        {
+            let viewer = self.libws.datasheet.viewer(&key);
+            if viewer.is_open()
+                && f.datasheet.as_deref().is_some_and(|u| u != viewer.owner.as_str())
+            {
+                viewer.close();
+            }
         }
+        if open_keys.len() >= 2 {
+            self.library_datasheet_split_bar(ui, &open_keys, &key);
+        }
+        let reader_open = self.libws.datasheet.viewer(&key).is_open();
+        let reader_error = self.libws.datasheet.viewer(&key).error.clone();
+        let local_pdf = f.datasheet.as_deref().is_some_and(|url| {
+            let lower = url.to_ascii_lowercase();
+            lower.starts_with("file://") && lower.ends_with(".pdf")
+        });
+        let mut read_here = false;
         card(
             ui,
             &t!("libws.ds.title"),
@@ -501,9 +662,7 @@ impl App {
                         {
                             ui.ctx().open_url(egui::OpenUrl::new_tab(url.clone()));
                         }
-                        let lower = url.to_ascii_lowercase();
-                        let local_pdf = lower.starts_with("file://") && lower.ends_with(".pdf");
-                        if !viewer.is_open()
+                        if !reader_open
                             && secondary_button(
                                 ui,
                                 None,
@@ -514,7 +673,7 @@ impl App {
                             )
                             .clicked()
                         {
-                            viewer.read_local(url);
+                            read_here = true;
                         }
                     }
                     None => {
@@ -523,8 +682,8 @@ impl App {
                         );
                     }
                 }
-                if !viewer.is_open()
-                    && let Some(problem) = viewer.error.clone()
+                if !reader_open
+                    && let Some(problem) = reader_error
                 {
                     ui.label(
                         fonts::text(fonts::Role::Body, t!("libws.ds.problem", reason = problem))
@@ -533,6 +692,9 @@ impl App {
                 }
             },
         );
+        if read_here && let Some(url) = f.datasheet.as_deref() {
+            self.libws.datasheet.viewer(&key).read_local(url);
+        }
         card(
             ui,
             &t!("libws.ds.details"),
@@ -544,7 +706,13 @@ impl App {
                 }
             },
         );
-        let groups = viewer.values.groups(&self.project.files, f).to_vec();
+        let groups = self
+            .libws
+            .datasheet
+            .viewer(&key)
+            .values
+            .groups(&self.project.files, f)
+            .to_vec();
         let mut jump = None;
         if !groups.is_empty() {
             card(
@@ -583,11 +751,170 @@ impl App {
                 },
             );
         }
-        viewer.show(ui, &t);
+        let split = self
+            .libws
+            .datasheet
+            .split
+            .clamp(1, 3)
+            .min(open_keys.len().max(1));
+        let mut page_links: Vec<(String, usize)> = Vec::new();
+        let mut forget_keys: Vec<String> = Vec::new();
+        if split <= 1 {
+            let close = {
+                let viewer = self.libws.datasheet.viewer(&key);
+                viewer.show(ui, &t, &t!("libws.ds.reader"), true)
+            };
+            if let Some(page) = self.libws.datasheet.viewer(&key).pending_page {
+                page_links.push((key.clone(), page));
+            }
+            if close {
+                forget_keys.push(key.clone());
+            }
+        } else {
+            let keys: Vec<String> = open_keys.iter().take(split).cloned().collect();
+            let titles: Vec<String> = self
+                .libws
+                .parts
+                .iter()
+                .filter(|p| keys.iter().any(|k| k == &p.card.key()))
+                .map(|p| t!("libws.ds.reader_for", name = p.card.name()))
+                .collect();
+            for part_key in &keys {
+                let url = self
+                    .libws
+                    .parts
+                    .iter()
+                    .find(|p| p.card.key() == *part_key)
+                    .and_then(|p| {
+                        let facts = self.library_facts(ui, &p.card);
+                        facts.datasheet.clone()
+                    });
+                let viewer = self.libws.datasheet.viewer(part_key);
+                if let Some(url) = url.as_deref() {
+                    let lower = url.to_ascii_lowercase();
+                    if lower.starts_with("file://") && lower.ends_with(".pdf") && {
+                        !viewer.is_open() || viewer.owner.as_str() != url
+                    } {
+                        viewer.read_local(url);
+                    }
+                }
+            }
+            ui.columns(split, |cols| {
+                for ((col, part_key), title) in cols.iter_mut().zip(&keys).zip(&titles) {
+                    let close = self
+                        .libws
+                        .datasheet
+                        .viewer(part_key)
+                        .show(col, &t, title, false);
+                    if let Some(page) = self.libws.datasheet.viewer(part_key).pending_page {
+                        page_links.push((part_key.clone(), page));
+                    }
+                    if close {
+                        forget_keys.push(part_key.clone());
+                    }
+                }
+            });
+        }
+        let link_keys: Vec<String> = if split <= 1 {
+            open_keys
+        } else {
+            open_keys.iter().take(split).cloned().collect()
+        };
+        for (source, page) in page_links {
+            self.libws
+                .datasheet
+                .link_page(&source, page, link_keys.as_slice());
+        }
+        for forget in forget_keys {
+            self.libws.datasheet.forget(&forget);
+        }
         if let Some((page, rect)) = jump {
             self.show_value_source(ui.ctx(), f.datasheet.as_deref(), page, rect);
         }
         self.library_manufacturer_page(ui, f);
+    }
+
+    /// Reader tabs, split count and linked page scrolling for the Datasheet page.
+    fn library_datasheet_split_bar(
+        &mut self,
+        ui: &mut egui::Ui,
+        open_keys: &[String],
+        showing_key: &str,
+    ) {
+        let labels: Vec<(String, String)> = self
+            .libws
+            .parts
+            .iter()
+            .map(|p| {
+                (
+                    p.card.name(),
+                    t!("libws.ds.reader_tab.tip", name = p.card.name()),
+                )
+            })
+            .collect();
+        let items: Vec<crate::ui_kit::tab_bar::TabItem<'_>> = labels
+            .iter()
+            .map(|(l, tip)| crate::ui_kit::tab_bar::TabItem::new(l, tip))
+            .collect();
+        let mut current = open_keys
+            .iter()
+            .position(|k| k == showing_key)
+            .unwrap_or(0)
+            .min(items.len().saturating_sub(1));
+        let was = current;
+        crate::ui_kit::tab_bar::tab_bar(
+            ui,
+            "library-ds-reader-tabs",
+            &mut current,
+            &items,
+            crate::ui_kit::tab_bar::TabSize::Aside,
+            None,
+        );
+        if current != was
+            && let Some(part_key) = open_keys.get(current)
+            && let Some(i) = self
+                .libws
+                .parts
+                .iter()
+                .position(|p| p.card.key() == *part_key)
+        {
+            self.libws.active = super::Active::Part(i);
+        }
+        ui.horizontal(|ui| {
+            let choices = [
+                (t!("libws.ds.split_one"), t!("libws.ds.split_one.tip")),
+                (t!("libws.ds.split_two"), t!("libws.ds.split_two.tip")),
+                (t!("libws.ds.split_three"), t!("libws.ds.split_three.tip")),
+            ];
+            let segments: Vec<crate::ui_kit::segmented::Segment<'_>> = choices
+                .iter()
+                .enumerate()
+                .map(|(i, (label, tip))| {
+                    let need = i + 1;
+                    let disabled = if need > open_keys.len() {
+                        Some(t!("libws.ds.split_need_parts", count = need))
+                    } else {
+                        None
+                    };
+                    crate::ui_kit::segmented::Segment {
+                        label,
+                        tip,
+                        count: Default::default(),
+                        disabled,
+                        icon: Default::default(),
+                    }
+                })
+                .collect();
+            let mut split = self.libws.datasheet.split.clamp(1, 3).saturating_sub(1);
+            crate::ui_kit::segmented::segmented(ui, "library-ds-split", &mut split, &segments);
+            self.libws.datasheet.split = split + 1;
+            crate::ui_kit::checkbox::checkbox(
+                ui,
+                &mut self.libws.datasheet.linked_pages,
+                &t!("libws.ds.linked_pages"),
+                &t!("libws.ds.linked_pages.tip"),
+            );
+        });
     }
 }
 

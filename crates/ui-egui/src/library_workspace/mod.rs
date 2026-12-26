@@ -127,8 +127,8 @@ pub(crate) struct State {
     quotes_checked: bool,
     /// The Machines view: filters, the list read from the engine and the Add machine form.
     pub(crate) machines: machines::MachineLib,
-    /// Datasheet viewer state: the open PDF and its search results.
-    pub(crate) datasheet: datasheet::ViewerState,
+    /// Datasheet readers: one slot per open part, split view and linked pages.
+    pub(crate) datasheet: datasheet::ReaderBank,
     /// Manufacturer box on the Datasheet page: the path typed for a downloaded file.
     pub(crate) manufacturer_path: String,
 }
@@ -159,7 +159,7 @@ impl Default for State {
             draft_read: None,
             quotes_checked: false,
             machines: machines::MachineLib::default(),
-            datasheet: datasheet::ViewerState::default(),
+            datasheet: datasheet::ReaderBank::default(),
             manufacturer_path: String::new(),
         }
     }
@@ -188,6 +188,8 @@ impl App {
                         Active::Compare => usize::MAX,
                     };
                     let oldest = if showing == 0 { 1 } else { 0 };
+                    let drop_key = self.libws.parts[oldest].card.key();
+                    self.libws.datasheet.forget(&drop_key);
                     self.libws.parts.remove(oldest);
                 }
                 self.libws.parts.push(PartPage { card: card.clone() });
@@ -747,6 +749,8 @@ impl App {
     fn library_close_showing(&mut self) {
         match self.libws.active {
             Active::Part(i) if i < self.libws.parts.len() => {
+                let key = self.libws.parts[i].card.key();
+                self.libws.datasheet.forget(&key);
                 self.libws.parts.remove(i);
                 self.libws.active = Active::Part(i.saturating_sub(1));
             }
@@ -873,7 +877,7 @@ impl App {
             Page::Vendors => self.library_vendors_page(ui, &card, &facts),
             Page::Edit => self.library_edit_page(ui),
             Page::Model => self.library_model_page(ui, &card),
-            Page::Datasheet => self.library_datasheet_page(ui, &facts),
+            Page::Datasheet => self.library_datasheet_page(ui, &card, &facts),
             Page::Alternates => self.library_alternates_page(ui, &card),
             Page::Sources | Page::Collections => {}
         }

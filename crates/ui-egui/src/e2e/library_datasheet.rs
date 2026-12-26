@@ -47,7 +47,7 @@ fn reading(fixture: &str) -> Result<(egui::Context, App, tempfile::TempDir), Str
     tap_id(&ctx, &mut app, RESISTOR_CARD)?;
     tap_id(&ctx, &mut app, "tab:Datasheet")?;
     tap_id(&ctx, &mut app, "button:Read here")?;
-    if !app.libws.datasheet.is_open() {
+    if !app.libws.datasheet.single().is_open() {
         return Err("Read here should open the PDF".into());
     }
     for _ in 0..3 {
@@ -97,13 +97,21 @@ fn a_newcomer_turns_the_pages_of_a_datasheet_in_the_library_tab() -> Result<(), 
         "the reader says which page is on show"
     );
     tap_id(&ctx, &mut app, "button:Next page")?;
-    assert_eq!(app.libws.datasheet.page, 1, "Next page shows page two");
+    assert_eq!(
+        app.libws.datasheet.single().page,
+        1,
+        "Next page shows page two"
+    );
     assert!(
         paints_text_tall(&ctx, &mut app, "Page 2 of 2")?,
         "the page count follows"
     );
     tap_id(&ctx, &mut app, "button:Previous page")?;
-    assert_eq!(app.libws.datasheet.page, 0, "Previous page goes back");
+    assert_eq!(
+        app.libws.datasheet.single().page,
+        0,
+        "Previous page goes back"
+    );
     Ok(())
 }
 
@@ -112,7 +120,7 @@ fn a_newcomer_searches_a_datasheet_and_steps_through_the_results() -> Result<(),
     let (ctx, mut app, _dir) = reading("two-pages.pdf")?;
     type_into(&ctx, &mut app, "textinput:Search the datasheet", "Pin")?;
     tap_id(&ctx, &mut app, "button:Find")?;
-    let total = app.libws.datasheet.search.count();
+    let total = app.libws.datasheet.single().search.count();
     assert!(total >= 1, "the word Pin is in the datasheet");
     assert!(
         paints_text_tall(&ctx, &mut app, &format!("1 of {total} results"))?,
@@ -128,11 +136,16 @@ fn a_newcomer_searches_a_datasheet_and_steps_through_the_results() -> Result<(),
         "Next result moves to the following one"
     );
     tap_id(&ctx, &mut app, "button:Previous result")?;
-    assert_eq!(app.libws.datasheet.search.active, 0, "Previous goes back");
+    assert_eq!(
+        app.libws.datasheet.single().search.active,
+        0,
+        "Previous goes back"
+    );
     type_into(&ctx, &mut app, "textinput:Search the datasheet", "Absolute")?;
     tap_id(&ctx, &mut app, "button:Find")?;
     assert_eq!(
-        app.libws.datasheet.page, 1,
+        app.libws.datasheet.single().page,
+        1,
         "a result on page two shows page two"
     );
     type_into(&ctx, &mut app, "textinput:Search the datasheet", "zzzqx")?;
@@ -152,7 +165,7 @@ fn a_newcomer_selects_datasheet_text_and_copies_it() -> Result<(), String> {
         "Copy waits until some text is selected"
     );
     drag_across_page(&ctx, &mut app)?;
-    let chosen = app.libws.datasheet.selected();
+    let chosen = app.libws.datasheet.single().selected();
     assert!(
         chosen.contains("LM317"),
         "dragging across the page selects its words in reading order: {chosen}"
@@ -211,7 +224,10 @@ fn a_newcomer_is_told_when_a_datasheet_page_has_no_text() -> Result<(), String> 
 fn a_newcomer_closes_the_datasheet_reader_and_keeps_the_link_page() -> Result<(), String> {
     let (ctx, mut app, _dir) = reading("text-one-page.pdf")?;
     tap_id(&ctx, &mut app, "button:Close")?;
-    assert!(!app.libws.datasheet.is_open(), "Close shuts the document");
+    assert!(
+        !app.libws.datasheet.single().is_open(),
+        "Close shuts the document"
+    );
     assert!(
         paints_text_tall(&ctx, &mut app, "Details for this part")?,
         "the details stay on the page"
@@ -260,6 +276,102 @@ fn a_newcomer_clicks_a_datasheet_value_and_sees_where_it_was_read() -> Result<()
     assert!(
         rect[2] > rect[0] && rect[3] > rect[1],
         "the flash covers a real rectangle: {rect:?}"
+    );
+    Ok(())
+}
+
+const LED_CARD: &str = "button:LED, Built in \u{b7} MIT OR Apache-#.#";
+const DIODE_CARD: &str = "button:Protection diode, Built in \u{b7} MIT OR Apache-#.#";
+
+/// Two open parts with the same local PDF loaded in each reader.
+fn two_readers_open(fixture: &str) -> Result<(egui::Context, App, tempfile::TempDir), String> {
+    let (ctx, mut app, dir) = reading(fixture)?;
+    let url = {
+        let viewer = app.libws.datasheet.single();
+        viewer.owner.clone()
+    };
+    tap_id(&ctx, &mut app, LED_CARD)?;
+    tap_id(&ctx, &mut app, "tab:Datasheet")?;
+    {
+        let led = app
+            .project
+            .components
+            .iter()
+            .find(|c| c.kind == "led")
+            .map(|c| c.id)
+            .ok_or("the practice design carries an LED")?;
+        app.tool_call(
+            "component.field",
+            json!({"id": led, "key": "Datasheet", "value": url}),
+        );
+    }
+    tap_id(&ctx, &mut app, "button:Read here")?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    Ok((ctx, app, dir))
+}
+
+#[test]
+fn closing_a_tab_frees_its_textures() -> Result<(), String> {
+    let (ctx, mut app, _dir) = two_readers_open("two-pages.pdf")?;
+    let before = app.libws.datasheet.texture_total();
+    assert!(before > 0, "open readers cache page textures: {before}");
+    tap_id(&ctx, &mut app, "icon:Close part")?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let after = app.libws.datasheet.texture_total();
+    assert!(
+        after < before,
+        "closing a part tab should drop its reader textures: {before} -> {after}"
+    );
+    Ok(())
+}
+
+#[test]
+fn split_view_shows_three_parts_side_by_side() -> Result<(), String> {
+    let (ctx, mut app, _dir) = reading("text-one-page.pdf")?;
+    tap_id(&ctx, &mut app, LED_CARD)?;
+    tap_id(&ctx, &mut app, DIODE_CARD)?;
+    tap_id(&ctx, &mut app, RESISTOR_CARD)?;
+    tap_id(&ctx, &mut app, "tab:Datasheet")?;
+    tap_id(&ctx, &mut app, "button:Three")?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        app.libws.parts.len(),
+        3,
+        "three parts should stay open as tabs"
+    );
+    assert!(
+        paints_text_tall(&ctx, &mut app, "Datasheet: Resistor")?
+            && paints_text_tall(&ctx, &mut app, "Datasheet: LED")?
+            && paints_text_tall(&ctx, &mut app, "Datasheet: Protection diode")?,
+        "split view titles each reader column"
+    );
+    Ok(())
+}
+
+#[test]
+fn linked_scrolling_keeps_pages_in_sync() -> Result<(), String> {
+    let (ctx, mut app, _dir) = two_readers_open("two-pages.pdf")?;
+    if !app.libws.datasheet.linked_pages {
+        tap_id(&ctx, &mut app, "checkbox:Linked pages")?;
+    }
+    tap_id(&ctx, &mut app, "button:Next page")?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let keys: Vec<String> = app.libws.parts.iter().map(|p| p.card.key()).collect();
+    let pages: Vec<usize> = keys
+        .iter()
+        .map(|k| app.libws.datasheet.viewer(k).page)
+        .collect();
+    assert!(
+        pages.iter().all(|&p| p == 1),
+        "linked page scrolling should move every open reader to page two: {pages:?}"
     );
     Ok(())
 }
