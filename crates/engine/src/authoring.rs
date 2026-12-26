@@ -31,8 +31,8 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         ("library.footprint.remove","Remove a project-library footprint; placed instances retain their embedded definition",schema(json!({"name":{"type":"string"}}),&["name"])),
         ("library.load","Load and validate a .pcbcraft-lib collection into the project as one undoable transaction; give a file path, or the file text when there is no disk",schema(json!({"path":{"type":"string"},"text":{"type":"string"}}),&[])),
         ("library.export","Write project-library symbols to one symbol library file or footprints to a folder or single footprint file on disk without changing the design",schema(json!({"kind":{"type":"string","enum":["symbol","footprint"]},"path":{"type":"string","minLength":1,"maxLength":1024},"names":{"type":"array","minItems":1,"maxItems":64,"items":{"type":"string","minLength":1,"maxLength":128}}}),&["kind","path","names"])),
-        ("library.import_footprint_file","Read one footprint from a footprint library text file on disk and add or replace it in the project library as one undoable transaction",schema(json!({"path":{"type":"string","minLength":1,"maxLength":1024}}),&["path"])),
-        ("library.import_symbol_file","Read the symbols from a symbol library text file on disk and add or replace them in the project library as one undoable transaction",schema(json!({"path":{"type":"string","minLength":1,"maxLength":1024}}),&["path"])),
+        ("library.import_footprint_file","Read one footprint from a footprint library file, given as a path on disk or as its text, and add or replace it in the project library as one undoable transaction",schema(json!({"path":{"type":"string","minLength":1,"maxLength":1024},"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB; give this or path"},"notice":{"type":"string","minLength":1,"maxLength":1024,"description":"licence or source note kept with the project library"}}),&[])),
+        ("library.import_symbol_file","Read the symbols from a symbol library file, given as a path on disk or as its text, and add or replace them in the project library as one undoable transaction",schema(json!({"path":{"type":"string","minLength":1,"maxLength":1024},"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB; give this or path"},"notice":{"type":"string","minLength":1,"maxLength":1024,"description":"licence or source note kept with the project library"}}),&[])),
         ("library.import_manufacturer_file","Import one symbol, footprint or STEP file the user downloaded from a manufacturer page into the project library with a not-redistributed notice; only Samtec is supported today and STEP files need the footprint name to attach the model path",schema(json!({"manufacturer":{"type":"string","enum":["samtec"]},"mpn":{"type":"string","minLength":1,"maxLength":64},"path":{"type":"string","minLength":1,"maxLength":1024},"footprint":{"type":"string","description":"project-library footprint name when path is a STEP file"}}),&["manufacturer","mpn","path"])),
         ("library.import_footprint_dir","Read every footprint library text file in a library folder on disk and add or replace them in the project library as one undoable transaction, so a whole vendor folder arrives in one step",schema(json!({"path":{"type":"string","minLength":1,"maxLength":1024}}),&["path"])),
         ("library.import_symbol_dir","Read every symbol library text file in a library folder on disk and add or replace them in the project library as one undoable transaction, so a whole vendor symbol folder arrives in one step",schema(json!({"path":{"type":"string","minLength":1,"maxLength":1024}}),&["path"])),
@@ -399,17 +399,23 @@ struct FootprintParams {
     definition: FootprintDefinition,
     notice: Option<String>,
 }
-/// Parameters of `library.import_footprint_file` and `library.import_symbol_file`: one library file path on disk.
+/// Parameters of the library file imports: the file by path or by contents.
 ///
 /// # Rules
-/// - The path must name a readable text file within IO size limits.
+/// - Exactly one of `path` and `text` is given; a browser has no path.
+/// - `notice` is 1 to 1024 bytes and is recorded once.
 ///
 /// # Dependencies
-/// - crates/io/src/lib.rs
+/// - crates/io/src/lib.rs `read_text` bounds a file read from disk.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PathParams {
-    path: String,
+struct FileImportParams {
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    notice: Option<String>,
 }
 /// Parameters of `library.footprint.adopt` and `library.symbol.adopt`: copy a placed embedded definition into the library.
 ///
@@ -1940,9 +1946,22 @@ pub(super) fn run(
             Ok(json!({"symbols":p.library.symbols.len(),"footprints":p.library.footprints.len()}))
         }
         "library.import_footprint_file" | "library.import_symbol_file" => {
-            let a: PathParams = parse(params)?;
-            let text =
-                pcbcraft_io::read_text(std::path::Path::new(&a.path)).map_err(Error::Invalid)?;
+            let a: FileImportParams = parse(params)?;
+            let notice = a.notice.map(|n| n.trim().to_string());
+            if notice
+                .as_ref()
+                .is_some_and(|n| n.is_empty() || n.len() > 1024)
+            {
+                return Err(Error::Invalid("notice must be 1 to 1024 bytes".into()));
+            }
+            let text = match (a.path, a.text) {
+                (Some(path), None) => {
+                    pcbcraft_io::read_text(std::path::Path::new(&path)).map_err(Error::Invalid)?
+                }
+                (None, Some(text)) if text.len() as u64 <= pcbcraft_io::MAX_FILE_BYTES => text,
+                (None, Some(_)) => return Err(Error::Invalid("the file exceeds 8 MiB".into())),
+                _ => return Err(Error::Invalid("give exactly one of path and text".into())),
+            };
             let mut imported: Vec<String> = Vec::new();
             if command == "library.import_footprint_file" {
                 let def = pcbcraft_library::read_footprint(&text)
@@ -1961,6 +1980,11 @@ pub(super) fn run(
                     imported.push(def.name.clone());
                     import_symbol(p, def);
                 }
+            }
+            if let Some(notice) = notice
+                && !p.library.notices.contains(&notice)
+            {
+                p.library.notices.push(notice);
             }
             p.library.validate()?;
             Ok(json!({"names": imported}))
