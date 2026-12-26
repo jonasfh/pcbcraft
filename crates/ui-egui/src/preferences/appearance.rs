@@ -270,7 +270,8 @@ impl App {
                             }
                             let narrower = t!("prefs.docks.right.narrower");
                             let narrower_tip = t!("prefs.docks.right.narrower.tip");
-                            let narrow_btn = ui.button(&narrower).on_hover_text(narrower_tip.clone());
+                            let narrow_btn =
+                                ui.button(&narrower).on_hover_text(narrower_tip.clone());
                             a11y::name_control(&narrow_btn, &narrower, None);
                             if narrow_btn.clicked() {
                                 right -= f64::from(DOCK_WIDTH_STEP);
@@ -312,7 +313,8 @@ impl App {
                             }
                             let narrower = t!("prefs.docks.left.narrower");
                             let narrower_tip = t!("prefs.docks.left.narrower.tip");
-                            let narrow_btn = ui.button(&narrower).on_hover_text(narrower_tip.clone());
+                            let narrow_btn =
+                                ui.button(&narrower).on_hover_text(narrower_tip.clone());
                             a11y::name_control(&narrow_btn, &narrower, None);
                             if narrow_btn.clicked() {
                                 left -= f64::from(DOCK_WIDTH_STEP);

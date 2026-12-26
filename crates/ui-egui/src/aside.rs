@@ -145,18 +145,14 @@ pub(crate) fn is_narrow(window: f32) -> bool {
 
 /// Width in points the person last set for one aside, if any.
 pub(crate) fn loaded_panel_width(ctx: &egui::Context, id: &str) -> Option<f32> {
-    egui::containers::panel::PanelState::load(ctx, egui::Id::new(id))
-        .map(|s| s.outer_rect.width())
+    egui::containers::panel::PanelState::load(ctx, egui::Id::new(id)).map(|s| s.outer_rect.width())
 }
 
 /// Remember one aside width the way a drag on its edge does.
 pub(crate) fn persist_panel_width(ctx: &egui::Context, id: &str, width: f32) {
     let height = ctx.content_rect().height().max(1.0);
     let state = egui::containers::panel::PanelState {
-        outer_rect: egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::Vec2::new(width, height),
-        ),
+        outer_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(width, height)),
     };
     ctx.data_mut(|d| d.insert_persisted(egui::Id::new(id), state));
     ctx.request_repaint();
