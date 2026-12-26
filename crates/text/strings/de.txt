@@ -1069,6 +1069,7 @@ board.holes_section.text2.tip = Nimm dieses Loch aus der Platine.
 unit.mm.tip = Setze die Dicke dieser Lage im Platinenaufbau in Millimetern. Von 0 bis 100 Millimetern.
 board.stackup_section.apply = Anwenden
 board.stackup_section.apply.tip = Behalte diese Änderungen für diese Lage.
+board.stackup_section.apply.name = Anwenden auf Lage
 board.stackup_section.cancel = Abbrechen
 board.stackup_section.cancel.tip = Lass diese Lage, wie sie war.
 board.stackup_section.recorded_layers_add_up_to = Die erfassten Lagen ergeben zusammen {total} mm.

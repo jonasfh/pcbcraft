@@ -1528,6 +1528,7 @@ board.holes_section.text2.tip = Take this hole out of the board.
 unit.mm.tip = Set how thick this layer is in the board stack. From 0 to 100 millimetres.
 board.stackup_section.apply = Apply
 board.stackup_section.apply.tip = Keep these changes for this layer.
+board.stackup_section.apply.name = Apply layer
 board.stackup_section.cancel = Cancel
 board.stackup_section.cancel.tip = Leave this layer as it was.
 board.stackup_section.recorded_layers_add_up_to = Recorded layers add up to {total} mm.

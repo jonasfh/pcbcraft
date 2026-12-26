@@ -1087,6 +1087,7 @@ board.holes_section.text2.tip = Retirer ce trou de la carte.
 unit.mm.tip = Définissez l'épaisseur de cette couche dans l'empilement de la carte, en millimètres. De 0 à 100 millimètres.
 board.stackup_section.apply = Appliquer
 board.stackup_section.apply.tip = Conserver ces modifications pour cette couche.
+board.stackup_section.apply.name = Appliquer la couche
 board.stackup_section.cancel = Annuler
 board.stackup_section.cancel.tip = Laisser cette couche telle qu'elle était.
 board.stackup_section.recorded_layers_add_up_to = Les couches enregistrées additionnent {total} mm.
