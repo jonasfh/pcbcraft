@@ -351,7 +351,9 @@ fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
 }
 
 /// Visit every dock page and dialog at 320 points wide; `collect` gathers spill lines.
-fn each_reflow_screen(collect: &mut dyn FnMut(&str, &egui::Context, &mut App)) -> Result<(), String> {
+fn each_reflow_screen(
+    collect: &mut dyn FnMut(&str, &egui::Context, &mut App),
+) -> Result<(), String> {
     for tab in [
         Tab::Files,
         Tab::Schematic,
@@ -405,9 +407,18 @@ fn each_reflow_screen(collect: &mut dyn FnMut(&str, &egui::Context, &mut App)) -
     }
     for (screen, tab) in [
         ("Project settings, Board", project_settings::TAB_BOARD),
-        ("Project settings, Design rules", project_settings::TAB_RULES),
-        ("Project settings, Net classes", project_settings::TAB_CLASSES),
-        ("Project settings, Electrical rules", project_settings::TAB_ELECTRICAL),
+        (
+            "Project settings, Design rules",
+            project_settings::TAB_RULES,
+        ),
+        (
+            "Project settings, Net classes",
+            project_settings::TAB_CLASSES,
+        ),
+        (
+            "Project settings, Electrical rules",
+            project_settings::TAB_ELECTRICAL,
+        ),
         ("Project settings, Machines", project_settings::TAB_MACHINES),
         ("Project settings, Title block", project_settings::TAB_TITLE),
         ("Project settings, Builds", project_settings::TAB_BUILDS),
