@@ -1,10 +1,12 @@
 //! Tour anchors (#772), Help > Tours listing (#769).
 
+use super::super::a11y;
 use super::super::authoring;
 use super::super::bottom_sheet::SheetTab;
-use super::super::tour::{self, anchor, data};
+use super::super::tour::{self, anchor, data, overlay};
 use super::super::*;
 use super::support::*;
+use egui::accesskit::Role;
 
 #[test]
 fn a_newcomer_opens_help_tours_and_sees_every_tour_listed() -> Result<(), String> {
@@ -208,11 +210,7 @@ fn a_newcomer_follows_a_tour_card_with_a_spotlight_and_leaves_it_with_skip() -> 
     Ok(())
 }
 
-#[test]
-fn a_newcomer_steps_through_a_tour_by_keyboard_only() -> Result<(), String> {
-    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let mut app = App::create(shared, Preferences::default(), None, None);
-    app.refresh();
+fn start_keyboard_probe(app: &mut App) {
     app.change_tab(Tab::Schematic);
     app.tours = data::Doc {
         tour: vec![data::Tour {
@@ -249,6 +247,14 @@ fn a_newcomer_steps_through_a_tour_by_keyboard_only() -> Result<(), String> {
         "keyboard_probe",
         tour::state::MenuAction::Start,
     );
+}
+
+#[test]
+fn a_newcomer_steps_through_a_tour_by_keyboard_only() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    start_keyboard_probe(&mut app);
     let ctx = egui::Context::default();
     // Step one appears
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -287,5 +293,110 @@ fn a_newcomer_steps_through_a_tour_by_keyboard_only() -> Result<(), String> {
         .get("keyboard_probe")
         .ok_or("tour progress record should exist")?;
     assert_eq!(record.state, tour::state::PersistedState::Done);
+    Ok(())
+}
+
+#[test]
+fn tab_focus_stays_inside_card_and_esc_closes() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    start_keyboard_probe(&mut app);
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let allowed = ["Skip", "Next", "Back"];
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        let out = frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        if let Some(name) = a11y::audit::focused_name(&ctx, &out) {
+            seen.push(name.clone());
+            assert!(
+                allowed.contains(&name.as_str()),
+                "Tab should stay on the tour card buttons, saw {name} in {seen:?}"
+            );
+        }
+    }
+    key(&ctx, &mut app, egui::Key::Escape);
+    assert!(
+        !paints_text(&ctx, &mut app, "Step 1 of 3")?,
+        "Esc closes the tour card"
+    );
+    let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let focus = a11y::audit::focused_name(&ctx, &out).unwrap_or_default();
+    assert_eq!(
+        focus, "Schematic",
+        "focus returns to the step target after Esc"
+    );
+    Ok(())
+}
+
+#[test]
+fn access_tree_has_card_dialog_without_dim_nodes() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    start_keyboard_probe(&mut app);
+    let ctx = egui::Context::default();
+    let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let update = out
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .ok_or("accesskit should be on in stories")?;
+    let title = pcbcraft_text::lookup("tour.card.first_launch.title", &[]);
+    let body = pcbcraft_text::lookup("tour.card.first_launch.body", &[]);
+    let dialog = update.nodes.iter().find(|(_, node)| {
+        node.role() == Role::Dialog && node.label() == Some(title.as_str())
+    });
+    assert!(dialog.is_some(), "the card is a dialog named `{title}`");
+    let description = dialog.ok_or("dialog node missing")?.1.description();
+    assert!(
+        description.contains(&body) && description.contains("Step 1 of 3"),
+        "the dialog description names the body and step counter: `{description}`"
+    );
+    for (_, node) in &update.nodes {
+        assert!(
+            node.is_hidden() || node.role() != Role::Generic,
+            "dim strips must not appear as generic nodes in the tree"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn reduced_motion_shows_overlay_in_one_frame() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.preferences.reduced_motion = true;
+    start_keyboard_probe(&mut app);
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let anchor_rect = anchor::lookup(&ctx, "shell.tab.schematic")
+        .ok_or("schematic tab anchor should be registered")?;
+    let layout = tour::step_layout(
+        ctx.content_rect(),
+        "shell.tab.schematic",
+        Some(anchor_rect),
+        "bottom",
+    );
+    let hole = overlay::test_shown_hole(&ctx).ok_or("overlay should publish the hole")?;
+    assert_eq!(
+        hole,
+        layout.hole.ok_or("step one should have a hole")?,
+        "reduce motion shows the final hole in one frame"
+    );
     Ok(())
 }
