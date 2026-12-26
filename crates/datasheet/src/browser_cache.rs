@@ -95,12 +95,19 @@ pub fn store_pdf(
 }
 
 /// Read cached bytes for a web address when the index lists them.
-pub fn load_by_url(store: &dyn StringStore, raw_url: &str, now: &str) -> Result<Option<Vec<u8>>, String> {
+pub fn load_by_url(
+    store: &dyn StringStore,
+    raw_url: &str,
+    now: &str,
+) -> Result<Option<Vec<u8>>, String> {
     let Some(url) = gate::http_url(Some(raw_url)) else {
         return Ok(None);
     };
     let mut index = read_index(store)?;
-    let Some(pos) = index.iter().position(|r| r.source_url.as_deref() == Some(url.as_str())) else {
+    let Some(pos) = index
+        .iter()
+        .position(|r| r.source_url.as_deref() == Some(url.as_str()))
+    else {
         return Ok(None);
     };
     index[pos].touch(now);
@@ -147,11 +154,15 @@ mod tests {
         let mut store = MapStore(BTreeMap::new());
         let url = "https://example.com/part.pdf";
         let bytes = sample_pdf();
-        store_pdf(&mut store, bytes.clone(), Some(url.to_owned()), "2026-01-01T00:00:00Z")?;
+        store_pdf(
+            &mut store,
+            bytes.clone(),
+            Some(url.to_owned()),
+            "2026-01-01T00:00:00Z",
+        )?;
         let loaded = load_by_url(&store, url, "2026-01-02T00:00:00Z")?
             .ok_or("cached bytes should be present")?;
         assert_eq!(loaded, bytes);
         Ok(())
     }
-
 }
