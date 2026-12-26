@@ -24,6 +24,7 @@ mod builds;
 mod capture_sheet;
 mod checks;
 mod collab;
+mod cloud;
 mod common_pins;
 mod compare;
 mod connector_series;

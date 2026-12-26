@@ -36,6 +36,7 @@ mod browser;
 pub mod browser_recovery;
 mod bus_entry_tool;
 mod canvas;
+mod cloud;
 mod contrast;
 mod datasheet;
 mod datasheet_reader;
@@ -1657,6 +1658,15 @@ pub struct App {
     recovery_dir: Option<std::path::PathBuf>,
     /// Roster row for everyone else in a collaborative room.
     presence_bar: craft_ui::presence::PresenceBar,
+    /// Open, save and share state from craft-ui cloud pages.
+    cloud_files: craft_ui::cloud::CloudFiles,
+    share_dialog: craft_ui::share::ShareDialog,
+    /// Process-local id for the document in this window until the next open.
+    document_uid: u64,
+    /// Revision encoded for an in-flight cloud save, if any.
+    cloud_encode_revision: Option<u64>,
+    /// Host name shown in the cloud account menu.
+    cloud_service_host: String,
     /// The browser build reloaded a design from page storage; show the top banner.
     browser_recovery_banner: bool,
     /// Remove `recovery` from page storage on the next `save` call.
@@ -2045,6 +2055,20 @@ impl App {
         }
         self
     }
+
+    /// Wire CollabCraft cloud and share when a service URL is set in the environment.
+    pub fn with_cloud_service(
+        mut self,
+        host: String,
+        cloud: impl craft_ui::cloud::CloudBackend + 'static,
+        share: impl craft_ui::share::ShareBackend + 'static,
+    ) -> Self {
+        self.cloud_service_host = host;
+        self.connect_collab_backends(cloud, share);
+        self.cloud_start();
+        self
+    }
+
     /// Select the part with this reference once the first frames have run, so a
     /// `--capture` image shows a selection. Ignored outside capture mode.
     pub fn with_capture_select(mut self, reference: Option<String>) -> Self {
@@ -2551,6 +2575,11 @@ impl App {
             recovery_offer,
             recovery_dir: recovery,
             presence_bar: presence_bar::new_presence_bar(),
+            cloud_files: craft_ui::cloud::CloudFiles::new(),
+            share_dialog: craft_ui::share::ShareDialog::new().with_labels(cloud::share_labels()),
+            document_uid: 0,
+            cloud_encode_revision: None,
+            cloud_service_host: String::new(),
             browser_recovery_banner: false,
             browser_recovery_forget: false,
             sheet_text_position: None,
@@ -3924,11 +3953,9 @@ impl App {
                         self.help_menu(ui);
                     }
                     // Inside the menu row: the bar is one row high, so anything below it is clipped.
-                    if self.presence_bar.shared() {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            presence_bar::show_presence(ui, &mut self.presence_bar);
-                        });
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.cloud_title_bar(ui);
+                    });
                 });
             });
     }
@@ -4100,6 +4127,7 @@ impl App {
                             {
                                 self.home_open = false;
                             }
+                            self.cloud_start_open_section(ui);
                             ui.add_space(6.0);
                             // The Open tile holds its own path box and button.
                             let pad = 12.0;
@@ -4261,6 +4289,15 @@ impl App {
                 .clicked()
             {
                 self.save_or_ask();
+                ui.close();
+            }
+            if self.share_dialog.available()
+                && ui
+                    .button(t!("menu.file.share"))
+                    .on_hover_text(t!("menu.file.share.tip"))
+                    .clicked()
+            {
+                self.open_share_dialog();
                 ui.close();
             }
             if ui
@@ -8479,6 +8516,7 @@ impl App {
             return;
         }
         self.webfs_frame(&ctx);
+        self.cloud_frame(&ctx);
         self.file_shortcuts(&ctx);
         self.shortcuts(&ctx);
         if self.compare_open {

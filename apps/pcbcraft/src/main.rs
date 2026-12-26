@@ -14,6 +14,7 @@
     windows_subsystem = "windows"
 )]
 
+mod collab_cloud;
 mod distributor_http;
 mod host;
 // The transport behind the Library tab's Online source. Its background read and
@@ -204,9 +205,10 @@ fn main() -> eframe::Result {
         args.iter().any(|a| a == "--offline"),
     ));
     let distributors_offline = offline.clone();
-    let keys_file = pcbcraft_engine::user_config::UserConfig::from_environment()
-        .file("part-source-keys.json")
-        .ok();
+    let user_config = pcbcraft_engine::user_config::UserConfig::from_environment();
+    let keys_file = user_config.file("part-source-keys.json").ok();
+    let collab_url = collab_cloud::service_url_from_env();
+    let collab_config = user_config.clone();
     let options = eframe::NativeOptions {
         viewport: egui_viewport(option("--size").as_deref()),
         wgpu_options: wgpu_options(),
@@ -253,6 +255,11 @@ fn main() -> eframe::Result {
             };
             if !presence_roster.is_empty() {
                 app.set_room_presence(presence_roster);
+            }
+            if let Some(url) = collab_url.clone()
+                && let Some((cloud, share, host)) = collab_cloud::backends(&collab_config, &url)
+            {
+                app = app.with_cloud_service(host, cloud, share);
             }
             Ok(Box::new(app.with_host(host::host())))
         }),
