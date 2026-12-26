@@ -43,7 +43,9 @@ fn files_tab(recents: &IsolatedRecents) -> Result<(egui::Context, App, [String; 
     }
     app.change_tab(Tab::Files);
     let ctx = egui::Context::default();
-    let _ = waits_until(&ctx, &mut app, |app| app.files_home.settled(&app.files_listed()));
+    let _ = waits_until(&ctx, &mut app, |app| {
+        app.files_home.settled(&app.files_listed())
+    });
     Ok((ctx, app, files))
 }
 
