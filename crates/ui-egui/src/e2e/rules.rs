@@ -193,6 +193,10 @@ fn a_newcomer_picks_two_connections_to_keep_apart_by_a_set_distance() -> Result<
         "the spacing rule keeps the typed distance: {}",
         app.message
     );
+    assert!(
+        paints_text(&ctx, &mut app, "pair")?,
+        "the spacing rule row names where it came from"
+    );
     Ok(())
 }
 
@@ -220,6 +224,10 @@ fn a_newcomer_marks_a_stricter_corner_with_a_height_limit() -> Result<(), String
             && (area.region.x - 2.0).abs() < 1e-9
             && (area.region.width - 12.0).abs() < 1e-9,
         "the area sits where and as strict as typed"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "area")?,
+        "the rule area row names where it came from"
     );
     Ok(())
 }

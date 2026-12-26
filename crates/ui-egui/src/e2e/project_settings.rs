@@ -4,6 +4,7 @@
 //! Context: issue #775 (fork #617). The dialog is `crates/ui-egui/src/project_settings/`.
 //! Every story edits through the real controls and then reads the project, so the typed
 //! engine commands, the undo step and the re-run checks are all in the path.
+use super::super::bottom_sheet::SeverityFilter;
 use super::super::*;
 use super::support::*;
 
@@ -53,6 +54,117 @@ fn pick(ctx: &egui::Context, app: &mut App, dropdown: &str, entry: &str) -> Resu
         return Ok(());
     }
     authoring::tests::tap(ctx, app, entry)
+}
+
+/// Two output pins on one net, connected with the same commands as the schematic.
+fn two_outputs_on_one_net(
+    app: &mut App,
+    shared: &pcbcraft_mcp::Shared,
+) -> Result<(u64, u64), String> {
+    app.run("net.create", json!({"name": "FIGHT"}));
+    if app.message.contains("refused") {
+        return Err(format!("the net was refused: {}", app.message));
+    }
+    let net = app
+        .project
+        .nets
+        .iter()
+        .find(|n| n.name == "FIGHT")
+        .map(|n| n.id)
+        .ok_or("the net exists on the project")?;
+    app.run(
+        "component.add",
+        json!({"kind": "resistor", "reference": "U1", "position": {"x": 0.0, "y": 0.0}}),
+    );
+    app.run(
+        "component.add",
+        json!({"kind": "resistor", "reference": "U2", "position": {"x": 20.0, "y": 0.0}}),
+    );
+    let u1 = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "U1")
+        .map(|c| c.id)
+        .ok_or("U1 is on the sheet")?;
+    let u2 = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "U2")
+        .map(|c| c.id)
+        .ok_or("U2 is on the sheet")?;
+    app.run(
+        "net.connect",
+        json!({"net": net, "pins": [{"component": u1, "pin": "1"}, {"component": u2, "pin": "1"}]}),
+    );
+    {
+        let mut s = shared.lock().map_err(|_| "session is busy".to_owned())?;
+        for id in [u1, u2] {
+            let component = s
+                .project
+                .components
+                .iter_mut()
+                .find(|c| c.id == id)
+                .ok_or("the part is still on the sheet")?;
+            let pin = component
+                .pins
+                .iter_mut()
+                .find(|p| p.number == "1")
+                .ok_or("pin 1 is on the part")?;
+            pin.electrical_type = "output".into();
+        }
+        s.revision += 1;
+    }
+    app.refresh();
+    Ok((u1, u2))
+}
+
+fn pin_conflict_message(app: &App) -> Result<String, String> {
+    app.checks
+        .get("erc")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|f| f.get("code").and_then(serde_json::Value::as_str) == Some("pin_conflict"))
+        .and_then(|f| f.get("message"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| format!("a pin conflict is listed: {:?}", app.checks))
+}
+
+fn hover_grid_tip(
+    ctx: &egui::Context,
+    app: &mut App,
+    at: egui::Pos2,
+    needle: &str,
+) -> Result<(), String> {
+    ctx.all_styles_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.tooltip_grace_time = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+    for _ in 0..2 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerGone],
+            egui::Modifiers::NONE,
+        );
+    }
+    for _ in 0..3 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(at)],
+            egui::Modifiers::NONE,
+        );
+    }
+    assert!(
+        paints_text(ctx, app, needle)?,
+        "hovering the header explains the pin type ({needle})"
+    );
+    Ok(())
 }
 
 /// Undo the last engine edit, as Edit > Undo does.
@@ -398,26 +510,91 @@ fn a_newcomer_makes_a_net_class_and_puts_a_net_in_it() -> Result<(), String> {
 }
 
 #[test]
-fn a_newcomer_relaxes_one_pin_pairing_and_resets_the_grid() -> Result<(), String> {
-    let (ctx, mut app) = board();
+fn a_newcomer_sees_two_outputs_fighting() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let before = app.findings().counts().errors;
+    two_outputs_on_one_net(&mut app, &shared)?;
+    let errors = app.findings().counts().errors;
+    assert!(
+        errors > before,
+        "the footer error count rises when two outputs share a net (before {before}, after {errors})"
+    );
+    let strip = app.catalog.plural("board.footer.errors", errors as u64);
+    assert!(
+        paints_text(&ctx, &mut app, &strip)?,
+        "the status strip says {strip}"
+    );
+    let message = pin_conflict_message(&app)?;
+    assert!(
+        message.contains("U1 pin 1") && message.contains("U2 pin 1"),
+        "the finding names both pins: {message}"
+    );
+    authoring::tests::open_page(&ctx, &mut app, "Checks")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, &message)?,
+        "the findings list shows the pin conflict"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_lets_two_outputs_share_a_net() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    two_outputs_on_one_net(&mut app, &shared)?;
+    pin_conflict_message(&app)?;
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     open_tab(&ctx, &mut app, "Electrical rules")?;
     tap_id(&ctx, &mut app, "button:Output with Output: Error")?;
     assert_eq!(
         app.project.pin_matrix_level("output", "output"),
         "ok",
-        "the cell cycled: {} {:?}",
+        "the output pair is set to OK: {} {:?}",
         app.message,
         app.project.pin_matrix
     );
+    app.refresh();
     assert!(
-        paints_text(&ctx, &mut app, "OK *")?,
-        "a changed cell carries a star"
+        app.findings()
+            .visible(SeverityFilter::All)
+            .all(|row| row.code != "pin_conflict"),
+        "the output conflict finding is gone"
     );
     press(&ctx, &mut app, "Reset to default")?;
+    app.refresh();
     assert!(
         app.project.pin_matrix.is_empty(),
         "the grid is back to the built-in table"
     );
+    let back = pin_conflict_message(&app)?;
+    assert!(
+        back.contains("U1 pin 1") && back.contains("U2 pin 1"),
+        "reset brings the finding back: {back}"
+    );
+    let _tall = TallScope::enter();
+    let column =
+        painted_text_at(&ctx, &mut app, "Out")?.ok_or("the output column header is on screen")?;
+    hover_grid_tip(
+        &ctx,
+        &mut app,
+        column + egui::vec2(4.0, 4.0),
+        "fight each other",
+    )?;
+    let row =
+        painted_text_at(&ctx, &mut app, "Output")?.ok_or("the output row header is on screen")?;
+    hover_grid_tip(
+        &ctx,
+        &mut app,
+        row + egui::vec2(4.0, 4.0),
+        "drives a signal",
+    )?;
     Ok(())
 }
 
