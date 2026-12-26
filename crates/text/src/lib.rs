@@ -406,39 +406,45 @@ pub fn plural_problems(tag: &str, entries: &[(String, String)]) -> Vec<String> {
     out
 }
 
-static SYSTEM_LANGUAGE_HINT: Mutex<Option<String>> = Mutex::new(None);
+thread_local! {
+    static SYSTEM_LANGUAGE_HINT: RefCell<Option<String>> = const { RefCell::new(None) };
+}
 
 /// Remember the locale the `system` tag should follow. The browser entry point
 /// sets this from the navigator; stories may set it instead of environment
-/// variables.
+/// variables. Stored per thread so parallel stories do not share a hint.
 ///
 /// # Do not
 /// Call from production code except the browser entry point and tests.
 pub fn set_system_language_hint(locale: impl Into<String>) {
-    if let Ok(mut slot) = SYSTEM_LANGUAGE_HINT.lock() {
-        *slot = Some(locale.into());
-    }
+    SYSTEM_LANGUAGE_HINT.with(|slot| {
+        *slot.borrow_mut() = Some(locale.into());
+    });
 }
 
-/// Drop a hint from [`set_system_language_hint`].
+/// Drop a hint from [`set_system_language_hint`] on this thread.
 pub fn clear_system_language_hint() {
-    if let Ok(mut slot) = SYSTEM_LANGUAGE_HINT.lock() {
-        *slot = None;
-    }
+    SYSTEM_LANGUAGE_HINT.with(|slot| {
+        *slot.borrow_mut() = None;
+    });
 }
 
-/// Clears a system language hint when dropped.
-pub struct SystemLanguageHintGuard;
+/// Restores the previous hint when dropped.
+pub struct SystemLanguageHintGuard {
+    previous: Option<String>,
+}
 
-/// Set the hint for this scope and clear it when the guard is dropped.
+/// Set the hint for this scope and restore the prior hint when the guard drops.
 pub fn system_language_hint_scope(locale: impl Into<String>) -> SystemLanguageHintGuard {
-    set_system_language_hint(locale);
-    SystemLanguageHintGuard
+    let previous = SYSTEM_LANGUAGE_HINT.with(|slot| slot.borrow_mut().replace(locale.into()));
+    SystemLanguageHintGuard { previous }
 }
 
 impl Drop for SystemLanguageHintGuard {
     fn drop(&mut self) {
-        clear_system_language_hint();
+        SYSTEM_LANGUAGE_HINT.with(|slot| {
+            *slot.borrow_mut() = self.previous.take();
+        });
     }
 }
 
@@ -459,10 +465,8 @@ pub fn match_locale(locale: &str) -> String {
 /// The language the `system` preference follows: a stored hint, then the
 /// usual desktop environment variables, then English.
 pub fn resolve_system_language() -> String {
-    if let Ok(slot) = SYSTEM_LANGUAGE_HINT.lock()
-        && let Some(locale) = slot.as_deref()
-    {
-        return match_locale(locale);
+    if let Some(locale) = SYSTEM_LANGUAGE_HINT.with(|slot| slot.borrow().clone()) {
+        return match_locale(&locale);
     }
     for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(value) = std::env::var(name)
