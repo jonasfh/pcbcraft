@@ -68,7 +68,9 @@ fn a_newcomer_sees_every_schematic_add_tool_under_the_pointer() -> Result<(), St
         ("icon:tool-bus", GhostKind::Bus),
         ("icon:tool-busentry", GhostKind::BusEntry),
         ("icon:tool-port", GhostKind::Port),
+        ("icon:tool-noconnect", GhostKind::NoConnect),
         ("icon:tool-pad", GhostKind::Pad),
+        ("icon:tool-text", GhostKind::Text),
     ];
     for (id, kind) in cases {
         let (mut app, ctx) = sample(Tab::Schematic);

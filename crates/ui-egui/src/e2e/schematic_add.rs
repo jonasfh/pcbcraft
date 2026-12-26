@@ -453,30 +453,3 @@ fn a_newcomer_draws_a_rectangle_on_the_sheet() -> Result<(), String> {
     );
     Ok(())
 }
-
-#[test]
-#[ignore = "refreshes docs/pr-88 sheet text preview images"]
-fn export_pr88_sheet_text_preview_pngs() -> Result<(), String> {
-    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let mut app = App::create(shared, Preferences::default(), None, None);
-    app.tool_call("sample_design", json!({}));
-    for (name, width) in [("sheet-text-before.png", 0.25), ("sheet-text-after.png", 2.5)] {
-        app.project.graphics.retain(|g| g.shape != "text");
-        app.run(
-            "graphic.add",
-            json!({
-                "layer": "schematic",
-                "shape": "text",
-                "points": [{"x": 45.0, "y": 95.0}],
-                "width": width,
-                "text": "Power block",
-            }),
-        );
-        let png = pcbcraft_io::preview_png(&app.project, "schematic")?;
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../docs/pr-88")
-            .join(name);
-        std::fs::write(&path, png).map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}

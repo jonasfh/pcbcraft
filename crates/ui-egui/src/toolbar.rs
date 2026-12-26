@@ -211,11 +211,7 @@ impl App {
                 "tool-noconnect",
                 "no-connect",
                 t!("board.tool_strip.no_connect"),
-                self.tool_tip(
-                    command_tip("pin.no_connect"),
-                    ToolKind::NoConnect,
-                    None,
-                ),
+                self.tool_tip(command_tip("pin.no_connect"), ToolKind::NoConnect, None),
                 matches!(self.tool, Tool::NoConnect),
                 Act::NoConnect,
                 false,
@@ -259,15 +255,7 @@ impl App {
             ];
             for (i, (kind, id, icon, label, tip)) in sch_shapes.into_iter().enumerate() {
                 let armed = matches!(self.tool, Tool::SheetShape(active) if active == kind);
-                push(
-                    id,
-                    icon,
-                    label,
-                    tip,
-                    armed,
-                    Act::SheetShape(kind),
-                    i == 0,
-                );
+                push(id, icon, label, tip, armed, Act::SheetShape(kind), i == 0);
             }
             push(
                 "tool-text",

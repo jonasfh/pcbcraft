@@ -976,7 +976,7 @@ fn a_newcomer_draws_a_schematic_line_and_polygon() -> Result<(), String> {
 
 #[test]
 fn a_newcomer_boxes_a_block_of_the_schematic_and_names_it() -> Result<(), String> {
-    use super::modifiers::{click, screen_of};
+    use super::modifiers::{click, drag, screen_of};
     use super::support::{tap_strip, type_into};
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
@@ -1019,8 +1019,13 @@ fn a_newcomer_boxes_a_block_of_the_schematic_and_names_it() -> Result<(), String
         app.message
     );
     let (from_screen, to_screen) = (screen_of(&app, corner_a), screen_of(&app, corner_b));
-    click(&ctx, &mut app, from_screen, egui::Modifiers::NONE);
-    click(&ctx, &mut app, to_screen, egui::Modifiers::NONE);
+    drag(
+        &ctx,
+        &mut app,
+        from_screen,
+        to_screen,
+        egui::Modifiers::NONE,
+    );
     let rect = app
         .project
         .graphics
@@ -1048,9 +1053,10 @@ fn a_newcomer_boxes_a_block_of_the_schematic_and_names_it() -> Result<(), String
     click(&ctx, &mut app, screen, egui::Modifiers::NONE);
     type_into(&ctx, &mut app, "textinput:Sheet text", "Power block")?;
     assert!(
-        app.project.graphics.iter().any(|g| {
-            g.layer == "schematic" && g.shape == "text" && g.text == "Power block"
-        }),
+        app.project
+            .graphics
+            .iter()
+            .any(|g| { g.layer == "schematic" && g.shape == "text" && g.text == "Power block" }),
         "the heading sits on the sheet: {}",
         app.message
     );

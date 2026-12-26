@@ -1099,6 +1099,17 @@ impl App {
         self.paint_layer_shapes(&painter, rect, camera, &self.project);
         self.paint_outline_handles(&painter, rect, camera);
         if response.drag_started_by(egui::PointerButton::Primary)
+            && matches!(
+                self.tool,
+                Tool::SheetShape(sheet_shape_tool::SheetShapeKind::Line)
+                    | Tool::SheetShape(sheet_shape_tool::SheetShapeKind::Rect)
+                    | Tool::SheetShape(sheet_shape_tool::SheetShapeKind::Circle)
+            )
+            && let Some(p) = ui.input(|i| i.pointer.press_origin())
+        {
+            self.sheet_shape_start = Some(camera.world(p, rect));
+        }
+        if response.drag_started_by(egui::PointerButton::Primary)
             && let Some(pos) = cursor
         {
             self.begin_route_drag(pos, camera.zoom);
@@ -1110,22 +1121,17 @@ impl App {
             self.end_route_drag(pos, camera.zoom);
         }
         if response.drag_stopped_by(egui::PointerButton::Primary)
+            && let Tool::SheetShape(kind) = self.tool
             && matches!(
-                self.tool,
-                Tool::SheetShape(sheet_shape_tool::SheetShapeKind::Line)
-                    | Tool::SheetShape(sheet_shape_tool::SheetShapeKind::Rect)
-                    | Tool::SheetShape(sheet_shape_tool::SheetShapeKind::Circle)
+                kind,
+                sheet_shape_tool::SheetShapeKind::Line
+                    | sheet_shape_tool::SheetShapeKind::Rect
+                    | sheet_shape_tool::SheetShapeKind::Circle
             )
-            && let (Some(from), Some(to)) = (
-                ui.input(|i| i.pointer.press_origin())
-                    .map(|p| camera.world(p, rect)),
-                cursor,
-            )
+            && let (Some(from), Some(to)) = (self.sheet_shape_start, cursor)
             && from.distance(to) >= 0.5 / f64::from(camera.zoom)
         {
-            if let Tool::SheetShape(kind) = self.tool {
-                self.sheet_shape_place_two(kind, from, to);
-            }
+            self.sheet_shape_place_two(kind, from, to);
         }
         let pressed_at = ui
             .input(|i| i.pointer.press_origin())

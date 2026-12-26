@@ -65,12 +65,7 @@ impl SheetShapeKind {
 
 impl App {
     /// Place a line, rectangle or circle from two corners on the sheet.
-    pub(crate) fn sheet_shape_place_two(
-        &mut self,
-        kind: SheetShapeKind,
-        start: Point,
-        end: Point,
-    ) {
+    pub(crate) fn sheet_shape_place_two(&mut self, kind: SheetShapeKind, start: Point, end: Point) {
         let start = snap(start);
         let end = snap(end);
         if start.distance(end) < 0.01 {

@@ -29135,7 +29135,10 @@ mod tests {
             .graphics
             .last()
             .ok_or(Error::Invalid("text".into()))?;
-        assert_eq!(note.width, 2.5, "text without width takes the page text size");
+        assert_eq!(
+            note.width, 2.5,
+            "text without width takes the page text size"
+        );
         assert!(
             s.execute(
                 "graphic.add",
