@@ -45,7 +45,8 @@ const USAGE: &str = "usage: cargo xtask <command>
   layers       dependency layers only
   fmt          rustfmt check
   clippy       clippy on all targets with warnings denied
-  test         workspace tests (cargo-nextest when installed) and doctests
+  test         workspace tests (cargo-nextest when installed), datasheet-spike tests, and doctests
+  datasheet-spike  cargo test in examples/datasheet-spike (issue #368 harness)
   bench        timed large-board bench (release, ignored tests)
   wasm         [--optimize] wasm-check, then wasm-bundle
   wasm-check   WebAssembly check of the shared UI and browser entry point, and wasm clippy
@@ -288,6 +289,16 @@ fn bench() -> Result<(), String> {
     ])
 }
 
+/// Runs `cargo test` in the standalone datasheet spike crate (issue #368).
+fn datasheet_spike() -> Result<(), String> {
+    let root = root()?;
+    let dir = root.join("examples/datasheet-spike");
+    if !dir.is_dir() {
+        return Err("examples/datasheet-spike is missing".into());
+    }
+    run_in_dir("cargo", &["test", "--locked"], &dir)
+}
+
 /// Runs workspace tests with nextest when installed, plus doctests.
 fn test() -> Result<(), String> {
     // Exports stamp the creation time to the second, so tests that compare two
@@ -311,9 +322,28 @@ fn test() -> Result<(), String> {
             "cargo",
             &["test", "--workspace", "--locked", "--doc"],
             &pinned,
-        )
+        )?;
     } else {
-        run_env("cargo", &["test", "--workspace", "--locked"], &pinned)
+        run_env("cargo", &["test", "--workspace", "--locked"], &pinned)?
+    }
+    datasheet_spike()
+}
+
+fn run_in_dir(bin: &str, args: &[&str], dir: &Path) -> Result<(), String> {
+    let status = Command::new(bin)
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .map_err(|e| format!("{bin} in {}: {e}", dir.display()))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{bin} {:?} failed in {} (exit {:?})",
+            args,
+            dir.display(),
+            status.code()
+        ))
     }
 }
 
@@ -930,6 +960,7 @@ fn run() -> Result<(), String> {
         "fmt" => fmt()?,
         "clippy" => clippy()?,
         "test" => test()?,
+        "datasheet-spike" => datasheet_spike()?,
         "bench" => bench()?,
         "coverage" => coverage::run(&root()?, args.get(1..).unwrap_or(&[]))?,
         "e2e" => e2e()?,
