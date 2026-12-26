@@ -26,6 +26,11 @@ const NEAR: f64 = 0.01;
 /// The default angle: isometric from the front-left, a little above the board.
 const FIT_YAW: f64 = -3.0 * std::f64::consts::FRAC_PI_4;
 const FIT_PITCH: f64 = 0.62;
+/// Preset yaw for Top, Bottom and Front views.
+pub(crate) const VIEW_CARDINAL_YAW: f64 = -std::f64::consts::FRAC_PI_2;
+pub(crate) const VIEW_TOP_PITCH: f64 = 1.5;
+pub(crate) const VIEW_BOTTOM_PITCH: f64 = -1.5;
+pub(crate) const VIEW_FRONT_PITCH: f64 = 0.0;
 
 fn sub(a: V, b: V) -> V {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -72,8 +77,16 @@ pub(crate) struct View3d {
     pub(crate) notes_open: bool,
     /// Whether part marking text is drawn on the top of bodies.
     pub(crate) show_marking: bool,
+    /// Whether component bodies are drawn.
+    pub(crate) show_bodies: bool,
+    pub(crate) show_copper: bool,
+    pub(crate) show_mask: bool,
+    pub(crate) show_silk: bool,
     /// Whether the current mesh was built with part marking.
     mesh_marking: bool,
+    mesh_layers: [bool; 4],
+    /// The drag hint at the bottom of the viewport hides after the first orbit drag.
+    pub(crate) hint_seen: bool,
     /// Set by the Enclosure toggle; the app runs `board.enclosure.set_view` with it.
     pub(crate) enclosure_visible_request: Option<bool>,
     /// Where the viewport was painted last frame, so tests and picking agree.
@@ -105,9 +118,11 @@ struct FrameKey {
     ss: usize,
     selected: Option<Id>,
     gold: bool,
+    edge: [u8; 3],
     mask: [u8; 3],
     silk: [u8; 3],
     marking: bool,
+    layers: [bool; 4],
 }
 impl View3d {
     /// A view whose converted models are cached below the session's settings
@@ -143,7 +158,13 @@ impl Default for View3d {
             error: None,
             notes_open: false,
             show_marking: true,
+            show_bodies: true,
+            show_copper: true,
+            show_mask: true,
+            show_silk: true,
             mesh_marking: true,
+            mesh_layers: [true; 4],
+            hint_seen: false,
             enclosure_visible_request: None,
             rect: Rect::NOTHING,
             frame: None,
@@ -188,6 +209,11 @@ pub fn bench_render(mesh: &BoardMesh, basis: &BenchBasis, w: usize, h: usize) ->
         h,
         &raster::Look {
             gold: false,
+            edge: [
+                crate::theme::CanvasColors::DARK.board_edge.r(),
+                crate::theme::CanvasColors::DARK.board_edge.g(),
+                crate::theme::CanvasColors::DARK.board_edge.b(),
+            ],
             selected: None,
             ss: 2,
             mask: raster::MASK_SRGB,
@@ -305,6 +331,11 @@ impl View3d {
         let (_, mesh) = self.mesh.as_ref()?;
         let look = raster::Look {
             gold: true,
+            edge: [
+                crate::theme::CanvasColors::DARK.board_edge.r(),
+                crate::theme::CanvasColors::DARK.board_edge.g(),
+                crate::theme::CanvasColors::DARK.board_edge.b(),
+            ],
             selected: None,
             ss: 1,
             mask: raster::MASK_SRGB,
@@ -412,18 +443,38 @@ impl View3d {
         let project = env.project;
         let revision = env.revision;
         let generation = self.models.generation();
+        let layers = [
+            self.show_bodies,
+            self.show_copper,
+            self.show_mask,
+            self.show_silk,
+        ];
         let same_design = self.mesh.as_ref().is_some_and(|(r, _)| *r == revision);
-        if same_design && self.model_gen == generation && self.mesh_marking == self.show_marking {
+        if same_design
+            && self.model_gen == generation
+            && self.mesh_marking == self.show_marking
+            && self.mesh_layers == layers
+        {
             return;
         }
         let had_mesh = self.mesh.is_some();
         let layers = MeshLayers {
+            copper: self.show_copper,
+            mask: self.show_mask,
+            silk: self.show_silk,
+            bodies: self.show_bodies,
             marking: self.show_marking,
             ..MeshLayers::default()
         };
         match board_mesh_with_dir(project, layers, env.design_dir) {
             Ok(mut mesh) => {
                 self.mesh_marking = self.show_marking;
+                self.mesh_layers = [
+                    self.show_bodies,
+                    self.show_copper,
+                    self.show_mask,
+                    self.show_silk,
+                ];
                 if let Some(enc) = &project.board.enclosure
                     && let Err(why) =
                         pcbcraft_io::append_enclosure_parts(&mut mesh.parts, project, enc)
@@ -461,8 +512,48 @@ impl View3d {
     }
     /// Orbit by a pointer drag in screen points.
     pub(crate) fn orbit(&mut self, dx: f64, dy: f64) {
+        self.hint_seen = true;
         self.yaw -= dx * 0.01;
         self.pitch = (self.pitch + dy * 0.01).clamp(-1.5, 1.5);
+    }
+
+    /// Which preset the floating view control should show (0 isometric through 3 front).
+    pub(crate) fn view_angle_index(&self) -> usize {
+        const EPS: f64 = 0.02;
+        if (self.yaw - VIEW_CARDINAL_YAW).abs() < EPS && (self.pitch - VIEW_TOP_PITCH).abs() < EPS {
+            1
+        } else if (self.yaw - VIEW_CARDINAL_YAW).abs() < EPS
+            && (self.pitch - VIEW_BOTTOM_PITCH).abs() < EPS
+        {
+            2
+        } else if (self.yaw - VIEW_CARDINAL_YAW).abs() < EPS && self.pitch.abs() < EPS {
+            3
+        } else {
+            0
+        }
+    }
+
+    pub(crate) fn set_view_angle(&mut self, index: usize) {
+        self.yaw = match index {
+            1 | 2 | 3 => VIEW_CARDINAL_YAW,
+            _ => FIT_YAW,
+        };
+        self.pitch = match index {
+            1 => VIEW_TOP_PITCH,
+            2 => VIEW_BOTTOM_PITCH,
+            3 => VIEW_FRONT_PITCH,
+            _ => FIT_PITCH,
+        };
+    }
+
+    #[cfg(test)]
+    pub(crate) fn body_part_count(&self) -> usize {
+        self.mesh.as_ref().map_or(0, |(_, m)| {
+            m.parts
+                .iter()
+                .filter(|p| p.kind == pcbcraft_io::PartKind::Body)
+                .count()
+        })
     }
     fn pan(&mut self, dx: f64, dy: f64, rect: Rect) {
         let b = self.basis();
@@ -581,6 +672,23 @@ fn picture(
     };
     let mask = project_colour(env.project, "mask_colour", raster::MASK_SRGB);
     let silk = project_colour(env.project, "silk_colour", raster::SILK_SRGB);
+    let dark = ctx.style().visuals.dark_mode;
+    let canvas = if dark {
+        crate::theme::CanvasColors::DARK
+    } else {
+        crate::theme::CanvasColors::LIGHT
+    };
+    let edge = [
+        canvas.board_edge.r(),
+        canvas.board_edge.g(),
+        canvas.board_edge.b(),
+    ];
+    let layer_flags = [
+        view.show_bodies,
+        view.show_copper,
+        view.show_mask,
+        view.show_silk,
+    ];
     let key = FrameKey {
         revision,
         model_gen: view.model_gen,
@@ -596,9 +704,11 @@ fn picture(
         ss: if moving { 1 } else { 2 },
         selected: env.selected,
         gold,
+        edge,
         mask,
         silk,
         marking: view.mesh_marking,
+        layers: layer_flags,
     };
     if let Some(Held(held, tex)) = &view.frame
         && *held == key
@@ -613,6 +723,7 @@ fn picture(
         size[1],
         &raster::Look {
             gold,
+            edge,
             selected: env.selected,
             ss: key.ss,
             mask,
@@ -676,14 +787,6 @@ pub(crate) fn show(view: &mut View3d, ui: &mut egui::Ui, env: &mut Env<'_>) -> O
         });
     }
     ui.add_space(6.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.add_space(12.0);
-        ui.label(
-            egui::RichText::new(t!("board.board3d.drag_to_turn_the_board"))
-                .font(crate::fonts::Role::Caption.font())
-                .color(env.muted),
-        );
-    });
     if let Some(e) = &view.error {
         ui.label(t!("board.board3d.the_3d_view_could_not", e = e));
     }
@@ -915,6 +1018,11 @@ mod tests {
         for (name, ss, w, h) in [("still", 2, 940, 780), ("moving", 1, 940, 780)] {
             let look = raster::Look {
                 gold: false,
+                edge: [
+                    crate::theme::CanvasColors::DARK.board_edge.r(),
+                    crate::theme::CanvasColors::DARK.board_edge.g(),
+                    crate::theme::CanvasColors::DARK.board_edge.b(),
+                ],
                 selected: None,
                 ss,
                 mask: raster::MASK_SRGB,

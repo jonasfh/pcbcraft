@@ -440,14 +440,14 @@ fn a_newcomer_with_many_missing_models_still_sees_the_board() -> Result<(), Stri
 fn a_newcomer_looks_from_the_top_and_resets_the_3d_view() -> Result<(), String> {
     let (ctx, mut app, _j1) = open_3d()?;
     app.view3d.yaw = 0.3;
-    tap_id(
-        &ctx,
-        &mut app,
-        "button:Top view. Look straight down at the board.",
-    )?;
+    super::support::tap_segment(&ctx, &mut app, "3D view", 0.0, f32::INFINITY, 1, 4)?;
     assert!(
-        (app.view3d.yaw + std::f64::consts::FRAC_PI_2).abs() < 1e-9,
+        (app.view3d.yaw - crate::board3d::VIEW_CARDINAL_YAW).abs() < 1e-9,
         "Top view looks straight down at the board"
+    );
+    assert!(
+        (app.view3d.pitch - crate::board3d::VIEW_TOP_PITCH).abs() < 1e-9,
+        "Top view pitch matches the preset"
     );
     app.view3d.yaw = 0.9;
     tap_id(
@@ -945,6 +945,76 @@ fn a_newcomer_adds_a_slot_and_sees_it_in_the_3d_view() -> Result<(), String> {
     assert!(
         !slab_covers(&app, far_end)?,
         "the board is open along the whole slot"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_picks_isometric_top_bottom_and_front_from_one_control() -> Result<(), String> {
+    let (ctx, mut app, _) = open_3d()?;
+    let default = (app.view3d.yaw, app.view3d.pitch);
+    for (slot, pitch) in [
+        (1, crate::board3d::VIEW_TOP_PITCH),
+        (2, crate::board3d::VIEW_BOTTOM_PITCH),
+        (3, crate::board3d::VIEW_FRONT_PITCH),
+        (0, default.1),
+    ] {
+        super::support::tap_segment(&ctx, &mut app, "3D view", 0.0, f32::INFINITY, slot, 4)?;
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        if slot == 0 {
+            assert!(
+                (app.view3d.yaw - default.0).abs() < 0.02
+                    && (app.view3d.pitch - default.1).abs() < 0.02,
+                "Isometric returns to the default angle"
+            );
+        } else {
+            assert!(
+                (app.view3d.yaw - crate::board3d::VIEW_CARDINAL_YAW).abs() < 0.02,
+                "cardinal view {slot} sets yaw"
+            );
+            assert!(
+                (app.view3d.pitch - pitch).abs() < 0.02,
+                "cardinal view {slot} sets pitch"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_hides_the_parts_in_3d_and_sees_only_the_bare_board() -> Result<(), String> {
+    let (ctx, mut app, _) = open_3d()?;
+    assert!(
+        app.view3d.body_part_count() > 0,
+        "the practice board starts with part bodies"
+    );
+    tap_id(&ctx, &mut app, "checkbox:Parts")?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        app.view3d.body_part_count(),
+        0,
+        "turning Parts off removes component bodies from the mesh"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reads_the_3d_hint_until_the_first_drag() -> Result<(), String> {
+    let (ctx, mut app, _) = open_3d()?;
+    assert!(
+        paints_text(&ctx, &mut app, "Drag to turn the board.")?,
+        "the drag hint shows before the first orbit"
+    );
+    let centre = app.view3d.rect.center();
+    drag(&ctx, &mut app, centre, egui::vec2(40.0, 0.0));
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        app.view3d.hint_seen,
+        "the first drag dismisses the hint for this session"
     );
     Ok(())
 }

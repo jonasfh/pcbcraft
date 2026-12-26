@@ -1565,6 +1565,28 @@ pub fn board_mesh_with_dir(
             return Err("the board outline could not be triangulated".into());
         }
         parts.push(b.part);
+        // A thin band on the top outline perimeter; the 3D tab tints it from the theme edge token.
+        const EDGE_BAND_MM: f64 = 0.08;
+        let (edge_cap, edge_wall) = board_part_materials(PartKind::Board, true);
+        let mut edge = new_builder(
+            MeshPart::new(PartKind::Board, "outline".into()),
+            &mut budget,
+            edge_cap,
+            edge_wall,
+        );
+        let mut edge_built = false;
+        for (outer, holes) in carve(&outline, slab_holes.clone()) {
+            edge_built |= edge.prism(
+                &outer,
+                holes,
+                thickness,
+                thickness + EDGE_BAND_MM,
+                &mut warnings,
+            )?;
+        }
+        if edge_built {
+            parts.push(edge.part);
+        }
     }
 
     if layers.copper {

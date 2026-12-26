@@ -22,6 +22,8 @@ use pcbcraft_io::{BoardMesh, MeshPart, PartKind, apply_matrix};
 pub(super) struct Look {
     /// Copper looks like gold plating when true, tin when false.
     pub gold: bool,
+    /// Board outline edge band, sRGB from `theme::CanvasColors::board_edge`.
+    pub edge: [u8; 3],
     pub selected: Option<pcbcraft_doc::Id>,
     /// Samples per axis; 1 while the camera moves, 2 when it rests.
     pub ss: usize,
@@ -223,6 +225,11 @@ fn surface(
         rough,
     };
     match part.kind {
+        PartKind::Board if part.name == "outline" => Surface {
+            albedo: lin3(look.edge),
+            metal: 0.88,
+            rough: 0.22,
+        },
         PartKind::Board => {
             if up_facing {
                 plastic(mats.mask, 0.7)
@@ -524,6 +531,7 @@ pub(super) fn render(
     let mut slot = vec![0u32; table.len()];
     let mut lit: Vec<Tri> = Vec::new();
     let shadow = contact_shadow(mesh, basis, w, h);
+    let board_shadow = board_drop_shadow(mesh, basis, &rig, w, h);
     // Shade: one pass over the samples, averaged into pixels in linear light.
     let tan = FOV_TAN as f32;
     let (right, up, fwd) = (v3(basis.right), v3(basis.up), v3(basis.fwd));
@@ -582,7 +590,8 @@ pub(super) fn render(
                             t.diffuse
                         };
                         if t.ground {
-                            c = scale3(c, 1.0 - f32::from(shadow[y * w + x]) / 255.0);
+                            let dark = shadow[y * w + x].max(board_shadow[y * w + x]);
+                            c = scale3(c, 1.0 - f32::from(dark) / 255.0);
                         }
                         if t.shiny {
                             let ndc_x = ((sx as f32 + 0.5) / sw as f32 * 2.0 - 1.0)
@@ -652,6 +661,66 @@ fn backdrop(u: f32, v: f32) -> F3 {
         scale3(BG, vignette),
         scale3([0.0090, 0.0105, 0.0130], pool * pool),
     )
+}
+
+/// One soft dark quad under the board footprint, offset opposite the key light.
+fn board_drop_shadow(mesh: &BoardMesh, basis: &Basis, rig: &Rig, w: usize, h: usize) -> Vec<u8> {
+    let mut map = vec![0u8; w * h];
+    let Some((lo, hi)) = mesh.bounds() else {
+        return map;
+    };
+    let focal = h as f64 / 2.0 / FOV_TAN;
+    let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
+    let project = |p: V| -> Option<(f64, f64)> {
+        let world = flip(p);
+        let rel = sub(world, basis.eye);
+        let z = dot(rel, basis.fwd);
+        (z > NEAR).then(|| {
+            (
+                cx + dot(rel, basis.right) / z * focal,
+                cy - dot(rel, basis.up) / z * focal,
+            )
+        })
+    };
+    let corners = [
+        [lo[0], lo[1], 0.0],
+        [hi[0], lo[1], 0.0],
+        [hi[0], hi[1], 0.0],
+        [lo[0], hi[1], 0.0],
+    ];
+    let mut min_x = f64::INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for p in corners {
+        let Some((sx, sy)) = project(p) else {
+            return map;
+        };
+        min_x = min_x.min(sx);
+        min_y = min_y.min(sy);
+        max_x = max_x.max(sx);
+        max_y = max_y.max(sy);
+    }
+    let pad = (max_x - min_x).max(max_y - min_y) * 0.08;
+    min_x -= pad;
+    min_y -= pad;
+    max_x += pad;
+    max_y += pad;
+    let shift_x = f64::from(-rig.key[0]) * 12.0 + 6.0;
+    let shift_y = f64::from(rig.key[1]) * 10.0 + 8.0;
+    min_x += shift_x;
+    max_x += shift_x;
+    min_y += shift_y;
+    max_y += shift_y;
+    let a = (min_x, min_y);
+    let b = (max_x, min_y);
+    let c = (max_x, max_y);
+    let d = (min_x, max_y);
+    fill_triangle(&mut map, w, h, a, b, c, 72);
+    fill_triangle(&mut map, w, h, a, c, d, 72);
+    blur(&mut map, w, h);
+    blur(&mut map, w, h);
+    map
 }
 
 /// Soft contact shadow under part bodies: darkness 0..255 per output pixel.
@@ -790,6 +859,43 @@ fn blur(map: &mut [u8], w: usize, h: usize) {
 #[cfg(test)]
 mod mark_tests {
     use super::*;
+
+    #[test]
+    fn the_edge_colour_comes_from_the_theme_token_in_both_themes() {
+        for dark in [true, false] {
+            let canvas = if dark {
+                crate::theme::CanvasColors::DARK
+            } else {
+                crate::theme::CanvasColors::LIGHT
+            };
+            let edge = [
+                canvas.board_edge.r(),
+                canvas.board_edge.g(),
+                canvas.board_edge.b(),
+            ];
+            let part = MeshPart::new(PartKind::Board, "outline".into());
+            let look = Look {
+                gold: false,
+                edge,
+                selected: None,
+                ss: 1,
+                mask: MASK_SRGB,
+                silk: SILK_SRGB,
+            };
+            let mats = Mats {
+                mask: lin3(MASK_SRGB),
+                mask_over: lin3(MASK_SRGB),
+                fr4: lin3(FR4_SRGB),
+                silk: lin3(SILK_SRGB),
+                package: lin3(PACKAGE_SRGB),
+                copper: lin3(GOLD_SRGB),
+                tin: lin3(TIN_SRGB),
+                picked: lin3(PICKED_SRGB),
+            };
+            let s = surface(&part, [0.0, 0.0, 1.0], true, &look, &mats);
+            assert_eq!(s.albedo, lin3(edge));
+        }
+    }
 
     #[test]
     fn an_assembly_mark_stands_out_from_gold_and_tin_copper() {
