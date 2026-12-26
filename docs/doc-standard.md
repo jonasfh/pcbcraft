@@ -67,7 +67,8 @@ Contract layer, on the `PartSource` trait:
 ///
 /// # Implementations
 /// - crates/library/src/sources.rs (`FixtureSource`)
-/// - crates/library/tests/sources.rs (`Counting`, test only)
+/// - crates/library/src/digikey.rs (`DigiKeySource`)
+/// - crates/library/src/mouser.rs (`MouserSource`)
 ///
 /// # Do not
 /// - Add a method without a default unless every listed
@@ -131,10 +132,10 @@ Review still reads whether the prose is true, whether the rule belongs at that l
 
 ## Contracts in PCBCraft
 
-- `ChatBackend`, crates/assistant/src/backend.rs. Implementations: `ApiBackend` in crates/assistant/src/api.rs, `ScriptBackend` in crates/assistant/src/script.rs.
+- `ChatBackend`, crates/assistant/src/backend.rs. Implementations: `ApiBackend` in crates/assistant/src/api.rs, `ScriptBackend` in crates/assistant/src/script.rs, `ProviderBackend` in crates/assistant/src/provider_backend.rs, `AcpBackend` in crates/assistant/src/acp/client.rs.
 - `ModelKeyStore`, crates/assistant/src/provider.rs. Implementations: `MemKeys` (same file), `Keychain` in apps/pcbcraft/src/host.rs, `BrowserKeys` in apps/pcbcraft-web/src/browser_keys.rs.
 - `ModelProvider` and `Transport`, crates/assistant/src/provider.rs. Implementations: `CloudProvider`, `MemProvider`, `ThreadTransport` (same file), `BrowserTransport` in apps/pcbcraft-web/src/browser_keys.rs.
-- `PartSource`, crates/library/src/sources.rs. Implementations: `FixtureSource` (same file), `Counting` (crates/library/tests/sources.rs, test only).
+- `PartSource`, crates/library/src/sources.rs. Implementations: `FixtureSource` (same file), `DigiKeySource` in crates/library/src/digikey.rs, `MouserSource` in crates/library/src/mouser.rs.
 - Engine command registry, crates/engine/src/lib.rs: `Command`, `CommandSpec` and `commands()`, which chains the specs from crates/engine/src/authoring.rs and crates/engine/src/tuning.rs. Handlers run through `run_command` in crates/engine/src/lib.rs and the `run` function in each of those two modules. Consumers: crates/mcp/src/lib.rs, crates/ui-egui/src/lib.rs, apps/pcbcraft-cli/src/main.rs.
 
 A `CloudApp` trait does not exist yet. If one lands it follows the same shape.

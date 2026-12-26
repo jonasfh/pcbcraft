@@ -23,6 +23,11 @@ const AGENTS_MIN_PRE_EDIT: usize = 3;
 const LONG_BLOCK_LINES: usize = 15;
 const RATCHET_FILE: &str = "xtask/doc-ratchet.toml";
 const ENGINE_LIB: &str = "crates/engine/src/lib.rs";
+const DOC_STANDARD_MD: &str = "docs/doc-standard.md";
+const README_MD: &str = "README.md";
+const DOCS_README_MD: &str = "docs/README.md";
+const SOURCES_RS: &str = "crates/library/src/sources.rs";
+const BACKEND_RS: &str = "crates/assistant/src/backend.rs";
 
 /// A run of consecutive `///` or `//!` lines, prefix removed.
 struct Block {
@@ -562,6 +567,63 @@ fn count_missing_docs(root: &Path) -> Result<BTreeMap<String, u64>, String> {
     Ok(parse_missing_docs(&String::from_utf8_lossy(&output.stdout)))
 }
 
+/// Paths under `# Implementations` on one named trait, excluding `none yet` and test-only paths.
+fn trait_listed_impl_paths(text: &str, file: &str, trait_name: &str) -> Vec<String> {
+    let Some(def) = find_traits(file, text)
+        .into_iter()
+        .find(|d| d.name == trait_name)
+    else {
+        return Vec::new();
+    };
+    let Some(block) = def.block else {
+        return Vec::new();
+    };
+    let Some(section) = sections(&block)
+        .into_iter()
+        .find(|s| s.name == "Implementations")
+    else {
+        return Vec::new();
+    };
+    section
+        .items
+        .iter()
+        .filter(|(_, t)| t.as_str() != "none yet")
+        .map(|(_, t)| item_path(t))
+        .filter(|p| !p.is_empty() && !is_test_path(p))
+        .collect()
+}
+
+/// README and docs index link the standard; its Contracts section names every path
+/// listed on `PartSource` and `ChatBackend` in the trait doc blocks.
+pub fn check_doc_standard_markdown(
+    readme: &str,
+    docs_index: &str,
+    standard: &str,
+    sources_rs: &str,
+    backend_rs: &str,
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    if !readme.contains(DOC_STANDARD_MD) {
+        errors.push(format!("{README_MD}: does not link {DOC_STANDARD_MD}"));
+    }
+    if !docs_index.contains("doc-standard.md") {
+        errors.push(format!("{DOCS_README_MD}: does not link doc-standard.md"));
+    }
+    for (name, text, file) in [
+        ("PartSource", sources_rs, SOURCES_RS),
+        ("ChatBackend", backend_rs, BACKEND_RS),
+    ] {
+        for path in trait_listed_impl_paths(text, file, name) {
+            if !standard.contains(&path) {
+                errors.push(format!(
+                    "{DOC_STANDARD_MD}: missing {path} listed under `{name}` # Implementations in {file}"
+                ));
+            }
+        }
+    }
+    errors
+}
+
 /// Entry point: runs the four checks; `--static` skips (d), `--write-ratchet` rewrites the counts.
 pub fn run(args: &[String]) -> Result<(), String> {
     let root = crate::root()?;
@@ -602,6 +664,29 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if let Err(message) = crate::doc_issue_refs::check(&root) {
         errors.push(message);
     }
+    let readme = std::fs::read_to_string(root.join(README_MD))
+        .map_err(|e| format!("{README_MD}: {e}"))?;
+    let docs_index = std::fs::read_to_string(root.join(DOCS_README_MD))
+        .map_err(|e| format!("{DOCS_README_MD}: {e}"))?;
+    let standard = std::fs::read_to_string(root.join(DOC_STANDARD_MD))
+        .map_err(|e| format!("{DOC_STANDARD_MD}: {e}"))?;
+    let sources_rs = files
+        .iter()
+        .find(|(rel, _)| rel == SOURCES_RS)
+        .map(|(_, t)| t.as_str())
+        .unwrap_or("");
+    let backend_rs = files
+        .iter()
+        .find(|(rel, _)| rel == BACKEND_RS)
+        .map(|(_, t)| t.as_str())
+        .unwrap_or("");
+    errors.extend(check_doc_standard_markdown(
+        &readme,
+        &docs_index,
+        &standard,
+        sources_rs,
+        backend_rs,
+    ));
     let agents = std::fs::read_to_string(root.join("AGENTS.md")).map_err(|e| e.to_string())?;
     errors.extend(check_agents(&agents));
     if !args.iter().any(|a| a == "--static") || args.iter().any(|a| a == "--write-ratchet") {
@@ -874,6 +959,50 @@ mod tests {
         let short = fx("|/// line\n|pub fn f() {}");
         assert!(long_block_warnings("f.rs", &parse_blocks(&short)).is_empty());
         assert!(check_paths("f.rs", &parse_blocks(&text), &exists_in(&[])).is_empty());
+    }
+
+    #[test]
+    fn doc_standard_readme_and_trait_impl_paths() -> Result<(), String> {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        let read = |rel: &str| {
+            std::fs::read_to_string(root.join(rel)).map_err(|e| format!("{rel}: {e}"))
+        };
+        let errors = check_doc_standard_markdown(
+            &read(README_MD)?,
+            &read(DOCS_README_MD)?,
+            &read(DOC_STANDARD_MD)?,
+            &read(SOURCES_RS)?,
+            &read(BACKEND_RS)?,
+        );
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("\n"))
+        }
+    }
+
+    #[test]
+    fn doc_standard_markdown_flags_missing_readme_link() {
+        let sources = fx(
+            "|/// Trait.\n|///\n|/// # Implementations\n|/// - crates/a/src/lib.rs (`X`)\n|pub trait PartSource {}",
+        );
+        let bad = check_doc_standard_markdown(
+            "no link here",
+            "[doc-standard.md](doc-standard.md)",
+            "crates/a/src/lib.rs",
+            &sources,
+            "",
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains(README_MD));
+        let ok = check_doc_standard_markdown(
+            DOC_STANDARD_MD,
+            "doc-standard.md",
+            "crates/a/src/lib.rs",
+            &sources,
+            "",
+        );
+        assert!(ok.is_empty());
     }
 
     #[test]
