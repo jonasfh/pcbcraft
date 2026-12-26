@@ -588,6 +588,22 @@ fn a_newcomer_sees_a_library_finding_with_a_fix_on_the_checks_tab() -> Result<()
             scrolled_to_at(&ctx, &mut app, needle, 720.0)?,
             "the findings sheet should show \"{needle}\""
         );
+        let at = painted_text_at(&ctx, &mut app, needle)?
+            .ok_or("the finding row is not visible after scrolling")?;
+        let hover = at + egui::vec2(30.0, 8.0);
+        for _ in 0..4 {
+            frame(
+                &ctx,
+                &mut app,
+                vec![egui::Event::PointerMoved(hover)],
+                egui::Modifiers::NONE,
+            );
+        }
+        let fix = "Fix: Move or resize the pads so their outlines no longer overlap";
+        assert!(
+            paints_text(&ctx, &mut app, fix)?,
+            "hovering the finding row should paint the fix hint"
+        );
     }
     Ok(())
 }
@@ -638,6 +654,25 @@ fn a_newcomer_sees_a_quality_badge_beside_each_project_footprint() -> Result<(),
     assert!(
         shown,
         "the project footprint list should show a badge reading \"to fix\""
+    );
+    let badge_at = painted_text_at(&ctx, &mut app, "1 to fix")?
+        .ok_or("the badge label should read exactly \"1 to fix\"")?;
+    let hover = badge_at + egui::vec2(8.0, 6.0);
+    for _ in 0..4 {
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::PointerMoved(hover)],
+            egui::Modifiers::NONE,
+        );
+    }
+    assert!(
+        paints_text(
+            &ctx,
+            &mut app,
+            "This footprint has mistakes that can make a bad board"
+        )?,
+        "hovering the badge should paint its explanation"
     );
     Ok(())
 }
@@ -804,12 +839,13 @@ fn a_newcomer_makes_a_qfn_from_its_datasheet_numbers() -> Result<(), String> {
         "the form tells a newcomer what to type"
     );
     // The datasheet says: 0.5 mm pitch, 32 pins, 5 by 5 mm body.
-    app.library.editor.wizard.family = "qfn";
-    app.library.editor.wizard.name = "QFN32_5X5".into();
-    app.library.editor.wizard.pitch = 0.5;
-    app.library.editor.wizard.pin_count = 32;
-    app.library.editor.wizard.body_length = 5.0;
-    app.library.editor.wizard.body_width = 5.0;
+    tap_id(&ctx, &mut app, "combobox:Package family")?;
+    authoring::tests::tap(&ctx, &mut app, "QFN")?;
+    type_into(&ctx, &mut app, "textinput:Footprint name", "QFN32_5X5")?;
+    type_into(&ctx, &mut app, "spinbutton:Pitch", "0.5")?;
+    type_into(&ctx, &mut app, "spinbutton:Pins", "32")?;
+    type_into(&ctx, &mut app, "spinbutton:Body length", "5")?;
+    type_into(&ctx, &mut app, "spinbutton:Body width", "5")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         paints_text(&ctx, &mut app, "33 pads, with a thermal pad")?,
