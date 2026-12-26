@@ -6,6 +6,7 @@
 //! # Dependencies
 //! - crates/engine/src/lib.rs
 //! - crates/mcp/src/lib.rs (`--control` bridge)
+//! - apps/pcbcraft/src/launch_protocol.rs
 //! - apps/pcbcraft/src/providers.rs
 
 // Release builds on Windows are a window program, so no console opens behind it.
@@ -16,6 +17,8 @@
 
 mod distributor_http;
 mod host;
+#[expect(dead_code, reason = "OS URL handler wiring waits on Craft Launcher authorization in issue 14")]
+mod launch_protocol;
 // The transport behind the Library tab's Online source. Its background read and
 // cache purge helpers are for the settings page and are not called yet.
 #[allow(dead_code)]
@@ -309,10 +312,29 @@ fn egui_viewport(size: Option<&str>) -> eframe::egui::ViewportBuilder {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::{first_bare_word, sheet_capture_flags};
 
     fn words(line: &str) -> Vec<String> {
         line.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_file_argument_opens_that_design() -> Result<(), String> {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/io/tests/fixtures/four_layer_saved_before_stackup_names.pcbcraft");
+        let path = fixture
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", fixture.display()))?;
+        let path_arg = path.to_string_lossy().to_string();
+        let bare = first_bare_word(&words(&path_arg)).ok_or("expected a bare project path")?;
+        let project = pcbcraft_io::load_for_open(Path::new(&bare))?;
+        let mut session = pcbcraft_engine::Session::default();
+        session
+            .open_project(project)
+            .map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     #[test]
