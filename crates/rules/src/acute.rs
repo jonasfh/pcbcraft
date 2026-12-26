@@ -50,13 +50,22 @@ fn direction_from(node_at: Point, other: Point) -> (f64, f64, f64) {
     (dx / len, dy / len, len)
 }
 
-fn internal_angle_deg(ax: f64, ay: f64, bx: f64, by: f64) -> Option<f64> {
+fn angle_between_deg(ax: f64, ay: f64, bx: f64, by: f64) -> Option<f64> {
     let cross = ax * by - ay * bx;
     if cross.abs() <= 1e-12 && ax * bx + ay * by < 0.0 {
         return None;
     }
     let between = (ax * bx + ay * by).clamp(-1.0, 1.0).acos().to_degrees();
-    Some(between.min(180.0 - between))
+    Some(between)
+}
+
+fn internal_angle_deg(ax: f64, ay: f64, bx: f64, by: f64) -> Option<f64> {
+    angle_between_deg(ax, ay, bx, by)
+}
+
+/// Smaller angle at a track-to-pad corner where one leg follows the pad edge.
+fn pad_corner_deg(ax: f64, ay: f64, bx: f64, by: f64) -> Option<f64> {
+    angle_between_deg(ax, ay, bx, by).map(|between| between.min(180.0 - between))
 }
 
 fn is_sharp_rect_pad(pad: &Pad) -> bool {
@@ -177,7 +186,7 @@ fn acute_rect_pad_findings(
                         let Some((ex, ey)) = edge_direction_into_pad(v0, v1, &outline) else {
                             continue;
                         };
-                        let Some(angle) = internal_angle_deg(dx, dy, ex, ey) else {
+                        let Some(angle) = pad_corner_deg(dx, dy, ex, ey) else {
                             continue;
                         };
                         if angle + 1e-6 >= MIN_INTERNAL_ANGLE_DEG {
