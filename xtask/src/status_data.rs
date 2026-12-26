@@ -3,15 +3,17 @@
 //! Context: the status page must be computed, never typed. This module reads a cached
 //! snapshot of the tracker (issues, merged pull requests, CI runs, releases) from the
 //! fork, the feature list in `site/src/data/features.yaml`, `ROADMAP.md` and the Rust
-//! sources, and writes `site/src/data/status.json`. The snapshot is the only network
+//! sources, and writes `site/src/data/status.json`. In a git checkout, merges, `v*`
+//! tags and the ROADMAP timeline come from git. The snapshot is the only network
 //! product: `--refresh` rewrites it with `curl`, every other run works offline.
 //!
 //! # Rules
 //! - The tracker is `wdunn001/pcbcraft` (`DEFAULT_REPO`). The old tracker is never read.
 //! - A warm ETag cache sends `If-None-Match`. Deleting it still yields the same status.
 //! - A state is Built only with a merged pull request and a green run (the first
-//!   completed green run on its merge commit or a later one); Released only with a
-//!   release published after the merge. Everything else comes from the Tags line.
+//!   completed green run on its merge commit or a later one); Released only when a
+//!   numbered `v*` tag contains the merge, or, outside a git checkout, with a release
+//!   published after the merge. Everything else comes from the Tags line.
 //! - A feature is `tested` only when a `test:` evidence name matches a `#[test]`
 //!   function in the sources; a name that matches nothing is listed in `missing_tests`.
 //! - Output is byte stable: no wall clock, sorted keys, sorted lists, one trailing newline.
@@ -24,6 +26,7 @@
 //! - site/src/data/features.yaml
 //! - ROADMAP.md
 //! - xtask/src/status_schema.rs
+//! - xtask/src/status_git.rs
 //! - xtask/tests/fixtures/status/snapshot.json
 //!
 //! # Do not
@@ -500,6 +503,7 @@ struct Merge {
     sha: String,
     merged_at: String,
     ci: Option<Value>,
+    in_release: bool,
 }
 
 impl Merge {
@@ -525,9 +529,14 @@ fn first_green(runs: &[Value], sha: &str, merged_at: &str) -> Option<Value> {
         .iter()
         .filter(|r| r["created_at"].as_str().unwrap_or("") >= merged_at)
         .min_by(|a, b| a["created_at"].as_str().cmp(&b["created_at"].as_str()));
-    exact
-        .or(later)
-        .map(|r| json!({"url": r["url"], "head_sha": r["head_sha"], "created_at": r["created_at"]}))
+    exact.or(later).map(|r| {
+        json!({
+            "url": r["url"],
+            "head_sha": r["head_sha"],
+            "created_at": r["created_at"],
+            "conclusion": r["conclusion"],
+        })
+    })
 }
 
 /// Text field of a JSON object, empty when absent.
@@ -827,6 +836,7 @@ pub fn generate(
             sha: s(pull, "merge_sha").to_string(),
             merged_at: s(pull, "merged_at").to_string(),
             ci: first_green(&runs, s(pull, "merge_sha"), s(pull, "merged_at")),
+            in_release: pull["in_release"].as_bool().unwrap_or(false),
         };
         for n in resolved {
             merges_by_issue.entry(n).or_default().push(merge.clone());
@@ -872,11 +882,16 @@ pub fn generate(
         }
         let merges = merges_by_issue.get(&number).cloned().unwrap_or_default();
         let proven = merges.iter().any(|m| m.ci.is_some());
-        let released = proven
-            && first_release
-                .as_ref()
-                .map(|t| merges.iter().any(|m| m.ci.is_some() && &m.merged_at <= t))
-                .unwrap_or(false);
+        let git_tags = snapshot.get("git_release_tags").and_then(Value::as_bool) == Some(true);
+        let released = if git_tags {
+            proven && merges.iter().any(|m| m.ci.is_some() && m.in_release)
+        } else {
+            proven
+                && first_release
+                    .as_ref()
+                    .map(|t| merges.iter().any(|m| m.ci.is_some() && &m.merged_at <= t))
+                    .unwrap_or(false)
+        };
         let state = state_of(
             &tags,
             &Evidence {
@@ -1038,7 +1053,14 @@ pub fn generate(
         }
     }
     let last_green_ci = last_green
-        .map(|r| json!({"url": r["url"], "head_sha": r["head_sha"], "created_at": r["created_at"]}))
+        .map(|r| {
+            json!({
+                "url": r["url"],
+                "head_sha": r["head_sha"],
+                "created_at": r["created_at"],
+                "conclusion": r["conclusion"],
+            })
+        })
         .unwrap_or(Value::Null);
     let mut doc = json!({
         "schema_version": 1,
@@ -1053,6 +1075,10 @@ pub fn generate(
         },
         "counts": {"issues_by_state": counts, "features_by_proof": {"tested": tested, "no-test": untested}},
         "features": features_out, "roadmap": roadmap_out, "issues": issues_out, "warnings": [],
+        "timeline": snapshot
+            .get("timeline")
+            .cloned()
+            .unwrap_or_else(crate::status_git::empty_timeline),
     });
     let removed = scrub(&mut doc);
     if removed > 0 {
@@ -1524,10 +1550,50 @@ fn mark_status_stale(path: &Path) -> Result<(), String> {
     std::fs::write(path, render(&doc)?).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The subcommand: `status-data [--refresh] [--repo OWNER/NAME] [--snapshot FILE] [--out FILE] [--check FILE]`.
+/// Overlay git merges, tags and the ROADMAP timeline onto a snapshot.
+fn apply_git_evidence(root: &Path, snap: &mut Value) -> Result<(), String> {
+    if !crate::status_git::is_git_repo(root) {
+        return Ok(());
+    }
+    let empty = Vec::new();
+    let snap_pulls = snap
+        .get("pulls")
+        .and_then(Value::as_array)
+        .unwrap_or(&empty)
+        .clone();
+    let mut pulls = crate::status_git::pulls_from_git(root, &snap_pulls)?;
+    let mut tags = crate::status_git::release_tags(root)?;
+    tags.retain(|t| numbered_release_tag(s(t, "tag")));
+    for pull in &mut pulls {
+        let sha = s(pull, "merge_sha").to_string();
+        let contained = tags.iter().any(|t| {
+            t.get("tag")
+                .and_then(Value::as_str)
+                .map(|tag| crate::status_git::tag_contains(root, &sha, tag))
+                .unwrap_or(false)
+        });
+        if let Some(obj) = pull.as_object_mut() {
+            obj.insert("in_release".to_string(), json!(contained));
+        }
+    }
+    if let Some(obj) = snap.as_object_mut() {
+        obj.insert("pulls".to_string(), json!(pulls));
+        obj.insert("releases".to_string(), json!(tags));
+        obj.insert("git_release_tags".to_string(), json!(true));
+        obj.insert(
+            "timeline".to_string(),
+            crate::status_git::roadmap_timeline(root)?,
+        );
+    }
+    Ok(())
+}
+
+/// The subcommand: `status-data [--refresh] [--no-network] [--repo OWNER/NAME] [--snapshot FILE] [--out FILE] [--check FILE]`.
 ///
 /// # Rules
 /// - Without `--refresh` nothing touches the network.
+/// - `--no-network` refuses `--refresh` and reads git plus the cached snapshot.
+/// - A snapshot with no CI runs proves nothing; no test fixture stands in for them.
 /// - A failed refresh falls back to the cached snapshot and marks the output `stale`.
 /// - A second failure in a row on a snapshot older than 7 days exits non-zero.
 /// - `--check FILE` validates the schema and the `features.yaml` joins.
@@ -1536,8 +1602,8 @@ pub fn run(args: &[String], root: &Path) -> Result<(), String> {
 }
 
 fn run_with_client(args: &[String], root: &Path, client: &mut dyn ApiClient) -> Result<(), String> {
-    let (mut refresh, mut repo, mut snapshot, mut out, mut check) =
-        (false, DEFAULT_REPO.to_string(), None, None, None);
+    let (mut refresh, mut no_network, mut repo, mut snapshot, mut out, mut check) =
+        (false, false, DEFAULT_REPO.to_string(), None, None, None);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let mut value = |name: &str| {
@@ -1547,16 +1613,23 @@ fn run_with_client(args: &[String], root: &Path, client: &mut dyn ApiClient) -> 
         };
         match arg.as_str() {
             "--refresh" => refresh = true,
+            "--no-network" => no_network = true,
             "--repo" => repo = value("--repo")?,
             "--snapshot" => snapshot = Some(value("--snapshot")?),
             "--out" => out = Some(value("--out")?),
             "--check" => check = Some(value("--check")?),
             other => {
                 return Err(format!(
-                    "unknown option {other}\nusage: cargo xtask status-data [--refresh] [--repo OWNER/NAME] [--snapshot FILE] [--out FILE] [--check FILE]"
+                    "unknown option {other}\nusage: cargo xtask status-data [--refresh] [--no-network] [--repo OWNER/NAME] [--snapshot FILE] [--out FILE] [--check FILE]"
                 ));
             }
         }
+    }
+    if no_network && refresh {
+        return Err("--no-network cannot be combined with --refresh".to_string());
+    }
+    if no_network {
+        refresh = false;
     }
     if let Some(file) = check {
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
@@ -1616,13 +1689,14 @@ fn run_with_client(args: &[String], root: &Path, client: &mut dyn ApiClient) -> 
             snapshot_path.display()
         )
     })?;
-    let snap: Value = serde_json::from_str(&text).map_err(|e| format!("snapshot: {e}"))?;
+    let mut snap: Value = serde_json::from_str(&text).map_err(|e| format!("snapshot: {e}"))?;
     if stats.counted == 0 {
         stats.counted = snap["api_requests"].as_u64().unwrap_or(0);
     }
     if stats.rate_remaining.is_none() {
         stats.rate_remaining = snap["rate_limit_remaining"].as_u64();
     }
+    apply_git_evidence(root, &mut snap)?;
     let read = |p: &str| std::fs::read_to_string(root.join(p)).map_err(|e| format!("{p}: {e}"));
     let mut doc = generate(
         &snap,
