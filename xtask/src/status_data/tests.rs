@@ -567,92 +567,260 @@ fn the_golden_snapshot_itself_is_clean() {
     }
 }
 
-// --- Issue #581: status data caching, stale fallback, CI integration ---
+// --- Issue #297: status data caching, stale fallback, CI integration ---
+
+struct RecordedCall {
+    path: String,
+    etag: Option<String>,
+}
+
+struct ScriptClient {
+    calls: Vec<RecordedCall>,
+    fail: bool,
+    releases: String,
+}
+
+impl ScriptClient {
+    fn new() -> Self {
+        Self {
+            calls: Vec::new(),
+            fail: false,
+            releases: "[]".to_string(),
+        }
+    }
+}
+
+impl ApiClient for ScriptClient {
+    fn get(&mut self, path: &str, etag: Option<&str>) -> Result<ApiReply, String> {
+        self.calls.push(RecordedCall {
+            path: path.to_string(),
+            etag: etag.map(str::to_string),
+        });
+        if self.fail {
+            return Err("network blocked".to_string());
+        }
+        if etag.is_some() {
+            return Ok(ApiReply {
+                status: 304,
+                body: String::new(),
+                etag: etag.map(str::to_string),
+                rate_remaining: Some(4990),
+            });
+        }
+        let body = if path.contains("/issues?") && path.contains("since=") {
+            "[]".to_string()
+        } else if path.contains("/issues?") {
+            r#"[{"number":1,"title":"One","html_url":"https://github.com/wdunn001/pcbcraft/issues/1","state":"open","body":"**Tags:** `status:open`","updated_at":"2026-10-29T23:00:00Z"}]"#.to_string()
+        } else if path.contains("/pulls?") {
+            "[]".to_string()
+        } else if path.contains("/actions/") {
+            r#"{"workflow_runs":[]}"#.to_string()
+        } else if path.contains("/releases?") {
+            self.releases.clone()
+        } else if path.contains("/branches/main") {
+            r#"{"commit":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"#.to_string()
+        } else {
+            return Err(format!("unexpected path {path}"));
+        };
+        Ok(ApiReply {
+            status: 200,
+            body,
+            etag: Some(format!("W/\"{}\"", path.len())),
+            rate_remaining: Some(4999),
+        })
+    }
+}
+
+fn workspace() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+fn copy_file(from: &Path, to: &Path) -> Result<(), String> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    std::fs::copy(from, to).map_err(|e| format!("{}: {e}", from.display()))?;
+    Ok(())
+}
+
+fn scratch(name: &str) -> Result<PathBuf, String> {
+    let root = std::env::temp_dir().join(format!("pcbcraft-status-{name}"));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("site/src/data"))
+        .map_err(|e| format!("{}: {e}", root.display()))?;
+    let repo = workspace();
+    copy_file(&repo.join("ROADMAP.md"), &root.join("ROADMAP.md"))?;
+    copy_file(
+        &repo.join("site/src/data/features.yaml"),
+        &root.join("site/src/data/features.yaml"),
+    )?;
+    copy_file(
+        &repo.join("site/src/data/status.schema.json"),
+        &root.join("site/src/data/status.schema.json"),
+    )?;
+    copy_file(
+        &dir().join("snapshot.json"),
+        &root.join("site/src/data/status-snapshot.json"),
+    )?;
+    Ok(root)
+}
+
+fn read_json(path: &Path) -> Result<Value, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
 
 #[test]
 fn warm_cache_sends_if_none_match() -> Result<(), String> {
-    // A warm cache carries an ETag and a last-full timestamp. The generator
-    // uses the ETag for conditional requests (If-None-Match) and the timestamp
-    // as the since parameter for incremental updates. Verify the cache round-trips
-    // and exposes both values correctly.
-    let tmp_dir = std::env::temp_dir().join("pcbcraft_test_etag_cache_dir");
-    let _ = std::fs::remove_dir_all(&tmp_dir);
-    let _ = std::fs::create_dir_all(&tmp_dir);
-    let cache_path = tmp_dir.join("site/src/data/status-cache.json");
-    let _ = std::fs::create_dir_all(cache_path.parent().ok_or("missing value")?);
+    let root = scratch("warm-cache")?;
+    let mut cold = ScriptClient::new();
+    run_with_client(&["--refresh".to_string()], &root, &mut cold)?;
+    let cache = EtagCache::load(&root)?;
+    if cache.issues_etag.is_none() {
+        return Err("a cold refresh stores the issues ETag".to_string());
+    }
 
-    let cache = EtagCache {
-        issues_etag: Some("W/\"test-etag-123\"".to_string()),
-        issue_timestamps: BTreeMap::new(),
-        last_full: Some("2026-10-29T23:00:00Z".to_string()),
-        last_incremental: None,
-    };
-    cache.save(&tmp_dir).map_err(|e| format!("{e:?}"))?;
-
-    // Reload and verify the ETag survived the round-trip.
-    let loaded = EtagCache::load(&tmp_dir).map_err(|e| format!("{e:?}"))?;
-    assert_eq!(loaded.issues_etag, Some("W/\"test-etag-123\"".to_string()));
-    // The since parameter comes from last_incremental, falling back to last_full.
-    assert_eq!(loaded.since(), Some("2026-10-29T23:00:00Z"));
-
-    // A subsequent incremental update would update last_incremental.
-    let mut updated = loaded;
-    updated.last_incremental = Some("2026-10-30T12:00:00Z".to_string());
-    updated.save(&tmp_dir).map_err(|e| format!("{e:?}"))?;
-    let reloaded = EtagCache::load(&tmp_dir).map_err(|e| format!("{e:?}"))?;
-    assert_eq!(reloaded.since(), Some("2026-10-30T12:00:00Z"));
-
-    // Cleanup
-    let _ = std::fs::remove_dir_all(&tmp_dir);
+    let mut warm = ScriptClient::new();
+    run_with_client(&["--refresh".to_string()], &root, &mut warm)?;
+    let first = warm
+        .calls
+        .first()
+        .ok_or("the warm run makes at least one request")?;
+    if first.etag.is_none() {
+        return Err("the warm run sends If-None-Match on the issues list".to_string());
+    }
+    if !warm.calls.iter().any(|c| c.path.contains("since=")) {
+        return Err("after the first full pass the warm run sends since=".to_string());
+    }
+    let counted = warm.calls.iter().filter(|c| c.etag.is_none()).count();
+    if counted > 2 {
+        return Err(format!(
+            "a warm run with no tracker changes counted {counted} requests, more than 2"
+        ));
+    }
+    let snap = read_json(&root.join("site/src/data/status-snapshot.json"))?;
+    if snap["api_requests"].as_u64().unwrap_or(99) > 2 {
+        return Err("the warm snapshot records more than 2 counted requests".to_string());
+    }
+    let _ = std::fs::remove_dir_all(&root);
     Ok(())
 }
 
 #[test]
 fn failure_reuses_last_snapshot_and_marks_stale() -> Result<(), String> {
-    // When the API fails during a refresh, the generator reuses the last good
-    // snapshot and marks the output as stale. Verify that generate() with
-    // stale=true produces output with the stale flag set.
-    let snap = snapshot();
-    let doc = generate(
-        &snap,
-        &load("features.yaml"),
-        &load("ROADMAP.md"),
-        &scan_tests(&dir().join("repo")),
-        true,
-    )
-    .map_err(|e| format!("{e:?}"))?;
+    let root = scratch("stale-fallback")?;
+    run_with_client(&[], &root, &mut ScriptClient::new())?;
+    let before = std::fs::read_to_string(root.join("site/src/data/status-snapshot.json"))
+        .map_err(|e| format!("snapshot: {e}"))?;
 
-    // The stale flag must appear in the output.
-    assert_eq!(doc["stale"], true);
-    // The rest of the document is still valid.
-    assert_eq!(doc["schema_version"], 1);
-    assert!(doc["features"].is_array());
-    assert!(doc["issues"].is_array());
+    let mut blocked = ScriptClient::new();
+    blocked.fail = true;
+    run_with_client(&["--refresh".to_string()], &root, &mut blocked)?;
+    let after = std::fs::read_to_string(root.join("site/src/data/status-snapshot.json"))
+        .map_err(|e| format!("snapshot: {e}"))?;
+    if before != after {
+        return Err("a failed refresh keeps the last good snapshot".to_string());
+    }
+    let doc = read_json(&root.join("site/src/data/status.json"))?;
+    if doc["stale"] != true {
+        return Err("a failed refresh marks status.json stale".to_string());
+    }
+    if blocked.calls.is_empty() {
+        return Err("the refresh path actually attempted a request".to_string());
+    }
+    let _ = std::fs::remove_dir_all(&root);
     Ok(())
 }
 
 #[test]
 fn old_stale_snapshot_fails_the_run() -> Result<(), String> {
-    // The age is worked out at a fixed time, so the test gives the same answer on any day.
-    let now = epoch_secs("2026-10-30T12:00:00Z").ok_or("the date command reads a timestamp")?;
-    let old = snapshot_age_days_at("2026-10-15T23:00:00Z", now).ok_or("a valid date has an age")?;
-    assert!(
-        old >= 7,
-        "a snapshot from Oct 15 is at least 7 days old: {old}"
-    );
-    let recent =
-        snapshot_age_days_at("2026-10-29T23:00:00Z", now).ok_or("a valid date has an age")?;
-    assert!(
-        recent < 7,
-        "a snapshot from the day before is under 7 days old: {recent}"
-    );
-    let future =
-        snapshot_age_days_at("2026-11-30T00:00:00Z", now).ok_or("a valid date has an age")?;
-    assert_eq!(future, 0, "a snapshot dated after now is 0 days old");
-    assert!(
-        snapshot_age_days_at("not a date", now).is_none(),
-        "an unreadable date has no age"
-    );
+    let root = scratch("old-stale")?;
+    let mut snap = snapshot();
+    snap["fetched_at"] = json!("2020-01-01T00:00:00Z");
+    std::fs::write(
+        root.join("site/src/data/status-snapshot.json"),
+        render(&snap)?,
+    )
+    .map_err(|e| format!("snapshot: {e}"))?;
+    run_with_client(&[], &root, &mut ScriptClient::new())?;
+
+    let mut blocked = ScriptClient::new();
+    blocked.fail = true;
+    run_with_client(&["--refresh".to_string()], &root, &mut blocked)?;
+    let first = read_json(&root.join("site/src/data/status.json"))?;
+    if first["stale"] != true {
+        return Err("the first failure still writes a stale snapshot".to_string());
+    }
+
+    let second = run_with_client(&["--refresh".to_string()], &root, &mut blocked);
+    if second.is_ok() {
+        return Err(
+            "a second failure on a snapshot older than 7 days must fail the run".to_string(),
+        );
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    Ok(())
+}
+
+#[test]
+fn numbered_v_releases_ignore_rolling_and_prerelease_tags() {
+    let mut snap = snapshot();
+    snap["releases"] = json!([
+        {"tag": "main-latest", "published_at": "2026-10-30T16:00:00Z"},
+        {"tag": "v0.1.0", "published_at": "2026-10-29T16:00:00Z"}
+    ]);
+    let doc = make(&snap);
+    assert_eq!(doc["source"]["latest_release"], "v0.1.0");
+    assert_eq!(issue(&doc, 642)["state"], "released");
+}
+
+#[test]
+fn a_refresh_keeps_only_numbered_releases() -> Result<(), String> {
+    let root = scratch("numbered-releases")?;
+    let mut client = ScriptClient::new();
+    client.releases = r#"[
+        {"tag_name":"main-latest","published_at":"2026-10-30T16:00:00Z","draft":false,"prerelease":true},
+        {"tag_name":"v0.1.0","published_at":"2026-10-29T16:00:00Z","draft":false,"prerelease":false},
+        {"tag_name":"nightly","published_at":"2026-10-30T12:00:00Z","draft":false,"prerelease":false}
+    ]"#
+    .to_string();
+    run_with_client(&["--refresh".to_string()], &root, &mut client)?;
+    let snap = read_json(&root.join("site/src/data/status-snapshot.json"))?;
+    let tags: Vec<&str> = snap["releases"]
+        .as_array()
+        .ok_or("releases missing")?
+        .iter()
+        .filter_map(|r| r["tag"].as_str())
+        .collect();
+    if tags != ["v0.1.0"] {
+        return Err(format!("snapshot kept {tags:?}, expected only v0.1.0"));
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    Ok(())
+}
+
+#[test]
+fn a_cache_that_does_not_match_the_snapshot_is_dropped() -> Result<(), String> {
+    let root = scratch("cache-pair")?;
+    run_with_client(&["--refresh".to_string()], &root, &mut ScriptClient::new())?;
+    let mut snap = read_json(&root.join("site/src/data/status-snapshot.json"))?;
+    snap["fetched_at"] = json!("2020-01-01T00:00:00Z");
+    std::fs::write(
+        root.join("site/src/data/status-snapshot.json"),
+        render(&snap)?,
+    )
+    .map_err(|e| format!("snapshot: {e}"))?;
+
+    let mut warm = ScriptClient::new();
+    run_with_client(&["--refresh".to_string()], &root, &mut warm)?;
+    let first = warm
+        .calls
+        .first()
+        .ok_or("the refresh makes at least one request")?;
+    if first.etag.is_some() {
+        return Err("a cache from another snapshot must not send If-None-Match".to_string());
+    }
+    let _ = std::fs::remove_dir_all(&root);
     Ok(())
 }
 
@@ -682,5 +850,38 @@ fn an_offset_commit_date_is_converted_to_utc() -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&tmp);
     assert_eq!(merges[0].merged_at, "2026-10-30T04:30:00Z");
     assert_eq!(tags[0]["published_at"], "2026-10-30T04:30:00Z");
+    Ok(())
+}
+
+#[test]
+fn a_rolling_v_name_in_git_is_not_a_release() -> Result<(), String> {
+    let tmp = std::env::temp_dir().join(format!("pcbcraft_status_rolling_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let git = |args: &[&str]| -> Result<(), String> {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(&tmp)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+        }
+        Ok(())
+    };
+    git(&["init"])?;
+    git(&["commit", "--allow-empty", "-m", "work (#1)"])?;
+    git(&["tag", "vnext"])?;
+    let mut rolling = json!({});
+    apply_git_evidence(&tmp, &mut rolling)?;
+    git(&["tag", "v0.1.0"])?;
+    let mut numbered = json!({});
+    apply_git_evidence(&tmp, &mut numbered)?;
+    let _ = std::fs::remove_dir_all(&tmp);
+    assert_eq!(rolling["pulls"][0]["in_release"], false);
+    assert_eq!(rolling["releases"], json!([]));
+    assert_eq!(numbered["pulls"][0]["in_release"], true);
+    assert_eq!(numbered["releases"][0]["tag"], "v0.1.0");
     Ok(())
 }

@@ -1564,6 +1564,8 @@ pub struct App {
     capture_menu_tag: Option<String>,
     /// Capture option: open the bottom sheet on its Findings tab.
     capture_sheet: bool,
+    /// Capture option: show this schematic page (name or id) before the image.
+    capture_schematic_sheet: Option<String>,
     frames: u32,
     library: library::Browser,
     pub(crate) compare_open: bool,
@@ -2000,6 +2002,12 @@ impl App {
         self.capture_sheet |= open;
         self
     }
+    /// Capture option: show schematic page `token` (name or id) and fit it.
+    /// Ignored outside capture mode.
+    pub fn with_capture_schematic_page(mut self, token: Option<String>) -> Self {
+        self.capture_schematic_sheet = token;
+        self
+    }
     /// Fill the Library tab's search box and open that tab, so a `--capture`
     /// image can show a search result.
     pub fn with_capture_search(mut self, query: Option<String>) -> Self {
@@ -2422,6 +2430,7 @@ impl App {
             capture_menu_tag: None,
             // `--tab checks` is Layout with the Findings sheet expanded.
             capture_sheet: tab == Some("checks"),
+            capture_schematic_sheet: None,
             frames: 0,
             binding_capture: None,
             profile_name_draft: String::new(),
@@ -2486,6 +2495,7 @@ impl App {
         }
         app
     }
+
     fn tour_modal_open(&self) -> bool {
         self.about_open
             || self.shortcuts_open
@@ -8049,11 +8059,7 @@ impl App {
             // the Layers tree; `page:Compute/symbols` selects its Symbols row instead.
             self.capture_select = None;
             let (page, row) = rest.split_once('/').unwrap_or((rest.as_str(), ""));
-            let id = (0..=self.project.sheets.iter().map(|s| s.id).max().unwrap_or(0)).find(|id| {
-                (*id == 0 || self.project.sheets.iter().any(|s| s.id == *id))
-                    && (self.page_name(*id) == page || id.to_string() == page)
-            });
-            if let Some(id) = id {
+            if let Some(id) = self.resolve_page_token(page) {
                 self.show_page(id);
                 if row.is_empty() {
                     self.select(None);
@@ -8061,6 +8067,22 @@ impl App {
                 } else {
                     self.select_sheet_row(id, row);
                 }
+            }
+        }
+        if self.frames == 3
+            && let Some(token) = self.capture_schematic_sheet.take()
+        {
+            if let Some(id) = self.resolve_page_token(&token) {
+                self.show_page(id);
+                self.needs_fit = true;
+            } else {
+                let message = format!("unknown schematic page: {token}");
+                eprintln!("{message}");
+                self.message = message;
+                self.capture = None;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                #[cfg(all(not(target_arch = "wasm32"), not(test)))]
+                std::process::exit(1);
             }
         }
         if self.frames == 3
@@ -8579,24 +8601,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
         outcome
     }
-    /// Draw frames until `done` holds, sleeping between them so the library
-    /// worker thread can answer even when many tests share the machine.
-    /// Gives up after `frames` frames, about 25 ms apart.
-    fn frames_until(
-        ctx: &egui::Context,
-        app: &mut App,
-        frames: usize,
-        mut done: impl FnMut(&App) -> bool,
-    ) -> bool {
-        for _ in 0..frames {
-            frame(ctx, app, vec![], egui::Modifiers::NONE);
-            if done(app) {
-                return true;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-        false
-    }
     /// Press `label` until `done` holds. The library browser drops a press
     /// that arrives while an earlier request is still in flight, so a press
     /// that lands then is repeated rather than lost.
@@ -8608,7 +8612,7 @@ mod tests {
     ) -> Result<bool, String> {
         for _ in 0..12 {
             authoring::tests::tap(ctx, app, label)?;
-            if frames_until(ctx, app, 240, &mut done) {
+            if e2e::support::waits_until(ctx, app, |app| done(app)) {
                 return Ok(true);
             }
         }
@@ -8624,21 +8628,30 @@ mod tests {
         app.open_library_sources();
         app.refresh();
         let ctx = egui::Context::default();
-        frames_until(&ctx, &mut app, 400, |app| app.library.sources.is_some());
-        assert!(
-            app.library.sources.is_some(),
-            "the folder listing arrives on its own"
-        );
+        let ready = e2e::support::waits_until(&ctx, &mut app, |app| {
+            app.library.sources.is_some() && app.library.pending.is_none()
+        });
+        assert!(ready, "the folder listing arrives on its own");
         let shelf = std::fs::canonicalize(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../library/tests/fixtures"),
         )
         .map_err(|e| format!("fixture shelf missing: {e}"))?
         .to_string_lossy()
         .into_owned();
-        app.library.new_source = shelf.clone();
-        let added = press_until(&ctx, &mut app, "Add folder", |app| {
-            app.library.notice.contains("Added")
-        })?;
+        type_into(
+            &ctx,
+            &mut app,
+            "textinput:Folder to add as a library source",
+            &shelf,
+        )?;
+        let mut added = false;
+        for _ in 0..12 {
+            authoring::tests::tap(&ctx, &mut app, "Add folder")?;
+            if waits_until(&ctx, &mut app, |app| app.library.notice.contains("Added")) {
+                added = true;
+                break;
+            }
+        }
         assert!(
             added,
             "adding the folder reports back: {}",
@@ -8650,7 +8663,7 @@ mod tests {
             saved.contains(&shelf),
             "the folder is remembered in the config file"
         );
-        let listed = frames_until(&ctx, &mut app, 400, |app| {
+        let listed = e2e::support::waits_until(&ctx, &mut app, |app| {
             app.library_source_rows()
                 .iter()
                 .any(|row| row.folder.as_deref().is_some_and(|f| f.starts_with(&shelf)))
@@ -10354,7 +10367,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "timed bench: run with cargo xtask bench"]
+    #[ignore = "timed bench: run with cargo xtask bench, #883"]
     fn large_board_ten_thousand_pads_stays_within_its_budget() -> Result<(), String> {
         use std::time::Duration;
         let project = large_board()?;
