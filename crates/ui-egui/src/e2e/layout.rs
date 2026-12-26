@@ -349,6 +349,7 @@ fn a_newcomer_zooms_to_four_hundred_percent_and_every_dock_still_fits() -> Resul
 fn a_newcomer_narrows_the_window_and_still_sees_the_whole_sample_schematic() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
+    app.preferences.reduced_motion = true;
     app.refresh();
     app.tool_call("sample_design", json!({}));
     app.change_tab(Tab::Schematic);
@@ -357,8 +358,30 @@ fn a_newcomer_narrows_the_window_and_still_sees_the_whole_sample_schematic() -> 
     for _ in 0..3 {
         frame_sized(&ctx, &mut app, wide, vec![]);
     }
-    app.schematic.zoom *= 2.5;
-    app.needs_fit = false;
+    let zoom_before = app.schematic.zoom;
+    let at = app.canvas_rect.center();
+    for _ in 0..12 {
+        frame_sized(
+            &ctx,
+            &mut app,
+            wide,
+            vec![
+                egui::Event::PointerMoved(at),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, 80.0),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    assert!(
+        app.schematic.zoom > zoom_before * 1.8,
+        "scrolling over the canvas zooms in before the window narrows: {} to {}",
+        zoom_before,
+        app.schematic.zoom
+    );
     let narrow = Vec2::new(320.0, 640.0);
     let mut out = frame_sized(&ctx, &mut app, narrow, vec![]);
     for _ in 0..2 {
