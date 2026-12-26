@@ -14,7 +14,9 @@ optional. Clone and first-run steps:
 Every job runs one `cargo xtask` command or one build, so a failure reproduces
 with the same command. Jobs run on self-hosted runners, picked by runner
 labels. The small jobs (change detection, the site checks, the final result) use
-`pcbcraft`. The Rust jobs and the deploy use `pcbcraft-laptop`. On
+`pcbcraft`. The Rust jobs and the deploy use `pcbcraft-laptop`. Unit tests
+and E2E use `pcbcraft-heavy`, the runners with the most processors, because
+their run time falls as processors are added. On
 `refs/heads/main`, change detection and the final result use `pcbcraft-main`, a
 runner reserved for `main`, so a run on `main` never waits behind pull requests to
 start or to report. If that runner is offline, those two jobs queue until it
