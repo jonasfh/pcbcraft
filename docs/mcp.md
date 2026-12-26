@@ -242,8 +242,11 @@ or neither point, a repeated point, a probe measured against its own net) change
 `solved` is false and `reason` is a plain sentence, and a probe on a net the solve does not reach
 has `volts` null and a `note`; no number is made up. Both read commands leave the revision alone.
 Probes are stored with the design, and a probe whose net or pin is deleted is dropped with it.
-The readings are DC only and follow the limits of `sim.dc`: two-pin R, V and I parts with a
-`sim.model` field, and a net named GND or 0 for ground.
+The readings are DC only and follow the limits of `sim.dc`: R, V and I parts with a
+`sim.model` field, and a net named GND or 0 for ground. A modelled part has pins 1 and 2, or
+names two of its pins in a `sim.pins` field, plus first: `2,1` on a connector makes it a source
+with pin 2 positive. The showcase sample uses this for its connector, regulator and load switch;
+its rail voltages are the values set on those sources, not a model of the regulator.
 
 A probe can also say what it should read, which turns it into a behaviour test. The expected range
 is `min` and `max` in volts, both optional but at least one present, each a finite number from
