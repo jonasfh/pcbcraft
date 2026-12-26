@@ -43,13 +43,9 @@ fn files_tab(recents: &IsolatedRecents) -> Result<(egui::Context, App, [String; 
     }
     app.change_tab(Tab::Files);
     let ctx = egui::Context::default();
-    for _ in 0..100 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        if app.files_home.settled(&app.files_listed()) {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
+    let _ = waits_until(&ctx, &mut app, |app| {
+        app.files_home.settled(&app.files_listed())
+    });
     Ok((ctx, app, files))
 }
 
@@ -513,5 +509,113 @@ fn a_newcomer_saves_designs_and_the_real_settings_folder_is_untouched() -> Resul
         before,
         "the real settings folder gained nothing while the suite ran"
     );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_a_spinner_while_a_big_project_opens() -> Result<(), String> {
+    let recents = IsolatedRecents::new()?;
+    let (ctx, mut app, _) = files_tab(&recents)?;
+    ctx.enable_accesskit();
+
+    assert!(
+        !paints_text(&ctx, &mut app, "Reading the file")?,
+        "the loading view is hidden when no open is in progress"
+    );
+    assert!(
+        paints_text_tall(&ctx, &mut app, "Recent projects")?,
+        "the normal Files page shows when no open is in progress"
+    );
+
+    app.files_home.loading_step = Some((1, 4));
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let access = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .ok_or_else(|| "missing accesskit update while loading".to_owned())?;
+    assert!(
+        access
+            .nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some("Opening project")),
+        "the loading view has an accessible name"
+    );
+    let bar_value = access
+        .nodes
+        .iter()
+        .find_map(|(_, node)| {
+            (node.role() == egui::accesskit::Role::ProgressIndicator)
+                .then(|| node.numeric_value())
+                .flatten()
+        })
+        .ok_or_else(|| "the loading view shows a progress bar".to_owned())?;
+    assert!(
+        (bar_value - 0.25).abs() < 1e-4,
+        "step 1 of 4 sets the progress bar to 0.25, got {bar_value}"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Building the design")?,
+        "the loading view shows the status line for the active step"
+    );
+
+    app.files_home.loading_step = None;
+    assert!(
+        !paints_text(&ctx, &mut app, "Building the design")?,
+        "the loading view hides again once opening finishes"
+    );
+    assert!(
+        paints_text_tall(&ctx, &mut app, "Recent projects")?,
+        "the Files page returns once opening finishes"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reads_what_the_app_is_doing_while_it_loads() -> Result<(), String> {
+    let recents = IsolatedRecents::new()?;
+    let (ctx, mut app, _) = files_tab(&recents)?;
+    ctx.enable_accesskit();
+
+    let steps = [
+        (0usize, 0.0_f64, "Reading the file"),
+        (1usize, 0.25_f64, "Building the design"),
+        (2usize, 0.5_f64, "Preparing the board"),
+        (3usize, 0.75_f64, "Drawing"),
+    ];
+    for (step, expected_bar, expected_line) in steps {
+        app.files_home.loading_step = Some((step, 4));
+        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let access = output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .ok_or_else(|| format!("missing accesskit update at step {step}"))?;
+        let has_live_line = access.nodes.iter().any(|(_, node)| {
+            node.label() == Some(expected_line)
+                && node.live() == Some(egui::accesskit::Live::Polite)
+        });
+        assert!(
+            has_live_line,
+            "step {step} exposes '{expected_line}' as a polite live region for screen readers"
+        );
+        let bar_value = access
+            .nodes
+            .iter()
+            .find_map(|(_, node)| {
+                (node.role() == egui::accesskit::Role::ProgressIndicator)
+                    .then(|| node.numeric_value())
+                    .flatten()
+            })
+            .ok_or_else(|| format!("missing progress bar at step {step}"))?;
+        assert!(
+            (bar_value - expected_bar).abs() < 1e-4,
+            "step {step} progress bar expected {expected_bar}, got {bar_value}"
+        );
+        assert!(
+            paints_text(&ctx, &mut app, expected_line)?,
+            "step {step} paints '{expected_line}'"
+        );
+    }
     Ok(())
 }
