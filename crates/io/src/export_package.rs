@@ -1,24 +1,15 @@
 //! Export packages: name templates, the writer table and the package builder.
-//!
-//! Context: issue #224 (child of #214). A package is a `PackageDef` record
-//! (`crates/doc/src/package_def.rs`); this module turns one into bytes. It expands the
-//! name templates, runs each content through the existing writers, and hands the files to
-//! the deterministic ZIP writer in `package.rs` (manifest first, fixed stamps, 256 file cap).
-//!
-//! Local rules:
-//! - [`CONTENT_FORMATS`] is the only list of writer ids. A format whose writer does not
-//!   exist yet is listed as unavailable with its reason and the issue that tracks it; a
-//!   package that uses one is unavailable and never builds a partial file set.
-//! - An option a format does not know is refused, never ignored.
-//! - Nothing here reads the clock. `{date}` and `{rev}` come from the project's own
-//!   metadata, so two exports of one design are byte-identical.
-//!
+//! # Rules
+//! - A `PackageDef` becomes a ZIP with a 256 file cap.
+//! - [`CONTENT_FORMATS`] lists writer ids. A format with no writer is unavailable, with its reason and tracking issue.
+//! - A package that uses an unavailable format never builds a partial file set.
+//! - Unknown options are refused. `{date}` and `{rev}` come from project metadata.
 //! # Dependencies
 //! - crates/doc/src/package_def.rs (`PackageDef`, `check_template`)
 //! - crates/io/src/package.rs (`package_zip`, `package_manifest`, `PackageEntry`)
-//! - crates/io/src/lib.rs (the writers), crates/io/src/gerber_job.rs (`gerber_job_at`)
+//! - crates/io/src/lib.rs (the writers)
+//! - crates/io/src/gerber_job.rs (`gerber_job_at`)
 //! - crates/io/data/packages.json (the bundled records)
-//!
 //! # Do not
 //! - Add a writer id without a row in [`CONTENT_FORMATS`] and a branch in `render_content`.
 //! - Read the wall clock or the file system while building.
@@ -129,18 +120,8 @@ pub static CONTENT_FORMATS: &[ContentFormat] = &[
         "placement file flavours (per side, inches, lower-left origin) are not written yet",
         228,
     ),
-    waiting(
-        "assembly_drawing_top",
-        "Assembly drawing, top",
-        "per-side assembly drawings are not written yet",
-        406,
-    ),
-    waiting(
-        "assembly_drawing_bottom",
-        "Assembly drawing, bottom",
-        "per-side assembly drawings are not written yet",
-        406,
-    ),
+    ready("assembly_drawing_top", "Assembly drawing, top"),
+    ready("assembly_drawing_bottom", "Assembly drawing, bottom"),
     waiting(
         "idf_library",
         "IDF library",
@@ -373,7 +354,8 @@ fn side_of(layer: &str) -> &'static str {
 }
 
 /// Surface-mount parts only, as `Designator,Mid X,Mid Y,Rotation,Layer` in millimetres from
-/// the design origin; parts a variant leaves off are dropped.
+/// the design origin; parts a variant leaves off and parts unticked for placement are
+/// dropped.
 fn cpl_prototype(p: &Project, variant: Option<&str>) -> Result<String, String> {
     p.validate()?;
     let dnp: Vec<u64> = match variant {
@@ -398,7 +380,7 @@ fn cpl_prototype(p: &Project, variant: Option<&str>) -> Result<String, String> {
                 .as_ref()
                 .is_some_and(|g| g.pad_type == "thru_hole")
         });
-        if tht || dnp.contains(&c.id) {
+        if tht || dnp.contains(&c.id) || !c.in_placement() {
             continue;
         }
         let back = f.board_side() == pcbcraft_doc::Layer::Back;
@@ -571,6 +553,16 @@ fn render_content(
             name: name(None, None, Some("pdf"))?,
             kind: c.kind.clone(),
             bytes: crate::fab_drawing_pdf(p)?,
+        }]),
+        "assembly_drawing_top" => Ok(vec![PackageEntry {
+            name: expand(&c.name, t, None, None, None)?,
+            kind: c.kind.clone(),
+            bytes: crate::pdf_document(p, "assembly-top")?,
+        }]),
+        "assembly_drawing_bottom" => Ok(vec![PackageEntry {
+            name: expand(&c.name, t, None, None, None)?,
+            kind: c.kind.clone(),
+            bytes: crate::pdf_document(p, "assembly-bottom")?,
         }]),
         other => Err(format!("{other} has no writer here")),
     }
@@ -835,6 +827,21 @@ mod tests {
     }
 
     #[test]
+    fn component_placement_csv_leaves_out_an_unticked_part() -> Result<(), String> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/showcase.pcbcraft");
+        let mut p = crate::load(&path)?;
+        let lists =
+            |p: &Project| -> Result<bool, String> { Ok(cpl_prototype(p, None)?.contains("\nR1,")) };
+        assert!(lists(&p)?, "R1 is listed while ticked");
+        for c in p.components.iter_mut().filter(|c| c.reference == "R1") {
+            c.include_in_placement = false;
+        }
+        assert!(!lists(&p)?, "R1 is left out once unticked");
+        Ok(())
+    }
+
+    #[test]
     fn repeat_export_is_byte_identical() -> Result<(), String> {
         let by = |id: &str| bundled_packages().iter().find(|d| d.id == id).cloned();
         let def = by("fab_prototype").ok_or("missing")?;
@@ -851,6 +858,53 @@ mod tests {
         assert_eq!(
             bytes1.entries, bytes2.entries,
             "repeat export lists the same entries"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn documentation_package_renders_both_assembly_drawing_pdfs() -> Result<(), String> {
+        let def = bundled_packages()
+            .iter()
+            .find(|d| d.id == "documentation")
+            .cloned()
+            .ok_or("missing")?;
+        let a = availability(&def)?;
+        assert!(
+            a.available,
+            "the documentation package is available: {}",
+            a.reasons.join("; ")
+        );
+        let p = Project {
+            name: "TestBoard".into(),
+            ..Project::default()
+        };
+        let out = build_package(&p, &def, None)?;
+        let top_name = out
+            .entries
+            .iter()
+            .find(|e| e.contains("assembly-top"))
+            .ok_or("entries name the top assembly drawing")?;
+        let bottom_name = out
+            .entries
+            .iter()
+            .find(|e| e.contains("assembly-bottom"))
+            .ok_or("entries name the bottom assembly drawing")?;
+        let archive = out
+            .files
+            .iter()
+            .find(|(name, _)| name.ends_with("-docs-A.zip"))
+            .map(|(_, bytes)| bytes.as_slice())
+            .ok_or("the documentation archive was written")?;
+        let top = crate::stored_zip_entry(archive, top_name)?;
+        let bottom = crate::stored_zip_entry(archive, bottom_name)?;
+        assert!(
+            top.starts_with(b"%PDF-1.4"),
+            "top assembly drawing is a PDF"
+        );
+        assert!(
+            bottom.starts_with(b"%PDF-1.4"),
+            "bottom assembly drawing is a PDF"
         );
         Ok(())
     }
