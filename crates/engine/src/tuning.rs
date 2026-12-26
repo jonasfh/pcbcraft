@@ -403,7 +403,6 @@ fn net_impedance(p: &Project, params: &Value) -> Result<Value, Error> {
     }))
 }
 
-/// Compute impedance, method and percent uncertainty for one trace geometry.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ApplyWidthParams {
@@ -475,6 +474,7 @@ fn apply_width(p: &mut Project, params: &Value) -> Result<Value, Error> {
     Ok(json!({"changed": changed, "skipped": skipped}))
 }
 
+/// Compute impedance, method and percent uncertainty for one trace geometry.
 fn calc(p: &Project, params: &Value) -> Result<Value, Error> {
     let a: CalcParams = parse(params)?;
     let height = a.height.unwrap_or(p.board.thickness);
