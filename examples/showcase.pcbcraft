@@ -13173,6 +13173,18 @@
         {
           "key": "height",
           "value": "3.2"
+        },
+        {
+          "key": "sim.model",
+          "value": "V"
+        },
+        {
+          "key": "sim.value",
+          "value": "5"
+        },
+        {
+          "key": "sim.pins",
+          "value": "2,1"
         }
       ],
       "id": 3,
@@ -13956,6 +13968,14 @@
         {
           "key": "height",
           "value": "0.6"
+        },
+        {
+          "key": "sim.model",
+          "value": "R"
+        },
+        {
+          "key": "sim.value",
+          "value": "0.5"
         }
       ],
       "id": 5,
@@ -16763,6 +16783,14 @@
         {
           "key": "height",
           "value": "4.5"
+        },
+        {
+          "key": "sim.model",
+          "value": "V"
+        },
+        {
+          "key": "sim.value",
+          "value": "3.7"
         }
       ],
       "id": 25,
@@ -17054,6 +17082,18 @@
         {
           "key": "height",
           "value": "1.1"
+        },
+        {
+          "key": "sim.model",
+          "value": "V"
+        },
+        {
+          "key": "sim.value",
+          "value": "3.3"
+        },
+        {
+          "key": "sim.pins",
+          "value": "5,2"
         }
       ],
       "id": 27,
@@ -22999,6 +23039,14 @@
         {
           "key": "height",
           "value": "0.4"
+        },
+        {
+          "key": "sim.model",
+          "value": "R"
+        },
+        {
+          "key": "sim.value",
+          "value": "10k"
         }
       ],
       "id": 57,
@@ -26765,6 +26813,14 @@
         {
           "key": "height",
           "value": "0.4"
+        },
+        {
+          "key": "sim.model",
+          "value": "R"
+        },
+        {
+          "key": "sim.value",
+          "value": "4.7k"
         }
       ],
       "id": 77,
@@ -26987,6 +27043,14 @@
         {
           "key": "height",
           "value": "0.4"
+        },
+        {
+          "key": "sim.model",
+          "value": "R"
+        },
+        {
+          "key": "sim.value",
+          "value": "4.7k"
         }
       ],
       "id": 79,
@@ -27209,6 +27273,18 @@
         {
           "key": "height",
           "value": "1.1"
+        },
+        {
+          "key": "sim.model",
+          "value": "R"
+        },
+        {
+          "key": "sim.value",
+          "value": "0.1"
+        },
+        {
+          "key": "sim.pins",
+          "value": "1,5"
         }
       ],
       "id": 81,
@@ -42694,6 +42770,62 @@
         "y": 104.14
       },
       "sheet": 2
+    }
+  ],
+  "probes": [
+    {
+      "expect": {
+        "max": 5.25,
+        "min": 4.75
+      },
+      "id": 863,
+      "label": "USB supply",
+      "net": 150
+    },
+    {
+      "expect": {
+        "max": 4.255,
+        "min": 3.145
+      },
+      "id": 864,
+      "label": "Battery",
+      "net": 149
+    },
+    {
+      "expect": {
+        "max": 3.465,
+        "min": 3.135
+      },
+      "id": 865,
+      "label": "3V3 rail",
+      "net": 113
+    },
+    {
+      "expect": {
+        "max": 3.465,
+        "min": 3.135
+      },
+      "id": 866,
+      "label": "Sensor rail",
+      "net": 114
+    },
+    {
+      "expect": {
+        "max": 3.63,
+        "min": 2.97
+      },
+      "id": 867,
+      "label": "I2C clock idle",
+      "net": 121
+    },
+    {
+      "expect": {
+        "max": 3.63,
+        "min": 2.97
+      },
+      "id": 868,
+      "label": "Reset line",
+      "net": 135
     }
   ],
   "root_sheet_name": "Power",
