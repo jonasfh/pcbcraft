@@ -96,27 +96,12 @@ fn near_point(got: Point, want: Point) -> Result<(), Error> {
 }
 
 #[test]
-fn a_symbol_turn_updates_pin_position_and_angle_for_quarter_half_and_three_quarter_turns(
-) -> Result<(), Error> {
+fn a_symbol_turn_updates_pin_position_and_angle_for_quarter_half_and_three_quarter_turns()
+-> Result<(), Error> {
     let cases = [
-        (
-            90.0,
-            Point::new(0.0, 2.0),
-            120.0,
-            "a quarter turn",
-        ),
-        (
-            180.0,
-            Point::new(-2.0, 0.0),
-            210.0,
-            "a half turn",
-        ),
-        (
-            270.0,
-            Point::new(0.0, -2.0),
-            300.0,
-            "a three quarter turn",
-        ),
+        (90.0, Point::new(0.0, 2.0), 120.0, "a quarter turn"),
+        (180.0, Point::new(-2.0, 0.0), 210.0, "a half turn"),
+        (270.0, Point::new(0.0, -2.0), 300.0, "a three quarter turn"),
     ];
     for (degrees, want_pos, want_angle, label) in cases {
         let mut s = mini_symbol()?;
@@ -126,19 +111,17 @@ fn a_symbol_turn_updates_pin_position_and_angle_for_quarter_half_and_three_quart
             None,
         )?;
         let pin = &s.project.library.symbols[0].pins[0];
-        near_point(pin.position, want_pos).map_err(|e| {
-            Error::Invalid(format!("{label} position: {}", e))
-        })?;
-        near_degrees(pin.angle, want_angle).map_err(|e| {
-            Error::Invalid(format!("{label} angle: {}", e))
-        })?;
+        near_point(pin.position, want_pos)
+            .map_err(|e| Error::Invalid(format!("{label} position: {}", e)))?;
+        near_degrees(pin.angle, want_angle)
+            .map_err(|e| Error::Invalid(format!("{label} angle: {}", e)))?;
     }
     Ok(())
 }
 
 #[test]
-fn a_footprint_turn_updates_pad_position_and_rotation_for_quarter_half_and_three_quarter_turns(
-) -> Result<(), Error> {
+fn a_footprint_turn_updates_pad_position_and_rotation_for_quarter_half_and_three_quarter_turns()
+-> Result<(), Error> {
     let cases = [
         (90.0, Point::new(-3.0, 0.0), 135.0, "a quarter turn"),
         (180.0, Point::new(0.0, -3.0), 225.0, "a half turn"),
@@ -152,12 +135,10 @@ fn a_footprint_turn_updates_pad_position_and_rotation_for_quarter_half_and_three
             None,
         )?;
         let pad = &s.project.library.footprints[0].pads[0];
-        near_point(pad.position, want_pos).map_err(|e| {
-            Error::Invalid(format!("{label} position: {}", e))
-        })?;
-        near_degrees(pad.rotation, want_rotation).map_err(|e| {
-            Error::Invalid(format!("{label} rotation: {}", e))
-        })?;
+        near_point(pad.position, want_pos)
+            .map_err(|e| Error::Invalid(format!("{label} position: {}", e)))?;
+        near_degrees(pad.rotation, want_rotation)
+            .map_err(|e| Error::Invalid(format!("{label} rotation: {}", e)))?;
     }
     Ok(())
 }
