@@ -190,6 +190,7 @@ pub fn profile_list() -> Value {
     json!({"profiles": profiles})
 }
 
+/// Exactly one of `id` or `path` for [`profile_read`].
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProfileIdOrPathParams {
@@ -199,6 +200,8 @@ pub struct ProfileIdOrPathParams {
     pub path: Option<String>,
 }
 
+/// Loads one interface profile by built-in id, project library, user folder, or
+/// filesystem path, and returns preview JSON without changing the project.
 pub fn profile_read(p: &Project, params: &Value) -> Result<Value, String> {
     let a: ProfileIdOrPathParams = serde_json::from_value(params.clone())
         .map_err(|e| format!("profile read parameters: {e}"))?;

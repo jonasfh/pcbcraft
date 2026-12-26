@@ -1,7 +1,9 @@
-//! Native library discovery and cached read queries, separate from document mutation.
+//! Native library discovery, cached reads, and MCP routing for library tools.
 //!
-//! Host folders and installed roots feed the browser catalog, search, and
-//! MCP tools, some of which write library folders. Nothing here changes the open design.
+//! Host folders and installed roots feed the browser catalog and search.
+//! [`read_tool`] validates MCP names: several `library.*` tools and delegated
+//! `registry.*` tools write folders or config; inspect and list tools do not
+//! change the open design.
 //!
 //! # Rules
 //! - `library.list` filters with one `PartFilter`, pages grouped by source, and
@@ -319,7 +321,7 @@ pub fn add_folder(config: &UserConfig, path: &str, name: Option<&str>) -> Result
         "sources": self::sources(config)?["sources"].clone(),
     }))
 }
-/// Forget an added folder; the installed locations are never removed.
+/// Returns an error when `role` is not `personal` or `shared`.
 fn valid_role(role: &str) -> Result<(), String> {
     match role {
         "personal" | "shared" => Ok(()),
@@ -360,6 +362,7 @@ pub fn set_source_role(
     Ok(json!({"path": path, "role": role, "sources": self::sources(config)?["sources"].clone()}))
 }
 
+/// Returns the path of the library source marked as `personal` or `shared`.
 pub fn folder_for_role(config: &UserConfig, role: &str) -> Result<PathBuf, String> {
     valid_role(role)?;
     load_sources(config)
@@ -369,6 +372,7 @@ pub fn folder_for_role(config: &UserConfig, role: &str) -> Result<PathBuf, Strin
         .ok_or_else(|| format!("no library source is marked as {role}"))
 }
 
+/// Drops one added folder from the library source list; installed locations stay.
 pub fn remove_folder(config: &UserConfig, path: &str) -> Result<Value, String> {
     let path = path.trim();
     if path.is_empty() {
@@ -1117,12 +1121,16 @@ fn drop_in_part_arg(v: &Value, key: &str) -> Result<pcbcraft_library::DropInPart
     serde_json::from_value(v.clone()).map_err(|e| format!("{key}: {e}"))
 }
 
-/// Dispatches `library.*`, `parts.search` and `design.recents` tool names.
+/// Dispatches `library.*`, `parts.search` and `design.recents` MCP tool names.
 ///
 /// # Rules
-/// - `library.add_folder`, `library.remove_folder`, `library.set_source_role` and
-///   `library.publish` write. The other names only read.
-/// - Unknown names fall through to [`crate::registry::read_tool`].
+/// - These `library.*` names write disk or config: `library.add_folder`,
+///   `library.remove_folder`, `library.set_source_role`, `library.publish`, and
+///   `library.install` (into the installed publications folder). The other
+///   `library.*` arms and `parts.search` only read.
+/// - Names starting with `registry.` delegate to [`crate::registry::read_tool`],
+///   where `registry.publish`, `registry.rebuild` and `registry.install` write.
+/// - Any other name returns an unknown-tool error.
 /// - Arguments are validated per tool; bounds match the underlying functions in this file.
 ///
 /// # Dependencies
