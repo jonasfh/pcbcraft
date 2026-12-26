@@ -82,7 +82,7 @@ tooltips     [--strict] check tooltip text against docs/tooltips.md
   screenshots  [--out DIR] [--bin PATH] [--sheet PAGE] capture the desktop UI views as PNG files
   visual-gate  compare current screenshots against baselines in target/baselines (run screenshots first)
   board3d-bench  run the six-hundred-part 3D render regression test
-  status-data  [--refresh] [--no-network] write site/src/data/status.json from the cached tracker snapshot
+  status-data  [--refresh] [--no-network] [--check FILE] write site/src/data/status.json from the cached tracker snapshot
 ";
 
 /// Packages built for wasm32. Kept in one place so `ci` and `wasm` agree.
