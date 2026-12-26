@@ -13,7 +13,7 @@
 //! # Dependencies
 //! - crates/io/src/layers.rs (`FabLayer`, `layer_shapes`)
 use crate::layers::{
-    FabLayer, Shape, ShapePolarity, drill_centers, fabrication_point, layer_shapes, profile_edge,
+    drill_centers, fabrication_point, layer_shapes, profile_edge, FabLayer, Shape, ShapePolarity,
 };
 use image::{GrayImage, Luma, Rgb, RgbImage};
 use pcbcraft_doc::Project;
