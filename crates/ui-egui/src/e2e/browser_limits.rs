@@ -9,7 +9,9 @@
 //! - crates/ui-egui/src/browser.rs
 //! - crates/ui-egui/src/workspace.rs
 //! - apps/pcbcraft-web/src/main.rs
+//! - crates/ui-egui/src/browser_recovery.rs
 use super::super::*;
+use super::super::browser_recovery::storage_has_recovery;
 use super::support::*;
 use eframe::Storage as _;
 use std::collections::BTreeMap;
@@ -150,6 +152,79 @@ fn a_newcomer_reloads_the_browser_page_and_finds_the_edit() -> Result<(), String
             .iter()
             .any(|c| (c.position.x - 99.0).abs() < 0.01 && (c.position.y - 88.0).abs() < 0.01),
         "the part added before the reload is where it was left"
+    );
+    Ok(())
+}
+
+/// After a reload, the browser tells the person their last session came back and lets them
+/// discard it. Storage must be present at start, the banner must show, and Discard must empty
+/// the design and remove the stored copy.
+#[test]
+fn a_newcomer_is_told_their_last_session_came_back() -> Result<(), String> {
+    let mut before = app_in(true);
+    before.tool_call("sample_design", json!({}));
+    before.tool_call(
+        "component.add",
+        json!({"kind":"resistor","position":{"x":99,"y":88}}),
+    );
+    let mut storage = MemoryStorage::default();
+    eframe::App::save(&mut before, &mut storage);
+    assert!(
+        storage_has_recovery(&storage),
+        "recovery storage is present before the reload"
+    );
+
+    let text = storage
+        .get_string("recovery")
+        .ok_or("the saved copy is still in storage")?;
+    let project =
+        pcbcraft_io::read_project(&text).map_err(|e| format!("the saved copy reads back: {e}"))?;
+    let mut session = pcbcraft_engine::Session::default();
+    session
+        .replace(project)
+        .map_err(|e| format!("the saved copy opens: {e}"))?;
+    let mut app = App::create(
+        pcbcraft_mcp::shared(session),
+        Preferences::default(),
+        None,
+        None,
+    )
+    .with_project_host(Box::new(pcbcraft_mcp::MemHost::default()));
+    app.browser = true;
+    app.browser_recovery_banner = storage_has_recovery(&storage);
+    app.refresh();
+    assert!(
+        app.project
+            .components
+            .iter()
+            .any(|c| (c.position.x - 99.0).abs() < 0.01),
+        "the reloaded design still has the part that was added"
+    );
+
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        paints_text(&ctx, &mut app, "Recovered your last session")?,
+        "the recovery banner is on screen"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Discard")?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        app.project.components.is_empty(),
+        "Discard leaves an empty design"
+    );
+    assert!(
+        !app.browser_recovery_banner,
+        "the banner goes away after Discard"
+    );
+    eframe::App::save(&mut app, &mut storage);
+    assert!(
+        storage.get_string("recovery").is_none(),
+        "Discard removes the recovery copy from storage"
     );
     Ok(())
 }

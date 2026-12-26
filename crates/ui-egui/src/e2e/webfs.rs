@@ -209,3 +209,26 @@ fn a_newcomer_loads_and_saves_a_library_collection_in_the_browser() -> Result<()
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_drops_a_design_onto_the_browser_page() -> Result<(), String> {
+    let host = Shared::default();
+    host.host
+        .borrow_mut()
+        .open_queue
+        .push(("board.pcbcraft".into(), sample_bytes()?));
+    let (ctx, mut app) = browser_app(&host);
+    let sample = pcbcraft_engine::Session::sample()
+        .map_err(|e| e.to_string())?
+        .project;
+    for _ in 0..5 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        app.project,
+        sample,
+        "the dropped file opens like a pick: {}",
+        app.message
+    );
+    Ok(())
+}
