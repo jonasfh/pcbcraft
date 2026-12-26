@@ -351,7 +351,9 @@ pub(crate) fn replay_frame(
 ///
 /// # Do not
 /// - Walk nodes by hand in a story; call this instead.
-pub(crate) fn accesskit_nodes(output: &egui::FullOutput) -> Vec<(u64, egui::accesskit::Role, String)> {
+pub(crate) fn accesskit_nodes(
+    output: &egui::FullOutput,
+) -> Vec<(u64, egui::accesskit::Role, String)> {
     a11y::audit::nodes(output)
 }
 
