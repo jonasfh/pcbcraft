@@ -1,6 +1,6 @@
 //! Export package tests on the sample design (issue #224).
 //!
-//! Golden files live in `tests/golden/`; set `UPDATE_GOLDEN=1` to rewrite them after a
+//! Golden files live in `tests/golden/`; set `PCBCRAFT_BLESS=1` to rewrite them after a
 //! deliberate change and review the diff.
 use pcbcraft_engine::Session;
 use serde_json::json;

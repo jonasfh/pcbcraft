@@ -8574,9 +8574,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
         outcome
     }
-    /// Draw frames until `done` holds, sleeping between them so the library
-    /// worker thread can answer even when many tests share the machine.
-    /// Gives up after `frames` frames, about 25 ms apart.
+    /// Draw frames until `done` holds. Gives up after `frames` frames.
     fn frames_until(
         ctx: &egui::Context,
         app: &mut App,
@@ -8588,7 +8586,6 @@ mod tests {
             if done(app) {
                 return true;
             }
-            e2e::support::worker_pause();
         }
         false
     }

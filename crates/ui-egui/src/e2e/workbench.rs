@@ -1,7 +1,7 @@
 //! Stories for the left aside, the workspace layouts, the library dock, the datasheet action and the
 //! breathing room around every dock and tab body.
 use super::super::*;
-use super::support::{frame, paints_text, paints_text_tall, scrolled_to};
+use super::support::{frame, paints_text, paints_text_tall, scrolled_to, waits_for_text};
 
 const SCREEN: Vec2 = Vec2::new(1440.0, 940.0);
 
@@ -258,20 +258,11 @@ fn a_newcomer_opens_a_part_datasheet_from_properties() -> Result<(), String> {
         opens_reader(&mut app, &ctx)?,
         "with a web link in the Datasheet field the reader opens"
     );
-    // The reader loads its page off the frame. A busy machine needs real time, so each frame is
-    // followed by a short sleep and the wait is about ten seconds.
-    for _ in 0..400 {
-        let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        if out
-            .shapes
-            .iter()
-            .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains("of 1")))
-        {
-            return Ok(());
-        }
-        crate::e2e::support::worker_pause();
-    }
-    Err("page 1 should appear in the reader pane".into())
+    assert!(
+        waits_for_text(&ctx, &mut app, "of 1")?,
+        "page 1 should appear in the reader pane"
+    );
+    Ok(())
 }
 
 #[test]
