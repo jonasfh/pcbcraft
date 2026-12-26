@@ -70,6 +70,73 @@ pub(crate) fn symbol_outline(c: &Component, camera: Camera, rect: Rect) -> (Rect
     bounds.extend_with(center + Vec2::new(0.0, label_offset + 20.0));
     (drawn, bounds.expand(OUTLINE_MARGIN))
 }
+
+/// Screen anchors for a footprint's reference above and value below the silk.
+fn board_part_label_anchors(
+    f: &pcbcraft_doc::Footprint,
+    p: &Project,
+    boxes: Option<&(Vec<Pos2>, Vec<Pos2>)>,
+    camera: Camera,
+    rect: Rect,
+    gap: f32,
+) -> (Pos2, Pos2) {
+    if let Some((_, silk)) = boxes {
+        let top = silk.iter().fold(f32::INFINITY, |m, q| m.min(q.y));
+        let bottom = silk.iter().fold(f32::NEG_INFINITY, |m, q| m.max(q.y));
+        let mid = silk.iter().map(|q| q.x).sum::<f32>() / silk.len().max(1) as f32;
+        return (Pos2::new(mid, top - gap), Pos2::new(mid, bottom + gap));
+    }
+    let points = f
+        .drawing_points(p)
+        .into_iter()
+        .map(|point| point.rotate(-f.rotation))
+        .collect::<Vec<_>>();
+    let min = points
+        .iter()
+        .fold(Point::new(f64::INFINITY, f64::INFINITY), |m, q| {
+            Point::new(m.x.min(q.x), m.y.min(q.y))
+        });
+    let max = points
+        .iter()
+        .fold(Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY), |m, q| {
+            Point::new(m.x.max(q.x), m.y.max(q.y))
+        });
+    let label_x = (min.x + max.x) / 2.0;
+    let (top_y, bottom_y) = if camera.up {
+        (max.y, min.y)
+    } else {
+        (min.y, max.y)
+    };
+    let reference_at =
+        camera.screen(f.position.offset(Point::new(label_x, top_y)), rect) - Vec2::new(0.0, gap);
+    let value_at =
+        camera.screen(f.position.offset(Point::new(label_x, bottom_y)), rect) + Vec2::new(0.0, gap);
+    (reference_at, value_at)
+}
+
+/// Bounding rectangles of pads in screen space for label clearance.
+fn footprint_pad_screen_rects(
+    f: &pcbcraft_doc::Footprint,
+    camera: Camera,
+    rect: Rect,
+) -> Vec<Rect> {
+    f.pads
+        .iter()
+        .filter_map(|pad| {
+            let outline: Vec<Pos2> = pad
+                .outline_points()
+                .into_iter()
+                .map(|q| camera.screen(f.position.offset(q.rotate(-f.rotation)), rect))
+                .collect();
+            let mut bounds = Rect::NOTHING;
+            for q in outline {
+                bounds = bounds.union(Rect::from_center_size(q, Vec2::ZERO));
+            }
+            (bounds.width() > 0.0 && bounds.height() > 0.0).then(|| bounds.expand(1.0))
+        })
+        .collect()
+}
+
 mod board_art;
 mod context;
 pub(crate) mod gestures;
@@ -82,6 +149,7 @@ mod layout_art;
 pub(crate) const RULER_SIZE: f32 = 22.0;
 pub(crate) mod sheet;
 pub(crate) mod text_style;
+mod board_labels;
 mod underlay;
 mod wire_end_drag;
 
@@ -2837,6 +2905,44 @@ impl App {
                 );
             }
         }
+        let label_gap = board_labels::edge_gap_px(camera.zoom);
+        let mut label_work: Vec<(Id, board_labels::PartLabelDraft)> = Vec::new();
+        for f in p
+            .board
+            .footprints
+            .iter()
+            .filter(|f| self.part_shown(f) && self.part_labels_shown(f))
+        {
+            let Some(c) = p.component(f.component) else {
+                continue;
+            };
+            let boxes = Self::footprint_boxes(f, rect, camera);
+            let (ref_natural, val_natural) =
+                board_part_label_anchors(f, p, boxes.as_ref(), camera, rect, label_gap);
+            label_work.push((
+                f.id,
+                board_labels::PartLabelDraft {
+                    reference: c.reference.clone(),
+                    value: c.value.clone(),
+                    ref_natural,
+                    val_natural,
+                    pad_rects: footprint_pad_screen_rects(f, camera, rect),
+                },
+            ));
+        }
+        label_work.sort_by_key(|(id, _)| *id);
+        let label_plans = board_labels::layout_part_labels(
+            &label_work
+                .iter()
+                .map(|(_, draft)| draft.clone())
+                .collect::<Vec<_>>(),
+            camera.zoom,
+        );
+        let label_plan: std::collections::HashMap<Id, board_labels::PartLabelPlan> = label_work
+            .into_iter()
+            .zip(label_plans)
+            .map(|((id, _), plan)| (id, plan))
+            .collect();
         for f in stack.far_to_near(
             p.board.footprints.iter().filter(|f| self.part_shown(f)),
             |f| crate::stack_view::mount_copper(copper_count, f.board_side()),
@@ -2845,32 +2951,6 @@ impl App {
             let on_bottom = f.board_side() != Layer::Front;
             let mount = crate::stack_view::mount_copper(copper_count, f.board_side());
             let pad_alpha = stack.copper_alpha(mount);
-            let points = f
-                .drawing_points(p)
-                .into_iter()
-                .map(|point| point.rotate(-f.rotation))
-                .collect::<Vec<_>>();
-            let min = points
-                .iter()
-                .fold(Point::new(f64::INFINITY, f64::INFINITY), |m, p| {
-                    Point::new(m.x.min(p.x), m.y.min(p.y))
-                });
-            let max = points
-                .iter()
-                .fold(Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY), |m, p| {
-                    Point::new(m.x.max(p.x), m.y.max(p.y))
-                });
-            let label_x = (min.x + max.x) / 2.0;
-            // The reference reads above the part and the value below it on screen.
-            let (top_y, bottom_y) = if camera.up {
-                (max.y, min.y)
-            } else {
-                (min.y, max.y)
-            };
-            let reference_at = camera.screen(f.position.offset(Point::new(label_x, top_y)), rect)
-                - Vec2::new(0.0, 12.0);
-            let value_at = camera.screen(f.position.offset(Point::new(label_x, bottom_y)), rect)
-                + Vec2::new(0.0, 12.0);
             let silk_fade = stack.silk_alpha(on_bottom) * self.silk_view_alpha(on_bottom);
             let color = if let Some(kind) = self.compare_tint.get(&f.id).copied() {
                 self.compare_kind_color(kind)
@@ -3005,27 +3085,24 @@ impl App {
             }
             if self.part_labels_shown(f)
                 && let Some(c) = p.component(f.component)
+                && let Some(plan) = label_plan.get(&f.id)
             {
-                let (above, below) = boxes.as_ref().map_or((reference_at, value_at), |(_, y)| {
-                    let top = y.iter().fold(f32::INFINITY, |m, q| m.min(q.y));
-                    let bottom = y.iter().fold(f32::NEG_INFINITY, |m, q| m.max(q.y));
-                    let mid = y.iter().map(|q| q.x).sum::<f32>() / y.len().max(1) as f32;
-                    (Pos2::new(mid, top - 5.0), Pos2::new(mid, bottom + 4.0))
-                });
                 painter.text(
-                    above,
-                    Align2::CENTER_BOTTOM,
+                    plan.reference.at,
+                    plan.reference.align,
                     &c.reference,
                     role_font(TextRole::BoardReference, camera.zoom),
                     art.text.linear_multiply(silk_fade * lit),
                 );
-                painter.text(
-                    below,
-                    Align2::CENTER_TOP,
-                    &c.value,
-                    role_font(TextRole::BoardValue, camera.zoom),
-                    art.muted.linear_multiply(silk_fade * lit),
-                );
+                if let Some(value) = plan.value {
+                    painter.text(
+                        value.at,
+                        value.align,
+                        &c.value,
+                        role_font(TextRole::BoardValue, camera.zoom),
+                        art.muted.linear_multiply(silk_fade * lit),
+                    );
+                }
             }
             if self.selected == Some(f.id)
                 && let Some((_, courtyard)) = &boxes
