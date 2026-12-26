@@ -104,6 +104,7 @@ fn a_newcomer_finds_preferences_in_the_edit_menu_and_sees_every_page() -> Result
         "Preferences",
         "Appearance",
         "Language and units",
+        "Libraries",
         "Keys",
         "Assistant",
         "Look",
@@ -114,7 +115,13 @@ fn a_newcomer_finds_preferences_in_the_edit_menu_and_sees_every_page() -> Result
             "{words} is on screen"
         );
     }
-    for tab in ["Language and units", "Keys", "Assistant", "Appearance"] {
+    for tab in [
+        "Language and units",
+        "Libraries",
+        "Keys",
+        "Assistant",
+        "Appearance",
+    ] {
         tap_id(&ctx, &mut app, &format!("tab:{tab}"))?;
         assert!(paints_text_tall(&ctx, &mut app, tab)?, "{tab} page opens");
     }
@@ -497,6 +504,42 @@ fn a_newcomer_resets_a_page_to_its_defaults() -> Result<(), String> {
     assert!(app.preferences.dark, "Dark is back");
     assert!(app.preferences.grid, "Show grid is back");
     Ok(())
+}
+
+#[test]
+fn a_newcomer_adds_a_library_source_in_preferences() -> Result<(), String> {
+    let shelf = std::fs::canonicalize(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../library/tests/fixtures"),
+    )
+    .map(|p| p.to_string_lossy().into_owned())
+    .map_err(|e| format!("fixture shelf missing: {e}"))?;
+    let (ctx, mut app) = board();
+    open_tab(&ctx, &mut app, "Libraries")?;
+    let ready = waits_until(&ctx, &mut app, |app| {
+        app.library.sources.is_some() && app.library.pending.is_none()
+    });
+    if !ready {
+        return Err("the sources list never arrived".into());
+    }
+    type_into(
+        &ctx,
+        &mut app,
+        "textinput:Folder to add as a library source",
+        &shelf,
+    )?;
+    let listed = waits_until(&ctx, &mut app, |app| {
+        app.library_source_rows()
+            .iter()
+            .any(|r| r.folder.as_deref().is_some_and(|f| f.starts_with(&shelf)))
+    });
+    if listed {
+        Ok(())
+    } else {
+        Err(format!(
+            "the folder never joined the table: {}",
+            app.library.error
+        ))
+    }
 }
 
 #[test]

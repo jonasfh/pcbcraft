@@ -1,7 +1,7 @@
-//! Keeping the library list's source switches and the saved names of sources that are off in step.
+//! Libraries tab of Preferences and keeping the library list's source switches in step.
 //!
-//! Context: issue #1799. The switches are drawn on the Sources page of the Library tab
-//! (`library_workspace/sources.rs`). The four app wide sources are the ones the library list
+//! Context: issue #1799 and issue #319. The switches are drawn on the Sources page of the
+//! Library tab and on the Libraries tab here (`prefs_libraries`). The four app wide sources are the ones the library list
 //! already filters by: Built in, This project, Installed and the Open library. A linked folder
 //! that is off keeps a `folder:<path>` name, which this module leaves alone.
 //! Local rules: the names of sources that are off are kept, so they stay off after a restart.
@@ -11,13 +11,30 @@
 //! - crates/ui-egui/src/library_workspace/sources.rs (`FOLDER_PREFIX`)
 //!
 //! # Do not
-//! - Draw anything here; the Sources page owns the controls.
-use crate::App;
+//! - Change how a switch is saved; `library_source_set` owns that.
+use super::note;
+use crate::{App, theme};
+use pcbcraft_text::t;
 
 /// Stored names of the four sources, in the order of the list.
 const SOURCES: [&str; 4] = ["built_in", "project", "installed", "online"];
 
 impl App {
+    /// The Libraries tab: the same sources table as Library > Sources.
+    ///
+    /// # Rules
+    /// - A switch writes at once through `library_source_set`.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/library_workspace/sources.rs (`library_sources_ui`)
+    pub(super) fn prefs_libraries(&mut self, ui: &mut egui::Ui) {
+        note(ui, t!("prefs.libraries.note"));
+        ui.add_space(theme::SPACE[2]);
+        self.library_sources_poll(ui.ctx());
+        self.library_sources_toolbar(ui);
+        ui.add_space(theme::SPACE[2]);
+        self.library_sources_ui(ui);
+    }
     /// Copy the stored source switches to the library list's filter. Called at start and
     /// after Reset to defaults.
     ///

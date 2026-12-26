@@ -1,8 +1,9 @@
-//! The Sources page of the Library tab: where parts, symbols and footprints come from.
+//! The Sources page of the Library tab and the Libraries tab of Preferences: where parts,
+//! symbols and footprints come from.
 //!
-//! Context: issue #1799 and the approved mockup `library-sources`. This page replaces the old
-//! Libraries page, the Libraries tab of Preferences and the Library sources button of the Files
-//! page. The table lists This project, the built in parts, the installed libraries, every
+//! Context: issue #1799 and the approved mockup `library-sources`. The same table and add
+//! folder card are drawn by `library_sources_ui` on Library > Sources and in Edit >
+//! Preferences > Libraries. The table lists This project, the built in parts, the installed libraries, every
 //! folder the person linked and the online library. Each row has an On switch, a kind, its
 //! contents and its state. A linked folder also has Update and Remove.
 //!
@@ -352,11 +353,24 @@ impl App {
     pub(crate) fn library_sources_page(&mut self, ui: &mut egui::Ui) {
         let t = theme::tokens(ui.ctx());
         self.library_sources_poll(ui.ctx());
-        let rows = self.library_source_rows();
-        let selected = self.library_source_selected(&rows).map(|r| r.key);
         ui.label(fonts::display(t!("libws.sources.page_title")).color(t.text));
         ui.label(fonts::text(fonts::Role::Body, t!("libws.sources.page_caption")).color(t.muted));
         ui.add_space(theme::SPACE[2]);
+        self.library_sources_ui(ui);
+    }
+
+    /// The library sources table, add folder card and fetch option.
+    ///
+    /// # Rules
+    /// - A switch, Update and Remove act at once; nothing waits for a Done.
+    /// - Call `library_sources_poll` before this when the folder list may have changed.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/preferences/mod.rs (`prefs_libraries`)
+    pub(crate) fn library_sources_ui(&mut self, ui: &mut egui::Ui) {
+        let t = theme::tokens(ui.ctx());
+        let rows = self.library_source_rows();
+        let selected = self.library_source_selected(&rows).map(|r| r.key);
         let heads = [
             t!("libws.sources.col.on"),
             t!("libws.sources.col.source"),
