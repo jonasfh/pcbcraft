@@ -18,7 +18,7 @@ pub fn load_bytes(source: &str) -> Result<Vec<u8>, LoadError> {
         {
             let _ = source;
             return Err(LoadError::Failed(
-                "Fetching a datasheet needs the desktop app.".into(),
+                "Fetching a datasheet from the web cannot be used in the browser yet.".into(),
             ));
         }
         #[cfg(not(target_arch = "wasm32"))]

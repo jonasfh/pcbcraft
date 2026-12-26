@@ -610,7 +610,7 @@ schematic.paint_schematic.start_your_circuit = Start your circuit
 schematic.paint_schematic.press_a_to_add_a = Press A to add a symbol, or open the start screen for a worked example
 
 # library.rs request
-library.request.installed_library_browsing_is_available = Installed library browsing is available in the desktop build.
+library.request.installed_library_browsing_is_available = Installed library folders cannot be used in the browser yet.
 
 # library.rs search
 
@@ -2723,8 +2723,8 @@ web.loading.download = Downloading the app
 web.loading.compile = Preparing the app
 web.loading.start = Starting
 web.loading.slow = The first visit takes longest. The next visit loads from this browser's cache.
-web.needs_desktop = Some exports still need the desktop app. Open, Save and the main exports work in the browser through your file picker and downloads.
-web.limits = Browser version: edits are kept in this browser until the storage is cleared. Open picks a file and Save and Export download files. Some exports and library folders still need the desktop app.
+web.needs_desktop = This export cannot be used in the browser yet.
+web.limits = Browser version: edits are kept in this browser until the storage is cleared. Open picks a file and Save and Export download files.
 web.online_cross_origin_refused = This page cannot read the open library host. Online parts stay off; drop a symbol or footprint file to import it.
 web.source_key_kept = This key is kept in this browser's storage for this site, where any script of this page can read it.
 web.recovery.banner = Recovered your last session from this browser.

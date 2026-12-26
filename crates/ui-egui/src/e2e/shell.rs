@@ -1956,7 +1956,7 @@ fn a_newcomer_sees_the_mark_on_the_start_page() -> Result<(), String> {
 }
 
 #[test]
-fn a_newcomer_sees_that_exporting_needs_the_desktop_app() -> Result<(), String> {
+fn a_newcomer_in_the_browser_is_told_when_export_is_not_available_yet() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.browser = true;
@@ -1967,9 +1967,13 @@ fn a_newcomer_sees_that_exporting_needs_the_desktop_app() -> Result<(), String> 
         let tool = "export";
         app.tool_call(tool, json!({"path": "design.pcbcraft"}));
         assert!(
-            paints_text(&ctx, &mut app, "need the desktop app")?,
-            "{tool} should say it needs the desktop app: {}",
+            paints_text(&ctx, &mut app, "cannot be used in the browser yet")?,
+            "{tool} should say it is not available in the browser: {}",
             app.message
+        );
+        assert!(
+            !paints_text(&ctx, &mut app, "desktop app")?,
+            "the refusal does not send people to the desktop app"
         );
         assert!(
             !std::path::Path::new("design.pcbcraft").exists(),

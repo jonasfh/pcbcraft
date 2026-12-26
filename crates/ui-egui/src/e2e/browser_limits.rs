@@ -44,6 +44,38 @@ fn app_in(browser: bool) -> App {
 }
 
 #[test]
+fn a_newcomer_in_the_browser_reads_the_status_bar_without_desktop_only_wording() -> Result<(), String>
+{
+    let start = browser::start_message();
+    assert!(
+        !start.to_ascii_lowercase().contains("desktop app"),
+        "the opening status line: {start}"
+    );
+    let refusal = browser::refusal();
+    assert!(
+        !refusal.to_ascii_lowercase().contains("desktop app"),
+        "the export refusal line: {refusal}"
+    );
+    let mut app = app_in(true);
+    let ctx = egui::Context::default();
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        !paints_text(&ctx, &mut app, "desktop app")?,
+        "the status strip at start: {}",
+        app.message
+    );
+    app.tool_call("export", json!({"path": "x.pcbcraft"}));
+    assert!(
+        paints_text(&ctx, &mut app, "cannot be used in the browser yet")?,
+        "export refusal on screen: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_in_the_browser_is_told_the_truth_about_where_edits_go() -> Result<(), String> {
     let said = browser::start_message();
     assert!(
