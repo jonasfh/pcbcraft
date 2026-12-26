@@ -1,16 +1,14 @@
 //! Canvas gestures through `tool_modifiers::resolve`.
-//! Picks the [`Hit`], runs `App::run`, and updates hover, cursor and status from the same answer.
-//!
+//! Picks the [`Hit`] and runs `App::run`.
+//! Hover, cursor and status follow the same resolved answer.
 //! # Rules
 //! - Use the [`Held`] from the canvas, never raw egui modifiers.
 //! - Hover paint and cursors change only while the pointer is over the canvas.
-//!
 //! # Dependencies
 //! - crates/ui-egui/src/tool_modifiers.rs (resolver and table)
 //! - crates/ui-egui/src/hover_affordance.rs (animated outline)
 //! - crates/ui-egui/src/modifier_ui.rs (status hint text)
 //! - crates/ui-egui/src/canvas.rs (pickers such as `pick_pin`, `pick_pad`)
-//!
 //! # Do not
 //! - Add a gesture here without a row in `tool_modifiers::ROWS`.
 

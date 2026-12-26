@@ -1,18 +1,14 @@
 //! Animated hover outline for targets the active tool can act on.
-//! [`affordance_for`] returns a `Style` for the action. [`paint`] draws an [`Affordance`].
-//! [`cursor_for`] picks the cursor.
-//!
+//! [`affordance_for`] returns a `Style`. [`paint`] draws an [`Affordance`]. [`cursor_for`] picks the cursor.
 //! # Rules
 //! - Glow over 120 ms. The marching dash loops over 1.2 s. Wire pins pulse.
 //! - Sibling net segments glow faintly.
 //! - Reduce motion (#607) uses a static outline. Repaints run only during animation.
-//!
 //! # Dependencies
 //! - crates/ui-egui/src/tool_modifiers.rs
 //! - crates/ui-egui/src/canvas/gestures.rs
-//!
 //! # Do not
-//! - Read egui modifiers here; the caller passes the resolved action.
+//! - Read egui modifiers here. The caller passes the resolved action.
 //! - Request repaints outside [`paint`].
 
 use egui::{Color32, CursorIcon, Painter, Pos2, Shape, Stroke, Vec2};

@@ -1,23 +1,18 @@
-//! The Files tab home: tool bar, project header, Recent projects.
+//! The Files tab home: tool bar, project header and Recent projects.
 //!
-//! Context: the approved mockup `files` (design folder, page layouts section 2). The tool
-//! bar carries New, Open, Save, Import, Export and Open sample project. The header names the
-//! project and says whether it is saved. The cards live in `shape_cards.rs`, the aside tree in
-//! `tree.rs` and the Properties aside in `props.rs`.
-//! Local rules: every edit is an engine command through `App::run` with the board checks
-//! deferred to the worker (`with_deferred_checks`); a text field writes when it loses focus
-//! so a name typed key by key is one undo step; widths, heights and gaps come from `theme`.
+//! Context: approved mockup `files` in page layouts section 2.
+//!
+//! # Rules
+//! - Every edit is an engine command through `App::run` with deferred board checks.
+//! - A text field commits on focus loss so one name is one undo step.
+//! - Widths, heights and gaps come from `theme`.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/files_home.rs (state, probes, commands)
-//! - crates/ui-egui/src/ui_kit/card.rs
-//! - crates/ui-egui/src/ui_kit/rows.rs
-//! - crates/ui-egui/src/ui_kit/menu.rs
-//! - crates/ui-egui/src/ui_kit/empty_state.rs
 //!
 //! # Do not
-//! - Read a file here; the worker in `files_home.rs` does that.
-//! - Draw a button, row or card by hand; use the kit.
+//! - Read a file here. The worker in `files_home.rs` does that.
+//! - Draw a button, row or card by hand. Use the kit.
 use super::*;
 use crate::ui_kit::card::card_flush;
 use crate::ui_kit::empty_state::empty_state;
@@ -176,6 +171,12 @@ impl App {
     }
 
     /// The Recent projects card: one row per project with its Open button.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/ui_kit/card.rs
+    /// - crates/ui-egui/src/ui_kit/rows.rs
+    /// - crates/ui-egui/src/ui_kit/empty_state.rs
+    /// - crates/ui-egui/src/ui_kit/menu.rs
     pub(super) fn files_recent_card(&mut self, ui: &mut egui::Ui) {
         let mut open = None;
         let mut act: Option<(String, RecentAct)> = None;

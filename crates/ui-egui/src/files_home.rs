@@ -1,26 +1,18 @@
 //! Files workspace: state, worker, pages and commands.
 //! # Rules
 //! - Import and Export use the File menu registry and `file_dialogs.rs`.
-//! - Metadata loads on a worker.
 //! - Project settings use `project_settings/`.
-//! - Every string comes from the catalog (`crates/text/strings/en.txt`, keys `files.*`).
-//! - Pins and last-opened times live in `Preferences`. Board size is not edited here.
+//! - Every string uses `files.*` keys in `crates/text/strings/en.txt`.
+//! - Pins and last-opened times live in `Preferences`.
+//! - Board size is not edited here.
 //! # Dependencies
 //! - crates/ui-egui/src/workspace.rs
 //! - crates/ui-egui/src/file_dialogs.rs
-//! - crates/ui-egui/src/files_home/home.rs
-//! - crates/ui-egui/src/files_home/loading_view.rs
-//! - crates/ui-egui/src/files_home/shape_cards.rs
-//! - crates/ui-egui/src/files_home/tree.rs
-//! - crates/ui-egui/src/files_home/props.rs
-//! - crates/ui-egui/src/ui_kit/rows.rs
-//! - crates/ui-egui/src/ui_kit/button.rs
-//! - crates/ui-egui/src/ui_kit/empty_state.rs
 //! - crates/engine/src/recents.rs
 //! # Do not
 //! - Run a dialog's work here. Open the dialog instead.
 //! - Read a file or its metadata on the window thread.
-//! - In tests use an isolated settings folder via `UserConfig`. Never touch the real recents file.
+//! - In tests use an isolated `UserConfig` folder, not the real recents file.
 
 mod home;
 mod loading_view;
@@ -371,6 +363,9 @@ impl App {
     }
 
     /// Ask the worker thread for what is not known yet about the listed projects.
+    ///
+    /// # Rules
+    /// - Metadata loads on a worker thread, not the window thread.
     fn files_probe(&mut self, ctx: &egui::Context) {
         let listed = self.files_probe_paths();
         #[cfg(not(target_arch = "wasm32"))]
@@ -487,9 +482,7 @@ impl App {
         }
     }
 
-    /// The centre of the Files tab.
-    ///
-    /// Why: one place picks the page so the tool bar and keyboard agree.
+    /// The centre of the Files tab. One place picks the page so the tool bar and keyboard agree.
     ///
     /// # Rules
     /// - The page sits on the `ground` colour with 32 side and 24 top padding.
@@ -499,6 +492,7 @@ impl App {
     /// - crates/ui-egui/src/workspace.rs (`FilesWorkspace::center`)
     /// - crates/ui-egui/src/files_home/home.rs (`files_toolbar`, `files_recent_card`)
     /// - crates/ui-egui/src/files_home/shape_cards.rs (`files_home_page`)
+    /// - crates/ui-egui/src/files_home/loading_view.rs (`show`)
     ///
     /// # Do not
     /// - Draw the Library or Layers here.
