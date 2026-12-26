@@ -1,7 +1,7 @@
 //! Stories for the left aside, the workspace layouts, the library dock, the datasheet action and the
 //! breathing room around every dock and tab body.
 use super::super::*;
-use super::support::{frame, paints_text, paints_text_tall, scrolled_to};
+use super::support::{frame, paints_text, paints_text_tall, scrolled_to, tap_at};
 
 const SCREEN: Vec2 = Vec2::new(1440.0, 940.0);
 
@@ -597,52 +597,135 @@ fn a_newcomer_sets_up_a_four_layer_board_with_the_wizard() -> Result<(), String>
     Ok(())
 }
 
-fn window_covers_area(ctx: &egui::Context, app: &mut App, area_id: egui::Id) -> Result<(), String> {
-    let at = ctx
-        .memory(|m| m.area_rect(area_id))
-        .ok_or_else(|| format!("{area_id:?} should be on screen"))?
-        .center();
-    let run = |app: &mut App| {
-        let mut output = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    SCREEN,
-                )),
-                ..Default::default()
-            },
-            |ui| {
-                app.show(ui);
-                egui::Window::new("Overlap")
-                    .fixed_pos(at - egui::vec2(20.0, 20.0))
-                    .fixed_size(egui::vec2(200.0, 100.0))
-                    .show(ui.ctx(), |ui| {
-                        ui.label("A window over the control");
-                    });
-            },
-        );
-        output.textures_delta.clear();
-    };
-    run(app);
-    run(app);
+const OVERLAP_WINDOW: &str = "Overlap";
+
+fn overlap_window_rect(at: egui::Pos2) -> egui::Rect {
+    egui::Rect::from_min_size(at - egui::vec2(20.0, 20.0), egui::vec2(200.0, 100.0))
+}
+
+fn draw_with_overlap_window(ctx: &egui::Context, app: &mut App, at: egui::Pos2) {
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            ..Default::default()
+        },
+        |ui| {
+            app.show(ui);
+            egui::Window::new(OVERLAP_WINDOW)
+                .fixed_pos(overlap_window_rect(at).min)
+                .fixed_size(overlap_window_rect(at).size())
+                .show(ui.ctx(), |ui| {
+                    ui.label("A window over the control");
+                });
+        },
+    );
+    output.textures_delta.clear();
+}
+
+fn area_root_layer(ctx: &egui::Context, mut layer: egui::LayerId) -> egui::LayerId {
+    while let Some(parent) = ctx.memory(|m| m.areas().parent_layer(layer)) {
+        layer = parent;
+    }
+    layer
+}
+
+fn layer_belongs_to_area(ctx: &egui::Context, layer: egui::LayerId, area_id: egui::Id) -> bool {
+    let root = area_root_layer(ctx, layer);
+    if root.id == area_id {
+        return true;
+    }
+    let same_rect = ctx.memory(|m| {
+        m.area_rect(area_id)
+            .is_some_and(|want| m.area_rect(root.id).is_some_and(|got| got == want))
+    });
+    same_rect
+}
+
+fn assert_overlap_window_on_top(
+    ctx: &egui::Context,
+    probe: egui::Pos2,
+    card_area_id: egui::Id,
+) -> Result<(), String> {
     let top = ctx
-        .layer_id_at(at)
+        .layer_id_at(probe)
         .ok_or("something should be drawn over the control")?;
+    assert!(
+        !layer_belongs_to_area(ctx, top, card_area_id),
+        "the canvas card must not be on top where the window overlaps it"
+    );
     assert_ne!(
-        top.id, area_id,
-        "a window that overlaps the control is drawn over it"
+        top.order,
+        egui::Order::Background,
+        "the background card must not be the top layer where a window overlaps it"
     );
     assert_eq!(
-        ctx.layer_id_at(at).map(|l| l.order),
-        Some(egui::Order::Middle),
-        "the window, not the canvas card, is on top at the probe"
+        top.order,
+        egui::Order::Middle,
+        "a floating window is on top at the probe, not a menu or the card"
     );
-    let foreground_layer = egui::LayerId::new(egui::Order::Foreground, area_id);
+    let foreground_layer = egui::LayerId::new(egui::Order::Foreground, card_area_id);
     assert!(
         !ctx
             .memory(|m| m.areas().visible_layer_ids().contains(&foreground_layer)),
         "the card stays below menus and popups, which are Foreground"
     );
+    Ok(())
+}
+
+fn uncovered_card_point(card: egui::Rect, window: egui::Rect) -> Result<egui::Pos2, String> {
+    let inset = egui::vec2(6.0, 6.0);
+    for corner in [
+        card.left_top(),
+        card.right_top(),
+        card.left_bottom(),
+        card.right_bottom(),
+    ] {
+        let toward_center = (card.center() - corner) * 0.15;
+        let probe = corner + toward_center;
+        if card.contains(probe) && !window.contains(probe) {
+            return Ok(probe);
+        }
+    }
+    let fallback = card.left_top() + inset;
+    if card.contains(fallback) && !window.contains(fallback) {
+        return Ok(fallback);
+    }
+    Err("the overlap window should leave part of the card clickable".into())
+}
+
+fn window_covers_area(ctx: &egui::Context, app: &mut App, area_id: egui::Id) -> Result<(), String> {
+    let card_rect = ctx
+        .memory(|m| m.area_rect(area_id))
+        .ok_or_else(|| format!("{area_id:?} should be on screen"))?;
+    let at = card_rect.center();
+    draw_with_overlap_window(ctx, app, at);
+    draw_with_overlap_window(ctx, app, at);
+    assert_overlap_window_on_top(ctx, at, area_id)?;
+    let click = uncovered_card_point(card_rect, overlap_window_rect(at))?;
+    tap_at(ctx, app, click)?;
+    draw_with_overlap_window(ctx, app, at);
+    draw_with_overlap_window(ctx, app, at);
+    assert_overlap_window_on_top(ctx, at, area_id)?;
+    Ok(())
+}
+
+fn window_stays_on_top_when_card_appears_late(
+    ctx: &egui::Context,
+    app: &mut App,
+    area_id: egui::Id,
+    hide_card: impl FnOnce(&mut App),
+    show_card: impl FnOnce(&mut App),
+) -> Result<(), String> {
+    let at = ctx
+        .memory(|m| m.area_rect(area_id))
+        .ok_or_else(|| format!("{area_id:?} should be on screen"))?
+        .center();
+    hide_card(app);
+    settled(ctx, app);
+    show_card(app);
+    draw_with_overlap_window(ctx, app, at);
+    draw_with_overlap_window(ctx, app, at);
+    assert_overlap_window_on_top(ctx, at, area_id)?;
     Ok(())
 }
 
@@ -655,6 +738,20 @@ fn a_newcomer_sees_menus_and_windows_over_the_view_toggles() -> Result<(), Strin
     app.change_tab(Tab::Pcb);
     settled(&ctx, &mut app);
     window_covers_area(&ctx, &mut app, egui::Id::new("layout-view-toggles"))?;
+    window_stays_on_top_when_card_appears_late(
+        &ctx,
+        &mut app,
+        egui::Id::new("layout-view-toggles"),
+        |app| app.change_tab(Tab::Analyze),
+        |app| app.change_tab(Tab::Pcb),
+    )?;
     window_covers_area(&ctx, &mut app, egui::Id::new("fit-fab"))?;
+    window_stays_on_top_when_card_appears_late(
+        &ctx,
+        &mut app,
+        egui::Id::new("fit-fab"),
+        |app| app.change_tab(Tab::Board3d),
+        |app| app.change_tab(Tab::Pcb),
+    )?;
     Ok(())
 }
