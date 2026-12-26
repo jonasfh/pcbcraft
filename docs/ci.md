@@ -241,9 +241,19 @@ lines. The tracker is `wdunn001/pcbcraft`.
 - Offline by default. It reads a cached snapshot, `site/src/data/status-snapshot.json`
   (not committed). `--refresh` rewrites the snapshot with about 10 GitHub API requests
   (`GITHUB_TOKEN` is used when set); if the refresh fails the cached snapshot is used and
-  the output says `stale: true`.
-- A state is Built only with a merged pull request and a green run; Released only with a
-  release published after the merge. A feature with no `test:` evidence that matches a
+  the output says `stale: true`. `--no-network` refuses `--refresh` and reads git plus
+  the cached snapshot only.
+- Merge evidence comes from `git log --first-parent` of the checkout. Issue numbers
+  come from an `Issues:` line in the merge body, then `(#N)` in the subject. A snapshot
+  pull with the same merge sha fills the numbers when the commit message names none.
+- CI proof is the first completed green run on the merge commit or a later main commit.
+  The runs come from the snapshot. With no recorded runs, nothing counts as Built.
+- Releases come from `git tag --list 'v*'` and `git merge-base --is-ancestor`. With no
+  tags, `source.latest_release` is null and nothing is released.
+- The ROADMAP timeline replays `git log --format=%H%x09%cs -- ROADMAP.md`, one point
+  per day (last commit of the day), counting in-scope lines and checked lines.
+- A state is Built only with a merged pull request and a green run; Released only when
+  a release tag contains the merge. A feature with no `test:` evidence that matches a
   `#[test]` function is reported as `no-test`.
 - `--check FILE` validates a generated file against `site/src/data/status.schema.json`.
 - Tests use the recorded snapshot in `xtask/tests/fixtures/status/` and never touch the
@@ -340,8 +350,10 @@ From a checkout on the deploy runner (or any machine with the env file and ssh a
 
 ```
 DEPLOY_ENV_FILE=/path/to/env site/scripts/deploy.sh list
-DEPLOY_ENV_FILE=/path/to/env site/scripts/deploy.sh rollback          # previous release
-DEPLOY_ENV_FILE=/path/to/env site/scripts/deploy.sh rollback NAME     # a named release
+DEPLOY_ENV_FILE=/path/to/env \
+  site/scripts/deploy.sh rollback
+DEPLOY_ENV_FILE=/path/to/env \
+  site/scripts/deploy.sh rollback NAME
 ```
 
 A rollback is one atomic symlink swap and runs the same smoke check afterwards.
@@ -380,7 +392,8 @@ On Windows x86_64 with Rust (MSVC toolchain) and the .NET SDK:
 
 ```powershell
 dotnet tool install --global wix --version 5.0.2
-wix extension add -g WixToolset.UI.wixext/5.0.2 WixToolset.Util.wixext/5.0.2
+wix extension add -g WixToolset.UI.wixext/5.0.2 `
+  WixToolset.Util.wixext/5.0.2
 bash packaging/windows/make-icon.sh icons
 # or use committed assets/brand/generated/windows/pcbcraft.ico
 pwsh packaging/windows/package.ps1
