@@ -329,6 +329,11 @@ fn a_newcomer_adds_text_to_the_sheet() -> Result<(), String> {
         .find(|g| g.shape == "text" && g.text == "Power stage")
         .ok_or_else(|| format!("no note on the sheet: {}", app.message))?;
     assert_eq!(note.layer, "schematic", "the note belongs to the schematic");
+    assert!(
+        (note.width - 2.5).abs() < 1e-9,
+        "sheet text uses the readable default height, not the stroke default: {}",
+        note.width
+    );
     assert_eq!(app.project.graphics.len(), before + 1, "one note was added");
     assert!(
         matches!(app.tool, Tool::Select),
@@ -390,15 +395,13 @@ fn a_newcomer_places_nothing_for_an_empty_note() -> Result<(), String> {
 fn a_newcomer_draws_a_rectangle_on_the_sheet() -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Schematic);
     let before = app.project.graphics.len();
-    tap_strip(&ctx, &mut app, "icon:tool-add")?;
-    let rect_pos = painted_text_at(&ctx, &mut app, "Rectangle")?.ok_or("Rectangle not found")?;
-    click(&ctx, &mut app, rect_pos, Modifiers::NONE);
+    tap_strip(&ctx, &mut app, "icon:tool-box")?;
     assert!(
         matches!(
             app.tool,
             Tool::SheetShape(sheet_shape_tool::SheetShapeKind::Rect)
         ),
-        "Add then Rectangle arms the rectangle tool: {}",
+        "Box on the strip arms the rectangle tool: {}",
         app.message
     );
     let at1 = open_patch(&app);
@@ -448,5 +451,32 @@ fn a_newcomer_draws_a_rectangle_on_the_sheet() -> Result<(), String> {
         before,
         "one undo removes the rectangle"
     );
+    Ok(())
+}
+
+#[test]
+#[ignore = "refreshes docs/pr-88 sheet text preview images"]
+fn export_pr88_sheet_text_preview_pngs() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.tool_call("sample_design", json!({}));
+    for (name, width) in [("sheet-text-before.png", 0.25), ("sheet-text-after.png", 2.5)] {
+        app.project.graphics.retain(|g| g.shape != "text");
+        app.run(
+            "graphic.add",
+            json!({
+                "layer": "schematic",
+                "shape": "text",
+                "points": [{"x": 45.0, "y": 95.0}],
+                "width": width,
+                "text": "Power block",
+            }),
+        );
+        let png = pcbcraft_io::preview_png(&app.project, "schematic")?;
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/pr-88")
+            .join(name);
+        std::fs::write(&path, png).map_err(|e| e.to_string())?;
+    }
     Ok(())
 }

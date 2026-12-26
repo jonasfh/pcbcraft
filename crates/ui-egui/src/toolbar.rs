@@ -481,8 +481,9 @@ impl App {
     /// - crates/ui-egui/src/tool_modifiers.rs (tool tips)
     ///
     /// # Do not
-    /// - Put a drawing tool here: wires start at a pin and parts come from the Library.
+    /// - Put a strip drawing tool here: lines, boxes and sheet text stay on the strip.
     fn add_menu(&self) -> Vec<Item> {
+        use tool_modifiers::ToolKind;
         let entry = |id, icon, label: String, tip: String, armed, act| Item {
             id,
             icon,
@@ -539,6 +540,22 @@ impl App {
                 command_tip("schematic.place_port"),
                 matches!(self.tool, Tool::Port),
                 Act::Port,
+            ),
+            entry(
+                "tool-probe",
+                "focus",
+                t!("probe.tool"),
+                t!("probe.tool.tip"),
+                matches!(self.tool, Tool::Probe),
+                Act::Probe,
+            ),
+            entry(
+                "tool-pad",
+                "pad-smd",
+                t!("board.tool_strip.pad"),
+                self.tool_tip(t!("board.tool_strip.pad.tip"), ToolKind::Place, None),
+                matches!(self.tool, Tool::Pad),
+                Act::Pad,
             ),
         ]
     }

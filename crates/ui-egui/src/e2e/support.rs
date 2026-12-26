@@ -501,6 +501,8 @@ pub(crate) fn tap_strip(ctx: &egui::Context, app: &mut App, id: &str) -> Result<
             | "icon:tool-bus"
             | "icon:tool-busentry"
             | "icon:tool-port"
+            | "icon:tool-probe"
+            | "icon:tool-pad"
     );
     if in_add_menu && app.tab == Tab::Schematic {
         // The schematic keeps these under the Add menu, opened by its button.

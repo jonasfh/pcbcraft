@@ -54,7 +54,7 @@ impl App {
         };
         let text = self.sheet_text_input.trim().to_owned();
         if !text.is_empty() {
-            let width = self.project.page_settings_of(self.active_page).line_width;
+            let width = self.project.page_settings_of(self.active_page).text_size;
             self.run(
                 "graphic.add",
                 json!({

@@ -1109,6 +1109,24 @@ impl App {
         {
             self.end_route_drag(pos, camera.zoom);
         }
+        if response.drag_stopped_by(egui::PointerButton::Primary)
+            && matches!(
+                self.tool,
+                Tool::SheetShape(sheet_shape_tool::SheetShapeKind::Line)
+                    | Tool::SheetShape(sheet_shape_tool::SheetShapeKind::Rect)
+                    | Tool::SheetShape(sheet_shape_tool::SheetShapeKind::Circle)
+            )
+            && let (Some(from), Some(to)) = (
+                ui.input(|i| i.pointer.press_origin())
+                    .map(|p| camera.world(p, rect)),
+                cursor,
+            )
+            && from.distance(to) >= 0.5 / f64::from(camera.zoom)
+        {
+            if let Tool::SheetShape(kind) = self.tool {
+                self.sheet_shape_place_two(kind, from, to);
+            }
+        }
         let pressed_at = ui
             .input(|i| i.pointer.press_origin())
             .map(|p| camera.world(p, rect));

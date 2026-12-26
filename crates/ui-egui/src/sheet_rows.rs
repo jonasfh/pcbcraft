@@ -394,30 +394,57 @@ impl App {
         let page = self.active_page;
         ui.label(fonts::caption(t!("props.sheet.drawing.defaults")));
         let settings = self.project.page_settings_of(page);
-        let mut width = settings.line_width;
-        let spec = NumberSpec {
-            unit: "mm",
-            step: 0.05,
-            min: 0.05,
-            max: 10.0,
-            places: 2,
-            width: 110.0,
-        };
-        let label = if matches!(self.tool, Tool::SheetText) {
-            t!("library.graphic.text_size")
+        let text = matches!(self.tool, Tool::SheetText);
+        let mut value = if text {
+            settings.text_size
         } else {
-            t!("props.sheet.drawing.width")
+            settings.line_width
         };
-        let tip = if matches!(self.tool, Tool::SheetText) {
-            t!("props.sheet.drawing.width.tip")
+        let spec = if text {
+            NumberSpec {
+                unit: "mm",
+                step: 0.1,
+                min: 0.5,
+                max: 50.0,
+                places: 2,
+                width: 110.0,
+            }
         } else {
-            t!("props.sheet.drawing.width.tip")
+            NumberSpec {
+                unit: "mm",
+                step: 0.05,
+                min: 0.05,
+                max: 10.0,
+                places: 2,
+                width: 110.0,
+            }
+        };
+        let (label, tip, field) = if text {
+            (
+                t!("library.graphic.text_size"),
+                t!("props.sheet.drawing.text_size.tip"),
+                "text_size",
+            )
+        } else {
+            (
+                t!("props.sheet.drawing.width"),
+                t!("props.sheet.drawing.width.tip"),
+                "line_width",
+            )
         };
         let changed = form_row(ui, ROW, &label, None, None, |ui| {
-            number_field(ui, ("tool-line-width", page), &mut width, &spec, &label, &tip).changed()
+            number_field(
+                ui,
+                ("tool-draw-size", page, field),
+                &mut value,
+                &spec,
+                &label,
+                &tip,
+            )
+            .changed()
         });
         if changed {
-            self.set_page_setting(page, "line_width", &format!("{width}"));
+            self.set_page_setting(page, field, &format!("{value}"));
         }
     }
 
@@ -455,6 +482,36 @@ impl App {
         );
         if changed {
             self.set_page_setting(page, "line_width", &format!("{width}"));
+        }
+        let mut text_size = settings.text_size;
+        let text_spec = NumberSpec {
+            unit: "mm",
+            step: 0.1,
+            min: 0.5,
+            max: 50.0,
+            places: 2,
+            width: 110.0,
+        };
+        let text_changed = form_row(
+            ui,
+            ROW,
+            &t!("library.graphic.text_size"),
+            None,
+            None,
+            |ui| {
+                number_field(
+                    ui,
+                    ("page-text-size", page),
+                    &mut text_size,
+                    &text_spec,
+                    &t!("library.graphic.text_size"),
+                    &t!("props.sheet.drawing.text_size.tip"),
+                )
+                .changed()
+            },
+        );
+        if text_changed {
+            self.set_page_setting(page, "text_size", &format!("{text_size}"));
         }
         let draft_id = egui::Id::new(("page-line-colour", page));
         let mut commit: Option<String> = None;

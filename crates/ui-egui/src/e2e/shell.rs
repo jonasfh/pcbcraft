@@ -976,7 +976,7 @@ fn a_newcomer_draws_a_schematic_line_and_polygon() -> Result<(), String> {
 
 #[test]
 fn a_newcomer_boxes_a_block_of_the_schematic_and_names_it() -> Result<(), String> {
-    use super::modifiers::click;
+    use super::modifiers::{click, screen_of};
     use super::support::{tap_strip, type_into};
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
@@ -1018,15 +1018,30 @@ fn a_newcomer_boxes_a_block_of_the_schematic_and_names_it() -> Result<(), String
         "Box arms the sheet rectangle tool: {}",
         app.message
     );
-    app.canvas_click(corner_a, 10.0);
-    app.canvas_click(corner_b, 10.0);
-    assert!(
-        app.project.graphics.iter().any(|g| {
-            g.layer == "schematic" && g.shape == "rect"
-        }),
-        "a rectangle frames the parts: {}",
-        app.message
+    let (from_screen, to_screen) = (screen_of(&app, corner_a), screen_of(&app, corner_b));
+    click(&ctx, &mut app, from_screen, egui::Modifiers::NONE);
+    click(&ctx, &mut app, to_screen, egui::Modifiers::NONE);
+    let rect = app
+        .project
+        .graphics
+        .iter()
+        .find(|g| g.layer == "schematic" && g.shape == "rect")
+        .ok_or_else(|| format!("a rectangle frames the parts: {}", app.message))?;
+    let snapped_a = crate::canvas::snap(corner_a);
+    let snapped_b = crate::canvas::snap(corner_b);
+    let (lo_x, hi_x) = (snapped_a.x.min(snapped_b.x), snapped_a.x.max(snapped_b.x));
+    let (lo_y, hi_y) = (snapped_a.y.min(snapped_b.y), snapped_a.y.max(snapped_b.y));
+    assert_eq!(
+        rect.points.as_slice(),
+        &[snapped_a, snapped_b],
+        "the box uses the dragged corners on the sheet"
     );
+    for part in &parts {
+        assert!(
+            part.x >= lo_x && part.x <= hi_x && part.y >= lo_y && part.y <= hi_y,
+            "each sample part sits inside the box"
+        );
+    }
     tap_strip(&ctx, &mut app, "icon:tool-text")?;
     let note_at = Point::new(corner_a.x, corner_a.y - 4.0);
     let screen = super::modifiers::screen_of(&app, note_at);
@@ -1048,15 +1063,16 @@ fn a_newcomer_boxes_a_block_of_the_schematic_and_names_it() -> Result<(), String
             >= before + 2,
         "both shapes are on the sheet"
     );
-    let png = pcbcraft_io::preview_png(&app.project, "schematic")
+    let svg = pcbcraft_io::svg(&app.project, "schematic")
         .map_err(|e| format!("the schematic plot should succeed: {e}"))?;
     assert!(
-        png.len() > 100
-            && png.first().copied() == Some(0x89)
-            && png.get(1).copied() == Some(b'P')
-            && png.get(2).copied() == Some(b'N')
-            && png.get(3).copied() == Some(b'G'),
-        "the plot shows the new box and heading"
+        svg.contains("Power block"),
+        "the vector plot names the block"
+    );
+    assert!(
+        svg.contains(&format!("{},{}", snapped_a.x, snapped_a.y))
+            && svg.contains(&format!("{},{}", snapped_b.x, snapped_b.y)),
+        "the vector plot draws the box at the dragged corners"
     );
     Ok(())
 }
