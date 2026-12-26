@@ -81,6 +81,9 @@ fn check_file_contains(path: &Path, needle: &str, label: &str, problems: &mut Ve
         return;
     };
     if !text.contains(needle) {
-        problems.push(format!("{}: {label} must contain `{needle}`", path.display()));
+        problems.push(format!(
+            "{}: {label} must contain `{needle}`",
+            path.display()
+        ));
     }
 }

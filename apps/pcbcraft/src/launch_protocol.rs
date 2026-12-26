@@ -110,7 +110,7 @@ fn percent_decode(input: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_open_url, OpenPath};
+    use super::{OpenPath, parse_open_url};
     use std::path::PathBuf;
 
     #[test]

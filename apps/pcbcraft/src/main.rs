@@ -17,7 +17,10 @@
 
 mod distributor_http;
 mod host;
-#[expect(dead_code, reason = "OS URL handler wiring waits on Craft Launcher authorization in issue 14")]
+#[expect(
+    dead_code,
+    reason = "OS URL handler wiring waits on Craft Launcher authorization in issue 14"
+)]
 mod launch_protocol;
 // The transport behind the Library tab's Online source. Its background read and
 // cache purge helpers are for the settings page and are not called yet.
@@ -331,9 +334,7 @@ mod tests {
         let bare = first_bare_word(&words(&path_arg)).ok_or("expected a bare project path")?;
         let project = pcbcraft_io::load_for_open(Path::new(&bare))?;
         let mut session = pcbcraft_engine::Session::default();
-        session
-            .open_project(project)
-            .map_err(|e| e.to_string())?;
+        session.open_project(project).map_err(|e| e.to_string())?;
         Ok(())
     }
 
