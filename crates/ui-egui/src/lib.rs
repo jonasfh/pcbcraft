@@ -36,6 +36,7 @@ mod browser;
 pub mod browser_recovery;
 mod bus_entry_tool;
 mod canvas;
+pub mod cloud;
 mod contrast;
 mod datasheet;
 mod datasheet_reader;
@@ -1657,6 +1658,13 @@ pub struct App {
     recovery_dir: Option<std::path::PathBuf>,
     /// Roster row for everyone else in a collaborative room.
     presence_bar: craft_ui::presence::PresenceBar,
+    pub cloud: cloud::CloudFiles,
+    pub(crate) cloud_sent: cloud::Sent,
+    pub share: craft_ui::share::ShareDialog,
+    pub cloud_save_window: bool,
+    pub cloud_browse: bool,
+    pub design_uid: u64,
+    pub(crate) cloud_open_url: Option<Box<dyn Fn(&str)>>,
     /// The browser build reloaded a design from page storage; show the top banner.
     browser_recovery_banner: bool,
     /// Remove `recovery` from page storage on the next `save` call.
@@ -2551,6 +2559,13 @@ impl App {
             recovery_offer,
             recovery_dir: recovery,
             presence_bar: presence_bar::new_presence_bar(),
+            cloud: cloud::CloudFiles::new(),
+            cloud_sent: HashMap::new(),
+            share: craft_ui::share::ShareDialog::new(),
+            cloud_save_window: false,
+            cloud_browse: false,
+            design_uid: 1,
+            cloud_open_url: None,
             browser_recovery_banner: false,
             browser_recovery_forget: false,
             sheet_text_position: None,
@@ -4192,6 +4207,24 @@ impl App {
                                     t!("dialogs.start_home.type_a_path_or_pick.tip")
                                 },
                             );
+                            if cloud::available(self) {
+                                ui.add_space(18.0);
+                                ui.label(
+                                    egui::RichText::new(t!("cloud.section_title"))
+                                        .size(14.0)
+                                        .strong(),
+                                );
+                                if self.cloud_browse {
+                                    cloud::open_page(self, ui);
+                                } else if ui
+                                    .button(t!("cloud.browse"))
+                                    .on_hover_text(t!("cloud.browse.tip"))
+                                    .clicked()
+                                {
+                                    self.cloud_browse = true;
+                                    cloud::start(self);
+                                }
+                            }
                             if !self.browser && !self.recent_designs.is_empty() {
                                 ui.add_space(18.0);
                                 ui.label(
@@ -8479,6 +8512,9 @@ impl App {
             return;
         }
         self.webfs_frame(&ctx);
+        cloud::pump(self, &ctx);
+        cloud::conflict_modal(self, &ctx);
+        cloud::save_window(self, &ctx);
         self.file_shortcuts(&ctx);
         self.shortcuts(&ctx);
         if self.compare_open {
