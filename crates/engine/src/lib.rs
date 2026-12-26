@@ -13528,6 +13528,11 @@ fn run_command_part_3(
                 .find(|n| n.id == a.id)
                 .ok_or_else(missing)?
                 .private;
+            if is_private && Project::is_power_net_name(&a.name) {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a power net name".into(),
+                ));
+            }
             if !is_private
                 && p.nets
                     .iter()

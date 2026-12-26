@@ -2717,7 +2717,9 @@ impl App {
                         len = skipped.len()
                     );
                 }
-                if let Some(id) = v.pointer("/result/id").and_then(Value::as_u64) {
+                if command != "net.set_private"
+                    && let Some(id) = v.pointer("/result/id").and_then(Value::as_u64)
+                {
                     if self.selected != Some(id) {
                         self.selected_unit = 1;
                     }

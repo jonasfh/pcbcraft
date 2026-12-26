@@ -5972,13 +5972,32 @@ impl Project {
         }
         pages.into_iter().collect()
     }
+    /// True when `name` is a standard power or ground rail name.
+    pub fn is_power_net_name(name: &str) -> bool {
+        let n = name.trim().to_ascii_uppercase();
+        let n = n.trim_start_matches('+');
+        if n.is_empty() || n == "UNASSIGNED" {
+            return false;
+        }
+        if n.starts_with("GND") || matches!(n, "VSS" | "0V" | "EARTH" | "AGND" | "DGND" | "PGND") {
+            return true;
+        }
+        let digit_v = n.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && n.chars().any(|c| c == 'V')
+            && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '.');
+        n.starts_with("VCC")
+            || n.starts_with("VDD")
+            || matches!(n, "VBUS" | "VIN" | "VBAT" | "V")
+            || digit_v
+    }
     /// True when `net` may be set private: nets carrying power symbols, global
-    /// labels or hierarchy ports are always public.
+    /// labels, hierarchy ports or power rail names are always public.
     pub fn net_allows_private(&self, net: Id) -> bool {
-        !self
-            .labels
-            .iter()
-            .any(|l| l.net == net && (l.kind == "power" || l.kind == "global"))
+        !Self::is_power_net_name(self.net_name(net))
+            && !self
+                .labels
+                .iter()
+                .any(|l| l.net == net && (l.kind == "power" || l.kind == "global"))
             && !self.ports.iter().any(|p| p.net == net)
     }
     fn schematic_wire_page(&self, wire: &Wire) -> Option<Id> {

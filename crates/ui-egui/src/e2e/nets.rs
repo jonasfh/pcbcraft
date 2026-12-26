@@ -745,6 +745,10 @@ fn a_newcomer_sets_a_net_private_and_a_same_named_net_on_another_page_stays_apar
         paints_text(&ctx, &mut app, "private")?,
         "the tree and net list mark the private net"
     );
+    assert!(
+        paints_text(&ctx, &mut app, "Private")?,
+        "toggling Private keeps the net selected in Properties"
+    );
 
     // Placing a same-named label on Page 1 must create a separate public net.
     let r2_pos = app.project.components[1]
@@ -781,7 +785,7 @@ fn a_newcomer_sets_a_net_private_and_a_same_named_net_on_another_page_stays_apar
         json!({"net": span_id, "pins": [{"component": r1, "pin": "2"}, {"component": r2, "pin": "2"}]}),
     );
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    tap_id(&ctx, &mut app, "button:SPAN")?;
+    app.tree.selected_key = Some(format!("nets/net:{span_id}"));
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_properties(&ctx, &mut app, "checkbox:Private")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
