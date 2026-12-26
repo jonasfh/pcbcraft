@@ -3,6 +3,6 @@ type: feature
 area: ui-egui
 issues: [367]
 user_visible: true
-docs: n/a: parallel shading rules live in the existing raster module header
+docs: [crates/ui-egui/src/board3d/raster.rs]
 summary: Large 3D board views raster depth and shade rows in parallel bands on native builds.
 ---
