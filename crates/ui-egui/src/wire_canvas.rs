@@ -466,7 +466,7 @@ impl App {
         let mut keep = true;
         let mut apply_net = None::<Id>;
         let mut apply_new = false;
-        egui::Window::new("Choose a net")
+        egui::Window::new(t!("wire.pick.title"))
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
@@ -629,7 +629,7 @@ impl App {
         };
         let mut keep = true;
         let mut apply = false;
-        egui::Window::new("Name the bus")
+        egui::Window::new(t!("wire.bus.title"))
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {

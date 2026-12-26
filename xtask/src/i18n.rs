@@ -174,6 +174,22 @@ pub fn hardcoded_literals(source: &str) -> usize {
     count
 }
 
+/// `Window::new` titles that are still string literals (not `t!(…)`).
+pub fn hardcoded_window_titles(source: &str) -> usize {
+    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    let mut count = 0;
+    let mut rest = code;
+    const PREFIX: &str = "Window::new(";
+    while let Some(at) = rest.find(PREFIX) {
+        let after = rest[at + PREFIX.len()..].trim_start();
+        if after.starts_with('"') {
+            count += 1;
+        }
+        rest = &rest[at + PREFIX.len()..];
+    }
+    count
+}
+
 /// Catalog lookups in `text`: `t!(` calls and `catalog.get(` calls.
 fn lookups(text: &str) -> usize {
     let bytes = text.as_bytes();
@@ -321,6 +337,14 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
             .next()
             .unwrap_or(path)
             .to_owned();
+        if matches!(short.as_str(), "setup_wizard.rs" | "wire_canvas.rs") {
+            let titles = hardcoded_window_titles(source);
+            if titles > 0 {
+                problems.push(format!(
+                    "{short}: {titles} Window::new title still uses a string literal"
+                ));
+            }
+        }
         let literal = hardcoded_literals(source);
         if literal > 0 {
             now.insert(("literals".into(), short.clone()), literal);
@@ -428,6 +452,23 @@ mod tests {
     }
 
     #[test]
+    fn setup_wizard_and_wire_dialogs_use_catalog_window_titles() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join("crates/ui-egui/src");
+        for name in ["setup_wizard.rs", "wire_canvas.rs"] {
+            let source = std::fs::read_to_string(root.join(name)).unwrap_or_else(|e| {
+                panic!("{name}: {e}");
+            });
+            assert_eq!(
+                hardcoded_window_titles(&source),
+                0,
+                "{name} still has Window::new string literals"
+            );
+        }
+    }
+
     fn the_ratchet_fails_on_a_rise_and_on_a_fall() -> Result<(), String> {
         let file = parse_ratchet("missing | de | 5\n# c\nunused | keys | 2\n")?;
         let mut now = BTreeMap::new();
