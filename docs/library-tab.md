@@ -100,7 +100,8 @@ closed, so the part list stays in view; click a card title to open it.
 ## Searching distributors
 
 With a key stored, the part search in the dock also asks that distributor. Its cards are listed first
-and name it as their source, with stock and the first price break.
+and name it as their source, with stock and the first price break. Every part in an answer has its
+own card.
 
 - With no key stored the dock builds no distributor source and shows no error.
 - Answers are kept on disk in the app's own cache folder, each with the date it was taken, and the
