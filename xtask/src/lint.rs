@@ -220,8 +220,8 @@ pub fn releasing_guide(root: &Path) -> Result<(), String> {
     let workflow_text = std::fs::read_to_string(&release_yml)
         .map_err(|e| format!("{}: {e}", release_yml.display()))?;
     let flow = check_workflow(&workflow_text).map_err(|e| format!("release.yml: {e}"))?;
-    let guide_text = std::fs::read_to_string(&guide)
-        .map_err(|e| format!("{}: {e}", guide.display()))?;
+    let guide_text =
+        std::fs::read_to_string(&guide).map_err(|e| format!("{}: {e}", guide.display()))?;
     let ci_text = std::fs::read_to_string(&ci).map_err(|e| format!("{}: {e}", ci.display()))?;
     let contributing_text = std::fs::read_to_string(&contributing)
         .map_err(|e| format!("{}: {e}", contributing.display()))?;
@@ -502,9 +502,9 @@ mod tests {
     }
 
     #[test]
-    fn releasing_guide_matches_the_repo_release_workflow() {
+    fn releasing_guide_matches_the_repo_release_workflow() -> Result<(), String> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        releasing_guide(&root).expect("releasing guide check");
+        releasing_guide(&root)
     }
 
     #[test]

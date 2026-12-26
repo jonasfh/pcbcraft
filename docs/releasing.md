@@ -41,12 +41,12 @@ The `draft` job needs `verify`, `dist`, and `source` to finish. A prerelease tag
 
 Use the draft release page and the Actions run for the tag. Every item should be checkable before you click **Publish release**.
 
-- [ ] **Version:** Tag name matches the workspace version (the `verify` job already enforced this; confirm on the draft title).
-- [ ] **CI:** **CI result** was green on the tagged commit on `main` (open the commit on GitHub and check the required check).
-- [ ] **Artifacts:** Every expected file is attached (Linux per arch, Windows, macOS, web zip, both source archives). Compare against the list in [ci.md](ci.md).
-- [ ] **Checksums:** `SHA256SUMS.txt` is present. Verify at least one archive locally with `sha256sum -c SHA256SUMS.txt` (or equivalent) after download.
-- [ ] **Notes:** Read the generated release notes; edit on the draft if needed before publish.
-- [ ] **Signing:** Confirm whether Windows and macOS builds were signed in CI (repository signing secrets). Unsigned builds are expected until certificates are configured; see [ci.md](ci.md) and issue #100.
+- **Version:** Tag name matches the workspace version (the `verify` job already enforced this; confirm on the draft title).
+- **CI:** **CI result** was green on the tagged commit on `main` (open the commit on GitHub and check the required check).
+- **Artifacts:** Every expected file is attached (Linux per arch, Windows, macOS, web zip, both source archives). Compare against the list in [ci.md](ci.md).
+- **Checksums:** `SHA256SUMS.txt` is present. Verify at least one archive locally with `sha256sum -c SHA256SUMS.txt` (or equivalent) after download.
+- **Notes:** Read the generated release notes; edit on the draft if needed before publish.
+- **Signing:** Confirm whether Windows and macOS builds were signed in CI (repository signing secrets). Unsigned builds are expected until certificates are configured; see [ci.md](ci.md) and issue #100.
 
 ## Publish
 
