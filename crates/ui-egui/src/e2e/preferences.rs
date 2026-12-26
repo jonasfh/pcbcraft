@@ -227,7 +227,10 @@ fn a_newcomer_sees_the_language_follow_the_system_and_can_change_it() -> Result<
     for _ in 0..2 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    assert_eq!(app.preferences.language, "system", "Language starts on system");
+    assert_eq!(
+        app.preferences.language, "system",
+        "Language starts on system"
+    );
     assert!(
         paints_text_tall(&ctx, &mut app, "Datei")?,
         "system German shows in the shell before Preferences"
@@ -269,7 +272,10 @@ fn a_newcomer_sees_the_language_follow_the_system_and_can_change_it() -> Result<
     for _ in 0..2 {
         frame(&ctx, &mut again, vec![], egui::Modifiers::NONE);
     }
-    assert_eq!(again.preferences.language, "system", "System default is stored");
+    assert_eq!(
+        again.preferences.language, "system",
+        "System default is stored"
+    );
     assert!(
         paints_text_tall(&ctx, &mut again, "Datei")?,
         "system German returns when the person picks System default"
