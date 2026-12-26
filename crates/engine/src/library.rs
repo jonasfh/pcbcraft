@@ -1554,7 +1554,11 @@ mod tests {
                 "vendor {slot} survived every parallel write"
             );
         }
-        assert_eq!(load_sources(config.as_ref()).len(), 8, "all eight sources merged");
+        assert_eq!(
+            load_sources(config.as_ref()).len(),
+            8,
+            "all eight sources merged"
+        );
         Ok(())
     }
 

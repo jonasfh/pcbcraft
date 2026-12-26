@@ -8637,11 +8637,7 @@ mod tests {
                 break;
             }
         }
-        assert!(
-            removed,
-            "removal reports back: {}",
-            app.library.notice
-        );
+        assert!(removed, "removal reports back: {}", app.library.notice);
         let saved = std::fs::read_to_string(file).map_err(|_| "config vanished")?;
         assert!(
             !saved.contains(&shelf),
