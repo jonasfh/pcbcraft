@@ -2,18 +2,19 @@
 //!
 //! Context: called once from `drc` in `lib.rs` after stub length. Flags joints
 //! where two track segments on the same net and layer meet with an internal
-//! angle below ninety degrees, which can trap etchant.
+//! angle below ninety degrees, which can trap etchant. Rectangular pad joins
+//! use the same angle limit where a track meets the pad edge.
 //!
 //! Local rules:
 //! - Only straight `Track` segments; arc tracks are skipped until arc tangents
 //!   are defined here.
 //! - Endpoints closer than `NODE_MERGE_MM` are one junction.
 //! - Collinear continuation (zero turn) never reports.
-//! - One finding per unordered track pair at a junction.
+//! - One finding per unordered track pair at a junction, and per track and pad.
 //!
-//! Dependencies: `Track` in `crates/doc/src/lib.rs`, `Point` in geom.
-use super::Finding;
-use pcbcraft_doc::{Id, Layer, Project, Track};
+//! Dependencies: `Track`, `Footprint` in `crates/doc/src/lib.rs`, `Point` in geom.
+use super::{Finding, inside};
+use pcbcraft_doc::{Id, Layer, Pad, Project, Track};
 use pcbcraft_geom::Point;
 use std::collections::BTreeSet;
 
@@ -55,7 +56,165 @@ fn internal_angle_deg(ax: f64, ay: f64, bx: f64, by: f64) -> Option<f64> {
         return None;
     }
     let between = (ax * bx + ay * by).clamp(-1.0, 1.0).acos().to_degrees();
-    Some(between)
+    Some(between.min(180.0 - between))
+}
+
+fn is_sharp_rect_pad(pad: &Pad) -> bool {
+    let Some(g) = pad.geometry.as_ref() else {
+        return false;
+    };
+    g.shape == "rect" && g.roundrect_ratio.unwrap_or(0.0) <= 1e-9
+}
+
+fn pad_outline_world(
+    footprint: &pcbcraft_doc::Footprint,
+    pad: &Pad,
+) -> Vec<Point> {
+    pad.outline_points()
+        .into_iter()
+        .map(|p| footprint.position.offset(p.rotate(-footprint.rotation)))
+        .collect()
+}
+
+fn segment_cross_t(a: Point, b: Point, c: Point, d: Point) -> Option<f64> {
+    let rx = b.x - a.x;
+    let ry = b.y - a.y;
+    let sx = d.x - c.x;
+    let sy = d.y - c.y;
+    let denom = rx * sy - ry * sx;
+    if denom.abs() <= 1e-15 {
+        return None;
+    }
+    let t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / denom;
+    let u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / denom;
+    if t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0 {
+        Some(t)
+    } else {
+        None
+    }
+}
+
+fn entry_on_rect_pad(
+    from_outside: Point,
+    pad_end: Point,
+    outline: &[Point],
+) -> Option<(Point, usize)> {
+    if outline.len() < 2 || inside(from_outside, outline) {
+        return None;
+    }
+    if !inside(pad_end, outline) && pad_end.distance(from_outside) <= NODE_MERGE_MM {
+        return None;
+    }
+    if !inside(pad_end, outline) {
+        return None;
+    }
+    let mut best: Option<(f64, Point, usize)> = None;
+    for i in 0..outline.len().saturating_sub(1) {
+        let c = outline[i];
+        let d = outline[i + 1];
+        let Some(t) = segment_cross_t(from_outside, pad_end, c, d) else {
+            continue;
+        };
+        if t <= NODE_MERGE_MM {
+            continue;
+        }
+        let hit = Point::new(
+            from_outside.x + t * (pad_end.x - from_outside.x),
+            from_outside.y + t * (pad_end.y - from_outside.y),
+        );
+        let replace = best.as_ref().is_none_or(|(bt, _, _)| t < *bt);
+        if replace {
+            best = Some((t, hit, i));
+        }
+    }
+    best.map(|(_, hit, edge)| (hit, edge))
+}
+
+fn edge_direction_into_pad(v0: Point, v1: Point, outline: &[Point]) -> Option<(f64, f64)> {
+    let dx = v1.x - v0.x;
+    let dy = v1.y - v0.y;
+    let len = dx.hypot(dy);
+    if len <= NODE_MERGE_MM {
+        return None;
+    }
+    let mut nx = -dy / len;
+    let mut ny = dx / len;
+    let mid = Point::new((v0.x + v1.x) / 2.0, (v0.y + v1.y) / 2.0);
+    let probe = mid.offset(Point::new(nx * 0.01, ny * 0.01));
+    if !inside(probe, outline) {
+        nx = -nx;
+        ny = -ny;
+    }
+    Some((nx, ny))
+}
+
+fn acute_rect_pad_findings(
+    project: &Project,
+    seen: &mut BTreeSet<(Id, Id)>,
+) -> Vec<Finding> {
+    let mut result = vec![];
+    for layer in [Layer::Front, Layer::Back] {
+        for track in project.board.tracks.iter().filter(|t| t.layer == layer && t.arc.is_none()) {
+            for &(end, other) in &[(track.start, track.end), (track.end, track.start)] {
+                let (dx, dy, len) = direction_from(end, other);
+                if len <= NODE_MERGE_MM {
+                    continue;
+                }
+                for footprint in &project.board.footprints {
+                    for pad in &footprint.pads {
+                        if pad.net != Some(track.net) || !is_sharp_rect_pad(pad) {
+                            continue;
+                        }
+                        if !footprint.pad_on_copper(pad, layer) {
+                            continue;
+                        }
+                        let outline = pad_outline_world(footprint, pad);
+                        let Some((hit, edge)) = entry_on_rect_pad(other, end, &outline) else {
+                            continue;
+                        };
+                        let v0 = outline[edge];
+                        let v1 = outline[edge + 1];
+                        let Some((ex, ey)) = edge_direction_into_pad(v0, v1, &outline) else {
+                            continue;
+                        };
+                        let Some(angle) = internal_angle_deg(dx, dy, ex, ey) else {
+                            continue;
+                        };
+                        if angle + 1e-6 >= MIN_INTERNAL_ANGLE_DEG {
+                            continue;
+                        }
+                        let key = if track.id <= footprint.id {
+                            (track.id, footprint.id)
+                        } else {
+                            (footprint.id, track.id)
+                        };
+                        if !seen.insert(key) {
+                            continue;
+                        }
+                        let pad_label = pad.number.as_str();
+                        result.push(Finding {
+                            code: "acute_angle",
+                            severity: project.rule_severity("acute_angle", "warning"),
+                            message: format!(
+                                "{}: track {} meets pad {} on {} at ({:.3}, {:.3}) with a {:.1}° corner; at least {:.0}° is easier to etch; try track.round_corners",
+                                project.net_name(track.net),
+                                track.id,
+                                pad_label,
+                                footprint.id,
+                                hit.x,
+                                hit.y,
+                                angle,
+                                MIN_INTERNAL_ANGLE_DEG,
+                            ),
+                            objects: vec![track.id, footprint.id],
+                            hint: None,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    result
 }
 
 /// `acute_angle` findings for every track joint sharper than ninety degrees.
@@ -124,7 +283,7 @@ pub(crate) fn acute_angle_findings(project: &Project) -> Vec<Finding> {
                             code: "acute_angle",
                             severity: project.rule_severity("acute_angle", "warning"),
                             message: format!(
-                                "{}: tracks {} and {} meet at ({:.3}, {:.3}) with a {:.1}° corner; at least {:.0}° is easier to etch",
+                                "{}: tracks {} and {} meet at ({:.3}, {:.3}) with a {:.1}° corner; at least {:.0}° is easier to etch; try track.round_corners",
                                 project.net_name(net),
                                 id_a,
                                 id_b,
@@ -141,6 +300,7 @@ pub(crate) fn acute_angle_findings(project: &Project) -> Vec<Finding> {
             }
         }
     }
+    result.extend(acute_rect_pad_findings(project, &mut seen));
     result
 }
 
@@ -148,10 +308,11 @@ pub(crate) fn acute_angle_findings(project: &Project) -> Vec<Finding> {
 mod tests {
     use super::super::Finding;
     use super::super::drc;
-    use pcbcraft_doc::{Id, Layer, Net, Track};
+    use pcbcraft_doc::{Footprint, Id, Layer, Net, Pad, Project, Track, component_template};
     use pcbcraft_geom::Point;
+    use pcbcraft_library::FootprintPad;
 
-    fn track(p: &mut pcbcraft_doc::Project, id: Id, a: Point, b: Point) {
+    fn track(p: &mut Project, id: Id, a: Point, b: Point) {
         p.board.tracks.push(Track {
             id,
             net: 1,
@@ -164,7 +325,55 @@ mod tests {
         });
     }
 
-    fn acute(p: &pcbcraft_doc::Project) -> Vec<Finding> {
+    fn rect_pad_at(p: &mut Project, fp_id: Id, at: Point) -> Result<(), String> {
+        let mut component = component_template("resistor", fp_id, "U1".into(), at)
+            .ok_or("component template")?;
+        component.pins.truncate(1);
+        component.pins[0].net = Some(1);
+        let geometry = FootprintPad {
+            number: "1".into(),
+            shape: "rect".into(),
+            pad_type: "smd".into(),
+            position: Point::default(),
+            rotation: 0.0,
+            size: Point::new(2.0, 2.0),
+            layers: vec!["F.Cu".into()],
+            drill: None,
+            roundrect_ratio: None,
+            chamfer: None,
+            polygon: vec![],
+            raw_source: String::new(),
+        };
+        component.library_footprint = Some(pcbcraft_doc::LibraryFootprint {
+            library: "test".into(),
+            definition: pcbcraft_library::FootprintDefinition {
+                name: "pad".into(),
+                pads: vec![geometry.clone()],
+                ..Default::default()
+            },
+        });
+        p.components.push(component);
+        p.board.footprints.push(Footprint {
+            preserved: pcbcraft_doc::PreservedSource::default(),
+            id: fp_id,
+            component: fp_id,
+            position: at,
+            rotation: 0.0,
+            locked: None,
+            side: None,
+            pads: vec![Pad {
+                number: "1".into(),
+                offset: Point::default(),
+                diameter: 1.0,
+                net: Some(1),
+                geometry: Some(geometry),
+                castellated: Default::default(),
+            }],
+        });
+        Ok(())
+    }
+
+    fn acute(p: &Project) -> Vec<Finding> {
         drc(p)
             .into_iter()
             .filter(|f| f.code == "acute_angle")
@@ -172,8 +381,8 @@ mod tests {
     }
 
     #[test]
-    fn ninety_degree_corner_does_not_report_acute_angle() -> Result<(), String> {
-        let mut p = pcbcraft_doc::Project::default();
+    fn mitred_corner_passes() -> Result<(), String> {
+        let mut p = Project::default();
         p.nets.push(Net {
             id: 1,
             name: "sig".into(),
@@ -187,26 +396,31 @@ mod tests {
     }
 
     #[test]
-    fn sharp_corner_reports_acute_angle_with_both_track_ids() -> Result<(), String> {
-        let mut p = pcbcraft_doc::Project::default();
+    fn sixty_degree_join_is_reported() -> Result<(), String> {
+        let mut p = Project::default();
         p.nets.push(Net {
             id: 1,
             name: "sig".into(),
             ..Default::default()
         });
         track(&mut p, 20, Point::new(0.0, 0.0), Point::new(10.0, 0.0));
-        track(&mut p, 21, Point::new(10.0, 0.0), Point::new(5.0, 5.0));
+        track(
+            &mut p,
+            21,
+            Point::new(10.0, 0.0),
+            Point::new(5.0, 5.0 * 3.0_f64.sqrt()),
+        );
         p.validate()?;
         let found = acute(&p);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].objects, vec![20, 21]);
-        assert!(found[0].message.contains("45.0°") || found[0].message.contains("45.0"));
+        assert!(found[0].message.contains("60.0°") || found[0].message.contains("60.0"));
         Ok(())
     }
 
     #[test]
     fn collinear_joint_does_not_report_acute_angle() -> Result<(), String> {
-        let mut p = pcbcraft_doc::Project::default();
+        let mut p = Project::default();
         p.nets.push(Net {
             id: 1,
             name: "sig".into(),
@@ -214,6 +428,44 @@ mod tests {
         });
         track(&mut p, 30, Point::new(0.0, 0.0), Point::new(10.0, 0.0));
         track(&mut p, 31, Point::new(10.0, 0.0), Point::new(20.0, 0.0));
+        p.validate()?;
+        assert!(acute(&p).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn shallow_rect_pad_join_is_reported() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        rect_pad_at(&mut p, 40, Point::new(10.0, 10.0))?;
+        track(&mut p, 50, Point::new(0.0, 5.0), Point::new(10.0, 10.0));
+        p.validate()?;
+        let found = acute(&p);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].objects, vec![50, 40]);
+        assert!(found[0].message.contains("track 50"));
+        assert!(
+            found[0].message.contains('°'),
+            "the finding names the measured angle: {}",
+            found[0].message
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn perpendicular_rect_pad_join_passes() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        rect_pad_at(&mut p, 40, Point::new(10.0, 10.0))?;
+        track(&mut p, 50, Point::new(0.0, 10.0), Point::new(10.0, 10.0));
         p.validate()?;
         assert!(acute(&p).is_empty());
         Ok(())
