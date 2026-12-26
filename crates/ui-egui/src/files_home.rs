@@ -23,7 +23,7 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/workspace.rs (`FilesWorkspace` calls `files_toolbar`, `files_center`)
-//! - crates/ui-egui/src/files_home/home.rs (header and Recent projects), shape_cards.rs, tree.rs, props.rs
+//! - crates/ui-egui/src/files_home/home.rs (header and Recent projects), loading_view.rs, shape_cards.rs, tree.rs, props.rs
 //! - crates/ui-egui/src/file_dialogs.rs (`App::open_dialog`, `Recents`)
 //! - crates/engine/src/recents.rs (the list of recent paths)
 //! - crates/ui-egui/src/ui_kit/rows.rs, button.rs, empty_state.rs
@@ -34,6 +34,7 @@
 //! - Touch the real recents file in a test; give the session its own settings folder through `UserConfig` so the real one is never written.
 
 mod home;
+mod loading_view;
 mod props;
 mod shape_cards;
 mod tree;
@@ -141,6 +142,8 @@ pub(crate) struct State {
     tree_flipped: BTreeSet<String>,
     /// The Start from a rectangle dialog while it is open.
     pub(crate) rect_draft: Option<RectDraft>,
+    /// Zero-based step index and total step count while a project opens, or `None` when idle.
+    pub(crate) loading_step: Option<(usize, usize)>,
 }
 
 /// The two numbers of the Start from a rectangle dialog, in millimetres.
@@ -515,6 +518,10 @@ impl App {
         let ctx = ui.ctx().clone();
         let tokens = theme::tokens(&ctx);
         ui.painter().rect_filled(ui.max_rect(), 0.0, tokens.ground);
+        if let Some((step, count)) = self.files_home.loading_step {
+            loading_view::show(ui, step, count);
+            return;
+        }
         self.files_probe(&ctx);
         self.files_page_keys(&ctx);
         self.files_home.rows.clear();
