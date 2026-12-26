@@ -8,6 +8,8 @@
 //! schematic array.
 
 use super::*;
+use crate::canvas::context::CanvasAct;
+use crate::ui_kit::menu::{Entry, Item};
 
 /// The most rows or columns the engine accepts in one array.
 pub(super) const ARRAY_MAX: u32 = 64;
@@ -105,6 +107,14 @@ impl App {
     /// `align.distribute` in ../../engine/src/lib.rs.
     /// # Do not
     /// Move objects here; the engine owns the geometry.
+    /// Rows for the canvas menu when two or more objects are selected.
+    pub(super) fn align_context_rows() -> Vec<Entry<CanvasAct>> {
+        MODES
+            .iter()
+            .map(|(label, mode, tip)| Item::new(CanvasAct::Align(mode), *label, *tip).into())
+            .collect()
+    }
+
     pub(super) fn align_selection(&mut self, mode: &str) {
         let ids = self.selection();
         if ids.len() < 2 {

@@ -48,6 +48,7 @@ enum Act {
     Measure,
     Probe,
     Arrange,
+    CleanupTracks,
 }
 
 /// One entry of the bar.
@@ -437,6 +438,15 @@ impl App {
                 Act::Arrange,
                 false,
             );
+            push(
+                "tool-cleanup",
+                "trash",
+                t!("menu.edit.cleanup"),
+                t!("menu.edit.cleanup.tip"),
+                false,
+                Act::CleanupTracks,
+                false,
+            );
         }
         if pcb {
             // The layout has no Add menu, and the strip folds into More when it is narrow.
@@ -617,6 +627,7 @@ impl App {
                 self.tool = Tool::Probe;
             }
             Act::Arrange => self.arrange_parts(),
+            Act::CleanupTracks => self.cleanup_tracks(),
         }
     }
 

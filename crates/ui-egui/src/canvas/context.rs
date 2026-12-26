@@ -42,6 +42,7 @@ pub(super) enum CanvasAct {
     ExportBomSelection,
     ToggleBomExclude,
     AddPad,
+    Align(&'static str),
 }
 
 impl App {
@@ -125,6 +126,9 @@ impl App {
                         .icon(icons::CLOSE)
                         .into(),
                     ]);
+                if self.selection().len() >= 2 && matches!(self.tab, Tab::Schematic | Tab::Pcb) {
+                    menu = menu.group(Self::align_context_rows());
+                }
             }
             CanvasMenuKind::Pin(_) => {
                 menu = menu
@@ -529,6 +533,7 @@ impl App {
                     self.set_bom_exclusion(&targets, exclude);
                 }
             }
+            (CanvasAct::Align(mode), _) => self.align_selection(mode),
             (CanvasAct::Delete, _) => {
                 if let Some(id) = id {
                     self.run("object.delete", json!({"id": id}));

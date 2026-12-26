@@ -359,6 +359,86 @@ impl App {
         }
     }
 
+    /// True when at least one object is highlighted for copy, cut or delete.
+    pub(super) fn selection_nonempty(&self) -> bool {
+        !self.selection().is_empty()
+    }
+
+    /// Copy the selection to the clipboard, then remove every selected object in one undo step.
+    pub(super) fn cut_selection(&mut self, ctx: &egui::Context) {
+        if !self.selection_nonempty() {
+            self.message = t!("menu.edit.cut.none");
+            return;
+        }
+        self.copy_selection(ctx);
+        if self.edit.clip.is_none() {
+            return;
+        }
+        let commands: Vec<Value> = self
+            .selection()
+            .into_iter()
+            .filter(|id| self.project.component(*id).is_some() || self.project_has(*id))
+            .map(|id| {
+                json!({
+                    "command": "object.delete",
+                    "params": {"id": id},
+                })
+            })
+            .collect();
+        if commands.is_empty() {
+            self.message = t!("menu.edit.cut.none");
+            return;
+        }
+        if self.tool_call("batch", json!({"commands": commands})) {
+            self.select(None);
+            self.message = t!("menu.edit.cut.done");
+        }
+    }
+
+    /// One File or Edit menu row: label on the left, optional shortcut in Mono on the right.
+    pub(super) fn menubar_row(
+        ui: &mut egui::Ui,
+        muted: egui::Color32,
+        label: &str,
+        shortcut: &str,
+        tip: &str,
+        enabled: bool,
+        disabled_tip: &str,
+    ) -> egui::Response {
+        let row_h = crate::ui_kit::menu::ROW_HEIGHT;
+        let tip_text = if enabled { tip } else { disabled_tip };
+        let mut row = None;
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), row_h),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.set_enabled(enabled);
+                let button = ui.add(
+                    egui::Button::new(label)
+                        .frame(false)
+                        .min_size(egui::vec2(0.0, row_h)),
+                );
+                row = Some(
+                    button
+                        .on_hover_text(tip_text)
+                        .on_disabled_hover_text(disabled_tip),
+                );
+                if !shortcut.is_empty() {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_space(crate::ui_kit::menu::PAD);
+                        ui.label(
+                            egui::RichText::new(shortcut)
+                                .font(egui::FontId::monospace(11.0))
+                                .color(muted),
+                        );
+                    });
+                }
+            },
+        );
+        row.unwrap_or_else(|| ui.allocate_response(egui::vec2(0.0, row_h), egui::Sense::hover()))
+    }
+
     fn project_has(&self, id: Id) -> bool {
         self.project.ids().any(|i| i == id)
     }

@@ -1487,6 +1487,7 @@ mod area_tests {
             ("editing.rs", "shift_click"),
             ("editing.rs", "move_selection"),
             ("editing.rs", "delete_selection"),
+            ("editing.rs", "cut_selection"),
             ("editing.rs", "duplicate_selection"),
             ("editing.rs", "copy_selection"),
             ("editing.rs", "paste_last_copy_at"),
