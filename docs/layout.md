@@ -39,9 +39,15 @@ It runs the bounded annealing polish over the unlocked parts. The polish tries s
 - It refuses with a plain sentence, and writes nothing and adds no undo step, when no part can move, when nothing would improve, or when the result would add a rule error (the checks are run before and after).
 - Wire already routed is not moved with the parts. Arrange is meant for a board before routing, and a routed board may refuse with the new-error sentence.
 
-## rules.decoupling_set and missing_decoupling
+## rules.decoupling_set and the decoupling checks
 
-`rules.decoupling_set {"max_distance_mm": 3.0, "suggested_value": "100 nF"}` (at least one field; distance 0.1 to 50 mm) stores the settings on the project. The `missing_decoupling` check then reports, for each power input pin of a part that is not a capacitor, either no capacitor on the net, or the nearest placed capacitor being farther than the distance (pad centre to pad centre). Ground-named nets are skipped. The finding names the part, pin, net and the value to add. Severity follows `rules.severity` like every code (default warning).
+`rules.decoupling_set {"max_distance_mm": 3.0, "suggested_value": "100 nF"}` stores the settings on the project (distance 0.1 to 50 mm). For each power input pin of an integrated circuit the checks report:
+
+- `missing_decoupling`: no capacitor on the pin's net. Ground-named nets are skipped.
+- `decoupling_distance`: the nearest capacitor is farther than the limit. The distance is the copper path from the pin's pad to the capacitor's pad, so tracks count their length and vias the board thickness. A capacitor with no copper path to the pin is left to `unrouted`.
+- `decoupling_ground_via`: the capacitor's ground pad has no ground via or ground pour within 1 mm.
+
+The default limit is 2 mm. While it is left at the default, a 1 uF capacitor is allowed 5 mm and a bulk capacitor 20 mm. To loosen or tighten one net class, send `{"class": <net class id>, "max_distance_mm": 6.0}`; `null` removes the class limit. Severity follows `rules.severity` (default warning) and `rules.exclude` silences a finding for particular parts.
 
 ## rules.stitch_distance_mm and the return path check
 

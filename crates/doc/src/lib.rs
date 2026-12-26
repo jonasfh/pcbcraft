@@ -4522,8 +4522,9 @@ pub fn valid_parameter_value(value: f64) -> bool {
 ///
 /// # Rules
 /// - `max_distance_mm` is the shortest same-net copper path from IC power pad to capacitor pad in mm.
-/// - At the 3.0 mm default, `DecouplingRule::distance_for_value` picks 2.0 mm (100 nF), 5.0 mm (1 uF), or 20.0 mm (bulk).
-/// - Default values (3.0 mm and "100 nF") are omitted from saved files until changed.
+/// - At the 2.0 mm default, `DecouplingRule::distance_for_value` picks 2.0 mm (100 nF), 5.0 mm (1 uF), or 20.0 mm (bulk).
+/// - `class_max_mm` loosens or tightens the limit for the power nets of one net class.
+/// - Default values (2.0 mm, "100 nF", no class limits) are omitted from saved files until changed.
 ///
 /// # Dependencies
 /// - crates/rules/src/decoupling.rs (reads the rule)
@@ -4538,15 +4539,22 @@ pub struct DecouplingRule {
     pub max_distance_mm: f64,
     /// Capacitor value the finding suggests, as plain text.
     pub suggested_value: String,
+    /// Copper path limit in millimetres by net class id. It applies to power
+    /// nets in that class and wins over `max_distance_mm` and the value tiers.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub class_max_mm: BTreeMap<Id, f64>,
 }
 /// Project limit the `missing_decoupling` check falls back to, in millimetres.
-const DEFAULT_DECOUPLING_DISTANCE_MM: f64 = 3.0;
+const DEFAULT_DECOUPLING_DISTANCE_MM: f64 = 2.0;
+/// Most net classes that may carry their own decoupling limit.
+const MAX_DECOUPLING_CLASS_LIMITS: usize = 256;
 
 impl Default for DecouplingRule {
     fn default() -> Self {
         Self {
             max_distance_mm: DEFAULT_DECOUPLING_DISTANCE_MM,
             suggested_value: "100 nF".into(),
+            class_max_mm: BTreeMap::new(),
         }
     }
 }
@@ -4559,8 +4567,12 @@ impl DecouplingRule {
 
     /// Refuse a distance outside 0.1 to 50 mm or a value that is empty or long.
     pub fn validate(&self) -> Result<(), String> {
-        if !self.max_distance_mm.is_finite() || !(0.1..=50.0).contains(&self.max_distance_mm) {
+        let in_range = |mm: &f64| mm.is_finite() && (0.1..=50.0).contains(mm);
+        if !in_range(&self.max_distance_mm) || !self.class_max_mm.values().all(in_range) {
             return Err("decoupling distance must be between 0.1 and 50 mm".into());
+        }
+        if self.class_max_mm.len() > MAX_DECOUPLING_CLASS_LIMITS {
+            return Err("too many net classes carry a decoupling distance".into());
         }
         let value = self.suggested_value.trim();
         if value.is_empty() || value.len() > 32 {
@@ -4575,7 +4587,7 @@ impl DecouplingRule {
     /// defaults for the two codes this rule feeds, so they stay visible here.
     ///
     /// # Rules
-    /// - A project limit other than the 3.0 mm default wins outright: a person
+    /// - A project limit other than the 2.0 mm default wins outright: a person
     ///   who sets a number means it for every capacitor on the board.
     /// - A value text with no readable number plus a p, n or u unit falls back
     ///   to `self.max_distance_mm` rather than guessing a tier.
@@ -4586,8 +4598,7 @@ impl DecouplingRule {
     ///   each power net before it reports `decoupling_distance`.
     ///
     /// # Do not
-    /// - Read a per-net-class limit here; the limit belongs to the decoupling
-    ///   requirement, not to the net class.
+    /// - Read a per-net-class limit here; `limit_for` does that.
     pub fn distance_for_value(&self, value: &str) -> f64 {
         if self.max_distance_mm != DEFAULT_DECOUPLING_DISTANCE_MM {
             return self.max_distance_mm;
@@ -4598,6 +4609,15 @@ impl DecouplingRule {
             Some(_) => 20.0,
             None => self.max_distance_mm,
         }
+    }
+
+    /// Copper path limit in millimetres for a capacitor of `value` on a power
+    /// net of net class `class`: the class limit when one is set, else
+    /// `distance_for_value`.
+    pub fn limit_for(&self, class: Option<Id>, value: &str) -> f64 {
+        class
+            .and_then(|id| self.class_max_mm.get(&id).copied())
+            .unwrap_or_else(|| self.distance_for_value(value))
     }
 }
 
