@@ -317,15 +317,16 @@ impl App {
             .collect();
         self.distributors.dirty = true;
         self.distributors_refresh();
-        let none_stored = self.distributors.sources.is_empty();
+        // In the web app the list is the main thing, so no key card opens by itself there.
+        let opens = self.distributors.sources.is_empty() && !self.part_sources.in_browser();
         let first = self.first_reachable_card();
         if let Some(first) = self.distributors.cards.get_mut(first) {
-            first.force_open = Some(none_stored);
+            first.force_open = Some(opens);
         }
         self
     }
 
-    /// The card that opens by itself while no key is stored.
+    /// The card that opens by itself in the desktop app while no key is stored.
     fn first_reachable_card(&self) -> usize {
         let Some((http, _)) = &self.distributors.access else {
             return 0;
@@ -539,8 +540,9 @@ impl App {
             return;
         };
         let muted = self.muted();
-        let opens_first =
-            self.distributors.sources.is_empty() && index == self.first_reachable_card();
+        let opens_first = !self.part_sources.in_browser()
+            && self.distributors.sources.is_empty()
+            && index == self.first_reachable_card();
         let (Some(vendor), Some(card)) =
             (VENDORS.get(index), self.distributors.cards.get_mut(index))
         else {

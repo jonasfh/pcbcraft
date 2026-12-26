@@ -2099,7 +2099,10 @@ impl App {
     }
 
     /// The words of a row: name, description, where it comes from, then the small lines.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each line of a row is its own word from a different source"
+    )]
     fn paint_card_text(
         &self,
         ui: &egui::Ui,

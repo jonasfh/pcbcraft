@@ -65,6 +65,10 @@ impl PartSources {
     pub(super) fn offline_flag(&self) -> Option<Arc<AtomicBool>> {
         self.offline.clone()
     }
+    /// Whether the window runs in a browser page.
+    pub(super) fn in_browser(&self) -> bool {
+        self.web.is_some()
+    }
     /// The open source, when it is switched on.
     pub(super) fn open(&self) -> Option<Arc<OpenLibrarySource>> {
         self.source.clone()

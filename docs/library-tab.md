@@ -83,8 +83,9 @@ lists the steps to make a developer key on that site and has the fields it needs
 client secret for Digi-Key, an API key for Mouser, an API key and a regional store id for element14,
 an API key and secret for LCSC, and an app id, access key and secret key for JLCPCB. The last three
 vendors review each application before they grant access, and these sources have been checked against
-recorded answers only. JLCPCB looks up its part codes (such as C1525), not keywords. Secret fields are masked. With no key stored the
-Digi-Key card starts open and the others wait for a click.
+recorded answers only. JLCPCB looks up its part codes (such as C1525), not keywords. Secret fields are masked. In the desktop app, with no key
+stored, the Digi-Key card starts open and the others wait for a click. In the web app every card starts
+closed, so the part list stays in view; click a card title to open it.
 
 - Save key keeps the values on this computer through the key store in
   `crates/library/src/credentials.rs`: the system keychain, or a plain file in the settings folder

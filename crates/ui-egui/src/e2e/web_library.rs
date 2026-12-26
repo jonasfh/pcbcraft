@@ -171,6 +171,25 @@ fn a_newcomer_on_the_web_reads_no_wall_of_lines_and_finds_a_series_among_parts()
 }
 
 #[test]
+fn a_newcomer_on_the_web_opens_the_digikey_key_card_when_wanted() -> Result<(), String> {
+    let mut web = web(Arc::default());
+    web.frames(4);
+    let steps = "Create a free developer account";
+    assert!(
+        !paints_text_tall(&web.ctx, &mut web.app, steps)?,
+        "with no key the card still starts closed, so the list stays in view"
+    );
+    let at = painted_text_at(&web.ctx, &mut web.app, "Digi-Key key")?.ok_or("no Digi-Key card")?;
+    tap_at(&web.ctx, &mut web.app, at + egui::vec2(2.0, 2.0))?;
+    web.frames(8);
+    assert!(
+        paints_text_tall(&web.ctx, &mut web.app, steps)?,
+        "a click on the title opens the card"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_on_the_web_searches_digikey_and_mouser_with_their_own_keys() -> Result<(), String> {
     let mut web = web(stored(&[
         (keys::DIGIKEY_CLIENT_ID, "fake-id"),
