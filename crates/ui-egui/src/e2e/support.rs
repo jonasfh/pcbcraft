@@ -338,6 +338,23 @@ pub(crate) fn replay_frame(
     output
 }
 
+/// Interactive nodes from the AccessKit tree the frame published.
+///
+/// Why: name gates read `platform_output.accesskit_update` after
+/// `frame` so every story uses the same role filter.
+///
+/// # Rules
+/// - The output must come from a frame run with accesskit enabled.
+///
+/// # Dependencies
+/// - crates/ui-egui/src/a11y.rs (`audit::nodes`, role filter)
+///
+/// # Do not
+/// - Walk nodes by hand in a story; call this instead.
+pub(crate) fn accesskit_nodes(output: &egui::FullOutput) -> Vec<(u64, egui::accesskit::Role, String)> {
+    a11y::audit::nodes(output)
+}
+
 /// Every interactive control the last frame published to assistive
 /// technology, as `(Role label, screen rectangle)`.
 ///
