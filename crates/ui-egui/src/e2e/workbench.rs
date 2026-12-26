@@ -675,11 +675,10 @@ fn layer_belongs_to_area(ctx: &egui::Context, layer: egui::LayerId, area_id: egu
     if root.id == area_id {
         return true;
     }
-    let same_rect = ctx.memory(|m| {
+    ctx.memory(|m| {
         m.area_rect(area_id)
             .is_some_and(|want| m.area_rect(root.id).is_some_and(|got| got == want))
-    });
-    same_rect
+    })
 }
 
 fn assert_overlap_window_on_top(
