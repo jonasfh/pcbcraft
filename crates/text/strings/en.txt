@@ -2347,6 +2347,7 @@ library.dock.view.symbols = Symbols
 library.dock.view.symbols.tip = Show each part's schematic symbol. Dragging a card onto the Schematic places the symbol where you let go.
 library.dock.view.footprints = Footprints
 library.dock.view.footprints.tip = Show each part's board footprint, seen from above. Dragging a card onto the Layout places the footprint where you let go.
+library.dock.view.footprints.empty = No part with a board footprint matches your search and filters. Clear them or pick Both to see symbols only.
 library.dock.view.both = Both
 library.dock.view.both.tip = Show the symbol and the footprint on each card.
 library.dock.favourites = Favourites

@@ -53,8 +53,35 @@ fn tap_library_view(ctx: &egui::Context, app: &mut App, slot: usize) -> Result<(
     tap_at(ctx, app, egui::pos2(x, rect.center().y))
 }
 
+fn hover_at(ctx: &egui::Context, app: &mut App, pos: egui::Pos2) {
+    for _ in 0..2 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(pos)],
+            egui::Modifiers::NONE,
+        );
+    }
+}
+
+fn set_library_aside_width(ctx: &egui::Context, width: f32) {
+    let saved = egui::containers::panel::PanelState {
+        outer_rect: Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 900.0)),
+    };
+    ctx.data_mut(|d| d.insert_persisted(egui::Id::new("left-aside-library"), saved));
+}
+
+fn paints_count_on_symbols(ctx: &egui::Context, app: &mut App) -> Result<bool, String> {
+    for _ in 0..3 {
+        if let Ok(true) = paints_text(ctx, app, "Symbols (") {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 #[test]
-fn a_newcomer_switches_the_library_between_symbols_footprints_and_both() -> Result<(), String> {
+fn a_newcomer_switches_the_library_between_symbols_and_footprints() -> Result<(), String> {
     let (ctx, mut app) = library_open();
 
     // The segmented control is on screen with all three options.
@@ -96,6 +123,41 @@ fn a_newcomer_switches_the_library_between_symbols_footprints_and_both() -> Resu
         })
         .collect::<Vec<_>>();
     assert_eq!(radios.len(), 1, "the view switch is one radio group");
+
+    assert!(
+        paints_count_on_symbols(&ctx, &app)?,
+        "the Symbols segment shows a live count"
+    );
+    tap_library_view(&ctx, &mut app, 1)?;
+    settle(&ctx, &mut app);
+    assert_eq!(app.dock.view, library_dock::ViewKind::Footprints);
+    assert!(
+        paints_text(&ctx, &mut app, "Footprints (")?,
+        "the Footprints segment shows its count when selected"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reads_the_disabled_footprints_tooltip() -> Result<(), String> {
+    let (ctx, mut app) = library_open();
+    type_into(
+        &ctx,
+        &mut app,
+        "textinput:Keyword or part number",
+        "zzzznomatch",
+    )?;
+    settle(&ctx, &mut app);
+    let rect = library_view_strip(&ctx, &app)?;
+    let pos = egui::pos2(
+        rect.min.x + rect.width() / 3.0 + rect.width() / 6.0,
+        rect.center().y,
+    );
+    hover_at(&ctx, &mut app, pos);
+    assert!(
+        paints_text(&ctx, &mut app, "No part with a board footprint")?,
+        "a Footprints segment with nothing to show explains itself in the tooltip"
+    );
     Ok(())
 }
 
@@ -138,6 +200,81 @@ fn a_newcomer_uses_the_arrow_keys_on_the_filter() -> Result<(), String> {
         app.dock.view,
         library_dock::ViewKind::Symbols,
         "Home should jump back to Symbols"
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::End,
+            physical_key: Some(egui::Key::End),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Both,
+        "End should jump to Both"
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::Home,
+            physical_key: Some(egui::Key::Home),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        egui::Modifiers::NONE,
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::ArrowRight,
+            physical_key: Some(egui::Key::ArrowRight),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        egui::Modifiers::NONE,
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::Space,
+            physical_key: Some(egui::Key::Space),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Footprints,
+        "Space should leave the choice on Footprints"
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: Some(egui::Key::Enter),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Footprints,
+        "Enter should leave the choice on Footprints"
     );
     Ok(())
 }
@@ -207,22 +344,28 @@ fn the_library_view_switch_fits_a_narrow_aside() -> Result<(), String> {
     app.tool_call("sample_design", json!({}));
     app.region().left_tab = "library".to_owned();
     let ctx = egui::Context::default();
-    // Below `aside::is_narrow` the whole dock steps aside (reflow), so the narrow case is
-    // the smallest aside: the switch must stay inside it at the smallest windows that
-    // still draw it.
-    for width in [800.0_f32, 1000.0] {
-        // The first passes install the fonts; the dock draws on a later one.
-        let mut output = frame_sized(&ctx, &mut app, egui::Vec2::new(width, 640.0), vec![]);
-        for _ in 0..3 {
-            output = frame_sized(&ctx, &mut app, egui::Vec2::new(width, 640.0), vec![]);
+    for width in [380.0_f32, 319.0_f32] {
+        set_library_aside_width(&ctx, width);
+        for _ in 0..5 {
+            frame_sized(&ctx, &mut app, egui::Vec2::new(1200.0, 640.0), vec![]);
         }
         let strip = library_view_strip(&ctx, &app)?;
         assert!(
-            strip.max.x <= 321.0,
-            "view switch should not spill out of the aside in a {width} px window, got {:.0}",
+            strip.max.x <= width + 1.0,
+            "view switch should not spill past a {width} px library aside, got {:.0}",
             strip.max.x
         );
-        let _ = output;
+        if width < 320.0 {
+            assert!(
+                !paints_text(&ctx, &mut app, "Footprints")?,
+                "below 320 px the segments show icons, not text labels"
+            );
+        } else {
+            assert!(
+                paints_text(&ctx, &mut app, "Footprints")?,
+                "at 380 px the segments keep their text labels"
+            );
+        }
     }
     Ok(())
 }
