@@ -11,6 +11,8 @@ const MAX_PATH: usize = 256;
 const MAX_DESC: usize = 256;
 const MAX_OUTPUT: usize = 128;
 const MAX_MANIFEST_BYTES: usize = 65_536;
+/// Largest referenced file read while verifying or computing `content_hash`.
+const MAX_REFERENCED_FILE_BYTES: u64 = 8_388_608;
 const MAX_TEMPLATES: usize = 32;
 const MAX_BUNDLES: usize = 32;
 const MAX_IMPORTERS: usize = 32;
@@ -93,15 +95,24 @@ fn check_relative_path(label: &str, path: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn read_referenced_file(root: &Path, path: &str) -> Result<Vec<u8>, String> {
+    let full = root.join(path);
+    let meta = std::fs::metadata(&full)
+        .map_err(|e| format!("could not read referenced file {path}: {e}"))?;
+    if meta.len() > MAX_REFERENCED_FILE_BYTES {
+        return Err(format!("referenced file too large: {path}"));
+    }
+    std::fs::read(&full).map_err(|e| format!("could not read referenced file {path}: {e}"))
+}
+
 fn digest_referenced_files(root: &Path, paths: &[String]) -> Result<[u8; 32], String> {
     let mut hasher = Sha256::new();
     for path in paths {
         hasher.update(path.as_bytes());
         hasher.update([0]);
-        let full = root.join(path);
-        let data = std::fs::read(&full)
-            .map_err(|e| format!("could not read referenced file {path}: {e}"))?;
-        let len = u64::try_from(data.len()).map_err(|_| format!("referenced file too large: {path}"))?;
+        let data = read_referenced_file(root, path)?;
+        let len =
+            u64::try_from(data.len()).map_err(|_| format!("referenced file too large: {path}"))?;
         hasher.update(len.to_le_bytes());
         hasher.update(&data);
     }
@@ -109,7 +120,10 @@ fn digest_referenced_files(root: &Path, paths: &[String]) -> Result<[u8; 32], St
 }
 
 fn format_content_hash(digest: [u8; 32]) -> String {
-    let hex = digest.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let hex = digest
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
     format!("sha256:{hex}")
 }
 
@@ -125,7 +139,10 @@ fn verify_content_hash(expected: &str, digest: [u8; 32]) -> Result<(), String> {
     if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("content_hash must be 64 hex digits after sha256:".into());
     }
-    let got = digest.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let got = digest
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
     if got != hex {
         return Err("content_hash does not match the referenced plugin files".into());
     }
@@ -209,13 +226,15 @@ fn validate_referenced_paths(root: &Path, doc: &ManifestDoc) -> Result<Vec<Strin
 /// # Rules
 /// - Schema must be 1; ids must be unique within export templates.
 /// - Every referenced path must exist under `root`.
-/// - When `content_hash` is set it must match referenced files, not the manifest bytes.
+/// - When `content_hash` is empty, referenced paths are existence-checked only.
+/// - When `content_hash` is set it must match referenced files (each at most
+///   `MAX_REFERENCED_FILE_BYTES`), not the manifest bytes.
 ///
 /// # Dependencies
 /// - crates/plugin/SCHEMA.md
 ///
 /// # Do not
-/// - Load template bodies here; only manifest metadata.
+/// - Read referenced file bodies when `content_hash` is empty.
 pub fn parse_manifest(root: &Path, bytes: &[u8]) -> Result<PluginManifest, String> {
     if bytes.len() > MAX_MANIFEST_BYTES {
         return Err("plugin manifest is too large".into());
@@ -233,8 +252,10 @@ pub fn parse_manifest(root: &Path, bytes: &[u8]) -> Result<PluginManifest, Strin
     bounded("plugin version", &doc.version, MAX_VERSION)?;
     bounded("plugin license", &doc.license, MAX_LICENSE)?;
     let paths = validate_referenced_paths(root, &doc)?;
-    let digest = digest_referenced_files(root, &paths)?;
-    verify_content_hash(&doc.content_hash, digest)?;
+    if !doc.content_hash.is_empty() {
+        let digest = digest_referenced_files(root, &paths)?;
+        verify_content_hash(&doc.content_hash, digest)?;
+    }
     Ok(PluginManifest {
         id: doc.id,
         name: doc.name,

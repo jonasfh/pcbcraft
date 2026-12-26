@@ -23,6 +23,22 @@ fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), String> {
 }
 
 #[test]
+fn manifest_without_content_hash_skips_oversized_referenced_file_reads() -> Result<(), String> {
+    const OVER_HASH_BUDGET: usize = 8_388_609;
+
+    let scratch = std::env::temp_dir().join("pcbcraft-plugin-no-hash-read-test");
+    if scratch.exists() {
+        fs::remove_dir_all(&scratch).map_err(|e| e.to_string())?;
+    }
+    copy_dir_all(&example_plugin_root(), &scratch)?;
+    let template_path = scratch.join("templates/pin-map.tsv.toml");
+    fs::write(&template_path, vec![b'x'; OVER_HASH_BUDGET]).map_err(|e| e.to_string())?;
+    let bytes = fs::read(scratch.join("plugin.toml")).map_err(|e| e.to_string())?;
+    parse_manifest(&scratch, &bytes)?;
+    Ok(())
+}
+
+#[test]
 fn correct_content_hash_lets_the_plugin_load() -> Result<(), String> {
     let root = example_plugin_root();
     let manifest_path = root.join("plugin.toml");
