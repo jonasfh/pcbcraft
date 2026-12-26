@@ -475,8 +475,8 @@ impl App {
             });
     }
 
-    /// The 2D | 3D and Top | Bottom toggles, a floating kit card just inside the
-    /// canvas, below the top ruler and right of the left ruler.
+    /// The 2D | 3D and Top | Bottom toggles, a floating kit card at the top right
+    /// inside the canvas, inset from the rulers.
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/ui_kit/segmented.rs
@@ -516,7 +516,9 @@ impl App {
         let tokens = crate::theme::tokens(ctx);
         let inset = crate::canvas::RULER_SIZE + crate::theme::SPACE[2];
         egui::Area::new(egui::Id::new("layout-view-toggles"))
-            .fixed_pos(rect.left_top() + egui::vec2(inset, inset))
+            .pivot(egui::Align2::RIGHT_TOP)
+            .fixed_pos(rect.right_top() + egui::vec2(-inset, inset))
+            .constrain_to(rect)
             // Background: floating windows sit at Middle and menus and
             // popups at Foreground, so the toggles stay under both even
             // when clicked or when they first appear.
