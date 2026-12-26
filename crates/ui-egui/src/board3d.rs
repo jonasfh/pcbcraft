@@ -197,7 +197,7 @@ pub fn bench_render(mesh: &BoardMesh, basis: &BenchBasis, w: usize, h: usize) ->
 }
 
 impl View3d {
-    fn basis(&self) -> Basis {
+    pub(crate) fn basis(&self) -> Basis {
         let (cp, sp) = (self.pitch.cos(), self.pitch.sin());
         let dir = [cp * self.yaw.cos(), cp * self.yaw.sin(), sp];
         let at = flip(self.target);

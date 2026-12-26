@@ -244,6 +244,69 @@ pub(super) fn box_indices() -> [[usize; 3]; 12] {
     ]
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::board3d::View3d;
+    use pcbcraft_io::{MeshLayers, bench_project_600_parts, board_mesh};
+
+    fn scene_at(dist: f64) -> Result<(BoardMesh, Basis), String> {
+        let mesh = board_mesh(&bench_project_600_parts(), MeshLayers::default())?;
+        let view = View3d {
+            dist,
+            target: [100.0, 100.0, 0.0],
+            ..View3d::default()
+        };
+        Ok((mesh, view.basis()))
+    }
+
+    #[test]
+    fn lod_selects_box_for_distant_parts() -> Result<(), String> {
+        let (mesh, basis) = scene_at(8000.0)?;
+        let scene = prepare(&mesh, &basis, 160, 120, 80.0, 80.0, 60.0, 2);
+        assert!(
+            scene
+                .drawables
+                .iter()
+                .any(|d| matches!(d, Drawable::Box { .. })),
+            "distant bodies fall back to boxes"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn lod_selects_full_body_for_close_parts() -> Result<(), String> {
+        let (mesh, basis) = scene_at(120.0)?;
+        let scene = prepare(&mesh, &basis, 800, 600, 400.0, 400.0, 300.0, 2);
+        assert!(
+            scene
+                .drawables
+                .iter()
+                .any(|d| { matches!(d, Drawable::Instanced { index_len, .. } if *index_len > 36) }),
+            "near bodies keep full instanced meshes"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn frustum_culling_skips_offscreen_parts() -> Result<(), String> {
+        let (mesh, basis) = scene_at(280.0)?;
+        let bodies = mesh
+            .parts
+            .iter()
+            .filter(|p| p.kind == PartKind::Body)
+            .count();
+        let scene = prepare(&mesh, &basis, 800, 600, 400.0, -600.0, 300.0, 2);
+        let drawn = scene
+            .drawables
+            .iter()
+            .filter(|d| matches!(d, Drawable::Box { .. } | Drawable::Instanced { .. }))
+            .count();
+        assert!(drawn < bodies, "parts outside the frame are culled");
+        Ok(())
+    }
+}
+
 pub(super) fn box_corners(min: V, max: V) -> [V; 8] {
     [
         [min[0], min[1], min[2]],

@@ -12,8 +12,9 @@
 //! - crates/ui-egui/src/board3d.rs (`Basis`, `flip`)
 //!
 //! # Do not
-//! - Use the GPU or any thread; it runs in headless tests and the browser build.
-use super::scene::{Drawable, box_corners, box_indices, prepare};
+//! - Use the GPU; it runs in headless tests and the browser build.
+//! - Spawn threads on wasm; native builds may shade rows and depth bands in parallel.
+use super::scene::{Drawable, Scene, box_corners, box_indices, prepare};
 use super::{Basis, FOV_TAN, NEAR, V, cross, dot, flip, sub, unit};
 use pcbcraft_io::{BoardMesh, MeshPart, PartKind, apply_matrix};
 
@@ -314,6 +315,417 @@ fn make_tri(mesh: &BoardMesh, part: usize, nf: F3, look: &Look, mats: &Mats, rig
     }
 }
 
+/// Thread count for native band parallelism; overridden by `PCBCRAFT_3D_THREADS`.
+fn raster_threads() -> usize {
+    #[cfg(target_arch = "wasm32")]
+    {
+        1
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Ok(raw) = std::env::var("PCBCRAFT_3D_THREADS") {
+            if let Ok(n) = raw.parse::<usize>() {
+                return n.max(1);
+            }
+        }
+        rayon::current_num_threads().max(1)
+    }
+}
+
+/// Fill lit triangles for every id that appears in the depth buffer.
+fn warm_lit_cache(
+    mesh: &BoardMesh,
+    ids: &[u32],
+    table: &[(u32, F3)],
+    look: &Look,
+    mats: &Mats,
+    rig: &Rig,
+    slot: &mut [u32],
+    lit: &mut Vec<Tri>,
+) {
+    for &id in ids {
+        let id = id as usize;
+        if id == 0 || slot[id - 1] != 0 {
+            continue;
+        }
+        let (pi, nf) = table[id - 1];
+        lit.push(make_tri(mesh, pi as usize, nf, look, mats, rig));
+        slot[id - 1] = lit.len() as u32;
+    }
+}
+
+struct ShadeBand<'a> {
+    w: usize,
+    h: usize,
+    y: usize,
+    ss: usize,
+    sw: usize,
+    sh: usize,
+    fw: f32,
+    fh: f32,
+    inv: f32,
+    tan: f32,
+    right: F3,
+    up: F3,
+    fwd: F3,
+    ids: &'a [u32],
+    flags: &'a [u8],
+    shadow: &'a [u8],
+    rig: &'a Rig,
+    slot: &'a [u32],
+    lit: &'a [Tri],
+}
+
+impl ShadeBand<'_> {
+    fn row(&self) -> Vec<egui::Color32> {
+        let mut out = Vec::with_capacity(self.w);
+        let mut flat: Option<(u32, u8, egui::Color32)> = None;
+        let y = self.y;
+        for x in 0..self.w {
+            let mut sum = [0.0f32; 3];
+            let first = (y * self.ss) * self.sw + x * self.ss;
+            let uniform = self.ss > 1
+                && (0..self.ss).all(|dy| {
+                    (0..self.ss).all(|dx| {
+                        let at = (y * self.ss + dy) * self.sw + x * self.ss + dx;
+                        self.ids[at] == self.ids[first] && self.flags[at] == self.flags[first]
+                    })
+                });
+            let id0 = self.ids[first];
+            if (uniform || self.ss == 1)
+                && id0 != 0
+                && let Some((pid, pfl, px)) = flat
+                && pid == id0
+                && pfl == self.flags[first]
+                && self.shadow[y * self.w + x] == 0
+            {
+                out.push(px);
+                continue;
+            }
+            let (rows, cols, weight) = if uniform {
+                (1, 1, (self.ss * self.ss) as f32)
+            } else {
+                (self.ss, self.ss, 1.0)
+            };
+            for dy in 0..rows {
+                let sy = y * self.ss + dy;
+                let ndc_y = -((sy as f32 + 0.5) / self.sh as f32 * 2.0 - 1.0) * self.tan;
+                for dx in 0..cols {
+                    let sx = x * self.ss + dx;
+                    let at = sy * self.sw + sx;
+                    let id = self.ids[at] as usize;
+                    let c = if id == 0 {
+                        backdrop(x as f32 / self.fw, y as f32 / self.fh)
+                    } else {
+                        let t = &self.lit[self.slot[id - 1] as usize - 1];
+                        let mut c = if self.flags[at] & F_COVERED != 0 {
+                            t.covered
+                        } else {
+                            t.diffuse
+                        };
+                        if t.ground {
+                            c = scale3(c, 1.0 - f32::from(self.shadow[y * self.w + x]) / 255.0);
+                        }
+                        if t.shiny {
+                            let ndc_x = ((sx as f32 + 0.5) / self.sw as f32 * 2.0 - 1.0)
+                                * self.tan
+                                * (self.sw as f32 / self.sh as f32);
+                            let ray = norm3([
+                                self.fwd[0] + self.right[0] * ndc_x + self.up[0] * ndc_y,
+                                self.fwd[1] + self.right[1] * ndc_x + self.up[1] * ndc_y,
+                                self.fwd[2] + self.right[2] * ndc_x + self.up[2] * ndc_y,
+                            ]);
+                            let v = [-ray[0], -ray[1], -ray[2]];
+                            let nv = d3(t.n, v).max(0.0);
+                            let r = [
+                                2.0 * nv * t.n[0] - v[0],
+                                2.0 * nv * t.n[1] - v[1],
+                                2.0 * nv * t.n[2] - v[2],
+                            ];
+                            let k = 6.0 + (1.0 - t.rough).powi(3) * 400.0;
+                            let env = self.rig.environment(r, k);
+                            let fres = (1.0 - nv).powi(5);
+                            let gloss = (1.0 - t.rough).max(0.04);
+                            let f = [
+                                t.f0[0] + (gloss - t.f0[0]).max(0.0) * fres,
+                                t.f0[1] + (gloss - t.f0[1]).max(0.0) * fres,
+                                t.f0[2] + (gloss - t.f0[2]).max(0.0) * fres,
+                            ];
+                            c = add3(c, mul3(f, env));
+                        }
+                        c
+                    };
+                    sum = add3(sum, scale3(c, weight));
+                }
+            }
+            let dither = (((x * 7 + y * 13) % 16) as f32 / 16.0 - 0.5) / 255.0;
+            let px = [
+                display(sum[0] * self.inv) + dither,
+                display(sum[1] * self.inv) + dither,
+                display(sum[2] * self.inv) + dither,
+            ];
+            let colour = egui::Color32::from_rgb(
+                (px[0].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
+                (px[1].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
+                (px[2].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
+            );
+            flat = None;
+            if (uniform || self.ss == 1) && id0 != 0 && self.shadow[y * self.w + x] == 0 {
+                let at = self.slot[id0 as usize - 1] as usize;
+                if at > 0 && !self.lit[at - 1].shiny {
+                    flat = Some((id0, self.flags[first], colour));
+                }
+            }
+            out.push(colour);
+        }
+        out
+    }
+}
+
+#[derive(Clone, Copy)]
+struct DepthTri {
+    id: u32,
+    is_mask: bool,
+    is_copper: bool,
+    is_silk: bool,
+    a: (f64, f64, f64),
+    b: (f64, f64, f64),
+    c: (f64, f64, f64),
+    dx: f64,
+    dy: f64,
+    x0: usize,
+    x1: usize,
+    y0: usize,
+    y1: usize,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn plan_depth_tris(
+    scene: &Scene<'_>,
+    mesh: &BoardMesh,
+    basis: &Basis,
+    sw: usize,
+    sh: usize,
+    focal: f64,
+    cx: f64,
+    cy: f64,
+    ss: usize,
+    table: &mut Vec<(u32, F3)>,
+) -> Vec<DepthTri> {
+    let mut planned = Vec::new();
+    let part_size = std::mem::size_of::<MeshPart>().max(1);
+    let parts_at = mesh.parts.as_ptr() as usize;
+    for draw in &scene.drawables {
+        let owned_positions: Vec<[f64; 3]>;
+        let owned_indices: Vec<u32>;
+        let (part, positions, indices): (&MeshPart, &[[f64; 3]], &[u32]) = match *draw {
+            Drawable::Tris { part, slice } => (part, slice.positions, slice.indices),
+            Drawable::Instanced { part, index_len } => {
+                let (Some(proto), Some(m)) = (&part.prototype, &part.instance) else {
+                    continue;
+                };
+                owned_positions = proto
+                    .positions
+                    .iter()
+                    .map(|p| apply_matrix(m, *p))
+                    .collect();
+                (part, &owned_positions[..], &proto.indices[..index_len])
+            }
+            Drawable::Box { part, min, max } => {
+                owned_positions = box_corners(min, max).to_vec();
+                owned_indices = box_indices()
+                    .iter()
+                    .flat_map(|f| f.iter().map(|&i| i as u32))
+                    .collect();
+                (part, &owned_positions[..], &owned_indices[..])
+            }
+        };
+        let pi = (part as *const MeshPart as usize - parts_at) / part_size;
+        let is_mask = matches!(part.kind, PartKind::MaskTop | PartKind::MaskBottom);
+        let is_copper = matches!(
+            part.kind,
+            PartKind::CopperTop | PartKind::CopperBottom | PartKind::MarkTop | PartKind::MarkBottom
+        );
+        let is_silk = matches!(part.kind, PartKind::SilkTop | PartKind::SilkBottom);
+        let solid_outward = !matches!(part.kind, PartKind::Body | PartKind::Lead);
+        let cam: Vec<Option<(f64, f64, f64, V)>> = positions
+            .iter()
+            .map(|p| {
+                let world = flip(*p);
+                let rel = sub(world, basis.eye);
+                let z = dot(rel, basis.fwd);
+                (z > NEAR).then(|| {
+                    let x = dot(rel, basis.right);
+                    let y = dot(rel, basis.up);
+                    (cx + x / z * focal, cy - y / z * focal, 1.0 / z, world)
+                })
+            })
+            .collect();
+        for tri in indices.as_chunks::<3>().0.iter() {
+            let (Some(Some(a)), Some(Some(b)), Some(Some(c))) = (
+                cam.get(tri[0] as usize),
+                cam.get(tri[1] as usize),
+                cam.get(tri[2] as usize),
+            ) else {
+                continue;
+            };
+            let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+            if area.abs() < 1e-12 {
+                continue;
+            }
+            let x0 = a.0.min(b.0).min(c.0).floor().max(0.0) as usize;
+            let x1 = (a.0.max(b.0).max(c.0).ceil().max(0.0) as usize).min(sw.saturating_sub(1));
+            let y0 = a.1.min(b.1).min(c.1).floor().max(0.0) as usize;
+            let y1 = (a.1.max(b.1).max(c.1).ceil().max(0.0) as usize).min(sh.saturating_sub(1));
+            if x0 > x1 || y0 > y1 {
+                continue;
+            }
+            if ss == 1 && x1 - x0 <= 1 && y1 - y0 <= 1 {
+                continue;
+            }
+            let mut n = unit(cross(sub(b.3, a.3), sub(c.3, a.3)));
+            let facing = dot(n, sub(basis.eye, a.3));
+            if solid_outward {
+                if facing >= 0.0 {
+                    continue;
+                }
+                n = [-n[0], -n[1], -n[2]];
+            } else if facing < 0.0 {
+                n = [-n[0], -n[1], -n[2]];
+            }
+            let nf = v3(n);
+            let id = table.len() as u32 + 1;
+            table.push((pi as u32, nf));
+            let dx = ((b.2 - a.2) * (c.1 - a.1) - (c.2 - a.2) * (b.1 - a.1)) / area;
+            let dy = ((c.2 - a.2) * (b.0 - a.0) - (b.2 - a.2) * (c.0 - a.0)) / area;
+            planned.push(DepthTri {
+                id,
+                is_mask,
+                is_copper,
+                is_silk,
+                a: (a.0, a.1, a.2),
+                b: (b.0, b.1, b.2),
+                c: (c.0, c.1, c.2),
+                dx,
+                dy,
+                x0,
+                x1,
+                y0,
+                y1,
+            });
+        }
+    }
+    planned
+}
+
+#[allow(clippy::too_many_arguments)]
+fn raster_depth_tris(
+    tris: &[DepthTri],
+    sw: usize,
+    depth: &mut [f32],
+    ids: &mut [u32],
+    flags: &mut [u8],
+    band_y0: usize,
+    band_y1: usize,
+) {
+    for tri in tris {
+        let py0 = tri.y0.max(band_y0);
+        let py1 = tri.y1.min(band_y1.saturating_sub(1));
+        if py0 > py1 {
+            continue;
+        }
+        let edges = [
+            ((tri.a.0, tri.a.1), (tri.b.0, tri.b.1)),
+            ((tri.b.0, tri.b.1), (tri.c.0, tri.c.1)),
+            ((tri.c.0, tri.c.1), (tri.a.0, tri.a.1)),
+        ];
+        for py in py0..=py1 {
+            let fy = py as f64 + 0.5;
+            let (mut xl, mut xr) = (f64::INFINITY, f64::NEG_INFINITY);
+            for (p, q) in edges {
+                if (p.1 <= fy) != (q.1 <= fy) {
+                    let x = p.0 + (fy - p.1) / (q.1 - p.1) * (q.0 - p.0);
+                    xl = xl.min(x);
+                    xr = xr.max(x);
+                }
+            }
+            if xl > xr {
+                continue;
+            }
+            let first = ((xl - 0.5).ceil().max(tri.x0 as f64)) as usize;
+            let last = ((xr - 0.5).floor().min(tri.x1 as f64)) as usize;
+            if (xr - 0.5).floor() < first as f64 {
+                continue;
+            }
+            let row = py * sw;
+            for px in first..=last {
+                let iz = (tri.a.2 + tri.dx * (px as f64 + 0.5 - tri.a.0) + tri.dy * (fy - tri.a.1))
+                    as f32;
+                let at = row + px;
+                if iz > depth[at] {
+                    let old = flags[at];
+                    if tri.is_silk && old & F_COPPER != 0 {
+                        continue;
+                    }
+                    let covers = tri.is_mask
+                        && old & F_COPPER != 0
+                        && depth[at] > 0.0
+                        && (1.0 / depth[at] as f64 - 1.0 / iz as f64) < 0.08;
+                    depth[at] = iz;
+                    ids[at] = tri.id;
+                    flags[at] = if tri.is_copper {
+                        F_COPPER
+                    } else if covers {
+                        F_COVERED
+                    } else {
+                        0
+                    };
+                }
+            }
+        }
+    }
+}
+
+fn raster_depth(
+    scene: &Scene<'_>,
+    mesh: &BoardMesh,
+    basis: &Basis,
+    sw: usize,
+    sh: usize,
+    focal: f64,
+    cx: f64,
+    cy: f64,
+    ss: usize,
+    depth: &mut [f32],
+    ids: &mut [u32],
+    flags: &mut [u8],
+    table: &mut Vec<(u32, F3)>,
+) {
+    let planned = plan_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, table);
+    let threads = raster_threads();
+    if threads <= 1 || sh == 0 {
+        raster_depth_tris(&planned, sw, depth, ids, flags, 0, sh);
+        return;
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        raster_depth_tris(&planned, sw, depth, ids, flags, 0, sh);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        let band_h = sh.div_ceil(threads);
+        (0..threads).into_par_iter().for_each(|bi| {
+            let y0 = bi * band_h;
+            if y0 >= sh {
+                return;
+            }
+            let y1 = (y0 + band_h).min(sh);
+            raster_depth_tris(&planned, sw, depth, ids, flags, y0, y1);
+        });
+    }
+}
+
 /// Draw the mesh at `w` by `h` pixels.
 ///
 /// Why: a painter-ordered triangle soup cannot hold coplanar layers apart; a
@@ -382,262 +794,110 @@ pub(super) fn render(
 
     let mut table: Vec<(u32, F3)> = Vec::new();
     let scene = prepare(mesh, basis, sw, sh, focal, cx, cy, ss);
-    let part_size = std::mem::size_of::<MeshPart>().max(1);
-    let parts_at = mesh.parts.as_ptr() as usize;
-    for draw in &scene.drawables {
-        // Instanced bodies and level-of-detail boxes become world-space triangles here.
-        let owned_positions: Vec<[f64; 3]>;
-        let owned_indices: Vec<u32>;
-        let (part, positions, indices): (&MeshPart, &[[f64; 3]], &[u32]) = match *draw {
-            Drawable::Tris { part, slice } => (part, slice.positions, slice.indices),
-            Drawable::Instanced { part, index_len } => {
-                let (Some(proto), Some(m)) = (&part.prototype, &part.instance) else {
-                    continue;
-                };
-                owned_positions = proto
-                    .positions
-                    .iter()
-                    .map(|p| apply_matrix(m, *p))
-                    .collect();
-                (part, &owned_positions[..], &proto.indices[..index_len])
-            }
-            Drawable::Box { part, min, max } => {
-                owned_positions = box_corners(min, max).to_vec();
-                owned_indices = box_indices()
-                    .iter()
-                    .flat_map(|f| f.iter().map(|&i| i as u32))
-                    .collect();
-                (part, &owned_positions[..], &owned_indices[..])
-            }
-        };
-        let pi = (part as *const MeshPart as usize - parts_at) / part_size;
-        let is_mask = matches!(part.kind, PartKind::MaskTop | PartKind::MaskBottom);
-        let is_copper = matches!(
-            part.kind,
-            PartKind::CopperTop | PartKind::CopperBottom | PartKind::MarkTop | PartKind::MarkBottom
-        );
-        let is_silk = matches!(part.kind, PartKind::SilkTop | PartKind::SilkBottom);
-        let solid_outward = !matches!(part.kind, PartKind::Body | PartKind::Lead);
-        let cam: Vec<Option<(f64, f64, f64, V)>> = positions
-            .iter()
-            .map(|p| {
-                let world = flip(*p);
-                let rel = sub(world, basis.eye);
-                let z = dot(rel, basis.fwd);
-                (z > NEAR).then(|| {
-                    let x = dot(rel, basis.right);
-                    let y = dot(rel, basis.up);
-                    (cx + x / z * focal, cy - y / z * focal, 1.0 / z, world)
-                })
-            })
-            .collect();
-        for tri in indices.as_chunks::<3>().0.iter() {
-            let (Some(Some(a)), Some(Some(b)), Some(Some(c))) = (
-                cam.get(tri[0] as usize),
-                cam.get(tri[1] as usize),
-                cam.get(tri[2] as usize),
-            ) else {
-                continue;
-            };
-            let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
-            if area.abs() < 1e-12 {
-                continue;
-            }
-            let x0 = a.0.min(b.0).min(c.0).floor().max(0.0) as usize;
-            let x1 = (a.0.max(b.0).max(c.0).ceil().max(0.0) as usize).min(sw.saturating_sub(1));
-            let y0 = a.1.min(b.1).min(c.1).floor().max(0.0) as usize;
-            let y1 = (a.1.max(b.1).max(c.1).ceil().max(0.0) as usize).min(sh.saturating_sub(1));
-            if x0 > x1 || y0 > y1 {
-                continue;
-            }
-            // While the camera moves, specks under a pixel are not worth the time.
-            if ss == 1 && x1 - x0 <= 1 && y1 - y0 <= 1 {
-                continue;
-            }
-            let mut n = unit(cross(sub(b.3, a.3), sub(c.3, a.3)));
-            let facing = dot(n, sub(basis.eye, a.3));
-            if solid_outward {
-                // Closed solids wound outward before the mirror: the far side is never seen.
-                if facing >= 0.0 {
-                    continue;
-                }
-                n = [-n[0], -n[1], -n[2]];
-            } else if facing < 0.0 {
-                n = [-n[0], -n[1], -n[2]];
-            }
-            let nf = v3(n);
-            let id = table.len() as u32 + 1;
-            table.push((pi as u32, nf));
-            // Depth is linear in screen space once taken as 1/z: a plane.
-            let dx = ((b.2 - a.2) * (c.1 - a.1) - (c.2 - a.2) * (b.1 - a.1)) / area;
-            let dy = ((c.2 - a.2) * (b.0 - a.0) - (b.2 - a.2) * (c.0 - a.0)) / area;
-            let edges = [(a, b), (b, c), (c, a)];
-            for py in y0..=y1 {
-                let fy = py as f64 + 0.5;
-                let (mut xl, mut xr) = (f64::INFINITY, f64::NEG_INFINITY);
-                for (p, q) in edges {
-                    if (p.1 <= fy) != (q.1 <= fy) {
-                        let x = p.0 + (fy - p.1) / (q.1 - p.1) * (q.0 - p.0);
-                        xl = xl.min(x);
-                        xr = xr.max(x);
-                    }
-                }
-                if xl > xr {
-                    continue;
-                }
-                let first = ((xl - 0.5).ceil().max(x0 as f64)) as usize;
-                let last = ((xr - 0.5).floor().min(x1 as f64)) as usize;
-                if (xr - 0.5).floor() < first as f64 {
-                    continue;
-                }
-                let row = py * sw;
-                for px in first..=last {
-                    let iz = (a.2 + dx * (px as f64 + 0.5 - a.0) + dy * (fy - a.1)) as f32;
-                    let at = row + px;
-                    if iz > depth[at] {
-                        let old = flags[at];
-                        // Ink never lies over an exposed pad: the mask opening clips it.
-                        if is_silk && old & F_COPPER != 0 {
-                            continue;
-                        }
-                        // Copper no deeper than the mask is thick shows through it.
-                        let covers = is_mask
-                            && old & F_COPPER != 0
-                            && depth[at] > 0.0
-                            && (1.0 / depth[at] as f64 - 1.0 / iz as f64) < 0.08;
-                        depth[at] = iz;
-                        ids[at] = id;
-                        flags[at] = if is_copper {
-                            F_COPPER
-                        } else if covers {
-                            F_COVERED
-                        } else {
-                            0
-                        };
-                    }
-                }
-            }
-        }
-    }
+    raster_depth(
+        &scene, mesh, basis, sw, sh, focal, cx, cy, ss, &mut depth, &mut ids, &mut flags,
+        &mut table,
+    );
 
-    // Lit triangles are made on first use: most of the table is never visible.
     let mut slot = vec![0u32; table.len()];
     let mut lit: Vec<Tri> = Vec::new();
+    warm_lit_cache(mesh, &ids, &table, look, &mats, &rig, &mut slot, &mut lit);
     let shadow = contact_shadow(mesh, basis, w, h);
-    // Shade: one pass over the samples, averaged into pixels in linear light.
     let tan = FOV_TAN as f32;
     let (right, up, fwd) = (v3(basis.right), v3(basis.up), v3(basis.fwd));
-    let mut out = Vec::with_capacity(w * h);
-    let mut flat: Option<(u32, u8, egui::Color32)> = None;
     let inv = 1.0 / (ss * ss) as f32;
     let (fw, fh) = (w as f32, h as f32);
-    for y in 0..h {
-        for x in 0..w {
-            let mut sum = [0.0f32; 3];
-            // Inside a face every sample of the pixel is the same triangle: shade once.
-            let first = (y * ss) * sw + x * ss;
-            let uniform = ss > 1
-                && (0..ss).all(|dy| {
-                    (0..ss).all(|dx| {
-                        let at = (y * ss + dy) * sw + x * ss + dx;
-                        ids[at] == ids[first] && flags[at] == flags[first]
-                    })
-                });
-            // A flat, shadow-free run of one triangle repeats its last pixel.
-            let id0 = ids[first];
-            if (uniform || ss == 1)
-                && id0 != 0
-                && let Some((pid, pfl, px)) = flat
-                && pid == id0
-                && pfl == flags[first]
-                && shadow[y * w + x] == 0
-            {
-                out.push(px);
-                continue;
-            }
-            let (rows, cols, weight) = if uniform {
-                (1, 1, (ss * ss) as f32)
-            } else {
-                (ss, ss, 1.0)
-            };
-            for dy in 0..rows {
-                let sy = y * ss + dy;
-                let ndc_y = -((sy as f32 + 0.5) / sh as f32 * 2.0 - 1.0) * tan;
-                for dx in 0..cols {
-                    let sx = x * ss + dx;
-                    let at = sy * sw + sx;
-                    let id = ids[at] as usize;
-                    let c = if id == 0 {
-                        backdrop(x as f32 / fw, y as f32 / fh)
-                    } else {
-                        if slot[id - 1] == 0 {
-                            let (pi, nf) = table[id - 1];
-                            lit.push(make_tri(mesh, pi as usize, nf, look, &mats, &rig));
-                            slot[id - 1] = lit.len() as u32;
-                        }
-                        let t = &lit[slot[id - 1] as usize - 1];
-                        let mut c = if flags[at] & F_COVERED != 0 {
-                            t.covered
-                        } else {
-                            t.diffuse
-                        };
-                        if t.ground {
-                            c = scale3(c, 1.0 - f32::from(shadow[y * w + x]) / 255.0);
-                        }
-                        if t.shiny {
-                            let ndc_x = ((sx as f32 + 0.5) / sw as f32 * 2.0 - 1.0)
-                                * tan
-                                * (sw as f32 / sh as f32);
-                            let ray = norm3([
-                                fwd[0] + right[0] * ndc_x + up[0] * ndc_y,
-                                fwd[1] + right[1] * ndc_x + up[1] * ndc_y,
-                                fwd[2] + right[2] * ndc_x + up[2] * ndc_y,
-                            ]);
-                            let v = [-ray[0], -ray[1], -ray[2]];
-                            let nv = d3(t.n, v).max(0.0);
-                            let r = [
-                                2.0 * nv * t.n[0] - v[0],
-                                2.0 * nv * t.n[1] - v[1],
-                                2.0 * nv * t.n[2] - v[2],
-                            ];
-                            let k = 6.0 + (1.0 - t.rough).powi(3) * 400.0;
-                            let env = rig.environment(r, k);
-                            let fres = (1.0 - nv).powi(5);
-                            let gloss = (1.0 - t.rough).max(0.04);
-                            let f = [
-                                t.f0[0] + (gloss - t.f0[0]).max(0.0) * fres,
-                                t.f0[1] + (gloss - t.f0[1]).max(0.0) * fres,
-                                t.f0[2] + (gloss - t.f0[2]).max(0.0) * fres,
-                            ];
-                            c = add3(c, mul3(f, env));
-                        }
-                        c
-                    };
-                    sum = add3(sum, scale3(c, weight));
+    let threads = raster_threads();
+    let rows: Vec<Vec<egui::Color32>> = if threads <= 1 {
+        (0..h)
+            .map(|y| {
+                ShadeBand {
+                    w,
+                    h,
+                    y,
+                    ss,
+                    sw,
+                    sh,
+                    fw,
+                    fh,
+                    inv,
+                    tan,
+                    right,
+                    up,
+                    fwd,
+                    ids: &ids,
+                    flags: &flags,
+                    shadow: &shadow,
+                    rig: &rig,
+                    slot: &slot,
+                    lit: &lit,
                 }
-            }
-            // Ordered dither so the near-black backdrop does not band.
-            let dither = (((x * 7 + y * 13) % 16) as f32 / 16.0 - 0.5) / 255.0;
-            let px = [
-                display(sum[0] * inv) + dither,
-                display(sum[1] * inv) + dither,
-                display(sum[2] * inv) + dither,
-            ];
-            let colour = egui::Color32::from_rgb(
-                (px[0].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
-                (px[1].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
-                (px[2].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
-            );
-            flat = None;
-            if (uniform || ss == 1) && id0 != 0 && shadow[y * w + x] == 0 {
-                let at = slot[id0 as usize - 1] as usize;
-                if at > 0 && !lit[at - 1].shiny {
-                    flat = Some((id0, flags[first], colour));
-                }
-            }
-            out.push(colour);
+                .row()
+            })
+            .collect()
+    } else {
+        #[cfg(target_arch = "wasm32")]
+        {
+            (0..h)
+                .map(|y| {
+                    ShadeBand {
+                        w,
+                        h,
+                        y,
+                        ss,
+                        sw,
+                        sh,
+                        fw,
+                        fh,
+                        inv,
+                        tan,
+                        right,
+                        up,
+                        fwd,
+                        ids: &ids,
+                        flags: &flags,
+                        shadow: &shadow,
+                        rig: &rig,
+                        slot: &slot,
+                        lit: &lit,
+                    }
+                    .row()
+                })
+                .collect()
         }
-    }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use rayon::prelude::*;
+            (0..h)
+                .into_par_iter()
+                .map(|y| {
+                    ShadeBand {
+                        w,
+                        h,
+                        y,
+                        ss,
+                        sw,
+                        sh,
+                        fw,
+                        fh,
+                        inv,
+                        tan,
+                        right,
+                        up,
+                        fwd,
+                        ids: &ids,
+                        flags: &flags,
+                        shadow: &shadow,
+                        rig: &rig,
+                        slot: &slot,
+                        lit: &lit,
+                    }
+                    .row()
+                })
+                .collect()
+        }
+    };
+    let out: Vec<egui::Color32> = rows.into_iter().flatten().collect();
     egui::ColorImage::new([w, h], out)
 }
 
@@ -790,6 +1050,50 @@ fn blur(map: &mut [u8], w: usize, h: usize) {
 #[cfg(test)]
 mod mark_tests {
     use super::*;
+    use crate::board3d::View3d;
+    use pcbcraft_doc::Project;
+    use pcbcraft_io::{MeshLayers, PartKind, board_mesh};
+
+    #[test]
+    fn backface_culling_skips_outward_faces_aimed_at_the_camera() -> Result<(), String> {
+        let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
+        let board_tris = mesh
+            .parts
+            .iter()
+            .filter(|p| p.kind == PartKind::Board)
+            .map(|p| p.indices.len() / 3)
+            .sum::<usize>();
+        assert!(board_tris > 0, "the default board has solid geometry");
+        let view = View3d {
+            pitch: std::f64::consts::FRAC_PI_2,
+            dist: 80.0,
+            ..View3d::default()
+        };
+        let basis = view.basis();
+        let img = render(
+            &mesh,
+            &basis,
+            64,
+            64,
+            &Look {
+                gold: false,
+                selected: None,
+                ss: 1,
+                mask: MASK_SRGB,
+                silk: SILK_SRGB,
+            },
+        );
+        let hits = img
+            .pixels
+            .iter()
+            .filter(|p| p.r() > 12 || p.g() > 12 || p.b() > 14)
+            .count();
+        assert!(
+            hits < img.pixels.len() / 8,
+            "looking at the underside, back faces drop most board fill ({hits} lit pixels)"
+        );
+        Ok(())
+    }
 
     #[test]
     fn an_assembly_mark_stands_out_from_gold_and_tin_copper() {
