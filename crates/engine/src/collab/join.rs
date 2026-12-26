@@ -1,10 +1,12 @@
-//! Late-join resync commands: replay relay ops from a stored sequence or apply a peer snapshot.
+//! Late-join resync: commands that replay relay ops, and the peer snapshot functions.
 //!
 //! # Rules
 //! - Replay refuses when the stored `collab_seq` falls before the relay log window.
 //! - Peer snapshots replace the session project, revision and next id together.
 //! - `collab_seq` is recorded only while `in_room` is true.
-//! - `room.late_join_snapshot` runs on the session but is not listed for MCP clients.
+//! - A peer snapshot replaces the whole project and its undo history, so it is a function for the
+//!   room transport (#142) and never a command a client can name.
+//! - A replay applies every op or none; a failure keeps the project and its undo history.
 //! - `room.cloud_bytes` is the serialize path that keeps `collab_seq` for cloud saves in a room.
 //!
 //! # Dependencies
@@ -25,16 +27,8 @@ const MAX_REPLAY_OPS: usize = 2048;
 pub fn handles(command: &str) -> bool {
     matches!(
         command,
-        "room.collab_seq"
-            | "room.cloud_bytes"
-            | "room.late_join_replay"
-            | "room.late_join_snapshot"
+        "room.collab_seq" | "room.cloud_bytes" | "room.late_join_replay"
     )
-}
-
-/// True when the command is listed for MCP and `list_commands` discovery.
-pub fn listed_for_clients(id: &str) -> bool {
-    id != "room.late_join_snapshot"
 }
 
 pub(super) fn commands() -> Vec<CommandSpec> {
@@ -86,7 +80,6 @@ pub fn run(session: &mut Session, command: &str, params: &Value) -> Result<Value
         "room.collab_seq" => run_collab_seq(session, params),
         "room.cloud_bytes" => run_cloud_bytes(session),
         "room.late_join_replay" => run_late_join_replay(session, params),
-        "room.late_join_snapshot" => run_late_join_snapshot(session, params),
         _ => Err(Error::Invalid(format!("unknown room command: {command}"))),
     }
 }
@@ -172,50 +165,27 @@ fn run_late_join_replay(session: &mut Session, params: &Value) -> Result<Value, 
     Ok(json!({"applied": applied, "from_seq": from_seq}))
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SnapshotParams {
-    revision: u64,
-    next_id: u64,
-    project: pcbcraft_doc::Project,
-}
-
-fn run_late_join_snapshot(session: &mut Session, params: &Value) -> Result<Value, Error> {
-    let p: SnapshotParams = crate::parse(params)?;
-    p.project.validate().map_err(Error::Invalid)?;
-    let bytes = serde_json::to_vec(&p.project).map_err(|e| Error::Invalid(e.to_string()))?;
-    let snap = CollabSnapshot {
-        revision: p.revision,
-        next_id: p.next_id,
-        project: bytes,
-    };
-    apply_peer_snapshot(session, &snap)?;
-    Ok(json!({"revision": session.revision, "next_id": session.collab_next_id()}))
-}
-
 /// Replay relay ops with sequence numbers strictly greater than `from_seq`.
 pub fn replay_ops_after(
     session: &mut Session,
     from_seq: u64,
     ops: Vec<RoomOp>,
 ) -> Result<u64, Error> {
-    let before = CollabSnapshot::from_session(session)?;
+    // Apply to a copy and swap it in only when every op has landed.
+    let mut candidate = session.clone();
     let mut order = OrderedRoomApply::new(from_seq);
     for op in ops {
         if op.seq <= from_seq {
             continue;
         }
         for ready in order.ingest(op) {
-            if let Err(error) = apply_room_command(session, &ready.command, ready.params.clone()) {
-                let _ = apply_peer_snapshot(session, &before);
-                return Err(error);
-            }
+            apply_room_command(&mut candidate, &ready.command, ready.params)?;
         }
     }
     if order.has_sequence_gap() {
-        let _ = apply_peer_snapshot(session, &before);
         return Err(Error::Invalid("relay log has a sequence gap".into()));
     }
+    *session = candidate;
     Ok(order.applied())
 }
 
@@ -265,7 +235,45 @@ mod tests {
                 params: json!({"name":"LATE_NET"}),
             });
         }
+        if seq >= 4 {
+            out.push(RoomOp {
+                seq: 4,
+                local: None,
+                command: "net.create".into(),
+                params: json!({"name":"AFTER_GAP"}),
+            });
+        }
         out
+    }
+
+    /// A joiner saved at sequence 1, with that edit still undoable.
+    fn joiner_at_one() -> Result<Session, Error> {
+        let mut joiner = Session::sample()?;
+        apply_through(&mut joiner, 1)?;
+        Ok(joiner)
+    }
+
+    fn has_net(session: &Session, name: &str) -> bool {
+        session.project.nets.iter().any(|n| n.name == name)
+    }
+
+    fn assert_replay_changes_nothing(ops: Vec<RoomOp>) -> Result<(), Error> {
+        let mut carol = joiner_at_one()?;
+        let before = CollabSnapshot::from_session(&carol)?;
+        if replay_ops_after(&mut carol, 1, ops).is_ok() {
+            return Err(Error::Invalid("the replay should fail".into()));
+        }
+        assert_eq!(
+            CollabSnapshot::from_session(&carol)?,
+            before,
+            "a failed replay must change nothing"
+        );
+        carol.undo()?;
+        assert!(
+            !has_net(&carol, "ROOM"),
+            "the edit made before the replay must still be undoable"
+        );
+        Ok(())
     }
 
     fn apply_through(session: &mut Session, seq: u64) -> Result<(), Error> {
@@ -330,86 +338,19 @@ mod tests {
 
     #[test]
     fn a_failed_replay_op_leaves_the_session_unchanged() -> Result<(), Error> {
-        let mut alice = Session::sample()?;
-        apply_through(&mut alice, 2)?;
-        let peer_snap = CollabSnapshot::from_session(&alice)?;
-
-        let mut carol = Session::sample()?;
-        apply_through(&mut carol, 1)?;
-        update_collab_seq_in_room(&mut carol, 1, true);
-        let before = CollabSnapshot::from_session(&carol)?;
-
-        let mut ops = ops_through(2);
-        ops[1].command = "track.add".into();
-        ops[1].params = json!({"net":99999,"start":{"x":0,"y":0},"end":{"x":1,"y":1},"width":0.2});
-
-        let failed = replay_ops_after(&mut carol, 1, ops);
-        if failed.is_ok() {
-            return Err(Error::Invalid("invalid replay op should fail".into()));
-        }
-        assert_eq!(
-            CollabSnapshot::from_session(&carol)?,
-            before,
-            "failed replay must roll back"
-        );
-        assert_ne!(before, peer_snap);
-        Ok(())
+        // Op 2 lands and op 3 is refused.
+        let mut ops = ops_through(3);
+        ops[2].command = "track.add".into();
+        ops[2].params = json!({"net":99999,"start":{"x":0,"y":0},"end":{"x":1,"y":1},"width":0.2});
+        assert_replay_changes_nothing(ops)
     }
 
     #[test]
     fn a_replay_gap_in_the_relay_log_is_an_error() -> Result<(), Error> {
-        let mut alice = Session::sample()?;
-        apply_through(&mut alice, 3)?;
-
-        let mut carol = Session::sample()?;
-        apply_through(&mut carol, 1)?;
-        update_collab_seq_in_room(&mut carol, 1, true);
-        let before = CollabSnapshot::from_session(&carol)?;
-
-        let mut ops = ops_through(3);
-        ops.remove(1);
-
-        let failed = replay_ops_after(&mut carol, 1, ops);
-        if failed.is_ok() {
-            return Err(Error::Invalid("gap replay should fail".into()));
-        }
-        assert_eq!(
-            CollabSnapshot::from_session(&carol)?,
-            before,
-            "gap replay must roll back"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn late_join_snapshot_is_not_listed_for_mcp_clients() -> Result<(), Error> {
-        let listed: Vec<_> = super::commands()
-            .into_iter()
-            .map(|spec| spec.id.to_string())
-            .collect();
-        if listed.iter().any(|id| id == "room.late_join_snapshot") {
-            return Err(Error::Invalid(
-                "snapshot apply must not appear in the public command list".into(),
-            ));
-        }
-        let mut carol = Session::sample()?;
-        carol.project.collab_seq = Some(1);
-        let mut alice = Session::sample()?;
-        apply_through(&mut alice, 1)?;
-        let snap = encode_peer_snapshot(&alice)?;
-        let project: pcbcraft_doc::Project =
-            serde_json::from_slice(&snap.project).map_err(|e| Error::Invalid(e.to_string()))?;
-        run(
-            &mut carol,
-            "room.late_join_snapshot",
-            &json!({
-                "revision": snap.revision,
-                "next_id": snap.next_id,
-                "project": project,
-            }),
-        )?;
-        assert_eq!(CollabSnapshot::from_session(&carol)?, snap);
-        Ok(())
+        // Op 2 lands, op 3 is missing.
+        let mut ops = ops_through(4);
+        ops.remove(2);
+        assert_replay_changes_nothing(ops)
     }
 
     #[test]

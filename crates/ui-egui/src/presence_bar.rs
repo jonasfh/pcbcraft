@@ -13,7 +13,9 @@ use pcbcraft_text::t;
 /// One person in the room roster.
 #[derive(Clone, Debug)]
 pub struct RoomPeer {
+    /// The room's identifier for this person, stable while they are connected.
     pub id: String,
+    /// The name shown on the badge and in the tooltip.
     pub display: String,
 }
 
@@ -30,7 +32,11 @@ pub fn presence_labels() -> PresenceLabels {
 
 /// Build a presence bar configured for the shell.
 pub fn new_presence_bar() -> PresenceBar {
-    PresenceBar::new().with_labels(presence_labels())
+    // The menu row runs right to left here, where the sentence beside the badges would sit under
+    // them, so the sentence is shown on hover instead.
+    PresenceBar::new()
+        .with_labels(presence_labels())
+        .badges_only()
 }
 
 /// Draw the presence row for everyone else in the room.
@@ -38,7 +44,7 @@ pub fn show_presence(ui: &mut Ui, bar: &mut PresenceBar) {
     if !bar.shared() {
         return;
     }
-    let tip = t!("shell.presence.tip");
+    let tip = format!("{}\n{}", bar.summary(), t!("shell.presence.tip"));
     let row = ui.horizontal(|ui| {
         bar.show(ui);
     });

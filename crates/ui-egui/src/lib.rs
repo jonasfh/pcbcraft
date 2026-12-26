@@ -33,6 +33,7 @@ mod bom_export;
 mod bottom_sheet;
 pub mod brand;
 mod browser;
+pub mod browser_recovery;
 mod bus_entry_tool;
 mod canvas;
 mod contrast;
@@ -837,6 +838,62 @@ enum CompareKind {
     Changed,
 }
 
+/// True when `key` is a printable character key (letter, digit or punctuation)
+/// that WCAG 2.1.4 allows turning off when pressed without Ctrl or Alt.
+fn is_character_shortcut_key(key: egui::Key) -> bool {
+    matches!(
+        key,
+        egui::Key::A
+            | egui::Key::B
+            | egui::Key::C
+            | egui::Key::D
+            | egui::Key::E
+            | egui::Key::F
+            | egui::Key::G
+            | egui::Key::H
+            | egui::Key::I
+            | egui::Key::J
+            | egui::Key::K
+            | egui::Key::L
+            | egui::Key::M
+            | egui::Key::N
+            | egui::Key::O
+            | egui::Key::P
+            | egui::Key::Q
+            | egui::Key::R
+            | egui::Key::S
+            | egui::Key::T
+            | egui::Key::U
+            | egui::Key::V
+            | egui::Key::W
+            | egui::Key::X
+            | egui::Key::Y
+            | egui::Key::Z
+            | egui::Key::Num0
+            | egui::Key::Num1
+            | egui::Key::Num2
+            | egui::Key::Num3
+            | egui::Key::Num4
+            | egui::Key::Num5
+            | egui::Key::Num6
+            | egui::Key::Num7
+            | egui::Key::Num8
+            | egui::Key::Num9
+            | egui::Key::Slash
+            | egui::Key::OpenBracket
+            | egui::Key::CloseBracket
+            | egui::Key::Period
+            | egui::Key::Comma
+            | egui::Key::Semicolon
+            | egui::Key::Quote
+            | egui::Key::Backtick
+            | egui::Key::Minus
+            | egui::Key::Plus
+            | egui::Key::Equals
+            | egui::Key::Backslash
+    )
+}
+
 /// Saved window and tool choices that belong to the person, not to a project.
 ///
 /// # Rules
@@ -899,6 +956,9 @@ struct Preferences {
     /// Let a new route push other nets' tracks aside; needs chamfered corners.
     #[serde(default)]
     route_shove: bool,
+    /// Allow single-letter tool shortcuts without Ctrl/Cmd (WCAG 2.1.4).
+    #[serde(default = "default_true")]
+    single_key_shortcuts: bool,
     /// Show the Assistant tab and its shortcut; off starts nothing.
     #[serde(default = "default_true")]
     assistant_enabled: bool,
@@ -1020,6 +1080,7 @@ impl Default for Preferences {
             ui_scale: a11y::DEFAULT_UI_SCALE,
             chamfer_corners: true,
             route_shove: false,
+            single_key_shortcuts: true,
             assistant_enabled: true,
             assistant_connections: Vec::new(),
             assistant_default: String::new(),
@@ -1596,6 +1657,10 @@ pub struct App {
     recovery_dir: Option<std::path::PathBuf>,
     /// Roster row for everyone else in a collaborative room.
     presence_bar: craft_ui::presence::PresenceBar,
+    /// The browser build reloaded a design from page storage; show the top banner.
+    browser_recovery_banner: bool,
+    /// Remove `recovery` from page storage on the next `save` call.
+    browser_recovery_forget: bool,
     /// Stored position for the sheet text tool while waiting for text input.
     sheet_text_position: Option<Point>,
     /// The text the user is typing for the sheet text tool.
@@ -2168,6 +2233,7 @@ impl App {
         let mut app = Self::create(session, preferences, capture, tab);
         app.home_open = show_home && app.project.components.is_empty();
         app.recovery_open = app.capture.is_none() && !app.recovery_offer.is_empty();
+        browser_recovery::apply_browser_recovery_banner(&mut app, cc.storage);
         // Install the fonts now, so the fallback font added next lands behind them.
         fonts::install(&cc.egui_ctx);
         cc.egui_ctx
@@ -2485,6 +2551,8 @@ impl App {
             recovery_offer,
             recovery_dir: recovery,
             presence_bar: presence_bar::new_presence_bar(),
+            browser_recovery_banner: false,
+            browser_recovery_forget: false,
             sheet_text_position: None,
             sheet_text_input: String::new(),
         };
@@ -3749,6 +3817,7 @@ impl App {
         let map = self.preferences.active_keymap().clone();
         let tab = self.tab;
         let command_open = self.command_open;
+        let single_key = self.single_key_shortcuts_enabled();
         ctx.input(|i| {
             for event in &i.events {
                 let egui::Event::Key {
@@ -3761,6 +3830,10 @@ impl App {
                     continue;
                 };
                 let chord = keymap::chord_from_input(*key, i.modifiers);
+                if !single_key && !chord.ctrl && !chord.alt && is_character_shortcut_key(chord.key)
+                {
+                    continue;
+                }
                 if let Some(action) = map.resolve(chord, tab, command_open)
                     && !matches!(
                         action,
@@ -3773,23 +3846,29 @@ impl App {
                 }
             }
         });
-        ctx.input(|i| {
-            let workspace = if self.tab == Tab::Pcb {
-                tool_modifiers::Workspace::Board
-            } else {
-                tool_modifiers::Workspace::Schematic
-            };
-            if matches!(self.tab, Tab::Schematic | Tab::Pcb) {
-                for hotkey in tool_modifiers::Hotkey::ALL {
-                    if hotkey != tool_modifiers::Hotkey::Select
-                        && hotkey.workspace().is_none_or(|w| w == workspace)
-                        && i.key_pressed(self.preferences.modifiers.key_for(hotkey))
-                    {
-                        self.arm_hotkey(hotkey);
+        if single_key {
+            ctx.input(|i| {
+                let workspace = if self.tab == Tab::Pcb {
+                    tool_modifiers::Workspace::Board
+                } else {
+                    tool_modifiers::Workspace::Schematic
+                };
+                if matches!(self.tab, Tab::Schematic | Tab::Pcb) {
+                    for hotkey in tool_modifiers::Hotkey::ALL {
+                        if hotkey != tool_modifiers::Hotkey::Select
+                            && hotkey.workspace().is_none_or(|w| w == workspace)
+                            && i.key_pressed(self.preferences.modifiers.key_for(hotkey))
+                        {
+                            self.arm_hotkey(hotkey);
+                        }
                     }
                 }
-            }
-        });
+            });
+        }
+    }
+
+    pub(crate) fn single_key_shortcuts_enabled(&self) -> bool {
+        self.preferences.single_key_shortcuts
     }
 
     fn style(&self, ctx: &egui::Context) -> bool {
@@ -3844,12 +3923,13 @@ impl App {
                         self.view_menu(ui);
                         self.help_menu(ui);
                     }
+                    // Inside the menu row: the bar is one row high, so anything below it is clipped.
+                    if self.presence_bar.shared() {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            presence_bar::show_presence(ui, &mut self.presence_bar);
+                        });
+                    }
                 });
-                if self.presence_bar.shared() {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        presence_bar::show_presence(ui, &mut self.presence_bar);
-                    });
-                }
             });
     }
     /// The tab row: Files, Schematic, Layout, Analyze, Manufacture and Library, left-aligned
@@ -4046,9 +4126,13 @@ impl App {
                                         );
                                         ui.add(
                                             egui::Label::new(
-                                                egui::RichText::new(t!(
-                                                    "dialogs.start_home.type_a_path_or_pick"
-                                                ))
+                                                egui::RichText::new(if self.browser
+                                                    && self.host.takes_bytes()
+                                                {
+                                                    t!("dialogs.start_home.pick_a_file_in_browser")
+                                                } else {
+                                                    t!("dialogs.start_home.type_a_path_or_pick")
+                                                })
                                                 .small()
                                                 .color(muted),
                                             )
@@ -4056,42 +4140,59 @@ impl App {
                                         );
                                     });
                                     ui.add_space(6.0);
-                                    ui.horizontal_wrapped(|ui| {
-                                        let path_box = ui
-                                            .add(
-                                                crate::targets::text_field(&mut self.path)
-                                                    .hint_text(t!(
-                                                        "dialogs.start_home.design_file_path"
-                                                    ))
-                                                    .desired_width(if inner_w < 170.0 {
-                                                        inner_w
-                                                    } else {
-                                                        inner_w - 80.0
-                                                    }),
-                                            )
-                                            .named("design file path")
-                                            .on_hover_text(t!(
-                                                "dialogs.start_home.design_file_path.tip"
-                                            ));
-                                        if self.home_path_focus {
-                                            path_box.request_focus();
-                                            self.home_path_focus = false;
-                                        }
+                                    if self.browser && self.host.takes_bytes() {
                                         if ui
                                             .button(t!("dialogs.start_home.open"))
-                                            .on_hover_text(t!("dialogs.start_home.open.tip"))
+                                            .on_hover_text(t!(
+                                                "dialogs.start_home.open_in_browser.tip"
+                                            ))
                                             .clicked()
-                                            && self.tool_call("open", json!({"path": self.path}))
                                         {
-                                            self.home_open = false;
+                                            let _ = self.webfs_open();
                                         }
-                                    });
+                                    } else {
+                                        ui.horizontal_wrapped(|ui| {
+                                            let path_box = ui
+                                                .add(
+                                                    crate::targets::text_field(&mut self.path)
+                                                        .hint_text(t!(
+                                                            "dialogs.start_home.design_file_path"
+                                                        ))
+                                                        .desired_width(if inner_w < 170.0 {
+                                                            inner_w
+                                                        } else {
+                                                            inner_w - 80.0
+                                                        }),
+                                                )
+                                                .named("design file path")
+                                                .on_hover_text(t!(
+                                                    "dialogs.start_home.design_file_path.tip"
+                                                ));
+                                            if self.home_path_focus {
+                                                path_box.request_focus();
+                                                self.home_path_focus = false;
+                                            }
+                                            if ui
+                                                .button(t!("dialogs.start_home.open"))
+                                                .on_hover_text(t!("dialogs.start_home.open.tip"))
+                                                .clicked()
+                                                && self
+                                                    .tool_call("open", json!({"path": self.path}))
+                                            {
+                                                self.home_open = false;
+                                            }
+                                        });
+                                    }
                                 });
                             record_start_tile(ui.ctx(), open_tile.response.rect);
-                            open_tile
-                                .response
-                                .on_hover_text(t!("dialogs.start_home.type_a_path_or_pick.tip"));
-                            if !self.recent_designs.is_empty() {
+                            open_tile.response.on_hover_text(
+                                if self.browser && self.host.takes_bytes() {
+                                    t!("dialogs.start_home.open_in_browser.tip")
+                                } else {
+                                    t!("dialogs.start_home.type_a_path_or_pick.tip")
+                                },
+                            );
+                            if !self.browser && !self.recent_designs.is_empty() {
                                 ui.add_space(18.0);
                                 ui.label(
                                     egui::RichText::new(t!(
@@ -7335,6 +7436,13 @@ impl App {
                             .inner_margin(egui::Margin::ZERO)
                             .show(ui, |ui| self.draw_tool_options(ui));
                     }
+                    if self.tab == Tab::Schematic
+                        && matches!(self.tool, Tool::SheetShape(_) | Tool::SheetText)
+                    {
+                        egui::Frame::NONE
+                            .inner_margin(egui::Margin::ZERO)
+                            .show(ui, |ui| self.sheet_draw_tool_options(ui));
+                    }
                     if matches!(self.tool, Tool::Pad) {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::ZERO)
@@ -8380,6 +8488,7 @@ impl App {
         self.datasheet_extract_frame(&ctx);
         self.edit_events(&ctx);
         self.header(ui);
+        self.browser_recovery_banner(ui);
         self.footer(ui);
         self.renumber_window(&ctx);
         self.rules_dialog_window(&ctx);
@@ -8442,6 +8551,10 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, "preferences", &self.preferences);
         self.assistant_save();
+        if self.browser_recovery_forget {
+            storage.remove_string("recovery");
+            self.browser_recovery_forget = false;
+        }
         if self.browser
             && let Ok(session) = self.session.lock()
         {
@@ -8514,7 +8627,7 @@ fn recovery_slots(
     }
 }
 
-fn pcbcraft_io_limit() -> usize {
+pub(crate) fn pcbcraft_io_limit() -> usize {
     8 * 1024 * 1024
 }
 
@@ -9251,6 +9364,9 @@ mod tests {
             "board.sync",
             "board.resize",
             "object.delete",
+            "wire.connect",
+            "pin.no_connect",
+            "graphic.add",
         ] {
             let want = registry
                 .iter()

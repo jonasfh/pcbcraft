@@ -23,13 +23,23 @@ fn a_newcomer_joins_a_room_and_sees_the_others_listed() -> Result<(), String> {
     let (mut app, ctx) = app_with_roster()?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let rects = interactive_rects(&ctx, &mut app);
-    let labels: Vec<String> = rects.into_iter().map(|(name, _)| name).collect();
-    let has_alice = labels.iter().any(|l| l.contains("Alice"));
-    let has_bob = labels.iter().any(|l| l.contains("Bob"));
-    if !has_alice || !has_bob {
-        return Err(format!(
-            "expected Alice and Bob on the presence bar, saw {labels:?}"
-        ));
+    let help = rects
+        .iter()
+        .find(|(name, _)| name.ends_with("Help"))
+        .map(|(_, rect)| *rect)
+        .ok_or("the menu bar has no Help menu")?;
+    for person in ["Alice", "Bob"] {
+        let badge = rects
+            .iter()
+            .find(|(name, _)| name.contains(person))
+            .map(|(_, rect)| *rect)
+            .ok_or_else(|| format!("{person} is not on the presence bar"))?;
+        // A badge below the menu row is cut off by the bar and cannot be seen.
+        if (badge.center().y - help.center().y).abs() > 4.0 || badge.left() <= help.right() {
+            return Err(format!(
+                "{person}'s badge at {badge:?} is not on the menu row beside {help:?}"
+            ));
+        }
     }
     Ok(())
 }
