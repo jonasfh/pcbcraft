@@ -560,6 +560,32 @@ const SPECS: &[ActionSpec] = &[
 const GESTURE_ROWS: &[(&str, &str, &str)] = &[
     ("Middle-drag", "Pan the view", "canvas"),
     ("Scroll", "Zoom the view", "canvas"),
+    ("Ctrl+C", "Copy the selected objects as text", "canvas"),
+    (
+        "Ctrl+V",
+        "Paste the copied objects, ready to move",
+        "canvas",
+    ),
+    (
+        "Ctrl+A",
+        "Select every object the pick chips allow",
+        "canvas",
+    ),
+    (
+        "Shift+click",
+        "Add an object to the selection or take it out",
+        "canvas",
+    ),
+    (
+        "Box drag",
+        "Draw a box and select what it touches",
+        "canvas",
+    ),
+    (
+        "U",
+        "Measure tool: click two points to read the distance",
+        "canvas",
+    ),
 ];
 
 fn spec(action: KeyAction) -> Option<&'static ActionSpec> {
@@ -996,6 +1022,12 @@ mod tests {
         let rows = Keymap::default_bindings().rows_for_help();
         assert!(rows.iter().any(|(k, _, _)| k == "Middle-drag"));
         assert!(rows.iter().any(|(k, _, _)| k == "Scroll"));
+        for key in ["Ctrl+C", "Ctrl+V", "Ctrl+A", "Shift+click", "Box drag", "U"] {
+            assert!(
+                rows.iter().any(|(k, _, _)| k == key),
+                "the shortcut list must mention {key}"
+            );
+        }
     }
 
     #[test]

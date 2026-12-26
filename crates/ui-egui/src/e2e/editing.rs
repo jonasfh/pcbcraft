@@ -31,10 +31,10 @@ fn a_newcomer_copies_a_corner_of_the_board() -> Result<(), String> {
     let (a, _) = app.bounds_of(first).ok_or("first part has no box")?;
     let (_, b) = app.bounds_of(second).ok_or("second part has no box")?;
     let before = app.project.components.len();
-    // Drag a box around the corner holding two parts.
-    app.begin_box(a, false);
-    app.edit.box_to = Some(b);
-    app.finish_box();
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    box_select_by_drag(&ctx, &mut app, a, b)?;
     let picked = app.selection();
     assert!(
         picked.contains(&first) && picked.contains(&second),
@@ -148,14 +148,55 @@ fn a_newcomer_extends_selection_with_shift_click() -> Result<(), String> {
     app.shift_click(p2, 10.0);
     assert_eq!(app.selection(), vec![first, second], "{}", app.message);
     let before = app.project.components.len();
-    app.duplicate_selection();
-    assert_eq!(app.project.components.len(), before + 2, "{}", app.message);
-    app.set_selection(vec![first, second]);
-    app.shift_click(p2, 10.0);
+    assert!(
+        scrolled_to(&ctx, &mut app, "Duplicate")?,
+        "two parts selected shows Duplicate in Properties: {}",
+        app.message
+    );
+    authoring::tests::tap(&ctx, &mut app, "Duplicate")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(
-        app.selection(),
-        vec![first],
-        "shift-click again lets one go"
+        app.project.components.len(),
+        before + 2,
+        "Duplicate in Properties copies both parts: {}",
+        app.message
+    );
+    assert!(
+        scrolled_to(&ctx, &mut app, "Delete")?,
+        "the pair still selected offers Delete: {}",
+        app.message
+    );
+    authoring::tests::tap(&ctx, &mut app, "Delete")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.project.components.len(),
+        before,
+        "Delete in Properties removes both selected parts: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_finds_editing_shortcuts_in_the_keyboard_list() -> Result<(), String> {
+    let mut app = sample();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Help")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Shortcuts")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let text = painted_text_blob(&ctx, &mut app);
+    let lower = text.to_lowercase();
+    for needle in ["ctrl+c", "ctrl+v", "ctrl+a", "shift+click", "box drag"] {
+        assert!(
+            lower.contains(needle),
+            "the keyboard shortcuts window should list {needle}"
+        );
+    }
+    assert!(
+        text.split_whitespace().any(|word| word == "U"),
+        "the keyboard shortcuts window should list the measure key U"
     );
     Ok(())
 }
