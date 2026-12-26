@@ -53,7 +53,6 @@ The default limit is 2 mm. While it is left at the default, a 1 uF capacitor is 
 
 `rules.stitch_distance_mm {"distance_mm": 2.0}` sets how close a ground stitching via must sit to a layer change on a fast net, from 0.1 to 50 mm. The `return_path` check reports a layer change that has no ground via within that distance, and the finding names the distance in its message. A new design uses 2 mm, and that default is not written to the saved file, so a file saved before this setting existed loads with 2 mm. The change is one undo step. A value outside the range, or one that is not a number, is refused and the design stays as it was.
 
-<<<<<<< HEAD
 ### The return path rule of a net
 
 A net or its net class can record a return path rule with `net.set_properties` or `netclass.properties`, and the `return_path` check reads it. The net's own rule wins over the class rule.
@@ -63,11 +62,10 @@ A net or its net class can record a return path rule with `net.set_properties` o
 - `same_net_plane`: in addition, the pour under all the tracks of the net, on every layer they use, belongs to one ground net. A net with one track over a GND pour and another over an AGND pour is reported.
 
 Each finding names the rule. The check looks at the nets marked fast and the two sides of a differential pair, and samples the track centre line every 0.25 mm.
-=======
+
 ## impedance.apply_width
 
 `impedance.apply_width {"net": 3}` sets every track of a net to the width that meets the net's impedance target, solved from the stackup of the layer each track is on. A higher target needs a narrower track and a lower target a wider one, and the hint on the `impedance_target` finding says which. The whole change is one undo step. The answer lists the tracks it changed and the tracks it skipped because no width reaches the target on their layer. A net in a differential pair is refused because a pair needs a gap change. A net without a target, or with no solvable track, is refused too, and the design stays as it was. The widths come from closed form estimates, so check a controlled impedance order with the board maker.
->>>>>>> refs/remotes/pr/850
 
 ## rules.crosstalk_limits and the crosstalk checks
 
