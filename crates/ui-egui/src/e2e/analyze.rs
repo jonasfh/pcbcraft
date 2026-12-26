@@ -476,3 +476,77 @@ fn a_newcomer_reads_the_net_classes_of_the_design() -> Result<(), String> {
     );
     Ok(())
 }
+
+fn undo(app: &mut App) -> Result<(), String> {
+    app.session
+        .lock()
+        .map_err(|_| "session is busy".to_owned())?
+        .undo()
+        .map_err(|e| e.to_string())?;
+    app.refresh();
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_adds_and_removes_a_net_class() -> Result<(), String> {
+    let _tall = TallScope::enter();
+    let (ctx, mut app) = analyze_open();
+    press(&ctx, &mut app, "Net classes")?;
+    press(&ctx, &mut app, "New class")?;
+    assert_eq!(
+        app.project.net_classes.len(),
+        1,
+        "the new class was added: {}",
+        app.message
+    );
+    let class_id = app.project.net_classes[0].id;
+    let class_name = app.project.net_classes[0].name.clone();
+    let net = app
+        .project
+        .nets
+        .first()
+        .ok_or("the sample should have a net")?
+        .id;
+    app.tool_call("netclass.assign", json!({"net": net, "class": class_id}));
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        app.project.net_classes[0].nets.len(),
+        1,
+        "one net joined the class"
+    );
+    press(&ctx, &mut app, &format!("Remove {class_name}"))?;
+    assert!(
+        app.project.net_classes.is_empty(),
+        "the class is gone: {}",
+        app.message
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "follow the project rules")?,
+        "removing a class with nets says they follow the project rules: {}",
+        painted(&ctx, &mut app)
+    );
+    let loose = app
+        .project
+        .net_classes
+        .iter()
+        .flat_map(|k| k.nets.iter())
+        .any(|id| *id == net);
+    assert!(!loose, "the net is not in any class after the remove");
+    undo(&mut app)?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        app.project.net_classes.len(),
+        1,
+        "one Undo brings the class back"
+    );
+    assert_eq!(
+        app.project.net_classes[0].nets.len(),
+        1,
+        "one Undo puts the net back in the class"
+    );
+    Ok(())
+}
