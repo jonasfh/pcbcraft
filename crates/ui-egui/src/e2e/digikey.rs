@@ -508,3 +508,40 @@ fn press_header(ctx: &egui::Context, app: &mut App, title: &str) -> Result<(), S
     }
     Ok(())
 }
+
+#[test]
+fn a_newcomer_turns_on_an_optional_part_source_from_its_setup_card() -> Result<(), String> {
+    let store = Arc::new(MemoryKeyStore::default());
+    let (ctx, mut app) = dock(Arc::new(Recorded::good()?), store.clone());
+    for title in ["Mouser key", "element14 key", "LCSC key", "JLCPCB key"] {
+        assert!(
+            paints_text(&ctx, &mut app, title)?,
+            "there is a card: {title}"
+        );
+    }
+    assert!(
+        !paints_text(&ctx, &mut app, "Store id")?,
+        "the other sources are off until their card is opened"
+    );
+    press_header(&ctx, &mut app, "Digi-Key key")?;
+    press_header(&ctx, &mut app, "element14 key")?;
+    assert!(
+        paints_text(&ctx, &mut app, "Apply for a partner API key")?,
+        "the card says how to apply"
+    );
+    type_in(&ctx, &mut app, "TextInput API key", "fake-partner-key")?;
+    type_in(&ctx, &mut app, "TextInput Store id", "www.newark.com")?;
+    press(&ctx, &mut app, "Button Save key")?;
+    assert_eq!(
+        store
+            .get(keys::ELEMENT14_STORE_ID)
+            .map_err(|e| e.to_string())?,
+        Some("www.newark.com".to_owned())
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "The dock now searches element14.")?,
+        "the source is on: {}",
+        app.distributors_state()
+    );
+    Ok(())
+}
