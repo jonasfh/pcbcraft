@@ -17,10 +17,6 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// Serialises `library.*` read tools so parallel ui tests do not contend on the
-/// in-process symbol cache or on overlapping scans of the same fixture trees.
-static LIBRARY_READ_TOOL_LOCK: Mutex<()> = Mutex::new(());
-
 const MAX_LIBRARY_BYTES: u64 = 32 * 1024 * 1024;
 fn regular_metadata(path: &Path) -> Result<std::fs::Metadata, String> {
     let metadata = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -221,6 +217,24 @@ fn write_sources(config: &UserConfig, sources: &[LibrarySource]) -> Result<(), S
             .as_bytes(),
     )
 }
+
+/// One lock per settings folder so concurrent `add_folder` calls merge instead
+/// of last-write-wins on `library-sources.json`.
+fn library_sources_lock(config: &UserConfig) -> Result<Arc<Mutex<()>>, String> {
+    let folder = config
+        .folder()
+        .ok_or("no user configuration folder was found")?
+        .to_path_buf();
+    static LOCKS: OnceLock<Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+    let table = LOCKS.get_or_init(|| Mutex::new(BTreeMap::new()));
+    let mut table = table
+        .lock()
+        .map_err(|_| "library sources lock unavailable")?;
+    Ok(table
+        .entry(folder)
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone())
+}
 fn counts(config: &UserConfig, root: &Path) -> Result<(usize, usize), String> {
     let scanned = catalog_paths(config, vec![root.to_path_buf()], 200)?;
     Ok((
@@ -237,6 +251,10 @@ fn counts(config: &UserConfig, root: &Path) -> Result<(usize, usize), String> {
 /// Register any folder on this computer as a library source; its collections
 /// join every other collection in the unified browser on the next scan.
 pub fn add_folder(config: &UserConfig, path: &str, name: Option<&str>) -> Result<Value, String> {
+    let sources_lock = library_sources_lock(config)?;
+    let _sources_turn = sources_lock
+        .lock()
+        .map_err(|_| "library sources lock unavailable")?;
     let path = path.trim();
     if path.is_empty() || path.chars().count() > 1024 {
         return Err("provide the full path to a library folder".into());
@@ -301,6 +319,10 @@ pub fn set_source_role(
     path: &str,
     role: Option<&str>,
 ) -> Result<Value, String> {
+    let sources_lock = library_sources_lock(config)?;
+    let _sources_turn = sources_lock
+        .lock()
+        .map_err(|_| "library sources lock unavailable")?;
     let path = path.trim();
     if path.is_empty() {
         return Err("provide the folder path to mark".into());
@@ -338,6 +360,10 @@ pub fn folder_for_role(config: &UserConfig, role: &str) -> Result<PathBuf, Strin
 }
 
 pub fn remove_folder(config: &UserConfig, path: &str) -> Result<Value, String> {
+    let sources_lock = library_sources_lock(config)?;
+    let _sources_turn = sources_lock
+        .lock()
+        .map_err(|_| "library sources lock unavailable")?;
     let path = path.trim();
     if path.is_empty() {
         return Err("provide the folder path to remove".into());
@@ -1069,16 +1095,6 @@ fn drop_in_part_arg(v: &Value, key: &str) -> Result<pcbcraft_library::DropInPart
 }
 
 pub fn read_tool(config: &UserConfig, name: &str, args: &Value) -> Result<Value, String> {
-    let library_tool = name.starts_with("library.");
-    let _library_turn = if library_tool {
-        Some(
-            LIBRARY_READ_TOOL_LOCK
-                .lock()
-                .map_err(|_| "library read lock unavailable")?,
-        )
-    } else {
-        None
-    };
     let text = |key: &str| {
         args.get(key)
             .and_then(Value::as_str)
@@ -1495,35 +1511,32 @@ mod tests {
     }
 
     #[test]
-    fn parallel_library_source_writes_stay_on_their_own_config_files() -> Result<(), String> {
+    fn parallel_add_folder_on_one_config_keeps_every_vendor() -> Result<(), String> {
         use std::sync::{Arc, Barrier};
+        let root = TestDirectory::new()?;
+        let tree = root.0.to_path_buf();
+        let config = Arc::new(UserConfig::in_folder(tree.join("settings")));
         let ready = Arc::new(Barrier::new(8));
         let mut handles = Vec::with_capacity(8);
         for slot in 0..8 {
             let ready = Arc::clone(&ready);
+            let config = Arc::clone(&config);
+            let tree = tree.clone();
             handles.push(std::thread::spawn(move || -> Result<(), String> {
                 ready.wait();
-                let root = TestDirectory::new()?;
-                let config = UserConfig::in_folder(root.0.join("settings"));
-                let vendor = root.0.join(format!("vendor-{slot}"));
+                let vendor = tree.join(format!("vendor-{slot}"));
                 std::fs::create_dir_all(vendor.join("footprints")).map_err(|e| e.to_string())?;
                 std::fs::write(
                     vendor.join("Parts.kicad_sym"),
                     "(kicad_symbol_lib (version 20250114))",
                 )
                 .map_err(|e| e.to_string())?;
-                add_folder(
-                    &config,
-                    vendor.to_str().ok_or("folder path is not text")?,
-                    None,
+                let path = vendor.to_str().ok_or("folder path is not text")?;
+                read_tool(
+                    config.as_ref(),
+                    "library.add_folder",
+                    &json!({"path": path}),
                 )?;
-                let file = config.file("library-sources.json")?;
-                let saved =
-                    std::fs::read_to_string(&file).map_err(|e| format!("config read: {e}"))?;
-                assert!(
-                    saved.contains(&vendor.to_string_lossy().into_owned()),
-                    "slot {slot} wrote its own config"
-                );
                 Ok(())
             }));
         }
@@ -1532,6 +1545,16 @@ mod tests {
                 .join()
                 .map_err(|_| "parallel library source thread panicked")??;
         }
+        let saved = std::fs::read_to_string(config.file("library-sources.json")?)
+            .map_err(|e| format!("config read: {e}"))?;
+        for slot in 0..8 {
+            let vendor = tree.join(format!("vendor-{slot}"));
+            assert!(
+                saved.contains(&vendor.to_string_lossy().into_owned()),
+                "vendor {slot} survived every parallel write"
+            );
+        }
+        assert_eq!(load_sources(config.as_ref()).len(), 8, "all eight sources merged");
         Ok(())
     }
 

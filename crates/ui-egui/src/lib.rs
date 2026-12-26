@@ -8574,41 +8574,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
         outcome
     }
-    /// Draw frames until `done` holds, sleeping between them so the library
-    /// worker thread can answer even when many tests share the machine.
-    /// Gives up after `frames` frames, about 25 ms apart.
-    fn frames_until(
-        ctx: &egui::Context,
-        app: &mut App,
-        frames: usize,
-        mut done: impl FnMut(&App) -> bool,
-    ) -> bool {
-        for _ in 0..frames {
-            frame(ctx, app, vec![], egui::Modifiers::NONE);
-            if done(app) {
-                return true;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-        false
-    }
-    /// Press `label` until `done` holds. The library browser drops a press
-    /// that arrives while an earlier request is still in flight, so a press
-    /// that lands then is repeated rather than lost.
-    fn press_until(
-        ctx: &egui::Context,
-        app: &mut App,
-        label: &str,
-        mut done: impl FnMut(&App) -> bool,
-    ) -> Result<bool, String> {
-        for _ in 0..12 {
-            authoring::tests::tap(ctx, app, label)?;
-            if frames_until(ctx, app, 240, &mut done) {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
     /// The visible loop a newcomer follows: type a folder, press Add folder,
     /// watch its collections appear, select one, press Remove source, and
     /// watch both the list and the remembered config forget it.
@@ -8619,9 +8584,10 @@ mod tests {
         app.open_library_sources();
         app.refresh();
         let ctx = egui::Context::default();
-        frames_until(&ctx, &mut app, 400, |app| app.library.sources.is_some());
         assert!(
-            app.library.sources.is_some(),
+            waits_until(&ctx, &mut app, |app| {
+                app.library.sources.is_some() && app.library.pending.is_none()
+            }),
             "the folder listing arrives on its own"
         );
         let shelf = std::fs::canonicalize(
@@ -8630,10 +8596,20 @@ mod tests {
         .map_err(|e| format!("fixture shelf missing: {e}"))?
         .to_string_lossy()
         .into_owned();
-        app.library.new_source = shelf.clone();
-        let added = press_until(&ctx, &mut app, "Add folder", |app| {
-            app.library.notice.contains("Added")
-        })?;
+        type_into(
+            &ctx,
+            &mut app,
+            "textinput:Folder to add as a library source",
+            &shelf,
+        )?;
+        let mut added = false;
+        for _ in 0..12 {
+            authoring::tests::tap(&ctx, &mut app, "Add folder")?;
+            if waits_until(&ctx, &mut app, |app| app.library.notice.contains("Added")) {
+                added = true;
+                break;
+            }
+        }
         assert!(
             added,
             "adding the folder reports back: {}",
@@ -8645,16 +8621,27 @@ mod tests {
             saved.contains(&shelf),
             "the folder is remembered in the config file"
         );
-        let listed = frames_until(&ctx, &mut app, 400, |app| {
-            app.library_source_rows()
-                .iter()
-                .any(|row| row.folder.as_deref().is_some_and(|f| f.starts_with(&shelf)))
-        });
-        assert!(listed, "the added folder is a row of the Sources table");
-        let removed = press_until(&ctx, &mut app, "Remove", |app| {
-            app.library.notice.contains("Removed")
-        })?;
-        assert!(removed, "removal reports back: {}", app.library.notice);
+        assert!(
+            waits_until(&ctx, &mut app, |app| {
+                app.library_source_rows()
+                    .iter()
+                    .any(|row| row.folder.as_deref().is_some_and(|f| f.starts_with(&shelf)))
+            }),
+            "the added folder is a row of the Sources table"
+        );
+        let mut removed = false;
+        for _ in 0..12 {
+            authoring::tests::tap(&ctx, &mut app, "Remove")?;
+            if waits_until(&ctx, &mut app, |app| app.library.notice.contains("Removed")) {
+                removed = true;
+                break;
+            }
+        }
+        assert!(
+            removed,
+            "removal reports back: {}",
+            app.library.notice
+        );
         let saved = std::fs::read_to_string(file).map_err(|_| "config vanished")?;
         assert!(
             !saved.contains(&shelf),
