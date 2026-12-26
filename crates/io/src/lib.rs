@@ -16623,6 +16623,30 @@ mod tests {
     }
 
     #[test]
+    fn gerber_files_every_plot_opens_with_file_function_attribute() -> Result<(), String> {
+        let project = Project::default();
+        project.validate()?;
+        let files = gerber_files(&project)?;
+        let mut checked = 0usize;
+        for (name, text) in &files {
+            if !name.ends_with(".gbr") {
+                continue;
+            }
+            let header: String = text.lines().take(24).collect::<Vec<_>>().join("\n");
+            assert!(
+                header.contains("%TF.FileFunction,"),
+                "{name} should open with its file function attribute"
+            );
+            checked += 1;
+        }
+        assert!(
+            checked >= 10,
+            "copper, mask, paste, silk, edge, drill map and assembly layers were checked"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn gerber_files_plated_and_unplated_drill_files_list_only_their_tools() -> Result<(), String> {
         let mut project = Project::default();
         project.nets.push(pcbcraft_doc::Net {
