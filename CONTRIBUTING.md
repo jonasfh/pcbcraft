@@ -73,7 +73,7 @@ Anyone who turns a request into an issue. A coordinator does this for the mainta
    gh issue create -R wdunn001/pcbcraft --title "<plain title>" --body-file body.md
    ```
 3. Choose the stage. If the work depends on an open standards, file format, machine or reference-rule question, tag `stage:research` and `research:needed`. Otherwise tag `stage:enrich` and `research:n/a`.
-4. Add the new issue to the program status epic #95 (comment on it, or edit if you have access).
+4. Add the new issue to the program status epic #4 (comment on it, or edit if you have access).
 
 Body template (the sections after Acceptance are copied verbatim into every issue):
 
