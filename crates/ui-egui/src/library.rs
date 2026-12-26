@@ -1,7 +1,8 @@
 //! Installed library browser: pick a collection, search, filter and preview.
 //!
 //! # Rules
-//! - Every request runs on a worker thread; the UI never blocks.
+//! - Every request runs on a worker thread, except the browser build and tests with
+//!   `App::browser` set, which refuse installed-folder reads without spawning.
 //! - Search results are limited to 100 items per request.
 //!
 //! # Dependencies
@@ -33,6 +34,8 @@ pub(super) struct Browser {
     pub(super) new_source: String,
     pub(super) notice: String,
     pub(super) quality: super::library_quality::Quality,
+    /// Refuse installed-folder reads like the wasm build; follows `App::browser` in tests.
+    pub(super) refuse_installed_roots: bool,
 }
 impl Browser {
     /// Start one library read on a worker, unless a request is already pending.
@@ -50,6 +53,15 @@ impl Browser {
         self.error.clear();
         // Notices stay on screen until the next source change; a refresh
         // request right after an add must not erase the confirmation.
+        if cfg!(target_arch = "wasm32") || self.refuse_installed_roots {
+            let _ = (ctx, name, args);
+            self.error = t!("library.request.installed_library_browsing_is_available");
+            self.catalog = Some(json!({}));
+            if name == "library.sources" {
+                self.sources = Some(json!({"sources": []}));
+            }
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let (tx, rx) = std::sync::mpsc::channel();
@@ -65,15 +77,6 @@ impl Browser {
                 }) {
                 Ok(_) => self.pending = Some(rx),
                 Err(e) => self.error = e.to_string(),
-            }
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = (ctx, name, args);
-            self.error = t!("library.request.installed_library_browsing_is_available");
-            self.catalog = Some(json!({}));
-            if name == "library.sources" {
-                self.sources = Some(json!({"sources": []}));
             }
         }
     }

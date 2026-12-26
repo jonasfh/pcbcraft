@@ -580,7 +580,7 @@ schematic.type_note.true_or_false = verdadero o falso
 schematic.paint_schematic.start_your_circuit = Empiece su circuito
 schematic.paint_schematic.press_a_to_add_a = Pulse A para añadir un símbolo o abra la pantalla de inicio para ver un ejemplo guiado
 
-library.request.installed_library_browsing_is_available = Installed library folders cannot be used in the browser yet.
+library.request.installed_library_browsing_is_available = Las carpetas de biblioteca instaladas aún no se pueden usar en el navegador.
 
 library.poll.added_v0_v1_symbol_libraries = Añadido {v0} · {v1} bibliotecas de símbolos · {v2} bibliotecas de footprints ahora en la lista unificada
 library.poll.removed_v0_from_the_library = Quitado {v0} de las fuentes de biblioteca; las carpetas instaladas no se tocan
@@ -2627,8 +2627,8 @@ web.loading.download = Descargando la aplicación
 web.loading.compile = Preparando la aplicación
 web.loading.start = Iniciando
 web.loading.slow = La primera visita tarda más. La siguiente carga desde la caché de este navegador.
-web.needs_desktop = This export cannot be used in the browser yet.
-web.limits = Browser version: edits are kept in this browser until the storage is cleared. Open picks a file and Save and Export download files.
+web.needs_desktop = Esta exportación aún no se puede usar en el navegador.
+web.limits = Versión del navegador: los cambios se guardan en este navegador hasta que se borre el almacenamiento. Abrir elige un archivo y Guardar y Exportar descargan archivos.
 web.online_cross_origin_refused = Esta página no puede leer el host de biblioteca abierto. Las piezas en línea quedan desactivadas; suelta un archivo de símbolo o huella para importarlo.
 web.source_key_kept = Esta clave se guarda en el almacenamiento de este navegador para este sitio, donde cualquier script de esta página puede leerla.
 docks.workbench_tabs.library = Biblioteca
