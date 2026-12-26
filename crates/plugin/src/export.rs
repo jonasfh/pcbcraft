@@ -108,7 +108,11 @@ fn escape_field(value: &str, escape: RowEscape) -> String {
     match escape {
         RowEscape::None => value.to_string(),
         RowEscape::Csv => {
-            if value.contains(',') || value.contains('"') || value.contains('\n') {
+            if value.contains(',')
+                || value.contains('"')
+                || value.contains('\n')
+                || value.contains('\r')
+            {
                 let quoted = value.replace('"', "\"\"");
                 format!("\"{quoted}\"")
             } else {
@@ -116,7 +120,11 @@ fn escape_field(value: &str, escape: RowEscape) -> String {
             }
         }
         RowEscape::Tsv => {
-            if value.contains('\t') || value.contains('"') || value.contains('\n') {
+            if value.contains('\t')
+                || value.contains('"')
+                || value.contains('\n')
+                || value.contains('\r')
+            {
                 let quoted = value.replace('"', "\"\"");
                 format!("\"{quoted}\"")
             } else {
@@ -132,27 +140,19 @@ fn apply_row(template: &str, row: &PinMapRow, escape: RowEscape) -> String {
     while let Some(open) = rest.find('{') {
         out.push_str(&rest[..open]);
         let after_open = &rest[open + 1..];
-        let Some(close) = after_open.find('}') else {
+        let (suffix, replaced) = if let Some(tail) = after_open.strip_prefix("net}") {
+            (tail, escape_field(&row.net, escape))
+        } else if let Some(tail) = after_open.strip_prefix("reference}") {
+            (tail, escape_field(&row.reference, escape))
+        } else if let Some(tail) = after_open.strip_prefix("pin}") {
+            (tail, escape_field(&row.pin, escape))
+        } else {
             out.push('{');
             rest = after_open;
             continue;
         };
-        let key = &after_open[..close];
-        let replaced = match key {
-            "net" => Some(escape_field(&row.net, escape)),
-            "reference" => Some(escape_field(&row.reference, escape)),
-            "pin" => Some(escape_field(&row.pin, escape)),
-            _ => None,
-        };
-        match replaced {
-            Some(text) => out.push_str(&text),
-            None => {
-                out.push('{');
-                out.push_str(key);
-                out.push('}');
-            }
-        }
-        rest = &after_open[close + 1..];
+        out.push_str(&replaced);
+        rest = suffix;
     }
     out.push_str(rest);
     out
