@@ -352,6 +352,54 @@ pub(crate) fn replay_frame(
 ///
 /// # Do not
 /// - Use it to find text; it returns controls only.
+/// Fail when any interactive AccessKit node in this frame has an empty name.
+pub(crate) fn assert_named_accesskit_nodes(output: &egui::FullOutput) -> Result<(), String> {
+    let mut unnamed = Vec::new();
+    for (id, role, name) in crate::a11y::audit::nodes(output) {
+        if name.is_empty() {
+            unnamed.push(format!("{id} | {role:?}"));
+        }
+    }
+    if unnamed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "a control has no accessible name; name it with a11y::name_combo or label it: {unnamed:?}"
+        ))
+    }
+}
+
+/// Select a via on the board so inspector combo boxes are on screen.
+pub(crate) fn select_first_via(app: &mut App) -> Result<(), String> {
+    if app.project.board.vias.is_empty() {
+        let net = app
+            .project
+            .nets
+            .first()
+            .map(|n| n.id)
+            .ok_or_else(|| "the board has no net for a via".to_owned())?;
+        app.run(
+            "via.place",
+            serde_json::json!({
+                "net": net,
+                "position": {"x": 10.0, "y": 10.0},
+                "diameter": 0.6,
+                "drill": 0.3
+            }),
+        );
+        app.refresh();
+    }
+    let id = app
+        .project
+        .board
+        .vias
+        .first()
+        .ok_or_else(|| "could not place a via to inspect".to_owned())?
+        .id;
+    app.select(Some(id));
+    Ok(())
+}
+
 pub(crate) fn interactive_rects(ctx: &egui::Context, app: &mut App) -> Vec<(String, Rect)> {
     use egui::accesskit::Role;
     ctx.enable_accesskit();

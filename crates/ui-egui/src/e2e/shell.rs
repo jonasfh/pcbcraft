@@ -1405,6 +1405,43 @@ fn a_newcomer_cycles_the_tabs_with_the_keyboard_and_wraps_library_to_files() -> 
 }
 
 #[test]
+fn a_newcomer_reaches_the_view_tabs_with_a_few_tab_presses() -> Result<(), String> {
+    let (ctx, mut app) = practice_app();
+    app.change_tab(Tab::Pcb);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let view_tabs = [
+        "Files",
+        "Schematic",
+        "Layout",
+        "Analyze",
+        "Manufacture",
+        "Library",
+    ];
+    let mut presses = 0usize;
+    for _ in 0..15 {
+        let out = frame(
+            &ctx,
+            &mut app,
+            vec![key(egui::Key::Tab)],
+            egui::Modifiers::NONE,
+        );
+        presses += 1;
+        if let Some(label) = a11y::audit::focused_name(&ctx, &out)
+            && view_tabs.contains(&label.as_str())
+        {
+            assert!(
+                presses <= 15,
+                "the workbench tabs should come early in Tab order; took {presses} presses, path so far included {label}"
+            );
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "Tab did not reach a workbench tab in 15 presses on the Layout page"
+    ))
+}
+
+#[test]
 fn a_newcomer_switches_view_with_the_keyboard_only() -> Result<(), String> {
     let (ctx, mut app) = practice_app();
     tab_to(&ctx, &mut app, "Layout")?;
@@ -1502,6 +1539,18 @@ fn unnamed_by_role() -> Result<Vec<(String, usize)>, String> {
         }
     }
     Ok(counts)
+}
+
+#[test]
+fn every_interactive_accesskit_node_has_a_name_on_each_tab() -> Result<(), String> {
+    every_interactive_control_has_an_accessible_name()?;
+    let (ctx, mut app) = practice_app();
+    app.change_tab(Tab::Pcb);
+    select_first_via(&mut app)?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_named_accesskit_nodes(&out)?;
+    Ok(())
 }
 
 #[test]

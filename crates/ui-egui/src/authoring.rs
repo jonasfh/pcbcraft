@@ -325,19 +325,23 @@ fn pad_shape_label(shape: &str) -> String {
 /// - Save from here; the footprint editor's save button validates.
 fn pad_shape_controls(ui: &mut egui::Ui, pad: &mut FootprintPad) {
     let before = pad.shape.clone();
-    egui::ComboBox::from_id_salt("pad-shape")
-        .selected_text(pad_shape_label(&pad.shape))
-        .show_ui(ui, |ui| {
-            for shape in ["circle", "rect", "oval", "roundrect", "chamfered", "custom"] {
-                let tip = match shape {
-                    "chamfered" => t!("library.library_editor.shape_chamfered.tip"),
-                    "custom" => t!("library.library_editor.shape_custom.tip"),
-                    _ => t!("library.library_editor.copper_outline_of_the_pad.tip"),
-                };
-                ui.selectable_value(&mut pad.shape, shape.into(), pad_shape_label(shape))
-                    .on_hover_text(tip);
-            }
-        });
+    crate::a11y::name_combo(
+        &egui::ComboBox::from_id_salt("pad-shape")
+            .selected_text(pad_shape_label(&pad.shape))
+            .show_ui(ui, |ui| {
+                for shape in ["circle", "rect", "oval", "roundrect", "chamfered", "custom"] {
+                    let tip = match shape {
+                        "chamfered" => t!("library.library_editor.shape_chamfered.tip"),
+                        "custom" => t!("library.library_editor.shape_custom.tip"),
+                        _ => t!("library.library_editor.copper_outline_of_the_pad.tip"),
+                    };
+                    ui.selectable_value(&mut pad.shape, shape.into(), pad_shape_label(shape))
+                        .on_hover_text(tip);
+                }
+            })
+            .response,
+        "Pad shape",
+    );
     if before != pad.shape {
         if pad.shape == "chamfered" && pad.chamfer.is_none() {
             pad.chamfer = Some(PadChamfer {
