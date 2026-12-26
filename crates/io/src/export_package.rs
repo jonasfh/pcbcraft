@@ -129,18 +129,8 @@ pub static CONTENT_FORMATS: &[ContentFormat] = &[
         "placement file flavours (per side, inches, lower-left origin) are not written yet",
         228,
     ),
-    waiting(
-        "assembly_drawing_top",
-        "Assembly drawing, top",
-        "per-side assembly drawings are not written yet",
-        406,
-    ),
-    waiting(
-        "assembly_drawing_bottom",
-        "Assembly drawing, bottom",
-        "per-side assembly drawings are not written yet",
-        406,
-    ),
+    ready("assembly_drawing_top", "Assembly drawing, top"),
+    ready("assembly_drawing_bottom", "Assembly drawing, bottom"),
     waiting(
         "idf_library",
         "IDF library",
@@ -571,6 +561,16 @@ fn render_content(
             name: name(None, None, Some("pdf"))?,
             kind: c.kind.clone(),
             bytes: crate::fab_drawing_pdf(p)?,
+        }]),
+        "assembly_drawing_top" => Ok(vec![PackageEntry {
+            name: expand(&c.name, t, None, None, None)?,
+            kind: c.kind.clone(),
+            bytes: crate::pdf_document(p, "assembly-top")?,
+        }]),
+        "assembly_drawing_bottom" => Ok(vec![PackageEntry {
+            name: expand(&c.name, t, None, None, None)?,
+            kind: c.kind.clone(),
+            bytes: crate::pdf_document(p, "assembly-bottom")?,
         }]),
         other => Err(format!("{other} has no writer here")),
     }

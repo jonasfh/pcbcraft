@@ -54,6 +54,8 @@ pub fn draw(page: &mut impl DrawPage, p: &Project, view: &str) -> Result<(), Str
     draw_assembly(page, p, &options)
 }
 
+/// Builds one assembly drawing as an SVG string for `assembly-top` or
+/// `assembly-bottom`.
 pub fn drawing_svg(p: &Project, view: &str) -> Result<String, String> {
     p.validate()?;
     if !view_is_assembly(view) {
@@ -69,6 +71,7 @@ pub fn drawing_svg(p: &Project, view: &str) -> Result<String, String> {
     page.finish(&format!("{title} {view}"))
 }
 
+/// Writes top and bottom assembly drawings as PDF bytes keyed by file name.
 pub fn assembly_drawing_pdfs(p: &Project) -> Result<BTreeMap<String, Vec<u8>>, String> {
     p.validate()?;
     let mut files = BTreeMap::new();
