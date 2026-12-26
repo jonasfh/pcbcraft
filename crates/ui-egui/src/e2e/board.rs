@@ -151,7 +151,7 @@ fn a_newcomer_records_a_multilayer_board_stackup() -> Result<(), String> {
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.stack_edit = Some(("L2".into(), "copper".into(), 0.05));
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Apply")?;
+    tap_named_holding(&ctx, &mut app, "Button Apply layer", egui::Modifiers::NONE)?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let l2 = app
         .project
