@@ -8609,10 +8609,20 @@ mod tests {
         .map_err(|e| format!("fixture shelf missing: {e}"))?
         .to_string_lossy()
         .into_owned();
-        app.library.new_source = shelf.clone();
-        let added = press_until(&ctx, &mut app, "Add folder", |app| {
-            app.library.notice.contains("Added")
-        })?;
+        type_into(
+            &ctx,
+            &mut app,
+            "textinput:Folder to add as a library source",
+            &shelf,
+        )?;
+        let mut added = false;
+        for _ in 0..12 {
+            authoring::tests::tap(&ctx, &mut app, "Add folder")?;
+            if waits_until(&ctx, &mut app, |app| app.library.notice.contains("Added")) {
+                added = true;
+                break;
+            }
+        }
         assert!(
             added,
             "adding the folder reports back: {}",

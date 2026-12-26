@@ -58,7 +58,7 @@ A flake is a bug with an issue. Quarantine with `#[ignore = "flaky: #N"]` for at
 most 14 days, then fix it or delete the test. Do not retry-loop around it and
 do not raise a timeout to hide it. Known flakes, open on 2026-10-30:
 
-- #517: a folder added from anywhere fails under parallel runs (shared state between tests).
+- #240: a folder added from anywhere fails under parallel runs (shared state between tests).
 - #637: the language byte-identity check trips on the Gerber job CreationDate (a clock leaked into output).
 
 Both causes are the ones this standard forbids: shared state and the clock.
