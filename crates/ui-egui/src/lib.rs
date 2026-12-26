@@ -39,7 +39,6 @@ mod contrast;
 mod datasheet;
 mod datasheet_reader;
 mod datums;
-#[cfg(not(target_arch = "wasm32"))]
 mod distributors;
 mod draw_target;
 mod drill_table;
@@ -66,6 +65,7 @@ mod library_collection_file;
 mod library_dock;
 mod library_dock_passive;
 mod library_dock_series;
+mod library_drop;
 mod library_online;
 mod library_quality;
 mod library_rank;
@@ -96,6 +96,7 @@ mod project_status;
 mod properties;
 mod reference_panel;
 mod route_drag;
+mod rule_profiles;
 mod rules_dialog;
 mod rules_fab;
 mod schematic_port;
@@ -127,7 +128,6 @@ mod via_covering;
 mod via_span;
 mod via_tool;
 mod wall_clock;
-mod web_sources;
 mod webfs;
 mod wire_canvas;
 mod workspace;
@@ -1461,7 +1461,6 @@ pub struct App {
     palette: bool,
     part_search: String,
     part_sources: sources::PartSources,
-    #[cfg(not(target_arch = "wasm32"))]
     distributors: distributors::Distributors,
     pending_source: Option<pcbcraft_library::sources::PartResult>,
     hidden_sets: Vec<String>,
@@ -1528,6 +1527,7 @@ pub struct App {
     host: Box<dyn pcbcraft_mcp::ProjectHost>,
     webfs: webfs::State,
     chooser: path_chooser::State,
+    profile_picker: rule_profiles::Picker,
     value: String,
     x: f64,
     y: f64,
@@ -2335,7 +2335,6 @@ impl App {
             palette: false,
             part_search: String::new(),
             part_sources: sources::PartSources::default(),
-            #[cfg(not(target_arch = "wasm32"))]
             distributors: distributors::Distributors::default(),
             pending_source: None,
             hidden_sets: Vec::new(),
@@ -2399,6 +2398,7 @@ impl App {
             host: Box::new(pcbcraft_mcp::NativeHost),
             webfs: webfs::State::default(),
             chooser: path_chooser::State::default(),
+            profile_picker: rule_profiles::Picker::default(),
             value: String::new(),
             x: 0.0,
             y: 0.0,
@@ -6025,6 +6025,7 @@ impl App {
                 json!({"name": name, "clearance": 0.2, "width": 0.25}),
             );
         }
+        self.rule_profiles_ui(ui);
         ui.add_space(4.0);
         for class in self.project.net_classes.clone() {
             let editing = self.rule_draft.is_some_and(|(id, _, _)| id == class.id);
@@ -6033,6 +6034,7 @@ impl App {
                     ui.label(egui::RichText::new(&class.name).strong());
                     ui.label(t!("rules.rules_tab.len_nets", len = class.nets.len()))
                         .on_hover_text(t!("rules.rules_tab.len_nets.tip"));
+                    self.profile_mark(ui, class.profile.as_deref());
                     if !editing {
                         if ui
                             .tap_button(t!("rules.rules_tab.tune"))
@@ -6600,21 +6602,16 @@ impl App {
                 );
             }
         }
-        let pairs: Vec<(Id, String, Id, Id, f64)> = self
-            .project
-            .board
-            .diff_pairs
-            .iter()
-            .map(|d| (d.id, d.name.clone(), d.net_p, d.net_n, d.gap))
-            .collect();
+        let pairs = self.project.board.diff_pairs.clone();
         if !pairs.is_empty() {
             ui.label(
                 egui::RichText::new(t!("rules.rules_tab.pairs_you_have_declared"))
                     .small()
                     .color(self.muted()),
             );
-            for (id, name, p, n, gap) in pairs {
-                ui.horizontal(|ui| {
+            for pair in pairs {
+                let (id, name, p, n, gap) = (pair.id, pair.name, pair.net_p, pair.net_n, pair.gap);
+                ui.horizontal_wrapped(|ui| {
                     ui.label(t!(
                         "rules.rules_tab.name_v0_v1_gap_gap",
                         name = name,
@@ -6622,6 +6619,7 @@ impl App {
                         v1 = name_of(n),
                         gap = gap
                     ));
+                    self.profile_mark(ui, pair.profile.as_deref());
                     if ui
                         .tap_button(t!("rules.rules_tab.remove"))
                         .on_hover_text(t!("rules.rules_tab.remove2.tip"))

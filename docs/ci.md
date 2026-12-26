@@ -241,9 +241,19 @@ lines. The tracker is `wdunn001/pcbcraft`.
 - Offline by default. It reads a cached snapshot, `site/src/data/status-snapshot.json`
   (not committed). `--refresh` rewrites the snapshot with about 10 GitHub API requests
   (`GITHUB_TOKEN` is used when set); if the refresh fails the cached snapshot is used and
-  the output says `stale: true`.
-- A state is Built only with a merged pull request and a green run; Released only with a
-  release published after the merge. A feature with no `test:` evidence that matches a
+  the output says `stale: true`. `--no-network` refuses `--refresh` and reads git plus
+  the cached snapshot only.
+- Merge evidence comes from `git log --first-parent` of the checkout. Issue numbers
+  come from an `Issues:` line in the merge body, then `(#N)` in the subject. A snapshot
+  pull with the same merge sha fills the numbers when the commit message names none.
+- CI proof is the first completed green run on the merge commit or a later main commit.
+  The runs come from the snapshot. With no recorded runs, nothing counts as Built.
+- Releases come from `git tag --list 'v*'` and `git merge-base --is-ancestor`. With no
+  tags, `source.latest_release` is null and nothing is released.
+- The ROADMAP timeline replays `git log --format=%H%x09%cs -- ROADMAP.md`, one point
+  per day (last commit of the day), counting in-scope lines and checked lines.
+- A state is Built only with a merged pull request and a green run; Released only when
+  a release tag contains the merge. A feature with no `test:` evidence that matches a
   `#[test]` function is reported as `no-test`.
 - `--check FILE` validates a generated file against `site/src/data/status.schema.json`.
 - Tests use the recorded snapshot in `xtask/tests/fixtures/status/` and never touch the
@@ -322,6 +332,11 @@ text files for `gzip_static`, writes a checksum manifest, rsyncs the lot into a 
 directory, verifies the manifest on the target, swaps `current` atomically and prunes to the
 newest `DEPLOY_KEEP` releases (at least two).
 
+The web app calls outside hosts, so the host of `/demo/` must send the policy in
+`apps/pcbcraft-web/content-security-policy.txt`. That header is set in the web server's own
+configuration, not by the deploy. The smoke step prints a warning for each host the served policy
+leaves out.
+
 The smoke step then needs `DEPLOY_CHECK_URL`: the site root and `/demo/` must answer 200, and
 the hashed `*_bg.wasm` and JavaScript the demo page names must resolve, the wasm starting
 with the WebAssembly magic bytes. When the smoke fails, `deploy.sh` switches `current` back
@@ -335,8 +350,10 @@ From a checkout on the deploy runner (or any machine with the env file and ssh a
 
 ```
 DEPLOY_ENV_FILE=/path/to/env site/scripts/deploy.sh list
-DEPLOY_ENV_FILE=/path/to/env site/scripts/deploy.sh rollback          # previous release
-DEPLOY_ENV_FILE=/path/to/env site/scripts/deploy.sh rollback NAME     # a named release
+DEPLOY_ENV_FILE=/path/to/env \
+  site/scripts/deploy.sh rollback
+DEPLOY_ENV_FILE=/path/to/env \
+  site/scripts/deploy.sh rollback NAME
 ```
 
 A rollback is one atomic symlink swap and runs the same smoke check afterwards.
@@ -367,7 +384,7 @@ it by hand; nothing publishes automatically. Release notes list commit subjects
 since the previous tag.
 
 The nightly and release workflows share `build-dist.yml`, so a nightly run
-proves the release packaging works. Linux packaging is in `packaging/linux/package.sh`; macOS and the legacy Windows zip use `.github/scripts/package.sh`. Windows MSI and portable zip use `packaging/windows/package.ps1` with WiX sources in `assets/platforms/windows/`. Linux installers are built in `packaging/linux/package.sh` (called from the Linux matrix jobs in `build-dist.yml`). Flatpak and Snap repackage the FHS tarball via `packaging/linux/flatpak-bundle.sh` and `packaging/linux/snap-pack.sh`. Legacy flat Linux tarballs, Windows zip, macOS bundles, and the web zip still come from `.github/scripts/package.sh`.
+proves the release packaging works. Each Linux package job installs or starts what it built and runs `--help`: the AppImage directly, the `.deb` on the runner, the `.rpm` in a Fedora container and the Flatpak bundle after a per-user install. Linux packaging is in `packaging/linux/package.sh`; macOS and the legacy Windows zip use `.github/scripts/package.sh`. Windows MSI and portable zip use `packaging/windows/package.ps1` with WiX sources in `assets/platforms/windows/`. Linux installers are built in `packaging/linux/package.sh` (called from the Linux matrix jobs in `build-dist.yml`). Flatpak and Snap repackage the FHS tarball via `packaging/linux/flatpak-bundle.sh` and `packaging/linux/snap-pack.sh`. Legacy flat Linux tarballs, Windows zip, macOS bundles, and the web zip still come from `.github/scripts/package.sh`.
 
 ### Windows MSI locally (maintainers)
 
@@ -375,7 +392,8 @@ On Windows x86_64 with Rust (MSVC toolchain) and the .NET SDK:
 
 ```powershell
 dotnet tool install --global wix --version 5.0.2
-wix extension add -g WixToolset.UI.wixext/5.0.2 WixToolset.Util.wixext/5.0.2
+wix extension add -g WixToolset.UI.wixext/5.0.2 `
+  WixToolset.Util.wixext/5.0.2
 bash packaging/windows/make-icon.sh icons
 # or use committed assets/brand/generated/windows/pcbcraft.ico
 pwsh packaging/windows/package.ps1
@@ -397,9 +415,11 @@ packaging/linux/package.sh --skip-build
 
 Install `nfpm`, `desktop-file-utils`, `appstream`, and `zsync` for deb, rpm, and AppImage zsync output (the script prints a warning if zsync is missing). The first AppImage build downloads `appimagetool` into `target/` when it is not on `PATH`.
 
+To build only the AppImage or only the RPM, pass `--formats appimage` or `--formats rpm` to `packaging/linux/package.sh`.
+
 Flatpak and Snap need extra host tooling and match what CI runs:
 
-- Flatpak: build the FHS tarball (`packaging/linux/package.sh --skip-build --formats tar`), then `packaging/linux/flatpak-bundle.sh dist/pcbcraft-$PCBCRAFT_DIST_TAG-linux-$(uname -m).tar.gz` (needs `flatpak`, `flatpak-builder`, and `librsvg2-common`).
+- Flatpak: build the FHS tarball (`packaging/linux/package.sh --skip-build --formats tar`), then `packaging/linux/flatpak-bundle.sh dist/pcbcraft-$PCBCRAFT_DIST_TAG-linux-$(uname -m).tar.gz` (needs `flatpak`, `flatpak-builder`, and `librsvg2-common`). The script installs the bundle and runs `--help`; `--no-test` skips that.
 - Snap: same tarball, then `packaging/linux/snap-pack.sh` (needs `snapcraft`; CI uses `--destructive-mode` on Ubuntu 24.04).
 
 CI does not upload to Flathub or the Snap Store; store listing and upload need owner secrets and are out of scope. Bundles are release artifacts only.
