@@ -1,12 +1,31 @@
 //! Impedance estimates, length-match groups and the meander length tuner.
+//!
+//! This module provides commands for estimating trace impedance from the
+//! board stackup, declaring length-match groups for differential pairs and
+//! buses, and inserting serpentine meanders to equalize net lengths or close
+//! skew. It also sets the width that meets a net's impedance target. It reads
+//! the board geometry and stackup but does not route or repurpose other copper.
+//!
 //! # Rules
-//! - Microstrip: Hammerstad and Jensen 1980 with thickness correction. Pairs: edge-coupled zero-thickness.
-//! - Groups hold 2 to 256 distinct nets. Lengths omit vias and pads.
-//! - DRC flags a group whose routed lengths differ by more than its tolerance.
-//! - Tuning replaces one straight track. Curves, pair nets and blocked runs are refused.
+//!
+//! - Impedance uses the Hammerstad and Jensen 1980 microstrip model with
+//!   thickness correction; coupled pairs use the edge-coupled zero-thickness
+//!   model.
+//! - Length-match groups hold two to 256 distinct nets; DRC flags any group
+//!   whose routed lengths differ by more than its tolerance.
+//! - Meander tuning replaces one straight track at a time; it refuses curved
+//!   tracks, differential pair nets, and runs with no clear room.
+//! - Higher impedance needs a narrower track and lower impedance a wider one.
+//!   Differential pair nets need a gap change, so no width is applied to them.
+//! - All estimates count copper track length only; via barrels and pad
+//!   interiors are not included.
+//!
 //! # Dependencies
-//! - crates/geom/src/impedance.rs (closed-form impedance and width-solver)
-//! - crates/geom/src/meander.rs (serpentine shape and length accounting)
+//!
+//! - crates/geom/src/impedance.rs (closed-form impedance and width-solver functions)
+//! - crates/geom/src/meander.rs (serpentine shape generation and length accounting)
+//! - crates/rules/src/impedance_fix.rs (the width that meets a net's target)
+//!
 //! # Do not
 //! - Do not route or rewire nets; only insert copper to add length.
 //! - Do not tune a differential pair side alone; use track.tune_skew instead.
@@ -21,8 +40,16 @@ const DEFAULT_COPPER_MM: f64 = 0.035;
 const VIA_NOTE: &str =
     "Lengths count copper tracks only; via barrels and pad interiors are not included.";
 
-/// Register the seven tuning commands with the engine command table.
-/// Specs cover impedance, length-match groups, length tune and skew tune.
+/// Register the tuning commands with the engine command table.
+///
+/// Returns specs for eight commands: net.impedance (estimate single-ended
+/// and differential impedance), impedance.calc (pure calculator),
+/// board.set_length_group and board.remove_length_group (declare and remove
+/// length-match groups), net.length_groups (report group skew),
+/// track.tune_length (insert a serpentine to reach a target length),
+/// track.tune_skew (close differential pair skew with serpentines) and
+/// impedance.apply_width (set the width that meets a net's impedance target).
+///
 /// # Rules
 /// - Each spec carries an input schema that validates parameter ranges.
 /// - Descriptions are written for users.
@@ -81,6 +108,11 @@ pub(super) fn commands() -> Vec<CommandSpec> {
                 json!({"id":id_schema(),"name":{"type":"string","maxLength":64},"layer":{"type":"string","enum":["F.Cu","B.Cu"]}}),
                 &[],
             ),
+        },
+        CommandSpec {
+            id: "impedance.apply_width",
+            description: "Set every track on a single ended net to the width that meets the net's impedance target, solved per track from its layer's stackup, in one undo step. A higher target needs a narrower track and a lower target a wider one. Tracks that cannot be solved are listed as skipped with the reason. Refuses an unknown net, a net without a target, a net in a differential pair (a pair needs a gap change) and a net with no solvable track, leaving the design untouched",
+            input_schema: schema(json!({"net":id_schema()}), &["net"]),
         },
     ]
 }
@@ -243,7 +275,11 @@ struct MeanderOpts {
 const MAX_SKEW_MEANDERS: usize = 32;
 
 /// Dispatch a tuning command to its handler.
-/// Returns None for ids this module does not own.
+///
+/// Matches the command id against the eight tuning commands and calls the
+/// corresponding handler function. Returns None for ids this module does not
+/// own, so the engine can try other command modules.
+///
 /// # Rules
 /// - The dispatcher never panics. Handlers return Result<Value, Error>.
 /// - Handlers validate all inputs before mutating the project.
@@ -267,6 +303,7 @@ pub(super) fn run(
         "net.length_groups" => group_report(p, params),
         "track.tune_length" => tune(p, next, params),
         "track.tune_skew" => tune_skew(p, next, params),
+        "impedance.apply_width" => apply_width(p, params),
         _ => return None,
     })
 }
@@ -363,6 +400,77 @@ fn net_impedance(p: &Project, params: &Value) -> Result<Value, Error> {
         "model": "Hammerstad and Jensen 1980 microstrip with thickness correction",
         "notes": ["Surface microstrip over the reference plane one dielectric away; finish does not change the estimate."],
     }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApplyWidthParams {
+    net: Id,
+}
+
+/// The widest copper a track command accepts, millimetres.
+const MAX_TRACK_WIDTH_MM: f64 = 100.0;
+
+/// Set each track of one net to the width that meets the net's impedance target.
+///
+/// # Rules
+///
+/// - Every width is solved before any track is written, so a refusal changes nothing.
+/// - Widths are rounded to 0.001 mm.
+///
+/// # Dependencies
+///
+/// - crates/rules/src/impedance_fix.rs (`suggested_width`)
+///
+/// # Do not
+///
+/// - Do not change the gap of a differential pair.
+fn apply_width(p: &mut Project, params: &Value) -> Result<Value, Error> {
+    let a: ApplyWidthParams = parse(params)?;
+    if !p.nets.iter().any(|n| n.id == a.net) {
+        return Err(missing());
+    }
+    if p.board
+        .diff_pairs
+        .iter()
+        .any(|d| d.net_p == a.net || d.net_n == a.net)
+    {
+        return Err(refuse(
+            "this net is in a differential pair, which needs a gap change and not a new width",
+        ));
+    }
+    if p.impedance_target_for_net(a.net).is_none() {
+        return Err(refuse("this net has no impedance target"));
+    }
+    let mut widths: Vec<(Id, f64, f64)> = Vec::new();
+    let mut skipped: Vec<Value> = Vec::new();
+    for track in p.board.tracks.iter().filter(|t| t.net == a.net) {
+        let solved = pcbcraft_rules::suggested_width(p, track.id).map(r3);
+        match solved {
+            Some(w) if w > 0.0 && w <= MAX_TRACK_WIDTH_MM => {
+                widths.push((track.id, track.width, w));
+            }
+            _ => skipped.push(json!({
+                "id": track.id,
+                "reason": "no track width reaches the target on this layer of the stackup",
+            })),
+        }
+    }
+    if widths.is_empty() {
+        return Err(refuse(
+            "no track on this net can be given a width that meets the target",
+        ));
+    }
+    let mut changed: Vec<Value> = Vec::new();
+    for (id, from, to) in widths {
+        if let Some(track) = p.board.tracks.iter_mut().find(|t| t.id == id)
+            && from != to
+        {
+            track.width = to;
+            changed.push(json!({"id": id, "from": from, "to": to}));
+        }
+    }
+    Ok(json!({"changed": changed, "skipped": skipped}))
 }
 
 fn calc(p: &Project, params: &Value) -> Result<Value, Error> {
