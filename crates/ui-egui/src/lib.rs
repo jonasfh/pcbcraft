@@ -1564,10 +1564,6 @@ pub struct App {
     capture_menu_tag: Option<String>,
     /// Capture option: open the bottom sheet on its Findings tab.
     capture_sheet: bool,
-    /// `--show layout-z-order`: a demo window over the layout view toggles for doc images.
-    capture_layout_z_order: bool,
-    /// Doc image of the old Foreground card stacking; only with `capture_layout_z_order`.
-    capture_layout_z_order_foreground_cards: bool,
     frames: u32,
     library: library::Browser,
     pub(crate) compare_open: bool,
@@ -2426,8 +2422,6 @@ impl App {
             capture_menu_tag: None,
             // `--tab checks` is Layout with the Findings sheet expanded.
             capture_sheet: tab == Some("checks"),
-            capture_layout_z_order: false,
-            capture_layout_z_order_foreground_cards: false,
             frames: 0,
             binding_capture: None,
             profile_name_draft: String::new(),
@@ -2491,14 +2485,6 @@ impl App {
             _ => {}
         }
         app
-    }
-    /// Layer for layout toggles and the zoom card; capture can restage Foreground for doc images.
-    pub(crate) fn canvas_floating_card_order(&self) -> egui::Order {
-        if self.capture_layout_z_order_foreground_cards {
-            egui::Order::Foreground
-        } else {
-            egui::Order::Background
-        }
     }
 
     fn tour_modal_open(&self) -> bool {

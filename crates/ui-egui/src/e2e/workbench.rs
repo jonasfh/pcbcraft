@@ -642,12 +642,7 @@ fn tap_at_with_overlap_window(
     window_at: egui::Pos2,
     pos: egui::Pos2,
 ) -> Result<(), String> {
-    draw_with_overlap_window(
-        ctx,
-        app,
-        window_at,
-        vec![egui::Event::PointerMoved(pos)],
-    );
+    draw_with_overlap_window(ctx, app, window_at, vec![egui::Event::PointerMoved(pos)]);
     for pressed in [true, false] {
         draw_with_overlap_window(
             ctx,
@@ -711,8 +706,7 @@ fn assert_overlap_window_on_top(
     );
     let foreground_layer = egui::LayerId::new(egui::Order::Foreground, card_area_id);
     assert!(
-        !ctx
-            .memory(|m| m.areas().visible_layer_ids().contains(&foreground_layer)),
+        !ctx.memory(|m| m.areas().visible_layer_ids().contains(&foreground_layer)),
         "the card stays below menus and popups, which are Foreground"
     );
     Ok(())
