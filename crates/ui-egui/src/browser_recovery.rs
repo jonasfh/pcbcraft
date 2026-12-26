@@ -5,7 +5,8 @@
 //! tells the person what happened and offers Discard to start fresh.
 //!
 //! # Rules
-//! - Shown only when `App::browser` is true and storage held a `recovery` entry at start.
+//! - Shown only when `App::browser` is true and the open project came from a successful
+//!   read of the `recovery` entry at start, not merely because the key was non-empty.
 //! - Discard runs `new_design`, hides the banner, and removes `recovery` on the next save.
 //!
 //! # Dependencies
@@ -15,12 +16,36 @@
 //! # Do not
 //! - Reuse the desktop recovery window; that needs a folder on disk.
 use super::*;
+use crate::theme;
+use crate::ui_kit::button::{self, Size};
 
-/// True when page storage still holds a recovery blob within the size limit.
-pub(crate) fn storage_has_recovery(storage: &dyn eframe::Storage) -> bool {
+/// Read and validate the `recovery` blob when it is present and within the size limit.
+pub fn recovery_project_from_storage(
+    storage: &dyn eframe::Storage,
+) -> Option<pcbcraft_doc::Project> {
+    let text = storage.get_string("recovery")?;
+    if text.is_empty() || text.len() > crate::pcbcraft_io_limit() {
+        return None;
+    }
+    pcbcraft_io::read_project(&text).ok()
+}
+
+/// True when the open project matches a successful recovery read from storage.
+pub(crate) fn browser_recovery_banner_at_start(
+    storage: Option<&dyn eframe::Storage>,
+    project: &pcbcraft_doc::Project,
+) -> bool {
     storage
-        .get_string("recovery")
-        .is_some_and(|text| !text.is_empty() && text.len() <= crate::pcbcraft_io_limit())
+        .and_then(recovery_project_from_storage)
+        .is_some_and(|recovered| recovered == *project)
+}
+
+/// Sets `browser_recovery_banner` from page storage and the open project.
+pub(crate) fn apply_browser_recovery_banner(app: &mut App, storage: Option<&dyn eframe::Storage>) {
+    if app.browser {
+        app.browser_recovery_banner =
+            browser_recovery_banner_at_start(storage, &app.project);
+    }
 }
 
 impl App {
@@ -29,20 +54,29 @@ impl App {
         if !self.browser_recovery_banner {
             return;
         }
+        let tokens = theme::Tokens::for_dark(self.preferences.dark);
         egui::Panel::top("browser-recovery")
             .frame(
                 egui::Frame::NONE
-                    .fill(ui.visuals().warn_fg_color.gamma_multiply(0.12))
-                    .inner_margin(egui::Margin::symmetric(12, 6)),
+                    .fill(tokens.gold_tint)
+                    .inner_margin(egui::Margin::symmetric(
+                        theme::SPACE[2] as i8,
+                        theme::SPACE[1] as i8,
+                    )),
             )
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(egui::RichText::new(t!("web.recovery.banner")).strong());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .button(t!("web.recovery.discard"))
-                            .on_hover_text(t!("web.recovery.discard.tip"))
-                            .clicked()
+                        if button::secondary_button(
+                            ui,
+                            None,
+                            &t!("web.recovery.discard"),
+                            &t!("web.recovery.discard.tip"),
+                            Size::Normal,
+                            true,
+                        )
+                        .clicked()
                         {
                             self.discard_browser_recovery();
                         }

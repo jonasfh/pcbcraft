@@ -33,7 +33,7 @@ mod bom_export;
 mod bottom_sheet;
 pub mod brand;
 mod browser;
-mod browser_recovery;
+pub mod browser_recovery;
 mod bus_entry_tool;
 mod canvas;
 mod contrast;
@@ -2162,11 +2162,7 @@ impl App {
         let mut app = Self::create(session, preferences, capture, tab);
         app.home_open = show_home && app.project.components.is_empty();
         app.recovery_open = app.capture.is_none() && !app.recovery_offer.is_empty();
-        if app.browser {
-            app.browser_recovery_banner = cc
-                .storage
-                .is_some_and(browser_recovery::storage_has_recovery);
-        }
+        browser_recovery::apply_browser_recovery_banner(&mut app, cc.storage);
         // Install the fonts now, so the fallback font added next lands behind them.
         fonts::install(&cc.egui_ctx);
         cc.egui_ctx
@@ -4041,9 +4037,8 @@ impl App {
                                                 "dialogs.start_home.open_in_browser.tip"
                                             ))
                                             .clicked()
-                                            && self.webfs_open()
                                         {
-                                            self.home_open = false;
+                                            let _ = self.webfs_open();
                                         }
                                     } else {
                                         ui.horizontal_wrapped(|ui| {
@@ -4082,9 +4077,12 @@ impl App {
                                     }
                                 });
                             record_start_tile(ui.ctx(), open_tile.response.rect);
-                            open_tile
-                                .response
-                                .on_hover_text(t!("dialogs.start_home.type_a_path_or_pick.tip"));
+                            open_tile.response.on_hover_text(if self.browser && self.host.takes_bytes()
+                            {
+                                t!("dialogs.start_home.open_in_browser.tip")
+                            } else {
+                                t!("dialogs.start_home.type_a_path_or_pick.tip")
+                            });
                             if !self.browser && !self.recent_designs.is_empty() {
                                 ui.add_space(18.0);
                                 ui.label(
@@ -8018,6 +8016,16 @@ impl App {
         if self.frames == 3 && self.capture_sheet {
             self.open_sheet(bottom_sheet::SheetTab::Findings);
         }
+        if self.frames == 3
+            && self
+                .capture_select
+                .as_deref()
+                .is_some_and(|s| s == "browser-recovery")
+        {
+            self.capture_select = None;
+            self.browser = true;
+            self.browser_recovery_banner = true;
+        }
         // A numeric reference names a via by id, so an image can show its protection.
         if self.frames == 3
             && let Some(via) = self
@@ -8430,7 +8438,8 @@ impl eframe::App for App {
         if self.browser_recovery_forget {
             storage.remove_string("recovery");
             self.browser_recovery_forget = false;
-        } else if self.browser
+        }
+        if self.browser
             && let Ok(session) = self.session.lock()
         {
             store_recovery(storage, &session.project);

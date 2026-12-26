@@ -11,7 +11,9 @@
 //! - apps/pcbcraft-web/src/main.rs
 //! - crates/ui-egui/src/browser_recovery.rs
 use super::super::*;
-use super::super::browser_recovery::storage_has_recovery;
+use super::super::browser_recovery::{
+    apply_browser_recovery_banner, recovery_project_from_storage,
+};
 use super::support::*;
 use eframe::Storage as _;
 use std::collections::BTreeMap;
@@ -156,9 +158,59 @@ fn a_newcomer_reloads_the_browser_page_and_finds_the_edit() -> Result<(), String
     Ok(())
 }
 
+fn app_after_reload(storage: &MemoryStorage) -> Result<App, String> {
+    let project = recovery_project_from_storage(storage)
+        .ok_or("page storage should hold a readable recovery copy")?;
+    let mut session = pcbcraft_engine::Session::default();
+    session
+        .replace(project)
+        .map_err(|e| format!("the saved copy opens: {e}"))?;
+    let mut app = App::create(
+        pcbcraft_mcp::shared(session),
+        Preferences::default(),
+        None,
+        None,
+    );
+    app.browser = true;
+    apply_browser_recovery_banner(&mut app, Some(storage));
+    app.refresh();
+    Ok(app)
+}
+
+/// When storage holds garbage, the banner stays off even though a key is set.
+#[test]
+fn a_newcomer_is_not_told_their_last_session_came_back_from_garbage_storage(
+) -> Result<(), String> {
+    let demo = pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?;
+    let mut storage = MemoryStorage::default();
+    storage.set_string("recovery".into(), "not a design".into());
+    let mut app = App::create(
+        pcbcraft_mcp::shared(demo),
+        Preferences::default(),
+        None,
+        None,
+    );
+    app.browser = true;
+    apply_browser_recovery_banner(&mut app, Some(&storage));
+    app.refresh();
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        !app.browser_recovery_banner,
+        "garbage in storage must not turn the banner on"
+    );
+    assert!(
+        !paints_text(&ctx, &mut app, "Recovered your last session")?,
+        "garbage in storage must not show the banner text"
+    );
+    Ok(())
+}
+
 /// After a reload, the browser tells the person their last session came back and lets them
-/// discard it. Storage must be present at start, the banner must show, and Discard must empty
-/// the design and remove the stored copy.
+/// discard it. After Discard, edits must survive two saves and a reload without bringing the
+/// old design back.
 #[test]
 fn a_newcomer_is_told_their_last_session_came_back() -> Result<(), String> {
     let mut before = app_in(true);
@@ -170,29 +222,11 @@ fn a_newcomer_is_told_their_last_session_came_back() -> Result<(), String> {
     let mut storage = MemoryStorage::default();
     eframe::App::save(&mut before, &mut storage);
     assert!(
-        storage_has_recovery(&storage),
+        recovery_project_from_storage(&storage).is_some(),
         "recovery storage is present before the reload"
     );
 
-    let text = storage
-        .get_string("recovery")
-        .ok_or("the saved copy is still in storage")?;
-    let project =
-        pcbcraft_io::read_project(&text).map_err(|e| format!("the saved copy reads back: {e}"))?;
-    let mut session = pcbcraft_engine::Session::default();
-    session
-        .replace(project)
-        .map_err(|e| format!("the saved copy opens: {e}"))?;
-    let mut app = App::create(
-        pcbcraft_mcp::shared(session),
-        Preferences::default(),
-        None,
-        None,
-    )
-    .with_project_host(Box::new(pcbcraft_mcp::MemHost::default()));
-    app.browser = true;
-    app.browser_recovery_banner = storage_has_recovery(&storage);
-    app.refresh();
+    let mut app = app_after_reload(&storage)?;
     assert!(
         app.project
             .components
@@ -221,10 +255,47 @@ fn a_newcomer_is_told_their_last_session_came_back() -> Result<(), String> {
         !app.browser_recovery_banner,
         "the banner goes away after Discard"
     );
+    app.tool_call(
+        "component.add",
+        json!({"kind":"resistor","position":{"x":12,"y":34}}),
+    );
     eframe::App::save(&mut app, &mut storage);
+    let after_first = recovery_project_from_storage(&storage).ok_or(
+        "the first save after Discard should store the edit, not only clear the old copy",
+    )?;
     assert!(
-        storage.get_string("recovery").is_none(),
-        "Discard removes the recovery copy from storage"
+        after_first
+            .components
+            .iter()
+            .any(|c| (c.position.x - 12.0).abs() < 0.01),
+        "the first save after Discard must keep the new edit in storage"
+    );
+    eframe::App::save(&mut app, &mut storage);
+    let stored = recovery_project_from_storage(&storage)
+        .ok_or("the second save should still leave storage readable")?;
+    assert!(
+        stored
+            .components
+            .iter()
+            .any(|c| (c.position.x - 12.0).abs() < 0.01 && (c.position.y - 34.0).abs() < 0.01),
+        "storage should hold the edit made after Discard, not the old part"
+    );
+    assert!(
+        !stored
+            .components
+            .iter()
+            .any(|c| (c.position.x - 99.0).abs() < 0.01),
+        "storage should not bring the discarded design back"
+    );
+
+    let after = app_after_reload(&storage)?;
+    assert!(
+        after
+            .project
+            .components
+            .iter()
+            .any(|c| (c.position.x - 12.0).abs() < 0.01),
+        "a reload after Discard should open the post-discard edit"
     );
     Ok(())
 }
