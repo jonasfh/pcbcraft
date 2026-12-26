@@ -4066,10 +4066,8 @@ impl App {
                                                 .button(t!("dialogs.start_home.open"))
                                                 .on_hover_text(t!("dialogs.start_home.open.tip"))
                                                 .clicked()
-                                                && self.tool_call(
-                                                    "open",
-                                                    json!({"path": self.path}),
-                                                )
+                                                && self
+                                                    .tool_call("open", json!({"path": self.path}))
                                             {
                                                 self.home_open = false;
                                             }
@@ -4077,12 +4075,13 @@ impl App {
                                     }
                                 });
                             record_start_tile(ui.ctx(), open_tile.response.rect);
-                            open_tile.response.on_hover_text(if self.browser && self.host.takes_bytes()
-                            {
-                                t!("dialogs.start_home.open_in_browser.tip")
-                            } else {
-                                t!("dialogs.start_home.type_a_path_or_pick.tip")
-                            });
+                            open_tile.response.on_hover_text(
+                                if self.browser && self.host.takes_bytes() {
+                                    t!("dialogs.start_home.open_in_browser.tip")
+                                } else {
+                                    t!("dialogs.start_home.type_a_path_or_pick.tip")
+                                },
+                            );
                             if !self.browser && !self.recent_designs.is_empty() {
                                 ui.add_space(18.0);
                                 ui.label(
@@ -8015,16 +8014,6 @@ impl App {
         self.frames = self.frames.saturating_add(1);
         if self.frames == 3 && self.capture_sheet {
             self.open_sheet(bottom_sheet::SheetTab::Findings);
-        }
-        if self.frames == 3
-            && self
-                .capture_select
-                .as_deref()
-                .is_some_and(|s| s == "browser-recovery")
-        {
-            self.capture_select = None;
-            self.browser = true;
-            self.browser_recovery_banner = true;
         }
         // A numeric reference names a via by id, so an image can show its protection.
         if self.frames == 3

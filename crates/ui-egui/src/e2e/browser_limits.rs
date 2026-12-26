@@ -10,10 +10,10 @@
 //! - crates/ui-egui/src/workspace.rs
 //! - apps/pcbcraft-web/src/main.rs
 //! - crates/ui-egui/src/browser_recovery.rs
-use super::super::*;
 use super::super::browser_recovery::{
     apply_browser_recovery_banner, recovery_project_from_storage,
 };
+use super::super::*;
 use super::support::*;
 use eframe::Storage as _;
 use std::collections::BTreeMap;
@@ -179,8 +179,8 @@ fn app_after_reload(storage: &MemoryStorage) -> Result<App, String> {
 
 /// When storage holds garbage, the banner stays off even though a key is set.
 #[test]
-fn a_newcomer_is_not_told_their_last_session_came_back_from_garbage_storage(
-) -> Result<(), String> {
+fn a_newcomer_is_not_told_their_last_session_came_back_from_garbage_storage() -> Result<(), String>
+{
     let demo = pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?;
     let mut storage = MemoryStorage::default();
     storage.set_string("recovery".into(), "not a design".into());
@@ -260,9 +260,8 @@ fn a_newcomer_is_told_their_last_session_came_back() -> Result<(), String> {
         json!({"kind":"resistor","position":{"x":12,"y":34}}),
     );
     eframe::App::save(&mut app, &mut storage);
-    let after_first = recovery_project_from_storage(&storage).ok_or(
-        "the first save after Discard should store the edit, not only clear the old copy",
-    )?;
+    let after_first = recovery_project_from_storage(&storage)
+        .ok_or("the first save after Discard should store the edit, not only clear the old copy")?;
     assert!(
         after_first
             .components

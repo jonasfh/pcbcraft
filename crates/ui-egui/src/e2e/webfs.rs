@@ -227,8 +227,7 @@ fn a_newcomer_gets_a_host_queued_design_opened_in_the_browser() -> Result<(), St
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert_eq!(
-        app.project,
-        sample,
+        app.project, sample,
         "the queued file opens like a pick: {}",
         app.message
     );
@@ -270,7 +269,11 @@ fn a_newcomer_opens_a_design_from_the_browser_start_screen() -> Result<(), Strin
     let sample = pcbcraft_engine::Session::sample()
         .map_err(|e| e.to_string())?
         .project;
-    assert_eq!(app.project, sample, "Open loads the picked file: {}", app.message);
+    assert_eq!(
+        app.project, sample,
+        "Open loads the picked file: {}",
+        app.message
+    );
     assert!(
         !app.home_open,
         "opening the file should leave the start screen"

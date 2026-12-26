@@ -43,8 +43,7 @@ pub(crate) fn browser_recovery_banner_at_start(
 /// Sets `browser_recovery_banner` from page storage and the open project.
 pub(crate) fn apply_browser_recovery_banner(app: &mut App, storage: Option<&dyn eframe::Storage>) {
     if app.browser {
-        app.browser_recovery_banner =
-            browser_recovery_banner_at_start(storage, &app.project);
+        app.browser_recovery_banner = browser_recovery_banner_at_start(storage, &app.project);
     }
 }
 
@@ -55,10 +54,11 @@ impl App {
             return;
         }
         let tokens = theme::Tokens::for_dark(self.preferences.dark);
+        let band = theme::composite(tokens.gold_tint, tokens.ground);
         egui::Panel::top("browser-recovery")
             .frame(
                 egui::Frame::NONE
-                    .fill(tokens.gold_tint)
+                    .fill(band)
                     .inner_margin(egui::Margin::symmetric(
                         theme::SPACE[2] as i8,
                         theme::SPACE[1] as i8,
