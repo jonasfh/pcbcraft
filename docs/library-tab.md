@@ -83,8 +83,9 @@ lists the steps to make a developer key on that site and has the fields it needs
 client secret for Digi-Key, an API key for Mouser, an API key and a regional store id for element14,
 an API key and secret for LCSC, and an app id, access key and secret key for JLCPCB. The last three
 vendors review each application before they grant access, and these sources have been checked against
-recorded answers only. JLCPCB looks up its part codes (such as C1525), not keywords. Secret fields are masked. With no key stored the
-Digi-Key card starts open and the others wait for a click.
+recorded answers only. JLCPCB looks up its part codes (such as C1525), not keywords. Secret fields are masked. In the desktop app, with no key
+stored, the Digi-Key card starts open and the others wait for a click. In the web app every card starts
+closed, so the part list stays in view; click a card title to open it.
 
 - Save key keeps the values on this computer through the key store in
   `crates/library/src/credentials.rs`: the system keychain, or a plain file in the settings folder
@@ -112,15 +113,36 @@ and name it as their source, with stock and the first price break.
 - The Offline switch stops distributor requests. The dock then shows the saved answer with its date
   (Saved Digi-Key answer from 2026-11-11), or says no saved answer exists for a search never made.
   Prices are cached values and may have changed since their date.
-- This is the desktop app only; the browser build has no distributor sources, so it keeps no answers.
+- The web app keeps answers in memory only, until the page is closed. See the next section.
 - A distributor card lists stock and price. It has no symbol or footprint, so clicking it places nothing.
 - The sources are built by `configured_sources` in `crates/ui-egui/src/distributors.rs`, which is
   where the other distributors join the list.
 
+## Distributors in the web app
+
+Digi-Key and Mouser are searched from the web app too, with your own key. The page sends the
+request straight to the distributor; no other server sees the key. The key is kept in the
+browser's storage for this site, where any script of the page can read it, and the key card says so.
+
+element14, LCSC and JLCPCB do not answer a web page, so the web app offers no search and no key
+card for them in the dock. The Sources page of the Library tab says so under each name.
+
+The dock asks through one route (`HttpClient` in `crates/library/src/http_client.rs`). The desktop
+client is one route and the page's own fetch (`crates/library/src/web_http.rs`) is another, so a
+further route can be added without changing the dock.
+
+The host of the page must send a content security policy that allows these calls. The policy is
+`apps/pcbcraft-web/content-security-policy.txt`. The deploy step warns when the served page does
+not send every host in it.
+
 ## Make a resistor or capacitor from a value
 
-The Library panel in the left aside shows a Resistor generator card and a Capacitor generator card
-under the connector series (issue #757). Opening a card gives a form: the series (E6, E12, E24 or
+The part list of the Library dock holds the connector series, a Resistor generator entry and a
+Capacitor generator entry beside the other parts (issues #757 and #894). The search box, the kind
+switches, the built in source switch and favourites apply to them as to any part. Each shows its
+maker or source as a line of the entry. Choosing a series opens its form under the row: rows,
+positions, lead or stack code and alignment posts, then the part number it makes. Choosing a
+generator opens a form: the series (E6, E12, E24 or
 E96), the chip size (0402, 0603, 0805 or 1206), a range of values (one decade) and a value from that
 series. A line reads "Makes" followed by the part number and the value. Place on schematic, or Place
 on board on the Layout tab, adds the part with its symbol and footprint to the project in one undo

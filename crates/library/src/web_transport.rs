@@ -45,6 +45,7 @@ const MAX_KEPT_BYTES: usize = 32 * 1024 * 1024;
 /// # Implementations
 /// - `apps/pcbcraft-web/src/browser_fetch.rs`
 /// - `crates/ui-egui/src/e2e/online.rs`
+/// - `crates/ui-egui/src/e2e/web_library.rs`
 pub trait Dispatch: Send + Sync {
     /// Begin a GET for `url`.
     fn start(&self, url: &str);
@@ -204,7 +205,7 @@ impl WebTransport {
         if let Ok(mut s) = self.state.lock() {
             s.blocked = Some(
                 "This browser does not let the page read the open library host, so online parts are off here. \
-                 Drop a library file onto the window to import it, or use the desktop app."
+                 Drop a library file onto the window to import it."
                     .into(),
             );
             s.waiting.clear();

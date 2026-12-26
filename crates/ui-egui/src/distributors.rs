@@ -3,6 +3,10 @@
 //! configured source beside the open library, and one setup card per distributor takes the
 //! person's own key.
 //!
+//! The requests take the route the host hands in ([`HttpClient`]): the desktop client, or the
+//! web page's own fetch. A distributor the route cannot reach gets no card and no search here;
+//! the Sources page of the Library tab says so in one line.
+//!
 //! # Rules
 //! - A source exists only while every one of its stored values is non-empty. With no key the
 //!   dock builds no source and shows no error.
@@ -13,7 +17,8 @@
 //!   searches. Every search goes through the dated answer cache (`PartSourceCache`): a fresh
 //!   answer is reused, an old one is asked again, and each answer shows the date it was taken.
 //! - The cache folder comes from the app's own cache location; with none, answers stay in memory.
-//!   The desktop build only: the browser build has no distributor sources at all.
+//! - A route that cannot wait answers "not yet"; that search or key test is dropped and run
+//!   again once nothing is waiting.
 //! - Saving or removing the key empties the cache, so one account's answers never reach another.
 //! - Test key runs against the typed values in a throwaway store and saves nothing.
 //! - The secret field is masked, is emptied after Save and is never logged.
@@ -50,13 +55,19 @@ use std::sync::{Arc, Mutex};
 
 /// A pacing wait this short is waited out once on the search worker instead of shown as an error.
 const SHORT_WAIT_SECS: u64 = 2;
+/// How often the window looks again while a route that cannot wait has requests out.
+const POLL: std::time::Duration = std::time::Duration::from_millis(100);
+/// A key test's answer while the route has not replied.
+const NOT_YET: &str = "not yet";
 
 /// What the key test last said.
 #[derive(Default)]
 enum KeyStatus {
     #[default]
     Idle,
-    Testing(Receiver<Result<Value, String>>),
+    Testing(Receiver<Result<Value, String>>, Vec<(&'static str, String)>),
+    /// The route has not answered yet; test these values again when it has.
+    Retrying(Vec<(&'static str, String)>),
     Connected,
     Rejected(String),
     Saved,
@@ -105,6 +116,8 @@ type Build = fn(Arc<dyn HttpClient>, Arc<dyn KeyStore>) -> Arc<dyn PartSource>;
 struct Vendor {
     /// The name its source reports on every part.
     name: &'static str,
+    /// The host of its documented API.
+    host: &'static str,
     card_id: &'static str,
     fields: &'static [Field],
     /// The search that proves a key works.
@@ -116,6 +129,7 @@ struct Vendor {
 const VENDORS: &[Vendor] = &[
     Vendor {
         name: "Digi-Key",
+        host: "api.digikey.com",
         card_id: "digikey_card",
         fields: &[
             Field {
@@ -134,6 +148,7 @@ const VENDORS: &[Vendor] = &[
     },
     Vendor {
         name: "Mouser",
+        host: "api.mouser.com",
         card_id: "mouser_card",
         fields: &[Field {
             key: keys::MOUSER_API_KEY,
@@ -145,6 +160,7 @@ const VENDORS: &[Vendor] = &[
     },
     Vendor {
         name: "element14",
+        host: "api.element14.com",
         card_id: "element14_card",
         fields: &[
             Field {
@@ -163,6 +179,7 @@ const VENDORS: &[Vendor] = &[
     },
     Vendor {
         name: "LCSC",
+        host: "www.lcsc.com",
         card_id: "lcsc_card",
         fields: &[
             Field {
@@ -181,6 +198,7 @@ const VENDORS: &[Vendor] = &[
     },
     Vendor {
         name: "JLCPCB",
+        host: "open.jlcpcb.com",
         card_id: "jlcpcb_card",
         fields: &[
             Field {
@@ -268,7 +286,7 @@ pub(super) fn configured_sources(
 ) -> Vec<Arc<dyn PartSource>> {
     VENDORS
         .iter()
-        .filter(|v| has_keys(v, keys_in))
+        .filter(|v| http.reaches(v.host) && has_keys(v, keys_in))
         .map(|v| (v.build)(http.clone(), store.clone()))
         .collect()
 }
@@ -299,11 +317,36 @@ impl App {
             .collect();
         self.distributors.dirty = true;
         self.distributors_refresh();
-        let none_stored = self.distributors.sources.is_empty();
-        if let Some(first) = self.distributors.cards.first_mut() {
-            first.force_open = Some(none_stored);
+        // In the web app the list is the main thing, so no key card opens by itself there.
+        let opens = self.distributors.sources.is_empty() && !self.part_sources.in_browser();
+        let first = self.first_reachable_card();
+        if let Some(first) = self.distributors.cards.get_mut(first) {
+            first.force_open = Some(opens);
         }
         self
+    }
+
+    /// The card that opens by itself in the desktop app while no key is stored.
+    fn first_reachable_card(&self) -> usize {
+        let Some((http, _)) = &self.distributors.access else {
+            return 0;
+        };
+        VENDORS
+            .iter()
+            .position(|v| http.reaches(v.host))
+            .unwrap_or(0)
+    }
+
+    /// The distributors the window's route cannot reach, by name.
+    pub(super) fn unreachable_distributors(&self) -> Vec<&'static str> {
+        let Some((http, _)) = &self.distributors.access else {
+            return Vec::new();
+        };
+        VENDORS
+            .iter()
+            .filter(|v| !http.reaches(v.host))
+            .map(|v| v.name)
+            .collect()
     }
 
     /// Rebuild the source list when the stored keys changed.
@@ -326,6 +369,7 @@ impl App {
     }
 
     /// Keep the saved answers in `dir`, or in memory alone with `None`. Call after `with_distributors`.
+    #[cfg(not(target_arch = "wasm32"))]
     ///
     /// # Rules
     /// - Answers older than their source's window are deleted from the folder right away.
@@ -340,6 +384,7 @@ impl App {
     }
 
     /// Keep the saved answers in the app's own cache folder.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn with_default_distributor_cache(self) -> Self {
         self.with_distributor_cache_dir(default_response_cache_dir())
     }
@@ -368,12 +413,14 @@ impl App {
     /// - Nothing is drawn when the host gave no key store.
     /// - No search runs with no key, offline, or for a query shorter than two letters.
     pub(super) fn distributor_parts(&mut self, ui: &mut egui::Ui) -> Vec<(PartResult, String)> {
-        if self.distributors.access.is_none() {
+        let Some((http, _)) = self.distributors.access.clone() else {
             return Vec::new();
-        }
+        };
         self.distributors_refresh();
-        for index in 0..VENDORS.len() {
-            self.source_card(ui, index);
+        for (index, vendor) in VENDORS.iter().enumerate() {
+            if http.reaches(vendor.host) {
+                self.source_card(ui, index);
+            }
         }
         if self.distributors.sources.is_empty() {
             return Vec::new();
@@ -402,6 +449,8 @@ impl App {
         }
         if let Some(asked) = self.distributors.asked.take() {
             match asked.rx.try_recv() {
+                // Part of the answer is still on its way; ask again when it is in.
+                Ok(Ok(done)) if done["partial"] == true => {}
                 Ok(done) => {
                     self.distributors.answer = Some(answer_of(asked.query, asked.offline, done));
                 }
@@ -425,12 +474,19 @@ impl App {
             // The switch moved while a search ran; its answer is for the other mode.
             self.distributors.asked = None;
         }
-        if !answered && self.distributors.asked.is_none() {
+        if !answered && self.distributors.asked.is_none() && http.waiting() == 0 {
             let sources = self.distributors.sources.clone();
             let cache = self.distributors.cache.clone();
             let asked = query.clone();
+            let route = http.clone();
             let rx = library_dock::spawn_read(ui.ctx(), move || {
-                Ok(search_all(&sources, &cache, &asked, offline))
+                Ok(search_all(
+                    route.as_ref(),
+                    &sources,
+                    &cache,
+                    &asked,
+                    offline,
+                ))
             });
             self.distributors.asked = Some(Asked {
                 query: query.clone(),
@@ -438,8 +494,13 @@ impl App {
                 rx,
             });
         }
-        if self.distributors.asked.is_some() {
+        let unfinished = !http.blocks() && !answered;
+        if self.distributors.asked.is_some() || unfinished {
             note(ui, &t!("library.dock.source.searching", name = names));
+        }
+        if unfinished {
+            // Nothing wakes the window when the page's reply arrives.
+            ui.ctx().request_repaint_after(POLL);
         }
         let Some(answer) = self.distributors.answer.as_ref() else {
             return Vec::new();
@@ -479,7 +540,9 @@ impl App {
             return;
         };
         let muted = self.muted();
-        let nothing_stored = self.distributors.sources.is_empty();
+        let opens_first = !self.part_sources.in_browser()
+            && self.distributors.sources.is_empty()
+            && index == self.first_reachable_card();
         let (Some(vendor), Some(card)) =
             (VENDORS.get(index), self.distributors.cards.get_mut(index))
         else {
@@ -488,8 +551,13 @@ impl App {
         let name = vendor.name;
         let setup = (vendor.build)(http.clone(), store.clone()).setup();
         // A finished test replaces the "testing" line.
-        if let KeyStatus::Testing(rx) = &card.status {
+        let mut again = None;
+        if let KeyStatus::Testing(rx, values) = &card.status {
             match rx.try_recv() {
+                Ok(Ok(done)) if done == NOT_YET => {
+                    card.status = KeyStatus::Retrying(values.clone());
+                    ui.ctx().request_repaint_after(POLL);
+                }
                 Ok(Ok(_)) => card.status = KeyStatus::Connected,
                 Ok(Err(why)) => card.status = KeyStatus::Rejected(why),
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
@@ -498,11 +566,18 @@ impl App {
                 }
             }
         }
+        if let KeyStatus::Retrying(values) = &card.status {
+            if http.waiting() == 0 {
+                again = Some(values.clone());
+            } else {
+                ui.ctx().request_repaint_after(POLL);
+            }
+        }
         let open = card.force_open.take();
         let (mut save, mut test, mut remove) = (false, false, false);
         egui::CollapsingHeader::new(t!("library.dock.source.title", name = name))
             .id_salt(vendor.card_id)
-            .default_open(index == 0 && nothing_stored)
+            .default_open(opens_first)
             .open(open)
             .show(ui, |ui| {
                 ui.label(egui::RichText::new(t!("library.dock.source.steps")).strong());
@@ -549,7 +624,9 @@ impl App {
                 let line = match &card.status {
                     KeyStatus::Idle if card.stored => t!("library.dock.source.stored_now"),
                     KeyStatus::Idle => t!("library.dock.source.no_key"),
-                    KeyStatus::Testing(_) => t!("library.dock.source.testing"),
+                    KeyStatus::Testing(..) | KeyStatus::Retrying(_) => {
+                        t!("library.dock.source.testing")
+                    }
                     KeyStatus::Connected => t!("library.dock.source.connected", name = name),
                     KeyStatus::Rejected(why) => {
                         t!("library.dock.source.rejected", name = name, why = why)
@@ -571,10 +648,15 @@ impl App {
             self.source_save(index, store.as_ref());
         }
         if test {
-            self.source_test(ui.ctx(), index, http, store.as_ref());
+            self.source_test(ui.ctx(), index, http.clone(), store.as_ref());
         }
         if remove {
             self.source_remove(index, store.as_ref());
+        }
+        if let Some(values) = again
+            && !(save || test || remove)
+        {
+            self.source_try(ui.ctx(), index, http, values);
         }
     }
 
@@ -633,15 +715,37 @@ impl App {
             card.status = KeyStatus::Rejected(t!("library.dock.source.need_all"));
             return;
         };
+        self.source_try(ctx, index, http, values);
+    }
+
+    /// Run the test search with `values` in a store of its own.
+    fn source_try(
+        &mut self,
+        ctx: &egui::Context,
+        index: usize,
+        http: Arc<dyn HttpClient>,
+        values: Vec<(&'static str, String)>,
+    ) {
+        let (Some(vendor), Some(card)) =
+            (VENDORS.get(index), self.distributors.cards.get_mut(index))
+        else {
+            return;
+        };
         let (build, query) = (vendor.build, vendor.test_query);
+        let used = values.clone();
         let rx = library_dock::spawn_read(ctx, move || {
             let temp: Arc<dyn KeyStore> = Arc::new(MemoryKeyStore::default());
-            for (key, value) in &values {
+            for (key, value) in &used {
                 temp.set(key, value).map_err(|e| e.to_string())?;
             }
-            judge(build(http, temp).search(query))
+            let before = http.pending_served();
+            let result = build(http.clone(), temp).search(query);
+            if http.pending_served() != before {
+                return Ok(Value::from(NOT_YET));
+            }
+            judge(result)
         });
-        card.status = KeyStatus::Testing(rx);
+        card.status = KeyStatus::Testing(rx, values);
     }
 
     /// Delete the vendor's stored values and return its card to its first state.
@@ -702,6 +806,7 @@ fn ask(
     source: &dyn PartSource,
     query: &str,
     offline: bool,
+    may_wait: bool,
 ) -> Result<CachedSearch, SourceError> {
     let mut waited = false;
     loop {
@@ -715,7 +820,7 @@ fn ask(
         };
         match found {
             Err(SourceError::RateLimited { retry_after_secs })
-                if !waited && !offline && retry_after_secs <= SHORT_WAIT_SECS =>
+                if may_wait && !waited && !offline && retry_after_secs <= SHORT_WAIT_SECS =>
             {
                 waited = true;
                 std::thread::sleep(std::time::Duration::from_secs(retry_after_secs));
@@ -738,6 +843,7 @@ fn dated_note(name: &str, found: &CachedSearch, offline: bool) -> Option<String>
 
 /// Ask every source, each through the shared dated answer cache, and gather parts and notes.
 fn search_all(
+    http: &dyn HttpClient,
     sources: &[Arc<dyn PartSource>],
     cache: &Mutex<PartSourceCache>,
     query: &str,
@@ -745,13 +851,21 @@ fn search_all(
 ) -> Value {
     let mut parts: Vec<PartResult> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
+    let before = http.pending_served();
+    let mut held = false;
     for source in sources {
-        match ask(cache, source.as_ref(), query, offline) {
+        match ask(cache, source.as_ref(), query, offline, http.blocks()) {
             Ok(mut found) => {
                 notes.extend(dated_note(source.name(), &found, offline));
                 parts.append(&mut found.results);
             }
             Err(SourceError::NotFound(_)) => {}
+            // A route that cannot wait comes back for the pacing wait instead of sleeping.
+            Err(SourceError::RateLimited { retry_after_secs })
+                if !http.blocks() && retry_after_secs <= SHORT_WAIT_SECS =>
+            {
+                held = true;
+            }
             Err(SourceError::Unavailable(_)) if offline => {
                 notes.push(t!(
                     "library.dock.source.nothing_stored",
@@ -766,7 +880,8 @@ fn search_all(
             )),
         }
     }
-    serde_json::json!({"parts": parts, "notes": notes})
+    let partial = held || http.pending_served() != before;
+    serde_json::json!({"parts": parts, "notes": notes, "partial": partial})
 }
 
 /// Read a worker's answer back into parts and notes.
