@@ -1,9 +1,9 @@
 //! `cargo xtask tooltips` enforces docs/tooltips.md on hover text in the UI crate.
 //!
 //! # Rules
-//! - Scans `.on_hover_text(`, `.on_disabled_hover_text(` and `key.tip =` literals; runtime tips skip.
-//! - Findings are `file:line`, rule name and text. Exemptions need a reason in tooltip-exemptions.txt.
-//! - Default run lists and exits zero; `--strict` fails on findings or stale exemptions.
+//! - Findings are `file:line`, rule name and text.
+//! - Exemptions need a reason in tooltip-exemptions.txt.
+//! - Scan and exit behaviour are on [`run`].
 //!
 //! # Dependencies
 //! - docs/tooltips.md
@@ -80,7 +80,13 @@ pub struct Finding {
     pub tip: Tip,
 }
 
-/// Run the `tooltips` subcommand from the repo root. `--strict` makes findings fatal.
+/// Run the `tooltips` subcommand from the repo root.
+///
+/// # Rules
+/// - Scans `.on_hover_text(`, `.on_disabled_hover_text(` and `key.tip =` literals.
+/// - Runtime-built tips are not scanned.
+/// - Default run lists findings and exits zero.
+/// - `--strict` fails on findings or stale exemptions.
 pub fn run(args: &[String]) -> Result<(), String> {
     let strict = args.iter().any(|a| a == "--strict");
     let root = Path::new(".");

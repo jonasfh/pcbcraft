@@ -2,7 +2,8 @@
 //! Shapes use published package dimensions, not a third-party library.
 //!
 //! # Rules
-//! - Geometry is millimetres, y down; pin angles run counter-clockwise (0 at the body on the right).
+//! - Geometry is millimetres, y down.
+//! - Pin angles run counter-clockwise (0 at the body on the right).
 //! - A symbol pin number must equal its footprint pad number.
 //!
 //! # Dependencies

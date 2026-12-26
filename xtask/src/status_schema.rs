@@ -1,4 +1,6 @@
-//! JSON Schema checker for `site/src/data/status.schema.json`; `cargo xtask status-data` validates output before write and `--check` validates a file on disk.
+//! JSON Schema checker for `site/src/data/status.schema.json`.
+//! `cargo xtask status-data` validates output before write.
+//! `--check` validates a file on disk.
 //! # Rules
 //! - Known keywords are `type`, `enum`, `const`, `required`, `properties` and `additionalProperties`.
 //! - Also supported: `items`, `minimum`, `oneOf`, `$ref`, `$defs`, `$schema`, `$id`, `title` and `description`.

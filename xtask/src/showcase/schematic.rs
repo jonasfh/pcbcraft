@@ -1,14 +1,15 @@
 //! Schematic placement and drawing for the showcase, one `SPOTS` table and page functions.
 //!
 //! # Rules
-//! - Coordinates are 2.54 mm grid steps; wires do not cross symbol bodies.
-//! - Labels sit above stubs; page ports sit past stub ends.
+//! - Coordinates are 2.54 mm grid steps.
+//! - Wires do not cross symbol bodies.
+//! - Labels sit above stubs.
+//! - Page ports sit past stub ends.
 //!
 //! # Dependencies
 //! - xtask/src/showcase/design.rs (pin to net assignments)
 //! - xtask/src/showcase/mod.rs (`Gen`, `outward`)
-//! - crates/engine/src/lib.rs (`wire.draw`, `wire.connect`, `label.place`,
-//!   `schematic.place_port`)
+//! - crates/engine/src/lib.rs (`wire.draw`, `wire.connect`, `label.place`, `schematic.place_port`)
 //!
 //! # Do not
 //! - Change a net: this file only draws what the netlist already says.
@@ -25,11 +26,11 @@ pub const CHAR_MM: f64 = 2.7;
 
 /// Where one part sits: page index, centre in grid steps, rotation in degrees.
 ///
-/// Why: the layout is data, so moving a part is a one-line edit and the audit
-/// can say which line to change.
+/// Why: the layout is data, so a move is a one-line edit and the audit names the line.
 ///
 /// # Rules
-/// - `x` and `y` are whole grid steps; a part's pins then land on the grid.
+/// - `x` and `y` are whole grid steps.
+/// - A part's pins then land on the grid.
 /// - Two-pin parts stand upright only with rotation 90 or 270, which puts pin
 ///   1 at the bottom or the top.
 ///
@@ -973,13 +974,13 @@ fn frame(p: &pcbcraft_doc::Project) -> (Rect, Rect) {
     (inner, block)
 }
 
-/// Every layout problem on the three pages, as plain sentences; empty when clean.
-///
-/// Catches overlap, wires through parts, objects past the frame and off-grid
-/// placement before screenshots.
+/// Every layout problem on the three pages, as plain sentences.
+/// Returns an empty list when the schematic is clean.
+/// Catches overlap, wires through parts, objects past the frame and off-grid placement before screenshots.
 ///
 /// # Rules
-/// - Text size uses the A4 fit of a 1600 x 1000 window (`PX`); the frame matches the canvas.
+/// - Text size uses the A4 fit of a 1600 x 1000 window (`PX`).
+/// - The frame matches the canvas.
 ///
 /// # Dependencies
 /// - `crates/ui-egui/src/canvas.rs` (text sizes and offsets, mirrored by the constants here)

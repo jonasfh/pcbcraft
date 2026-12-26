@@ -737,8 +737,10 @@ fn scrub(value: &mut Value) -> usize {
 /// Builds the status document from a snapshot and the repository files. Pure: no I/O.
 ///
 /// # Rules
-/// - `generated_at` is the snapshot time, so two runs on one snapshot are identical.
-/// - Issues and warnings are sorted; warning text is one line per kind, never one line per merge.
+/// - `generated_at` is the snapshot time.
+/// - Two runs on one snapshot are identical.
+/// - Issues and warnings are sorted.
+/// - Warning text is one line per kind, never one line per merge.
 /// - A `test:` feature name must match a `#[test]` function; misses are listed under `missing_tests`.
 /// - Unknown tags, a missing Tags line and bad issue refs add warnings.
 /// - Internal hosts, addresses and paths are scrubbed from string values before write.
@@ -1578,9 +1580,11 @@ fn apply_git_evidence(root: &Path, snap: &mut Value) -> Result<(), String> {
 /// The subcommand: `status-data [--refresh] [--no-network] [--repo OWNER/NAME] [--snapshot FILE] [--out FILE] [--check FILE]`.
 ///
 /// # Rules
-/// - `--repo` overrides [`DEFAULT_REPO`]; the old tracker is never read.
+/// - `--repo` overrides [`DEFAULT_REPO`].
+/// - The old tracker is never read.
 /// - Without `--refresh` nothing touches the network.
-/// - `--refresh` fetches through `curl`; a failed refresh keeps the cached snapshot and marks output `stale`.
+/// - `--refresh` fetches through `curl`.
+/// - A failed refresh keeps the cached snapshot and marks output `stale`.
 /// - `--no-network` refuses `--refresh` and reads git plus the cached snapshot.
 /// - A snapshot with no CI runs proves nothing; no test fixture stands in for them.
 /// - A second failure in a row on a snapshot older than 7 days exits non-zero.
