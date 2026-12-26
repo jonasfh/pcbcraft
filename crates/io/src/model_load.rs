@@ -201,9 +201,34 @@ pub fn load_model_with_part(
         "gltf" | "glb" => load_gltf(path, bytes),
         "wrl" | "vrml" => crate::vrml_read::read_vrml(bytes),
         "step" | "stp" => crate::step_read::read_step(bytes),
-        "solidcraft" => crate::solidcraft_model::load_solidcraft_model(bytes, cad_part),
+        "solidcraft" => load_solidcraft_path(path, bytes, cad_part),
         "" => err("The model file has no extension, so its format is unknown."),
         other => err(format!("The model format .{other} is not supported.")),
+    }
+}
+
+fn load_solidcraft_path(
+    path: &str,
+    bytes: &[u8],
+    cad_part: Option<&str>,
+) -> Result<LoadedModel, ModelError> {
+    if crate::solidcraft_format::read_solidcraft(bytes).is_ok() {
+        crate::solidcraft_model::load_solidcraft_model(bytes, cad_part)
+    } else {
+        crate::companion_cad::load_companion_stub_model(path, bytes, cad_part, None)
+    }
+}
+
+/// Cache key for a `.solidcraft` file from its bytes and an optional in-file part.
+pub fn model_cache_key_solidcraft_path(
+    path: &str,
+    bytes: &[u8],
+    cad_part: Option<&str>,
+) -> ModelCacheKey {
+    if crate::solidcraft_format::read_solidcraft(bytes).is_ok() {
+        model_cache_key_solidcraft(path, bytes, cad_part)
+    } else {
+        companion_model_cache_key(path, bytes, cad_part)
     }
 }
 

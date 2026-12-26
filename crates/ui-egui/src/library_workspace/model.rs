@@ -382,24 +382,50 @@ impl App {
                     {
                         let trimmed = path.trim().to_owned();
                         let same_path = model.as_ref().is_some_and(|m| m.path == trimmed);
-                        let next = Model3D {
-                            path: trimmed,
-                            offset: model.as_ref().map_or([0.0; 3], |m| m.offset),
-                            scale: model.as_ref().map_or([1.0; 3], |m| m.scale),
-                            rotate: model.as_ref().map_or([0.0; 3], |m| m.rotate),
-                            raw_source: String::new(),
-                            body_id: Default::default(),
-                            cad_part: if same_path {
+                        if pcbcraft_io::is_companion_project_path(&trimmed) {
+                            let body_id = std::fs::read(&trimmed)
+                                .ok()
+                                .and_then(|b| pcbcraft_io::parse_stub(&b).ok())
+                                .and_then(|s| s.body_id)
+                                .filter(|id| !id.is_empty())
+                                .unwrap_or_else(|| format!("{}-body", def.name));
+                            let cad_part = if same_path {
                                 model.as_ref().and_then(|m| m.cad_part.clone())
                             } else {
                                 Default::default()
-                            },
-                            embedded: Default::default(),
-                        };
-                        self.library_set_model(&def.name, &next);
+                            };
+                            self.run(
+                                "library.footprint.link_companion_cad",
+                                json!({
+                                    "name": def.name,
+                                    "path": trimmed,
+                                    "body_id": body_id,
+                                    "cad_part": cad_part,
+                                    "offset": model.as_ref().map_or([0.0; 3], |m| m.offset),
+                                    "scale": model.as_ref().map_or([1.0; 3], |m| m.scale),
+                                    "rotate": model.as_ref().map_or([0.0; 3], |m| m.rotate),
+                                }),
+                            );
+                        } else {
+                            let next = Model3D {
+                                path: trimmed,
+                                offset: model.as_ref().map_or([0.0; 3], |m| m.offset),
+                                scale: model.as_ref().map_or([1.0; 3], |m| m.scale),
+                                rotate: model.as_ref().map_or([0.0; 3], |m| m.rotate),
+                                raw_source: String::new(),
+                                body_id: Default::default(),
+                                cad_part: if same_path {
+                                    model.as_ref().and_then(|m| m.cad_part.clone())
+                                } else {
+                                    Default::default()
+                                },
+                                embedded: Default::default(),
+                            };
+                            self.library_set_model(&def.name, &next);
+                        }
                         self.libws.model_rev += 1;
                     }
-                    if let Some(m) = model.as_ref().cloned()
+                    if let Some(m) = model.as_ref()
                         && ghost_button(
                             ui,
                             None,
@@ -410,7 +436,15 @@ impl App {
                         )
                         .clicked()
                     {
-                        self.library_set_model(&def.name, &m);
+                        if pcbcraft_io::is_companion_project_path(&m.path) {
+                            self.run(
+                                "library.footprint.reimport_companion_cad",
+                                json!({"name": def.name}),
+                            );
+                        } else {
+                            let refreshed = m.clone();
+                            self.library_set_model(&def.name, &refreshed);
+                        }
                         self.libws.model_rev += 1;
                     }
                     if model.is_some()
@@ -427,6 +461,11 @@ impl App {
                         self.run("library.footprint.clear_model", json!({"name": def.name}));
                         path.clear();
                     }
+                });
+                ui.horizontal(|ui| {
+                    crate::model_transform::companion_cad_actions(
+                        ui, self, &def.name, def, editable,
+                    );
                 });
                 if !editable {
                     ui.label(fonts::caption(t!("libws.model.read_only")).color(t.muted));

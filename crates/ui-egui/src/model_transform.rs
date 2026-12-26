@@ -1,10 +1,12 @@
 //! 3D model placement editor for project-library footprints.
 use crate::App;
 use crate::a11y::Named;
+use crate::ui_kit::button::{Size, ghost_button};
 use egui::{Color32, Pos2, Sense, Stroke, Vec2};
 use pcbcraft_library::FootprintDefinition;
 use pcbcraft_text::t;
 use serde_json::json;
+use std::path::Path;
 
 pub(super) fn project_footprint_name(project: &pcbcraft_doc::Project, name: &str) -> bool {
     project
@@ -51,6 +53,138 @@ fn run_transform(app: &mut App, _name: &str, params: serde_json::Value) {
     app.run("library.footprint.set_model_transform", params);
 }
 
+fn companion_export_directory(app: &App, footprint_name: &str) -> Option<String> {
+    if !app.path.is_empty() {
+        let parent = Path::new(&app.path).parent()?;
+        let dir = parent.join("companion-cad").join(footprint_name);
+        if std::fs::create_dir_all(&dir).is_ok() {
+            return dir.to_str().map(str::to_owned);
+        }
+    }
+    let dir = std::env::temp_dir().join(format!(
+        "pcbcraft-companion-{}-{}",
+        footprint_name,
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).ok()?;
+    dir.to_str().map(str::to_owned)
+}
+
+fn companion_base_name(footprint_name: &str) -> String {
+    let trimmed: String = footprint_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let name = trimmed.trim_matches('_');
+    if name.is_empty() {
+        "part".into()
+    } else {
+        name.chars().take(128).collect()
+    }
+}
+
+/// Replace, open and reimport controls for a companion CAD project on this footprint.
+pub(super) fn companion_cad_actions(
+    ui: &mut egui::Ui,
+    app: &mut App,
+    footprint_name: &str,
+    def: &FootprintDefinition,
+    editable: bool,
+) {
+    let Some(model) = def.model.as_ref() else {
+        if ghost_button(
+            ui,
+            None,
+            &t!("library.model_transform.replace_with_part"),
+            &t!("library.model_transform.replace_with_part.tip"),
+            Size::Small,
+            editable && project_footprint_name(&app.project, footprint_name),
+        )
+        .named(&t!("library.model_transform.replace_with_part"))
+        .clicked()
+        {
+            let Some(directory) = companion_export_directory(app, footprint_name) else {
+                app.message = "The companion export folder could not be created.".into();
+                return;
+            };
+            app.run(
+                "library.footprint.export_companion_cad",
+                json!({
+                    "name": footprint_name,
+                    "directory": directory,
+                    "base_name": companion_base_name(footprint_name),
+                }),
+            );
+        }
+        return;
+    };
+    let companion = pcbcraft_io::is_companion_project_path(&model.path);
+    if ghost_button(
+        ui,
+        None,
+        &t!("library.model_transform.replace_with_part"),
+        &t!("library.model_transform.replace_with_part.tip"),
+        Size::Small,
+        editable && project_footprint_name(&app.project, footprint_name),
+    )
+    .named(&t!("library.model_transform.replace_with_part"))
+    .clicked()
+    {
+        let Some(directory) = companion_export_directory(app, footprint_name) else {
+            app.message = "The companion export folder could not be created.".into();
+            return;
+        };
+        app.run(
+            "library.footprint.export_companion_cad",
+            json!({
+                "name": footprint_name,
+                "directory": directory,
+                "base_name": companion_base_name(footprint_name),
+            }),
+        );
+    }
+    if companion
+        && ghost_button(
+            ui,
+            None,
+            &t!("library.model_transform.open_in_cad_app"),
+            &t!("library.model_transform.open_in_cad_app.tip"),
+            Size::Small,
+            editable,
+        )
+        .named(&t!("library.model_transform.open_in_cad_app"))
+        .clicked()
+    {
+        app.run(
+            "library.companion.open_project",
+            json!({"path": model.path}),
+        );
+    }
+    if companion
+        && ghost_button(
+            ui,
+            None,
+            &t!("library.model_transform.reimport"),
+            &t!("library.model_transform.reimport.tip"),
+            Size::Small,
+            editable,
+        )
+        .named(&t!("library.model_transform.reimport"))
+        .clicked()
+    {
+        app.run(
+            "library.footprint.reimport_companion_cad",
+            json!({"name": footprint_name}),
+        );
+    }
+}
+
 fn drag_plane(
     ui: &mut egui::Ui,
     title: &str,
@@ -95,6 +229,9 @@ pub(super) fn footprint_model_transform_panel(
 ) {
     let Some(model) = def.model.as_mut() else {
         ui.label(t!("library.model_transform.no_model"));
+        ui.horizontal(|ui| {
+            companion_cad_actions(ui, app, footprint_name, def, true);
+        });
         return;
     };
     if !project_footprint_name(&app.project, footprint_name) {
@@ -203,6 +340,9 @@ pub(super) fn footprint_model_transform_panel(
         sync_model_from_project(app, footprint_name, def);
     }
 
+    ui.horizontal(|ui| {
+        companion_cad_actions(ui, app, footprint_name, def, true);
+    });
     if let Some(path) = def.model.as_ref().map(|m| m.path.clone()) {
         ui.label(crate::fonts::caption(path).color(Color32::GRAY));
     }

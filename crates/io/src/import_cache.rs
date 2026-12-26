@@ -2,7 +2,7 @@
 use crate::model_compact::{cache_entry_name, decode_compact, encode_compact, source_digest};
 use crate::model_load::{
     LOADER_VERSION, LoadedModel, MAX_MODEL_BYTES, ModelError, load_model_with_part,
-    model_cache_key_solidcraft,
+    model_cache_key_solidcraft_path,
 };
 use crate::step_read::STEP_TOLERANCE_MM;
 use std::fs;
@@ -80,7 +80,7 @@ impl ImportCache {
         match cad_part.filter(|p| !p.is_empty()) {
             None => source_digest(source),
             Some(part) => {
-                let key = model_cache_key_solidcraft(path, source, Some(part));
+                let key = model_cache_key_solidcraft_path(path, source, Some(part));
                 source_digest(key.content_digest.unwrap_or_default().as_bytes())
             }
         }

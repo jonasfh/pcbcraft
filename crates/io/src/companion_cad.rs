@@ -159,6 +159,18 @@ pub fn resolve_step_bytes(
     )
 }
 
+/// Load triangles from a companion project stub by reading its STEP sidecar.
+pub fn load_companion_stub_model(
+    project_path: &str,
+    project_bytes: &[u8],
+    cad_part: Option<&str>,
+    cache_root: Option<&Path>,
+) -> Result<crate::model_load::LoadedModel, crate::model_load::ModelError> {
+    let step_bytes = resolve_step_bytes(project_path, project_bytes, cad_part, cache_root)
+        .map_err(crate::model_load::ModelError)?;
+    crate::step_read::read_step(&step_bytes)
+}
+
 /// Cache key fragment for a companion project file from its content hash.
 pub fn companion_cache_token(content_hash: &str, cad_part: Option<&str>) -> String {
     match cad_part.filter(|p| !p.is_empty()) {
@@ -328,6 +340,37 @@ mod tests {
     use super::*;
 
     type Check = Result<(), String>;
+
+    #[test]
+    fn stub_sidecar_loads_triangles_in_millimetres() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let step_path = dir.path().join("part.step");
+        std::fs::write(&step_path, include_bytes!("../tests/fixtures/box.step"))
+            .map_err(|e| e.to_string())?;
+        let project_path = dir.path().join("part.solidcraft");
+        let stub = json!({
+            "format": 22,
+            "metadata": {
+                COMPANION_METADATA_KEY: {
+                    "schema": COMPANION_SCHEMA,
+                    "step_sidecar": "part.step",
+                    "body_id": "body-1",
+                    "frame": "footprint_pad_plane",
+                }
+            }
+        });
+        let bytes = serde_json::to_vec(&stub).map_err(|e| e.to_string())?;
+        std::fs::write(&project_path, &bytes).map_err(|e| e.to_string())?;
+        let path = project_path.to_str().ok_or("path")?;
+        let model = load_companion_stub_model(path, &bytes, None, None)?;
+        assert!(!model.indices.is_empty(), "STEP sidecar triangles load");
+        assert_eq!(
+            model.triangle_materials.len(),
+            model.indices.len() / 3,
+            "each triangle has a material id"
+        );
+        Ok(())
+    }
 
     #[test]
     fn stub_sidecar_is_found_next_to_the_project() -> Check {
