@@ -52,6 +52,7 @@ mod footprint_wizard;
 mod hover_affordance;
 mod icons;
 mod impedance_panel;
+mod keyboard_cursor;
 mod keymap;
 mod label_edit;
 mod layer_picker;
@@ -1564,6 +1565,8 @@ pub struct App {
     symbol_resize: Option<symbol_resize::SymbolGrab>,
     drag_offset: Point,
     cursor: Option<Point>,
+    /// Grid-step pointer on the board tab when the person routes without a mouse.
+    key_cursor: Option<Point>,
     /// What the armed Add tool shows under the pointer this frame.
     ghost: Option<canvas::ghost::PlacementGhost>,
     /// The armed library part's outline paths: the library path, the part name
@@ -2459,6 +2462,7 @@ impl App {
             symbol_resize: None,
             drag_offset: Point::default(),
             cursor: None,
+            key_cursor: None,
             ghost: None,
             ghost_paths: None,
             capture_ghost: false,
@@ -3865,6 +3869,7 @@ impl App {
                 }
             });
         }
+        self.keyboard_cursor_input(ctx);
     }
 
     pub(crate) fn single_key_shortcuts_enabled(&self) -> bool {
@@ -7770,6 +7775,12 @@ impl App {
                             &t!("shape.status.tip"),
                             false,
                         );
+                    } else if let Some(text) = self.keyboard_cursor_status() {
+                        let layer = self.layer_status();
+                        let tip = t!("board.footer.key_cursor_xy_mm.tip");
+                        status_item(ui, None, &text, &tip, false);
+                        status_item(ui, None, &layer, &t!("view.layer_status.tip"), false);
+                        a11y::announce_status(ui.ctx(), &text, &text);
                     } else if !matches!(self.tool, Tool::Select) {
                         status_item(
                             ui,
@@ -7942,6 +7953,21 @@ impl App {
                                 for line in param_help(&spec) {
                                     ui.label(egui::RichText::new(line).small().color(self.muted()));
                                 }
+                            }
+                            if self.tab == Tab::Pcb {
+                                ui.add_space(8.0);
+                                ui.label(
+                                    egui::RichText::new(t!(
+                                        "board.footer.keyboard_on_board_heading"
+                                    ))
+                                    .strong(),
+                                )
+                                .on_hover_text(t!("board.footer.keyboard_on_board_heading.tip"));
+                                ui.label(
+                                    egui::RichText::new(t!("board.footer.keyboard_on_board_line"))
+                                        .small()
+                                        .color(self.muted()),
+                                );
                             }
                             for (cmd, list_key) in self.tour.command_entries() {
                                 let label = pcbcraft_text::lookup(&list_key, &[]);
@@ -10602,6 +10628,66 @@ mod tests {
             s1.x,
             s1.y
         );
+    }
+
+    #[test]
+    fn keyboard_cursor_steps_by_the_grid() {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.key_cursor = Some(Point::new(0.0, 0.0));
+        app.keyboard_cursor_move(1, 0);
+        assert_eq!(app.key_cursor, Some(Point::new(0.5, 0.0)));
+        app.keyboard_cursor_move(0, 2);
+        assert_eq!(app.key_cursor, Some(Point::new(0.5, 1.0)));
+    }
+
+    #[test]
+    fn escape_cancels_a_half_route() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.tab = Tab::Pcb;
+        let from = app
+            .project
+            .footprint(10)
+            .and_then(|f| f.pad_position("1"))
+            .ok_or("missing pad")?;
+        let before = app.project.board.tracks.len();
+        app.canvas_click(from, 1.0);
+        assert!(matches!(app.tool, Tool::Route(Some(_))));
+        app.cancel_keyboard_route();
+        assert!(matches!(app.tool, Tool::Select));
+        assert_eq!(app.project.board.tracks.len(), before);
+        Ok(())
+    }
+
+    #[test]
+    fn keys_do_nothing_while_typing_in_a_field() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tab = Tab::Pcb;
+        app.command_open = true;
+        app.command_focus = true;
+        let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::K,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(
+            app.key_cursor.is_none(),
+            "K must not arm the keyboard cursor while a text field has focus"
+        );
+        Ok(())
     }
 
     #[test]

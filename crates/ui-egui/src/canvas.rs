@@ -3059,6 +3059,7 @@ impl App {
         }
         self.paint_axis_glyph(painter, rect, camera);
         self.paint_rulers(painter, rect, camera);
+        self.paint_keyboard_cursor(painter, rect, camera);
     }
 }
 
