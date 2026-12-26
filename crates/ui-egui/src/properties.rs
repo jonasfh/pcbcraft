@@ -418,7 +418,10 @@ impl App {
                         &mut in_bom,
                     );
                     if in_bom != was_in_bom {
-                        self.run("component.set_in_bom", json!({"id": id, "include": in_bom}));
+                        self.run(
+                            "component.set_in_bom",
+                            json!({"id": c.id, "in_bom": in_bom}),
+                        );
                     }
                 }
                 {
@@ -434,7 +437,7 @@ impl App {
                     if in_placement != was_in_placement {
                         self.run(
                             "component.set_in_placement",
-                            json!({"id": id, "include": in_placement}),
+                            json!({"id": c.id, "in_placement": in_placement}),
                         );
                     }
                 }

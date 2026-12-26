@@ -182,6 +182,7 @@ impl App {
             TAB_KEYS => {
                 p.active_keymap_mut().reset_to_default();
                 p.modifiers.reset_all();
+                p.single_key_shortcuts = fresh.single_key_shortcuts;
                 self.keymap_notice = t!("prefs.keys.reset_done");
             }
             TAB_ASSISTANT => {

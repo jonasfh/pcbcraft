@@ -1,30 +1,23 @@
-//! Browser entry point: starts the egui app on the page's canvas.
-//!
-//! Local rules: the page text that appears around the wasm lives in
-//! `index.html` and `webgpu-check.js`; its wording must equal the catalog keys
-//! `web.needs_webgpu`, `web.crashed`, `web.reload` and `web.reload.tip` (test
-//! `the_page_message_matches_the_catalog`). The page script decides before the
-//! wasm downloads whether the browser has WebGPU or WebGL 2; a failed start or
-//! a panic after load shows the crash notice with a reload button.
-//!
-//! The online part source runs through the browser's own fetch
-//! (`browser_fetch.rs`), started by `crates/library/src/web_transport.rs`.
-//!
-//! The assistant gets its keys and its requests from `browser_keys.rs` (Web Storage and fetch).
-//!
+//! Browser entry: starts egui on the page canvas.
+//! Page copy in `index.html` and `webgpu-check.js` must match `web.needs_webgpu`,
+//! `web.crashed`, `web.reload`, `web.reload.tip`.
+//! WebGPU or WebGL 2 is checked before wasm loads. A later crash shows reload.
+//! Parts: `browser_fetch.rs` and `web_transport.rs`. Distributors: `browser_http.rs` and `crates/library/src/web_http.rs`, user's key. Assistant: `browser_keys.rs`.
 //! # Dependencies
 //! - `apps/pcbcraft-web/src/browser_keys.rs` (assistant keys and requests, wasm only)
 //! - `apps/pcbcraft-web/src/browser_fetch.rs` (the browser transport, wasm only)
+//! - `apps/pcbcraft-web/src/browser_http.rs` (distributor requests, wasm only)
 //! - `crates/text/strings/en.txt` (message text)
 //! - `apps/pcbcraft-web/index.html`
 //! - `apps/pcbcraft-web/webgpu-check.js`
 //! - `apps/pcbcraft-web/Trunk.toml` (the loader that waits for the check)
-//!
 //! # Do not
 //! - Add text literals here; read them from the catalog.
 
 #[cfg(target_arch = "wasm32")]
 mod browser_fetch;
+#[cfg(target_arch = "wasm32")]
+mod browser_http;
 #[cfg(target_arch = "wasm32")]
 mod browser_keys;
 
@@ -56,6 +49,13 @@ mod wasm_host;
 async fn start() -> Result<(), wasm_bindgen::JsValue> {
     use wasm_bindgen::JsCast;
 
+    if let Some(window) = web_sys::window()
+        && let Some(locale) = window.navigator().language()
+        && !locale.is_empty()
+    {
+        pcbcraft_text::set_system_language_hint(locale);
+    }
+
     let document = web_sys::window()
         .and_then(|window| window.document())
         .ok_or_else(|| wasm_bindgen::JsValue::from_str("browser document unavailable"))?;
@@ -66,6 +66,7 @@ async fn start() -> Result<(), wasm_bindgen::JsValue> {
         .dyn_into::<web_sys::HtmlCanvasElement>()?;
     let offline = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let transport = browser_fetch::transport(offline.clone());
+    let distributors = browser_http::route(offline.clone());
     let runner = eframe::WebRunner::new();
     // eframe installs its own panic hook when the runner is made; chain after
     // it so a panic in any frame also puts the notice on the page.
@@ -83,6 +84,10 @@ async fn start() -> Result<(), wasm_bindgen::JsValue> {
                 Ok(Box::new(WithFonts::new(
                     pcbcraft_ui_egui::App::new(cc, session, None, None, false)
                         .with_web_transport(transport, offline)
+                        .with_distributors(
+                            distributors,
+                            std::sync::Arc::new(browser_keys::BrowserSourceKeys),
+                        )
                         .with_host(pcbcraft_ui_egui::Host {
                             http: None,
                             transport: Some(std::sync::Arc::new(browser_keys::BrowserTransport)),
@@ -242,10 +247,9 @@ fn show_crash_notice() {
 /// - Read files from disk; the browser has none.
 #[cfg(any(target_arch = "wasm32", test))]
 fn opening_session(storage: Option<&dyn eframe::Storage>) -> pcbcraft_engine::Session {
-    if let Some(text) = storage.and_then(|storage| storage.get_string("recovery"))
-        && text.len() <= pcbcraft_io_limit()
-        && let Ok(project) = serde_json::from_str::<pcbcraft_doc::Project>(&text)
-        && project.validate().is_ok()
+    if let Some(storage) = storage
+        && let Some(project) =
+            pcbcraft_ui_egui::browser_recovery::recovery_project_from_storage(storage)
     {
         let mut session = pcbcraft_engine::Session::default();
         if session.replace(project).is_ok() {

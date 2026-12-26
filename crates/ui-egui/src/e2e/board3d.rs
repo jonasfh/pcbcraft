@@ -831,6 +831,49 @@ fn a_newcomer_cuts_a_notch_at_the_board_edge_and_sees_it_in_3d() -> Result<(), S
     Ok(())
 }
 
+/// How many pixels of the current 3D picture are painted in the assembly mark colour.
+fn mark_pixels(app: &App) -> Result<usize, String> {
+    let picture = app
+        .view3d
+        .still_picture(400, 400)
+        .ok_or("the 3D view has no board")?;
+    Ok(picture
+        .pixels
+        .iter()
+        .filter(|p| {
+            let [r, g, b, _] = p.to_array().map(u16::from);
+            r > 2 * g && b > 2 * g && r > 30
+        })
+        .count())
+}
+
+fn place_mark(ctx: &egui::Context, app: &mut App, layer: &str) -> bool {
+    let (x, y) = (
+        app.project.board.width / 2.0,
+        app.project.board.height / 2.0,
+    );
+    let placed = app.tool_call(
+        "board.fiducial_place",
+        json!({ "position": { "x": x, "y": y }, "diameter": 3.0, "layer": layer }),
+    );
+    for _ in 0..4 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
+    placed
+}
+
+#[test]
+fn a_newcomer_adds_an_assembly_mark_and_sees_it_in_the_3d_view() -> Result<(), String> {
+    let (ctx, mut app, _) = open_3d()?;
+    assert_eq!(mark_pixels(&app)?, 0, "a board without marks shows none");
+    assert!(
+        place_mark(&ctx, &mut app, "F.Cu"),
+        "the mark is placed on top"
+    );
+    assert!(mark_pixels(&app)? > 0, "the mark shows in its own colour");
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_reads_under_the_3d_view_what_could_not_be_cut() -> Result<(), String> {
     let (ctx, mut app, _) = open_3d()?;
@@ -850,6 +893,58 @@ fn a_newcomer_reads_under_the_3d_view_what_could_not_be_cut() -> Result<(), Stri
     assert!(
         paints_text(&ctx, &mut app, "were not cut")?,
         "the line under the board says a hole was left out"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_flips_the_board_and_finds_the_back_marks() -> Result<(), String> {
+    let (ctx, mut app, _) = open_3d()?;
+    assert!(
+        place_mark(&ctx, &mut app, "B.Cu"),
+        "the mark is placed underneath"
+    );
+    assert_eq!(mark_pixels(&app)?, 0, "from above the back mark is hidden");
+    let centre = app.view3d.rect.center();
+    for _ in 0..2 {
+        drag(&ctx, &mut app, centre, egui::vec2(0.0, -200.0));
+    }
+    assert!(
+        mark_pixels(&app)? > 0,
+        "turning the board over shows the mark"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_adds_a_slot_and_sees_it_in_the_3d_view() -> Result<(), String> {
+    let (ctx, mut app, _) = open_3d()?;
+    let (x, y) = (
+        app.project.board.width / 2.0,
+        app.project.board.height / 2.0,
+    );
+    // Near the far end of the slot, clear of the round part at its start.
+    let far_end = Point::new(x + 3.9, y + 0.2);
+    assert!(
+        slab_covers(&app, far_end)?,
+        "before the slot the board is solid there"
+    );
+    let before = app.view3d.board_slab_vertex_count();
+    let milled = app.tool_call(
+        "hole.slot",
+        json!({ "start": { "x": x - 4.0, "y": y }, "end": { "x": x + 4.0, "y": y }, "width": 2.0 }),
+    );
+    assert!(milled, "the slot is milled");
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        app.view3d.board_slab_vertex_count() > before,
+        "the 3D board gains the walls of the slot"
+    );
+    assert!(
+        !slab_covers(&app, far_end)?,
+        "the board is open along the whole slot"
     );
     Ok(())
 }
