@@ -1,19 +1,8 @@
-//! Browser entry point: starts the egui app on the page's canvas.
-//!
-//! Local rules: the page text that appears around the wasm lives in
-//! `index.html` and `webgpu-check.js`; its wording must equal the catalog keys
-//! `web.needs_webgpu`, `web.crashed`, `web.reload` and `web.reload.tip` (test
-//! `the_page_message_matches_the_catalog`). The page script decides before the
-//! wasm downloads whether the browser has WebGPU or WebGL 2; a failed start or
-//! a panic after load shows the crash notice with a reload button.
-//!
-//! The online part source runs through the browser's own fetch
-//! (`browser_fetch.rs`), started by `crates/library/src/web_transport.rs`.
-//! Distributor search runs the same way (`browser_http.rs`, started by
-//! `crates/library/src/web_http.rs`) with the person's own key.
-//!
-//! The assistant gets its keys and its requests from `browser_keys.rs` (Web Storage and fetch).
-//!
+//! Browser entry: starts egui on the page canvas.
+//! Page copy in `index.html` and `webgpu-check.js` must match `web.needs_webgpu`,
+//! `web.crashed`, `web.reload`, `web.reload.tip`.
+//! WebGPU or WebGL 2 is checked before wasm loads. A later crash shows reload.
+//! Parts: `browser_fetch.rs` and `web_transport.rs`. Distributors: `browser_http.rs` and `crates/library/src/web_http.rs`, user's key. Assistant: `browser_keys.rs`.
 //! # Dependencies
 //! - `apps/pcbcraft-web/src/browser_keys.rs` (assistant keys and requests, wasm only)
 //! - `apps/pcbcraft-web/src/browser_fetch.rs` (the browser transport, wasm only)
@@ -22,7 +11,6 @@
 //! - `apps/pcbcraft-web/index.html`
 //! - `apps/pcbcraft-web/webgpu-check.js`
 //! - `apps/pcbcraft-web/Trunk.toml` (the loader that waits for the check)
-//!
 //! # Do not
 //! - Add text literals here; read them from the catalog.
 
@@ -60,6 +48,13 @@ mod wasm_host;
 #[cfg(target_arch = "wasm32")]
 async fn start() -> Result<(), wasm_bindgen::JsValue> {
     use wasm_bindgen::JsCast;
+
+    if let Some(window) = web_sys::window()
+        && let Some(locale) = window.navigator().language()
+        && !locale.is_empty()
+    {
+        pcbcraft_text::set_system_language_hint(locale);
+    }
 
     let document = web_sys::window()
         .and_then(|window| window.document())
@@ -252,10 +247,9 @@ fn show_crash_notice() {
 /// - Read files from disk; the browser has none.
 #[cfg(any(target_arch = "wasm32", test))]
 fn opening_session(storage: Option<&dyn eframe::Storage>) -> pcbcraft_engine::Session {
-    if let Some(text) = storage.and_then(|storage| storage.get_string("recovery"))
-        && text.len() <= pcbcraft_io_limit()
-        && let Ok(project) = serde_json::from_str::<pcbcraft_doc::Project>(&text)
-        && project.validate().is_ok()
+    if let Some(storage) = storage
+        && let Some(project) =
+            pcbcraft_ui_egui::browser_recovery::recovery_project_from_storage(storage)
     {
         let mut session = pcbcraft_engine::Session::default();
         if session.replace(project).is_ok() {
