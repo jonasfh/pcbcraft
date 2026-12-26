@@ -39,7 +39,6 @@ mod contrast;
 mod datasheet;
 mod datasheet_reader;
 mod datums;
-#[cfg(not(target_arch = "wasm32"))]
 mod distributors;
 mod draw_target;
 mod drill_table;
@@ -127,7 +126,6 @@ mod via_covering;
 mod via_span;
 mod via_tool;
 mod wall_clock;
-mod web_sources;
 mod webfs;
 mod wire_canvas;
 mod workspace;
@@ -1461,7 +1459,6 @@ pub struct App {
     palette: bool,
     part_search: String,
     part_sources: sources::PartSources,
-    #[cfg(not(target_arch = "wasm32"))]
     distributors: distributors::Distributors,
     pending_source: Option<pcbcraft_library::sources::PartResult>,
     hidden_sets: Vec<String>,
@@ -2335,7 +2332,6 @@ impl App {
             palette: false,
             part_search: String::new(),
             part_sources: sources::PartSources::default(),
-            #[cfg(not(target_arch = "wasm32"))]
             distributors: distributors::Distributors::default(),
             pending_source: None,
             hidden_sets: Vec::new(),

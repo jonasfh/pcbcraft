@@ -11,7 +11,6 @@
 //! - crates/library/src/sources.rs
 //! - crates/library/src/web_transport.rs
 use super::*;
-use crate::web_sources;
 use pcbcraft_library::cad::CadSource;
 use pcbcraft_library::cad_cache::{CacheStats, CadCache};
 use pcbcraft_library::open_library::{CardScope, FetchError, Fetcher, OpenLibrarySource};
@@ -143,12 +142,6 @@ impl App {
         parts.extend(self.open_parts(ui));
         parts
     }
-    /// The browser build has no distributor sources: the person's key cannot be held there and the
-    /// distributor cannot be called directly, so nothing is drawn or listed.
-    #[cfg(target_arch = "wasm32")]
-    fn distributor_parts(&mut self, _ui: &mut egui::Ui) -> Vec<(PartResult, String)> {
-        Vec::new()
-    }
     /// The open library's share of [`App::online_parts`].
     fn open_parts(&mut self, ui: &mut egui::Ui) -> Vec<(PartResult, String)> {
         let muted = self.muted();
@@ -159,9 +152,6 @@ impl App {
             if let Some(why) = self.part_sources.web.as_ref().and_then(|w| w.blocked()) {
                 note(ui, &why);
                 return Vec::new();
-            }
-            if let Some(web) = self.part_sources.web.clone() {
-                web_sources::draw_unreachable(ui, &web, muted);
             }
             if self.part_sources.source.is_none() {
                 note(

@@ -204,7 +204,7 @@ impl WebTransport {
         if let Ok(mut s) = self.state.lock() {
             s.blocked = Some(
                 "This browser does not let the page read the open library host, so online parts are off here. \
-                 Drop a library file onto the window to import it, or use the desktop app."
+                 Drop a library file onto the window to import it."
                     .into(),
             );
             s.waiting.clear();

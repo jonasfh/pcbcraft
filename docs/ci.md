@@ -285,6 +285,11 @@ text files for `gzip_static`, writes a checksum manifest, rsyncs the lot into a 
 directory, verifies the manifest on the target, swaps `current` atomically and prunes to the
 newest `DEPLOY_KEEP` releases (at least two).
 
+The web app calls outside hosts, so the host of `/demo/` must send the policy in
+`apps/pcbcraft-web/content-security-policy.txt`. That header is set in the web server's own
+configuration, not by the deploy. The smoke step prints a warning for each host the served policy
+leaves out.
+
 The smoke step then needs `DEPLOY_CHECK_URL`: the site root and `/demo/` must answer 200, and
 the hashed `*_bg.wasm` and JavaScript the demo page names must resolve, the wasm starting
 with the WebAssembly magic bytes. When the smoke fails, `deploy.sh` switches `current` back
