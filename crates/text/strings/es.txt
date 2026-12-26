@@ -237,6 +237,7 @@ board.footer.x_y_mm = {x}, {y} mm
 board.footer.x_y_mm.tip = Dónde apunta el ratón en la placa, en milímetros.
 board.footer.zoom_pct = {zoom_pct}%
 board.footer.zoom_pct.tip = Cuánto está ampliado el dibujo. Use la rueda para cambiarlo.
+board.footer.zoom_level = Nivel de zoom
 board.footer.unrouted = {count} sin rutear, {mm} mm
 board.footer.unrouted.tip = Conexiones aún abiertas y su longitud en línea recta
 

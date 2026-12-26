@@ -7781,7 +7781,14 @@ impl App {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let zoom_text = t!("board.footer.zoom_pct", zoom_pct = zoom_pct);
-                        status_item(ui, None, &zoom_text, &t!("board.footer.zoom_pct.tip"), true);
+                        let zoom_resp = status_item(
+                            ui,
+                            None,
+                            &zoom_text,
+                            &t!("board.footer.zoom_pct.tip"),
+                            true,
+                        );
+                        a11y::name_control(&zoom_resp, &t!("board.footer.zoom_level"), None);
                         if let Some(p) = self.cursor {
                             let text = t!(
                                 "board.footer.x_y_mm",

@@ -459,3 +459,28 @@ fn story_run_records_touched_ids() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn footer_zoom_readout_has_a_stable_name_on_board_tabs() -> Result<(), String> {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    const ZOOM_ID: &str = "button:Zoom level";
+    for tab in [Tab::Pcb, Tab::Schematic] {
+        let mut app = sample_app(None);
+        app.tab = tab;
+        settle(&ctx, &mut app);
+        let named = controls(&ctx, &app)
+            .into_iter()
+            .any(|c| c.id.as_deref() == Some(ZOOM_ID));
+        let page = if matches!(tab, Tab::Pcb) {
+            "layout"
+        } else {
+            "schematic"
+        };
+        assert!(
+            named,
+            "the status bar zoom readout should be {ZOOM_ID} on {page}"
+        );
+    }
+    Ok(())
+}
