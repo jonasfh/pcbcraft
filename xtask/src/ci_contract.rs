@@ -54,8 +54,7 @@ pub fn check(root: &Path) -> Result<(), String> {
 }
 
 fn read(root: &Path, relative: &str) -> Result<String, String> {
-    std::fs::read_to_string(root.join(relative))
-        .map_err(|error| format!("{relative}: {error}"))
+    std::fs::read_to_string(root.join(relative)).map_err(|error| format!("{relative}: {error}"))
 }
 
 fn gate_job(ci_yml: &str) -> Result<(), String> {
@@ -92,11 +91,7 @@ fn xtask_commands(text: &str) -> BTreeSet<String> {
                     commands.insert(name);
                 }
             }
-            tail = if rest.is_empty() {
-                ""
-            } else {
-                &rest[1..]
-            };
+            tail = if rest.is_empty() { "" } else { &rest[1..] };
         }
     }
     commands
@@ -132,7 +127,8 @@ fn nightly_packages(nightly_yml: &str) -> Result<(), String> {
 
 fn nightly_screenshots(nightly_yml: &str) -> Result<(), String> {
     let captures = nightly_yml.contains("cargo xtask screenshots");
-    let uploads = nightly_yml.contains("name: screenshots") && nightly_yml.contains("upload-artifact");
+    let uploads =
+        nightly_yml.contains("name: screenshots") && nightly_yml.contains("upload-artifact");
     if captures && uploads {
         Ok(())
     } else {
@@ -143,13 +139,14 @@ fn nightly_screenshots(nightly_yml: &str) -> Result<(), String> {
 }
 
 fn draft_tag_release(release_yml: &str) -> Result<(), String> {
-    let creates_draft = release_yml.contains("gh release create") && release_yml.contains("--draft");
-    let never_publishes = !release_yml.contains("--draft=false");
-    if creates_draft && never_publishes {
+    let creates_draft =
+        release_yml.contains("gh release create") && release_yml.contains("--draft");
+    let publishes = release_yml.contains("--draft=false");
+    if creates_draft && !publishes {
         Ok(())
     } else {
         Err(format!(
-            "{RELEASE_WORKFLOW} must create tagged releases as drafts only (draft={creates_draft}, publish={!never_publishes})"
+            "{RELEASE_WORKFLOW} must create tagged releases as drafts only (draft={creates_draft}, publish={publishes})"
         ))
     }
 }
@@ -169,17 +166,23 @@ mod tests {
     }
 
     #[test]
-    fn gate_job_requires_result_name() {
-        let err = gate_job("jobs:\n  done:\n    name: Finished\n").unwrap_err();
+    fn gate_job_requires_result_name() -> Result<(), String> {
+        let Err(err) = gate_job("jobs:\n  done:\n    name: Finished\n") else {
+            return Err("expected a refusal".into());
+        };
         assert!(err.contains("CI result"), "{err}");
+        Ok(())
     }
 
     #[test]
-    fn docs_must_list_every_xtask_step() {
+    fn docs_must_list_every_xtask_step() -> Result<(), String> {
         let workflow = "run: cargo xtask lint\n";
         let docs = "Lint runs cargo xtask fmt only.";
-        let err = document_xtask_steps(docs, workflow, "ci.yml").unwrap_err();
+        let Err(err) = document_xtask_steps(docs, workflow, "ci.yml") else {
+            return Err("expected a refusal".into());
+        };
         assert!(err.contains("cargo xtask lint"), "{err}");
+        Ok(())
     }
 
     #[test]
