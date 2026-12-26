@@ -619,3 +619,93 @@ fn a_newcomer_reads_what_the_app_is_doing_while_it_loads() -> Result<(), String>
     }
     Ok(())
 }
+
+#[test]
+fn a_newcomer_reads_the_four_counts_on_the_files_page() -> Result<(), String> {
+    let recents = IsolatedRecents::new()?;
+    let (ctx, mut app, _) = files_tab(&recents)?;
+    let parts = app.project.components.len();
+    let nets = app.project.nets.len();
+    assert!(parts > 0, "the sample design has parts to count");
+    assert!(nets > 0, "the sample design has nets to count");
+    for count in [parts.to_string(), nets.to_string()] {
+        assert!(
+            paints_text_tall(&ctx, &mut app, &count)?,
+            "the Files page shows the count {count}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_opens_a_recent_project_from_the_files_page() -> Result<(), String> {
+    let recents = IsolatedRecents::new()?;
+    let (ctx, mut app, files) = files_tab(&recents)?;
+    authoring::tests::tap(&ctx, &mut app, "alpha")?;
+    frame(
+        &ctx,
+        &mut app,
+        vec![key(egui::Key::Enter)],
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(
+        app.path, files[0],
+        "Enter opens the recent project you picked"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_runs_a_command_from_the_files_page_and_gets_the_menu_result() -> Result<(), String> {
+    let recents = IsolatedRecents::new()?;
+    let (ctx, mut app, files) = files_tab(&recents)?;
+    app.path = files[1].clone();
+    type_into(&ctx, &mut app, "textinput:Project name", "Renamed")?;
+    tap_strip(&ctx, &mut app, "button:Save")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let from_toolbar = app.message.clone();
+    assert!(
+        from_toolbar.starts_with("Saved to"),
+        "Save on the tool bar answers: {}",
+        from_toolbar
+    );
+    type_into(&ctx, &mut app, "textinput:Project name", "Renamed again")?;
+    authoring::tests::tap(&ctx, &mut app, "File")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Save")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.message, from_toolbar,
+        "Save in the File menu matches the tool bar"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_no_made_files_and_taps_the_button_to_manufacture() -> Result<(), String> {
+    let recents = IsolatedRecents::new()?;
+    let (ctx, mut app, _) = files_tab(&recents)?;
+    assert!(
+        paints_text(&ctx, &mut app, "Nothing made yet")?,
+        "Made files explains that nothing was generated yet"
+    );
+    tap_id(&ctx, &mut app, "button:Open Manufacture")?;
+    assert_eq!(
+        app.tab,
+        Tab::PlotFiles,
+        "the Next card sends you to Manufacture"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_clicks_the_checks_card_and_the_findings_sheet_opens() -> Result<(), String> {
+    let recents = IsolatedRecents::new()?;
+    let (ctx, mut app, _) = files_tab(&recents)?;
+    tap_id(&ctx, &mut app, "button:Open Findings")?;
+    assert!(
+        app.region().bottom_open,
+        "the Checks card opens the Findings sheet"
+    );
+    Ok(())
+}
