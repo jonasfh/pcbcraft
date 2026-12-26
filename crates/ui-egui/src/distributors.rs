@@ -368,6 +368,7 @@ impl App {
     }
 
     /// Keep the saved answers in `dir`, or in memory alone with `None`. Call after `with_distributors`.
+    #[cfg(not(target_arch = "wasm32"))]
     ///
     /// # Rules
     /// - Answers older than their source's window are deleted from the folder right away.
@@ -382,6 +383,7 @@ impl App {
     }
 
     /// Keep the saved answers in the app's own cache folder.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn with_default_distributor_cache(self) -> Self {
         self.with_distributor_cache_dir(default_response_cache_dir())
     }

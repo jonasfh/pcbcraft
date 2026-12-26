@@ -45,6 +45,7 @@ const MAX_KEPT_BYTES: usize = 32 * 1024 * 1024;
 /// # Implementations
 /// - `apps/pcbcraft-web/src/browser_fetch.rs`
 /// - `crates/ui-egui/src/e2e/online.rs`
+/// - `crates/ui-egui/src/e2e/web_library.rs`
 pub trait Dispatch: Send + Sync {
     /// Begin a GET for `url`.
     fn start(&self, url: &str);
