@@ -1,0 +1,114 @@
+//! Stories for the update badge on project-library parts imported from online sources.
+use super::super::*;
+use super::support::*;
+use pcbcraft_geom::Point;
+
+#[test]
+fn a_newcomer_sees_an_update_badge_and_keeps_placed_parts_until_confirming() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    app.region().left_tab = "library".to_owned();
+    let ctx = egui::Context::default();
+    let none = egui::Modifiers::NONE;
+    frame(&ctx, &mut app, vec![], none);
+    app.change_tab(Tab::Schematic);
+    use_recorded_library(&mut app, "real-part-update")?;
+    let source = app
+        .part_sources
+        .open()
+        .ok_or("the open library should be on")?;
+    let found = pcbcraft_library::sources::PartSource::search(source.as_ref(), "resistor")
+        .map_err(|e| e.to_string())?;
+    let part = found
+        .iter()
+        .find(|p| p.mpn == "R")
+        .ok_or("the library should know the part R")?;
+    app.place_online_for_test(&ctx, part, "schematic", Point::new(25.0, 25.0));
+    assert!(
+        waits_until(&ctx, &mut app, |app| app.project.components.len() == 1),
+        "placing the part adds it to the schematic"
+    );
+    let before = shared
+        .lock()
+        .map_err(|_| "session")?
+        .project
+        .components[0]
+        .library_symbol
+        .as_ref()
+        .map(|s| s.definition.description.clone())
+        .unwrap_or_default();
+    app.online_update_force_available("R", "Device/R");
+    frame(&ctx, &mut app, vec![], none);
+    assert!(
+        paints_text(&ctx, &mut app, "Update available")?,
+        "the project-library card shows the update badge"
+    );
+    app.start_online_part_update(&ctx, "R", Some("R_0805_2012Metric"));
+    assert!(
+        waits_until(&ctx, &mut app, |app| !app.dock_worker_busy()),
+        "the worker finishes fetching the upstream copy"
+    );
+    frame(&ctx, &mut app, vec![], none);
+    assert!(
+        paints_text(&ctx, &mut app, "Refresh placed parts?")?,
+        "after the replace, the app asks before refreshing placed copies"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Keep placed parts")?;
+    frame(&ctx, &mut app, vec![], none);
+    let after = shared
+        .lock()
+        .map_err(|_| "session")?
+        .project
+        .components[0]
+        .library_symbol
+        .as_ref()
+        .map(|s| s.definition.description.clone())
+        .unwrap_or_default();
+    assert_eq!(
+        after, before,
+        "declining the refresh leaves the placed symbol exactly as it was"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_one_offline_note_not_per_card() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.region().left_tab = "library".to_owned();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    use_recorded_library(&mut app, "offline-update-note")?;
+    app.run(
+        "library.import_online",
+        serde_json::json!({
+            "symbol": load_symbol_r()?,
+            "notices": [stale_notice()]
+        }),
+    );
+    app.refresh();
+    app.sync_online_import_entries();
+    let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    app.part_sources_offline_for_test(flag);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "Needs a connection to check")?,
+        "offline mode shows one plain note about update checks"
+    );
+    Ok(())
+}
+
+fn load_symbol_r() -> Result<pcbcraft_library::SymbolDefinition, String> {
+    const DEVICE: &str = include_str!("../../../../library/tests/fixtures/device.kicad_sym");
+    pcbcraft_library::read_symbols(DEVICE)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|s| s.name == "R")
+        .ok_or_else(|| "fixture has no R symbol".to_owned())
+}
+
+fn stale_notice() -> String {
+    "Imported symbol from Open library (open-library): Device.kicad_symdir/R.kicad_sym, file revision stale. Licence CC-BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).".to_owned()
+}
