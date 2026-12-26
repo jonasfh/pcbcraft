@@ -1,14 +1,13 @@
-//! Open-library browser transport: queued GETs via [`BrowserTransport::drain_one`].
-//! Same host rules as the desktop client.
+//! Open-library browser transport: queued GETs via [`BrowserTransport::drain_one`], desktop host rules.
 //!
 //! # Rules
 //! - Plain GET, no credentials. Over [`MAX_FILE_BYTES`] is refused.
-//! - `Fetcher::get` returns [`FetchError::Failed`] with [`PENDING_MESSAGE`] until the queue drains; poll and retry.
-//! - Library-host CORS probed 2026-10-30 (`recorded-cross-origin.txt`): GitLab API allows `*`. [`online_disabled_message`] covers later failures.
+//! - `Fetcher::get` yields [`FetchError::Failed`] with [`PENDING_MESSAGE`] until drained. Poll and retry.
+//! - 2026-10-30 (`recorded-cross-origin.txt`): anonymous GitLab project API GET returns `Access-Control-Allow-Origin: *`.
+//!   Later probe failure leaves only file-drop import ([`online_disabled_message`]).
 //!
 //! # Dependencies
-//! - crates/library/src/open_library.rs
-//! - crates/library/src/cad.rs
+//! - crates/library/src/open_library.rs, crates/library/src/cad.rs
 //! - crates/library/tests/fixtures/open_library/ (recorded answers for tests)
 //!
 //! # Do not

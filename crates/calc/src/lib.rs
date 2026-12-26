@@ -6,8 +6,8 @@
 //! `tests/golden.rs`.
 //!
 //! # Rules
-//! - `data/calculators.toml` owns inputs, ranges, formulas and goldens.
-//!   `meta::CALCULATORS` mirrors it; the golden test checks both.
+//! - `data/calculators.toml` owns inputs, ranges, formulas, sources, accuracy labels
+//!   and goldens. `meta::CALCULATORS` mirrors it. The golden test checks both.
 //! - Each calculator takes one input struct and returns `Result<Output, Error>`.
 //!   Out-of-range values are `Error::OutOfRange` with the closed interval.
 //! - Show each result's metadata `accuracy` label beside the value.
