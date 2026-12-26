@@ -233,9 +233,18 @@ fn documented_command_and_tool_counts_match_registry() -> Result<(), String> {
     let cap_commands = star_count(&capabilities, "lists **")?;
     let cap_tools = star_count(&capabilities, "commands and **")?;
 
-    assert_eq!(arch_commands, gs_commands, "architecture vs getting-started commands");
-    assert_eq!(arch_tools, gs_tools, "architecture vs getting-started tools");
-    assert_eq!(arch_commands, cap_commands, "architecture vs capabilities commands");
+    assert_eq!(
+        arch_commands, gs_commands,
+        "architecture vs getting-started commands"
+    );
+    assert_eq!(
+        arch_tools, gs_tools,
+        "architecture vs getting-started tools"
+    );
+    assert_eq!(
+        arch_commands, cap_commands,
+        "architecture vs capabilities commands"
+    );
     assert_eq!(arch_tools, cap_tools, "architecture vs capabilities tools");
 
     let engine_count = {
@@ -254,6 +263,9 @@ fn documented_command_and_tool_counts_match_registry() -> Result<(), String> {
         arch_commands, engine_count,
         "architecture command count vs registry"
     );
-    assert_eq!(arch_tools, tool_count, "architecture tool count vs registry");
+    assert_eq!(
+        arch_tools, tool_count,
+        "architecture tool count vs registry"
+    );
     Ok(())
 }
