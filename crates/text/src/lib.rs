@@ -427,6 +427,21 @@ pub fn clear_system_language_hint() {
     }
 }
 
+/// Clears a system language hint when dropped.
+pub struct SystemLanguageHintGuard;
+
+/// Set the hint for this scope and clear it when the guard is dropped.
+pub fn system_language_hint_scope(locale: impl Into<String>) -> SystemLanguageHintGuard {
+    set_system_language_hint(locale);
+    SystemLanguageHintGuard
+}
+
+impl Drop for SystemLanguageHintGuard {
+    fn drop(&mut self) {
+        clear_system_language_hint();
+    }
+}
+
 /// Map a system locale such as `de_DE.UTF-8` or `de-DE` to a shipped tag, or `en`.
 pub fn match_locale(locale: &str) -> String {
     let primary: String = locale
@@ -1096,10 +1111,9 @@ mod tests {
     #[test]
     fn the_system_language_hint_overrides_the_environment() {
         clear_system_language_hint();
-        set_system_language_hint("fr-FR");
+        let _hint = system_language_hint_scope("fr-FR");
         assert_eq!(resolve_system_language(), "fr");
         assert_eq!(Catalog::for_language(SYSTEM).get("menu.file"), "Fichier");
-        clear_system_language_hint();
     }
 
     #[test]

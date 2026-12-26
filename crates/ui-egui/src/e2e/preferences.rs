@@ -219,7 +219,7 @@ fn a_newcomer_pins_the_minimap_and_sets_its_size_and_opacity() -> Result<(), Str
 
 #[test]
 fn a_newcomer_sees_the_language_follow_the_system_and_can_change_it() -> Result<(), String> {
-    pcbcraft_text::set_system_language_hint("de-DE");
+    let _hint = pcbcraft_text::system_language_hint_scope("de-DE");
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     app.refresh();
@@ -274,7 +274,6 @@ fn a_newcomer_sees_the_language_follow_the_system_and_can_change_it() -> Result<
         paints_text_tall(&ctx, &mut again, "Datei")?,
         "system German returns when the person picks System default"
     );
-    pcbcraft_text::clear_system_language_hint();
     Ok(())
 }
 

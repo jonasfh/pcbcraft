@@ -57,8 +57,9 @@ async fn start() -> Result<(), wasm_bindgen::JsValue> {
     use wasm_bindgen::JsCast;
 
     if let Some(window) = web_sys::window() {
-        let locale = window.navigator().language();
-        if !locale.is_empty() {
+        if let Some(locale) = window.navigator().language()
+            && !locale.is_empty()
+        {
             pcbcraft_text::set_system_language_hint(locale);
         }
     }
