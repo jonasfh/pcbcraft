@@ -21,6 +21,7 @@ mod bom_flavours;
 mod bottom_sheet;
 mod browser_limits;
 mod builds;
+mod capture_sheet;
 mod checks;
 mod common_pins;
 mod compare;
