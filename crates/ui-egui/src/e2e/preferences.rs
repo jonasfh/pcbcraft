@@ -242,10 +242,10 @@ fn a_newcomer_sees_the_language_follow_the_system_and_can_change_it() -> Result<
     assert!(
         controls_tall(&ctx, &mut app)
             .iter()
-            .any(|id| id == "combobox:Language"),
-        "Language has a named combobox for keyboard access"
+            .any(|id| id == "combobox:Sprache"),
+        "the language list has a German name for keyboard access"
     );
-    pick(&ctx, &mut app, "Language", "English")?;
+    pick(&ctx, &mut app, "Sprache", "English")?;
     for _ in 0..2 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
@@ -253,6 +253,12 @@ fn a_newcomer_sees_the_language_follow_the_system_and_can_change_it() -> Result<
     assert!(
         paints_text_tall(&ctx, &mut app, "File")?,
         "the shell switches to English at once"
+    );
+    assert!(
+        controls_tall(&ctx, &mut app)
+            .iter()
+            .any(|id| id == "combobox:Language"),
+        "the language list takes its English name at once"
     );
     let saved = prefs_round_trip(&app)?;
     let mut again = App::create(shared, saved, None, None);
