@@ -319,11 +319,16 @@ mod tests {
             .ok_or_else(missing)?;
         let r2 = s.execute(
             "component.add",
-            json!({"kind":"resistor","reference":"R2","value":"1k","position":{"x":10.0,"y":10.0},"sheet":sheet1}),
+            json!({"kind":"resistor","reference":"R2","value":"1k","position":{"x":10.0,"y":10.0}}),
             None,
         )?["result"]["id"]
             .as_u64()
             .ok_or_else(missing)?;
+        s.execute(
+            "schematic.move_component",
+            json!({"id": r2, "sheet": sheet1}),
+            None,
+        )?;
         let net = s.execute("net.create", json!({"name":"SIG"}), None)?["result"]["id"]
             .as_u64()
             .ok_or_else(missing)?;
@@ -352,11 +357,33 @@ mod tests {
         );
         assert!(s.project.nets.iter().all(|n| n.private));
 
-        // Placing a label named SIG on a bare wire must not join either private net.
-        bare_wire(&mut s, 30.0)?;
+        // Placing a label named SIG on a third page must not join either private net.
+        let sheet2 =
+            s.execute("schematic.new_sheet", json!({"name": "Page 2"}), None)?["result"]["id"]
+                .as_u64()
+                .ok_or_else(missing)?;
+        let r3 = s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"R3","value":"1k","position":{"x":30.0,"y":30.0}}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "schematic.move_component",
+            json!({"id": r3, "sheet": sheet2}),
+            None,
+        )?;
+        let r3_pos = s
+            .project
+            .components
+            .iter()
+            .find(|c| c.id == r3)
+            .and_then(|c| c.pin_position("1"))
+            .ok_or_else(missing)?;
         s.execute(
             "label.place",
-            json!({"kind":"label","name":"SIG","position":{"x":5.0,"y":30.0}}),
+            json!({"kind":"label","name":"SIG","position":{"x":r3_pos.x,"y":r3_pos.y}}),
             None,
         )?;
         assert_eq!(
@@ -404,6 +431,204 @@ mod tests {
             s.execute("net.set_private", json!({"id":sig,"private":true}), None)
                 .is_err()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn private_net_works_with_disconnect_zone_netclass_and_preserves_settings_and_copper_on_split()
+    -> Result<(), Error> {
+        let mut s = Session::default();
+        let sheet1 =
+            s.execute("schematic.new_sheet", json!({"name": "Page 1"}), None)?["result"]["id"]
+                .as_u64()
+                .ok_or_else(missing)?;
+        let r1 = s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"R1","value":"1k","position":{"x":10.0,"y":10.0}}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let r2 = s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"R2","value":"1k","position":{"x":30.0,"y":10.0}}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let r3 = s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"R3","value":"1k","position":{"x":50.0,"y":10.0}}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "schematic.move_component",
+            json!({"id": r2, "sheet": sheet1}),
+            None,
+        )?;
+        s.execute(
+            "schematic.move_component",
+            json!({"id": r3, "sheet": sheet1}),
+            None,
+        )?;
+        let net = s.execute("net.create", json!({"name":"CLK"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "net.set_properties",
+            json!({"id": net, "impedance_target": 50.0, "current": 1.5}),
+            None,
+        )?;
+        s.execute(
+            "net.connect",
+            json!({"net":net,"pins":[
+                {"component":r1,"pin":"1"},
+                {"component":r2,"pin":"1"},
+                {"component":r3,"pin":"1"}
+            ]}),
+            None,
+        )?;
+        s.execute("board.sync", json!({}), None)?;
+        let fp2 = s
+            .project
+            .board
+            .footprints
+            .iter()
+            .find(|f| f.component == r2)
+            .ok_or_else(missing)?;
+        let fp3 = s
+            .project
+            .board
+            .footprints
+            .iter()
+            .find(|f| f.component == r3)
+            .ok_or_else(missing)?;
+        let p2 = fp2.pad_position("1").ok_or_else(missing)?;
+        let p3 = fp3.pad_position("1").ok_or_else(missing)?;
+        s.execute(
+            "track.add",
+            json!({"net":net,"layer":"F.Cu","width":0.25,"start":{"x":p2.x,"y":p2.y},"end":{"x":p3.x,"y":p3.y}}),
+            None,
+        )?;
+
+        let out = s.execute(
+            "net.set_private",
+            json!({"id":net,"private":true,"keep_page":0}),
+            None,
+        )?;
+        let split_id = out["result"]["split"][0].as_u64().ok_or_else(missing)?;
+        let split_net = s
+            .project
+            .nets
+            .iter()
+            .find(|n| n.id == split_id)
+            .ok_or_else(missing)?;
+        assert_eq!(split_net.impedance_target, Some(50.0));
+        assert_eq!(split_net.current, Some(1.5));
+        assert!(
+            s.project.board.tracks.iter().all(|t| t.net == split_id),
+            "routed track between moved pads follows them to the new private net"
+        );
+        s.project.validate().map_err(Error::Invalid)?;
+
+        // Private net works with netclass.assign, zone.place, and net.disconnect.
+        let cls = s.execute(
+            "netclass.add",
+            json!({"name":"HS","clearance":0.2,"width":0.2}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute("netclass.assign", json!({"net":net,"class":cls}), None)?;
+        s.execute(
+            "zone.place",
+            json!({"net":net,"layer":"F.Cu","outline":[{"x":0.0,"y":0.0},{"x":20.0,"y":0.0},{"x":20.0,"y":20.0},{"x":0.0,"y":20.0},{"x":0.0,"y":0.0}]}),
+            None,
+        )?;
+        s.execute(
+            "net.disconnect",
+            json!({"net":net,"pins":[{"component":r1,"pin":"1"}]}),
+            None,
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn label_place_does_not_merge_private_net_and_joins_private_net_on_own_page()
+    -> Result<(), Error> {
+        let mut s = Session::default();
+        let sheet1 =
+            s.execute("schematic.new_sheet", json!({"name": "Page 1"}), None)?["result"]["id"]
+                .as_u64()
+                .ok_or_else(missing)?;
+        let r1 = s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"R1","value":"1k","position":{"x":10.0,"y":10.0}}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let r2 = s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"R2","value":"1k","position":{"x":10.0,"y":10.0}}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "schematic.move_component",
+            json!({"id": r2, "sheet": sheet1}),
+            None,
+        )?;
+
+        let pub_sig = s.execute("net.create", json!({"name":"SIG"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "net.connect",
+            json!({"net":pub_sig,"pins":[{"component":r2,"pin":"1"}]}),
+            None,
+        )?;
+
+        let priv_net = s.execute("net.create", json!({"name":"LOCAL"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "net.connect",
+            json!({"net":priv_net,"pins":[{"component":r1,"pin":"1"}]}),
+            None,
+        )?;
+        s.execute(
+            "net.set_private",
+            json!({"id":priv_net,"private":true}),
+            None,
+        )?;
+
+        // Placing a label with net=priv_net and name="SIG" renames priv_net without merging into pub_sig.
+        let r1_pos = s.project.components[0]
+            .pin_position("1")
+            .ok_or_else(missing)?;
+        let out = s.execute(
+            "label.place",
+            json!({"kind":"label","net":priv_net,"name":"SIG","position":{"x":r1_pos.x,"y":r1_pos.y}}),
+            None,
+        )?;
+        assert_eq!(out["result"]["merged"], json!(null));
+        assert_eq!(net_named(&s, "SIG").len(), 2);
+
+        // Placing a label by name="SIG" on Main (r1's pin) joins priv_net, not pub_sig.
+        let r1_pin2 = s.project.components[0]
+            .pin_position("2")
+            .ok_or_else(missing)?;
+        let out2 = s.execute(
+            "label.place",
+            json!({"kind":"label","name":"SIG","position":{"x":r1_pin2.x,"y":r1_pin2.y}}),
+            None,
+        )?;
+        assert_eq!(out2["result"]["net"], json!(priv_net));
+        assert_eq!(net_named(&s, "SIG").len(), 2);
         Ok(())
     }
 }

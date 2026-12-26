@@ -5222,6 +5222,7 @@ analyze.probes.status_unchecked = Not checked
 props.net.private = Private
 props.net.private.tip = Keep this net local to its schematic page so labels on other pages never join it.
 props.net.private_blocked.tip = Cannot set private yet: remove power symbols, global labels, or ports from this net first.
+props.net.private_blocked_name.tip = Cannot set private: rename this net away from a power rail name first.
 props.net.split_title = Keep net on one page
 props.net.split_body = Net {name} is used on multiple pages. Choose which page keeps the original net and its board routing; each other page gets a separate private net named {name}.
 props.net.split_keep = Keep on {page}

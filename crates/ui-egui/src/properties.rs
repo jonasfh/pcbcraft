@@ -651,7 +651,8 @@ impl App {
         };
         let caption = t!("board.inspector.stable_id_id", id = id);
         self.properties_header(ui, &net.name, &caption);
-        let allows_private = self.project.net_allows_private(id);
+        let block_reason = self.project.net_private_block_reason(id);
+        let allows_private = block_reason.is_none();
         let mut private = net.private;
         section(
             ui,
@@ -668,17 +669,23 @@ impl App {
                         &mut private,
                     );
                 } else {
+                    let blocked_tip = match block_reason {
+                        Some(pcbcraft_doc::NetPrivateBlock::PowerName) => {
+                            t!("props.net.private_blocked_name.tip")
+                        }
+                        _ => t!("props.net.private_blocked.tip"),
+                    };
                     form_row(ui, ROW, &t!("props.net.private"), None, None, |ui| {
                         ui.add_enabled(false, egui::Checkbox::new(&mut private, ""))
                             .named(&t!("props.net.private"))
-                            .on_disabled_hover_text(t!("props.net.private_blocked.tip"));
+                            .on_disabled_hover_text(blocked_tip);
                     });
                 }
             },
         );
         if allows_private && private != net.private {
             if private {
-                let pages = self.project.net_pages(id);
+                let pages = self.project.net_all_pages(id);
                 if pages.len() > 1 {
                     self.net_split_prompt = Some(NetSplitPrompt {
                         net: id,

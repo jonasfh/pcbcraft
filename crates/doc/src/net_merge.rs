@@ -289,4 +289,22 @@ mod tests {
         });
         assert!(p.validate().is_err(), "port on a private net fails");
     }
+
+    #[test]
+    fn power_net_name_blocks_supply_rails_including_negative_voltages() {
+        for rail in [
+            "VCC", "GND", "AGND", "+3V3", "+12V", "-12V", "-5V", "VDD", "VBUS",
+        ] {
+            assert!(
+                Project::is_power_net_name(rail),
+                "{rail} should be treated as a power rail name"
+            );
+        }
+        for sig in ["SIG", "LED", "CLK", "SDA", "N$1"] {
+            assert!(
+                !Project::is_power_net_name(sig),
+                "{sig} should not be treated as a power rail name"
+            );
+        }
+    }
 }

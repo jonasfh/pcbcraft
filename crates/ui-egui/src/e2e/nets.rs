@@ -702,7 +702,7 @@ fn a_newcomer_sets_a_net_private_and_a_same_named_net_on_another_page_stays_apar
     );
     app.tool_call(
         "component.add",
-        json!({"kind":"resistor","reference":"R2","value":"1k","position":{"x":20.0,"y":20.0}}),
+        json!({"kind":"resistor","reference":"R2","value":"1k","position":{"x":40.0,"y":30.0}}),
     );
     let r1 = app.project.components.first().ok_or("R1 should exist")?.id;
     let r2 = app.project.components.get(1).ok_or("R2 should exist")?.id;
@@ -785,7 +785,8 @@ fn a_newcomer_sets_a_net_private_and_a_same_named_net_on_another_page_stays_apar
         json!({"net": span_id, "pins": [{"component": r1, "pin": "2"}, {"component": r2, "pin": "2"}]}),
     );
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    app.tree.selected_key = Some(format!("nets/net:{span_id}"));
+    scrolled_to_left(&ctx, &mut app, "SPAN")?;
+    tap_left(&ctx, &mut app, "SPAN")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_properties(&ctx, &mut app, "checkbox:Private")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -825,7 +826,7 @@ fn a_newcomer_sets_a_net_public_again_and_it_joins_by_name() -> Result<(), Strin
     );
     app.tool_call(
         "component.add",
-        json!({"kind":"resistor","reference":"R2","value":"1k","position":{"x":20.0,"y":20.0}}),
+        json!({"kind":"resistor","reference":"R2","value":"1k","position":{"x":40.0,"y":30.0}}),
     );
     let r1 = app.project.components.first().ok_or("R1 should exist")?.id;
     let r2 = app.project.components.get(1).ok_or("R2 should exist")?.id;
