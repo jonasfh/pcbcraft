@@ -1,4 +1,12 @@
 //! Pad copper outlines in footprint-local coordinates (millimetres, y down).
+//!
+//! # Rules
+//! - Outlines are closed rings in footprint space for overlap and clearance checks.
+//! - All standard pad shapes map to a vertex ring; rotation is applied after shape construction.
+//!
+//! # Dependencies
+//! - crates/library/src/lib.rs `FootprintPad`, `PadShape`, `PadChamfer`
+//! - crates/geom/src/lib.rs `Point`, polygon edge and intersection helpers
 use crate::{FootprintPad, PadChamfer, PadShape};
 use pcbcraft_geom::{Point, point_in_polygon, polygon_edges, segments_cross};
 
@@ -11,8 +19,8 @@ const OUTLINE_ARC_STEPS: usize = 16;
 /// - All pad shapes are supported: circle, oval, roundrect, chamfered, custom
 ///
 /// # Dependencies
-/// - crates/library/src/footprint_pad_outline.rs [`FootprintPad`] for pad geometry
-/// - crates/library/src/footprint_pad_outline.rs [`pcbcraft_geom::Point`] for coordinate math
+/// - crates/library/src/lib.rs `FootprintPad`
+/// - crates/geom/src/lib.rs `Point`
 ///
 /// # Do not
 /// - Assume the returned ring is convex; custom polygons may be concave
