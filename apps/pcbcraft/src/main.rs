@@ -57,7 +57,7 @@ fn first_bare_word(args: &[String]) -> Option<String> {
 /// # Do not
 /// - Add a flag that takes a value without adding it here. The first bare
 ///   path after it would be read as a file to open.
-const TAKES_A_VALUE: [&str; 15] = [
+const TAKES_A_VALUE: [&str; 16] = [
     "project",
     "control",
     "size",
@@ -73,6 +73,7 @@ const TAKES_A_VALUE: [&str; 15] = [
     "view3d",
     "assistant",
     "sheet",
+    "presence-roster",
 ];
 
 /// `--sheet` alone opens the findings bottom sheet. `--sheet PAGE` shows that
@@ -115,7 +116,7 @@ fn main() -> eframe::Result {
     let project = |key: &str| option(key).or_else(|| first_bare_word(&args));
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "PCBCraft — one-window Rust EDA\n\n--sample | --project FILE\n--control 127.0.0.1:7991\n--size WxH\n--tab files|schematic|pcb|analyze|rules|settings|libraries|project-library|symbol-editor|footprint-editor|checks|3d\n--light\n--capture /absolute/path.png\n--select REFERENCE\n--search WORDS\n--place-first-online\n--left library|layers\n--context-menu\n--show file-export|export-dialog|export-documentation-package|export-flavour|settings-board|settings-rules|settings-classes|settings-electrical|settings-machines|settings-title\n--menu tree-layer|tree-part|tree-net|library-card|finding|page-tab\n--sheet | --sheet PAGE\n--target silk|edge\n--add-tool part|label|power|port|noconnect|pad|via|hole\n--view3d top|front|side|bottom\n--assistant run|run-done|run-open|review|applied|next"
+            "PCBCraft — one-window Rust EDA\n\n--sample | --project FILE\n--control 127.0.0.1:7991\n--size WxH\n--tab files|schematic|pcb|analyze|rules|settings|libraries|project-library|symbol-editor|footprint-editor|checks|3d\n--light\n--capture /absolute/path.png\n--select REFERENCE\n--search WORDS\n--place-first-online\n--left library|layers\n--context-menu\n--show file-export|export-dialog|export-documentation-package|export-flavour|settings-board|settings-rules|settings-classes|settings-electrical|settings-machines|settings-title\n--menu tree-layer|tree-part|tree-net|library-card|finding|page-tab\n--sheet | --sheet PAGE\n--target silk|edge\n--add-tool part|label|power|port|noconnect|pad|via|hole\n--view3d top|front|side|bottom\n--assistant run|run-done|run-open|review|applied|next\n--presence-roster id:Name,id:Name"
         );
         return Ok(());
     }
@@ -182,6 +183,23 @@ fn main() -> eframe::Result {
     let view3d = option("--view3d");
     let assistant = option("--assistant");
     let place_first = args.iter().any(|a| a == "--place-first-online");
+    let presence_roster: Vec<pcbcraft_ui_egui::presence_bar::RoomPeer> =
+        option("--presence-roster")
+            .map(|raw| {
+                raw.split(',')
+                    .filter_map(|pair| {
+                        let (id, display) = pair.split_once(':')?;
+                        if id.is_empty() || display.is_empty() {
+                            return None;
+                        }
+                        Some(pcbcraft_ui_egui::presence_bar::RoomPeer {
+                            id: id.to_string(),
+                            display: display.to_string(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
     let offline = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
         args.iter().any(|a| a == "--offline"),
     ));
@@ -221,7 +239,7 @@ fn main() -> eframe::Result {
                     offline,
                 );
             // Distributor sources need a place to keep the person's key; with none, the dock shows no card.
-            let app = match distributor_http::key_store(keys_file.clone()) {
+            let mut app = match distributor_http::key_store(keys_file.clone()) {
                 Some(store) => app
                     .with_distributors(
                         std::sync::Arc::new(distributor_http::DistributorHttp::new(
@@ -233,6 +251,9 @@ fn main() -> eframe::Result {
                     .with_default_distributor_cache(),
                 None => app,
             };
+            if !presence_roster.is_empty() {
+                app.set_room_presence(presence_roster);
+            }
             Ok(Box::new(app.with_host(host::host())))
         }),
     )
