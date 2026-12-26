@@ -42,6 +42,8 @@ pub(crate) enum Purpose {
     ExportFootprint,
     /// Pick an earlier fabrication package ZIP for the revision notes.
     PreviousPackage,
+    /// Pick an interface rule profile file to preview.
+    RuleProfile,
 }
 
 /// What the chooser takes.
@@ -61,7 +63,7 @@ impl Purpose {
             Self::LoadLibrary => Kind::File,
             Self::SaveLibrary | Self::ExportSymbol => Kind::Save,
             Self::AddSource | Self::ExportFootprint => Kind::Folder,
-            Self::PreviousPackage => Kind::File,
+            Self::PreviousPackage | Self::RuleProfile => Kind::File,
         }
     }
     /// The file name ending a file row must carry to be listed.
@@ -70,6 +72,7 @@ impl Purpose {
             Self::PreviousPackage => PACKAGE_EXTENSION,
             Self::ExportSymbol => "kicad_sym",
             Self::ExportFootprint => LIBRARY_EXTENSION,
+            Self::RuleProfile => "toml",
             _ => LIBRARY_EXTENSION,
         }
     }
@@ -81,6 +84,7 @@ impl Purpose {
             Self::ExportSymbol => t!("chooser.title.export_symbol"),
             Self::ExportFootprint => t!("chooser.title.export_footprint"),
             Self::PreviousPackage => t!("chooser.title.previous_package"),
+            Self::RuleProfile => t!("chooser.title.rule_profile"),
         }
     }
     fn file_tip(self) -> String {
@@ -95,6 +99,7 @@ impl Purpose {
             Self::PreviousPackage => t!("chooser.empty.packages"),
             Self::ExportSymbol => t!("chooser.export_symbol.empty"),
             Self::ExportFootprint => t!("chooser.export_footprint.empty"),
+            Self::RuleProfile => t!("chooser.empty.profiles"),
             _ => t!("chooser.empty"),
         }
     }
