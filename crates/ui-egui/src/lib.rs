@@ -2495,6 +2495,7 @@ impl App {
         }
         app
     }
+
     fn tour_modal_open(&self) -> bool {
         self.about_open
             || self.shortcuts_open
