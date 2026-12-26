@@ -10,7 +10,7 @@
 //! - docs/doc-standard.md
 //!
 //! # Do not
-//! - Call the GitHub API from CI; use a fixed allow list per file.
+//! - Call the GitHub API from CI; match on fixed stale numbers and required citations.
 use std::path::Path;
 
 const ASSISTANT_BACKENDS: &str = "docs/assistant-backends.md";
@@ -19,9 +19,6 @@ const REPORTER_HEADING: &str = "### Reporter";
 
 /// Issue numbers that used to mean assistant wire work but now name unrelated issues.
 const STALE_ASSISTANT_ISSUES: [u64; 5] = [472, 473, 474, 475, 633];
-
-/// Issue numbers allowed in `docs/assistant-backends.md`.
-const ALLOWED_ASSISTANT_ISSUES: [u64; 2] = [213, 378];
 
 /// Every `#N` in text, in order, without duplicates.
 fn issue_refs(text: &str) -> Vec<u64> {
@@ -51,25 +48,18 @@ fn issue_refs(text: &str) -> Vec<u64> {
 }
 
 /// The Reporter subsection of CONTRIBUTING, up to the next `###` heading.
-fn reporter_section<'a>(text: &'a str) -> Option<&'a str> {
+fn reporter_section(text: &str) -> Option<&str> {
     let start = text.find(REPORTER_HEADING)?;
     let after = &text[start + REPORTER_HEADING.len()..];
-    let end = after
-        .find("\n### ")
-        .map(|off| off)
-        .unwrap_or(after.len());
+    let end = after.find("\n### ").unwrap_or(after.len());
     Some(&after[..end])
 }
 
 /// Validates cited issue numbers in the scoped docs.
 pub fn check(root: &Path) -> Result<(), String> {
     let mut errors = Vec::new();
-    errors.extend(check_assistant_backends(
-        &read(root, ASSISTANT_BACKENDS)?,
-    ));
-    errors.extend(check_contributing_reporter(
-        &read(root, CONTRIBUTING)?,
-    ));
+    errors.extend(check_assistant_backends(&read(root, ASSISTANT_BACKENDS)?));
+    errors.extend(check_contributing_reporter(&read(root, CONTRIBUTING)?));
     if errors.is_empty() {
         Ok(())
     } else {
@@ -92,13 +82,6 @@ fn check_assistant_backends(text: &str) -> Vec<String> {
             ));
         }
     }
-    for n in refs {
-        if !ALLOWED_ASSISTANT_ISSUES.contains(&n) {
-            errors.push(format!(
-                "{ASSISTANT_BACKENDS}: issue #{n} is not on the allow list for this doc"
-            ));
-        }
-    }
     if !text.contains("#213") {
         errors.push(format!(
             "{ASSISTANT_BACKENDS}: expected a citation of issue #213 for local server presets"
@@ -115,7 +98,9 @@ fn check_assistant_backends(text: &str) -> Vec<String> {
 fn check_contributing_reporter(text: &str) -> Vec<String> {
     let mut errors = Vec::new();
     let Some(section) = reporter_section(text) else {
-        return vec![format!("{CONTRIBUTING}: missing {REPORTER_HEADING} section")];
+        return vec![format!(
+            "{CONTRIBUTING}: missing {REPORTER_HEADING} section"
+        )];
     };
     if section.contains("status epic #95") || section.contains("program status epic #95") {
         errors.push(format!(
@@ -141,25 +126,51 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reporter_section_stops_at_the_next_heading() {
+    fn reporter_section_stops_at_the_next_heading() -> Result<(), String> {
         let text = "### Reporter\nline #4\n\n### Worker\n#95\n";
-        let section = reporter_section(text).expect("section");
-        assert!(section.contains("#4"));
-        assert!(!section.contains("#95"));
+        let section = reporter_section(text).ok_or("missing Reporter section")?;
+        if !section.contains("#4") {
+            return Err("section should cite #4".into());
+        }
+        if section.contains("#95") {
+            return Err("section must not include the next heading's issue".into());
+        }
+        Ok(())
     }
 
     #[test]
-    fn stale_assistant_numbers_fail() {
+    fn stale_assistant_numbers_fail() -> Result<(), String> {
         let bad = "| OpenAI | #472 |\n";
         let errs = check_assistant_backends(bad);
-        assert!(errs.iter().any(|e| e.contains("472")));
+        if errs.iter().any(|e| e.contains("472")) {
+            Ok(())
+        } else {
+            Err(format!("expected stale #472 error, got {errs:?}"))
+        }
     }
 
     #[test]
-    fn reporter_must_use_status_epic_four() {
+    fn extra_child_issue_numbers_in_assistant_table_are_allowed() -> Result<(), String> {
+        let ok = "| Provider | #213 |\n| Audit | #378 |\n| Child | #1000 |\n";
+        let errs = check_assistant_backends(ok);
+        if errs.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("child issue rows should pass: {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn reporter_must_use_status_epic_four() -> Result<(), String> {
         let bad = "4. Add the new issue to the program status epic #95.\n";
-        assert!(!check_contributing_reporter(bad).is_empty());
+        if check_contributing_reporter(bad).is_empty() {
+            return Err("expected error for status epic #95".into());
+        }
         let ok = "### Reporter\n4. Add the new issue to the program status epic #4.\n### Worker\n";
-        assert!(check_contributing_reporter(ok).is_empty());
+        if check_contributing_reporter(ok).is_empty() {
+            Ok(())
+        } else {
+            Err("expected ok for status epic #4".into())
+        }
     }
 }
