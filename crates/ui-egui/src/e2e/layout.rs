@@ -287,14 +287,33 @@ fn spilled_text(output: &egui::FullOutput, width: f32) -> Vec<String> {
             let rect = text.galley.rect.translate(text.pos.to_vec2());
             let edge = width.min(clipped.clip_rect.max.x);
             if rect.max.x > edge + 1.0 && rect.min.x < width {
-                let words: String = text.galley.text().chars().take(30).collect();
-                spilled.push(format!("\"{words}\" ends at {:.0}", rect.max.x));
+                spilled.push(spill_line(text.galley.text(), rect.max.x));
             }
         }
     }
     spilled.sort();
     spilled.dedup();
     spilled
+}
+
+/// One spill as the line the baseline holds. The palette's match summary counts the
+/// engine's commands, so its numbers and its end, which follows them, are left out.
+fn spill_line(text: &str, end: f32) -> String {
+    let summary = text.contains(" commands match");
+    if summary {
+        let words: Vec<&str> = text
+            .split(' ')
+            .map(|w| match w.parse::<usize>() {
+                Ok(_) => "#",
+                Err(_) => w,
+            })
+            .collect();
+        let words: String = words.join(" ").chars().take(30).collect();
+        format!("\"{words}\" spills")
+    } else {
+        let words: String = text.chars().take(30).collect();
+        format!("\"{words}\" ends at {end:.0}")
+    }
 }
 
 /// Text that spills past a 320 point window today (issue #217 audit). The walk fails on a
@@ -314,7 +333,7 @@ const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Shortcuts dialog: \"Wire tool: click two pins to c\" ends at 356",
     "Shortcuts dialog: \"Zoom the view so the whole des\" ends at 345",
     "Shortcuts dialog: \"Zoom the view to the current s\" ends at 344",
-    "Command palette: \"539 of 538 commands match; cli\" ends at 479",
+    "Command palette: \"# of # commands match; click o\" spills",
     "Command palette: \"PARAMETERS\" ends at 381",
     "Command palette: \"design.summary   A short summa\" ends at 468",
     "Command palette: \"kind (one of resistor or capac\" ends at 323",
@@ -437,6 +456,14 @@ fn each_reflow_screen(
         collect(screen, &ctx, &mut app);
     }
     Ok(())
+}
+
+#[test]
+fn a_newcomer_keeps_the_reflow_baseline_when_commands_are_added() {
+    let now = spill_line("539 of 538 commands match; click one", 479.0);
+    let later = spill_line("1201 of 1200 commands match; click one", 488.0);
+    assert_eq!(now, later);
+    assert_eq!(spill_line("Load", 340.0), "\"Load\" ends at 340");
 }
 
 #[test]
