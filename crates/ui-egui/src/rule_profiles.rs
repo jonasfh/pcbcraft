@@ -96,8 +96,7 @@ impl App {
     pub(crate) fn profile_mark(&self, ui: &mut egui::Ui, profile: Option<&str>) {
         if let Some(profile) = profile {
             ui.label(
-                egui::RichText::new(t!("rules.profile.from", profile = profile))
-                    .small()
+                crate::fonts::caption(t!("rules.profile.from", profile = profile))
                     .color(self.muted()),
             )
             .on_hover_text(t!("rules.profile.from.tip"));
@@ -204,11 +203,7 @@ impl App {
             {
                 self.preview_profile(json!({"id": text(profile, "id")}));
             }
-            ui.label(
-                egui::RichText::new(text(profile, "summary"))
-                    .small()
-                    .color(self.muted()),
-            );
+            ui.label(crate::fonts::caption(text(profile, "summary")).color(self.muted()));
         }
     }
 
@@ -284,8 +279,7 @@ impl App {
         let unchecked = names(plan, "unsupported");
         if !unchecked.is_empty() {
             ui.label(
-                egui::RichText::new(t!("rules.profile.unchecked", items = unchecked))
-                    .small()
+                crate::fonts::caption(t!("rules.profile.unchecked", items = unchecked))
                     .color(self.muted()),
             )
             .on_hover_text(t!("rules.profile.unchecked.tip"));
