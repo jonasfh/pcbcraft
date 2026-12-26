@@ -49,7 +49,7 @@ A skipped job does not fail it.
 | 1 | Lint | `cargo xtask lint` (add `--json` for a per-step result array), then on pull requests `cargo xtask changeset require` | No committed conflict markers, every workflow file parses and every `needs:` names a job, rustfmt, workspace lint policy, crate dependency layers, the documentation standard (`docs check`), the text catalog (`strings check`). Then the change file rule (see below) |
 | 1 | Clippy | `cargo xtask clippy` | Clippy with `-D warnings` on all targets |
 | 1 | Licenses and advisories | `cargo xtask deny` | `deny.toml`: licence allow list, RustSec advisories, yanked crates, unknown sources. On pull requests only when dependencies, the policy or `ci.yml` change |
-| 2 | Unit tests | `cargo xtask test` | Workspace tests with cargo-nextest (profile `ci`, JUnit report uploaded) plus doctests |
+| 2 | Unit tests | `cargo xtask test` | Workspace tests with cargo-nextest (profile `ci`, JUnit report uploaded), doctests, and the standalone `examples/datasheet-spike` harness (issue #368) |
 | 3 | Check (wasm) | `cargo xtask wasm-check`, `cargo xtask wasm-deps` | The browser crates check for wasm32, wasm clippy blocks `std::time` clocks; the portable crates pass `cargo check` for wasm32 and the shared library revision is reported |
 | 3 | Build (wasm) | `cargo xtask wasm-bundle` | Trunk release build with hashed file names, without wasm-opt (see below), then the headless first-frame smoke. Uploads `web-dist` |
 | 3 | Build (Linux x86_64) | `cargo build --release --locked -p pcbcraft -p pcbcraft-cli` | The desktop app and CLI link. Runs on `main`, in the merge queue and on manual dispatch. Uploads `linux-x86_64` |
@@ -240,22 +240,40 @@ lines. The tracker is `wdunn001/pcbcraft`.
 
 - Offline by default. It reads a cached snapshot, `site/src/data/status-snapshot.json`
   (not committed). `--refresh` rewrites the snapshot with about 10 GitHub API requests
-  (`GITHUB_TOKEN` is used when set); if the refresh fails the cached snapshot is used and
-  the output says `stale: true`. `--no-network` refuses `--refresh` and reads git plus
-  the cached snapshot only.
+  (`GITHUB_TOKEN` is used when set). `--no-network` refuses `--refresh` and reads git
+  plus the cached snapshot only.
+- A warm cache in `site/src/data/status-cache.json` sends `If-None-Match`; a 304 does not
+  count against the rate limit. After the first full pass the generator also sends
+  `since=`. The cache only avoids refetching: deleting it still yields the same status.
+- If the refresh fails, the last snapshot is reused and the output says `stale: true`.
+  The job still exits 0 and writes a warning. A second failure in a row on a snapshot
+  older than 7 days exits non-zero so the owner notices.
+- The Status data workflow runs on push to `main`, on `workflow_dispatch` from `main`,
+  and on the schedule `23 */6 * * *`. A push to `main` refreshes the cache. The deploy
+  job publishes that commit after CI succeeds. A scheduled run deploys only when CI for
+  that commit succeeded and `status.json` changed, ignoring `generated_at`, or the
+  snapshot is older than 24 hours. A manual run deploys only from `main` after CI
+  succeeded. Status data and CD share the `cd` concurrency group. The deploy job also
+  runs `cargo xtask status-data --refresh` before the site build.
+- The Site job on a pull request runs `cargo xtask status-data --check` against a file
+  built from the recorded fixture, so the pull request does not need the network.
+  `--check` validates `site/src/data/status.schema.json` and the `features.yaml` joins.
+- Each refresh writes a job summary: counted requests, `x-ratelimit-remaining`, warning
+  count, and the stale flag.
 - Merge evidence comes from `git log --first-parent` of the checkout. Issue numbers
   come from an `Issues:` line in the merge body, then `(#N)` in the subject. A snapshot
   pull with the same merge sha fills the numbers when the commit message names none.
+  The workflows that run the generator check out the full history and tags.
 - CI proof is the first completed green run on the merge commit or a later main commit.
   The runs come from the snapshot. With no recorded runs, nothing counts as Built.
-- Releases come from `git tag --list 'v*'` and `git merge-base --is-ancestor`. With no
-  tags, `source.latest_release` is null and nothing is released.
+- Releases are the numbered `v*` tags of the checkout (`git tag --list 'v*'` and
+  `git merge-base --is-ancestor`); a rolling name such as `main-latest` is not one. With
+  no tags, `source.latest_release` is null and nothing is released.
 - The ROADMAP timeline replays `git log --format=%H%x09%cs -- ROADMAP.md`, one point
   per day (last commit of the day), counting in-scope lines and checked lines.
 - A state is Built only with a merged pull request and a green run; Released only when
   a release tag contains the merge. A feature with no `test:` evidence that matches a
   `#[test]` function is reported as `no-test`.
-- `--check FILE` validates a generated file against `site/src/data/status.schema.json`.
 - Tests use the recorded snapshot in `xtask/tests/fixtures/status/` and never touch the
   network. Rewrite the golden with `STATUS_BLESS=1 cargo test -p xtask status`.
 - Pull requests merged before the tracker moved name old issue numbers; the generator
@@ -331,6 +349,10 @@ The remote root holds `releases/<UTC time>-<sha>/` directories and a `current` s
 text files for `gzip_static`, writes a checksum manifest, rsyncs the lot into a new release
 directory, verifies the manifest on the target, swaps `current` atomically and prunes to the
 newest `DEPLOY_KEEP` releases (at least two).
+
+A deploy without a demo bundle, such as the Status data refresh, copies `demo/` from the live
+release on the target, with its checksums from the live manifest, and smoke-tests it.
+`npm run test:deploy` in `site/` runs `deploy.sh` against a local stub target.
 
 The web app calls outside hosts, so the host of `/demo/` must send the policy in
 `apps/pcbcraft-web/content-security-policy.txt`. That header is set in the web server's own

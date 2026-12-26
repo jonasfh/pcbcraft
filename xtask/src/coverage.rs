@@ -170,20 +170,29 @@ impl Config {
 pub fn block_end(lines: &[&str], from: usize) -> Option<usize> {
     let mut depth: i64 = 0;
     let mut opened = false;
+    // `Some(n)` inside a string: `n` hashes close a raw string, 0 closes a
+    // plain one. A string may run over several lines.
+    let mut string: Option<(bool, usize)> = None;
     for (k, line) in lines.iter().enumerate().skip(from) {
         let chars: Vec<char> = line.chars().collect();
         let mut c = 0;
         while c < chars.len() {
+            if let Some((raw, hashes)) = string {
+                if !raw && chars[c] == '\\' {
+                    c += 1;
+                } else if chars[c] == '"' && (1..=hashes).all(|i| chars.get(c + i) == Some(&'#')) {
+                    string = None;
+                    c += hashes;
+                }
+                c += 1;
+                continue;
+            }
             match chars[c] {
                 '/' if chars.get(c + 1) == Some(&'/') => break,
                 '"' => {
-                    c += 1;
-                    while c < chars.len() && chars[c] != '"' {
-                        if chars[c] == '\\' {
-                            c += 1;
-                        }
-                        c += 1;
-                    }
+                    let hashes = chars[..c].iter().rev().take_while(|h| **h == '#').count();
+                    let raw = c > hashes && chars[c - hashes - 1] == 'r';
+                    string = Some((raw, if raw { hashes } else { 0 }));
                 }
                 '\'' => {
                     // A character literal like '{' or '\n'; lifetimes have no closing quote.

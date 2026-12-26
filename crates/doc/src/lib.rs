@@ -846,8 +846,9 @@ pub struct NetClass {
     /// When true, return-path checks apply to member nets (fast signals).
     #[serde(default)]
     pub fast: bool,
-    /// Rise time of signals on member nets, in seconds. Drives parallel-run
-    /// crosstalk estimates and the electrically-long track check when set.
+    /// Rise time of signals on member nets, stored in seconds. Project settings
+    /// edit it in nanoseconds. Drives parallel-run crosstalk estimates and the
+    /// electrically-long track check when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rise_time: Option<f64>,
     /// Smallest arc radius allowed on member tracks, in millimetres. Set to
