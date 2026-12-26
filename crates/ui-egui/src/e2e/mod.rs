@@ -79,6 +79,7 @@ mod pin_map;
 mod pnp_machine;
 mod pours;
 mod preferences;
+mod protocol_template;
 mod probes;
 mod project_settings;
 mod route_drag;
