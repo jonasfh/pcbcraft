@@ -1,12 +1,12 @@
 //! Firmware target mapping stored beside the schematic: MCU link, pin roles, sensors.
 use crate::{Component, EmbeddedFile, Project};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use pcbcraft_library::mcu_record::{McuRecord, parse_mcu_record};
 
 pub const DEFAULT_DESIGN_FILE: &str = "firmware-design.toml";
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FirmwareBoard {
     pub name: String,
@@ -15,14 +15,14 @@ pub struct FirmwareBoard {
     pub mcu_record: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PinAssignment {
     pub pin: String,
     pub function: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct GyroMapping {
     pub driver: String,
@@ -30,14 +30,14 @@ pub struct GyroMapping {
     pub cs: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FlashMapping {
     pub spi: String,
     pub cs: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SerialMapping {
     pub port: u32,
@@ -46,7 +46,7 @@ pub struct SerialMapping {
     pub function: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FirmwareDesign {
     pub board: FirmwareBoard,
@@ -99,6 +99,12 @@ pub fn validate_firmware_design(design: &FirmwareDesign) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Serialise a firmware design to TOML for an embedded project file.
+pub fn write_firmware_design(design: &FirmwareDesign) -> Result<String, String> {
+    validate_firmware_design(design)?;
+    toml::to_string(design).map_err(|e| e.to_string())
 }
 
 pub fn load_firmware_context(project: &Project) -> Result<FirmwareContext, String> {

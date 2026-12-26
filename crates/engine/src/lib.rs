@@ -2573,6 +2573,17 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
+            "pinmap.assignment.relocate",
+            "Move one firmware pin assignment onto a free alternate pin that supports the same function",
+            schema(
+                json!({
+                    "pin":{"type":"string","minLength":1,"maxLength":32},
+                    "function":{"type":"string","minLength":1,"maxLength":64}
+                }),
+                &["pin", "function"],
+            ),
+        ),
+        (
             "bom.set_fields",
             "Define the extra bill-of-materials columns this project prints: each column names a component property and the header to show, falling back to the property key; at most 16 columns",
             schema(
@@ -21670,6 +21681,9 @@ fn run_command_part_17(
         "plugins.export" => plugins::plugins_export(p, params).map_err(Error::Invalid),
         "pinmap.export" => pin_map::pin_map_export(p, params).map_err(Error::Invalid),
         "pinmap.check" => pin_map::pin_map_check(p, params).map_err(Error::Invalid),
+        "pinmap.assignment.relocate" => {
+            pin_map::pin_map_assignment_relocate(p, params).map_err(Error::Invalid)
+        }
         "board.layer_add" => {
             let a: LayerAddParams = parse(params)?;
             if a.name.trim().is_empty() || a.name.len() > 64 {

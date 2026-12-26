@@ -174,3 +174,35 @@ fn a_newcomer_exports_the_pin_map_of_the_board() -> Result<(), String> {
     assert_eq!(json_rows.len(), 10, "expected 10 rows in json");
     Ok(())
 }
+
+#[test]
+fn pinmap_relocate_clears_a_duplicate_usart_tx_assignment() -> Result<(), String> {
+    let design_text = include_str!("../../library/tests/fixtures/firmware-design.toml");
+    let conflicting = design_text
+        .replace("function = \"SPI1_SCK\"", "function = \"USART1_TX\"")
+        .replace("pin = \"PA9\"", "pin = \"PA5\"");
+    let mut project = firmware_fixture_project();
+    let file = project
+        .files
+        .iter_mut()
+        .find(|f| f.name == "firmware-design.toml")
+        .ok_or("fixture file missing")?;
+    file.data = conflicting;
+    let mut session = Session::default();
+    session.project = project;
+    session
+        .execute(
+            "pinmap.assignment.relocate",
+            json!({"pin": "PA5", "function": "USART1_TX"}),
+            None,
+        )
+        .map_err(|e| format!("relocate failed: {e}"))?;
+    let findings = pcbcraft_rules::peripheral(&session.project);
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.code == "peripheral_instance_conflict"),
+        "instance conflict should clear after relocate"
+    );
+    Ok(())
+}

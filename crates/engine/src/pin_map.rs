@@ -20,6 +20,7 @@
 //! - Guess a driver for an unmapped part.
 
 use pcbcraft_doc::Project;
+use pcbcraft_doc::firmware_design::{write_firmware_design, DEFAULT_DESIGN_FILE};
 use serde_json::{Value, json};
 
 const MAX_TEXT_BYTES: usize = 1_048_576;
@@ -112,5 +113,54 @@ pub fn pin_map_check(p: &Project, params: &Value) -> Result<Value, String> {
     Ok(json!({
         "mismatches": rows,
         "count": rows.len(),
+    }))
+}
+
+/// Move one firmware pin assignment onto a free alternate pin.
+///
+/// # Rules
+/// - Updates the embedded firmware design file in one undo step.
+/// - Refuses when no alternate pin supports the function.
+///
+/// # Dependencies
+/// - crates/plugin/src/pin_map_relocate.rs
+/// - crates/doc/src/firmware_design.rs
+///
+/// # Do not
+/// - Change schematic pin nets.
+pub fn pin_map_assignment_relocate(p: &mut Project, params: &Value) -> Result<Value, String> {
+    let from_pin = params
+        .get("pin")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing pin".to_string())?;
+    let function = params
+        .get("function")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing function".to_string())?;
+    if from_pin.len() > 32 || function.len() > 64 {
+        return Err("pin must be 1 to 32 bytes and function 1 to 64 bytes".to_string());
+    }
+    let (design, to_pin) =
+        pcbcraft_plugin::relocate_assignment(p, from_pin, function)?;
+    let text = write_firmware_design(&design)?;
+    if text.len() > 262_144 {
+        return Err("firmware design exceeds the embedded file size limit".into());
+    }
+    let name = p
+        .meta
+        .get("firmware_design_file")
+        .map(String::as_str)
+        .unwrap_or(DEFAULT_DESIGN_FILE);
+    let files = &mut p.files;
+    if let Some(existing) = files.iter_mut().find(|f| f.name == name) {
+        existing.data = text;
+        existing.encoding = String::new();
+    } else {
+        return Err(format!("firmware design file {name} is missing"));
+    }
+    Ok(json!({
+        "pin": from_pin,
+        "function": function,
+        "to_pin": to_pin,
     }))
 }

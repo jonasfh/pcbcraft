@@ -1,8 +1,8 @@
-//! Stories for pin map export: a newcomer exports every pin of the MCU as a
-//! plain file and can see when a pin cannot take the function it was given.
+//! Stories for the MCU pin function table, pin map export and conflict fixes.
 use super::super::*;
 use super::export::{file_export, in_format_list};
 use super::support::*;
+use serde_json::Value;
 use pcbcraft_doc::{Component, EmbeddedFile, Net, Pin, Project};
 use pcbcraft_geom::Point;
 
@@ -122,6 +122,144 @@ fn a_newcomer_exports_the_pin_map_of_the_board() -> Result<(), String> {
     assert!(
         text.contains("pin,function,net"),
         "the export has the pin map header: {text}"
+    );
+    Ok(())
+}
+
+fn set_firmware_design_data(project: &mut Project, data: String) -> Result<(), String> {
+    let file = project
+        .files
+        .iter_mut()
+        .find(|f| f.name == "firmware-design.toml")
+        .ok_or("the firmware design file is missing")?;
+    file.data = data;
+    Ok(())
+}
+
+fn conflicting_usart_project() -> Result<Project, String> {
+    let design_text = include_str!("../../../library/tests/fixtures/firmware-design.toml");
+    let conflicting = design_text
+        .replace("function = \"SPI1_SCK\"", "function = \"USART1_TX\"")
+        .replace("pin = \"PA9\"", "pin = \"PA5\"");
+    let mut project = firmware_project();
+    set_firmware_design_data(&mut project, conflicting)?;
+    Ok(project)
+}
+
+fn invalid_usart_on_pa6_project() -> Result<Project, String> {
+    let design_text = include_str!("../../../library/tests/fixtures/firmware-design.toml");
+    let mut bad = design_text.replace(
+        "pin = \"PA6\"\nfunction = \"SPI1_MISO\"",
+        "pin = \"PA6\"\nfunction = \"USART1_TX\"",
+    );
+    bad = bad.replace("[[assignment]]\npin = \"PA9\"\nfunction = \"USART1_TX\"\n\n", "");
+    let mut project = firmware_project();
+    set_firmware_design_data(&mut project, bad)?;
+    Ok(project)
+}
+
+fn select_firmware_mcu(app: &mut App, shared: &pcbcraft_mcp::SharedSession) -> Result<(), String> {
+    let id = shared
+        .lock()
+        .map_err(|_| "the session is busy".to_string())?
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "U1")
+        .map(|c| c.id)
+        .ok_or("the project has the microcontroller")?;
+    app.selected = Some(id);
+    app.load_properties();
+    Ok(())
+}
+
+fn has_peripheral_code(app: &App, code: &str) -> bool {
+    app.checks
+        .get("peripheral")
+        .and_then(Value::as_array)
+        .is_some_and(|list| {
+            list.iter()
+                .any(|f| f.get("code").and_then(Value::as_str) == Some(code))
+        })
+}
+
+#[test]
+fn a_newcomer_is_told_a_pin_cannot_do_the_function_it_was_given() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    shared
+        .lock()
+        .map_err(|_| "the session is busy".to_string())?
+        .project = invalid_usart_on_pa6_project()?;
+    {
+        let mut s = shared.lock().map_err(|_| "the session is busy".to_string())?;
+        s.revision += 1;
+    }
+    app.refresh();
+    let ctx = egui::Context::default();
+    select_firmware_mcu(&mut app, &shared)?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        paints_text(&ctx, &mut app, &t!("props.mcu_pins.status_invalid"))?,
+        "Properties shows the invalid status label"
+    );
+    assert!(
+        has_peripheral_code(&app, "peripheral_invalid_function"),
+        "the peripheral check flags the invalid function"
+    );
+    authoring::tests::open_page(&ctx, &mut app, "Checks")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let message = app
+        .checks
+        .get("peripheral")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|f| f.get("code").and_then(Value::as_str) == Some("peripheral_invalid_function"))
+        .and_then(|f| f.get("message").and_then(Value::as_str))
+        .ok_or("the invalid function finding is listed")?;
+    assert!(
+        paints_text(&ctx, &mut app, message)?,
+        "the Findings sheet shows the invalid function: {message}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_moves_a_conflicting_signal_to_a_free_pin() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    shared
+        .lock()
+        .map_err(|_| "the session is busy".to_string())?
+        .project = conflicting_usart_project()?;
+    {
+        let mut s = shared.lock().map_err(|_| "the session is busy".to_string())?;
+        s.revision += 1;
+    }
+    app.refresh();
+    let ctx = egui::Context::default();
+    select_firmware_mcu(&mut app, &shared)?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        has_peripheral_code(&app, "peripheral_instance_conflict"),
+        "the design starts with an instance conflict"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, &t!("props.mcu_pins.conflicts", count = 2))?,
+        "Properties shows the conflict count"
+    );
+    authoring::tests::tap(&ctx, &mut app, &t!("props.mcu_pins.fix"))?;
+    for _ in 0..6 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        !has_peripheral_code(&app, "peripheral_instance_conflict"),
+        "the conflict is gone after the fix"
     );
     Ok(())
 }
