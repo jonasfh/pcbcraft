@@ -17,9 +17,12 @@
 
 mod distributor_http;
 mod host;
-#[expect(
-    dead_code,
-    reason = "OS URL handler wiring waits on Craft Launcher authorization in issue 14"
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "OS URL handler wiring waits on Craft Launcher authorization in issue 14"
+    )
 )]
 mod launch_protocol;
 // The transport behind the Library tab's Online source. Its background read and
