@@ -1,7 +1,7 @@
 //! Stories for the left aside, the workspace layouts, the library dock, the datasheet action and the
 //! breathing room around every dock and tab body.
 use super::super::*;
-use super::support::{frame, paints_text, paints_text_tall, scrolled_to, tap_at};
+use super::support::{frame, paints_text, paints_text_tall, scrolled_to};
 
 const SCREEN: Vec2 = Vec2::new(1440.0, 940.0);
 
@@ -603,10 +603,16 @@ fn overlap_window_rect(at: egui::Pos2) -> egui::Rect {
     egui::Rect::from_min_size(at - egui::vec2(20.0, 20.0), egui::vec2(200.0, 100.0))
 }
 
-fn draw_with_overlap_window(ctx: &egui::Context, app: &mut App, at: egui::Pos2) {
+fn draw_with_overlap_window(
+    ctx: &egui::Context,
+    app: &mut App,
+    at: egui::Pos2,
+    events: Vec<egui::Event>,
+) {
     let mut output = ctx.run_ui(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            events,
             ..Default::default()
         },
         |ui| {
@@ -620,6 +626,46 @@ fn draw_with_overlap_window(ctx: &egui::Context, app: &mut App, at: egui::Pos2) 
         },
     );
     output.textures_delta.clear();
+}
+
+fn settled_with_overlap_window(ctx: &egui::Context, app: &mut App, at: egui::Pos2) {
+    for _ in 0..4 {
+        draw_with_overlap_window(ctx, app, at, vec![]);
+    }
+    draw_with_overlap_window(ctx, app, at, vec![]);
+}
+
+/// Press and release on the card while the overlap window is painted every frame.
+fn tap_at_with_overlap_window(
+    ctx: &egui::Context,
+    app: &mut App,
+    window_at: egui::Pos2,
+    pos: egui::Pos2,
+) -> Result<(), String> {
+    draw_with_overlap_window(
+        ctx,
+        app,
+        window_at,
+        vec![egui::Event::PointerMoved(pos)],
+    );
+    for pressed in [true, false] {
+        draw_with_overlap_window(
+            ctx,
+            app,
+            window_at,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    draw_with_overlap_window(ctx, app, window_at, vec![]);
+    Ok(())
 }
 
 fn area_root_layer(ctx: &egui::Context, mut layer: egui::LayerId) -> egui::LayerId {
@@ -698,13 +744,13 @@ fn window_covers_area(ctx: &egui::Context, app: &mut App, area_id: egui::Id) -> 
         .memory(|m| m.area_rect(area_id))
         .ok_or_else(|| format!("{area_id:?} should be on screen"))?;
     let at = card_rect.center();
-    draw_with_overlap_window(ctx, app, at);
-    draw_with_overlap_window(ctx, app, at);
+    draw_with_overlap_window(ctx, app, at, vec![]);
+    draw_with_overlap_window(ctx, app, at, vec![]);
     assert_overlap_window_on_top(ctx, at, area_id)?;
     let click = uncovered_card_point(card_rect, overlap_window_rect(at))?;
-    tap_at(ctx, app, click)?;
-    draw_with_overlap_window(ctx, app, at);
-    draw_with_overlap_window(ctx, app, at);
+    tap_at_with_overlap_window(ctx, app, at, click)?;
+    draw_with_overlap_window(ctx, app, at, vec![]);
+    draw_with_overlap_window(ctx, app, at, vec![]);
     assert_overlap_window_on_top(ctx, at, area_id)?;
     Ok(())
 }
@@ -720,11 +766,13 @@ fn window_stays_on_top_when_card_appears_late(
         .memory(|m| m.area_rect(area_id))
         .ok_or_else(|| format!("{area_id:?} should be on screen"))?
         .center();
+    draw_with_overlap_window(ctx, app, at, vec![]);
+    draw_with_overlap_window(ctx, app, at, vec![]);
     hide_card(app);
-    settled(ctx, app);
+    settled_with_overlap_window(ctx, app, at);
     show_card(app);
-    draw_with_overlap_window(ctx, app, at);
-    draw_with_overlap_window(ctx, app, at);
+    draw_with_overlap_window(ctx, app, at, vec![]);
+    draw_with_overlap_window(ctx, app, at, vec![]);
     assert_overlap_window_on_top(ctx, at, area_id)?;
     Ok(())
 }

@@ -520,7 +520,7 @@ impl App {
             // Background: floating windows sit at Middle and menus and
             // popups at Foreground, so the toggles stay under both even
             // when clicked or when they first appear.
-            .order(egui::Order::Background)
+            .order(self.canvas_floating_card_order())
             .show(ctx, |ui| {
                 egui::Frame::NONE
                     .fill(tokens.panel)
@@ -619,6 +619,9 @@ impl App {
                 self.run("board.sync", json!({}));
             }
         }
+        if self.capture_layout_z_order {
+            self.capture_layout_z_order_window(ctx, egui::Id::new("layout-view-toggles"));
+        }
         if turn != 0 {
             self.rotate_view(turn);
         }
@@ -647,6 +650,26 @@ impl App {
                 });
             }
         }
+    }
+
+    /// Doc capture only: a small window over a floating canvas card.
+    fn capture_layout_z_order_window(&self, ctx: &egui::Context, card_area: egui::Id) {
+        let Some(card) = ctx.memory(|m| m.area_rect(card_area)) else {
+            return;
+        };
+        let overlap = egui::Rect::from_min_size(
+            card.center() - egui::vec2(20.0, 20.0),
+            egui::vec2(200.0, 100.0),
+        );
+        egui::Window::new(t!("settings.project.title"))
+            .id(egui::Id::new("capture-layout-z-order"))
+            .fixed_pos(overlap.min)
+            .fixed_size(overlap.size())
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.label(t!("settings.project.note"));
+            });
     }
 
     /// The 3D controls that replace the Layout toolbar in 3D: icon buttons like

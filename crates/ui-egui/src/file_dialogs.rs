@@ -1473,6 +1473,15 @@ impl App {
             }
             Some(scene) if scene.starts_with("library-") => self.capture_library_scene(scene),
             Some(scene) if self.capture_preferences(scene) => {}
+            Some("layout-z-order") => {
+                self.capture_layout_z_order = true;
+                self.preferences.tour_first_launch_done = true;
+            }
+            Some("layout-z-order-foreground") => {
+                self.capture_layout_z_order = true;
+                self.capture_layout_z_order_foreground_cards = true;
+                self.preferences.tour_first_launch_done = true;
+            }
             Some(scene) => {
                 self.capture_project_settings(scene);
             }
