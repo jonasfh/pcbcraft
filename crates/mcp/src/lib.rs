@@ -1351,6 +1351,23 @@ mod tests {
         json!({"jsonrpc":"2.0","id":id,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}})
     }
     #[test]
+    fn a_client_cannot_apply_a_peer_snapshot_through_execute() -> Result<(), String> {
+        let session = shared(Session::sample().map_err(|e| e.to_string())?);
+        let before = session.lock().map_err(|e| e.to_string())?.project.clone();
+        let args = json!({"command":"room.late_join_snapshot","params":{
+            "revision":1,"next_id":1,"project":pcbcraft_doc::Project::default()
+        }});
+        if invoke_session(&session, "execute", &args).is_ok() {
+            return Err("execute accepted a peer snapshot".into());
+        }
+        let after = session.lock().map_err(|e| e.to_string())?.project.clone();
+        if after != before {
+            return Err("the refused snapshot changed the project".into());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn methods_other_than_initialize_and_ping_are_refused_before_initialize() -> Result<(), String>
     {
         let replies = run_session(&[

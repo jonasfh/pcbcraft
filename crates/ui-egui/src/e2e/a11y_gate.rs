@@ -1,21 +1,17 @@
-//! The accessibility gate behind `cargo xtask a11y`.
-//!
-//! Context: walks every tab, the start page, the About dialog and each menu through
-//! the AccessKit tree and counts what a screen reader or keyboard user trips on. Names,
-//! target size and contrast have their own tests (`shell.rs`, `../target_size.rs`,
-//! `../contrast.rs`); this file adds duplicate names, keyboard reach and a per-screen
-//! table. Docs: `docs/accessibility.md`.
-//! Local rules: counts are compared with `a11y-ratchet.txt` and may only go down. Set
-//! `PCBCRAFT_A11Y_REPORT=<dir>` to write `report.json` for the job summary.
-//!
+//! Accessibility gate for `cargo xtask a11y`.
+//! Walks tabs, About and menus via AccessKit.
+//! Counts duplicate names and keyboard reach.
+//! # Rules
+//! - Counts compare to `a11y-ratchet.txt` and may only decrease.
+//! - Set `PCBCRAFT_A11Y_REPORT=<dir>` to write `report.json` for the job summary.
 //! # Dependencies
 //! - crates/ui-egui/src/e2e/a11y-ratchet.txt
 //! - crates/ui-egui/src/e2e/support.rs
 //! - crates/ui-egui/src/a11y.rs
 //! - xtask/src/a11y.rs reads the report
-//!
 //! # Do not
-//! - Raise a count to make the gate pass; fix the control or file an issue and say so in the line.
+//! - Raise a count to make the gate pass. Fix the control instead.
+//! - File an issue and say so in the line when the count cannot drop yet.
 
 use super::super::*;
 use super::support::*;

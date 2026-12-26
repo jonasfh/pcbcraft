@@ -37,6 +37,8 @@ struct Web {
     route: Arc<WebHttp>,
     asked: Asked,
     sent: Vec<String>,
+    /// What the recorded Mouser search answers.
+    mouser: &'static str,
 }
 
 fn web(store: Arc<MemoryKeyStore>) -> Web {
@@ -67,6 +69,7 @@ fn web(store: Arc<MemoryKeyStore>) -> Web {
         route,
         asked,
         sent: Vec::new(),
+        mouser: include_str!("../../../library/tests/fixtures/sources/mouser_search.json"),
     }
 }
 
@@ -92,7 +95,7 @@ impl Web {
                 } else if request.url.ends_with("/search/keyword") {
                     include_str!("../../../library/tests/fixtures/sources/digikey_search.json")
                 } else if request.url.starts_with("https://api.mouser.com/") {
-                    include_str!("../../../library/tests/fixtures/sources/mouser_search.json")
+                    self.mouser
                 } else {
                     return Err(format!("not recorded: {}", request.url));
                 };
@@ -210,6 +213,27 @@ fn a_newcomer_on_the_web_searches_digikey_and_mouser_with_their_own_keys() -> Re
     for host in WEB_HOSTS {
         assert!(web.sent.iter().any(|url| url.contains(host)), "{host}");
     }
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_on_the_web_sees_every_mouser_answer_and_no_card_left_loading() -> Result<(), String> {
+    let mut web = web(stored(&[(keys::MOUSER_API_KEY, "fake-key")])?);
+    web.mouser = include_str!("../../../library/tests/fixtures/sources/mouser_search_several.json");
+    web.type_search("CRCW0603")?;
+    assert!(web.shows("Mouser answer from")?, "Mouser answers");
+    web.frames(4);
+    for mpn in ["CRCW060310K0FKEA", "CRCW060310K0FKEB", "CRCW060310K0JNEA"] {
+        assert!(
+            painted_text_at(&web.ctx, &mut web.app, mpn)?.is_some(),
+            "the list has a card for {mpn}"
+        );
+    }
+    let causes = format!("{:?}", web.ctx.repaint_causes());
+    assert!(
+        !causes.contains("spinner"),
+        "no card still shows a loading spinner: {causes}"
+    );
     Ok(())
 }
 
