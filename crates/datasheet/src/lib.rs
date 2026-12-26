@@ -8,10 +8,12 @@
 //!
 //! # Dependencies
 //! - crates/datasheet/src/render.rs for page rasterisation
+//! - crates/datasheet/src/browser_cache.rs for the browser index and blob keys
 //!
 //! # Do not
 //! - Pull in egui or the engine; UI lives in `pcbcraft-ui-egui`.
 
+pub mod browser_cache;
 mod bitmap;
 mod document;
 mod error;

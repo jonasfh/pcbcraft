@@ -109,6 +109,9 @@ impl App {
     /// Open a design or PDF from bytes, the one path the picker and drag and drop share.
     pub(crate) fn webfs_open_bytes(&mut self, name: &str, bytes: &[u8], ctx: &egui::Context) {
         if name.to_ascii_lowercase().ends_with(".pdf") {
+            if self.browser {
+                let _ = crate::browser::store_pdf(bytes.to_vec(), None);
+            }
             let failure = self
                 .datasheet_pane
                 .open_bytes(name.to_owned(), bytes.to_vec(), ctx);

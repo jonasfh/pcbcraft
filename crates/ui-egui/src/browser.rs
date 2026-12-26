@@ -35,3 +35,6 @@ pub(crate) fn refusal() -> String {
 pub(crate) fn start_message() -> String {
     pcbcraft_text::Catalog::english().get("web.limits")
 }
+
+mod datasheet_browser_store;
+pub(crate) use datasheet_browser_store::{clear_test_page_store, load_by_url, store_pdf, use_test_page_store};

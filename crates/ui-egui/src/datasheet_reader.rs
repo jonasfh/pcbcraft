@@ -45,6 +45,8 @@ pub struct State {
     /// Test hook: bytes loader replaces HTTP for e2e.
     #[cfg(test)]
     pub test_loader: Option<TestLoader>,
+    /// True in the browser build: remote links use cache or a link-out message.
+    pub browser: bool,
 }
 
 impl Default for State {
@@ -66,6 +68,7 @@ impl Default for State {
             render_rx: Vec::new(),
             #[cfg(test)]
             test_loader: None,
+            browser: cfg!(target_arch = "wasm32"),
         }
     }
 }
@@ -110,18 +113,25 @@ impl State {
                     ctx.request_repaint();
                 });
         }
-        #[cfg(target_arch = "wasm32")]
-        {
+        if self.browser {
             let is_remote = source.starts_with("http://") || source.starts_with("https://");
             if is_remote {
-                // Remote URLs are often blocked by CORS on the web build.
-                // Show a link the person can click to open in their browser.
-                self.open = false;
+                self.open = true;
                 self.status.clear();
-                self.error = format!(
-                    "Remote datasheets cannot be read in the browser. Open it here: {}",
-                    source
-                );
+                match crate::browser::load_by_url(&source) {
+                    Ok(Some(bytes)) => match HayroRenderer.open(&bytes) {
+                        Ok(doc) => {
+                            self.document = Some(Arc::new(doc));
+                            self.status = t!("library.datasheet_reader.ready");
+                            self.error.clear();
+                        }
+                        Err(e) => self.error = e.to_string(),
+                    },
+                    Ok(None) => {
+                        self.error = t!("library.datasheet_reader.link_out", url = source);
+                    }
+                    Err(e) => self.error = e,
+                }
             } else {
                 match load() {
                     Ok(doc) => {
