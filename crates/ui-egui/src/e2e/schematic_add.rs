@@ -453,3 +453,18 @@ fn a_newcomer_draws_a_rectangle_on_the_sheet() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_arms_the_arc_tool_from_the_schematic_strip() -> Result<(), String> {
+    let (mut app, ctx) = sample(Tab::Schematic);
+    tap_strip(&ctx, &mut app, "icon:tool-arc")?;
+    assert!(
+        matches!(
+            app.tool,
+            Tool::SheetShape(crate::sheet_shape_tool::SheetShapeKind::Arc)
+        ),
+        "Arc arms the sheet arc tool: {}",
+        app.message
+    );
+    Ok(())
+}
