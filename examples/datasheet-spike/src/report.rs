@@ -5,7 +5,8 @@
 //! for the parent issue.
 //!
 //! Rules: a page counts as wrong when render failed, the bitmap is blank, or reference comparison
-//! reports `bad_blocks` above 0.03 or a size mismatch; the desktop default moves to the reference
+//! reports `bad_blocks` above 0.03 or a size mismatch; a document with `open_ok: false` counts every
+//! listed page (or one page when unknown) as wrong. The desktop default moves to the reference
 //! backend when more than 3 percent of measured pages are wrong for the pure-Rust renderer.
 //!
 //! Dependencies: `src/bin/spike.rs` (JSON shape), `scripts/run-corpus.py` (writes results.jsonl).
@@ -64,8 +65,8 @@ pub struct BackendSummary {
     pub mean_render_ms: f64,
     pub mean_text_ms: f64,
     pub mean_peak_rss_kb: f64,
-    pub glyph_word_pct: f64,
-    pub pin_hit_pct: f64,
+    pub word_recall_pct: f64,
+    pub part_token_hit_pct: f64,
 }
 
 /// Parse every JSON object on separate lines; unknown fields are ignored.
@@ -109,13 +110,30 @@ pub fn page_is_wrong(row: &PageRow) -> bool {
 /// Summarise hayro (pure-Rust) page lines and document peak memory rows.
 pub fn summarise_hayro(pages: &[PageRow], docs: &[DocRow]) -> BackendSummary {
     let measured: Vec<&PageRow> = pages.iter().filter(|p| p.kind == "page").collect();
-    let n = measured.len() as u32;
-    if n == 0 {
+    let rendered_pages = measured.len() as u32;
+    let mut wrong = measured.iter().filter(|p| page_is_wrong(p)).count() as u32;
+    let mut total_pages = rendered_pages;
+    for d in docs {
+        if d.kind != "doc" || d.open_ok {
+            continue;
+        }
+        let missed = d.pages.unwrap_or(1);
+        total_pages += missed;
+        wrong += missed;
+    }
+    if total_pages == 0 {
         return BackendSummary::default();
     }
-    let wrong = measured.iter().filter(|p| page_is_wrong(p)).count() as u32;
-    let mean_render_ms = measured.iter().map(|p| p.render_ms).sum::<f64>() / f64::from(n);
-    let mean_text_ms = measured.iter().map(|p| p.text_ms).sum::<f64>() / f64::from(n);
+    let mean_render_ms = if rendered_pages == 0 {
+        0.0
+    } else {
+        measured.iter().map(|p| p.render_ms).sum::<f64>() / f64::from(rendered_pages)
+    };
+    let mean_text_ms = if rendered_pages == 0 {
+        0.0
+    } else {
+        measured.iter().map(|p| p.text_ms).sum::<f64>() / f64::from(rendered_pages)
+    };
     let (mut gw, mut gn) = (0u64, 0u64);
     let (mut ph, mut pt) = (0u64, 0u64);
     for p in &measured {
@@ -140,17 +158,17 @@ pub fn summarise_hayro(pages: &[PageRow], docs: &[DocRow]) -> BackendSummary {
             / open_docs.len() as f64
     };
     BackendSummary {
-        pages: n,
+        pages: total_pages,
         wrong_pages: wrong,
         mean_render_ms,
         mean_text_ms,
         mean_peak_rss_kb: mean_peak,
-        glyph_word_pct: if gn > 0 {
+        word_recall_pct: if gn > 0 {
             100.0 * gw as f64 / gn as f64
         } else {
             0.0
         },
-        pin_hit_pct: if pt > 0 {
+        part_token_hit_pct: if pt > 0 {
             100.0 * ph as f64 / pt as f64
         } else {
             0.0
@@ -188,8 +206,8 @@ pub fn markdown_table(hayro: &BackendSummary, wasm: &WasmBuild, hayro_default: b
          | Mean render ms/page | {render:.1} | reference PPM | n/a |\n\
          | Mean text ms/page | {text:.1} | reference text | n/a |\n\
          | Mean peak RSS KiB/doc | {rss:.0} | n/a | n/a |\n\
-         | Glyph word recall % | {glyph:.1} | n/a | n/a |\n\
-         | Pin token hit rate % | {pin:.1} | n/a | n/a |\n\
+         | Word recall vs reference text % | {word:.1} | n/a | n/a |\n\
+         | Part-number-like token hit rate % | {part:.1} | n/a | n/a |\n\
          | Wasm build ok | n/a | n/a | {wasm_ok} |\n\
          | Wasm size KiB | n/a | n/a | {wasm_kb} |\n\
          \nRecommendation: {rec}.",
@@ -200,8 +218,8 @@ pub fn markdown_table(hayro: &BackendSummary, wasm: &WasmBuild, hayro_default: b
         render = hayro.mean_render_ms,
         text = hayro.mean_text_ms,
         rss = hayro.mean_peak_rss_kb,
-        glyph = hayro.glyph_word_pct,
-        pin = hayro.pin_hit_pct,
+        word = hayro.word_recall_pct,
+        part = hayro.part_token_hit_pct,
         wasm_ok = wasm_ok,
     )
 }
