@@ -3,14 +3,12 @@
 use std::path::PathBuf;
 
 fn design_note_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/design/assistant-shared-core.md")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/design/assistant-shared-core.md")
 }
 
 fn read_design_note() -> Result<String, String> {
     let path = design_note_path();
-    std::fs::read_to_string(&path)
-        .map_err(|e| format!("could not read {}: {e}", path.display()))
+    std::fs::read_to_string(&path).map_err(|e| format!("could not read {}: {e}", path.display()))
 }
 
 fn must_contain(text: &str, needle: &str) -> Result<(), String> {
