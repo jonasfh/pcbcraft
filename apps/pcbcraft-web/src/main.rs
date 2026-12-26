@@ -1,11 +1,12 @@
 //! Browser entry: starts egui on the page canvas.
-//! Page copy in `index.html` and `webgpu-check.js` must match
-//! `web.needs_webgpu`, `web.crashed`, `web.reload`, `web.reload.tip`.
+//! Page copy in `index.html` and `webgpu-check.js` must match `web.needs_webgpu`,
+//! `web.crashed`, `web.reload`, `web.reload.tip`.
 //! WebGPU or WebGL 2 is checked before wasm loads. A later crash shows reload.
-//! Parts: `browser_fetch.rs` and `web_transport.rs`. Assistant: `browser_keys.rs`.
+//! Parts: `browser_fetch.rs` and `web_transport.rs`. Distributors: `browser_http.rs` and `crates/library/src/web_http.rs`, user's key. Assistant: `browser_keys.rs`.
 //! # Dependencies
 //! - `apps/pcbcraft-web/src/browser_keys.rs` (assistant keys and requests, wasm only)
 //! - `apps/pcbcraft-web/src/browser_fetch.rs` (the browser transport, wasm only)
+//! - `apps/pcbcraft-web/src/browser_http.rs` (distributor requests, wasm only)
 //! - `crates/text/strings/en.txt` (message text)
 //! - `apps/pcbcraft-web/index.html`
 //! - `apps/pcbcraft-web/webgpu-check.js`
@@ -15,6 +16,8 @@
 
 #[cfg(target_arch = "wasm32")]
 mod browser_fetch;
+#[cfg(target_arch = "wasm32")]
+mod browser_http;
 #[cfg(target_arch = "wasm32")]
 mod browser_keys;
 
@@ -56,6 +59,7 @@ async fn start() -> Result<(), wasm_bindgen::JsValue> {
         .dyn_into::<web_sys::HtmlCanvasElement>()?;
     let offline = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let transport = browser_fetch::transport(offline.clone());
+    let distributors = browser_http::route(offline.clone());
     let runner = eframe::WebRunner::new();
     // eframe installs its own panic hook when the runner is made; chain after
     // it so a panic in any frame also puts the notice on the page.
@@ -73,6 +77,10 @@ async fn start() -> Result<(), wasm_bindgen::JsValue> {
                 Ok(Box::new(WithFonts::new(
                     pcbcraft_ui_egui::App::new(cc, session, None, None, false)
                         .with_web_transport(transport, offline)
+                        .with_distributors(
+                            distributors,
+                            std::sync::Arc::new(browser_keys::BrowserSourceKeys),
+                        )
                         .with_host(pcbcraft_ui_egui::Host {
                             http: None,
                             transport: Some(std::sync::Arc::new(browser_keys::BrowserTransport)),
