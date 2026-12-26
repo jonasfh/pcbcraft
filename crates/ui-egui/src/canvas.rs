@@ -682,6 +682,17 @@ impl App {
         } else {
             self.schematic
         };
+        // When side docks step aside for reflow, fit again so schematic labels stay inside.
+        let reflow_key = egui::Id::new("reflow-window-width");
+        let window_w = ui.ctx().content_rect().width().round() as i32;
+        let last_window_w: Option<i32> = ui.ctx().data(|d| d.get_temp(reflow_key));
+        if last_window_w.is_some_and(|last| {
+            crate::aside::is_narrow(last as f32) != crate::aside::is_narrow(window_w as f32)
+        }) {
+            self.needs_fit = true;
+        }
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(reflow_key, window_w));
         // The window and the asides settle over the first frames, so an
         // automatic fit follows the canvas size until the user moves the view.
         let fit_key = egui::Id::new(("auto-fit", self.tab == Tab::Pcb));

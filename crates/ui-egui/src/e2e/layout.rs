@@ -343,6 +343,48 @@ fn a_newcomer_zooms_to_four_hundred_percent_and_every_dock_still_fits() -> Resul
     Ok(())
 }
 
+/// After zooming in on a wide window, narrowing to 320 points refits the sample
+/// schematic so value labels such as the green LED stay inside the view.
+#[test]
+fn a_newcomer_narrows_the_window_and_still_sees_the_whole_sample_schematic() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Schematic);
+    let ctx = egui::Context::default();
+    let wide = Vec2::new(1280.0, 800.0);
+    for _ in 0..3 {
+        frame_sized(&ctx, &mut app, wide, vec![]);
+    }
+    app.schematic.zoom *= 2.5;
+    app.needs_fit = false;
+    let narrow = Vec2::new(320.0, 640.0);
+    let mut out = frame_sized(&ctx, &mut app, narrow, vec![]);
+    for _ in 0..2 {
+        out = frame_sized(&ctx, &mut app, narrow, vec![]);
+    }
+    let spills = spilled_text(&out, narrow.x);
+    assert!(
+        spills.is_empty(),
+        "the fitted schematic keeps labels inside a 320 point window: {spills:?}"
+    );
+    let rect = app.canvas_rect;
+    assert!(
+        rect.width() > 40.0 && rect.height() > 40.0,
+        "the schematic canvas has a drawable area at this width"
+    );
+    for c in &app.sheet_view().components {
+        let spot = app.schematic.screen(c.position, rect);
+        assert!(
+            rect.contains(spot),
+            "part {} stays inside the canvas after the window narrows",
+            c.reference
+        );
+    }
+    Ok(())
+}
+
 /// Every start screen tile keeps its title on one line and the tiles share one
 /// width, in a huge browser window and in a small one, at every zoom.
 ///
