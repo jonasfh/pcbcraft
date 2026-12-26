@@ -7778,9 +7778,9 @@ impl App {
                     } else if let Some(text) = self.keyboard_cursor_status() {
                         let layer = self.layer_status();
                         let tip = t!("board.footer.key_cursor_xy_mm.tip");
-                        status_item(ui, None, &text, &tip, false);
+                        let cursor = status_item(ui, None, &text, &tip, false);
                         status_item(ui, None, &layer, &t!("view.layer_status.tip"), false);
-                        a11y::announce_status(ui.ctx(), &text, &text);
+                        a11y::announce_status(ui.ctx(), &cursor, &text);
                     } else if !matches!(self.tool, Tool::Select) {
                         status_item(
                             ui,
