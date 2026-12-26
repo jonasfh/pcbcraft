@@ -119,6 +119,7 @@ pub const FILE_KEYS: &[&str] = &[
     "filename",
     "folder",
     "output_path",
+    "root",
 ];
 /// Parameter names that sometimes hold a file name.
 pub const AMBIGUOUS_KEYS: &[&str] = &["name", "source", "target"];
@@ -331,6 +332,36 @@ mod tests {
             request("batch", &many, Mode::All, 0, &[]),
             Verdict::Refuse(_)
         ));
+    }
+
+    #[test]
+    fn plugins_list_asks_before_reading_a_folder() {
+        let root = json!({"root": "/tmp/plugins"});
+        for mode in [Mode::Ask, Mode::Edits] {
+            assert!(
+                matches!(request("plugins.list", &root, mode, 0, &[]), Verdict::Ask(_)),
+                "plugins.list must ask in {mode:?}"
+            );
+            let via_execute = json!({
+                "command": "plugins.list",
+                "params": {"root": "/tmp/plugins"}
+            });
+            assert!(
+                matches!(request("execute", &via_execute, mode, 0, &[]), Verdict::Ask(_)),
+                "execute plugins.list must ask in {mode:?}"
+            );
+            let via_batch = json!({
+                "commands": [via_execute]
+            });
+            assert!(
+                matches!(request("batch", &via_batch, mode, 0, &[]), Verdict::Ask(_)),
+                "batch plugins.list must ask in {mode:?}"
+            );
+        }
+        assert_eq!(
+            request("plugins.list", &root, Mode::All, 0, &[]),
+            Verdict::Run { change: true }
+        );
     }
 
     #[test]
