@@ -1,9 +1,9 @@
 //! Portal service types: HTTP bodies, SQL rows, and storage or database traits.
-//! No server binary here; callers and future binaries share these definitions.
+//! No server binary here. Callers and future binaries share these definitions.
 //!
 //! # Rules
 //! - JSON types use `deny_unknown_fields` unless the value is an open policy map.
-//! - Content reads use lowercase sha256 hex keys; uploads are init then complete.
+//! - Content reads use lowercase sha256 hex keys. Uploads are init then complete.
 //! - The static registry feed matches crates/library static registry work (#987).
 //!
 //! # Dependencies

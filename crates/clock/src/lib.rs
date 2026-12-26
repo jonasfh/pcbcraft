@@ -3,7 +3,7 @@
 //! WASM has no `std` clock: `SystemTime::now` and `Instant::now` panic there.
 //! This crate re-exports `web-time`, which is `std` on desktop and the page clock in the browser.
 //! Other crates call these helpers, never `std` directly.
-//! `clippy.toml` bans bare `std::time::*::now`; only the wrappers below may call them.
+//! `clippy.toml` bans bare `std::time::*::now`. Only the wrappers below may call them.
 //! Use [`Instant`] and [`SystemTime`] from here for fields and arguments.
 //!
 //! # Dependencies

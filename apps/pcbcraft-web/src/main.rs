@@ -1,7 +1,7 @@
 //! Browser entry: starts egui on the page canvas.
 //! Page copy in `index.html` and `webgpu-check.js` must match
 //! `web.needs_webgpu`, `web.crashed`, `web.reload`, `web.reload.tip`.
-//! WebGPU or WebGL 2 is checked before wasm loads; crash after load shows reload.
+//! WebGPU or WebGL 2 is checked before wasm loads. A later crash shows reload.
 //! Parts: `browser_fetch.rs` and `web_transport.rs`. Assistant: `browser_keys.rs`.
 //! # Dependencies
 //! - `apps/pcbcraft-web/src/browser_keys.rs` (assistant keys and requests, wasm only)
