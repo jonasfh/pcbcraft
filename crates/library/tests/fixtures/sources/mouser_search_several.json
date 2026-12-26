@@ -1,0 +1,28 @@
+{
+  "Errors": [],
+  "SearchResults": {
+    "Parts": [
+      {
+        "ManufacturerPartNumber": "CRCW060310K0FKEA",
+        "Manufacturer": "Vishay",
+        "Description": "RES SMD 10K OHM 1% 1/10W 0603",
+        "Availability": "45000 In Stock",
+        "PriceBreaks": [{"Quantity": 1, "Price": "$0.12", "Currency": "USD"}]
+      },
+      {
+        "ManufacturerPartNumber": "CRCW060310K0FKEB",
+        "Manufacturer": "Vishay",
+        "Description": "RES SMD 10K OHM 1% 1/10W 0603",
+        "Availability": "1200 In Stock",
+        "PriceBreaks": [{"Quantity": 1, "Price": "$0.14", "Currency": "USD"}]
+      },
+      {
+        "ManufacturerPartNumber": "CRCW060310K0JNEA",
+        "Manufacturer": "Vishay",
+        "Description": "RES SMD 10K OHM 5% 1/10W 0603",
+        "Availability": "300 In Stock",
+        "PriceBreaks": [{"Quantity": 1, "Price": "$0.10", "Currency": "USD"}]
+      }
+    ]
+  }
+}
