@@ -8,7 +8,7 @@ owner decisions. Issue numbers are current wdunn001/pcbcraft tracker numbers.
 Milestone names here match the `milestone:` tags described in
 CONTRIBUTING.md: M1 to M4 are `milestone:m1` to `milestone:m4`, M5 is
 `milestone:m5`, M6 is `milestone:m6`. This list was last checked against main on
-2026-11-06. A line is ticked only when the code and a test or story show it; an
+2026-12-26. A line is ticked only when the code and a test or story show it; an
 issue can stay open after its line is ticked while follow-up slices remain.
 
 ## M0: MCP-first foundation (implemented)
