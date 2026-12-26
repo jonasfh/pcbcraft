@@ -2255,7 +2255,8 @@ impl App {
         capture: Option<String>,
         tab: Option<&str>,
     ) -> Self {
-        Self::create_with_recovery(session, preferences, capture, tab, recovery_dir())
+        let recovery = pcbcraft_engine::recovery::folder(session.config()).ok();
+        Self::create_with_recovery(session, preferences, capture, tab, recovery)
     }
 
     pub(crate) fn create_with_recovery(
@@ -8594,21 +8595,6 @@ impl Drop for App {
             Err(_) => slot.discard(),
         }
     }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn recovery_dir() -> Option<std::path::PathBuf> {
-    let pointed = pcbcraft_engine::recovery::override_dir();
-    if cfg!(test) {
-        pointed
-    } else {
-        pointed.or_else(|| pcbcraft_engine::recovery::default_dir().ok())
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn recovery_dir() -> Option<std::path::PathBuf> {
-    None
 }
 
 fn recovery_slots(
