@@ -213,12 +213,16 @@ mod tests {
     fn pad_outline_closed_repeats_first_vertex_on_rect_pad() -> Result<(), String> {
         let pad = smd_rect(Point::new(10.0, 20.0), Point::new(2.0, 4.0));
         let outline = pad_outline_closed(&pad);
-        if outline.len() != 5 {
-            return Err("rect outline must have five closed points".into());
-        }
-        if outline.first() != outline.last() {
-            return Err("closed outline must repeat the first vertex".into());
-        }
+        assert_eq!(
+            outline.len(),
+            5,
+            "rect outline must have five closed points"
+        );
+        assert_eq!(
+            outline.first(),
+            outline.last(),
+            "closed outline must repeat the first vertex"
+        );
         let expected = [
             Point::new(9.0, 18.0),
             Point::new(11.0, 18.0),
@@ -226,9 +230,7 @@ mod tests {
             Point::new(9.0, 22.0),
         ];
         for (got, want) in outline.iter().take(4).zip(expected) {
-            if *got != want {
-                return Err("rect pad corner mismatch".into());
-            }
+            assert_eq!(*got, want, "rect pad corner mismatch");
         }
         Ok(())
     }
@@ -237,13 +239,15 @@ mod tests {
     fn pad_outlines_overlap_detects_shared_interior_not_mere_touch() -> Result<(), String> {
         let left = smd_rect(Point::new(-1.0, 0.0), Point::new(2.0, 2.0));
         let right = smd_rect(Point::new(1.0, 0.0), Point::new(2.0, 2.0));
-        if !pad_outlines_overlap(&left, &right) {
-            return Err("1 mm overlap on 2 mm pads must count".into());
-        }
+        assert!(
+            pad_outlines_overlap(&left, &right),
+            "1 mm overlap on 2 mm pads must count"
+        );
         let gap = smd_rect(Point::new(2.01, 0.0), Point::new(2.0, 2.0));
-        if pad_outlines_overlap(&left, &gap) {
-            return Err("separated pads must not overlap".into());
-        }
+        assert!(
+            !(pad_outlines_overlap(&left, &gap)),
+            "separated pads must not overlap"
+        );
         Ok(())
     }
 
@@ -270,9 +274,7 @@ mod tests {
             raw_source: String::new(),
         };
         let open_len = pad_outline_closed(&pad).len().saturating_sub(1);
-        if open_len != 5 {
-            return Err("one chamfered corner adds a vertex".into());
-        }
+        assert_eq!(open_len, 5, "one chamfered corner adds a vertex");
         Ok(())
     }
 }
@@ -304,12 +306,16 @@ mod outline_unit_tests {
     fn pad_outline_closed_repeats_first_vertex_on_rect_pad() -> Result<(), String> {
         let pad = smd_rect(Point::new(10.0, 20.0), Point::new(2.0, 4.0));
         let outline = pad_outline_closed(&pad);
-        if outline.len() != 5 {
-            return Err("rect outline must have five closed points".into());
-        }
-        if outline.first() != outline.last() {
-            return Err("closed outline must repeat the first vertex".into());
-        }
+        assert_eq!(
+            outline.len(),
+            5,
+            "rect outline must have five closed points"
+        );
+        assert_eq!(
+            outline.first(),
+            outline.last(),
+            "closed outline must repeat the first vertex"
+        );
         let expected = [
             Point::new(9.0, 18.0),
             Point::new(11.0, 18.0),
@@ -317,9 +323,7 @@ mod outline_unit_tests {
             Point::new(9.0, 22.0),
         ];
         for (got, want) in outline.iter().take(4).zip(expected) {
-            if *got != want {
-                return Err("rect pad corner mismatch".into());
-            }
+            assert_eq!(*got, want, "rect pad corner mismatch");
         }
         Ok(())
     }
@@ -328,13 +332,15 @@ mod outline_unit_tests {
     fn pad_outlines_overlap_detects_shared_interior_not_mere_touch() -> Result<(), String> {
         let left = smd_rect(Point::new(-1.0, 0.0), Point::new(2.0, 2.0));
         let right = smd_rect(Point::new(1.0, 0.0), Point::new(2.0, 2.0));
-        if !pad_outlines_overlap(&left, &right) {
-            return Err("1 mm overlap on 2 mm pads must count".into());
-        }
+        assert!(
+            pad_outlines_overlap(&left, &right),
+            "1 mm overlap on 2 mm pads must count"
+        );
         let gap = smd_rect(Point::new(2.01, 0.0), Point::new(2.0, 2.0));
-        if pad_outlines_overlap(&left, &gap) {
-            return Err("separated pads must not overlap".into());
-        }
+        assert!(
+            !(pad_outlines_overlap(&left, &gap)),
+            "separated pads must not overlap"
+        );
         Ok(())
     }
 
@@ -361,9 +367,7 @@ mod outline_unit_tests {
             raw_source: String::new(),
         };
         let open_len = pad_outline_closed(&pad).len().saturating_sub(1);
-        if open_len != 5 {
-            return Err("one chamfered corner adds a vertex".into());
-        }
+        assert_eq!(open_len, 5, "one chamfered corner adds a vertex");
         Ok(())
     }
 }

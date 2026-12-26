@@ -8572,24 +8572,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
         outcome
     }
-    /// Draw frames until `done` holds, sleeping between them so the library
-    /// worker thread can answer even when many tests share the machine.
-    /// Gives up after `frames` frames, about 25 ms apart.
-    fn frames_until(
-        ctx: &egui::Context,
-        app: &mut App,
-        frames: usize,
-        mut done: impl FnMut(&App) -> bool,
-    ) -> bool {
-        for _ in 0..frames {
-            frame(ctx, app, vec![], egui::Modifiers::NONE);
-            if done(app) {
-                return true;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-        false
-    }
     /// Press `label` until `done` holds. The library browser drops a press
     /// that arrives while an earlier request is still in flight, so a press
     /// that lands then is repeated rather than lost.
@@ -8601,7 +8583,7 @@ mod tests {
     ) -> Result<bool, String> {
         for _ in 0..12 {
             authoring::tests::tap(ctx, app, label)?;
-            if frames_until(ctx, app, 240, &mut done) {
+            if e2e::support::waits_until(ctx, app, |app| done(app)) {
                 return Ok(true);
             }
         }
@@ -8617,11 +8599,10 @@ mod tests {
         app.open_library_sources();
         app.refresh();
         let ctx = egui::Context::default();
-        frames_until(&ctx, &mut app, 400, |app| app.library.sources.is_some());
-        assert!(
-            app.library.sources.is_some(),
-            "the folder listing arrives on its own"
-        );
+        let ready = e2e::support::waits_until(&ctx, &mut app, |app| {
+            app.library.sources.is_some() && app.library.pending.is_none()
+        });
+        assert!(ready, "the folder listing arrives on its own");
         let shelf = std::fs::canonicalize(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../library/tests/fixtures"),
         )
@@ -8643,7 +8624,7 @@ mod tests {
             saved.contains(&shelf),
             "the folder is remembered in the config file"
         );
-        let listed = frames_until(&ctx, &mut app, 400, |app| {
+        let listed = e2e::support::waits_until(&ctx, &mut app, |app| {
             app.library_source_rows()
                 .iter()
                 .any(|row| row.folder.as_deref().is_some_and(|f| f.starts_with(&shelf)))
@@ -10344,7 +10325,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "timed bench: run with cargo xtask bench"]
+    #[ignore = "timed bench: run with cargo xtask bench, #883"]
     fn large_board_ten_thousand_pads_stays_within_its_budget() -> Result<(), String> {
         use std::time::Duration;
         let project = large_board()?;
