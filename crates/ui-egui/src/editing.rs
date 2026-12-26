@@ -515,7 +515,9 @@ impl App {
                 copy,
                 paste,
                 i.modifiers.command && i.key_pressed(egui::Key::A),
-                !i.modifiers.command && i.key_pressed(egui::Key::U),
+                self.single_key_shortcuts_enabled()
+                    && !i.modifiers.command
+                    && i.key_pressed(egui::Key::U),
             )
         });
         if copy {

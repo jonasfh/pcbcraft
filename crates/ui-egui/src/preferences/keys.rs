@@ -98,6 +98,12 @@ impl App {
             None,
             |_| {},
             |ui| {
+                ui.checkbox(
+                    &mut self.preferences.single_key_shortcuts,
+                    t!("prefs.keys.single_key_shortcuts"),
+                )
+                .on_hover_text(t!("prefs.keys.single_key_shortcuts.tip"));
+                ui.add_space(theme::SPACE[2]);
                 ui.horizontal(|ui| {
                     let search_name = t!("prefs.keys.search");
                     ui.add(
