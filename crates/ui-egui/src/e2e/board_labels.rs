@@ -36,9 +36,7 @@ fn board_reference_shapes(output: &egui::FullOutput) -> Vec<(String, Rect)> {
             };
             let body = text.galley.text();
             if body.starts_with('R') && body[1..].chars().all(|c| c.is_ascii_digit()) {
-                let rect = text
-                    .align
-                    .anchor_size(text.pos, text.galley.size());
+                let rect = text.align.anchor_size(text.pos, text.galley.size());
                 Some((body.to_owned(), rect))
             } else {
                 None
@@ -142,11 +140,7 @@ fn a_newcomer_sees_no_label_collisions_on_dense_board() -> Result<(), String> {
         refs.len()
     );
     let hit = references_overlap(&refs);
-    assert!(
-        hit.is_none(),
-        "no two reference boxes overlap: {:?}",
-        hit
-    );
+    assert!(hit.is_none(), "no two reference boxes overlap: {:?}", hit);
     Ok(())
 }
 

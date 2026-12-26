@@ -84,15 +84,7 @@ pub(crate) fn layout_part_labels(drafts: &[PartLabelDraft], zoom: f32) -> Vec<Pa
             let n = draft.ref_natural;
             let h = nudge(scale, 12.0, 0.0);
             let v = nudge(scale, 0.0, 10.0);
-            [
-                n,
-                n - v,
-                n - v * 2.0,
-                n - h,
-                n + h,
-                n - h - v,
-                n + h - v,
-            ]
+            [n, n - v, n - v * 2.0, n - h, n + h, n - h - v, n + h - v]
         };
         let mut reference = ref_slot(draft.ref_natural);
         let mut ref_rect = estimate_rect(
@@ -156,13 +148,7 @@ pub(crate) fn layout_part_labels(drafts: &[PartLabelDraft], zoom: f32) -> Vec<Pa
 mod tests {
     use super::*;
 
-    fn draft(
-        reference: &str,
-        value: &str,
-        x: f32,
-        gap: f32,
-        pad: Option<Rect>,
-    ) -> PartLabelDraft {
+    fn draft(reference: &str, value: &str, x: f32, gap: f32, pad: Option<Rect>) -> PartLabelDraft {
         PartLabelDraft {
             reference: reference.into(),
             value: value.into(),
@@ -217,7 +203,10 @@ mod tests {
             value: "long_value".into(),
             ref_natural: Pos2::new(50.0, 40.0),
             val_natural: Pos2::new(50.0, 120.0),
-            pad_rects: vec![Rect::from_min_max(Pos2::new(30.0, 110.0), Pos2::new(70.0, 140.0))],
+            pad_rects: vec![Rect::from_min_max(
+                Pos2::new(30.0, 110.0),
+                Pos2::new(70.0, 140.0),
+            )],
         }];
         let plans = layout_part_labels(&tight, 10.0);
         assert!(
