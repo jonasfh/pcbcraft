@@ -490,14 +490,28 @@ impl App {
                 self.libws.page = Page::Edit;
                 self.library_load_footprint_draft(ui.ctx());
             }
-            let installed = matches!(showing, Some(Card::Installed(_)));
+            let import_tip = match showing {
+                Some(Card::Installed(_)) => t!("libws.import.tip"),
+                Some(Card::Online(p, _))
+                    if p.source == pcbcraft_library::open_library::SOURCE_NAME =>
+                {
+                    t!("library.dock.import_online.tip")
+                }
+                _ => t!("libws.import.tip"),
+            };
+            let can_import = matches!(
+                showing,
+                Some(Card::Installed(_))
+                    | Some(Card::Online(p, _))
+                        if p.source == pcbcraft_library::open_library::SOURCE_NAME
+            );
             if secondary_button(
                 ui,
                 None,
                 &t!("libws.import"),
-                &t!("libws.import.tip"),
+                &import_tip,
                 Size::Normal,
-                installed,
+                can_import,
             )
             .clicked()
                 && let Some(card) = showing.clone()
@@ -806,6 +820,22 @@ impl App {
                 {
                     self.dock_import_card(ui.ctx(), &card);
                 }
+                if matches!(
+                    card,
+                    Card::Online(p, _)
+                        if p.source == pcbcraft_library::open_library::SOURCE_NAME
+                ) && secondary_button(
+                    ui,
+                    None,
+                    &t!("libws.import"),
+                    &t!("library.dock.import_online.tip"),
+                    Size::Large,
+                    true,
+                )
+                .clicked()
+                {
+                    self.dock_import_card(ui.ctx(), &card);
+                }
                 if primary_button(
                     ui,
                     None,
@@ -957,6 +987,22 @@ impl App {
                                 true,
                             )
                             .clicked()
+                        {
+                            self.dock_import_card(ui.ctx(), &card);
+                        }
+                        if matches!(
+                            card,
+                            Card::Online(p, _)
+                                if p.source == pcbcraft_library::open_library::SOURCE_NAME
+                        ) && secondary_button(
+                            ui,
+                            None,
+                            &t!("libws.import"),
+                            &t!("library.dock.import_online.tip"),
+                            Size::Normal,
+                            true,
+                        )
+                        .clicked()
                         {
                             self.dock_import_card(ui.ctx(), &card);
                         }

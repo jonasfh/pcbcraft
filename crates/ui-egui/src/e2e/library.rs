@@ -1777,3 +1777,199 @@ fn a_newcomer_publishes_a_part_and_installs_it_from_a_registry_folder() -> Resul
     let _ = std::fs::remove_dir_all(&dest);
     Ok(())
 }
+
+fn open_online_library(
+    recorded: &str,
+) -> Result<(pcbcraft_mcp::SharedSession, App, egui::Context), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    app.region().left_tab = "library".to_owned();
+    app.tool_call("sample_design", json!({}));
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_id(&ctx, &mut app, "button:Turn on Open library")?;
+    use_recorded_library(&mut app, recorded)?;
+    Ok((shared, app, ctx))
+}
+
+fn wait_online_worker(ctx: &egui::Context, app: &mut App) {
+    waits_until(ctx, app, |app| !app.dock_worker_busy());
+}
+
+fn online_part<'a>(
+    app: &'a App,
+    mpn: &str,
+) -> Result<&'a pcbcraft_library::sources::PartResult, String> {
+    let source = app
+        .part_sources
+        .open()
+        .ok_or("the open library should be on")?;
+    let found = pcbcraft_library::sources::PartSource::search(source.as_ref(), "resistor")
+        .map_err(|e| e.to_string())?;
+    found
+        .iter()
+        .find(|p| p.mpn == mpn)
+        .ok_or_else(|| format!("the library should list {mpn}"))
+}
+
+#[test]
+fn a_newcomer_finds_a_resistor_online_and_places_it_on_the_layout() -> Result<(), String> {
+    let (shared, mut app, ctx) = open_online_library("layout-resistor")?;
+    let none = egui::Modifiers::NONE;
+    app.change_tab(Tab::Pcb);
+    frame(&ctx, &mut app, vec![], none);
+    app.part_search = "resistor".into();
+    assert!(
+        waits_for_text(&ctx, &mut app, "R_Small")?,
+        "online cards show source and licence: {}",
+        app.message
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Open library")?,
+        "the source name is on the card"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "CC-BY-SA")?,
+        "the licence is on the card"
+    );
+    let pos = control_center(
+        &ctx,
+        &mut app,
+        "button:R_Small, Open library \u{b7} CC-BY-SA #.#",
+    )?;
+    double_click_at(&ctx, &mut app, pos)?;
+    wait_online_worker(&ctx, &mut app);
+    let session = shared.lock().map_err(|_| "session")?;
+    assert_eq!(
+        session.project.board.footprints.len(),
+        1,
+        "double click on the layout places the footprint: {}",
+        app.message
+    );
+    assert_eq!(
+        session.project.components.len(),
+        1,
+        "the schematic gains the part too"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_imports_a_part_and_sees_where_its_licence_is_recorded() -> Result<(), String> {
+    let (shared, mut app, ctx) = open_online_library("import-licence")?;
+    app.part_search = "resistor".into();
+    assert!(
+        waits_for_text(&ctx, &mut app, "R_Small")?,
+        "the online list answers: {}",
+        app.message
+    );
+    let part = online_part(&app, "R_Small")?;
+    app.import_online_for_test(&ctx, part);
+    wait_online_worker(&ctx, &mut app);
+    assert!(
+        app.project
+            .library
+            .symbols
+            .iter()
+            .any(|s| s.name == "R" || s.name == "R_Small"),
+        "import adds the symbol to the project library"
+    );
+    assert!(
+        app.project
+            .library
+            .notices
+            .iter()
+            .any(|n| n.contains("CC-BY-SA")),
+        "the licence is recorded with the part: {:?}",
+        app.project.library.notices
+    );
+    app.part_search = "resistor".into();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "Imported")?,
+        "the card then shows Imported"
+    );
+    let _ = shared;
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> {
+    let (shared, mut app, ctx) = open_online_library("offline-import")?;
+    app.part_search = "resistor".into();
+    assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
+    let part = online_part(&app, "R_Small")?;
+    app.import_online_for_test(&ctx, part);
+    wait_online_worker(&ctx, &mut app);
+    let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let dir = std::env::temp_dir().join(format!(
+        "pcbcraft-open-{}-offline-import",
+        std::process::id()
+    ));
+    app.use_open_source(Box::new(sources::CacheOnly), Some(dir));
+    app.part_sources_offline_for_test(flag.clone());
+    app.part_search = "resistor".into();
+    waits_until(&ctx, &mut app, |app| app.online_settled());
+    assert!(
+        paints_text(&ctx, &mut app, "R_Small")?,
+        "cached parts still list offline"
+    );
+    let cached = online_part(&app, "R_Small")?;
+    app.import_online_for_test(&ctx, cached);
+    wait_online_worker(&ctx, &mut app);
+    assert!(
+        !app.message.contains("no connection") || app.message.contains("already"),
+        "importing a cached part does not ask for a connection: {}",
+        app.message
+    );
+    app.part_search = "zeppelin_nonexistent_xyz".into();
+    waits_until(&ctx, &mut app, |app| app.online_settled());
+    app.part_search = "STM32F103R8".into();
+    waits_until(&ctx, &mut app, |app| app.online_settled());
+    if waits_for_text(&ctx, &mut app, "STM32F103R8Tx")? {
+        let chip = online_part(&app, "STM32F103R8Tx")?;
+        app.import_online_for_test(&ctx, chip);
+        wait_online_worker(&ctx, &mut app);
+        assert!(
+            app.message.contains("no connection") || app.message.contains("not saved"),
+            "an uncached part says it needs a connection: {}",
+            app.message
+        );
+    }
+    let _ = shared;
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
+    let (shared, mut app, ctx) = open_online_library("keep-both")?;
+    let mut other = authoring::new_symbol();
+    other.name = "R".into();
+    other.pins = vec![];
+    app.run("library.symbol.upsert", json!({"definition": other}));
+    app.part_search = "resistor".into();
+    assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
+    let part = online_part(&app, "R_Small")?;
+    app.import_online_for_test(&ctx, part);
+    wait_online_worker(&ctx, &mut app);
+    assert!(
+        app.dock_import_conflict_open(),
+        "a taken name opens the choice window"
+    );
+    tap_id(&ctx, &mut app, "button:Keep both")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let names: Vec<_> = app
+        .project
+        .library
+        .symbols
+        .iter()
+        .map(|s| s.name.clone())
+        .collect();
+    assert!(
+        names.iter().any(|n| n == "R_2"),
+        "keep both adds the part under a new name: {names:?}"
+    );
+    let _ = shared;
+    Ok(())
+}

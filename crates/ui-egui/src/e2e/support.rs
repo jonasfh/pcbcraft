@@ -408,7 +408,11 @@ impl Drop for TallScope {
 /// Where the control the gate calls `id` (for example `spinbutton:Board
 /// width`) sits right now, found on a screen tall enough for the whole page
 /// so a control below the fold needs no scrolling.
-fn control_center(ctx: &egui::Context, app: &mut App, id: &str) -> Result<egui::Pos2, String> {
+pub(crate) fn control_center(
+    ctx: &egui::Context,
+    app: &mut App,
+    id: &str,
+) -> Result<egui::Pos2, String> {
     control_center_within(ctx, app, id, 0.0, f32::INFINITY)
 }
 
@@ -707,6 +711,40 @@ pub(crate) fn tap_named_holding(
             ],
             modifiers,
         );
+    }
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    Ok(())
+}
+
+/// Two quick presses at `pos`, like a double click.
+pub(crate) fn double_click_at(
+    ctx: &egui::Context,
+    app: &mut App,
+    pos: egui::Pos2,
+) -> Result<(), String> {
+    for _ in 0..2 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(pos)],
+            egui::Modifiers::NONE,
+        );
+        for pressed in [true, false] {
+            frame(
+                ctx,
+                app,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                egui::Modifiers::NONE,
+            );
+        }
     }
     frame(ctx, app, vec![], egui::Modifiers::NONE);
     Ok(())
