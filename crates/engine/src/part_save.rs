@@ -464,10 +464,27 @@ mod tests {
         )?;
 
         let sidecar_path = sidecar_path_in_folder(&personal, "SaveMe");
-        let loaded = pcbcraft_library::read_part_sidecar(&sidecar_path).map_err(Error::Invalid)?;
+        let path = sidecar_path
+            .to_str()
+            .ok_or_else(|| Error::Invalid("path".into()))?;
+        let reloaded = crate::library::read_tool(
+            &config,
+            "library.read_part_sidecar",
+            &json!({"path": path}),
+        )
+        .map_err(Error::Invalid)?;
+        let loaded: PartSidecar = serde_json::from_value(
+            reloaded
+                .get("sidecar")
+                .cloned()
+                .ok_or_else(|| Error::Invalid("sidecar missing from reload".into()))?,
+        )
+        .map_err(|e| Error::Invalid(e.to_string()))?;
         assert_eq!(loaded.fields.len(), 1);
         assert_eq!(loaded.fields[0].key, "Manufacturer");
         assert_eq!(loaded.alternates.len(), 1);
+        assert_eq!(loaded.alternates[0].mpn, "ALT-1");
+        assert_eq!(loaded.alternates[0].datasheet, "https://example.test/ds");
         assert!(
             loaded
                 .provenance
@@ -475,6 +492,118 @@ mod tests {
                 .is_some_and(|p| !p.notice.is_empty()),
             "copy out keeps a provenance notice"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn part_save_default_target_is_the_project_library() -> Result<(), Error> {
+        let mut s = Session::default();
+        s.execute(
+            "library.symbol.upsert",
+            json!({"definition": sample_symbol()}),
+            None,
+        )?;
+        let footprint = pcbcraft_library::read_footprint(
+            "(footprint SaveMeFP (layer F.Cu) (pad 1 smd rect (at 0 0) (size 1 1) (layers F.Cu)))",
+        )
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+        s.execute(
+            "library.footprint.upsert",
+            json!({"definition": footprint}),
+            None,
+        )?;
+        s.execute(
+            "component.place_custom",
+            json!({"name":"SaveMe","position":{"x":10,"y":10},"reference":"U1","value":"TEST"}),
+            None,
+        )?;
+        let id = s.project.components[0].id;
+        s.execute(
+            "footprint.assign_custom",
+            json!({"id": id, "name":"SaveMeFP"}),
+            None,
+        )?;
+        let out = s.execute(
+            "part.save",
+            json!({"id": id, "alternates":[{"manufacturer":"AltCo","mpn":"1"}]}),
+            None,
+        )?;
+        assert_eq!(
+            out.get("result")
+                .and_then(|v| v.get("target"))
+                .and_then(|v| v.as_str()),
+            Some("project")
+        );
+        assert_eq!(s.project.library.part_sidecars.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn part_save_target_parameter_routes_each_destination() -> Result<(), Error> {
+        let _dir = TestDirectory::new().map_err(Error::Invalid)?;
+        let personal = _dir.path.join("personal");
+        let shared = _dir.path.join("shared");
+        for path in [&personal, &shared] {
+            std::fs::create_dir_all(path).map_err(|e| Error::Invalid(e.to_string()))?;
+        }
+        let config = UserConfig::in_folder(_dir.path.join("config"));
+        for (path, role) in [(&personal, "personal"), (&shared, "shared")] {
+            let path_str = path
+                .to_str()
+                .ok_or_else(|| Error::Invalid("path".into()))?;
+            add_folder(&config, path_str, None).map_err(Error::Invalid)?;
+            set_source_role(&config, path_str, Some(role)).map_err(Error::Invalid)?;
+        }
+
+        let mut s = Session {
+            config: config.clone(),
+            ..Session::default()
+        };
+        s.execute(
+            "library.symbol.upsert",
+            json!({"definition": sample_symbol()}),
+            None,
+        )?;
+        let footprint = pcbcraft_library::read_footprint(
+            "(footprint SaveMeFP (layer F.Cu) (pad 1 smd rect (at 0 0) (size 1 1) (layers F.Cu)))",
+        )
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+        s.execute(
+            "library.footprint.upsert",
+            json!({"definition": footprint}),
+            None,
+        )?;
+        s.execute(
+            "component.place_custom",
+            json!({"name":"SaveMe","position":{"x":10,"y":10},"reference":"U1"}),
+            None,
+        )?;
+        let id = s.project.components[0].id;
+        s.execute(
+            "footprint.assign_custom",
+            json!({"id": id, "name":"SaveMeFP"}),
+            None,
+        )?;
+
+        let target_field = |out: &Value| {
+            out.get("result")
+                .and_then(|v| v.get("target"))
+                .and_then(|v| v.as_str())
+        };
+        let project = s.execute("part.save", json!({"id": id, "target": "project"}), None)?;
+        assert_eq!(target_field(&project), Some("project"));
+        let personal_out = s.execute(
+            "part.save",
+            json!({"id": id, "target": "personal"}),
+            None,
+        )?;
+        assert_eq!(target_field(&personal_out), Some("personal"));
+        let shared_out = s.execute(
+            "part.save",
+            json!({"id": id, "target": "shared"}),
+            None,
+        )?;
+        assert_eq!(target_field(&shared_out), Some("shared"));
         Ok(())
     }
 
