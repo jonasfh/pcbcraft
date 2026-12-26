@@ -183,7 +183,7 @@ fn a_newcomer_is_not_told_their_last_session_came_back_from_garbage_storage() ->
 {
     let demo = pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?;
     let mut storage = MemoryStorage::default();
-    storage.set_string("recovery".into(), "not a design".into());
+    storage.set_string("recovery", "not a design".into());
     let mut app = App::create(
         pcbcraft_mcp::shared(demo),
         Preferences::default(),
