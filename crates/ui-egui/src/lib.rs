@@ -3199,7 +3199,7 @@ impl App {
                     let apply = ui
                         .button(t!("board.stackup_section.apply"))
                         .on_hover_text(t!("board.stackup_section.apply.tip"))
-                        .named(t!("board.stackup_section.apply.name"))
+                        .named(&t!("board.stackup_section.apply.name"))
                         .clicked();
                     let cancel = ui
                         .tap_button(t!("board.stackup_section.cancel"))
