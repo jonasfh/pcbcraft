@@ -2442,8 +2442,8 @@ fn step_path_is_exchange(path: &str) -> bool {
     )
 }
 
-/// Export the board as an AP214 STEP file: the outline and every placed pad
-/// as a solid prism, plus one box solid per placed part, in millimetres.
+/// Export the board as an AP214 STEP file: one solid for the outline and
+/// pads, plus one box solid per placed part, in millimetres.
 pub fn step_board(p: &Project) -> Result<String, String> {
     Ok(step_board_with_models(p, &|_| None)?.text)
 }
@@ -2485,7 +2485,8 @@ pub fn step_board_with_models(
     ))?;
     doc.add("SHAPE_DEFINITION_REPRESENTATION(#5,#6)")?;
     let mut items = vec![base];
-    items.extend(doc.prism(&outline, depth)?);
+    let mut board_faces = Vec::new();
+    board_faces.extend(doc.prism(&outline, depth)?);
     for footprint in &p.board.footprints {
         for pad in &footprint.pads {
             let ring: Vec<Point> = pad
@@ -2493,8 +2494,13 @@ pub fn step_board_with_models(
                 .into_iter()
                 .map(|pos| footprint.position.offset(pos.rotate(-footprint.rotation)))
                 .collect();
-            items.extend(doc.prism(&ring, depth)?);
+            board_faces.extend(doc.prism(&ring, depth)?);
         }
+    }
+    if !board_faces.is_empty() {
+        let listed: Vec<String> = board_faces.iter().map(|f| format!("#{f}")).collect();
+        let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
+        items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('BOARD',#{shell})"))?);
     }
     let mut notes = Vec::new();
     let refs: BTreeMap<u64, &pcbcraft_doc::Component> =
@@ -2520,8 +2526,7 @@ pub fn step_board_with_models(
                     let text = String::from_utf8_lossy(&bytes).into_owned();
                     match step_merge::parse_exchange(&text) {
                         Ok(exchange) => {
-                            let mut model = model.clone();
-                            model.offset = [0.0; 3];
+                            let model = model.clone();
                             let matrix = model_matrix(
                                 &model,
                                 fp.position,
@@ -10570,6 +10575,156 @@ mod tests {
         .unwrap_or_default()
     }
 
+    fn step_data_section(step: &str) -> Result<&str, String> {
+        step.split_once("DATA;\n")
+            .ok_or("data section missing")?
+            .1
+            .split_once("ENDSEC;")
+            .ok_or("data section unterminated")
+            .map(|(body, _)| body)
+    }
+
+    fn step_entity_map(data: &str) -> BTreeMap<u32, String> {
+        let mut map = BTreeMap::new();
+        for line in data.lines() {
+            let Some(rest) = line.strip_prefix('#') else {
+                continue;
+            };
+            let (id_text, body) = match rest.split_once(' ') {
+                Some(pair) => pair,
+                None => continue,
+            };
+            let Ok(id) = id_text.parse::<u32>() else {
+                continue;
+            };
+            let body = body.strip_prefix('=').unwrap_or(body).trim();
+            let body = body.strip_suffix(';').unwrap_or(body);
+            map.insert(id, body.to_string());
+        }
+        map
+    }
+
+    fn step_ref_after(hash: &str, body: &str) -> Result<u32, String> {
+        let start = body
+            .find(hash)
+            .ok_or_else(|| format!("reference {hash} missing"))?
+            + 1;
+        let digits: String = body[start..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        digits
+            .parse()
+            .map_err(|_| format!("bad reference after {hash}"))
+    }
+
+    fn step_coords_triple(body: &str) -> Result<[f64; 3], String> {
+        let open = body
+            .rfind('(')
+            .ok_or("coordinates missing")?
+            + 1;
+        let close = body
+            .rfind(')')
+            .ok_or("coordinates missing")?;
+        let parts: Vec<f64> = body[open..close]
+            .split(',')
+            .map(|s| s.trim().parse().map_err(|_| "bad coordinate"))
+            .collect::<Result<_, _>>()?;
+        if parts.len() != 3 {
+            return Err("expected three coordinates".into());
+        }
+        Ok([parts[0], parts[1], parts[2]])
+    }
+
+    fn step_axis2_placement(
+        map: &BTreeMap<u32, String>,
+        id: u32,
+    ) -> Result<([f64; 3], [f64; 3], [f64; 3]), String> {
+        let body = map.get(&id).ok_or("placement entity missing")?;
+        let point = step_ref_after('#', body)?;
+        let after_point = body
+            .split_once(&format!("#{point}"))
+            .ok_or("placement point missing")?
+            .1;
+        let z_axis = step_ref_after('#', after_point)?;
+        let after_z = after_point
+            .split_once(&format!("#{z_axis}"))
+            .ok_or("placement axis missing")?
+            .1;
+        let x_axis = step_ref_after('#', after_z)?;
+        Ok((
+            step_coords_triple(map.get(&point).ok_or("point missing")?)?,
+            step_coords_triple(map.get(&z_axis).ok_or("z axis missing")?)?,
+            step_coords_triple(map.get(&x_axis).ok_or("x axis missing")?)?,
+        ))
+    }
+
+    fn step_occurrence_local_placement(
+        step: &str,
+        part: &str,
+    ) -> Result<([f64; 3], [f64; 3], [f64; 3]), String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let marker = format!("NEXT_ASSEMBLY_USAGE_OCCURRENCE('{part}'");
+        let occurrence = map
+            .values()
+            .find(|body| body.starts_with(&marker))
+            .ok_or("occurrence missing")?;
+        let context_text = occurrence
+            .trim_end_matches(')')
+            .rsplit(',')
+            .next()
+            .ok_or("context reference missing")?
+            .trim()
+            .trim_start_matches('#');
+        let context: u32 = context_text
+            .parse()
+            .map_err(|_| "bad context reference")?;
+        let context_body = map.get(&context).ok_or("context entity missing")?;
+        let transform_text = context_body
+            .trim_end_matches(')')
+            .rsplit(',')
+            .next()
+            .ok_or("transform reference missing")?
+            .trim()
+            .trim_start_matches('#');
+        let transform: u32 = transform_text
+            .parse()
+            .map_err(|_| "bad transform reference")?;
+        let transform_body = map.get(&transform).ok_or("transform entity missing")?;
+        let local_text = transform_body
+            .split(',')
+            .nth(1)
+            .ok_or("local placement missing")?
+            .trim()
+            .trim_start_matches('#');
+        let local: u32 = local_text
+            .parse()
+            .map_err(|_| "bad local placement reference")?;
+        step_axis2_placement(&map, local)
+    }
+
+    fn normalize3(v: [f64; 3]) -> [f64; 3] {
+        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if len < 1e-12 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [v[0] / len, v[1] / len, v[2] / len]
+        }
+    }
+
+    fn assert_close3(label: &str, got: [f64; 3], want: [f64; 3]) -> Result<(), String> {
+        for index in 0..3 {
+            if (got[index] - want[index]).abs() > 1e-3 {
+                return Err(format!(
+                    "{label}: got {:?} want {:?}",
+                    got, want
+                ));
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn step_board_without_models_is_byte_identical_to_before() -> Result<(), String> {
         let project = real_library_project()?;
@@ -10585,8 +10740,8 @@ mod tests {
         let export = step_board_with_models(&project, &|_| None)?;
         assert_eq!(
             export.text.matches("MANIFOLD_SOLID_BREP(").count(),
-            2,
-            "both parts stay boxes when no file loads"
+            3,
+            "board solid plus both parts stay boxes when no file loads"
         );
         assert!(
             export.notes.iter().any(|n| n.starts_with("R2:")),
@@ -10599,11 +10754,36 @@ mod tests {
     #[test]
     fn step_board_places_a_model_with_the_footprint_matrix() -> Result<(), String> {
         let mut project = two_part_project(false, 90.0)?;
-        if let Some(lib) = project.components[1].library_footprint.as_mut()
+        if let Some(lib) = project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_mut())
             && let Some(model) = lib.definition.model.as_mut()
         {
             model.path = "offset_box.step".into();
+            model.offset = [1.0, 2.0, 0.5];
         }
+        let footprint = project
+            .board
+            .footprints
+            .iter()
+            .find(|fp| {
+                project
+                    .components
+                    .iter()
+                    .any(|c| c.id == fp.component && c.reference == "R2")
+            })
+            .ok_or("R2 footprint missing")?
+            .clone();
+        let model = project
+            .components
+            .iter()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_ref())
+            .and_then(|l| l.definition.model.as_ref())
+            .ok_or("R2 model missing")?
+            .clone();
         let bytes = fixture_bytes("offset_box.step");
         let export = step_board_with_models(&project, &|path| {
             if path.ends_with("offset_box.step") {
@@ -10620,10 +10800,33 @@ mod tests {
             export.text.contains("PRODUCT('R2'"),
             "the vendor body keeps a product entry for R2"
         );
-        assert!(
-            export.text.matches("MANIFOLD_SOLID_BREP(").count() >= 2,
-            "R1 stays a box while R2 uses the vendor solid"
+        assert_eq!(
+            export.text.matches("MANIFOLD_SOLID_BREP(").count(),
+            3,
+            "board solid, R1 box, and the vendor solid for R2"
         );
+        let matrix = model_matrix(
+            &model,
+            footprint.position,
+            footprint.rotation,
+            false,
+            project.board.thickness,
+        );
+        let (origin, z_axis, x_axis) = step_occurrence_local_placement(&export.text, "R2")?;
+        let want_origin = apply_matrix(&matrix, [0.0, 0.0, 0.0]);
+        assert_close3("occurrence origin", origin, want_origin)?;
+        let want_z = normalize3([
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[0] - want_origin[0],
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[1] - want_origin[1],
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[2] - want_origin[2],
+        ]);
+        let want_x = normalize3([
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[0] - want_origin[0],
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[1] - want_origin[1],
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[2] - want_origin[2],
+        ]);
+        assert_close3("occurrence z axis", z_axis, want_z)?;
+        assert_close3("occurrence x axis", x_axis, want_x)?;
         Ok(())
     }
 
@@ -10633,9 +10836,10 @@ mod tests {
         let step = step_board(&project)?;
         assert_eq!(
             step.matches("MANIFOLD_SOLID_BREP(").count(),
-            2,
-            "one solid for each placed part"
+            3,
+            "board solid plus one solid for each placed part"
         );
+        assert!(step.contains("MANIFOLD_SOLID_BREP('BOARD',"));
         assert!(step.contains("MANIFOLD_SOLID_BREP('R1',"));
         assert!(step.contains("MANIFOLD_SOLID_BREP('R2',"));
         let boxes = part_bodies::part_boxes(&project);
@@ -10714,7 +10918,7 @@ mod tests {
         assert!(with.contains(&f64s(top)), "body tops are written");
         // The parts' pads are the only other solids besides the bodies.
         let step = step_board(&project)?;
-        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 2);
+        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 3);
         Ok(())
     }
 
@@ -10724,8 +10928,9 @@ mod tests {
         project.board.width = 40.0;
         project.board.height = 30.0;
         let step = step_board(&project)?;
-        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 0);
-        assert_eq!(step.matches("CLOSED_SHELL(").count(), 0);
+        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 1);
+        assert_eq!(step.matches("CLOSED_SHELL(").count(), 1);
+        assert!(step.contains("MANIFOLD_SOLID_BREP('BOARD',"));
         assert_eq!(
             step.matches("ADVANCED_FACE(").count(),
             6,
