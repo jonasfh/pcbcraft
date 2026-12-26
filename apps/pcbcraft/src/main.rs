@@ -8,6 +8,12 @@
 //! - crates/mcp/src/lib.rs (`--control` bridge)
 //! - apps/pcbcraft/src/providers.rs
 
+// Release builds on Windows are a window program, so no console opens behind it.
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
+
 mod distributor_http;
 mod host;
 // The transport behind the Library tab's Online source. Its background read and
