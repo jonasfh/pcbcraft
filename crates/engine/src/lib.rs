@@ -41993,10 +41993,8 @@ mod tests {
     #[test]
     fn assembly_and_fabrication_kinds_run_as_output_jobs() -> Result<(), Error> {
         let mut s = Session::sample()?;
-        let directory = std::env::temp_dir().join(format!(
-            "pcbcraft-job-drawings-{}",
-            std::process::id()
-        ));
+        let directory =
+            std::env::temp_dir().join(format!("pcbcraft-job-drawings-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&directory);
         s.execute(
             "output_job.add",

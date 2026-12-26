@@ -856,6 +856,53 @@ mod tests {
     }
 
     #[test]
+    fn documentation_package_renders_both_assembly_drawing_pdfs() -> Result<(), String> {
+        let def = bundled_packages()
+            .iter()
+            .find(|d| d.id == "documentation")
+            .cloned()
+            .ok_or("missing")?;
+        let a = availability(&def)?;
+        assert!(
+            a.available,
+            "the documentation package is available: {}",
+            a.reasons.join("; ")
+        );
+        let p = Project {
+            name: "TestBoard".into(),
+            ..Project::default()
+        };
+        let out = build_package(&p, &def, None)?;
+        let top_name = out
+            .entries
+            .iter()
+            .find(|e| e.contains("assembly-top"))
+            .ok_or("entries name the top assembly drawing")?;
+        let bottom_name = out
+            .entries
+            .iter()
+            .find(|e| e.contains("assembly-bottom"))
+            .ok_or("entries name the bottom assembly drawing")?;
+        let archive = out
+            .files
+            .iter()
+            .find(|(name, _)| name.ends_with("-docs-A.zip"))
+            .map(|(_, bytes)| bytes.as_slice())
+            .ok_or("the documentation archive was written")?;
+        let top = crate::stored_zip_entry(archive, top_name)?;
+        let bottom = crate::stored_zip_entry(archive, bottom_name)?;
+        assert!(
+            top.starts_with(b"%PDF-1.4"),
+            "top assembly drawing is a PDF"
+        );
+        assert!(
+            bottom.starts_with(b"%PDF-1.4"),
+            "bottom assembly drawing is a PDF"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn the_workbook_package_renders_a_spreadsheet_and_a_grouped_list() -> Result<(), String> {
         let def = bundled_packages()
             .iter()

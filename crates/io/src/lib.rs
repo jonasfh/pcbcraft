@@ -115,6 +115,7 @@ mod cam_shapes;
 mod compliance_report;
 mod gcode_stats;
 mod snapmaker;
+pub use assembly_drawing::{assembly_drawing_pdfs, drawing_svg as assembly_drawing_svg};
 /// Assembly house profiles for centroid files and Gerber component layers.
 /// # Dependencies
 /// - crates/io/src/assembly_profiles.rs
@@ -194,7 +195,6 @@ pub use export_validate::{
     stored_zip_entry, stored_zip_entry_names, validate_fabrication_package_file,
     validate_ipc2581_document, validate_odb_package,
 };
-pub use assembly_drawing::{assembly_drawing_pdfs, drawing_svg as assembly_drawing_svg};
 pub use fab_drawing::{fab_drawing_pdf, fab_drawing_svg};
 pub use fab_export::{DrillFunction, via_mask_opening, via_mask_opening_on_face};
 pub use firmware_target::{firmware_config_compare, firmware_target_files};
@@ -1530,9 +1530,7 @@ fn pdf_literal_escape(value: &str) -> String {
 pub fn pdf_document(p: &Project, view: &str) -> Result<Vec<u8>, String> {
     p.validate()?;
     if !vector_plot_view_allowed(view) {
-        return Err(
-            "view must be pcb, schematic, assembly-top, assembly-bottom, or fab".into(),
-        );
+        return Err("view must be pcb, schematic, assembly-top, assembly-bottom, or fab".into());
     }
     if view == "fab" {
         return fab_drawing_pdf(p);
@@ -1633,9 +1631,7 @@ pub fn postscript(p: &Project, view: &str) -> Result<String, String> {
         return Err("fab view is available as PDF and SVG only".into());
     }
     if !vector_plot_view_allowed(view) {
-        return Err(
-            "view must be pcb, schematic, assembly-top, or assembly-bottom".into(),
-        );
+        return Err("view must be pcb, schematic, assembly-top, or assembly-bottom".into());
     }
     let content_bounds = vector_plot_content_bounds(p, view);
     let frame_layout = uses_drawing_frame(p, view)
@@ -1786,9 +1782,7 @@ pub fn hpgl_plot(p: &Project, view: &str) -> Result<String, String> {
         return Err("fab view is available as PDF and SVG only".into());
     }
     if !vector_plot_view_allowed(view) {
-        return Err(
-            "view must be pcb, schematic, assembly-top, or assembly-bottom".into(),
-        );
+        return Err("view must be pcb, schematic, assembly-top, or assembly-bottom".into());
     }
     let content_bounds = vector_plot_content_bounds(p, view);
     let frame_layout = uses_drawing_frame(p, view)
@@ -6821,9 +6815,7 @@ pub fn svg(p: &Project, view: &str) -> Result<String, String> {
         return fab_drawing_svg(p);
     }
     if view != "pcb" && view != "schematic" {
-        return Err(
-            "view must be pcb, schematic, assembly-top, assembly-bottom, or fab".into(),
-        );
+        return Err("view must be pcb, schematic, assembly-top, assembly-bottom, or fab".into());
     }
     let (min, max) = preview_bounds(p, view);
     let frame_layout = (view == "schematic" && uses_drawing_frame(p, view))
@@ -10284,14 +10276,6 @@ mod tests {
                 pdf.windows(6).any(|w| w == b"%%EOF\n"),
                 "{view}: the file ends with EOF"
             );
-            if view == "fab" {
-                continue;
-            }
-            if assembly_drawing::view_is_assembly(view) {
-                let text = String::from_utf8(pdf).map_err(|_| "PDFs are ASCII")?;
-                assert!(text.contains("BT /F1"), "{view}: text operators are present");
-                continue;
-            }
             let text = String::from_utf8(pdf.clone()).map_err(|_| "PDFs are ASCII")?;
             let xref_at = text.find("\nxref\n").map(|at| at + 1).unwrap_or(usize::MAX);
             let stated: usize = text
@@ -10334,7 +10318,7 @@ mod tests {
                     text.contains("(GND \\(pour\\) 100%)"),
                     "board text lands on the page with brackets escaped"
                 );
-            } else {
+            } else if view == "schematic" {
                 assert!(
                     text.contains("({GND})"),
                     "the schematic page draws the global label"

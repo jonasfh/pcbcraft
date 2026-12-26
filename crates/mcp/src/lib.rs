@@ -2949,10 +2949,7 @@ mod tests {
             assert_eq!(out.get("isError"), Some(&json!(false)), "{view}");
             let bytes = std::fs::read(directory.path().join(format!("pcb-{view}.pdf")))
                 .map_err(|e| e.to_string())?;
-            assert!(
-                bytes.starts_with(b"%PDF-1.4"),
-                "the {view} file is a PDF"
-            );
+            assert!(bytes.starts_with(b"%PDF-1.4"), "the {view} file is a PDF");
         }
         Ok(())
     }
