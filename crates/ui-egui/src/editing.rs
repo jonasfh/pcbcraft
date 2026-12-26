@@ -413,7 +413,9 @@ impl App {
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                ui.set_enabled(enabled);
+                if !enabled {
+                    ui.disable();
+                }
                 let button = ui.add(
                     egui::Button::new(label)
                         .frame(false)

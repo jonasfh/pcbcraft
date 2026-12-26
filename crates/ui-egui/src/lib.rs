@@ -4301,7 +4301,7 @@ impl App {
                                     self.home_open = false;
                                     self.change_tab(Tab::Schematic);
                                 }
-                                ui.close_menu();
+                                ui.close();
                             }
                         }
                     })
@@ -4351,7 +4351,7 @@ impl App {
                 muted,
                 &t!("menu.file.generate_fabrication"),
                 "",
-                if artifacts {
+                &if artifacts {
                     t!("menu.file.generate_fabrication.tip")
                 } else {
                     t!("menu.file.generate_fabrication.none")

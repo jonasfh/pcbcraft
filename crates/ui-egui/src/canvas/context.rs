@@ -20,7 +20,7 @@ use crate::ui_kit::menu_icons as glyph;
 
 /// What picking a row of the canvas menu does.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum CanvasAct {
+pub(crate) enum CanvasAct {
     FitView,
     Paste,
     ClearSelection,

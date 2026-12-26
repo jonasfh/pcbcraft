@@ -99,6 +99,14 @@ impl App {
             .map(|f| f.id)
     }
 
+    /// Rows for the canvas menu when two or more objects are selected.
+    pub(super) fn align_context_rows() -> Vec<Entry<CanvasAct>> {
+        MODES
+            .into_iter()
+            .map(|(label, mode, tip)| Item::new(CanvasAct::Align(mode), label, tip).into())
+            .collect()
+    }
+
     /// Run one align or distribute mode on the selection.
     ///
     /// # Rules
@@ -107,14 +115,6 @@ impl App {
     /// `align.distribute` in ../../engine/src/lib.rs.
     /// # Do not
     /// Move objects here; the engine owns the geometry.
-    /// Rows for the canvas menu when two or more objects are selected.
-    pub(super) fn align_context_rows() -> Vec<Entry<CanvasAct>> {
-        MODES
-            .iter()
-            .map(|(label, mode, tip)| Item::new(CanvasAct::Align(mode), *label, *tip).into())
-            .collect()
-    }
-
     pub(super) fn align_selection(&mut self, mode: &str) {
         let ids = self.selection();
         if ids.len() < 2 {
@@ -122,45 +122,6 @@ impl App {
             return;
         }
         self.run("align.distribute", json!({"ids": ids, "mode": mode}));
-    }
-
-    /// Align and Distribute entries for the Edit menu.
-    pub(super) fn arrange_menu(&mut self, ui: &mut egui::Ui) {
-        let enough = self.selection().len() >= 2;
-        ui.menu_button("Align and distribute", |ui| {
-            for (label, mode, tip) in MODES {
-                if mode == "distribute_x" {
-                    ui.separator();
-                }
-                if ui
-                    .add_enabled(enough, egui::Button::new(label))
-                    .on_hover_text(tip)
-                    .on_disabled_hover_text("Select at least two objects first.")
-                    .clicked()
-                {
-                    self.align_selection(mode);
-                    ui.close();
-                }
-            }
-        })
-        .response
-        .on_hover_text("Line up or space out the selected objects. Needs two or more.");
-        let layout = self.tab == Tab::Pcb;
-        let source = self.array_source();
-        if ui
-            .add_enabled(layout && source.is_some(), egui::Button::new("Array..."))
-            .on_hover_text("Make rows and columns of copies of the selected part.")
-            .on_disabled_hover_text(if layout {
-                "Select a part on the board first."
-            } else {
-                "Arrays work on the Layout tab only."
-            })
-            .clicked()
-        {
-            self.open_array_dialog();
-            ui.close();
-        }
-        self.round_corners_menu_item(ui);
     }
 
     /// Open the array dialog with a pitch just wider than the part.
