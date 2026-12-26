@@ -269,6 +269,12 @@ rail (for example 3.3 V within 5 percent on the supply of a part), place the pro
 `pass` or `fail` through these same commands, with nothing added for it. The check is DC only and
 follows `sim.dc`.
 
+## Transient simulation
+
+`sim.tran` is listed with its parameters (`t_end`, `step`, `method`, `probes`) and their bounds,
+but it is not built yet (#482): a call inside the bounds returns an error that says so. No
+waveform is produced until then.
+
 ## Limits
 
 MCP messages are capped at 1 MiB. The live bridge is loopback-only trusted
