@@ -338,20 +338,6 @@ pub(crate) fn replay_frame(
     output
 }
 
-/// Every interactive control the last frame published to assistive
-/// technology, as `(Role label, screen rectangle)`.
-///
-/// Why: the target-size walk must see all widgets, including ones no test
-/// knows by name, and the accessibility tree is the one place egui lists them.
-///
-/// # Rules
-/// - Runs two frames so the tree is complete; only roles a pointer can press.
-///
-/// # Dependencies
-/// - `crates/ui-egui/src/target_size.rs` consumes the result.
-///
-/// # Do not
-/// - Use it to find text; it returns controls only.
 /// Fail when any interactive AccessKit node in this frame has an empty name.
 pub(crate) fn assert_named_accesskit_nodes(output: &egui::FullOutput) -> Result<(), String> {
     let mut unnamed = Vec::new();
@@ -400,6 +386,46 @@ pub(crate) fn select_first_via(app: &mut App) -> Result<(), String> {
     Ok(())
 }
 
+/// Two saved assistant connections so the connection picker is on screen.
+pub(crate) fn seed_assistant_connection_picker(app: &mut App) {
+    use pcbcraft_assistant::{Connection, Protocol};
+    app.preferences.assistant_connections = vec![
+        Connection {
+            id: "conn-a".into(),
+            name: "First server".into(),
+            protocol: Protocol::OpenAi,
+            base_url: "http://localhost:11434/v1".into(),
+            model: "m".into(),
+            has_key: false,
+            images: false,
+        },
+        Connection {
+            id: "conn-b".into(),
+            name: "Second server".into(),
+            protocol: Protocol::OpenAi,
+            base_url: "http://localhost:8080/v1".into(),
+            model: "m".into(),
+            has_key: false,
+            images: false,
+        },
+    ];
+    app.preferences.assistant_default = "conn-a".into();
+}
+
+/// Every interactive control the last frame published to assistive
+/// technology, as `(Role label, screen rectangle)`.
+///
+/// Why: the target-size walk must see all widgets, including ones no test
+/// knows by name, and the accessibility tree is the one place egui lists them.
+///
+/// # Rules
+/// - Runs two frames so the tree is complete; only roles a pointer can press.
+///
+/// # Dependencies
+/// - `crates/ui-egui/src/target_size.rs` consumes the result.
+///
+/// # Do not
+/// - Use it to find text; it returns controls only.
 pub(crate) fn interactive_rects(ctx: &egui::Context, app: &mut App) -> Vec<(String, Rect)> {
     use egui::accesskit::Role;
     ctx.enable_accesskit();

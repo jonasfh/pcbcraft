@@ -340,7 +340,7 @@ fn pad_shape_controls(ui: &mut egui::Ui, pad: &mut FootprintPad) {
                 }
             })
             .response,
-        "Pad shape",
+        &t!("library.library_editor.pad_shape"),
     );
     if before != pad.shape {
         if pad.shape == "chamfered" && pad.chamfer.is_none() {

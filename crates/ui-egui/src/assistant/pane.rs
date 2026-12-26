@@ -247,7 +247,7 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
                     }
                 })
                 .response
-                .named("Assistant connection")
+                .named(&text::connection())
                 .on_hover_text(text::switch_tip());
             if let Some(id) = chosen {
                 app.preferences.assistant_default = id;

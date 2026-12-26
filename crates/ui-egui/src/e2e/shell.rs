@@ -1436,9 +1436,7 @@ fn a_newcomer_reaches_the_view_tabs_with_a_few_tab_presses() -> Result<(), Strin
             return Ok(());
         }
     }
-    Err(format!(
-        "Tab did not reach a workbench tab in 15 presses on the Layout page"
-    ))
+    Err("Tab did not reach a workbench tab in 15 presses on the Layout page".to_owned())
 }
 
 #[test]
@@ -1543,10 +1541,48 @@ fn unnamed_by_role() -> Result<Vec<(String, usize)>, String> {
 
 #[test]
 fn every_interactive_accesskit_node_has_a_name_on_each_tab() -> Result<(), String> {
-    every_interactive_control_has_an_accessible_name()?;
+    for lower in [0u8, 1u8] {
+        for tab in [
+            Tab::Files,
+            Tab::Schematic,
+            Tab::Pcb,
+            Tab::Board3d,
+            Tab::Rules,
+            Tab::Checks,
+            Tab::Settings,
+        ] {
+            let (ctx, mut app) = practice_app();
+            app.preferences.aside_lower_tab = lower;
+            if lower == 1 {
+                seed_assistant_connection_picker(&mut app);
+            }
+            app.change_tab(tab);
+            if tab == Tab::Pcb {
+                select_first_via(&mut app)?;
+            }
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            if a11y::audit::nodes(&out).is_empty() {
+                return Err(format!("{tab:?} exposes no controls to a screen reader"));
+            }
+            assert_named_accesskit_nodes(&out)?;
+        }
+    }
     let (ctx, mut app) = practice_app();
-    app.change_tab(Tab::Pcb);
-    select_first_via(&mut app)?;
+    app.home_open = true;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_named_accesskit_nodes(&out)?;
+
+    let (_shared, mut app, ctx) = authoring::tests::editor("footprint-editor")?;
+    authoring::tests::tap(&ctx, &mut app, "Pad 1 · thru_hole")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_named_accesskit_nodes(&out)?;
+    TALL_SCREEN.with(|tall| tall.set(false));
+
+    let (ctx, mut app) = practice_app();
+    app.open_dialog(file_dialogs::Mode::Export, Some("bom"), None, vec![]);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_named_accesskit_nodes(&out)?;
