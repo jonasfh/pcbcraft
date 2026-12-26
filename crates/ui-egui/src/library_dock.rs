@@ -6,7 +6,7 @@
 //! - Load installed libraries on a worker. Debounce typing. Drop stale replies.
 //! - Show built-in and project parts until the person types or picks a category.
 //! - Keep filters in `App::dock`. Hide a set from this list only.
-//! - Dragging a card places the symbol or footprint as one undo step (`part.place`). An installed part is copied into the project library.
+//! - Dragging a card places the symbol or footprint as one undo step (`part.place`). An installed part is copied into the project library. While the pointer is over the schematic, `canvas.rs` paints a ghost outline at the snapped drop point.
 //! - Cache footprint cards as top-view textures. Store favourites in preferences. Rank typed searches with `library_rank`.
 //!
 //! # Dependencies
@@ -1687,6 +1687,64 @@ impl App {
         false
     }
 
+    /// Paint the symbol outline for a library card being dragged over the
+    /// schematic, centred on the grid-snapped drop point.
+    ///
+    /// # Rules
+    /// - Uses the same paths and painters as the armed placement ghost.
+    /// - Draws nothing when the symbol is not ready yet.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/canvas/ghost.rs (`ghost_tint`)
+    /// - crates/ui-egui/src/library.rs (`library_geometry_paths`, `paint_library_paths`)
+    pub(crate) fn paint_library_dock_drag_ghost(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        camera: Camera,
+        card: &Card,
+        at: Point,
+    ) {
+        let tint = self.ghost_tint();
+        match card {
+            Card::BuiltIn(kind, _) => {
+                if let Some(part) = pcbcraft_doc::component_template(kind, 0, String::new(), at) {
+                    for view in part.schematic_views() {
+                        self.symbol(painter, rect, camera, &view, false, true);
+                    }
+                }
+            }
+            Card::Project(d) => {
+                let paths = library::library_geometry_paths(Some(d), None, 1);
+                let moved: Vec<Vec<Point>> = paths
+                    .iter()
+                    .map(|path| path.iter().map(|p| p.offset(at)).collect())
+                    .collect();
+                library::paint_library_paths(painter, rect, camera, &moved, tint);
+            }
+            Card::Installed(i) => {
+                let key = format!("installed/{}/{}", i.path, i.name);
+                if let Some(paths) = self.dock.drawings.get(&key) {
+                    let moved: Vec<Vec<Point>> = paths
+                        .iter()
+                        .map(|path| path.iter().map(|p| p.offset(at)).collect())
+                        .collect();
+                    library::paint_library_paths(painter, rect, camera, &moved, tint);
+                }
+            }
+            Card::Online(p, _) => {
+                let key = format!("online/{}", p.sku);
+                if let Some(paths) = self.dock.drawings.get(&key) {
+                    let moved: Vec<Vec<Point>> = paths
+                        .iter()
+                        .map(|path| path.iter().map(|p| p.offset(at)).collect())
+                        .collect();
+                    library::paint_library_paths(painter, rect, camera, &moved, tint);
+                }
+            }
+        }
+    }
+
     /// Draw the card's footprint picture inside `rect`. Returns false while
     /// the footprint is unknown or still being looked up.
     ///
@@ -2067,30 +2125,6 @@ impl App {
         }
         if response.dragged() {
             response.dnd_set_drag_payload(json!({"kind": "dock_part", "name": facts.name}));
-            if let Some(pointer) = ui.input(|i| i.pointer.interact_pos()) {
-                let layer = egui::LayerId::new(
-                    egui::Order::Tooltip,
-                    egui::Id::new("library-dock-drag-ghost"),
-                );
-                let ghost = ui.ctx().layer_painter(layer);
-                let galley = ghost.layout_no_wrap(
-                    facts.name.clone(),
-                    crate::fonts::Role::Body.font(),
-                    ui.visuals().strong_text_color(),
-                );
-                let pill = Rect::from_min_size(
-                    pointer + egui::vec2(12.0, 12.0),
-                    galley.size() + egui::vec2(16.0, 8.0),
-                );
-                ghost.rect_filled(pill, 6.0, self.surface());
-                ghost.rect_stroke(
-                    pill,
-                    6.0,
-                    Stroke::new(1.0, accent),
-                    egui::StrokeKind::Inside,
-                );
-                ghost.galley(pill.min + egui::vec2(8.0, 4.0), galley, Color32::WHITE);
-            }
         }
         if action.is_none() && response.double_clicked() && self.tab == Tab::Library {
             self.library_open_part(ui.ctx(), card);
