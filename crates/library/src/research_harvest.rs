@@ -14,6 +14,7 @@
 //! - Treat distributor mirrors as acceptable datasheet sources.
 
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::Path;
 
 /// Counts produced when the harvest tree passes every check.
@@ -73,12 +74,12 @@ pub fn verify_research_library_harvest(root: &Path) -> Result<ResearchHarvestSum
         if !pdf.is_file() {
             return Err(format!("stored PDF missing at {}", row.path));
         }
-        let head = std::fs::read(&pdf)
-            .map_err(|e| format!("{}: {e}", pdf.display()))?
-            .get(..4)
-            .unwrap_or(b"")
-            .to_vec();
-        if head != b"%PDF" {
+        let mut head = [0u8; 4];
+        let mut file =
+            std::fs::File::open(&pdf).map_err(|e| format!("{}: {e}", pdf.display()))?;
+        file.read_exact(&mut head)
+            .map_err(|e| format!("{}: {e}", pdf.display()))?;
+        if &head != b"%PDF" {
             return Err(format!("{} does not start with %PDF", row.path));
         }
         if row.url.starts_with("http://") {
