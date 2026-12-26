@@ -1,8 +1,8 @@
 //! Local plugin registry commands (data-only manifests and export templates).
 use pcbcraft_doc::Project;
 use pcbcraft_plugin::{
-    export_output_name, export_template_path, is_approved, load_export_template, load_registry,
-    manifest_hash_for_plugin_folder, record_approval, render_pin_map,
+    approval_digest_for_manifest, export_output_name, export_template_path, is_approved,
+    load_export_template, load_registry, record_approval, render_pin_map,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -28,7 +28,7 @@ fn find_plugin(root: &Path, plugin_id: &str) -> Result<pcbcraft_plugin::PluginMa
 }
 
 fn plugin_hash(manifest: &pcbcraft_plugin::PluginManifest) -> Result<String, String> {
-    manifest_hash_for_plugin_folder(&manifest.root)
+    approval_digest_for_manifest(manifest)
 }
 
 fn plugin_list_entry(

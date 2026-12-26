@@ -56,6 +56,7 @@ rules import commands.
 Each plugin folder is approved explicitly by the user or operator. The engine
 stores approvals in `plugin-approvals.toml` next to the registry root (not
 inside a plugin folder), keyed by plugin id and the sha256 digest of
-`plugin.toml`. Exports run only when that hash matches. Optional `content_hash`
+`plugin.toml` plus every path the manifest references (export templates, rule set
+bundles, importers). Exports run only when that digest matches. Optional `content_hash`
 on the manifest supports tamper checks after install. Code plugins (WebAssembly)
 are out of scope for schema 1.

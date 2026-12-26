@@ -43,12 +43,15 @@ impl App {
             self.plugins_ui.last_json = Value::Null;
             return;
         }
-        self.plugins_ui.last_json =
-            self.run_and_keep("plugins.list", json!({"root": root}));
+        self.plugins_ui.last_json = self.run_and_keep("plugins.list", json!({"root": root}));
     }
 
     fn plugin_rows(&self) -> Vec<PluginRow> {
-        let Some(plugins) = self.plugins_ui.last_json.get("plugins").and_then(Value::as_array)
+        let Some(plugins) = self
+            .plugins_ui
+            .last_json
+            .get("plugins")
+            .and_then(Value::as_array)
         else {
             return Vec::new();
         };
@@ -97,10 +100,7 @@ impl App {
             PluginAction::Refresh => self.refresh_plugin_list(),
             PluginAction::Approve(id) => {
                 let root = self.preferences.plugin_root.trim().to_owned();
-                self.run_and_keep(
-                    "plugins.approve",
-                    json!({"root": root, "plugin_id": id}),
-                );
+                self.run_and_keep("plugins.approve", json!({"root": root, "plugin_id": id}));
                 self.refresh_plugin_list();
             }
             PluginAction::Export { id, template_id } => {
@@ -129,8 +129,8 @@ impl App {
     pub(crate) fn plugins_outputs_ui(&mut self, ui: &mut egui::Ui) {
         let muted = self.muted();
         let rows = self.plugin_rows();
-        let list_missing = !self.preferences.plugin_root.trim().is_empty()
-            && self.plugins_ui.last_json.is_null();
+        let list_missing =
+            !self.preferences.plugin_root.trim().is_empty() && self.plugins_ui.last_json.is_null();
         let mut action = None;
         ui.add_space(8.0);
         egui::Frame::NONE
@@ -177,10 +177,8 @@ impl App {
                             ui.label(fonts::caption(&row.hash).color(muted))
                                 .on_hover_text(t!("plugins.panel.hash.tip"));
                             if row.approved {
-                                ui.label(
-                                    fonts::caption(t!("plugins.panel.approved")).color(muted),
-                                )
-                                .on_hover_text(t!("plugins.panel.approved.tip"));
+                                ui.label(fonts::caption(t!("plugins.panel.approved")).color(muted))
+                                    .on_hover_text(t!("plugins.panel.approved.tip"));
                             } else if ui
                                 .button(t!("plugins.panel.approve"))
                                 .on_hover_text(t!("plugins.panel.approve.tip"))

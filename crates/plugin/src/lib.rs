@@ -22,7 +22,8 @@ pub mod pin_map_export;
 pub mod registry;
 
 pub use approval::{
-    is_approved, load_approvals, manifest_digest, manifest_hash_for_plugin_folder, record_approval,
+    approval_digest_for_manifest, approval_digest_for_plugin_folder, is_approved, load_approvals,
+    manifest_digest, manifest_hash_for_plugin_folder, record_approval,
 };
 pub use export::{ExportTemplate, load_export_template, render_pin_map};
 pub use manifest::{

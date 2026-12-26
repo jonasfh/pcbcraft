@@ -178,6 +178,24 @@ fn command_writes_folder_library(command: &str, params: &Value) -> bool {
             .is_some_and(|t| t == "personal" || t == "shared")
 }
 
+fn command_needs_plugin_approval(command: &str) -> bool {
+    command == "plugins.approve"
+}
+
+fn calls_plugin_approve(tool: &str, args: &Value) -> bool {
+    if tool == "execute" {
+        return args
+            .get("command")
+            .and_then(Value::as_str)
+            .is_some_and(command_needs_plugin_approval);
+    }
+    commands_of(tool, args).iter().any(|c| {
+        c.get("command")
+            .and_then(Value::as_str)
+            .is_some_and(command_needs_plugin_approval)
+    })
+}
+
 fn commands_of(tool: &str, args: &Value) -> Vec<Value> {
     match tool {
         "execute" => vec![args.clone()],
@@ -253,6 +271,9 @@ pub fn request(
         } else {
             Verdict::Ask("works with files or replaces the design".into())
         };
+    }
+    if calls_plugin_approve(tool, args) && mode != Mode::All {
+        return Verdict::Ask("plugin approval is your decision".into());
     }
     if mode != Mode::Ask || always.contains(&tool_key(tool, args)) {
         Verdict::Run { change: true }
@@ -446,6 +467,24 @@ mod tests {
         assert_eq!(
             describe("batch", &json!({"commands":[{},{}]})),
             "Batch of 2 commands"
+        );
+    }
+
+    #[test]
+    fn plugin_approval_waits_for_the_user() {
+        let approve = json!({
+            "command": "plugins.approve",
+            "params": {"root": "/tmp/plugins", "plugin_id": "demo"},
+        });
+        for mode in [Mode::Ask, Mode::Edits] {
+            assert!(matches!(
+                request("execute", &approve, mode, 0, &[]),
+                Verdict::Ask(_)
+            ));
+        }
+        assert_eq!(
+            request("execute", &approve, Mode::All, 0, &[]),
+            Verdict::Run { change: true }
         );
     }
 }

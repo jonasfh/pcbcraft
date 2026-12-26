@@ -39,9 +39,9 @@ Engine commands:
   the project.
 
 There is no network marketplace in schema 1. Discovery is a folder the user or
-operator approves; the manifest file hash must match the stored approval after
-any change. Optional `content_hash` on the manifest supports tamper checks after
-copy.
+operator approves; the approval digest (manifest plus every referenced file)
+must match the stored approval after any change. Optional `content_hash` on the
+manifest supports tamper checks after copy.
 
 ## Comparison with existing data packs
 
