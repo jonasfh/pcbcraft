@@ -3,7 +3,7 @@
 # kind: missing (keys a locale lacks), literals (user-visible string literals outside the
 # catalog, per file), concatenation (joined translated fragments, per file), unused (keys
 # no source refers to). A count above this file fails; a count below it fails too, so lower
-# the number in the same change. Never raise one. Missing keys: #924. Literals and
+# the number in the same change. Never raise one. Missing keys: #399. Literals and
 # concatenation: #925.
 literals | arrange.rs | 18
 literals | assistant/cards.rs | 0
