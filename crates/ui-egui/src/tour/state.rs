@@ -215,6 +215,12 @@ impl Controller {
     }
 
     pub fn dismiss_chip(&mut self, tour_id: &str) {
+        if matches!(
+            self.session.pending.as_ref().map(|p| p.kind),
+            Some(OfferKind::VersionChip)
+        ) {
+            self.session.version_chip_shown.insert(tour_id.to_owned());
+        }
         self.session.chip_dismissed.insert(tour_id.to_owned());
         self.session.pending = None;
     }
@@ -605,6 +611,51 @@ mod tests {
         assert_eq!(offer.kind, OfferKind::VersionChip);
         ctrl.session.version_chip_shown.insert("e2e_resume".into());
         ctrl.session.pending = None;
+        ctrl.sync_triggers(view, pcbcraft_clock::instant_now());
+        assert!(ctrl.pending_offer().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn modal_open_blocks_unprompted_offers() -> Result<(), String> {
+        let catalog = vec![TourMeta {
+            id: "visit".into(),
+            version: 1,
+            trigger: Trigger::FirstVisit,
+            workspace: WorkspaceId::Layout,
+            step_count: 3,
+        }];
+        let progress = BTreeMap::new();
+        let mut ctrl = Controller::new(catalog);
+        ctrl.session.visits.insert(WorkspaceId::Layout);
+        let mut view = shell(&progress, true);
+        view.modal_open = true;
+        view.tab_changed_at = None;
+        ctrl.sync_triggers(view, pcbcraft_clock::instant_now());
+        assert!(ctrl.pending_offer().is_none());
+        view.modal_open = false;
+        ctrl.sync_triggers(view, pcbcraft_clock::instant_now());
+        assert!(ctrl.pending_offer().is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn unprompted_tab_chip_shows_once_per_session_after_start() -> Result<(), String> {
+        let catalog = vec![TourMeta {
+            id: "visit".into(),
+            version: 1,
+            trigger: Trigger::FirstVisit,
+            workspace: WorkspaceId::Layout,
+            step_count: 3,
+        }];
+        let mut progress = BTreeMap::new();
+        let mut ctrl = Controller::new(catalog);
+        ctrl.session.visits.insert(WorkspaceId::Layout);
+        let view = shell(&progress, true);
+        ctrl.sync_triggers(view, pcbcraft_clock::instant_now());
+        assert!(ctrl.pending_offer().is_some());
+        ctrl.accept_offer(&mut progress, "visit");
+        ctrl.skip(&mut progress);
         ctrl.sync_triggers(view, pcbcraft_clock::instant_now());
         assert!(ctrl.pending_offer().is_none());
         Ok(())
