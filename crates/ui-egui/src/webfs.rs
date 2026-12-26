@@ -20,9 +20,10 @@
 //! # Do not
 //! - Branch on `App::browser` here; ask the host.
 //! - Add a second open path: the picker, drag and drop all end in `webfs_open_bytes`.
-use crate::{App, Tab, file_dialogs::DialogState, t};
+use crate::{App, Tab, file_dialogs::DialogState, library_drop, t};
 use pcbcraft_io::formats::{FormatSpec, Run};
 use serde_json::json;
+use std::sync::{Arc, Mutex};
 
 /// How long a requested file picker is waited on before polling stops, in seconds.
 const PICK_WAIT_SECONDS: f64 = 120.0;
@@ -36,6 +37,8 @@ pub(crate) struct State {
     until: Option<f64>,
     /// The file being waited on is a library collection, not a design.
     library: bool,
+    /// Files dropped onto the window while waiting for async browser reads.
+    dropped_inbox: Arc<Mutex<Vec<library_drop::DroppedRead>>>,
 }
 
 impl App {
@@ -99,10 +102,59 @@ impl App {
                 self.webfs_open_bytes(&name, &bytes, ctx);
             }
         }
+        if self.host.takes_bytes() {
+            self.webfs_drop_frame(ctx);
+        }
         if self.webfs.until.is_some_and(|until| now < until) {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         } else {
             self.webfs.until = None;
+        }
+    }
+
+    /// True when the Library aside's drop area is visible and owns `.kicad_sym`/`.kicad_mod` drops.
+    fn library_drop_active(&mut self, ctx: &egui::Context) -> bool {
+        let has_library = self
+            .workspace()
+            .left_tabs()
+            .iter()
+            .any(|t| t.id == "library");
+        !self.home_open
+            && !Self::narrow_window(ctx)
+            && has_library
+            && self.region().left_tab == "library"
+    }
+
+    /// Read files dropped on the browser window and open designs or PDFs from bytes.
+    fn webfs_drop_frame(&mut self, ctx: &egui::Context) {
+        if ctx.current_pass_index() == 0 {
+            let library_active = self.library_drop_active(ctx);
+            let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+            for file in dropped {
+                let name = library_drop::dropped_file_name(&file);
+                if library_active && library_drop::is_library_file(&name) {
+                    continue;
+                }
+                library_drop::read_dropped_file(
+                    file,
+                    self.webfs.dropped_inbox.clone(),
+                    ctx.clone(),
+                );
+            }
+        }
+        let ready = self
+            .webfs
+            .dropped_inbox
+            .lock()
+            .map(|mut inbox| std::mem::take(&mut *inbox))
+            .unwrap_or_default();
+        for (name, bytes) in ready {
+            match bytes {
+                Ok(bytes) => self.webfs_open_bytes(&name, &bytes, ctx),
+                Err(why) => {
+                    self.message = t!("webfs.open_failed", name = name, reason = why);
+                }
+            }
         }
     }
 

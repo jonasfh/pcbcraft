@@ -280,3 +280,98 @@ fn a_newcomer_opens_a_design_from_the_browser_start_screen() -> Result<(), Strin
     );
     Ok(())
 }
+
+/// A dropped file as the browser window hands it over.
+#[derive(Debug)]
+struct DroppedBytes {
+    path: std::path::PathBuf,
+    bytes: Vec<u8>,
+}
+
+impl egui::DroppedFile for DroppedBytes {
+    fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Ok(self.bytes.clone())
+    }
+}
+
+fn drop_on_window(ctx: &egui::Context, app: &mut App, name: &str, bytes: Vec<u8>) {
+    let file: egui::DroppedFileHandle = std::sync::Arc::new(DroppedBytes {
+        path: std::path::PathBuf::from(name),
+        bytes,
+    });
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440.0, 940.0),
+            )),
+            dropped_files: vec![file],
+            ..Default::default()
+        },
+        |ui| app.show(ui),
+    );
+    output.textures_delta.clear();
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+}
+
+#[test]
+fn a_newcomer_opens_a_design_by_dropping_it_in_the_browser() -> Result<(), String> {
+    let host = Shared::default();
+    let (ctx, mut app) = browser_app(&host);
+    app.home_open = true;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+
+    let sample = pcbcraft_engine::Session::sample()
+        .map_err(|e| e.to_string())?
+        .project;
+    assert_ne!(app.project, sample, "starts on a different design");
+
+    // Dropping a design onto the start screen opens it and enters the schematic.
+    drop_on_window(&ctx, &mut app, "board.pcbcraft", sample_bytes()?);
+    assert_eq!(
+        app.project, sample,
+        "the dropped design opens: {}",
+        app.message
+    );
+    assert!(!app.home_open, "dropping a design leaves the start screen");
+    assert!(
+        app.message.contains("Opened board.pcbcraft"),
+        "{}",
+        app.message
+    );
+
+    // Dropping a footprint onto the Library aside in the browser still imports it.
+    app.region().left_tab = "library".to_owned();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let footprint = br#"(footprint "BrowserDrop_R" (layer "F.Cu")
+  (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu" "F.Mask" "F.Paste")))"#;
+    drop_on_window(
+        &ctx,
+        &mut app,
+        "BrowserDrop_R.kicad_mod",
+        footprint.to_vec(),
+    );
+    assert!(
+        app.project
+            .library
+            .footprints
+            .iter()
+            .any(|f| f.name == "BrowserDrop_R"),
+        "library drop still works in the browser: {}",
+        app.message
+    );
+
+    // Dropping a design while the Library aside is open still opens the design.
+    app.tool_call("new_design", json!({}));
+    assert_ne!(app.project, sample);
+    drop_on_window(&ctx, &mut app, "again.pcbcraft", sample_bytes()?);
+    assert_eq!(
+        app.project, sample,
+        "design drop wins over library drop for design files: {}",
+        app.message
+    );
+    Ok(())
+}
