@@ -631,4 +631,169 @@ mod tests {
         assert_eq!(net_named(&s, "SIG").len(), 2);
         Ok(())
     }
+
+    #[test]
+    fn split_keeps_kept_page_route_removes_only_bridge_and_label_sheet_separates_same_coords()
+    -> Result<(), Error> {
+        let mut s = Session::default();
+        let sheet1 =
+            s.execute("schematic.new_sheet", json!({"name": "Page 1"}), None)?["result"]["id"]
+                .as_u64()
+                .ok_or_else(missing)?;
+        // R1 and R2 sit at the exact same schematic coordinates on different pages.
+        let r1 = s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"R1","value":"1k","position":{"x":20.0,"y":20.0}}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let r2 = s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"R2","value":"1k","position":{"x":20.0,"y":20.0}}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "schematic.move_component",
+            json!({"id": r2, "sheet": sheet1}),
+            None,
+        )?;
+        let r1_pos = s.project.components[0]
+            .pin_position("1")
+            .ok_or_else(missing)?;
+        let priv_id = s.execute(
+            "label.place",
+            json!({"kind":"label","name":"SIG","position":{"x":r1_pos.x,"y":r1_pos.y},"sheet":0}),
+            None,
+        )?["result"]["net"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "net.set_private",
+            json!({"id": priv_id, "private": true}),
+            None,
+        )?;
+        let pub_id = s.execute(
+            "label.place",
+            json!({"kind":"label","name":"SIG","position":{"x":r1_pos.x,"y":r1_pos.y},"sheet":sheet1}),
+            None,
+        )?["result"]["net"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        assert_ne!(priv_id, pub_id, "explicit sheet separates same-coord parts");
+
+        // Now test bridge-only copper removal with a T-junction.
+        let k1 = r1;
+        let k2 = s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"K2","value":"1k","position":{"x":40.0,"y":20.0}}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let m1 = s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"M1","value":"1k","position":{"x":60.0,"y":20.0}}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "schematic.move_component",
+            json!({"id": m1, "sheet": sheet1}),
+            None,
+        )?;
+        let m2 = s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"M2","value":"1k","position":{"x":80.0,"y":20.0}}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "schematic.move_component",
+            json!({"id": m2, "sheet": sheet1}),
+            None,
+        )?;
+        let bus = s.execute("net.create", json!({"name":"BUS"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "net.connect",
+            json!({"net":bus,"pins":[
+                {"component":k1,"pin":"2"},
+                {"component":k2,"pin":"2"},
+                {"component":m1,"pin":"2"},
+                {"component":m2,"pin":"2"}
+            ]}),
+            None,
+        )?;
+        s.execute("board.sync", json!({}), None)?;
+        let fp_pos = |s: &Session, cid: Id| -> Result<Point, Error> {
+            s.project
+                .board
+                .footprints
+                .iter()
+                .find(|f| f.component == cid)
+                .and_then(|f| f.pad_position("2"))
+                .ok_or_else(missing)
+        };
+        let pk1 = fp_pos(&s, k1)?;
+        let pk2 = fp_pos(&s, k2)?;
+        let pm1 = fp_pos(&s, m1)?;
+        let pm2 = fp_pos(&s, m2)?;
+        let mid_k = Point::new((pk1.x + pk2.x) / 2.0, (pk1.y + pk2.y) / 2.0);
+        // Kept-page route: pk1 -> pk2
+        s.execute(
+            "track.add",
+            json!({"net":bus,"layer":"F.Cu","width":0.25,"start":pk1,"end":pk2}),
+            None,
+        )?;
+        // T-junction bridge from midpoint of kept route to pm1
+        s.execute(
+            "track.add",
+            json!({"net":bus,"layer":"F.Cu","width":0.25,"start":mid_k,"end":pm1}),
+            None,
+        )?;
+        // Moved-page route: pm1 -> pm2
+        s.execute(
+            "track.add",
+            json!({"net":bus,"layer":"F.Cu","width":0.25,"start":pm1,"end":pm2}),
+            None,
+        )?;
+        let out = s.execute(
+            "net.set_private",
+            json!({"id":bus,"private":true,"keep_page":0}),
+            None,
+        )?;
+        let split_id = out["result"]["split"][0].as_u64().ok_or_else(missing)?;
+        assert_eq!(
+            out["result"]["removed_tracks"],
+            json!(1),
+            "only the bridge is removed"
+        );
+        assert_eq!(
+            s.project
+                .board
+                .tracks
+                .iter()
+                .filter(|t| t.net == bus)
+                .count(),
+            1,
+            "kept-page track survives"
+        );
+        assert_eq!(
+            s.project
+                .board
+                .tracks
+                .iter()
+                .filter(|t| t.net == split_id)
+                .count(),
+            1,
+            "moved-page track moves to the new private net"
+        );
+        Ok(())
+    }
 }

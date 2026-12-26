@@ -364,7 +364,7 @@ impl App {
             if let Some(net) = clicked {
                 params["net"] = json!(net);
             }
-            self.run("label.place", params);
+            self.run("label.place", self.on_current_page(params));
             return;
         }
         let typed = self.edit.label.name.trim().to_string();
@@ -374,7 +374,7 @@ impl App {
             if let Some(net) = clicked {
                 params["net"] = json!(net);
             }
-            self.run("label.place", params);
+            self.run("label.place", self.on_current_page(params));
             return;
         }
         let mut net = clicked.or(self.highlight_net);
@@ -391,7 +391,9 @@ impl App {
         };
         self.run(
             "label.place",
-            json!({"kind": label_kind, "net": net, "position": position, "rotation": 0.0}),
+            self.on_current_page(
+                json!({"kind": label_kind, "net": net, "position": position, "rotation": 0.0}),
+            ),
         );
     }
 

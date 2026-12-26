@@ -680,11 +680,6 @@ impl Component {
         self.pin_world_position(number, None)
     }
 }
-/// One named electrical net. Names are unique in a project and 1 to 128 bytes.
-///
-/// # Rules
-/// - `id` is unique among project objects and is never 0.
-/// - Optional length and electrical fields are checked in `Project::validate`.
 /// Why a net cannot be set private.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetPrivateBlock {
@@ -693,7 +688,11 @@ pub enum NetPrivateBlock {
     /// The net name is a standard power or ground rail name.
     PowerName,
 }
-
+/// One named electrical net. Names are unique in a project and 1 to 128 bytes.
+///
+/// # Rules
+/// - `id` is unique among project objects and is never 0.
+/// - Optional length and electrical fields are checked in `Project::validate`.
 ///
 /// # Dependencies
 /// - crates/doc/src/net_properties.rs

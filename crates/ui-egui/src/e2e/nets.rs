@@ -702,7 +702,7 @@ fn a_newcomer_sets_a_net_private_and_a_same_named_net_on_another_page_stays_apar
     );
     app.tool_call(
         "component.add",
-        json!({"kind":"resistor","reference":"R2","value":"1k","position":{"x":40.0,"y":30.0}}),
+        json!({"kind":"resistor","reference":"R2","value":"1k","position":{"x":20.0,"y":20.0}}),
     );
     let r1 = app.project.components.first().ok_or("R1 should exist")?.id;
     let r2 = app.project.components.get(1).ok_or("R2 should exist")?.id;
@@ -756,7 +756,7 @@ fn a_newcomer_sets_a_net_private_and_a_same_named_net_on_another_page_stays_apar
         .ok_or("R2 pin 1 should have a position")?;
     app.tool_call(
         "label.place",
-        json!({"kind": "label", "name": "SIG", "position": {"x": r2_pos.x, "y": r2_pos.y}}),
+        json!({"kind": "label", "name": "SIG", "position": {"x": r2_pos.x, "y": r2_pos.y}, "sheet": page1}),
     );
     let sigs: Vec<&pcbcraft_doc::Net> = app
         .project
@@ -826,7 +826,7 @@ fn a_newcomer_sets_a_net_public_again_and_it_joins_by_name() -> Result<(), Strin
     );
     app.tool_call(
         "component.add",
-        json!({"kind":"resistor","reference":"R2","value":"1k","position":{"x":40.0,"y":30.0}}),
+        json!({"kind":"resistor","reference":"R2","value":"1k","position":{"x":20.0,"y":20.0}}),
     );
     let r1 = app.project.components.first().ok_or("R1 should exist")?.id;
     let r2 = app.project.components.get(1).ok_or("R2 should exist")?.id;

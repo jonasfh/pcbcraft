@@ -1266,7 +1266,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "label.place",
             "Place a local, global, hierarchical or power symbol, or a junction. Name an existing net by id, or type a net name: the net of that name is used and created when missing, a net given beside a name is renamed to it or merged into the net already called that, so labels of one name always share one net. A power symbol takes a symbol style: ground, bar, arrow or negative",
             schema(
-                json!({"kind":{"type":"string","enum":["label","global","hierarchical","power","junction"]},"net":id_schema(),"name":{"type":"string","minLength":1,"maxLength":128},"position":point_schema(),"rotation":{"type":"number","minimum":-360000.0,"maximum":360000.0},"style":{"type":"string","enum":["ground","bar","arrow","negative"]}}),
+                json!({"kind":{"type":"string","enum":["label","global","hierarchical","power","junction"]},"net":id_schema(),"name":{"type":"string","minLength":1,"maxLength":128},"position":point_schema(),"rotation":{"type":"number","minimum":-360000.0,"maximum":360000.0},"style":{"type":"string","enum":["ground","bar","arrow","negative"]},"sheet":id_schema()}),
                 &["kind", "position"],
             ),
         ),
@@ -5787,6 +5787,8 @@ struct LabelParams {
     rotation: f64,
     #[serde(default)]
     style: Option<String>,
+    #[serde(default)]
+    sheet: Option<Id>,
 }
 /// Parameters of `wire.draw_bus`: draw a polyline bus wire and place its bus label.
 ///
@@ -11387,9 +11389,42 @@ fn merge_net_into(p: &mut Project, source: Id, target: Id) -> Result<(), Error> 
     Ok(())
 }
 
+struct PadTarget {
+    pos: Point,
+    radius: f64,
+    through_hole: bool,
+    side: Option<pcbcraft_doc::Layer>,
+    net: Id,
+}
+
+fn pad_matches_layer(pad: &PadTarget, layer: pcbcraft_doc::Layer) -> bool {
+    pad.through_hole || pad.side.is_none_or(|s| s == layer)
+}
+
+fn track_touches_pad(tr: &pcbcraft_doc::Track, pad: &PadTarget, snap: f64) -> bool {
+    pad_matches_layer(pad, tr.layer)
+        && pcbcraft_geom::point_segment(pad.pos, tr.start, tr.end) <= pad.radius + snap
+}
+
+fn via_touches_pad(v: &pcbcraft_doc::Via, pad: &PadTarget, snap: f64) -> bool {
+    v.position.distance(pad.pos) <= pad.radius + v.diameter / 2.0 + snap
+}
+
+fn tracks_connect(a: &pcbcraft_doc::Track, b: &pcbcraft_doc::Track, snap: f64) -> bool {
+    a.layer == b.layer && pcbcraft_geom::segment_distance(a.start, a.end, b.start, b.end) <= snap
+}
+
+fn via_connects_track(v: &pcbcraft_doc::Via, tr: &pcbcraft_doc::Track, snap: f64) -> bool {
+    pcbcraft_geom::point_segment(v.position, tr.start, tr.end) <= v.diameter / 2.0 + snap
+}
+
 /// Move routed copper components that touch only moved pads to their new private net,
-/// and remove any bridging copper that connects pads across split nets.
-fn split_routed_copper(p: &mut Project, orig_net: Id, pad_targets: &[(Point, Id)]) {
+/// and remove only bridging segments/vias/zones that connect split nets.
+fn split_routed_copper(
+    p: &mut Project,
+    orig_net: Id,
+    pad_targets: &[PadTarget],
+) -> (usize, usize, usize) {
     const SNAP: f64 = 0.05;
     let track_indices: Vec<usize> = p
         .board
@@ -11409,143 +11444,225 @@ fn split_routed_copper(p: &mut Project, orig_net: Id, pad_targets: &[(Point, Id)
         .collect();
     let nt = track_indices.len();
     let nv = via_indices.len();
-    let mut visited_t = vec![false; nt];
-    let mut visited_v = vec![false; nv];
-    let mut remove_t = Vec::new();
-    let mut remove_v = Vec::new();
+    let n_nodes = nt + nv;
 
-    for start_ti in 0..nt {
-        if visited_t[start_ti] {
-            continue;
-        }
-        visited_t[start_ti] = true;
-        let mut comp_t = vec![start_ti];
-        let mut comp_v = Vec::new();
-        let mut queue_t = vec![start_ti];
-        let mut queue_v = Vec::new();
-        while !queue_t.is_empty() || !queue_v.is_empty() {
-            while let Some(ti) = queue_t.pop() {
-                let tr = &p.board.tracks[track_indices[ti]];
-                for (tj, &idx) in track_indices.iter().enumerate() {
-                    if !visited_t[tj] {
-                        let o = &p.board.tracks[idx];
-                        if o.layer == tr.layer
-                            && (tr.start.distance(o.start) <= SNAP
-                                || tr.start.distance(o.end) <= SNAP
-                                || tr.end.distance(o.start) <= SNAP
-                                || tr.end.distance(o.end) <= SNAP)
-                        {
-                            visited_t[tj] = true;
-                            comp_t.push(tj);
-                            queue_t.push(tj);
-                        }
-                    }
-                }
-                for (vj, &idx) in via_indices.iter().enumerate() {
-                    if !visited_v[vj] {
-                        let v = &p.board.vias[idx];
-                        if tr.start.distance(v.position) <= SNAP
-                            || tr.end.distance(v.position) <= SNAP
-                        {
-                            visited_v[vj] = true;
-                            comp_v.push(vj);
-                            queue_v.push(vj);
-                        }
-                    }
-                }
-            }
-            while let Some(vi) = queue_v.pop() {
-                let v = &p.board.vias[via_indices[vi]];
-                for (tj, &idx) in track_indices.iter().enumerate() {
-                    if !visited_t[tj] {
-                        let o = &p.board.tracks[idx];
-                        if o.start.distance(v.position) <= SNAP
-                            || o.end.distance(v.position) <= SNAP
-                        {
-                            visited_t[tj] = true;
-                            comp_t.push(tj);
-                            queue_t.push(tj);
-                        }
-                    }
-                }
+    // Build adjacency list over tracks (0..nt) and vias (nt..nt+nv).
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n_nodes];
+    for i in 0..nt {
+        let ti = &p.board.tracks[track_indices[i]];
+        for j in (i + 1)..nt {
+            let tj = &p.board.tracks[track_indices[j]];
+            if tracks_connect(ti, tj, SNAP) {
+                adj[i].push(j);
+                adj[j].push(i);
             }
         }
-        let mut touched = BTreeSet::new();
-        for &ti in &comp_t {
-            let tr = &p.board.tracks[track_indices[ti]];
-            for &(pt, net_id) in pad_targets {
-                if tr.start.distance(pt) <= SNAP || tr.end.distance(pt) <= SNAP {
-                    touched.insert(net_id);
-                }
-            }
-        }
-        for &vi in &comp_v {
-            let v = &p.board.vias[via_indices[vi]];
-            for &(pt, net_id) in pad_targets {
-                if v.position.distance(pt) <= SNAP {
-                    touched.insert(net_id);
-                }
-            }
-        }
-        if touched.len() == 1 {
-            if let Some(&target) = touched.iter().next()
-                && target != orig_net
-            {
-                for ti in comp_t {
-                    p.board.tracks[track_indices[ti]].net = target;
-                }
-                for vi in comp_v {
-                    p.board.vias[via_indices[vi]].net = target;
-                }
-            }
-        } else if touched.len() > 1 {
-            for ti in comp_t {
-                remove_t.push(track_indices[ti]);
-            }
-            for vi in comp_v {
-                remove_v.push(via_indices[vi]);
+        for (vi, &v_idx) in via_indices.iter().enumerate() {
+            let v = &p.board.vias[v_idx];
+            if via_connects_track(v, ti, SNAP) {
+                let vn = nt + vi;
+                adj[i].push(vn);
+                adj[vn].push(i);
             }
         }
     }
-    for vi in 0..nv {
-        if visited_v[vi] {
-            continue;
-        }
-        let v = &p.board.vias[via_indices[vi]];
-        let mut touched = BTreeSet::new();
-        for &(pt, net_id) in pad_targets {
-            if v.position.distance(pt) <= SNAP {
-                touched.insert(net_id);
+
+    // Direct pad touches per node.
+    let mut direct_nets: Vec<BTreeSet<Id>> = vec![BTreeSet::new(); n_nodes];
+    let mut pad_nodes: Vec<(Id, Vec<usize>)> = Vec::with_capacity(pad_targets.len());
+    for pad in pad_targets {
+        let mut touching = Vec::new();
+        for (i, &t_idx) in track_indices.iter().enumerate() {
+            if track_touches_pad(&p.board.tracks[t_idx], pad, SNAP) {
+                direct_nets[i].insert(pad.net);
+                touching.push(i);
             }
         }
-        if touched.len() == 1
-            && let Some(&target) = touched.iter().next()
+        for (vi, &v_idx) in via_indices.iter().enumerate() {
+            if via_touches_pad(&p.board.vias[v_idx], pad, SNAP) {
+                let node = nt + vi;
+                direct_nets[node].insert(pad.net);
+                touching.push(node);
+            }
+        }
+        pad_nodes.push((pad.net, touching));
+    }
+
+    // Mark nodes on shortest paths between pairs of kept-page pads as keep_core.
+    let mut keep_core = vec![false; n_nodes];
+    let keep_pads: Vec<&Vec<usize>> = pad_nodes
+        .iter()
+        .filter(|(net, _)| *net == orig_net)
+        .map(|(_, nodes)| nodes)
+        .collect();
+    for (idx_a, nodes_a) in keep_pads.iter().enumerate() {
+        if nodes_a.is_empty() {
+            continue;
+        }
+        for nodes_b in keep_pads.iter().skip(idx_a + 1) {
+            if nodes_b.is_empty() {
+                continue;
+            }
+            let target_set: BTreeSet<usize> = nodes_b.iter().copied().collect();
+            let mut parent = vec![usize::MAX; n_nodes];
+            let mut visited = vec![false; n_nodes];
+            let mut q = std::collections::VecDeque::new();
+            for &s in *nodes_a {
+                if !direct_nets[s].iter().any(|&n| n != orig_net) {
+                    visited[s] = true;
+                    q.push_back(s);
+                }
+            }
+            let mut hit = None;
+            while let Some(u) = q.pop_front() {
+                if target_set.contains(&u) {
+                    hit = Some(u);
+                    break;
+                }
+                for &v in &adj[u] {
+                    if !visited[v] && !direct_nets[v].iter().any(|&n| n != orig_net) {
+                        visited[v] = true;
+                        parent[v] = u;
+                        q.push_back(v);
+                    }
+                }
+            }
+            if let Some(mut cur) = hit {
+                while cur != usize::MAX {
+                    keep_core[cur] = true;
+                    cur = parent[cur];
+                }
+            }
+        }
+    }
+
+    // Remove bridging nodes:
+    // 1) Any track directly touching pads of 2+ distinct nets.
+    // 2) Any non-keep_core track that sits on the cut between keep_page pads/keep_core and other_page pads.
+    let mut removed = vec![false; n_nodes];
+    for i in 0..nt {
+        if direct_nets[i].len() > 1 {
+            removed[i] = true;
+        }
+    }
+    loop {
+        // Find if any other_page pad can reach a keep_page pad or keep_core node.
+        let mut from_keep = vec![false; n_nodes];
+        let mut q = std::collections::VecDeque::new();
+        for i in 0..n_nodes {
+            if !removed[i] && (keep_core[i] || direct_nets[i].contains(&orig_net)) {
+                from_keep[i] = true;
+                q.push_back(i);
+            }
+        }
+        let mut parent = vec![usize::MAX; n_nodes];
+        let mut hit_other = None;
+        while let Some(u) = q.pop_front() {
+            if direct_nets[u].iter().any(|&n| n != orig_net) {
+                hit_other = Some(u);
+                break;
+            }
+            for &v in &adj[u] {
+                if !removed[v] && !from_keep[v] {
+                    from_keep[v] = true;
+                    parent[v] = u;
+                    q.push_back(v);
+                }
+            }
+        }
+        let Some(mut cur) = hit_other else {
+            break;
+        };
+        // Walk back from hit_other to find the first non-keep_core track to cut.
+        let mut cut = None;
+        while cur != usize::MAX {
+            if cur < nt && !keep_core[cur] {
+                cut = Some(cur);
+            }
+            cur = parent[cur];
+        }
+        if let Some(c) = cut {
+            removed[c] = true;
+        } else {
+            // Fallback: remove a bridging via if no non-keep_core track was on the path.
+            let mut vcur = hit_other;
+            while let Some(c) = vcur {
+                if !keep_core[c] {
+                    removed[c] = true;
+                    break;
+                }
+                vcur = (parent[c] != usize::MAX).then_some(parent[c]);
+            }
+            if vcur.is_none() {
+                break;
+            }
+        }
+    }
+
+    // Reassign remaining components based on which pad nets they reach.
+    let mut visited = vec![false; n_nodes];
+    for start in 0..n_nodes {
+        if removed[start] || visited[start] {
+            continue;
+        }
+        visited[start] = true;
+        let mut comp = vec![start];
+        let mut q = std::collections::VecDeque::from([start]);
+        let mut nets = BTreeSet::new();
+        while let Some(u) = q.pop_front() {
+            nets.extend(direct_nets[u].iter().copied());
+            for &v in &adj[u] {
+                if !removed[v] && !visited[v] {
+                    visited[v] = true;
+                    comp.push(v);
+                    q.push_back(v);
+                }
+            }
+        }
+        if nets.len() == 1
+            && let Some(&target) = nets.iter().next()
             && target != orig_net
         {
-            p.board.vias[via_indices[vi]].net = target;
-        } else if touched.len() > 1 {
-            remove_v.push(via_indices[vi]);
+            for u in comp {
+                if u < nt {
+                    p.board.tracks[track_indices[u]].net = target;
+                } else {
+                    p.board.vias[via_indices[u - nt]].net = target;
+                }
+            }
         }
     }
+
+    let mut remove_t: Vec<usize> = (0..nt)
+        .filter(|&i| removed[i])
+        .map(|i| track_indices[i])
+        .collect();
+    let mut remove_v: Vec<usize> = (0..nv)
+        .filter(|&vi| removed[nt + vi])
+        .map(|vi| via_indices[vi])
+        .collect();
     remove_t.sort_unstable();
-    remove_t.dedup();
+    remove_v.sort_unstable();
+    let removed_tracks = remove_t.len();
+    let removed_vias = remove_v.len();
     for idx in remove_t.into_iter().rev() {
         p.board.tracks.remove(idx);
     }
-    remove_v.sort_unstable();
-    remove_v.dedup();
     for idx in remove_v.into_iter().rev() {
         p.board.vias.remove(idx);
     }
+
     let mut remove_z = Vec::new();
     for (zi, zone) in p.board.zones.iter_mut().enumerate() {
         if zone.net != orig_net {
             continue;
         }
         let mut touched = BTreeSet::new();
-        for &(pt, net_id) in pad_targets {
-            if pcbcraft_geom::point_in_polygon(pt, &zone.outline) {
-                touched.insert(net_id);
+        for pad in pad_targets {
+            if pad_matches_layer(pad, zone.layer)
+                && pcbcraft_geom::point_in_polygon(pad.pos, &zone.outline)
+            {
+                touched.insert(pad.net);
             }
         }
         if touched.len() == 1 {
@@ -11558,9 +11675,11 @@ fn split_routed_copper(p: &mut Project, orig_net: Id, pad_targets: &[(Point, Id)
             remove_z.push(zi);
         }
     }
+    let removed_zones = remove_z.len();
     for idx in remove_z.into_iter().rev() {
         p.board.zones.remove(idx);
     }
+    (removed_tracks, removed_vias, removed_zones)
 }
 
 /// Schematic page nearest `position` based on nearby pins, ports or drawn wires.
@@ -14140,7 +14259,7 @@ fn run_command_part_3(
                         }
                     }
                 }
-                let mut pad_targets: Vec<(Point, Id)> = Vec::new();
+                let mut pad_targets: Vec<PadTarget> = Vec::new();
                 for fp in &mut p.board.footprints {
                     for pad in &mut fp.pads {
                         if pad.net == Some(a.id) {
@@ -14152,11 +14271,26 @@ fn run_command_part_3(
                             pad.net = Some(target);
                         }
                     }
+                    let side = fp.side;
                     for pad in &fp.pads {
                         if let Some(target) = pad.net.filter(|&n| {
                             n == a.id || page_to_net.values().any(|&new_id| new_id == n)
                         }) {
-                            pad_targets.push((fp.pad_world_position(pad), target));
+                            let radius = pad
+                                .geometry
+                                .as_ref()
+                                .map_or(pad.diameter / 2.0, |g| g.size.x.max(g.size.y) / 2.0)
+                                .max(pad.diameter / 2.0);
+                            pad_targets.push(PadTarget {
+                                pos: fp.pad_world_position(pad),
+                                radius,
+                                through_hole: pad
+                                    .geometry
+                                    .as_ref()
+                                    .is_some_and(|g| g.drill.is_some()),
+                                side,
+                                net: target,
+                            });
                         }
                     }
                 }
@@ -14175,8 +14309,17 @@ fn run_command_part_3(
                         p.wires[i].net = new_id;
                     }
                 }
-                split_routed_copper(p, a.id, &pad_targets);
-                Ok(json!({"id": a.id, "private": true, "keep_page": keep_page, "split": split_ids}))
+                let (removed_tracks, removed_vias, removed_zones) =
+                    split_routed_copper(p, a.id, &pad_targets);
+                Ok(json!({
+                    "id": a.id,
+                    "private": true,
+                    "keep_page": keep_page,
+                    "split": split_ids,
+                    "removed_tracks": removed_tracks,
+                    "removed_vias": removed_vias,
+                    "removed_zones": removed_zones
+                }))
             } else {
                 let target = p
                     .nets
@@ -18486,6 +18629,12 @@ fn run_command_part_11(
             if a.kind == "junction" && a.name.is_some() {
                 return Err(Error::Invalid("a junction carries no net name".into()));
             }
+            if let Some(page) = a.sheet
+                && page != 0
+                && !p.sheets.iter().any(|s| s.id == page)
+            {
+                return Err(Error::Invalid("the page does not exist".into()));
+            }
             let mut merged = None;
             let mut created = false;
             let net = match a.name.as_deref() {
@@ -18502,7 +18651,9 @@ fn run_command_part_11(
                         }
                         id
                     } else {
-                        let label_page = label_placement_page(p, a.position);
+                        let label_page = a
+                            .sheet
+                            .unwrap_or_else(|| label_placement_page(p, a.position));
                         let local_private = if a.net.is_none() {
                             p.nets
                                 .iter()
