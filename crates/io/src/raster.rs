@@ -88,7 +88,15 @@ pub struct RasterOptions {
 }
 
 impl RasterOptions {
-    /// Checks dpi, margin and registration fields before any raster work runs.
+    /// Checks the raster settings against their limits.
+    ///
+    /// # Rules
+    /// - `dpi` must be between 300 and 4800.
+    /// - `margin_mm` must be between 0 and 50.
+    /// - When `registration` is set, `inset_mm` is 0 to 20 and `size_mm` is
+    ///   positive up to 50.
+    /// - The finished image may not exceed 64 million pixels (checked in
+    ///   `layer_raster`).
     pub fn validate(&self) -> Result<(), String> {
         if !(MIN_DPI..=MAX_DPI).contains(&self.dpi) {
             return Err(format!(
@@ -769,6 +777,51 @@ mod tests {
             let _ = y;
         }
         (min_x, max_x)
+    }
+
+    #[test]
+    fn validate_rejects_dpi_outside_the_allowed_range() {
+        let mut opts = base_opts(FabLayer::CopperTop);
+        opts.dpi = 299;
+        assert!(opts.validate().is_err());
+        opts.dpi = 4801;
+        assert!(opts.validate().is_err());
+        opts.dpi = 1200;
+        assert!(opts.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_margin_outside_zero_to_fifty() {
+        let mut opts = base_opts(FabLayer::CopperTop);
+        opts.margin_mm = -0.1;
+        assert!(opts.validate().is_err());
+        opts.margin_mm = 50.1;
+        assert!(opts.validate().is_err());
+        opts.margin_mm = 1.0;
+        assert!(opts.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_registration_fields_outside_their_ranges() {
+        let mut opts = base_opts(FabLayer::CopperTop);
+        opts.registration = Some(RegistrationMarks {
+            inset_mm: 21.0,
+            size_mm: 1.0,
+            shape: RegMarkShape::Cross,
+        });
+        assert!(opts.validate().is_err());
+        opts.registration = Some(RegistrationMarks {
+            inset_mm: 2.0,
+            size_mm: 0.0,
+            shape: RegMarkShape::Cross,
+        });
+        assert!(opts.validate().is_err());
+        opts.registration = Some(RegistrationMarks {
+            inset_mm: 2.0,
+            size_mm: 1.0,
+            shape: RegMarkShape::Cross,
+        });
+        assert!(opts.validate().is_ok());
     }
 
     #[test]
