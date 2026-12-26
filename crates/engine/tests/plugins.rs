@@ -2,10 +2,25 @@ use pcbcraft_doc::{Component, Net, Pin, Project};
 use pcbcraft_engine::{Error, Session};
 use pcbcraft_geom::Point;
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn fixtures_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../plugin/tests/fixtures")
+}
+
+fn copy_example_registry(dir: &Path) -> Result<PathBuf, Error> {
+    let registry = dir.join("registry");
+    let plugin_dir = registry.join("example-pin-map");
+    std::fs::create_dir_all(plugin_dir.join("templates")).map_err(|e| Error::Invalid(e.to_string()))?;
+    let fixture = fixtures_root().join("example-pin-map");
+    std::fs::copy(fixture.join("plugin.toml"), plugin_dir.join("plugin.toml"))
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+    std::fs::copy(
+        fixture.join("templates/pin-map.tsv.toml"),
+        plugin_dir.join("templates/pin-map.tsv.toml"),
+    )
+    .map_err(|e| Error::Invalid(e.to_string()))?;
+    Ok(registry)
 }
 
 fn wired_project() -> Result<Project, Error> {
@@ -65,8 +80,9 @@ fn wired_project() -> Result<Project, Error> {
 
 #[test]
 fn plugins_list_finds_the_example_manifest() -> Result<(), Error> {
-    let root = fixtures_root();
-    let root_str = root.to_string_lossy();
+    let dir = tempfile::tempdir().map_err(|e| Error::Invalid(e.to_string()))?;
+    let registry = copy_example_registry(dir.path())?;
+    let root_str = registry.to_string_lossy();
     let mut s = Session::default();
     let out = s.execute("plugins.list", json!({"root": root_str.as_ref()}), None)?;
     let plugins = out["result"]["plugins"]
@@ -74,15 +90,114 @@ fn plugins_list_finds_the_example_manifest() -> Result<(), Error> {
         .ok_or_else(|| Error::Invalid("plugins array".into()))?;
     assert_eq!(plugins.len(), 1);
     assert_eq!(plugins[0]["id"], "example-pin-map");
+    assert_eq!(plugins[0]["approved"], false);
+    assert!(plugins[0]["manifest_hash"]
+        .as_str()
+        .is_some_and(|h| h.starts_with("sha256:")));
+    Ok(())
+}
+
+#[test]
+fn plugins_export_requires_approval_first() -> Result<(), Error> {
+    let dir = tempfile::tempdir().map_err(|e| Error::Invalid(e.to_string()))?;
+    let registry = copy_example_registry(dir.path())?;
+    let root_str = registry.to_string_lossy();
+    let mut s = Session::default();
+    s.project = wired_project()?;
+    let err = s
+        .execute(
+            "plugins.export",
+            json!({
+                "root": root_str.as_ref(),
+                "plugin_id": "example-pin-map",
+                "template_id": "pin-map-tsv",
+            }),
+            None,
+        )
+        .expect_err("export must wait for approval");
+    assert!(
+        err.to_string().contains("not approved"),
+        "the refusal names approval: {err}"
+    );
+    s.execute(
+        "plugins.approve",
+        json!({
+            "root": root_str.as_ref(),
+            "plugin_id": "example-pin-map",
+        }),
+        None,
+    )?;
+    let out = s.execute(
+        "plugins.export",
+        json!({
+            "root": root_str.as_ref(),
+            "plugin_id": "example-pin-map",
+            "template_id": "pin-map-tsv",
+        }),
+        None,
+    )?;
+    assert!(
+        out["result"]["text"]
+            .as_str()
+            .is_some_and(|t| t.contains("SIG")),
+        "approved export returns the pin map"
+    );
+    Ok(())
+}
+
+#[test]
+fn plugins_export_requires_approval_again_after_manifest_change() -> Result<(), Error> {
+    let dir = tempfile::tempdir().map_err(|e| Error::Invalid(e.to_string()))?;
+    let registry = copy_example_registry(dir.path())?;
+    let plugin_dir = registry.join("example-pin-map");
+    let root_str = registry.to_string_lossy();
+    let mut s = Session::default();
+    s.project = wired_project()?;
+    s.execute(
+        "plugins.approve",
+        json!({
+            "root": root_str.as_ref(),
+            "plugin_id": "example-pin-map",
+        }),
+        None,
+    )?;
+    let manifest_path = plugin_dir.join("plugin.toml");
+    let mut text = std::fs::read_to_string(&manifest_path).map_err(|e| Error::Invalid(e.to_string()))?;
+    text.push_str("\n# touched\n");
+    std::fs::write(&manifest_path, text).map_err(|e| Error::Invalid(e.to_string()))?;
+    let err = s
+        .execute(
+            "plugins.export",
+            json!({
+                "root": root_str.as_ref(),
+                "plugin_id": "example-pin-map",
+                "template_id": "pin-map-tsv",
+            }),
+            None,
+        )
+        .expect_err("a changed manifest must be approved again");
+    assert!(
+        err.to_string().contains("not approved"),
+        "export stays blocked until re-approval: {err}"
+    );
     Ok(())
 }
 
 #[test]
 fn plugins_export_returns_text_without_changing_the_project() -> Result<(), Error> {
-    let root = fixtures_root();
-    let root_str = root.to_string_lossy();
+    let dir = tempfile::tempdir().map_err(|e| Error::Invalid(e.to_string()))?;
+    let registry = copy_example_registry(dir.path())?;
+    let root_str = registry.to_string_lossy();
     let mut s = Session::default();
     s.project = wired_project()?;
+    s.execute(
+        "plugins.approve",
+        json!({
+            "root": root_str.as_ref(),
+            "plugin_id": "example-pin-map",
+        }),
+        None,
+    )?;
     let rev = s.revision;
     let out = s.execute(
         "plugins.export",

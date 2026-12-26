@@ -90,6 +90,7 @@ mod path_chooser;
 mod placement_machine_ui;
 mod plot_viewer;
 mod pour_panel;
+mod plugins_panel;
 mod preferences;
 mod probe_tool;
 mod project_settings;
@@ -1017,6 +1018,9 @@ struct Preferences {
     /// `installed`, `online`).
     #[serde(default)]
     library_sources_off: Vec<String>,
+    /// Local folder scanned for data-only plugin manifests (one subfolder per plugin).
+    #[serde(default)]
+    plugin_root: String,
     /// Show vendor and marketplace features; off hides every such control.
     #[serde(default)]
     vendor_integrations_enabled: bool,
@@ -1100,6 +1104,7 @@ impl Default for Preferences {
             board_grid_mm: default_board_grid_mm(),
             number_format: 0,
             library_sources_off: Vec::new(),
+            plugin_root: String::new(),
             vendor_integrations_enabled: false,
         }
     }
@@ -1424,6 +1429,7 @@ pub struct App {
     /// Tree path of the layer row that is picked and lit on the canvas; the rest dims.
     layer_lit: Option<String>,
     make_dir: String,
+    plugins_ui: plugins_panel::State,
     rule_draft: Option<(pcbcraft_doc::Id, f64, f64)>,
     class_pick: Option<String>,
     build_note: Option<(String, String)>,
@@ -2319,6 +2325,7 @@ impl App {
             focus_layer: None,
             layer_lit: None,
             make_dir: String::new(),
+            plugins_ui: plugins_panel::State::default(),
             rule_draft: None,
             class_pick: None,
             build_note: None,

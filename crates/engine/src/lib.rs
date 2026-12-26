@@ -2543,6 +2543,17 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
+            "plugins.approve",
+            "Approve one plugin at its current manifest hash so exports may run",
+            schema(
+                json!({
+                    "root":{"type":"string","minLength":1,"maxLength":4096},
+                    "plugin_id":{"type":"string","minLength":1,"maxLength":64}
+                }),
+                &["root", "plugin_id"],
+            ),
+        ),
+        (
             "plugins.export",
             "Render a plugin pin-map export template from the current design; optional directory writes the file without editing the project",
             schema(
@@ -10056,6 +10067,7 @@ fn command_never_edits(command: &str) -> bool {
         "library.export"
             | "selection.copy_text"
             | "plugins.export"
+            | "plugins.approve"
             | "pinmap.export"
             | "pinmap.check"
             | "plugins.list"
@@ -12121,6 +12133,7 @@ fn run_command(
         | "rules.profile_read"
         | "rules.profile_apply"
         | "plugins.list"
+        | "plugins.approve"
         | "plugins.export"
         | "pinmap.export"
         | "pinmap.check"
@@ -21651,6 +21664,7 @@ fn run_command_part_17(
         // rules.profile_apply: applies one interface rule profile by id or path.
         "rules.profile_apply" => profiles::profile_apply(p, next, params).map_err(Error::Invalid),
         "plugins.list" => plugins::plugins_list(params).map_err(Error::Invalid),
+        "plugins.approve" => plugins::plugins_approve(params).map_err(Error::Invalid),
         "plugins.export" => plugins::plugins_export(p, params).map_err(Error::Invalid),
         "pinmap.export" => pin_map::pin_map_export(p, params).map_err(Error::Invalid),
         "pinmap.check" => pin_map::pin_map_check(p, params).map_err(Error::Invalid),

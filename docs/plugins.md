@@ -30,13 +30,18 @@ golden harness plugin authors can copy.
 Engine commands:
 
 - `plugins.list` scans a local root directory (one subfolder per plugin with
-  `plugin.toml`).
-- `plugins.export` renders a pin-map template from the open design; an optional
-  `directory` writes the file without changing the project.
+  `plugin.toml`) and reports whether each plugin is approved at its current
+  manifest hash.
+- `plugins.approve` records approval for one plugin in `plugin-approvals.toml`
+  beside the registry root (outside every plugin folder).
+- `plugins.export` renders a pin-map template from the open design once the
+  plugin is approved; an optional `directory` writes the file without changing
+  the project.
 
 There is no network marketplace in schema 1. Discovery is a folder the user or
-operator approves; optional `content_hash` on the manifest supports tamper
-checks after copy.
+operator approves; the manifest file hash must match the stored approval after
+any change. Optional `content_hash` on the manifest supports tamper checks after
+copy.
 
 ## Comparison with existing data packs
 
@@ -75,4 +80,5 @@ persistence is follow-up work.
 
 - `crates/plugin/tests/golden_export.rs` loads the example plugin and compares
   output to `expected/pin-map.tsv`.
-- `crates/engine/tests/plugins.rs` exercises `plugins.list` and `plugins.export`.
+- `crates/engine/tests/plugins.rs` exercises `plugins.list`, `plugins.approve` and
+  `plugins.export`.
