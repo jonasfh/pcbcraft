@@ -3,9 +3,7 @@
 use super::super::*;
 use super::support::*;
 
-fn design_with_named_pages(
-    shared: &pcbcraft_mcp::SharedSession,
-) -> Result<(Id, String), String> {
+fn design_with_named_pages(shared: &pcbcraft_mcp::SharedSession) -> Result<(Id, String), String> {
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     app.refresh();
     app.tab = Tab::Schematic;
@@ -15,12 +13,7 @@ fn design_with_named_pages(
     );
     let before = app.project.sheets.len();
     app.tool_call("schematic.new_sheet", json!({"name":"Extra"}));
-    let page = app
-        .project
-        .sheets
-        .get(before)
-        .ok_or("new page missing")?
-        .id;
+    let page = app.project.sheets.get(before).ok_or("new page missing")?.id;
     app.show_page(page);
     app.tool_call(
         "component.add",
@@ -89,6 +82,29 @@ fn a_newcomer_captures_all_sheets_in_sequence() -> Result<(), String> {
 }
 
 #[test]
+fn unknown_schematic_page_aborts_capture() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    design_with_named_pages(&shared)?;
+    let token = "not_a_real_page_for_capture".into();
+    let (mut app, ctx) = capture_with_sheet(shared, token)?;
+    app.tab = Tab::Schematic;
+    let before = app.schematic_page();
+    for _ in 0..4 {
+        app.capture(&ctx);
+    }
+    assert!(
+        app.capture.is_none(),
+        "a typo page name should stop capture without writing an image"
+    );
+    assert_eq!(
+        app.schematic_page(),
+        before,
+        "the view should stay on the page that was already open"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_sees_fitted_view_in_capture() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let (mut app, ctx) = capture_with_sheet(shared, "0".into())?;
@@ -97,7 +113,8 @@ fn a_newcomer_sees_fitted_view_in_capture() -> Result<(), String> {
     app.needs_fit = false;
     let zoomed = app.schematic.zoom;
     assert!(
-        waits_until(&ctx, &mut app, |a| !a.needs_fit && a.schematic.zoom < zoomed),
+        waits_until(&ctx, &mut app, |a| !a.needs_fit
+            && a.schematic.zoom < zoomed),
         "capture should fit the whole schematic page in view"
     );
     Ok(())

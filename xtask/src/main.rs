@@ -736,14 +736,17 @@ fn view_capture_args(view_args: &[&str], sheet: Option<&str>) -> Vec<String> {
     let schematic = view_args
         .windows(2)
         .any(|w| w[0] == "--tab" && w[1] == "schematic");
-    let has_sheet_page = view_args.iter().enumerate().any(|(i, a)| {
-        *a == "--sheet" && view_args.get(i + 1).is_some_and(|n| !n.starts_with('-'))
-    });
-    if schematic && sheet.is_some() && !has_sheet_page {
-        if let Some(page) = sheet {
-            out.push("--sheet".into());
-            out.push(page.into());
-        }
+    let has_sheet_page = view_args
+        .iter()
+        .enumerate()
+        .any(|(i, a)| *a == "--sheet" && view_args.get(i + 1).is_some_and(|n| !n.starts_with('-')));
+    if schematic
+        && sheet.is_some()
+        && !has_sheet_page
+        && let Some(page) = sheet
+    {
+        out.push("--sheet".into());
+        out.push(page.into());
     }
     out
 }
@@ -1189,24 +1192,28 @@ fn visual_gate(_args: &[String]) -> Result<(), String> {
     }
 }
 
+/// Runs the chosen subcommand and exits non-zero with the message on failure.
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+}
+
 #[cfg(test)]
 mod screenshot_args_tests {
     use super::view_capture_args;
 
     #[test]
-    fn a_newcomer_captures_all_sheets_in_sequence() {
+    fn schematic_screenshot_args_forward_each_sheet_page() {
         let schematic = &["--sample", "--tab", "schematic"];
-        let pages = ["Main", "Compute", "2"];
-        let mut seen = Vec::new();
-        for page in pages {
+        for page in ["Main", "Compute", "2"] {
             let args = view_capture_args(schematic, Some(page));
             assert!(
                 args.windows(2).any(|w| w[0] == "--sheet" && w[1] == page),
                 "each page name is forwarded: {args:?}"
             );
-            seen.push(args);
         }
-        assert_eq!(seen.len(), 3, "every listed page gets its own capture line");
     }
 
     #[test]
@@ -1217,13 +1224,5 @@ mod screenshot_args_tests {
             !args.iter().any(|a| a == "ignored"),
             "layout views already name --sheet for the bottom panel"
         );
-    }
-}
-
-/// Runs the chosen subcommand and exits non-zero with the message on failure.
-fn main() {
-    if let Err(e) = run() {
-        eprintln!("{e}");
-        std::process::exit(1);
     }
 }

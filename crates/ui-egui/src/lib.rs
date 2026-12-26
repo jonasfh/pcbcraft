@@ -8065,10 +8065,19 @@ impl App {
         }
         if self.frames == 3
             && let Some(token) = self.capture_schematic_sheet.take()
-            && let Some(id) = self.resolve_page_token(&token)
         {
-            self.show_page(id);
-            self.needs_fit = true;
+            if let Some(id) = self.resolve_page_token(&token) {
+                self.show_page(id);
+                self.needs_fit = true;
+            } else {
+                let message = format!("unknown schematic page: {token}");
+                eprintln!("{message}");
+                self.message = message;
+                self.capture = None;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                #[cfg(all(not(target_arch = "wasm32"), not(test)))]
+                std::process::exit(1);
+            }
         }
         if self.frames == 3
             && let Some(reference) = self.capture_select.take()

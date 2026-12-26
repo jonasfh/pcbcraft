@@ -31,12 +31,13 @@ Headless capture without a desktop (Xvfb):
 ```sh
 xvfb-run -a -s '-screen 0 1600x1100x24' \
   env -u WAYLAND_DISPLAY WGPU_BACKEND=vulkan \
-  cargo run -p pcbcraft -- --sample --tab schematic --sheet PAGE --capture /tmp/pcbcraft.png
+  cargo run -p pcbcraft -- --sample --capture /tmp/pcbcraft.png
 ```
 
-Add `--tab schematic --sheet PAGE` when the capture should show a schematic page
-by name or number. The view fits the whole page. `cargo xtask screenshots`
-accepts the same `--sheet PAGE` flag for schematic views.
+To capture one schematic page by name or number, add `--tab schematic --sheet PAGE`.
+The view fits the whole page. `cargo xtask screenshots` accepts the same
+`--sheet PAGE` flag for schematic views. A typo in `PAGE` makes the run fail
+instead of saving another page.
 
 Windows uses the same `cargo run -p pcbcraft -- --sample` line natively.
 
