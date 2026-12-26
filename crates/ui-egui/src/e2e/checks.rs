@@ -8,7 +8,7 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/e2e/support.rs
-use super::super::bottom_sheet::SheetTab;
+use super::super::bottom_sheet::{SeverityFilter, SheetTab};
 use super::super::*;
 use super::support::*;
 
@@ -778,5 +778,37 @@ fn a_newcomer_opens_about_these_checks_and_reads_what_is_not_covered() -> Result
         )?,
         "the disclosure also says what the board checks skip"
     );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_narrows_the_findings_to_warnings_and_back() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let ctx = egui::Context::default();
+    app.open_sheet(SheetTab::Findings);
+    for (entry, want) in [
+        (t!("sheet.filter_warnings"), SeverityFilter::Warnings),
+        (t!("sheet.filter_all"), SeverityFilter::All),
+    ] {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        tap_id(&ctx, &mut app, "combobox:Filter findings")?;
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        }
+        let found = ["button", "radiobutton", "menuitem", "selectable"]
+            .iter()
+            .any(|role| tap_id(&ctx, &mut app, &format!("{role}:{entry}")).is_ok());
+        if !found {
+            authoring::tests::tap(&ctx, &mut app, &entry)?;
+        }
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        assert!(
+            app.sheet.filter == want,
+            "picking {entry} sets the filter the list uses"
+        );
+    }
     Ok(())
 }
