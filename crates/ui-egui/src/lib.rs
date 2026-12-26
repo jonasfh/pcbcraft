@@ -836,6 +836,62 @@ enum CompareKind {
     Changed,
 }
 
+/// True when `key` is a printable character key (letter, digit or punctuation)
+/// that WCAG 2.1.4 allows turning off when pressed without Ctrl or Alt.
+fn is_character_shortcut_key(key: egui::Key) -> bool {
+    matches!(
+        key,
+        egui::Key::A
+            | egui::Key::B
+            | egui::Key::C
+            | egui::Key::D
+            | egui::Key::E
+            | egui::Key::F
+            | egui::Key::G
+            | egui::Key::H
+            | egui::Key::I
+            | egui::Key::J
+            | egui::Key::K
+            | egui::Key::L
+            | egui::Key::M
+            | egui::Key::N
+            | egui::Key::O
+            | egui::Key::P
+            | egui::Key::Q
+            | egui::Key::R
+            | egui::Key::S
+            | egui::Key::T
+            | egui::Key::U
+            | egui::Key::V
+            | egui::Key::W
+            | egui::Key::X
+            | egui::Key::Y
+            | egui::Key::Z
+            | egui::Key::Num0
+            | egui::Key::Num1
+            | egui::Key::Num2
+            | egui::Key::Num3
+            | egui::Key::Num4
+            | egui::Key::Num5
+            | egui::Key::Num6
+            | egui::Key::Num7
+            | egui::Key::Num8
+            | egui::Key::Num9
+            | egui::Key::Slash
+            | egui::Key::OpenBracket
+            | egui::Key::CloseBracket
+            | egui::Key::Period
+            | egui::Key::Comma
+            | egui::Key::Semicolon
+            | egui::Key::Quote
+            | egui::Key::Backtick
+            | egui::Key::Minus
+            | egui::Key::Plus
+            | egui::Key::Equals
+            | egui::Key::Backslash
+    )
+}
+
 /// Saved window and tool choices that belong to the person, not to a project.
 ///
 /// # Rules
@@ -898,6 +954,9 @@ struct Preferences {
     /// Let a new route push other nets' tracks aside; needs chamfered corners.
     #[serde(default)]
     route_shove: bool,
+    /// Allow single-letter tool shortcuts without Ctrl/Cmd (WCAG 2.1.4).
+    #[serde(default = "default_true")]
+    single_key_shortcuts: bool,
     /// Show the Assistant tab and its shortcut; off starts nothing.
     #[serde(default = "default_true")]
     assistant_enabled: bool,
@@ -1019,6 +1078,7 @@ impl Default for Preferences {
             ui_scale: a11y::DEFAULT_UI_SCALE,
             chamfer_corners: true,
             route_shove: false,
+            single_key_shortcuts: true,
             assistant_enabled: true,
             assistant_connections: Vec::new(),
             assistant_default: String::new(),
@@ -3726,6 +3786,7 @@ impl App {
         let map = self.preferences.active_keymap().clone();
         let tab = self.tab;
         let command_open = self.command_open;
+        let single_key = self.single_key_shortcuts_enabled();
         ctx.input(|i| {
             for event in &i.events {
                 let egui::Event::Key {
@@ -3738,6 +3799,10 @@ impl App {
                     continue;
                 };
                 let chord = keymap::chord_from_input(*key, i.modifiers);
+                if !single_key && !chord.ctrl && !chord.alt && is_character_shortcut_key(chord.key)
+                {
+                    continue;
+                }
                 if let Some(action) = map.resolve(chord, tab, command_open)
                     && !matches!(
                         action,
@@ -3750,23 +3815,29 @@ impl App {
                 }
             }
         });
-        ctx.input(|i| {
-            let workspace = if self.tab == Tab::Pcb {
-                tool_modifiers::Workspace::Board
-            } else {
-                tool_modifiers::Workspace::Schematic
-            };
-            if matches!(self.tab, Tab::Schematic | Tab::Pcb) {
-                for hotkey in tool_modifiers::Hotkey::ALL {
-                    if hotkey != tool_modifiers::Hotkey::Select
-                        && hotkey.workspace().is_none_or(|w| w == workspace)
-                        && i.key_pressed(self.preferences.modifiers.key_for(hotkey))
-                    {
-                        self.arm_hotkey(hotkey);
+        if single_key {
+            ctx.input(|i| {
+                let workspace = if self.tab == Tab::Pcb {
+                    tool_modifiers::Workspace::Board
+                } else {
+                    tool_modifiers::Workspace::Schematic
+                };
+                if matches!(self.tab, Tab::Schematic | Tab::Pcb) {
+                    for hotkey in tool_modifiers::Hotkey::ALL {
+                        if hotkey != tool_modifiers::Hotkey::Select
+                            && hotkey.workspace().is_none_or(|w| w == workspace)
+                            && i.key_pressed(self.preferences.modifiers.key_for(hotkey))
+                        {
+                            self.arm_hotkey(hotkey);
+                        }
                     }
                 }
-            }
-        });
+            });
+        }
+    }
+
+    pub(crate) fn single_key_shortcuts_enabled(&self) -> bool {
+        self.preferences.single_key_shortcuts
     }
 
     fn style(&self, ctx: &egui::Context) -> bool {
