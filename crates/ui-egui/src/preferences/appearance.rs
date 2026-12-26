@@ -13,6 +13,7 @@
 //! # Do not
 //! - Offer corner style or routing options; they belong to the project, a layer and the Route tool.
 use super::note;
+use crate::aside::{self, DOCK_WIDTH_STEP};
 use crate::minimap::{MIN_OPACITY, MIN_WIDTH, MapPrefs};
 use crate::theme::Tokens;
 use crate::ui_kit::card::card;
@@ -48,6 +49,8 @@ impl App {
     /// - Store anything but the preference fields.
     pub(super) fn prefs_appearance(&mut self, ui: &mut egui::Ui) {
         self.prefs_look(ui);
+        ui.add_space(theme::SPACE[3]);
+        self.prefs_side_docks(ui);
         ui.add_space(theme::SPACE[3]);
         self.prefs_board_view(ui);
         ui.add_space(theme::SPACE[3]);
@@ -219,6 +222,107 @@ impl App {
         {
             self.preferences.accent = *c;
         }
+    }
+
+    fn prefs_side_docks(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let window = ctx.content_rect().width();
+        let library = self.tab == crate::Tab::Library;
+        let mut right = f64::from(aside::inspector_width(&ctx, window, library));
+        let mut left = f64::from(aside::left_aside_width(&ctx, window, library));
+        let rule = aside::aside_widths(window, library);
+        card(
+            ui,
+            &t!("prefs.docks"),
+            None,
+            |_| {},
+            |ui| {
+                let name = t!("prefs.docks.right");
+                form_row(
+                    ui,
+                    FormWidth::Page,
+                    &name,
+                    Some(&t!("prefs.docks.right.hint")),
+                    None,
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            number_field(
+                                ui,
+                                "prefs-dock-right",
+                                &mut right,
+                                &NumberSpec {
+                                    unit: "pt",
+                                    step: f64::from(DOCK_WIDTH_STEP),
+                                    min: f64::from(rule.right_min),
+                                    max: f64::from(rule.right_max),
+                                    places: 0,
+                                    width: 104.0,
+                                },
+                                &name,
+                                &t!("prefs.docks.right.tip"),
+                            );
+                            let wider = t!("prefs.docks.right.wider");
+                            let wider_tip = t!("prefs.docks.right.wider.tip");
+                            let wider_btn = ui.button(&wider).on_hover_text(wider_tip.clone());
+                            a11y::name_control(&wider_btn, &wider, None);
+                            if wider_btn.clicked() {
+                                right += f64::from(DOCK_WIDTH_STEP);
+                            }
+                            let narrower = t!("prefs.docks.right.narrower");
+                            let narrower_tip = t!("prefs.docks.right.narrower.tip");
+                            let narrow_btn = ui.button(&narrower).on_hover_text(narrower_tip.clone());
+                            a11y::name_control(&narrow_btn, &narrower, None);
+                            if narrow_btn.clicked() {
+                                right -= f64::from(DOCK_WIDTH_STEP);
+                            }
+                        });
+                    },
+                );
+                aside::set_inspector_width(&ctx, window, library, right as f32);
+                let name = t!("prefs.docks.left");
+                form_row(
+                    ui,
+                    FormWidth::Page,
+                    &name,
+                    Some(&t!("prefs.docks.left.hint")),
+                    None,
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            number_field(
+                                ui,
+                                "prefs-dock-left",
+                                &mut left,
+                                &NumberSpec {
+                                    unit: "pt",
+                                    step: f64::from(DOCK_WIDTH_STEP),
+                                    min: f64::from(rule.left_min),
+                                    max: f64::from(rule.left_max),
+                                    places: 0,
+                                    width: 104.0,
+                                },
+                                &name,
+                                &t!("prefs.docks.left.tip"),
+                            );
+                            let wider = t!("prefs.docks.left.wider");
+                            let wider_tip = t!("prefs.docks.left.wider.tip");
+                            let wider_btn = ui.button(&wider).on_hover_text(wider_tip.clone());
+                            a11y::name_control(&wider_btn, &wider, None);
+                            if wider_btn.clicked() {
+                                left += f64::from(DOCK_WIDTH_STEP);
+                            }
+                            let narrower = t!("prefs.docks.left.narrower");
+                            let narrower_tip = t!("prefs.docks.left.narrower.tip");
+                            let narrow_btn = ui.button(&narrower).on_hover_text(narrower_tip.clone());
+                            a11y::name_control(&narrow_btn, &narrower, None);
+                            if narrow_btn.clicked() {
+                                left -= f64::from(DOCK_WIDTH_STEP);
+                            }
+                        });
+                    },
+                );
+                aside::set_left_aside_width(&ctx, window, library, left as f32);
+            },
+        );
     }
 
     fn prefs_board_view(&mut self, ui: &mut egui::Ui) {

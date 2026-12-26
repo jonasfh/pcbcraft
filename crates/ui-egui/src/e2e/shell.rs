@@ -1254,6 +1254,60 @@ fn a_newcomer_widens_the_right_dock_and_the_canvas_buttons_move_with_it() -> Res
     Ok(())
 }
 
+#[test]
+fn a_newcomer_widens_the_right_dock_without_dragging() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+
+    let width = 1440.0_f32;
+    let height = 940.0_f32;
+    let ctx = egui::Context::default();
+    for _ in 0..5 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(width, height),
+                )),
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        output.textures_delta.clear();
+    }
+    let before = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+        .unwrap_or_else(|| crate::aside::aside_widths(width, false).right_default);
+
+    app.open_preferences(crate::preferences::TAB_APPEARANCE);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Wider right")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.prefs_ui.open = false;
+
+    for _ in 0..5 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(width, height),
+                )),
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        output.textures_delta.clear();
+    }
+    let after = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+        .ok_or("the right aside should have a saved width")?;
+    assert!(
+        after >= before + crate::aside::DOCK_WIDTH_STEP - 1.0,
+        "Preferences widened the right dock from {before} to {after} without a drag"
+    );
+    Ok(())
+}
+
 fn key(key: egui::Key) -> egui::Event {
     egui::Event::Key {
         key,

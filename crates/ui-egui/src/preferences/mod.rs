@@ -171,6 +171,17 @@ impl App {
                 p.pad_labels = fresh.pad_labels;
                 p.offer_tours = fresh.offer_tours;
                 p.minimap.clear();
+                for id in [
+                    crate::aside::INSPECTOR_ID,
+                    crate::aside::LEFT_ASIDE_ID,
+                    crate::aside::LEFT_LIBRARY_ID,
+                ] {
+                    ctx.data_mut(|d| {
+                        d.remove_persisted::<egui::containers::panel::PanelState>(egui::Id::new(
+                            id,
+                        ));
+                    });
+                }
             }
             TAB_LANGUAGE => {
                 p.default_units = fresh.default_units;
