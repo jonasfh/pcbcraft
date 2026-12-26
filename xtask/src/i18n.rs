@@ -452,23 +452,26 @@ mod tests {
     }
 
     #[test]
-    fn setup_wizard_and_wire_dialogs_use_catalog_window_titles() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    fn setup_wizard_and_wire_dialogs_use_catalog_window_titles() -> Result<(), String> {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = manifest
             .parent()
-            .unwrap()
+            .ok_or("xtask manifest has no parent directory")?
             .join("crates/ui-egui/src");
         for name in ["setup_wizard.rs", "wire_canvas.rs"] {
-            let source = std::fs::read_to_string(root.join(name)).unwrap_or_else(|e| {
-                panic!("{name}: {e}");
-            });
-            assert_eq!(
-                hardcoded_window_titles(&source),
-                0,
-                "{name} still has Window::new string literals"
-            );
+            let source =
+                std::fs::read_to_string(root.join(name)).map_err(|e| format!("{name}: {e}"))?;
+            let titles = hardcoded_window_titles(&source);
+            if titles > 0 {
+                return Err(format!(
+                    "{name} still has {titles} Window::new string literal(s)"
+                ));
+            }
         }
+        Ok(())
     }
 
+    #[test]
     fn the_ratchet_fails_on_a_rise_and_on_a_fall() -> Result<(), String> {
         let file = parse_ratchet("missing | de | 5\n# c\nunused | keys | 2\n")?;
         let mut now = BTreeMap::new();
