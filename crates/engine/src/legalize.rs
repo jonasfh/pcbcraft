@@ -299,35 +299,34 @@ fn footprint_reference(p: &Project, f: &Footprint) -> String {
         .unwrap_or_else(|| format!("footprint {}", f.id))
 }
 
-fn is_fixed(p: &Project, scope: &Scope, f: &Footprint) -> bool {
-    f.locked == Some(true) || !scope.contains(p, f)
-}
-
-/// Plain message when an unresolved pair includes a locked or out-of-scope footprint.
+/// Plain message naming each unresolved pair that holds a part the scope may not move.
+///
+/// `Scope::may_move` decides, as in `plan_moves`, so a locked part counts only
+/// while `respect_locked` is on.
 fn unresolved_message(p: &Project, scope: &Scope, unresolved: &[(Id, Id)]) -> Option<String> {
-    let mut refs: Vec<String> = Vec::new();
+    let mut pairs: Vec<String> = Vec::new();
     for &(a_id, b_id) in unresolved {
         let (Some(a), Some(b)) = (footprint_by_id(p, a_id), footprint_by_id(p, b_id)) else {
             continue;
         };
-        if is_fixed(p, scope, a) || is_fixed(p, scope, b) {
-            for r in [footprint_reference(p, a), footprint_reference(p, b)] {
-                if !refs.contains(&r) {
-                    refs.push(r);
-                }
-            }
+        if scope.may_move(p, a) && scope.may_move(p, b) {
+            continue;
+        }
+        let pair = format!(
+            "{} and {}",
+            footprint_reference(p, a),
+            footprint_reference(p, b)
+        );
+        if !pairs.contains(&pair) {
+            pairs.push(pair);
         }
     }
-    if refs.is_empty() {
+    if pairs.is_empty() {
         return None;
     }
-    let names = match refs.as_slice() {
-        [only] => only.clone(),
-        [first, second] => format!("{first} and {second}"),
-        _ => refs.join(", "),
-    };
     Some(format!(
-        "Could not clear overlap between {names} because a part is locked or outside the scope; unlock one of them to allow moving."
+        "Could not clear the overlap between {} because a part is locked or outside the scope; unlock or include one of each pair to allow moving.",
+        pairs.join(", and between ")
     ))
 }
 

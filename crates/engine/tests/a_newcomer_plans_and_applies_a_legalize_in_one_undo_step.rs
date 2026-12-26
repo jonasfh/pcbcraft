@@ -251,3 +251,96 @@ fn a_solvable_overlap_has_no_message() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// Stack two parts on a board too small to separate them.
+fn make_cramped(session: &mut Session) -> Result<(u64, u64), String> {
+    let ids = make_overlapping(session)?;
+    session.project.board.width = 4.0;
+    session.project.board.height = 3.0;
+    for f in &mut session.project.board.footprints {
+        f.position.x = 2.0;
+        f.position.y = 1.5;
+    }
+    Ok(ids)
+}
+
+#[test]
+fn a_locked_part_the_scope_may_move_is_not_reported_as_locked() -> Result<(), String> {
+    let mut s = Session::default();
+    s.project.auto_sync = false;
+    let _ = make_cramped(&mut s)?;
+    for f in &mut s.project.board.footprints {
+        f.locked = Some(true);
+    }
+    let scope = json!({"scope": {"layers": ["F.Cu"], "respect_locked": false}});
+    for cmd in ["layout.legalize.plan", "placement.legalize"] {
+        let result = run(&mut s, cmd, scope.clone())?;
+        assert_eq!(
+            result["result"]["unresolved"].as_array().map(Vec::len),
+            Some(1),
+            "{cmd} should still report the pair that has no room"
+        );
+        assert!(
+            result["result"].get("message").is_none(),
+            "{cmd} should not blame a lock the scope ignores: {}",
+            result["result"]["message"]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_overlap_with_a_part_outside_the_scope_is_reported() -> Result<(), String> {
+    let mut s = Session::default();
+    s.project.auto_sync = false;
+    let (c1, _) = make_cramped(&mut s)?;
+    for cmd in ["layout.legalize.plan", "placement.legalize"] {
+        let result = run(&mut s, cmd, json!({"scope": {"components": [c1]}}))?;
+        let msg = result["result"]["message"]
+            .as_str()
+            .ok_or_else(|| format!("{cmd} result has no plain message"))?;
+        assert!(
+            msg.contains("R1 and R2") && msg.contains("outside the scope"),
+            "{cmd} message should name the pair and the scope, got: {msg}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn several_locked_overlaps_say_which_parts_overlap_which() -> Result<(), String> {
+    let mut s = Session::default();
+    s.project.auto_sync = false;
+    let _ = make_overlapping(&mut s)?;
+    for reference in ["R3", "R4"] {
+        run(
+            &mut s,
+            "component.add",
+            json!({"kind":"resistor","reference":reference,"value":"1k","position":{"x":40,"y":30}}),
+        )?;
+    }
+    run(&mut s, "board.sync", json!({}))?;
+    for (index, f) in s.project.board.footprints.iter_mut().enumerate() {
+        let (x, y) = if index < 2 {
+            (10.0, 10.0)
+        } else {
+            (40.0, 30.0)
+        };
+        f.position.x = x;
+        f.position.y = y;
+        f.locked = Some(true);
+    }
+    let result = run(
+        &mut s,
+        "layout.legalize.plan",
+        json!({"scope": {"layers": ["F.Cu"]}}),
+    )?;
+    let msg = result["result"]["message"]
+        .as_str()
+        .ok_or("the plan has no plain message")?;
+    assert!(
+        msg.contains("R1 and R2") && msg.contains("R3 and R4"),
+        "the message should keep each overlapping pair together, got: {msg}"
+    );
+    Ok(())
+}
