@@ -364,7 +364,8 @@ fn side_of(layer: &str) -> &'static str {
 }
 
 /// Surface-mount parts only, as `Designator,Mid X,Mid Y,Rotation,Layer` in millimetres from
-/// the design origin; parts a variant leaves off are dropped.
+/// the design origin; parts a variant leaves off and parts unticked for placement are
+/// dropped.
 fn cpl_prototype(p: &Project, variant: Option<&str>) -> Result<String, String> {
     p.validate()?;
     let dnp: Vec<u64> = match variant {
@@ -389,7 +390,7 @@ fn cpl_prototype(p: &Project, variant: Option<&str>) -> Result<String, String> {
                 .as_ref()
                 .is_some_and(|g| g.pad_type == "thru_hole")
         });
-        if tht || dnp.contains(&c.id) {
+        if tht || dnp.contains(&c.id) || !c.in_placement() {
             continue;
         }
         let back = f.board_side() == pcbcraft_doc::Layer::Back;
@@ -822,6 +823,21 @@ mod tests {
         ] {
             assert!(availability(&by(id).ok_or("missing")?)?.available, "{id}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn component_placement_csv_leaves_out_an_unticked_part() -> Result<(), String> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/showcase.pcbcraft");
+        let mut p = crate::load(&path)?;
+        let lists =
+            |p: &Project| -> Result<bool, String> { Ok(cpl_prototype(p, None)?.contains("\nR1,")) };
+        assert!(lists(&p)?, "R1 is listed while ticked");
+        for c in p.components.iter_mut().filter(|c| c.reference == "R1") {
+            c.include_in_placement = false;
+        }
+        assert!(!lists(&p)?, "R1 is left out once unticked");
         Ok(())
     }
 

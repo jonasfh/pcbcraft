@@ -411,7 +411,7 @@ pub fn plan_placement(
         let Some(c) = components.get(&f.component) else {
             continue;
         };
-        if is_through_hole(f) {
+        if is_through_hole(f) || !c.in_placement() {
             continue;
         }
         let over = match PartPlacement::from_component(c) {
