@@ -33,13 +33,13 @@ mod bom_export;
 mod bottom_sheet;
 pub mod brand;
 mod browser;
+pub mod browser_recovery;
 mod bus_entry_tool;
 mod canvas;
 mod contrast;
 mod datasheet;
 mod datasheet_reader;
 mod datums;
-#[cfg(not(target_arch = "wasm32"))]
 mod distributors;
 mod draw_target;
 mod drill_table;
@@ -66,6 +66,7 @@ mod library_collection_file;
 mod library_dock;
 mod library_dock_passive;
 mod library_dock_series;
+mod library_drop;
 mod library_online;
 mod library_quality;
 mod library_rank;
@@ -96,6 +97,7 @@ mod project_status;
 mod properties;
 mod reference_panel;
 mod route_drag;
+mod rule_profiles;
 mod rules_dialog;
 mod rules_fab;
 mod schematic_port;
@@ -127,7 +129,6 @@ mod via_covering;
 mod via_span;
 mod via_tool;
 mod wall_clock;
-mod web_sources;
 mod webfs;
 mod wire_canvas;
 mod workspace;
@@ -836,6 +837,62 @@ enum CompareKind {
     Changed,
 }
 
+/// True when `key` is a printable character key (letter, digit or punctuation)
+/// that WCAG 2.1.4 allows turning off when pressed without Ctrl or Alt.
+fn is_character_shortcut_key(key: egui::Key) -> bool {
+    matches!(
+        key,
+        egui::Key::A
+            | egui::Key::B
+            | egui::Key::C
+            | egui::Key::D
+            | egui::Key::E
+            | egui::Key::F
+            | egui::Key::G
+            | egui::Key::H
+            | egui::Key::I
+            | egui::Key::J
+            | egui::Key::K
+            | egui::Key::L
+            | egui::Key::M
+            | egui::Key::N
+            | egui::Key::O
+            | egui::Key::P
+            | egui::Key::Q
+            | egui::Key::R
+            | egui::Key::S
+            | egui::Key::T
+            | egui::Key::U
+            | egui::Key::V
+            | egui::Key::W
+            | egui::Key::X
+            | egui::Key::Y
+            | egui::Key::Z
+            | egui::Key::Num0
+            | egui::Key::Num1
+            | egui::Key::Num2
+            | egui::Key::Num3
+            | egui::Key::Num4
+            | egui::Key::Num5
+            | egui::Key::Num6
+            | egui::Key::Num7
+            | egui::Key::Num8
+            | egui::Key::Num9
+            | egui::Key::Slash
+            | egui::Key::OpenBracket
+            | egui::Key::CloseBracket
+            | egui::Key::Period
+            | egui::Key::Comma
+            | egui::Key::Semicolon
+            | egui::Key::Quote
+            | egui::Key::Backtick
+            | egui::Key::Minus
+            | egui::Key::Plus
+            | egui::Key::Equals
+            | egui::Key::Backslash
+    )
+}
+
 /// Saved window and tool choices that belong to the person, not to a project.
 ///
 /// # Rules
@@ -898,6 +955,9 @@ struct Preferences {
     /// Let a new route push other nets' tracks aside; needs chamfered corners.
     #[serde(default)]
     route_shove: bool,
+    /// Allow single-letter tool shortcuts without Ctrl/Cmd (WCAG 2.1.4).
+    #[serde(default = "default_true")]
+    single_key_shortcuts: bool,
     /// Show the Assistant tab and its shortcut; off starts nothing.
     #[serde(default = "default_true")]
     assistant_enabled: bool,
@@ -1019,6 +1079,7 @@ impl Default for Preferences {
             ui_scale: a11y::DEFAULT_UI_SCALE,
             chamfer_corners: true,
             route_shove: false,
+            single_key_shortcuts: true,
             assistant_enabled: true,
             assistant_connections: Vec::new(),
             assistant_default: String::new(),
@@ -1461,7 +1522,6 @@ pub struct App {
     palette: bool,
     part_search: String,
     part_sources: sources::PartSources,
-    #[cfg(not(target_arch = "wasm32"))]
     distributors: distributors::Distributors,
     pending_source: Option<pcbcraft_library::sources::PartResult>,
     hidden_sets: Vec<String>,
@@ -1528,6 +1588,7 @@ pub struct App {
     host: Box<dyn pcbcraft_mcp::ProjectHost>,
     webfs: webfs::State,
     chooser: path_chooser::State,
+    profile_picker: rule_profiles::Picker,
     value: String,
     x: f64,
     y: f64,
@@ -1564,6 +1625,8 @@ pub struct App {
     capture_menu_tag: Option<String>,
     /// Capture option: open the bottom sheet on its Findings tab.
     capture_sheet: bool,
+    /// Capture option: show this schematic page (name or id) before the image.
+    capture_schematic_sheet: Option<String>,
     frames: u32,
     library: library::Browser,
     pub(crate) compare_open: bool,
@@ -1591,6 +1654,10 @@ pub struct App {
     recovery_open: bool,
     /// The folder this window autosaves into and offers snapshots from.
     recovery_dir: Option<std::path::PathBuf>,
+    /// The browser build reloaded a design from page storage; show the top banner.
+    browser_recovery_banner: bool,
+    /// Remove `recovery` from page storage on the next `save` call.
+    browser_recovery_forget: bool,
     /// Stored position for the sheet text tool while waiting for text input.
     sheet_text_position: Option<Point>,
     /// The text the user is typing for the sheet text tool.
@@ -2000,6 +2067,12 @@ impl App {
         self.capture_sheet |= open;
         self
     }
+    /// Capture option: show schematic page `token` (name or id) and fit it.
+    /// Ignored outside capture mode.
+    pub fn with_capture_schematic_page(mut self, token: Option<String>) -> Self {
+        self.capture_schematic_sheet = token;
+        self
+    }
     /// Fill the Library tab's search box and open that tab, so a `--capture`
     /// image can show a search result.
     pub fn with_capture_search(mut self, query: Option<String>) -> Self {
@@ -2157,6 +2230,7 @@ impl App {
         let mut app = Self::create(session, preferences, capture, tab);
         app.home_open = show_home && app.project.components.is_empty();
         app.recovery_open = app.capture.is_none() && !app.recovery_offer.is_empty();
+        browser_recovery::apply_browser_recovery_banner(&mut app, cc.storage);
         // Install the fonts now, so the fallback font added next lands behind them.
         fonts::install(&cc.egui_ctx);
         cc.egui_ctx
@@ -2335,7 +2409,6 @@ impl App {
             palette: false,
             part_search: String::new(),
             part_sources: sources::PartSources::default(),
-            #[cfg(not(target_arch = "wasm32"))]
             distributors: distributors::Distributors::default(),
             pending_source: None,
             hidden_sets: Vec::new(),
@@ -2399,6 +2472,7 @@ impl App {
             host: Box::new(pcbcraft_mcp::NativeHost),
             webfs: webfs::State::default(),
             chooser: path_chooser::State::default(),
+            profile_picker: rule_profiles::Picker::default(),
             value: String::new(),
             x: 0.0,
             y: 0.0,
@@ -2422,6 +2496,7 @@ impl App {
             capture_menu_tag: None,
             // `--tab checks` is Layout with the Findings sheet expanded.
             capture_sheet: tab == Some("checks"),
+            capture_schematic_sheet: None,
             frames: 0,
             binding_capture: None,
             profile_name_draft: String::new(),
@@ -2472,6 +2547,8 @@ impl App {
             recovery_open: !recovery_offer.is_empty(),
             recovery_offer,
             recovery_dir: recovery,
+            browser_recovery_banner: false,
+            browser_recovery_forget: false,
             sheet_text_position: None,
             sheet_text_input: String::new(),
         };
@@ -2486,6 +2563,7 @@ impl App {
         }
         app
     }
+
     fn tour_modal_open(&self) -> bool {
         self.about_open
             || self.shortcuts_open
@@ -3716,6 +3794,7 @@ impl App {
         let map = self.preferences.active_keymap().clone();
         let tab = self.tab;
         let command_open = self.command_open;
+        let single_key = self.single_key_shortcuts_enabled();
         ctx.input(|i| {
             for event in &i.events {
                 let egui::Event::Key {
@@ -3728,6 +3807,10 @@ impl App {
                     continue;
                 };
                 let chord = keymap::chord_from_input(*key, i.modifiers);
+                if !single_key && !chord.ctrl && !chord.alt && is_character_shortcut_key(chord.key)
+                {
+                    continue;
+                }
                 if let Some(action) = map.resolve(chord, tab, command_open)
                     && !matches!(
                         action,
@@ -3740,23 +3823,29 @@ impl App {
                 }
             }
         });
-        ctx.input(|i| {
-            let workspace = if self.tab == Tab::Pcb {
-                tool_modifiers::Workspace::Board
-            } else {
-                tool_modifiers::Workspace::Schematic
-            };
-            if matches!(self.tab, Tab::Schematic | Tab::Pcb) {
-                for hotkey in tool_modifiers::Hotkey::ALL {
-                    if hotkey != tool_modifiers::Hotkey::Select
-                        && hotkey.workspace().is_none_or(|w| w == workspace)
-                        && i.key_pressed(self.preferences.modifiers.key_for(hotkey))
-                    {
-                        self.arm_hotkey(hotkey);
+        if single_key {
+            ctx.input(|i| {
+                let workspace = if self.tab == Tab::Pcb {
+                    tool_modifiers::Workspace::Board
+                } else {
+                    tool_modifiers::Workspace::Schematic
+                };
+                if matches!(self.tab, Tab::Schematic | Tab::Pcb) {
+                    for hotkey in tool_modifiers::Hotkey::ALL {
+                        if hotkey != tool_modifiers::Hotkey::Select
+                            && hotkey.workspace().is_none_or(|w| w == workspace)
+                            && i.key_pressed(self.preferences.modifiers.key_for(hotkey))
+                        {
+                            self.arm_hotkey(hotkey);
+                        }
                     }
                 }
-            }
-        });
+            });
+        }
+    }
+
+    pub(crate) fn single_key_shortcuts_enabled(&self) -> bool {
+        self.preferences.single_key_shortcuts
     }
 
     fn style(&self, ctx: &egui::Context) -> bool {
@@ -4008,9 +4097,13 @@ impl App {
                                         );
                                         ui.add(
                                             egui::Label::new(
-                                                egui::RichText::new(t!(
-                                                    "dialogs.start_home.type_a_path_or_pick"
-                                                ))
+                                                egui::RichText::new(if self.browser
+                                                    && self.host.takes_bytes()
+                                                {
+                                                    t!("dialogs.start_home.pick_a_file_in_browser")
+                                                } else {
+                                                    t!("dialogs.start_home.type_a_path_or_pick")
+                                                })
                                                 .small()
                                                 .color(muted),
                                             )
@@ -4018,42 +4111,59 @@ impl App {
                                         );
                                     });
                                     ui.add_space(6.0);
-                                    ui.horizontal_wrapped(|ui| {
-                                        let path_box = ui
-                                            .add(
-                                                crate::targets::text_field(&mut self.path)
-                                                    .hint_text(t!(
-                                                        "dialogs.start_home.design_file_path"
-                                                    ))
-                                                    .desired_width(if inner_w < 170.0 {
-                                                        inner_w
-                                                    } else {
-                                                        inner_w - 80.0
-                                                    }),
-                                            )
-                                            .named("design file path")
-                                            .on_hover_text(t!(
-                                                "dialogs.start_home.design_file_path.tip"
-                                            ));
-                                        if self.home_path_focus {
-                                            path_box.request_focus();
-                                            self.home_path_focus = false;
-                                        }
+                                    if self.browser && self.host.takes_bytes() {
                                         if ui
                                             .button(t!("dialogs.start_home.open"))
-                                            .on_hover_text(t!("dialogs.start_home.open.tip"))
+                                            .on_hover_text(t!(
+                                                "dialogs.start_home.open_in_browser.tip"
+                                            ))
                                             .clicked()
-                                            && self.tool_call("open", json!({"path": self.path}))
                                         {
-                                            self.home_open = false;
+                                            let _ = self.webfs_open();
                                         }
-                                    });
+                                    } else {
+                                        ui.horizontal_wrapped(|ui| {
+                                            let path_box = ui
+                                                .add(
+                                                    crate::targets::text_field(&mut self.path)
+                                                        .hint_text(t!(
+                                                            "dialogs.start_home.design_file_path"
+                                                        ))
+                                                        .desired_width(if inner_w < 170.0 {
+                                                            inner_w
+                                                        } else {
+                                                            inner_w - 80.0
+                                                        }),
+                                                )
+                                                .named("design file path")
+                                                .on_hover_text(t!(
+                                                    "dialogs.start_home.design_file_path.tip"
+                                                ));
+                                            if self.home_path_focus {
+                                                path_box.request_focus();
+                                                self.home_path_focus = false;
+                                            }
+                                            if ui
+                                                .button(t!("dialogs.start_home.open"))
+                                                .on_hover_text(t!("dialogs.start_home.open.tip"))
+                                                .clicked()
+                                                && self
+                                                    .tool_call("open", json!({"path": self.path}))
+                                            {
+                                                self.home_open = false;
+                                            }
+                                        });
+                                    }
                                 });
                             record_start_tile(ui.ctx(), open_tile.response.rect);
-                            open_tile
-                                .response
-                                .on_hover_text(t!("dialogs.start_home.type_a_path_or_pick.tip"));
-                            if !self.recent_designs.is_empty() {
+                            open_tile.response.on_hover_text(
+                                if self.browser && self.host.takes_bytes() {
+                                    t!("dialogs.start_home.open_in_browser.tip")
+                                } else {
+                                    t!("dialogs.start_home.type_a_path_or_pick.tip")
+                                },
+                            );
+                            if !self.browser && !self.recent_designs.is_empty() {
                                 ui.add_space(18.0);
                                 ui.label(
                                     egui::RichText::new(t!(
@@ -6025,6 +6135,7 @@ impl App {
                 json!({"name": name, "clearance": 0.2, "width": 0.25}),
             );
         }
+        self.rule_profiles_ui(ui);
         ui.add_space(4.0);
         for class in self.project.net_classes.clone() {
             let editing = self.rule_draft.is_some_and(|(id, _, _)| id == class.id);
@@ -6033,6 +6144,7 @@ impl App {
                     ui.label(egui::RichText::new(&class.name).strong());
                     ui.label(t!("rules.rules_tab.len_nets", len = class.nets.len()))
                         .on_hover_text(t!("rules.rules_tab.len_nets.tip"));
+                    self.profile_mark(ui, class.profile.as_deref());
                     if !editing {
                         if ui
                             .tap_button(t!("rules.rules_tab.tune"))
@@ -6600,21 +6712,16 @@ impl App {
                 );
             }
         }
-        let pairs: Vec<(Id, String, Id, Id, f64)> = self
-            .project
-            .board
-            .diff_pairs
-            .iter()
-            .map(|d| (d.id, d.name.clone(), d.net_p, d.net_n, d.gap))
-            .collect();
+        let pairs = self.project.board.diff_pairs.clone();
         if !pairs.is_empty() {
             ui.label(
                 egui::RichText::new(t!("rules.rules_tab.pairs_you_have_declared"))
                     .small()
                     .color(self.muted()),
             );
-            for (id, name, p, n, gap) in pairs {
-                ui.horizontal(|ui| {
+            for pair in pairs {
+                let (id, name, p, n, gap) = (pair.id, pair.name, pair.net_p, pair.net_n, pair.gap);
+                ui.horizontal_wrapped(|ui| {
                     ui.label(t!(
                         "rules.rules_tab.name_v0_v1_gap_gap",
                         name = name,
@@ -6622,6 +6729,7 @@ impl App {
                         v1 = name_of(n),
                         gap = gap
                     ));
+                    self.profile_mark(ui, pair.profile.as_deref());
                     if ui
                         .tap_button(t!("rules.rules_tab.remove"))
                         .on_hover_text(t!("rules.rules_tab.remove2.tip"))
@@ -7298,6 +7406,13 @@ impl App {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::ZERO)
                             .show(ui, |ui| self.draw_tool_options(ui));
+                    }
+                    if self.tab == Tab::Schematic
+                        && matches!(self.tool, Tool::SheetShape(_) | Tool::SheetText)
+                    {
+                        egui::Frame::NONE
+                            .inner_margin(egui::Margin::ZERO)
+                            .show(ui, |ui| self.sheet_draw_tool_options(ui));
                     }
                     if matches!(self.tool, Tool::Pad) {
                         egui::Frame::NONE
@@ -8044,11 +8159,7 @@ impl App {
             // the Layers tree; `page:Compute/symbols` selects its Symbols row instead.
             self.capture_select = None;
             let (page, row) = rest.split_once('/').unwrap_or((rest.as_str(), ""));
-            let id = (0..=self.project.sheets.iter().map(|s| s.id).max().unwrap_or(0)).find(|id| {
-                (*id == 0 || self.project.sheets.iter().any(|s| s.id == *id))
-                    && (self.page_name(*id) == page || id.to_string() == page)
-            });
-            if let Some(id) = id {
+            if let Some(id) = self.resolve_page_token(page) {
                 self.show_page(id);
                 if row.is_empty() {
                     self.select(None);
@@ -8056,6 +8167,22 @@ impl App {
                 } else {
                     self.select_sheet_row(id, row);
                 }
+            }
+        }
+        if self.frames == 3
+            && let Some(token) = self.capture_schematic_sheet.take()
+        {
+            if let Some(id) = self.resolve_page_token(&token) {
+                self.show_page(id);
+                self.needs_fit = true;
+            } else {
+                let message = format!("unknown schematic page: {token}");
+                eprintln!("{message}");
+                self.message = message;
+                self.capture = None;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                #[cfg(all(not(target_arch = "wasm32"), not(test)))]
+                std::process::exit(1);
             }
         }
         if self.frames == 3
@@ -8332,6 +8459,7 @@ impl App {
         self.datasheet_extract_frame(&ctx);
         self.edit_events(&ctx);
         self.header(ui);
+        self.browser_recovery_banner(ui);
         self.footer(ui);
         self.renumber_window(&ctx);
         self.rules_dialog_window(&ctx);
@@ -8394,6 +8522,10 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, "preferences", &self.preferences);
         self.assistant_save();
+        if self.browser_recovery_forget {
+            storage.remove_string("recovery");
+            self.browser_recovery_forget = false;
+        }
         if self.browser
             && let Ok(session) = self.session.lock()
         {
@@ -8466,7 +8598,7 @@ fn recovery_slots(
     }
 }
 
-fn pcbcraft_io_limit() -> usize {
+pub(crate) fn pcbcraft_io_limit() -> usize {
     8 * 1024 * 1024
 }
 
@@ -8574,24 +8706,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
         outcome
     }
-    /// Draw frames until `done` holds, sleeping between them so the library
-    /// worker thread can answer even when many tests share the machine.
-    /// Gives up after `frames` frames, about 25 ms apart.
-    fn frames_until(
-        ctx: &egui::Context,
-        app: &mut App,
-        frames: usize,
-        mut done: impl FnMut(&App) -> bool,
-    ) -> bool {
-        for _ in 0..frames {
-            frame(ctx, app, vec![], egui::Modifiers::NONE);
-            if done(app) {
-                return true;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-        false
-    }
     /// Press `label` until `done` holds. The library browser drops a press
     /// that arrives while an earlier request is still in flight, so a press
     /// that lands then is repeated rather than lost.
@@ -8603,7 +8717,7 @@ mod tests {
     ) -> Result<bool, String> {
         for _ in 0..12 {
             authoring::tests::tap(ctx, app, label)?;
-            if frames_until(ctx, app, 240, &mut done) {
+            if e2e::support::waits_until(ctx, app, |app| done(app)) {
                 return Ok(true);
             }
         }
@@ -8619,21 +8733,30 @@ mod tests {
         app.open_library_sources();
         app.refresh();
         let ctx = egui::Context::default();
-        frames_until(&ctx, &mut app, 400, |app| app.library.sources.is_some());
-        assert!(
-            app.library.sources.is_some(),
-            "the folder listing arrives on its own"
-        );
+        let ready = e2e::support::waits_until(&ctx, &mut app, |app| {
+            app.library.sources.is_some() && app.library.pending.is_none()
+        });
+        assert!(ready, "the folder listing arrives on its own");
         let shelf = std::fs::canonicalize(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../library/tests/fixtures"),
         )
         .map_err(|e| format!("fixture shelf missing: {e}"))?
         .to_string_lossy()
         .into_owned();
-        app.library.new_source = shelf.clone();
-        let added = press_until(&ctx, &mut app, "Add folder", |app| {
-            app.library.notice.contains("Added")
-        })?;
+        type_into(
+            &ctx,
+            &mut app,
+            "textinput:Folder to add as a library source",
+            &shelf,
+        )?;
+        let mut added = false;
+        for _ in 0..12 {
+            authoring::tests::tap(&ctx, &mut app, "Add folder")?;
+            if waits_until(&ctx, &mut app, |app| app.library.notice.contains("Added")) {
+                added = true;
+                break;
+            }
+        }
         assert!(
             added,
             "adding the folder reports back: {}",
@@ -8645,7 +8768,7 @@ mod tests {
             saved.contains(&shelf),
             "the folder is remembered in the config file"
         );
-        let listed = frames_until(&ctx, &mut app, 400, |app| {
+        let listed = e2e::support::waits_until(&ctx, &mut app, |app| {
             app.library_source_rows()
                 .iter()
                 .any(|row| row.folder.as_deref().is_some_and(|f| f.starts_with(&shelf)))
@@ -9212,6 +9335,9 @@ mod tests {
             "board.sync",
             "board.resize",
             "object.delete",
+            "wire.connect",
+            "pin.no_connect",
+            "graphic.add",
         ] {
             let want = registry
                 .iter()
@@ -10346,7 +10472,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "timed bench: run with cargo xtask bench"]
+    #[ignore = "timed bench: run with cargo xtask bench, #883"]
     fn large_board_ten_thousand_pads_stays_within_its_budget() -> Result<(), String> {
         use std::time::Duration;
         let project = large_board()?;

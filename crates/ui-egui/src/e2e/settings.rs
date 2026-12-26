@@ -636,3 +636,68 @@ fn a_newcomer_opens_the_design_setup_wizard_from_settings() -> Result<(), String
     assert!(app.setup_wizard.open, "the wizard opens: {}", app.message);
     Ok(())
 }
+
+#[test]
+fn a_newcomer_turns_off_one_letter_shortcuts_and_w_no_longer_starts_wiring() -> Result<(), String> {
+    let mut app = fresh();
+    let ctx = egui::Context::default();
+    app.open_preferences(crate::preferences::TAB_KEYS);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_id(&ctx, &mut app, "checkbox:Single-key tool shortcuts")?;
+    assert!(
+        !app.preferences.single_key_shortcuts,
+        "the Preferences > Keys switch turns single-key shortcuts off"
+    );
+    app.prefs_ui.open = false;
+
+    app.change_tab(Tab::Schematic);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let press_w = egui::Event::Key {
+        key: egui::Key::W,
+        physical_key: Some(egui::Key::W),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(&ctx, &mut app, vec![press_w], egui::Modifiers::NONE);
+    assert!(
+        matches!(app.tool, Tool::Select),
+        "pressing W with single-key shortcuts off leaves Select active: {:?}",
+        app.tool
+    );
+    Ok(())
+}
+
+#[test]
+fn ctrl_shortcuts_still_work_with_single_key_shortcuts_off() -> Result<(), String> {
+    let mut app = fresh();
+    let ctx = egui::Context::default();
+    app.preferences.single_key_shortcuts = false;
+    app.change_tab(Tab::Schematic);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let press_ctrl_k = egui::Event::Key {
+        key: egui::Key::K,
+        physical_key: Some(egui::Key::K),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::COMMAND,
+    };
+    frame(&ctx, &mut app, vec![press_ctrl_k], egui::Modifiers::COMMAND);
+    assert!(
+        app.command_open,
+        "Ctrl+K still opens the command palette when single-key shortcuts are off"
+    );
+    Ok(())
+}
+
+#[test]
+fn old_preference_files_load_with_the_switch_on() -> Result<(), String> {
+    let legacy = r#"{"dark":true,"grid":true,"accent":[227,154,91],"pad_labels":"Number"}"#;
+    let prefs: Preferences =
+        serde_json::from_str(legacy).map_err(|err| format!("parse legacy prefs: {err}"))?;
+    assert!(
+        prefs.single_key_shortcuts,
+        "older preference files default single-key shortcuts to on"
+    );
+    Ok(())
+}

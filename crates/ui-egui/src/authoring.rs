@@ -1204,7 +1204,8 @@ impl App {
                 Self::library_delete_pick(draft, pick);
                 self.library.editor.pick = None;
             }
-            if ui.input(|i| i.key_pressed(egui::Key::R))
+            if self.single_key_shortcuts_enabled()
+                && ui.input(|i| i.key_pressed(egui::Key::R))
                 && let Some(pick) = self.library.editor.pick
             {
                 Self::library_rotate_pick(draft, pick);
@@ -1925,6 +1926,14 @@ impl App {
                                         .on_hover_text(pin_style_tip(s));
                                 }
                             }).response.named("Pin graphical style");
+                            let mut hidden = !pin.visible;
+                            if ui
+                                .checkbox(&mut hidden, t!("library.library_editor.pin_hidden"))
+                                .on_hover_text(t!("library.library_editor.pin_hidden.tip"))
+                                .changed()
+                            {
+                                pin.visible = !hidden;
+                            }
                             if ui
                                 .button(t!("library.library_editor.delete_pin"))
                                 .on_hover_text(t!("library.library_editor.delete_pin.tip"))
