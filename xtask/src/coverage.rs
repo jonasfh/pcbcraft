@@ -1,17 +1,9 @@
-//! The coverage gate: run the workspace tests under `cargo-llvm-cov`, then
-//! read the lcov file this module writes into per-crate and workspace line
-//! coverage and check it against `ci/coverage.json` and the baseline.
-//!
-//! The parsing, ratchet and patch-coverage rules take plain text, so they are
-//! unit tested with fixtures and need no instrumented build.
+//! Coverage gate: checks `cargo-llvm-cov` lcov output against `ci/coverage.json` and the baseline.
 //!
 //! # Rules
-//! - The only exclusions are the ones listed in `ci/coverage.json`, each with a
-//!   reason; `#[cfg(test)]` modules are removed by reading the source.
-//! - `ci/coverage-baseline.json` is rewritten only by `--bless`.
-//! - The gate mode is `workspace` (a minimum for the whole workspace) or
-//!   `patch` (a minimum for the lines a pull request adds). Both also apply the
-//!   per-crate ratchet.
+//! - Only `ci/coverage.json` exclusions apply, each with a reason. Test modules are stripped.
+//! - `ci/coverage-baseline.json` is rewritten only with `--bless`.
+//! - `workspace` or `patch` minimum, plus per-crate ratchet.
 //!
 //! # Dependencies
 //! - ci/coverage.json
