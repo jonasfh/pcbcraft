@@ -174,10 +174,33 @@ fn a_newcomer_clicks_a_part_in_3d_and_sees_its_properties() -> Result<(), String
         );
     }
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    assert_eq!(app.selected, Some(j1), "a click on J1 selects J1");
+    let j1_fp = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.component == j1)
+        .map(|f| f.id)
+        .ok_or("J1 should have a footprint on the practice board")?;
+    assert_eq!(
+        app.selected,
+        Some(j1_fp),
+        "a click on J1 in the viewport keeps the footprint id so the tree can mark its row"
+    );
     assert!(
         paints_text(&ctx, &mut app, "5V input")?,
         "the inspector shows J1's value"
+    );
+    let row = format!("components/fp:{j1_fp}");
+    assert!(
+        app.tree.expanded.contains(&"components".to_owned()),
+        "the Parts branch opens when J1 is picked in 3D: {:?}",
+        app.tree.expanded
+    );
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some(row.as_str()),
+        "the tree cursor rests on J1's row after a 3D pick"
     );
     Ok(())
 }

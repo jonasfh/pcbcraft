@@ -35,6 +35,7 @@ button:Protection diode, Built in · MIT OR Apache-#.# | library row; shorten in
 button:Push other tracks aside | routing setting; shorten in a later wording pass
 button:R#, # Ω top | layers tree row; shorten in a later wording pass
 button:Replace from SVG or DXF | files shape card; shorten in a later wording pass
+button:Reset view. Fit the board, turn it upright, look from the to | 2D board reset view; shorten in a later wording pass
 button:Resistor, Built in · MIT OR Apache-#.# | library row; shorten in a later wording pass
 button:Rotate left. Turn the view a quarter turn to the left. The b | board toolbar; shorten in a later wording pass
 button:Rotate right. Turn the view a quarter turn to the right. The | board toolbar; shorten in a later wording pass

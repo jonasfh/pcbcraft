@@ -8806,17 +8806,31 @@ impl App {
         let design_dir = std::path::Path::new(&self.path)
             .parent()
             .filter(|p| !p.as_os_str().is_empty());
+        let highlight = self.selected.map(|id| {
+            self.project
+                .footprint(id)
+                .map(|f| f.component)
+                .unwrap_or(id)
+        });
         let mut env = board3d::Env {
             project: &self.project,
             revision: self.revision,
-            selected: self.selected,
+            selected: highlight,
             bg: self.surface(),
             muted: self.muted(),
             design_dir,
             message: Some(&mut self.message),
         };
-        if let Some(id) = board3d::show(&mut self.view3d, ui, &mut env) {
-            self.select(Some(id));
+        if let Some(picked) = board3d::show(&mut self.view3d, ui, &mut env) {
+            let id = self.project.footprint(picked).map(|f| f.id).or_else(|| {
+                self.project
+                    .board
+                    .footprints
+                    .iter()
+                    .find(|f| f.component == picked)
+                    .map(|f| f.id)
+            });
+            self.select(id);
         }
         if let Some(visible) = self.view3d.enclosure_visible_request.take() {
             self.tool_call("board.enclosure.set_view", json!({ "visible": visible }));
