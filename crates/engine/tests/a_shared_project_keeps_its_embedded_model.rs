@@ -128,11 +128,8 @@ fn a_shared_project_keeps_its_embedded_model() -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     let embedded = embedded_text(&s, FOOTPRINT)?;
     assert_eq!(
-        decode_compact_base64(&embedded)
-            .map_err(|e| e.0)?
-            .indices
-            .len(),
-        decoded.indices.len(),
+        decode_compact_base64(&embedded).map_err(|e| e.0)?.indices,
+        decoded.indices,
         "re-embed after undo should yield the same mesh"
     );
 
