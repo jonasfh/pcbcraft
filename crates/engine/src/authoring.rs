@@ -869,6 +869,7 @@ struct EmbedModelParams {
 /// `directory` is 1 to 1024 bytes on the desktop.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 struct ExportBodyStepParams {
     name: String,
     directory: String,
@@ -1066,6 +1067,7 @@ fn apply_model_transform(
 }
 
 /// Turn a footprint name into a single path segment for `<name>.step`.
+#[cfg(not(target_arch = "wasm32"))]
 fn sanitized_step_basename(footprint_name: &str) -> Result<String, Error> {
     if footprint_name.is_empty() || footprint_name.len() > 128 {
         return Err(Error::Invalid(
