@@ -702,12 +702,23 @@ fn a_newcomer_reads_the_four_counts_on_the_files_page() -> Result<(), String> {
         "0".to_owned()
     };
     let view = crate::shape_preview::view_of(&app.project.board);
-    let corners = view.corners.to_string();
+    let shape_detail = t!(
+        "files.shape.detail",
+        corners = app
+            .catalog
+            .plural("files.shape.corners", view.corners as u64),
+        cutouts = app
+            .catalog
+            .plural("files.shape.cutouts", view.cutouts.len() as u64),
+        holes = app
+            .catalog
+            .plural("files.shape.holes", view.holes.len() as u64)
+    );
     for (caption, value) in [
         (t!("files.stat.parts"), parts.to_string()),
         (t!("files.stat.nets"), nets.to_string()),
         (t!("files.stat.checks"), checks),
-        (t!("files.card.shape"), corners),
+        (t!("files.card.shape"), shape_detail),
     ] {
         assert!(
             card_shows_value(&ctx, &mut app, &caption, &value)?,
