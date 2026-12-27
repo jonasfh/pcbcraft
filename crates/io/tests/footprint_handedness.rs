@@ -12,9 +12,7 @@ use gerber_parser::gerber_types::{Command, DCode, FunctionCode, Operation};
 use pcbcraft_doc::LibraryFootprint;
 use pcbcraft_engine::Session;
 use pcbcraft_geom::Point;
-use pcbcraft_io::{
-    gerber_files_at, kicad_board, placement_rows, read_board_interchange,
-};
+use pcbcraft_io::{gerber_files_at, kicad_board, placement_rows, read_board_interchange};
 use pcbcraft_library::{LandPatternDensity, LandPatternParams, generate_footprint, read_footprint};
 use serde_json::json;
 
@@ -107,8 +105,7 @@ fn assert_copper(s: &Session, layer: &str, one: Point, two: Point) -> T {
 fn a_footprint_from_a_library_file_is_not_mirrored_in_the_gerbers() -> T {
     let s = placed()?;
     // Board y is up, so the top left pad has the larger y.
-    assert_copper(&s, "F_Cu", Point::new(26.0, 13.0), Point::new(30.0, 11.0))
-        .or_else(|_| assert_copper(&s, "F.Cu", Point::new(26.0, 13.0), Point::new(30.0, 11.0)))
+    assert_copper(&s, "F.Cu", Point::new(26.0, 13.0), Point::new(30.0, 11.0))
 }
 
 #[test]
@@ -136,9 +133,8 @@ fn rotation_is_counter_clockwise_in_copper_and_placement_on_both_sides() -> T {
             } else {
                 Point::new(28.0 - offset.x, 12.0 - offset.y)
             };
-            let layer = if bottom { "B" } else { "F" };
-            assert_copper(&s, &format!("{layer}_Cu"), one, two)
-                .or_else(|_| assert_copper(&s, &format!("{layer}.Cu"), one, two))?;
+            let layer = if bottom { "B.Cu" } else { "F.Cu" };
+            assert_copper(&s, layer, one, two)?;
         }
     }
     Ok(())
