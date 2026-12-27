@@ -260,7 +260,8 @@ fn a_newcomer_lengthens_a_wire_to_match_its_partner() -> Result<(), String> {
 }
 
 const REFLOW_SIZE: Vec2 = Vec2::new(320.0, 640.0);
-const WIDE_REFLOW_SIZE: Vec2 = Vec2::new(800.0, 640.0);
+/// Wider than the dialog cap so side by side layout cannot grow toward screen width.
+const WIDE_REFLOW_SIZE: Vec2 = Vec2::new(1600.0, 640.0);
 const SHORT_REFLOW_SIZE: Vec2 = Vec2::new(320.0, 256.0);
 
 fn practice_at(size: Vec2) -> (egui::Context, App) {
@@ -528,7 +529,7 @@ fn a_newcomer_keeps_save_as_dialog_width_stable_on_a_wide_window() -> Result<(),
     }
     assert!(
         !stacked,
-        "the format list stays beside the detail in an eight hundred point window"
+        "the format list stays beside the detail in a sixteen hundred point window"
     );
     let first = widths[0];
     for (frame, width) in widths.iter().enumerate() {
@@ -544,7 +545,7 @@ fn a_newcomer_keeps_save_as_dialog_width_stable_on_a_wide_window() -> Result<(),
 #[test]
 fn a_newcomer_reaches_export_in_a_short_three_hundred_twenty_point_window() -> Result<(), String> {
     let (ctx, mut app) = practice_at(SHORT_REFLOW_SIZE);
-    app.open_dialog(Mode::Export, None, None, vec![]);
+    app.open_dialog(Mode::Export, Some("bom"), None, vec![]);
     settled_at_size(&ctx, &mut app, SHORT_REFLOW_SIZE);
     let screen = ctx.content_rect();
     let probe: FileDialogLayoutProbe = ctx
@@ -583,6 +584,48 @@ fn a_newcomer_reaches_export_in_a_short_three_hundred_twenty_point_window() -> R
     assert!(
         reached,
         "scroll the stacked body until Export sits inside the window"
+    );
+    Ok(())
+}
+
+/// At 320 by 256 a picked package export button must scroll into reach like a format Export.
+#[test]
+fn a_newcomer_reaches_package_export_in_a_short_three_hundred_twenty_point_window()
+-> Result<(), String> {
+    let (ctx, mut app) = practice_at(SHORT_REFLOW_SIZE);
+    app.open_dialog(Mode::Export, None, None, vec![]);
+    app.edit.dialog.package_pick = "documentation".into();
+    settled_at_size(&ctx, &mut app, SHORT_REFLOW_SIZE);
+    let screen = ctx.content_rect();
+    let mut reached = false;
+    for step in 0..240 {
+        let probe: FileDialogLayoutProbe = ctx
+            .data(|d| d.get_temp(file_dialog_probe_key()))
+            .unwrap_or_default();
+        if let Some(export) = probe.primary
+            && screen.contains_rect(export)
+        {
+            reached = true;
+            break;
+        }
+        let direction = if step < 120 { -48.0 } else { 48.0 };
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, direction),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame_at(
+            &ctx,
+            &mut app,
+            SHORT_REFLOW_SIZE,
+            vec![wheel],
+            egui::Modifiers::NONE,
+        );
+    }
+    assert!(
+        reached,
+        "scroll the stacked body until the package export button sits inside the window"
     );
     Ok(())
 }

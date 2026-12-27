@@ -36,6 +36,8 @@ const PREVIEW_ROWS: usize = 8;
 const FILE_DIALOG_LIST_WIDTH: f32 = 220.0;
 /// Narrowest detail column that still fits the path field and wrapped tips.
 pub(crate) const FILE_DIALOG_MIN_DETAIL_WIDTH: f32 = 160.0;
+/// Space below the stacked scroll body for the Close row and its margins.
+const FILE_DIALOG_FOOTER_HEIGHT: f32 = 44.0;
 
 /// Layout facts the e2e walk reads after painting the file dialog.
 #[derive(Clone, Copy, Debug, Default)]
@@ -559,7 +561,7 @@ impl App {
                 };
                 let scroll_h = (ctx.content_rect().height() - 170.0).max(240.0);
                 if stacked {
-                    let body_h = ui.available_height();
+                    let body_h = (ui.available_height() - FILE_DIALOG_FOOTER_HEIGHT).max(120.0);
                     egui::ScrollArea::vertical()
                         .id_salt("file-dialog-stacked-body")
                         .max_height(body_h)
@@ -1083,11 +1085,11 @@ fn file_dialog_detail_panel(
                         }
                     });
                     ui.add_space(4.0);
-                    if ui
+                    let primary = ui
                         .button(t!("export.package.go"))
-                        .on_hover_text(t!("export.package.go.tip"))
-                        .clicked()
-                    {
+                        .on_hover_text(t!("export.package.go.tip"));
+                    note_file_dialog_control(ui.ctx(), None, Some(primary.rect));
+                    if primary.clicked() {
                         d.package = d.package_pick.clone();
                     }
                 }
