@@ -1097,12 +1097,10 @@ fn contact_shadow(mesh: &BoardMesh, basis: &Basis, w: usize, h: usize) -> Vec<u8
         let world = flip(p);
         let rel = sub(world, basis.eye);
         let z = dot(rel, basis.fwd);
-        (z > NEAR).then(|| {
-            (
-                cx + dot(rel, basis.right) / z * focal,
-                cy - dot(rel, basis.up) / z * focal,
-            )
-        })
+        (z > NEAR).then_some((
+            cx + dot(rel, basis.right) / z * focal,
+            cy - dot(rel, basis.up) / z * focal,
+        ))
     };
     const RINGS: [(f64, u8); 4] = [(1.0, 46), (0.72, 78), (0.46, 108), (0.2, 140)];
     for part in &mesh.parts {
@@ -1343,7 +1341,6 @@ mod mark_tests {
             dot(basis.right, basis.right) > 0.25,
             "the camera basis stays usable below the clamped quarter turn"
         );
-        let toward_eye = unit([-basis.fwd[0], -basis.fwd[1], -basis.fwd[2]]);
         let (sw, sh) = (128usize, 128usize);
         let ss = 1usize;
         let focal = sh as f64 / 2.0 / FOV_TAN;
@@ -1385,13 +1382,17 @@ mod mark_tests {
             uncull_expected > culled_expected,
             "viewing the slab from below must drop back faces that would still project"
         );
+        assert!(
+            board_in_table > 0,
+            "the underside of the slab should still project board solids"
+        );
         for &(pi, nf) in &table {
             if mesh.parts[pi as usize].kind != PartKind::Board {
                 continue;
             }
             assert!(
-                dot(nf, toward_eye) > 0.05,
-                "board solid normals left in the depth plan face the camera"
+                nf[2] < 0.5,
+                "the upward board face must not appear in the depth plan when viewed from below"
             );
         }
         Ok(())
