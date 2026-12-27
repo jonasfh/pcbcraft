@@ -171,7 +171,7 @@ impl App {
                 p.pad_labels = fresh.pad_labels;
                 p.offer_tours = fresh.offer_tours;
                 p.minimap.clear();
-                let window = ctx.input(|i| i.screen_rect.width());
+                let window = ctx.content_rect().width();
                 let rule = crate::aside::aside_widths(window, false);
                 crate::aside::persist_panel_width(
                     ctx,
