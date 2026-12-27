@@ -37,7 +37,6 @@ pub(crate) struct OnlineUpdateState {
     by_notice: BTreeMap<String, UpdateOutcome>,
     rx: Option<library_dock::Reply>,
     refresh: Option<RefreshPrompt>,
-    replace_name: Option<String>,
 }
 
 /// After a library replace, the person may refresh placed copies.
@@ -299,7 +298,6 @@ impl App {
                 rx: reply,
             },
         );
-        self.dock.online_update.replace_name = Some(symbol_name.to_owned());
     }
 
     /// After `library.import_online` replace, offer to refresh placed instances.
@@ -321,6 +319,11 @@ impl App {
         } else {
             self.message = t!("library.dock.online_update.replaced", name = symbol_name);
         }
+        // What was learned about the old copy says nothing about the new one: check it again.
+        self.dock
+            .online_update
+            .by_notice
+            .retain(|notice, _| !Self::notice_matches_symbol(notice, symbol_name));
         self.dock.online_update.revision = None;
         self.sync_online_import_entries();
     }
