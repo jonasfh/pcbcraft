@@ -1064,12 +1064,17 @@ pub(crate) fn box_select_by_drag(
     }
     let from = canvas_screen(app, from_world);
     let to = canvas_screen(app, hi);
-    frame(
-        ctx,
-        app,
-        vec![egui::Event::PointerMoved(from)],
-        egui::Modifiers::NONE,
-    );
+    if !app.canvas_rect.contains(from) || !app.canvas_rect.contains(to) {
+        return Err("the selection box corners must sit on the canvas".into());
+    }
+    for _ in 0..2 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(from)],
+            egui::Modifiers::NONE,
+        );
+    }
     frame(
         ctx,
         app,
@@ -1084,7 +1089,7 @@ pub(crate) fn box_select_by_drag(
         ],
         egui::Modifiers::NONE,
     );
-    for step in 1..=8 {
+    for step in 1..=6 {
         let at = from + (to - from) * (step as f32 / 8.0);
         frame(
             ctx,
@@ -1111,21 +1116,24 @@ pub(crate) fn box_select_by_drag(
     Ok(())
 }
 
+fn painted_strings_from_shape(shape: &egui::Shape, out: &mut Vec<String>) {
+    match shape {
+        egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
+        egui::Shape::Vec(inner) => inner
+            .iter()
+            .for_each(|nested| painted_strings_from_shape(nested, out)),
+        _ => {}
+    }
+}
+
 /// Every label painted on screen this frame, joined for substring checks.
 pub(crate) fn painted_text_blob(ctx: &egui::Context, app: &mut App) -> String {
     let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
-    output
-        .shapes
-        .iter()
-        .filter_map(|shape| {
-            if let egui::Shape::Text(text) = &shape.shape {
-                Some(text.galley.text().to_owned())
-            } else {
-                None
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    let mut lines = Vec::new();
+    for clipped in &output.shapes {
+        painted_strings_from_shape(&clipped.shape, &mut lines);
+    }
+    lines.join("\n")
 }
 
 /// Alpha of every line, outline or text painted inside the board on the Layout canvas in one

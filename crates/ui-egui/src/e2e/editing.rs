@@ -28,13 +28,20 @@ fn a_newcomer_copies_a_corner_of_the_board() -> Result<(), String> {
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let (first, second) = two_parts(&app)?;
-    let (a, _) = app.bounds_of(first).ok_or("first part has no box")?;
-    let (_, b) = app.bounds_of(second).ok_or("second part has no box")?;
+    let (lo1, hi1) = app.bounds_of(first).ok_or("first part has no box")?;
+    let (lo2, hi2) = app.bounds_of(second).ok_or("second part has no box")?;
+    let margin = 8.0;
+    let lo = Point::new(lo1.x.min(lo2.x) - margin, lo1.y.min(lo2.y) - margin);
+    let hi = Point::new(hi1.x.max(hi2.x) + margin, hi1.y.max(hi2.y) + margin);
     let before = app.project.components.len();
-    for _ in 0..2 {
+    for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    box_select_by_drag(&ctx, &mut app, a, b)?;
+    assert!(
+        app.ids_in_rect(lo, hi).contains(&first) && app.ids_in_rect(lo, hi).contains(&second),
+        "the box corners cover both parts before the drag"
+    );
+    box_select_by_drag(&ctx, &mut app, lo, hi)?;
     let picked = app.selection();
     assert!(
         picked.contains(&first) && picked.contains(&second),
@@ -261,7 +268,13 @@ fn a_newcomer_finds_editing_shortcuts_in_the_keyboard_list() -> Result<(), Strin
     authoring::tests::tap(&ctx, &mut app, "Help")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, "Shortcuts")?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        app.shortcuts_open,
+        "the Help menu opens the keyboard shortcuts list"
+    );
     let text = painted_text_blob(&ctx, &mut app);
     let lower = text.to_lowercase();
     for needle in ["ctrl+c", "ctrl+v", "ctrl+a", "shift+click", "box drag"] {
