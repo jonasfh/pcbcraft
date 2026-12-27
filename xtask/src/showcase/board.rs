@@ -492,7 +492,10 @@ pub fn build(g: &mut Gen) -> Res<()> {
     for (reference, x, y, rot) in layout::PLACEMENT {
         let cid = g.id_of(reference)?;
         let fid = footprint_id(g, cid)?;
-        g.cmd("footprint.move", json!({"id": fid, "position": pt(*x, up(*y))}))?;
+        g.cmd(
+            "footprint.move",
+            json!({"id": fid, "position": pt(*x, up(*y))}),
+        )?;
         g.cmd("footprint.rotate", json!({"id": fid, "degrees": rot}))?;
     }
     for line in layout::audit(&g.s.project) {

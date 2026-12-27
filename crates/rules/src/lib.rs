@@ -5175,8 +5175,8 @@ mod tests {
     #[test]
     fn clearance_to_a_chamfered_pad_is_measured_from_the_chamfer_edge() {
         // The pad is a 2 mm square at (10, 10) with its bottom-right corner cut
-        // 0.5 mm along each side. A track leaves diagonally from just outside
-        // that corner: 0.112 mm from the square's corner, 0.466 mm from the cut.
+        // 0.5 mm along each side. The footprint counts y down, so that corner is
+        // at smaller board y. A track leaves diagonally from just outside it: 0.112 mm from the square's corner, 0.466 mm from the cut.
         let mut chamfered = square_pad("chamfered");
         chamfered.chamfer = Some(pcbcraft_library::PadChamfer {
             ratio: 0.25,
@@ -5185,7 +5185,7 @@ mod tests {
                 ..Default::default()
             },
         });
-        let track = (Point::new(11.15, 11.15), Point::new(12.15, 12.15));
+        let track = (Point::new(11.15, 8.85), Point::new(12.15, 7.85));
         assert!(
             shaped_pad_beside_foreign_track(chamfered.clone(), track, 0.2).is_empty(),
             "the cut corner leaves room the bounding square would not"
@@ -5204,7 +5204,7 @@ mod tests {
     #[test]
     fn custom_polygon_pad_clearance_follows_its_notch() {
         // A 2 mm square pad at (10, 10) with a 0.7 mm notch cut from its
-        // upper-right corner.
+        // upper-right corner (smaller y in the footprint, larger on the board).
         let mut l = square_pad("custom");
         l.size = Point::new(0.4, 0.4);
         l.polygon = vec![
@@ -5216,7 +5216,7 @@ mod tests {
             Point::new(-1.0, 1.0),
         ];
         // Track in the notch, 0.4 mm from both inner edges, so 0.3 mm of copper gap.
-        let track = (Point::new(10.7, 9.3), Point::new(10.7, 9.0));
+        let track = (Point::new(10.7, 10.7), Point::new(10.7, 11.0));
         assert!(shaped_pad_beside_foreign_track(l.clone(), track, 0.2).is_empty());
         let tight = shaped_pad_beside_foreign_track(l.clone(), track, 0.35);
         assert!(

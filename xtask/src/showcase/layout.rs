@@ -104,7 +104,14 @@ pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
         let Some(c) = p.component(f.component) else {
             continue;
         };
-        let pts: Vec<Point> = f.drawing_points(p).into_iter().map(|q| f.turn(q)).collect();
+        // Labels are laid out as seen on screen, with y counted from the top.
+        let pts: Vec<Point> = f
+            .drawing_points(p)
+            .into_iter()
+            .map(|q| f.turn(q))
+            .map(|q| Point::new(q.x, -q.y))
+            .collect();
+        let top = HEIGHT - f.position.y;
         let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
         for q in &pts {
             x0 = x0.min(q.x);
@@ -112,12 +119,7 @@ pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
             x1 = x1.max(q.x);
             y1 = y1.max(q.y);
         }
-        let body = (
-            f.position.x + x0,
-            f.position.y + y0,
-            f.position.x + x1,
-            f.position.y + y1,
-        );
+        let body = (f.position.x + x0, top + y0, f.position.x + x1, top + y1);
         bodies.push((c.reference.clone(), body));
         let cx = f.position.x + (x0 + x1) / 2.0;
         let rw = c.reference.chars().count() as f64 * 7.6 / s;

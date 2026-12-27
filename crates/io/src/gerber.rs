@@ -1404,7 +1404,7 @@ mod tests {
         let project = fixture()?;
         let front = gerber_parser(&gerber_silk(&project, Layer::Front)?)?;
         assert!(
-            front.draws.contains(&Point::new(8.0, 11.0)),
+            front.draws.contains(&Point::new(8.0, 9.0)),
             "the front silk line starts here: {:?}",
             front.draws
         );
@@ -1414,7 +1414,7 @@ mod tests {
             front.draws
         );
         assert!(
-            !front.draws.iter().any(|p| p.x == 8.8 && p.y == 9.9),
+            !front.draws.iter().any(|p| p.x == 8.8 && p.y == 10.1),
             "silk inside a mask opening is dropped: {:?}",
             front.draws
         );

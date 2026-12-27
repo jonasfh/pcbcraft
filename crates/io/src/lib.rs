@@ -10780,14 +10780,14 @@ mod tests {
             "top of the box is the bottom face"
         );
         assert!(bottom.z0 < -1.0, "the box hangs below the board");
-        // Mirrored in x the courtyard spans x -3..1; the part turns by
-        // minus its rotation, so local x maps to board y as -x: 14..18
-        // around the origin (30, 15). Without the mirror it would be 12..16.
+        // Mirrored in x the courtyard spans x -3..1; the part turns counter
+        // clockwise, so local x maps to board y as x: 12..16 around the origin
+        // (30, 15). Without the mirror it would be 14..18.
         let (lo, hi) = bounds(&bottom.ring);
         assert!(((hi.x - lo.x) - 2.0).abs() < 0.01, "{lo:?} {hi:?}");
         assert!(((hi.y - lo.y) - 4.0).abs() < 0.01, "{lo:?} {hi:?}");
         assert!(((lo.x + hi.x) / 2.0 - 30.0).abs() < 0.01);
-        assert!(((lo.y + hi.y) / 2.0 - 16.0).abs() < 0.01, "{lo:?} {hi:?}");
+        assert!(((lo.y + hi.y) / 2.0 - 14.0).abs() < 0.01, "{lo:?} {hi:?}");
         let mut area = 0.0;
         for i in 0..bottom.ring.len() {
             let a = bottom.ring[i];
@@ -11820,7 +11820,7 @@ mod tests {
             "an unrotated oval spans along x"
         );
         assert!(
-            drill.contains("G00X30.000Y10.150\nM15\nG01X30.000Y9.850\nM16\n"),
+            drill.contains("G00X30.000Y9.850\nM15\nG01X30.000Y10.150\nM16\n"),
             "a rotated footprint rotates its slot"
         );
         assert!(drill.ends_with("M30\n"));
@@ -13482,7 +13482,7 @@ mod tests {
             assert_eq!(line.chars().count(), 49, "fixed 49-column records");
         }
         assert!(
-            lines[0].ends_with("0002000000011000"),
+            lines[0].ends_with("0002000000009000"),
             "pad coordinates follow the rotated footprint"
         );
         assert!(lines[1].ends_with("0001000000010000"));
@@ -13944,7 +13944,7 @@ mod tests {
         project.validate()?;
         let board = kicad_board(&project)?;
         assert!(
-            board.contains("(arc (start 10 10) (mid 15 12) (end 20 10)"),
+            board.contains("(arc (start 10 30) (mid 15 28) (end 20 30)"),
             "the board export keeps the curve as an arc, not a segment"
         );
         let files = gerber_files(&project)?;
@@ -16625,7 +16625,7 @@ mod tests {
             "numbered through-hole pads stay on the plated drill file"
         );
         assert!(
-            !plated.contains("X5.000Y15.000\n") && !plated.contains("X15.000Y15.000\n"),
+            !plated.contains("X5.000Y5.000\n") && !plated.contains("X15.000Y5.000\n"),
             "peg coordinates must not appear in the plated drill file: {plated}"
         );
         assert!(
@@ -16633,12 +16633,12 @@ mod tests {
             "both pegs share one unplated tool"
         );
         assert!(
-            npth.contains("X5.000Y15.000\n") && npth.contains("X15.000Y15.000\n"),
+            npth.contains("X5.000Y5.000\n") && npth.contains("X15.000Y5.000\n"),
             "peg hits land in the NPTH drill file: {npth}"
         );
         let front = &files["pcb-F.Cu.gbr"];
         assert!(
-            !front.contains("X5000000Y15000000D03"),
+            !front.contains("X5000000Y5000000D03"),
             "unplated pegs must not flash copper"
         );
         Ok(())
