@@ -336,13 +336,23 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
     app.change_tab(Tab::Pcb);
     app.refresh();
     let main_at = Point::new(22.0, 20.0);
-    let far_at = Point::new(22.0, 48.0);
+    let block_at = main_at;
+    let blocker_at = Point::new(22.0, 12.0);
+    app.run(
+        "component.add",
+        json!({
+            "kind": "resistor",
+            "reference": "R_BLOCK",
+            "value": "1R",
+            "position": {"x": block_at.x, "y": block_at.y},
+        }),
+    );
     app.run(
         "component.add",
         json!({
             "kind": "resistor",
             "reference": "R_MAIN",
-            "value": "1R",
+            "value": "2R",
             "position": {"x": main_at.x, "y": main_at.y},
         }),
     );
@@ -350,14 +360,15 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
         "component.add",
         json!({
             "kind": "resistor",
-            "reference": "R_FAR",
-            "value": "2R",
-            "position": {"x": far_at.x, "y": far_at.y},
+            "reference": "R_UP",
+            "value": "3R",
+            "position": {"x": blocker_at.x, "y": blocker_at.y},
         }),
     );
     app.run("board.sync", json!({}));
+    move_one_footprint(&mut app, "R_BLOCK", block_at)?;
     move_one_footprint(&mut app, "R_MAIN", main_at)?;
-    move_one_footprint(&mut app, "R_FAR", far_at)?;
+    move_one_footprint(&mut app, "R_UP", blocker_at)?;
     settle_board_shell(&ctx, &mut app);
     let main_fp = app
         .project
@@ -373,10 +384,36 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
         .clone();
     let zoom = 16.0_f32;
     let near_center = main_at;
-    let panned_center = Point::new(22.0, 28.0);
+    let panned_center = Point::new(22.0, 30.0);
     let near = board_output(&mut app, &ctx, zoom, near_center);
-    let panned = board_output(&mut app, &ctx, zoom, panned_center);
     let near_offset = reference_offset_from_footprint(&app, &near, &main_fp, "R_MAIN")?;
+    let solo = {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut solo_app = App::create(shared, Preferences::default(), None, None);
+        solo_app.change_tab(Tab::Pcb);
+        solo_app.refresh();
+        solo_app.run(
+            "component.add",
+            json!({
+                "kind": "resistor",
+                "reference": "R_MAIN",
+                "value": "2R",
+                "position": {"x": main_at.x, "y": main_at.y},
+            }),
+        );
+        solo_app.run("board.sync", json!({}));
+        move_one_footprint(&mut solo_app, "R_MAIN", main_at)?;
+        settle_board_shell(&ctx, &mut solo_app);
+        let output = board_output(&mut solo_app, &ctx, zoom, near_center);
+        reference_offset_from_footprint(&solo_app, &output, &main_fp, "R_MAIN")?
+    };
+    assert!(
+        (near_offset.x - solo.x).abs() > 0.5 || (near_offset.y - solo.y).abs() > 0.5,
+        "neighbours must displace R_MAIN before pan: solo {:?} stacked {:?}",
+        solo,
+        near_offset
+    );
+    let panned = board_output(&mut app, &ctx, zoom, panned_center);
     let panned_offset = reference_offset_from_footprint(&app, &panned, &main_fp, "R_MAIN")?;
     assert!(
         (near_offset.x - panned_offset.x).abs() < 0.5

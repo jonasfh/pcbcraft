@@ -420,18 +420,15 @@ mod tests {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
         let neighbour_pad = Rect::from_center_size(Pos2::new(55.0, 100.0), Vec2::new(20.0, 10.0));
-        let drafts = vec![
-            draft(1, "R1", "", 8.0, gap, Rect::NOTHING),
-            draft(2, "R2", "", 55.0, gap, Rect::NOTHING),
-        ];
-        let footprint_pads = pads(&[(1, vec![pad_rect(neighbour_pad)]), (2, vec![])]);
+        let drafts = vec![draft(2, "R2", "", 55.0, gap, Rect::NOTHING)];
+        let footprint_pads = pads(&[(1, vec![pad_rect(neighbour_pad)])]);
         let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
-        let r2_ref = plans[1]
+        let r2_ref = plans[0]
             .reference
             .ok_or_else(|| "R2 reference paints after leaving the neighbour pad".to_owned())?;
         let r2 = label_rect(
             &ctx,
-            &drafts[1].reference,
+            &drafts[0].reference,
             r2_ref,
             TextRole::BoardReference,
             10.0,
@@ -443,7 +440,7 @@ mod tests {
             neighbour_pad
         );
         assert_ne!(
-            r2_ref.at, drafts[1].ref_natural,
+            r2_ref.at, drafts[0].ref_natural,
             "R2 cannot keep a natural anchor on the neighbour pad"
         );
         Ok(())
@@ -772,7 +769,6 @@ mod tests {
     fn wide_value_nudges_to_avoid_a_distant_pad() -> Result<(), String> {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
-        let pad_far = Rect::from_center_size(Pos2::new(280.0, 115.0), Vec2::new(16.0, 16.0));
         let long_value = "RESISTOR_VALUE_10K_1PCT";
         let drafts = vec![PartLabelDraft {
             footprint_id: 1,
@@ -783,12 +779,6 @@ mod tests {
             val_natural: Pos2::new(50.0, 100.0 + gap),
             own_body: Rect::NOTHING,
         }];
-        let footprint_pads = pads(&[(2, vec![pad_rect(pad_far)])]);
-        let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
-        let value = plans[0]
-            .value
-            .ok_or_else(|| "a wide value paints after nudging clear of a distant pad".to_owned())?;
-        let rect = label_rect(&ctx, long_value, value, TextRole::BoardValue, 10.0);
         let natural = label_rect(
             &ctx,
             long_value,
@@ -796,10 +786,20 @@ mod tests {
             TextRole::BoardValue,
             10.0,
         );
+        let pad_far = Rect::from_center_size(
+            Pos2::new(natural.max.x - 4.0, natural.center().y),
+            Vec2::new(16.0, 16.0),
+        );
         assert!(
             natural.intersects(pad_far),
-            "the natural wide value must start on the distant pad"
+            "the neighbour pad must cover part of the measured natural value box"
         );
+        let footprint_pads = pads(&[(2, vec![pad_rect(pad_far)])]);
+        let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
+        let value = plans[0]
+            .value
+            .ok_or_else(|| "a wide value paints after nudging clear of a distant pad".to_owned())?;
+        let rect = label_rect(&ctx, long_value, value, TextRole::BoardValue, 10.0);
         assert!(
             !rect.intersects(pad_far),
             "the nudged wide value must leave the distant pad: {:?} on {:?}",
@@ -837,6 +837,12 @@ mod tests {
         assert!(
             value.at.y > drafts[0].val_natural.y + 2.0,
             "straight down should sit below the natural anchor when sides are blocked"
+        );
+        assert!(
+            (value.at.x - drafts[0].val_natural.x).abs() < 0.01,
+            "straight down keeps the natural horizontal anchor: {:?} vs {:?}",
+            value.at,
+            drafts[0].val_natural
         );
         Ok(())
     }
