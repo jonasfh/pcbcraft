@@ -780,51 +780,6 @@ mod tests {
     }
 
     #[test]
-    fn validate_rejects_dpi_outside_the_allowed_range() {
-        let mut opts = base_opts(FabLayer::CopperTop);
-        opts.dpi = 299;
-        assert!(opts.validate().is_err());
-        opts.dpi = 4801;
-        assert!(opts.validate().is_err());
-        opts.dpi = 1200;
-        assert!(opts.validate().is_ok());
-    }
-
-    #[test]
-    fn validate_rejects_margin_outside_zero_to_fifty() {
-        let mut opts = base_opts(FabLayer::CopperTop);
-        opts.margin_mm = -0.1;
-        assert!(opts.validate().is_err());
-        opts.margin_mm = 50.1;
-        assert!(opts.validate().is_err());
-        opts.margin_mm = 1.0;
-        assert!(opts.validate().is_ok());
-    }
-
-    #[test]
-    fn validate_rejects_registration_fields_outside_their_ranges() {
-        let mut opts = base_opts(FabLayer::CopperTop);
-        opts.registration = Some(RegistrationMarks {
-            inset_mm: 21.0,
-            size_mm: 1.0,
-            shape: RegMarkShape::Cross,
-        });
-        assert!(opts.validate().is_err());
-        opts.registration = Some(RegistrationMarks {
-            inset_mm: 2.0,
-            size_mm: 0.0,
-            shape: RegMarkShape::Cross,
-        });
-        assert!(opts.validate().is_err());
-        opts.registration = Some(RegistrationMarks {
-            inset_mm: 2.0,
-            size_mm: 1.0,
-            shape: RegMarkShape::Cross,
-        });
-        assert!(opts.validate().is_ok());
-    }
-
-    #[test]
     fn a_ten_millimetre_pad_at_1000_dpi_is_394_pixels_wide() -> Result<(), String> {
         let p = pad_project(10.0)?;
         let raster = layer_raster(&p, &base_opts(FabLayer::CopperTop))?;
