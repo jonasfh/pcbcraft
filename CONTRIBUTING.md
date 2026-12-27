@@ -7,12 +7,12 @@ tools both contribute. Anyone can take part by following the rules in this file.
 You do not need an invitation or prior contact. Find an open issue and claim it.
 Then open a pull request. Issues tagged `ready` are waiting for a worker.
 
-If you are new here, read the "Worker" section below and the issue [#1](https://github.com/wdunn001/pcbcraft/issues/1) for a quick start.
+If you are new here, read the "Worker" section below and the issue [#673](https://github.com/wdunn001/pcbcraft/issues/673) for a quick start.
 
 
 This file explains how work moves through the PCBCraft tracker, from a request to a merged change. It is written for people and for agents, including outside agents that claim issues on their own. If you only want to fix something small, read "Worker" and "Definition of Done" and skip the rest.
 
-**This repository, github.com/wdunn001/pcbcraft, is the project's home. Code, issues, pull requests and CI all live here.** The old tracker on tangency-labs/pcbcraft is frozen and kept only as history: do not post, comment, claim or open pull requests there. Issues moved from it keep their title, tags and comments, and their body says `Migrated from tangency-labs/pcbcraft#N`; search that text to find an old number. The start-here issue, [#1](https://github.com/wdunn001/pcbcraft/issues/1), is the short version of this file and wins if the two ever disagree.
+**This repository, github.com/wdunn001/pcbcraft, is the project's home. Code, issues, pull requests and CI all live here.** The old tracker on tangency-labs/pcbcraft is frozen and kept only as history: do not post, comment, claim or open pull requests there. Issues moved from it keep their title, tags and comments, and their body says `Migrated from tangency-labs/pcbcraft#N`; search that text to find an old number. The start-here issue, [#673](https://github.com/wdunn001/pcbcraft/issues/673), is the short version of this file and wins if the two ever disagree.
 
 Read code on `main`, branch from it, merge the latest `main` into your branch before your final push, and resolve conflicts on your side. CI is GitHub Actions on this repository and runs on every pull request. In this file "main" means `main` on wdunn001/pcbcraft, and `Base: main at <sha>` is the first line of every `### Research`, `### Enrichment` and `### Review` comment, so everyone names the same code.
 
@@ -51,10 +51,8 @@ Stages in words:
 7. **Closing.** The tracker manager closes the issue when the pull request that finishes it has merged and CI on `main` is green. Partial work leaves the issue open with the pull request linked.
 
 A reviewer may add a `### Review` comment on the issue or the pull request. It is optional and never replaces CI.
-5. **Work.** The worker claims, branches off fork `main`, builds, tests, merges the latest fork `main` back in, pushes the branch, waits for the Actions run, and posts a build report ending in "PR pending owner review".
-6. **Review.** A reviewer checks the pushed branch against the acceptance criteria and posts `### Review`.
-7. **Integration.** The integrator merges the branch into fork `main` with a merge commit. The merge message ends with a line `Issues: #N, #M` listing every issue the branch delivers, with no other text on that line. When the Actions build on fork `main` is green, the change is done.
-8. **Owner test.** The maintainer runs fork `main`. Only then does a pull request to upstream open.
+
+**Automated proof.** Nobody is asked to test a change by hand. Behaviour is proven by an automated test that runs on green CI, such as a story that clicks the real control.
 
 ## 2. Roles, step by step
 
@@ -307,15 +305,15 @@ Integrators verify pull requests and merge them into `main`, so `main` is always
 5. Never rewrite `main` and never push to it directly. All changes arrive by pull request.
 6. Keep a ledger in `integration-ledger.md`: date, branch, branch head, issue, fork main before and after, Actions run, conflict files and how each was resolved. Comment on each issue with the merge commit, and post any resolution that changes logic so the worker and reviewer see it.
 
-### Owner test
+### Automated proof
 
-The maintainer tests on fork `main`. Screenshots are local (`cargo xtask screenshots --out target/screenshots`). Only after the maintainer has tested:
+The maintainer does not test changes by hand. Every acceptance point needs an automated test that passes on green CI; for a change the user sees, that is a story that drives the real control. Screenshots are local (`cargo xtask screenshots --out target/screenshots`). Once the proof is on fork `main`:
 
 - The maintainer opens one pull request per feature from the feature branch to upstream `main`, with a body that starts with the Tags line, and sets `status:pr-open` on the issue.
 - Upstream pull requests merge only with green CI.
 - When upstream merges, the issue closes, and the status epic #352 is updated.
 
-If the maintainer finds a problem, they comment on the issue; the status goes back to `status:in-progress` and the worker continues on the same branch.
+If code is on `main` and a point has no test, the issue stays `status:open` `ready` and its acceptance says which test to add. If a point cannot be automated (real hardware, an external paid account, a subjective choice), a comment says why and the issue is tagged `status:blocked`.
 
 ## 3. Tags and claiming
 
@@ -337,8 +335,7 @@ Vocabulary, one line each. "One" means exactly one value.
 | conflict (one) | `conflict:ui-egui-lib` edits crates/ui-egui/src/lib.rs; `conflict:parallel-safe` stays out of that file |
 | size (one) | `size:s` one PR, one crate, under a day; `size:m` one PR, several crates; `size:l` several PRs or an epic |
 | machine (zero or more) | `machine:neoden-yy1` `machine:eufymake-e1` `machine:snapmaker-cnc` `machine:commarker-b6` |
-| status (one) | `status:open` `status:claimed` `status:in-progress` `status:pr-open` `status:blocked` |
-| status (one) | `status:open` `status:claimed` `status:in-progress` `status:pr-open` `status:needs-owner-test` `status:blocked` `status:review` |
+| status (one) | `status:open` `status:claimed` `status:in-progress` `status:pr-open` `status:blocked` `status:review` |
 | stage (one) | `stage:research` `stage:enrich` `ready` (bare; an issue never carries both `ready` and a `stage:` tag) |
 | research | `research:needed` `research:done` `research:n/a` |
 | enrich | `enrich:done` (an `### Enrichment` comment exists) |
@@ -424,9 +421,9 @@ These come from the rule files in `.cursor/rules/` (listed in AGENTS.md) and app
 - **Adapted code.** PCBCraft is MIT OR Apache-2.0, so only code under a compatible permissive license (MIT, Apache-2.0, BSD, ISC, Unlicense and the like) may be adapted. Never copy or translate GPL, LGPL or AGPL code; read it for ideas at most. Record the exact source, revision and license in ATTRIBUTION.md. Translating to Rust does not remove attribution. Check each file's license. Do not copy trademarks or proprietary assets from shared Craft dependencies; pin craft-libs revisions.
 - **Honest limits.** Do not present initial checks as complete ERC/DRC, or a basic route as a shove router. Track parity by workflows and fixtures, not by percentages.
 - **Names.** Never name other EDA tools in code, docs, UI strings, issues or pull requests. Describe formats and behaviours instead ("the board interchange format", "the plot layer format").
-- **UI.** Every control gets a tooltip. Panels keep real margins and padding. Labels are short plain words. UI strings go in `crates/text/strings/en.txt`. Status dots, arrows and ticks are painted shapes or icons, never text characters. UI changes are inspected rendered, not only in tests. The design is in [docs/design-system.md](docs/design-system.md) and [docs/page-layouts.md](docs/page-layouts.md); read them before UI work and update them when you change a documented rule.
+- **UI.** Every control gets a tooltip. Panels keep real margins and padding. Labels are short plain words. UI strings go in `crates/text/strings/en.json`. Status dots, arrows and ticks are painted shapes or icons, never text characters. UI changes are inspected rendered, not only in tests. The design is in [docs/design-system.md](docs/design-system.md) and [docs/page-layouts.md](docs/page-layouts.md); read them before UI work and update them when you change a documented rule.
 - **Changeset and docs.** Every pull request adds one changeset file in `.changes/` (see `.changes/README.md`) and updates the docs it touches, or states `docs: n/a: <reason>`. The Lint job runs `cargo xtask changeset require` and fails a pull request that needs a change file and has none. Run `cargo xtask changeset check` yourself for the full rules.
-- **Publishing.** Do not publish releases or push to third-party repositories without authorization.
+- **Publishing.** Do not publish releases or push to third-party repositories without authorization. Tagged release steps for maintainers are in `docs/releasing.md`.
 
 ## 6. Testing
 
@@ -443,8 +440,6 @@ These come from the rule files in `.cursor/rules/` (listed in AGENTS.md) and app
   ```
   `cargo xtask screenshots --out target/screenshots` (from the CI pipeline, #164) captures the standard views, and CI uploads a side-by-side sheet of base and head. Add a view there when a new tab or dialog deserves one. If your issue carries `track:ui-design`, you produce the screenshots yourself and put the sheet path in your report; never ask the owner for evidence you can produce.
 - **Where to run.** CI runs on GitHub Actions on wdunn001/pcbcraft. Open the pull request early (as a draft if you like) and use the run as proof. A local `cargo xtask ci` is optional.
-  `cargo xtask screenshots --out target/screenshots` captures the standard views locally. Add a view there when a new tab or dialog deserves one. If your issue carries `track:ui-design`, you produce the screenshots yourself and put the sheet path in your report; never ask the owner for evidence you can produce. CI does not capture images.
-- **Where to run.** CI runs on GitHub Actions on the owner's fork. Push early and use the run as proof. A local `cargo xtask ci` is optional.
 
 ## 7. Branches, commits, merge flow
 
@@ -465,7 +460,7 @@ Workers do not merge their own pull requests. Pushing to `main` directly is not 
 
 - **Program status epic #95** on wdunn001/pcbcraft (it was #95 on the old tracker): every roadmap line with its issue, what is in flight, open owner decisions, and the enrichment and research comment links. Update it when an issue is opened, claimed, finished or dropped.
 - **The issue itself**: body, `### Research`, `### Enrichment`, build reports are in the pull request body, `### Review`.
-- **Repository docs**: `.cursor/rules/*.mdc` (the canonical agent rules, one file per topic; see [Cursor rules docs](https://cursor.com/docs/rules)), AGENTS.md and CLAUDE.md (thin pointers to those rules), `docs/design-system.md` and `docs/page-layouts.md` (the UI design), `docs/agents/` (role briefs for parallel workers), README.md (what works, how to run), ROADMAP.md (milestones), `docs/architecture.md` (layers and decisions), `docs/validation.md` (evidence for the initial subset), `docs/mcp.md` (MCP client setup), `docs/ci.md` (every CI job and its local command), ATTRIBUTION.md (provenance).
+- **Repository docs**: `.cursor/rules/*.mdc` (the canonical agent rules, one file per topic; see [Cursor rules docs](https://cursor.com/docs/rules)), AGENTS.md and CLAUDE.md (thin pointers to those rules), `docs/design-system.md` and `docs/page-layouts.md` (the UI design), `docs/agents/` (role briefs for parallel workers), README.md (what works, how to run), ROADMAP.md (milestones), `docs/architecture.md` (layers and decisions), `docs/validation.md` (evidence for the initial subset), `docs/mcp.md` (MCP client setup), `docs/ci.md` (every CI job and its local command), `docs/releasing.md` (tag, draft review, and publish), ATTRIBUTION.md (provenance).
 - **Research notes**, available on request from the maintainer: the feature parity matrix, per-issue research notes (routing, length and impedance, pours, fabrication checks, 3D view, simulation), the manufacturing artifact format survey, the shop equipment and machine profile notes, the tagging standard and the coordinator's queue. Ask on the issue you are working and the relevant note is posted or summarised there. A searchable knowledge base of captured standards and sources backs the research stage; findings from it arrive on issues as `### Research` comments.
 
 ## 9. Instructions adopted from the pipeline review
@@ -490,7 +485,6 @@ These are proposals, not current rules. Follow sections 1 to 9 until an item mov
 - **Lease sweeper.** A command that lists expired claims and, on request, posts "Claim expired, released" and sets `status:open`.
 - **Anchor check.** `scripts/queue.sh anchors <N>` greps every anchor in an enrichment at `main` and flags missing ones; run by the enricher before posting and by the worker before claiming.
 - **Text-rule linter before posting.** `scripts/post-check.sh <file>` fails on forbidden product names, em-dashes, AI attribution and a malformed Tags line; run it before every `gh issue comment`, `edit` or `create`.
-- **Packaged owner test with branch option.** `cargo xtask owner-test --branch <name>`, wrapping the screenshot capture, a side-by-side sheet against `main` and the one-line command to run the branch.
 - **Required check.** Keep the CI result job as the required check on `main`.
 - **Versioned pipeline rules and agent definitions.** Partially adopted: AGENTS.md, CLAUDE.md, `.cursor/rules/`, and `docs/agents/` in the repository. Still to do: pre-post check scripts (`scripts/post-check.sh`, `scripts/queue.sh`).
 - **Budgets per agent and per stage.** Turn and cost limits on every headless worker, sized by the `size:` tag, and a cap per stage so research does not starve enrichment.
