@@ -69,6 +69,7 @@ impl App {
         let caption = t!("analyze.classes.caption");
         let can_add = self.project.net_classes.len() < 64;
         let mut add = false;
+        let mut add_from_empty = false;
         let mut remove: Option<Id> = None;
         let mut remove_nets = 0usize;
         card_flush(
@@ -97,7 +98,7 @@ impl App {
                 }
                 if classes.is_empty() {
                     ui.add_space(16.0);
-                    add |= empty_state(
+                    add_from_empty = empty_state(
                         ui,
                         crate::ui_kit::icons::LAYERS,
                         &t!("analyze.classes.empty"),
@@ -170,7 +171,7 @@ impl App {
                 }
             },
         );
-        if add {
+        if add || add_from_empty {
             self.analyze.class_notice = None;
             self.analyze.class_notice_revision = None;
             self.add_net_class();
