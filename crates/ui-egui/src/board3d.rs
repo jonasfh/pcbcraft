@@ -180,7 +180,15 @@ impl BenchBasis {
 }
 
 /// Headless render entry for performance tests.
-pub fn bench_render(mesh: &BoardMesh, basis: &BenchBasis, w: usize, h: usize) -> egui::ColorImage {
+///
+/// `band_threads` fixes native band count; zero uses rayon defaults (and optional env).
+pub fn bench_render(
+    mesh: &BoardMesh,
+    basis: &BenchBasis,
+    w: usize,
+    h: usize,
+    band_threads: usize,
+) -> egui::ColorImage {
     raster::render(
         mesh,
         basis.inner(),
@@ -192,6 +200,11 @@ pub fn bench_render(mesh: &BoardMesh, basis: &BenchBasis, w: usize, h: usize) ->
             ss: 2,
             mask: raster::MASK_SRGB,
             silk: raster::SILK_SRGB,
+        },
+        if band_threads > 0 {
+            Some(band_threads)
+        } else {
+            None
         },
     )
 }
@@ -310,7 +323,7 @@ impl View3d {
             mask: raster::MASK_SRGB,
             silk: raster::SILK_SRGB,
         };
-        Some(raster::render(mesh, &self.basis(), w, h, &look))
+        Some(raster::render(mesh, &self.basis(), w, h, &look, None))
     }
     /// Why the mesh could not be built, if it could not.
     pub(crate) fn build_error(&self) -> Option<String> {
@@ -618,6 +631,7 @@ fn picture(
             mask,
             silk,
         },
+        None,
     );
     let tex = match view.frame.take() {
         Some(Held(_, mut tex)) => {
@@ -923,7 +937,7 @@ mod tests {
             let mut best = f64::MAX;
             for _ in 0..12 {
                 let t = pcbcraft_clock::instant_now();
-                std::hint::black_box(raster::render(mesh, &basis, w, h, &look));
+                std::hint::black_box(raster::render(mesh, &basis, w, h, &look, None));
                 best = best.min(t.elapsed().as_secs_f64() * 1000.0);
             }
             println!("frame {name}: {best:.1} ms (best of 12)");

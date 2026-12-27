@@ -20,7 +20,7 @@ fn six_hundred_parts_render_stays_within_the_baseline() -> Result<(), String> {
     }
     let basis = bench_camera();
     let start = pcbcraft_clock::instant_now();
-    let _ = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 800, 600);
+    let _ = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 800, 600, 0);
     let elapsed = start.elapsed().as_millis() as u64;
     let limit = regression_limit_ms();
     if elapsed > limit {
@@ -40,12 +40,10 @@ fn the_six_hundred_part_gate_allows_thirty_percent_headroom() {
 fn small_board_picture_is_unchanged_between_serial_and_parallel() -> Result<(), String> {
     let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
     let basis = bench_camera();
-    std::env::set_var("PCBCRAFT_3D_THREADS", "1");
-    let serial = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 200, 150);
+    let serial = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 200, 150, 1);
     #[cfg(not(target_arch = "wasm32"))]
     {
-        std::env::set_var("PCBCRAFT_3D_THREADS", "4");
-        let parallel = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 200, 150);
+        let parallel = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 200, 150, 4);
         if serial.pixels != parallel.pixels {
             return Err("parallel band rasterising changed pixels on a small board".into());
         }
@@ -58,10 +56,8 @@ fn small_board_picture_is_unchanged_between_serial_and_parallel() -> Result<(), 
 fn parallel_rasterising_matches_single_thread_on_large_boards() -> Result<(), String> {
     let mesh = board_mesh(&bench_project_600_parts(), MeshLayers::default())?;
     let basis = bench_camera();
-    std::env::set_var("PCBCRAFT_3D_THREADS", "1");
-    let serial = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 120, 90);
-    std::env::set_var("PCBCRAFT_3D_THREADS", "4");
-    let parallel = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 120, 90);
+    let serial = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 120, 90, 1);
+    let parallel = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 120, 90, 4);
     if serial.pixels != parallel.pixels {
         return Err("parallel bands must match a single-threaded render".into());
     }

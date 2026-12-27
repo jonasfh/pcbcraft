@@ -315,8 +315,11 @@ fn make_tri(mesh: &BoardMesh, part: usize, nf: F3, look: &Look, mats: &Mats, rig
     }
 }
 
-/// Thread count for native band parallelism; overridden by `PCBCRAFT_3D_THREADS`.
-fn raster_threads() -> usize {
+/// Thread count for native band parallelism; `band_threads` wins, else `PCBCRAFT_3D_THREADS`.
+fn raster_threads(band_threads: Option<usize>) -> usize {
+    if let Some(n) = band_threads {
+        return n.max(1);
+    }
     #[cfg(target_arch = "wasm32")]
     {
         1
@@ -333,6 +336,10 @@ fn raster_threads() -> usize {
 }
 
 /// Fill lit triangles for every id that appears in the depth buffer.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "lit cache walk shares mesh, ids, materials, and output buffers"
+)]
 fn warm_lit_cache(
     mesh: &BoardMesh,
     ids: &[u32],
@@ -686,6 +693,10 @@ fn raster_depth_tris(
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "depth pass shares scene, camera, supersample buffers, and id table"
+)]
 fn raster_depth(
     scene: &Scene<'_>,
     mesh: &BoardMesh,
@@ -696,13 +707,14 @@ fn raster_depth(
     cx: f64,
     cy: f64,
     ss: usize,
+    band_threads: Option<usize>,
     depth: &mut [f32],
     ids: &mut [u32],
     flags: &mut [u8],
     table: &mut Vec<(u32, F3)>,
 ) {
     let planned = plan_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, table);
-    let threads = raster_threads();
+    let threads = raster_threads(band_threads);
     if threads <= 1 || sh == 0 {
         raster_depth_tris(&planned, sw, depth, ids, flags, 0, sh);
         return;
@@ -715,14 +727,29 @@ fn raster_depth(
     {
         use rayon::prelude::*;
         let band_h = sh.div_ceil(threads);
-        (0..threads).into_par_iter().for_each(|bi| {
-            let y0 = bi * band_h;
-            if y0 >= sh {
-                return;
-            }
-            let y1 = (y0 + band_h).min(sh);
-            raster_depth_tris(&planned, sw, depth, ids, flags, y0, y1);
-        });
+        let band_px = band_h * sw;
+        depth
+            .par_chunks_mut(band_px)
+            .zip(ids.par_chunks_mut(band_px))
+            .zip(flags.par_chunks_mut(band_px))
+            .enumerate()
+            .for_each(|(bi, ((depth_band, ids_band), flags_band))| {
+                let y0 = bi * band_h;
+                if y0 >= sh {
+                    return;
+                }
+                let y1 = (y0 + band_h).min(sh);
+                let len = (y1 - y0) * sw;
+                raster_depth_tris(
+                    &planned,
+                    sw,
+                    &mut depth_band[..len],
+                    &mut ids_band[..len],
+                    &mut flags_band[..len],
+                    y0,
+                    y1,
+                );
+            });
     }
 }
 
@@ -745,6 +772,7 @@ pub(super) fn render(
     w: usize,
     h: usize,
     look: &Look,
+    band_threads: Option<usize>,
 ) -> egui::ColorImage {
     let ss = look.ss.max(1);
     let (sw, sh) = (w * ss, h * ss);
@@ -795,7 +823,19 @@ pub(super) fn render(
     let mut table: Vec<(u32, F3)> = Vec::new();
     let scene = prepare(mesh, basis, sw, sh, focal, cx, cy, ss);
     raster_depth(
-        &scene, mesh, basis, sw, sh, focal, cx, cy, ss, &mut depth, &mut ids, &mut flags,
+        &scene,
+        mesh,
+        basis,
+        sw,
+        sh,
+        focal,
+        cx,
+        cy,
+        ss,
+        band_threads,
+        &mut depth,
+        &mut ids,
+        &mut flags,
         &mut table,
     );
 
@@ -807,7 +847,7 @@ pub(super) fn render(
     let (right, up, fwd) = (v3(basis.right), v3(basis.up), v3(basis.fwd));
     let inv = 1.0 / (ss * ss) as f32;
     let (fw, fh) = (w as f32, h as f32);
-    let threads = raster_threads();
+    let threads = raster_threads(band_threads);
     let rows: Vec<Vec<egui::Color32>> = if threads <= 1 {
         (0..h)
             .map(|y| {
