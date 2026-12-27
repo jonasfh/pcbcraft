@@ -36,9 +36,18 @@ use pcbcraft_text::{lookup, t};
 use std::collections::BTreeMap;
 
 const GLIDE_SEC: f64 = 0.15;
-const CARD_SHELL: Id = Id::new("tour-card-shell");
-const HOLE_KEY: Id = Id::new("tour-hole-shown");
-const RETURN_FOCUS: Id = Id::new("tour-return-focus");
+
+fn card_shell() -> Id {
+    Id::new("tour-card-shell")
+}
+
+fn hole_key() -> Id {
+    Id::new("tour-hole-shown")
+}
+
+fn return_focus_key() -> Id {
+    Id::new("tour-return-focus")
+}
 
 /// Paint the overlay and card for the running tour step.
 ///
@@ -76,7 +85,7 @@ pub(crate) fn paint_step_overlay(
 /// Last frame's cutout for glide tests.
 #[cfg(test)]
 pub(crate) fn test_shown_hole(ctx: &Context) -> Option<Rect> {
-    ctx.data(|d| d.get_temp(HOLE_KEY))
+    ctx.data(|d| d.get_temp(hole_key()))
 }
 
 fn reduced_motion(ctx: &Context) -> bool {
@@ -85,7 +94,7 @@ fn reduced_motion(ctx: &Context) -> bool {
 
 fn animated_hole(ctx: &Context, target: Option<Rect>, tour_id: &str, step: usize) -> Option<Rect> {
     let Some(target) = target else {
-        ctx.data_mut(|d| d.remove::<Rect>(HOLE_KEY));
+        ctx.data_mut(|d| d.remove::<Rect>(hole_key()));
         return None;
     };
     let now = ctx.input(|i| i.time);
@@ -94,7 +103,7 @@ fn animated_hole(ctx: &Context, target: Option<Rect>, tour_id: &str, step: usize
     let step_id = Id::new("tour-hole-step-key");
     let anim_id = Id::new("tour-hole-anim");
     let prev_step = ctx.data(|d| d.get_temp::<(String, usize)>(step_id));
-    let prev_shown = ctx.data(|d| d.get_temp::<Rect>(HOLE_KEY));
+    let prev_shown = ctx.data(|d| d.get_temp::<Rect>(hole_key()));
     let (start, from_rect) = if prev_step.as_ref() != Some(&step_key) {
         let from = prev_shown.unwrap_or(target);
         ctx.data_mut(|d| {
@@ -111,7 +120,7 @@ fn animated_hole(ctx: &Context, target: Option<Rect>, tour_id: &str, step: usize
         ((now - start) / GLIDE_SEC) as f32
     };
     let shown = glide_hole(from_rect, target, progress, reduced);
-    ctx.data_mut(|d| d.insert_temp(HOLE_KEY, shown));
+    ctx.data_mut(|d| d.insert_temp(hole_key(), shown));
     if progress < 1.0 && !reduced {
         ctx.request_repaint();
     }
@@ -160,6 +169,7 @@ fn paint_dim_strip(ctx: &Context, index: usize, rect: Rect, dim: Color32) {
             let block = ui.interact(rect, Id::new(("tour-dim-hit", index)), Sense::click());
             ui.painter().rect_filled(rect, 0.0, dim);
             block.ctx.accesskit_node_builder(block.id, |node| {
+                node.set_role(accesskit::Role::GenericContainer);
                 node.set_hidden();
             });
         });
@@ -192,7 +202,7 @@ fn paint_card(
     );
     let description = format!("{body} {step_text}");
     let spotlight_step = layout.hole.is_some();
-    let base = egui::Area::new(CARD_SHELL)
+    let base = egui::Area::new(card_shell())
         .order(Order::Foreground)
         .fixed_pos(layout.card.min)
         .pivot(Align2::LEFT_TOP)
@@ -208,7 +218,11 @@ fn paint_card(
             ui.ctx().memory_mut(|m| m.set_modal_layer(layer));
         }
         ui.set_min_size(layout.card.size());
-        let shell = ui.interact(ui.max_rect(), CARD_SHELL, Sense::focusable_noninteractive());
+        let shell = ui.interact(
+            ui.max_rect(),
+            card_shell(),
+            Sense::focusable_noninteractive(),
+        );
         shell.ctx.accesskit_node_builder(shell.id, |node| {
             node.set_role(accesskit::Role::Dialog);
             node.set_label(title.as_str());
@@ -349,14 +363,14 @@ fn focus_target(ctx: &Context, target: &str) {
 
 fn schedule_focus_return(ctx: &Context, target: &str) {
     if let Some(id) = super::anchor::lookup_focus(ctx, target) {
-        ctx.data_mut(|d| d.insert_temp(RETURN_FOCUS, id));
+        ctx.data_mut(|d| d.insert_temp(return_focus_key(), id));
     }
 }
 
 fn apply_pending_focus_return(ctx: &Context) {
-    let pending = ctx.data(|d| d.get_temp::<Id>(RETURN_FOCUS));
+    let pending = ctx.data(|d| d.get_temp::<Id>(return_focus_key()));
     if let Some(id) = pending {
-        ctx.data_mut(|d| d.remove::<Id>(RETURN_FOCUS));
+        ctx.data_mut(|d| d.remove::<Id>(return_focus_key()));
         ctx.memory_mut(|m| m.request_focus(id));
     }
 }
@@ -396,7 +410,7 @@ mod tests {
         let to = Rect::from_min_size(egui::pos2(120.0, 80.0), egui::vec2(50.0, 50.0));
         frame(&ctx, vec![], |ui| {
             let _ = animated_hole(ui.ctx(), Some(to), "probe", 0);
-            ui.ctx().data_mut(|d| d.insert_temp(HOLE_KEY, from));
+            ui.ctx().data_mut(|d| d.insert_temp(hole_key(), from));
             let _ = animated_hole(ui.ctx(), Some(to), "probe", 1);
         });
         let hole = test_shown_hole(&ctx).ok_or("hole was stored")?;

@@ -3,7 +3,7 @@
 use super::super::a11y;
 use super::super::authoring;
 use super::super::bottom_sheet::SheetTab;
-use super::super::tour::{self, anchor, data, overlay};
+use super::super::tour::{self, anchor, data};
 use super::super::*;
 use super::support::*;
 use egui::accesskit::Role;
@@ -424,16 +424,22 @@ fn access_tree_has_card_dialog_without_dim_nodes() -> Result<(), String> {
         .iter()
         .find(|(_, node)| node.role() == Role::Dialog && node.label() == Some(title.as_str()));
     assert!(dialog.is_some(), "the card is a dialog named `{title}`");
-    let description = dialog.ok_or("dialog node missing")?.1.description();
+    let description = dialog
+        .ok_or("dialog node missing")?
+        .1
+        .description()
+        .unwrap_or("");
     assert!(
-        description.contains(&body) && description.contains("Step 1 of 3"),
+        description.contains(body.as_str()) && description.contains("Step 1 of 3"),
         "the dialog description names the body and step counter: `{description}`"
     );
     for (_, node) in &update.nodes {
-        assert!(
-            node.is_hidden() || node.role() != Role::Generic,
-            "dim strips must not appear as generic nodes in the tree"
-        );
+        if node.role() == Role::GenericContainer {
+            assert!(
+                node.is_hidden(),
+                "dim strip containers must be hidden from assistive technologies"
+            );
+        }
     }
     Ok(())
 }
@@ -456,7 +462,7 @@ fn reduced_motion_shows_overlay_in_one_frame() -> Result<(), String> {
         Some(anchor_rect),
         "bottom",
     );
-    let hole = overlay::test_shown_hole(&ctx).ok_or("overlay should publish the hole")?;
+    let hole = tour::test_shown_hole(&ctx).ok_or("overlay should publish the hole")?;
     assert_eq!(
         hole,
         layout.hole.ok_or("step one should have a hole")?,
