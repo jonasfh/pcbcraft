@@ -21,8 +21,8 @@ use crate::ui_kit::button::{self, Size};
 use crate::{App, Tab, fonts, t};
 use pcbcraft_library::{
     CRYSTAL_PINOUTS, CrystalPinout, GeneratedTimingPart, OSCILLATOR_PINOUTS, OscillatorPinout,
-    PadRole, TimingKind, TimingPackage, frequencies_for_decade, generate_timing_part,
-    pad_role_lines,
+    TimingKind, TimingPackage, frequencies_for_decade, generate_timing_part, pad_role_lines,
+    timing_generator::PadRole,
 };
 use serde_json::json;
 

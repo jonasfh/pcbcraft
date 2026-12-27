@@ -943,6 +943,5 @@ pub mod vendor_integrations;
 pub use passive_generator::{GeneratedPassive, generate_passive};
 pub use timing_generator::{
     CRYSTAL_PINOUTS, CrystalPinout, GeneratedTimingPart, OSCILLATOR_PINOUTS, OscillatorPinout,
-    PadRole, TimingKind, TimingPackage, frequencies_for_decade, generate_timing_part,
-    pad_role_lines,
+    TimingKind, TimingPackage, frequencies_for_decade, generate_timing_part, pad_role_lines,
 };
