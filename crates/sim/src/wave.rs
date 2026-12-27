@@ -212,39 +212,30 @@ impl Waveform {
             return Err(format!("waveform {} has no samples", self.name));
         }
         if !t.is_finite() {
-            return Err(format!(
-                "waveform {} needs a finite time",
-                self.name
-            ));
+            return Err(format!("waveform {} needs a finite time", self.name));
         }
-        let first = self.time(0).ok_or_else(|| {
-            format!("waveform {} has no samples", self.name)
-        })?;
-        let last = self.time(n - 1).ok_or_else(|| {
-            format!("waveform {} has no samples", self.name)
-        })?;
+        let first = self
+            .time(0)
+            .ok_or_else(|| format!("waveform {} has no samples", self.name))?;
+        let last = self
+            .time(n - 1)
+            .ok_or_else(|| format!("waveform {} has no samples", self.name))?;
         let span = last - first;
         if t < first {
-            return Err(format!(
-                "waveform {} has no sample at time {t}",
-                self.name
-            ));
+            return Err(format!("waveform {} has no sample at time {t}", self.name));
         }
         let end_slack = 1e-9 * span;
         if t > last {
             if t > last + end_slack {
-                return Err(format!(
-                    "waveform {} has no sample at time {t}",
-                    self.name
-                ));
+                return Err(format!("waveform {} has no sample at time {t}", self.name));
             }
             return Ok(self.values[n - 1]);
         }
         let mut i = 0;
         while i < n {
-            let ti = self.time(i).ok_or_else(|| {
-                format!("waveform {} has no sample at index {i}", self.name)
-            })?;
+            let ti = self
+                .time(i)
+                .ok_or_else(|| format!("waveform {} has no sample at index {i}", self.name))?;
             if ti < t {
                 i += 1;
                 continue;
