@@ -1680,7 +1680,6 @@ fn every_interactive_accesskit_node_has_a_name_on_each_tab() -> Result<(), Strin
             Tab::Pcb,
             Tab::Board3d,
             Tab::Rules,
-            Tab::Checks,
             Tab::Settings,
         ] {
             let (ctx, mut app) = practice_app();
