@@ -153,7 +153,7 @@ fn a_newcomer_opens_every_analyze_page_from_the_aside() -> Result<(), String> {
             analyze::Entry::Reflections,
             "Noise margin",
         ),
-        ("Eye diagram", analyze::Entry::EyeDiagram, "No page yet"),
+        ("Eye diagram", analyze::Entry::EyeDiagram, "Eye plot"),
         ("Rails", analyze::Entry::Rails, "No page yet"),
         (
             "PDN impedance",
@@ -475,4 +475,34 @@ fn a_newcomer_reads_the_net_classes_of_the_design() -> Result<(), String> {
         "on the Net classes tab"
     );
     Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_the_usb_eye_against_its_mask() -> Result<(), String> {
+    let _tall = TallScope::enter();
+    let (ctx, mut app) = analyze_open();
+    press(&ctx, &mut app, "Eye diagram")?;
+    assert!(
+        paints_text(&ctx, &mut app, "Eye plot")?,
+        "the eye page paints the plot card: {}",
+        painted(&ctx, &mut app)
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Teaching mask")?,
+        "the plot names the mask outline: {}",
+        painted(&ctx, &mut app)
+    );
+    for word in ["Pass", "Fail"] {
+        if paints_text(&ctx, &mut app, word)? {
+            assert!(
+                paints_text(&ctx, &mut app, "Status")?,
+                "status is spelled out beside the word {word}"
+            );
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "neither Pass nor Fail is painted: {}",
+        painted(&ctx, &mut app)
+    ))
 }

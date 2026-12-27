@@ -18,6 +18,7 @@
 //! - crates/ui-egui/src/analyze/checks.rs (the Checks page)
 //! - crates/ui-egui/src/analyze/net_classes.rs (the Net classes page)
 //! - crates/ui-egui/src/analyze/pending.rs (the pages with no data source yet)
+//! - crates/ui-egui/src/analyze/eye_diagram.rs (the Eye diagram page)
 //! - crates/ui-egui/src/analyze/probes.rs (the Probes card of the Scope page)
 //! - crates/ui-egui/src/ui_kit/rows.rs (`list_row`)
 //!
@@ -30,6 +31,7 @@ use crate::theme;
 use crate::ui_kit::button::{Size, ghost_button, primary_button, secondary_button};
 
 mod checks;
+mod eye_diagram;
 mod net_classes;
 mod pending;
 mod probes;
@@ -59,6 +61,8 @@ pub(crate) enum Page {
     IdeLink,
     /// An entry the list names that has no page yet.
     Pending,
+    /// Folded eye with a teaching mask.
+    EyeDiagram,
 }
 
 /// One row of the left aside.
@@ -219,6 +223,7 @@ impl Entry {
             Entry::DesignRules | Entry::ElectricalChecks => Page::Checks,
             Entry::NetClasses => Page::NetClasses,
             Entry::Reflections => Page::Reflections,
+            Entry::EyeDiagram => Page::EyeDiagram,
             Entry::PdnImpedance | Entry::LoadStep => Page::Pdn,
             Entry::Uart | Entry::Spi | Entry::I2c | Entry::Can | Entry::Scope => Page::Scope,
             Entry::Firmware => Page::Firmware,
@@ -230,7 +235,6 @@ impl Entry {
             | Entry::ImpedanceTargets
             | Entry::ReturnPath
             | Entry::Crosstalk
-            | Entry::EyeDiagram
             | Entry::Rails
             | Entry::RuleSets => Page::Pending,
         }
@@ -250,6 +254,8 @@ pub(crate) struct State {
     pub(crate) shown: Option<finding_set::Row>,
     /// Index of the picked class on the Net classes page.
     pub(crate) class: usize,
+    /// Eye diagram fields and the last estimate.
+    pub(crate) eye: eye_diagram::EyeState,
 }
 
 impl Default for State {
@@ -260,6 +266,7 @@ impl Default for State {
             severity: 0,
             shown: None,
             class: 0,
+            eye: eye_diagram::EyeState::default(),
         }
     }
 }
@@ -541,6 +548,7 @@ impl App {
                     .show(ui, |ui| match self.analyze.entry.page() {
                         Page::Checks => self.analyze_checks_center(ui),
                         Page::NetClasses => self.analyze_classes_center(ui),
+                        Page::EyeDiagram => self.analyze_eye_center(ui),
                         page => {
                             if page == Page::Scope {
                                 self.analyze_probes_card(ui);
@@ -561,6 +569,7 @@ impl App {
                 match self.analyze.entry.page() {
                     Page::Checks => self.analyze_checks_properties(ui),
                     Page::NetClasses => self.analyze_classes_properties(ui),
+                    Page::EyeDiagram => self.analyze_eye_properties(ui),
                     page => self.analyze_pending_properties(ui, page),
                 }
             });
