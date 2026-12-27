@@ -41,10 +41,7 @@ fn only_extent(app: &App) -> Result<(Point, Point), String> {
 
 fn spans(app: &App, lo: (f64, f64), hi: (f64, f64)) -> Result<(), String> {
     let (a, b) = only_extent(app)?;
-    let gap = (a.x - lo.0).abs()
-        + (a.y - lo.1).abs()
-        + (b.x - hi.0).abs()
-        + (b.y - hi.1).abs();
+    let gap = (a.x - lo.0).abs() + (a.y - lo.1).abs() + (b.x - hi.0).abs() + (b.y - hi.1).abs();
     if gap < 0.02 {
         Ok(())
     } else {
@@ -131,6 +128,99 @@ fn a_newcomer_turns_a_drawn_box_into_a_cutout() -> Result<(), String> {
     assert!(
         app.project.graphics.is_empty(),
         "the drawing became the cut"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_resizes_a_circle_cutout_by_its_rim_handle() -> Result<(), String> {
+    let (ctx, mut app) = bare_board()?;
+    click_board(&ctx, &mut app, 25.0, 20.0);
+    let id = app.project.board.cutouts.first().ok_or("a circle cut")?.id;
+    let centre = app
+        .project
+        .board
+        .cutouts
+        .first()
+        .ok_or("a circle cut")?
+        .center();
+    let radius = app
+        .project
+        .board
+        .cutouts
+        .first()
+        .ok_or("a circle cut")?
+        .as_circle()
+        .ok_or("a round cut")?
+        .1;
+    app.tool = Tool::Select;
+    app.select(Some(id));
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    let from = screen_of(&app, Point::new(centre.x + radius, centre.y));
+    let to = screen_of(&app, Point::new(centre.x + radius + 3.0, centre.y));
+    drag(&ctx, &mut app, from, to, Modifiers::NONE);
+    let new_radius = app
+        .project
+        .board
+        .cutouts
+        .first()
+        .ok_or("a circle cut")?
+        .as_circle()
+        .ok_or("a round cut")?
+        .1;
+    if (new_radius - (radius + 3.0)).abs() > 0.02 {
+        return Err(format!(
+            "the rim handle should grow the radius by about 3 mm, not to {new_radius}"
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_adds_and_removes_corners_from_the_properties_panel() -> Result<(), String> {
+    let (ctx, mut app) = bare_board()?;
+    authoring::tests::tap(&ctx, &mut app, "Rectangle")?;
+    click_board(&ctx, &mut app, 12.0, 12.0);
+    click_board(&ctx, &mut app, 28.0, 24.0);
+    let id = app.project.board.cutouts.first().ok_or("a cut")?.id;
+    app.tool = Tool::Select;
+    app.select(Some(id));
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    let corner = screen_of(&app, Point::new(12.0, 12.0));
+    click(&ctx, &mut app, corner, Modifiers::NONE);
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Remove corner")?;
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    assert_eq!(
+        app.project
+            .board
+            .cutouts
+            .first()
+            .ok_or("a cut")?
+            .edges()
+            .0
+            .len(),
+        3,
+        "{}",
+        app.message
+    );
+    let side = screen_of(&app, Point::new(28.0, 18.0));
+    click(&ctx, &mut app, side, Modifiers::NONE);
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Add corner")?;
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    assert_eq!(
+        app.project
+            .board
+            .cutouts
+            .first()
+            .ok_or("a cut")?
+            .edges()
+            .0
+            .len(),
+        4,
+        "{}",
+        app.message
     );
     Ok(())
 }

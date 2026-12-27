@@ -212,7 +212,10 @@ impl Cutout {
             CutoutShape::Path { points, arcs } => {
                 let min_corners = if arcs.is_empty() { 3 } else { 2 };
                 if !(min_corners..=MAX_CUTOUT_POINTS).contains(&points.len()) {
-                    return Err("a cutout shape needs 3 to 64 corners, or 2 when arcs close the loop".into());
+                    return Err(
+                        "a cutout shape needs 3 to 64 corners, or 2 when arcs close the loop"
+                            .into(),
+                    );
                 }
                 if !points.iter().all(|p| p.valid()) {
                     return Err("a cutout corner is out of range".into());

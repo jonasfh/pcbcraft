@@ -511,8 +511,11 @@ fn remove_point(p: &mut Project, params: &Value) -> Result<Value, Error> {
     let a: PointIndex = parse(params)?;
     let (mut points, mut arcs) = corners(p, a.id)?;
     check_index(&points, a.index)?;
-    if points.len() <= 3 {
-        return Err(bad("a cutout shape needs at least three corners"));
+    let min_corners = if arcs.is_empty() { 3 } else { 2 };
+    if points.len() <= min_corners {
+        return Err(bad(
+            "a cutout shape needs at least three corners, or two when arcs close the loop",
+        ));
     }
     let before = (a.index + points.len() - 1) % points.len();
     arcs[before] = None;
@@ -543,8 +546,10 @@ mod tests {
         Ok(s)
     }
 
-    fn id_of(out: &Value) -> Id {
-        out["result"]["id"].as_u64().unwrap_or_default()
+    fn id_of(out: &Value) -> Result<Id, Error> {
+        out["result"]["id"]
+            .as_u64()
+            .ok_or_else(|| Error::Invalid("command returned no id".into()))
     }
 
     fn extent(s: &Session, id: Id) -> Result<(f64, f64, f64, f64), Error> {
@@ -573,7 +578,7 @@ mod tests {
             let mut s = board()?;
             preset["at"] = json!({"x":20.0,"y":20.0});
             let out = s.execute("board.cutout.add", preset.clone(), None)?;
-            let cut = find(&s.project, id_of(&out))?;
+            let cut = find(&s.project, id_of(&out)?)?;
             let centre = cut.center();
             assert!(centre.distance(Point::new(20.0, 20.0)) < 1e-6, "{preset}");
             s.undo()?;
@@ -599,7 +604,7 @@ mod tests {
             "board.cutout.add",
             json!({"kind":"rectangle","width":10.0,"height":6.0,"at":{"x":20.0,"y":20.0}}),
             None,
-        )?);
+        )?)?;
         s.execute(
             "board.cutout.move",
             json!({"id":id,"center":{"x":30.0,"y":20.0}}),
@@ -662,7 +667,11 @@ mod tests {
                 json!({"layer":"board","shape":shape,"points":points,"width":0.15,"sublayer":"F.SilkS"}),
                 None,
             )?;
-            Ok(s.project.graphics.last().map(|g| g.id).unwrap_or_default())
+            s.project
+                .graphics
+                .last()
+                .map(|g| g.id)
+                .ok_or_else(|| Error::Invalid("graphic missing after add".into()))
         };
         let rect = draw(
             &mut s,
@@ -701,7 +710,7 @@ mod tests {
             "board.cutout.add",
             json!({"kind":"rectangle","width":10.0,"height":6.0,"at":{"x":8.0,"y":20.0}}),
             None,
-        )?);
+        )?)?;
         let before = find(&s.project, id)?;
         assert!(
             s.execute("object.nudge", json!({"id":id,"dx":-5.0,"dy":0.0}), None)
