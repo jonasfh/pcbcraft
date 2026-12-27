@@ -231,7 +231,7 @@ fn cutout_hulls(cut: &Cutout, keep: f64) -> Vec<Vec<Point>> {
     }
     tris.into_iter()
         .map(|tri| {
-            let Some((Some(a), Some(b), Some(c))) =
+            let (Some(a), Some(b), Some(c)) =
                 (ring.get(tri[0]), ring.get(tri[1]), ring.get(tri[2]))
             else {
                 return vec![];
