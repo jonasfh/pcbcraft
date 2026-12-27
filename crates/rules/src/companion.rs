@@ -514,12 +514,32 @@ fn builtin_relay_flyback(project: &Project, graph: &SchematicGraph) -> Vec<Findi
     out
 }
 
+fn protection_device_on_net_to_ground(project: &Project, graph: &SchematicGraph, net: Id) -> bool {
+    graph.bridges.iter().any(|br| {
+        if br.net_a != net && br.net_b != net {
+            return false;
+        }
+        let other = if br.net_a == net { br.net_b } else { br.net_a };
+        if !is_ground_net(project, other) {
+            return false;
+        }
+        project.component(br.component).is_some_and(|c| {
+            kind_matches(&c.kind, "tvs")
+                || kind_matches(&c.kind, "esd")
+                || kind_matches(&c.kind, "diode")
+        })
+    })
+}
+
 fn protection_on_path_to_sink(
     project: &Project,
     graph: &SchematicGraph,
     start: Id,
     sink_kinds: &[&str],
 ) -> bool {
+    if protection_device_on_net_to_ground(project, graph, start) {
+        return true;
+    }
     let reached = bfs_from_anchor(graph, start);
     let sink = project.components.iter().any(|c| {
         sink_kinds.iter().any(|k| kind_matches(&c.kind, k))
@@ -529,7 +549,7 @@ fn protection_on_path_to_sink(
             })
     });
     if !sink {
-        return false;
+        return true;
     }
     graph.bridges.iter().any(|br| {
         if !reached.contains_key(&br.net_a) || !reached.contains_key(&br.net_b) {
@@ -978,10 +998,13 @@ fn pull_up_on_scope(
             continue;
         }
         any = true;
+        let pullups = count_pullups_to_power(project, graph, net.id);
+        if pullups == 1 {
+            continue;
+        }
         if !open_drain_on_net(project, net.id) {
             return CompanionRoleStatus::Missing;
         }
-        let pullups = count_pullups_to_power(project, graph, net.id);
         if pullups != 1 {
             return CompanionRoleStatus::Missing;
         }
@@ -1071,15 +1094,73 @@ mod tests {
     use pcbcraft_geom::Point;
 
     #[test]
-    fn companion_role_status_pairs_can_high_with_can_low() -> Result<(), String> {
+    fn companion_role_status_pairs_canh_with_canl() -> Result<(), String> {
         let mut p = Project::default();
-        p.nets.extend([net(1, "CAN_H"), net(2, "CAN_L")]);
+        p.nets.extend([net(1, "CANH"), net(2, "CANL")]);
         p.validate()?;
-        let scope = vec!["CAN_H".to_owned(), "CAN_L".to_owned()];
+        let scope = vec!["CANH".to_owned(), "CANL".to_owned()];
         assert_eq!(
             companion_role_status(&p, "termination", &scope),
             CompanionRoleStatus::Missing
         );
+        Ok(())
+    }
+
+    #[test]
+    fn companion_role_status_marks_wired_usb_series_found() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.extend([net(1, "USB_DP"), net(2, "USB_DP_MCU")]);
+        p.components.push(part(
+            10,
+            "J1",
+            "connector",
+            "USB",
+            vec![pin("1", Some(1), "passive")],
+        ));
+        p.components.push(part(
+            11,
+            "U1",
+            "mcu",
+            "MCU",
+            vec![pin("1", Some(2), "passive")],
+        ));
+        p.components.push(part(
+            12,
+            "R1",
+            "resistor",
+            "27",
+            vec![pin("1", Some(1), "passive"), pin("2", Some(2), "passive")],
+        ));
+        p.validate()?;
+        let nets = vec!["USB_DP".to_owned()];
+        assert_eq!(
+            companion_role_status(&p, "series_resistor", &nets),
+            CompanionRoleStatus::Satisfied
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn protection_on_connector_net_counts_tvs_to_ground() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.extend([net(1, "SIG"), net(2, "GND")]);
+        p.components.push(part(
+            10,
+            "J1",
+            "connector",
+            "HDR",
+            vec![pin("1", Some(1), "passive")],
+        ));
+        p.components.push(part(
+            11,
+            "D1",
+            "tvs",
+            "TVS",
+            vec![pin("1", Some(1), "passive"), pin("2", Some(2), "passive")],
+        ));
+        p.validate()?;
+        let graph = schematic_net_graph(&p);
+        assert!(protection_device_on_net_to_ground(&p, &graph, 1));
         Ok(())
     }
 

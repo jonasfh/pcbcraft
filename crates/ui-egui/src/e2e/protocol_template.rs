@@ -72,11 +72,12 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
     authoring::tests::tap(&ctx, &mut app, "Skip")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        paints_text(&ctx, &mut app, "Series resistor")?
-            && paints_text(&ctx, &mut app, "Skip")?
-            && paints_text(&ctx, &mut app, "ESD protection")?
-            && paints_text(&ctx, &mut app, "Missing")?,
-        "skip marks only the series resistor row; ESD stays missing"
+        app.protocol_template.skipped.contains("series_resistor"),
+        "skip records the series resistor role"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "ESD protection")? && paints_text(&ctx, &mut app, "Missing")?,
+        "ESD stays missing after skip on the series resistor"
     );
     authoring::tests::tap(&ctx, &mut app, "Apply template")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);

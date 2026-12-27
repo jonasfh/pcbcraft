@@ -84,6 +84,8 @@ pub(crate) struct LimitsDraft {
     pub show_impedance: bool,
     /// Show skew when the profile defines a differential pair with skew budget.
     pub show_skew: bool,
+    /// Bus edge-rate band from the resolved profile TOML.
+    pub edge_rate_band: Option<String>,
 }
 
 /// Whether a companion row is satisfied on this design.
@@ -172,6 +174,7 @@ fn load_limits_from_toml(text: &str) -> Result<LimitsDraft, String> {
             _ => 2,
         })
         .unwrap_or(0);
+    let edge_rate_band = limits.and_then(|l| l.edge_rate_band.clone());
     Ok(LimitsDraft {
         impedance_ohm: impedance,
         skew_from_profile,
@@ -181,6 +184,7 @@ fn load_limits_from_toml(text: &str) -> Result<LimitsDraft, String> {
         reference_plane,
         show_impedance,
         show_skew,
+        edge_rate_band,
     })
 }
 
@@ -219,7 +223,31 @@ fn companion_target_nets(
             .cloned()
             .collect(),
         "esd" | "termination" => scope.to_vec(),
+        "termination" => {
+            let scope_set: BTreeSet<&str> = scope.iter().map(String::as_str).collect();
+            let mut pairs = Vec::new();
+            for name in scope {
+                let Some(low) = can_termination_partner(name) else {
+                    continue;
+                };
+                if scope_set.contains(low.as_str()) {
+                    pairs.push(format!("{name}:{low}"));
+                }
+            }
+            pairs
+        }
         _ => scope.to_vec(),
+    }
+}
+
+fn can_termination_partner(high: &str) -> Option<String> {
+    let u = high.to_ascii_uppercase();
+    if u.ends_with("_H") {
+        Some(high.replace("_H", "_L"))
+    } else if u == "CANH" {
+        Some("CANL".to_owned())
+    } else {
+        None
     }
 }
 
@@ -230,36 +258,94 @@ fn part_status(
     role: &str,
     nets: &[String],
     targets: &[String],
+    usb_template: Option<usize>,
+    active_target: Option<&str>,
 ) -> PartStatus {
     if skipped.contains(role) {
         return PartStatus::Skip;
     }
+    if role == "series_resistor" && usb_template == Some(0) {
+        return PartStatus::Optional;
+    }
     if finding_for_role(role).is_none() {
         return PartStatus::Optional;
     }
-    let check_targets = if targets.is_empty() {
-        vec![role.to_owned()]
-    } else {
-        targets.to_vec()
+    let scoped_nets: Vec<String> = match active_target {
+        Some(target) if !target.is_empty() => {
+            if target.contains(':') {
+                target.split(':').map(str::to_owned).collect()
+            } else {
+                vec![target.to_owned()]
+            }
+        }
+        _ => nets.to_vec(),
     };
-    let placed_role = |key: &str| {
-        if key.contains(':') {
-            placed.contains(key)
+    let placed_key = |target: &str| {
+        if target.is_empty() {
+            format!("{role}:")
         } else {
-            placed.iter().any(|k| k.starts_with(&format!("{role}:")))
+            format!("{role}:{target}")
         }
     };
-    if check_targets
-        .iter()
-        .all(|target| placed_role(&format!("{role}:{target}")))
-        && !check_targets.is_empty()
+    if let Some(target) = active_target {
+        if placed.contains(&placed_key(target)) {
+            return PartStatus::Placed;
+        }
+    } else if !targets.is_empty()
+        && targets
+            .iter()
+            .all(|target| placed.contains(&placed_key(target)))
     {
         return PartStatus::Placed;
     }
-    match pcbcraft_rules::companion_role_status(project, role, nets) {
+    match pcbcraft_rules::companion_role_status(project, role, &scoped_nets) {
         pcbcraft_rules::CompanionRoleStatus::Missing => PartStatus::Missing,
         pcbcraft_rules::CompanionRoleStatus::Satisfied => PartStatus::Found,
     }
+}
+
+fn aggregate_part_status(
+    project: &pcbcraft_doc::Project,
+    skipped: &BTreeSet<String>,
+    placed: &BTreeSet<String>,
+    role: &str,
+    nets: &[String],
+    targets: &[String],
+    usb_template: Option<usize>,
+) -> PartStatus {
+    let work: Vec<String> = if targets.is_empty() {
+        vec![String::new()]
+    } else {
+        targets.to_vec()
+    };
+    let mut optional = false;
+    let mut placed_any = false;
+    for target in &work {
+        let status = part_status(
+            project,
+            skipped,
+            placed,
+            role,
+            nets,
+            targets,
+            usb_template,
+            Some(target),
+        );
+        match status {
+            PartStatus::Skip => return PartStatus::Skip,
+            PartStatus::Placed => placed_any = true,
+            PartStatus::Found => {}
+            PartStatus::Missing => return PartStatus::Missing,
+            PartStatus::Optional => optional = true,
+        }
+    }
+    if placed_any {
+        return PartStatus::Placed;
+    }
+    if optional && work.len() == 1 {
+        return PartStatus::Optional;
+    }
+    PartStatus::Found
 }
 
 fn nets_with_pair_partners(profile_id: &str, anchor: &[String]) -> Result<Vec<String>, String> {
@@ -346,6 +432,7 @@ fn limits_apply_json(
     }
     if profile_id == "usb2"
         && let Some(band) = usb_template_edge_rate_band(template_index)
+        && base.edge_rate_band.as_deref() != Some(band)
     {
         lim.insert("edge_rate_band".into(), json!(band));
     }
@@ -424,7 +511,11 @@ impl App {
 
     fn load_protocol_template_limits(&mut self) {
         let id = self.active_profile_id();
-        match pcbcraft_engine::profiles::profile_toml_for_project(&self.project, id) {
+        match pcbcraft_engine::profiles::profile_toml_for_project(
+            &self.project,
+            &self.user_config(),
+            id,
+        ) {
             Ok(text) => match load_limits_from_toml(&text) {
                 Ok(limits) => {
                     self.protocol_template.limits_baseline = Some(limits.clone());
@@ -487,8 +578,11 @@ impl App {
             .cloned()
             .unwrap_or_default();
         let id = self.active_profile_id();
-        let Ok(text) = pcbcraft_engine::profiles::profile_toml_for_project(&self.project, id)
-        else {
+        let Ok(text) = pcbcraft_engine::profiles::profile_toml_for_project(
+            &self.project,
+            &self.user_config(),
+            id,
+        ) else {
             return;
         };
         let Ok(doc) = interface_profile_from_toml(&text) else {
@@ -505,6 +599,7 @@ impl App {
             let Some(kind) = role_kind(role) else {
                 continue;
             };
+            let usb_pick = (id == "usb2").then_some(self.protocol_template.template);
             let work: Vec<String> = if targets.is_empty() {
                 vec![String::new()]
             } else {
@@ -519,6 +614,11 @@ impl App {
                 if self.protocol_template.placed_companion_keys.contains(&key) {
                     continue;
                 }
+                let active = if target.is_empty() {
+                    None
+                } else {
+                    Some(target.as_str())
+                };
                 if part_status(
                     &self.project,
                     &self.protocol_template.skipped,
@@ -526,6 +626,8 @@ impl App {
                     role,
                     &nets,
                     &targets,
+                    usb_pick,
+                    active,
                 ) != PartStatus::Missing
                 {
                     continue;
@@ -716,7 +818,11 @@ impl App {
         ui.label(egui::RichText::new(t!("rules.protocol.parts")).strong())
             .on_hover_text(t!("rules.protocol.parts.tip"));
         if let Some(preview) = self.protocol_template.preview.clone() {
-            let profile_doc = profile_toml_for_dialog(self.active_profile_id(), &self.project);
+            let profile_doc = profile_toml_for_dialog(
+                self.active_profile_id(),
+                &self.project,
+                &self.user_config(),
+            );
             let companions = preview
                 .get("companions")
                 .and_then(Value::as_array)
@@ -743,13 +849,16 @@ impl App {
                     .ok()
                     .map(|doc| companion_target_nets(&role, doc, &nets))
                     .unwrap_or_default();
-                let status = part_status(
+                let usb_pick =
+                    (self.active_profile_id() == "usb2").then_some(self.protocol_template.template);
+                let status = aggregate_part_status(
                     &self.project,
                     &self.protocol_template.skipped,
                     &self.protocol_template.placed_companion_keys,
                     &role,
                     &nets,
                     &targets,
+                    usb_pick,
                 );
                 let (key, kind) = status_label(status);
                 let status_word = pcbcraft_text::lookup(key, &[]);
@@ -790,8 +899,9 @@ impl App {
 fn profile_toml_for_dialog(
     id: &str,
     project: &pcbcraft_doc::Project,
+    config: &pcbcraft_engine::user_config::UserConfig,
 ) -> Result<pcbcraft_doc::InterfaceProfileDocument, String> {
-    let text = pcbcraft_engine::profiles::profile_toml_for_project(project, id)?;
+    let text = pcbcraft_engine::profiles::profile_toml_for_project(project, config, id)?;
     interface_profile_from_toml(&text)
 }
 
@@ -812,7 +922,9 @@ mod tests {
                 &empty_placed,
                 "series_resistor",
                 &nets,
-                &[]
+                &[],
+                None,
+                None,
             ),
             PartStatus::Skip
         );
@@ -823,7 +935,9 @@ mod tests {
                 &empty_placed,
                 "custom_part",
                 &nets,
-                &[]
+                &[],
+                None,
+                None,
             ),
             PartStatus::Optional
         );
@@ -834,7 +948,9 @@ mod tests {
                 &empty_placed,
                 "series_resistor",
                 &nets,
-                &[]
+                &[],
+                None,
+                None,
             ),
             PartStatus::Missing
         );

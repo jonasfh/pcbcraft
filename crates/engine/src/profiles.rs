@@ -10,8 +10,10 @@
 //!
 //! # Dependencies
 //! - crates/engine/profiles/
+//! - crates/engine/src/user_config.rs
 //! - crates/io/src/lib.rs
 //! - crates/doc/src/lib.rs
+use crate::user_config::UserConfig;
 use pcbcraft_doc::{DiffPair, Id, NetClass, NetPairRule, RuleArea, RuleForbid, RuleRegion};
 use pcbcraft_doc::{
     InterfaceProfileDocument, NetClassSpec, Project, collect_unsupported, companion_plan,
@@ -23,15 +25,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 const MAX_PROFILE_ID: usize = 64;
 const MAX_PATH: usize = 4096;
-
-/// Test hook, not for production use: overrides the user profile directory.
-pub static USER_PROFILES_DIR_TEST: Mutex<Option<PathBuf>> = Mutex::new(None);
-/// Test hook, not for production use: serializes tests that touch the user profile directory.
-pub static USER_PROFILES_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 /// One compiled-in profile body and its stable id slug.
 pub struct BuiltInProfile {
@@ -100,35 +96,25 @@ fn validate_profile_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn user_profiles_dir() -> Result<PathBuf, String> {
-    if let Some(path) = USER_PROFILES_DIR_TEST
-        .lock()
-        .ok()
-        .and_then(|locked| locked.as_ref().cloned())
-    {
-        return Ok(path);
-    }
-    let directory = |key: &str| {
-        std::env::var(key)
-            .ok()
-            .map(|value| value.trim().to_owned())
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
-    directory("XDG_CONFIG_HOME")
-        .or_else(|| directory("APPDATA"))
-        .or_else(|| directory("HOME").map(|home| home.join(".config")))
-        .map(|base| base.join("pcbcraft").join("interface-profiles"))
-        .ok_or_else(|| "no user configuration folder was found".into())
+fn user_profiles_dir(config: &UserConfig) -> Result<PathBuf, String> {
+    config.subfolder("interface-profiles")
 }
 
 /// Resolved TOML for a profile id (project library, user folder, then built-in).
-pub fn profile_toml_for_project(p: &Project, id: &str) -> Result<String, String> {
+pub fn profile_toml_for_project(
+    p: &Project,
+    config: &UserConfig,
+    id: &str,
+) -> Result<String, String> {
     validate_profile_id(id)?;
-    resolve_profile_by_id(p, id).map(|(text, _)| text)
+    resolve_profile_by_id(p, config, id).map(|(text, _)| text)
 }
 
-fn resolve_profile_by_id(p: &Project, id: &str) -> Result<(String, String), String> {
+fn resolve_profile_by_id(
+    p: &Project,
+    config: &UserConfig,
+    id: &str,
+) -> Result<(String, String), String> {
     validate_profile_id(id)?;
     if let Some(entry) = p
         .library
@@ -138,7 +124,7 @@ fn resolve_profile_by_id(p: &Project, id: &str) -> Result<(String, String), Stri
     {
         return Ok((entry.toml.clone(), "project".into()));
     }
-    if let Ok(dir) = user_profiles_dir() {
+    if let Ok(dir) = user_profiles_dir(config) {
         let path = dir.join(format!("{id}.toml"));
         if path.is_file() {
             let text = std::fs::read_to_string(&path)
@@ -210,6 +196,41 @@ fn class_matches(
         .collect()
 }
 
+fn pair_leg_matches_net(leg: &str, net_name: &str) -> bool {
+    if leg == net_name {
+        return true;
+    }
+    let leg_u = leg.to_ascii_uppercase();
+    let net_u = net_name.to_ascii_uppercase();
+    if leg_u.contains("D+") && (net_u.contains("D+") || net_u.ends_with("DP")) {
+        return true;
+    }
+    if leg_u.contains("D-") && (net_u.contains("D-") || net_u.ends_with("DM")) {
+        return true;
+    }
+    false
+}
+
+fn resolve_pair_leg_name(
+    p: &Project,
+    leg: &str,
+    override_slice: Option<&[String]>,
+) -> Result<String, String> {
+    if net_id_by_name(p, leg).is_some() {
+        return Ok(leg.to_owned());
+    }
+    let pool: Vec<&str> = match override_slice {
+        Some(names) if !names.is_empty() => names.iter().map(String::as_str).collect(),
+        _ => p.nets.iter().map(|n| n.name.as_str()).collect(),
+    };
+    for name in pool {
+        if pair_leg_matches_net(leg, name) && net_id_by_name(p, name).is_some() {
+            return Ok(name.to_owned());
+        }
+    }
+    Err(format!("pair needs net {leg}"))
+}
+
 /// Each differential pair of the profile, and the nets it needs that the design lacks.
 fn pair_matches(
     p: &Project,
@@ -226,17 +247,17 @@ fn pair_matches(
                     return None;
                 }
             }
-            let missing: Vec<&str> = [&pair.net_p, &pair.net_n]
+            let missing: Vec<String> = [&pair.net_p, &pair.net_n]
                 .into_iter()
                 .filter(|name| {
                     if let Some(names) = nets_override {
-                        names.iter().any(|n| n == *name)
+                        names.iter().any(|n| n == *name || pair_leg_matches_net(name, n))
                     } else {
                         true
                     }
                 })
-                .filter(|name| net_id_by_name(p, name).is_none())
-                .map(String::as_str)
+                .filter(|name| resolve_pair_leg_name(p, name, nets_override).is_err())
+                .map(|s| s.to_string())
                 .collect();
             Some(
                 json!({"name": pair.name, "net_p": pair.net_p, "net_n": pair.net_n, "missing": missing}),
@@ -381,7 +402,7 @@ pub struct ProfileIdOrPathParams {
 /// text was loaded), `classes` and `pairs` matched against the current design,
 /// `values` (numbers the profile would set), and `areas` (rule areas, keepouts and
 /// placement rows it would write).
-pub fn profile_read(p: &Project, params: &Value) -> Result<Value, String> {
+pub fn profile_read(p: &Project, config: &UserConfig, params: &Value) -> Result<Value, String> {
     let a: ProfileIdOrPathParams = serde_json::from_value(params.clone())
         .map_err(|e| format!("profile read parameters: {e}"))?;
     let has_id = a.id.as_ref().is_some_and(|s| !s.is_empty());
@@ -390,7 +411,7 @@ pub fn profile_read(p: &Project, params: &Value) -> Result<Value, String> {
         return Err("give exactly one of id or path".into());
     }
     let (text, origin) = if let Some(id) = a.id.filter(|s| !s.is_empty()) {
-        let (text, origin) = resolve_profile_by_id(p, &id)?;
+        let (text, origin) = resolve_profile_by_id(p, config, &id)?;
         (text, origin)
     } else {
         let path = a.path.as_ref().ok_or_else(|| "missing path".to_string())?;
@@ -482,7 +503,12 @@ pub struct ProfileApplyParams {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
-pub fn profile_apply(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, String> {
+pub fn profile_apply(
+    p: &mut Project,
+    next: &mut Id,
+    config: &UserConfig,
+    params: &Value,
+) -> Result<Value, String> {
     let a: ProfileApplyParams = serde_json::from_value(params.clone())
         .map_err(|e| format!("profile apply parameters: {e}"))?;
     let has_id = a.id.as_ref().is_some_and(|s| !s.is_empty());
@@ -499,7 +525,7 @@ pub fn profile_apply(p: &mut Project, next: &mut Id, params: &Value) -> Result<V
         }
     }
     let (text, profile_id, origin) = if let Some(id) = a.id.filter(|s| !s.is_empty()) {
-        let (text, origin) = resolve_profile_by_id(p, &id)?;
+        let (text, origin) = resolve_profile_by_id(p, config, &id)?;
         (text, id, origin)
     } else {
         let path = a.path.as_ref().ok_or_else(|| "missing path".to_string())?;
@@ -592,16 +618,22 @@ pub fn profile_apply(p: &mut Project, next: &mut Id, params: &Value) -> Result<V
         }
         for pair in &doc.pair {
             if let Some(names) = override_slice {
-                if !names.iter().any(|n| n == &pair.net_p)
-                    || !names.iter().any(|n| n == &pair.net_n)
+                if !names
+                    .iter()
+                    .any(|n| n == &pair.net_p || pair_leg_matches_net(&pair.net_p, n))
+                    || !names
+                        .iter()
+                        .any(|n| n == &pair.net_n || pair_leg_matches_net(&pair.net_n, n))
                 {
                     continue;
                 }
             }
-            let net_p = net_id_by_name(p, &pair.net_p)
-                .ok_or_else(|| format!("pair {} needs net {}", pair.name, pair.net_p))?;
-            let net_n = net_id_by_name(p, &pair.net_n)
-                .ok_or_else(|| format!("pair {} needs net {}", pair.name, pair.net_n))?;
+            let leg_p = resolve_pair_leg_name(p, &pair.net_p, override_slice)?;
+            let leg_n = resolve_pair_leg_name(p, &pair.net_n, override_slice)?;
+            let net_p = net_id_by_name(p, &leg_p)
+                .ok_or_else(|| format!("pair {} needs net {}", pair.name, leg_p))?;
+            let net_n = net_id_by_name(p, &leg_n)
+                .ok_or_else(|| format!("pair {} needs net {}", pair.name, leg_n))?;
             if !pair.gap.is_finite() || !(0.02..=10.0).contains(&pair.gap) {
                 return Err("invalid pair gap".into());
             }
@@ -659,16 +691,22 @@ pub fn profile_apply(p: &mut Project, next: &mut Id, params: &Value) -> Result<V
         }
         for rule in &doc.pair_rule {
             if let Some(names) = override_slice {
-                if !names.iter().any(|n| n == &rule.net_a)
-                    || !names.iter().any(|n| n == &rule.net_b)
+                if !names
+                    .iter()
+                    .any(|n| n == &rule.net_a || pair_leg_matches_net(&rule.net_a, n))
+                    || !names
+                        .iter()
+                        .any(|n| n == &rule.net_b || pair_leg_matches_net(&rule.net_b, n))
                 {
                     continue;
                 }
             }
-            let a_id = net_id_by_name(p, &rule.net_a)
-                .ok_or_else(|| format!("pair rule needs net {}", rule.net_a))?;
-            let b_id = net_id_by_name(p, &rule.net_b)
-                .ok_or_else(|| format!("pair rule needs net {}", rule.net_b))?;
+            let leg_a = resolve_pair_leg_name(p, &rule.net_a, override_slice)?;
+            let leg_b = resolve_pair_leg_name(p, &rule.net_b, override_slice)?;
+            let a_id = net_id_by_name(p, &leg_a)
+                .ok_or_else(|| format!("pair rule needs net {}", leg_a))?;
+            let b_id = net_id_by_name(p, &leg_b)
+                .ok_or_else(|| format!("pair rule needs net {}", leg_b))?;
             if a_id == b_id {
                 return Err("pair rule needs two different nets".into());
             }
