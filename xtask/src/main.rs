@@ -940,6 +940,7 @@ fn lint_stage(args: &[String]) -> Result<(), String> {
         lint::timed("conflict-markers", || lint::conflict_markers(&root)),
         lint::timed("workflows", || lint::workflows(&root)),
         lint::timed("release-signing", || release_signing::run(&root)),
+        lint::timed("releasing-guide", || lint::releasing_guide(&root)),
         lint::timed("fmt", fmt),
         lint::timed("policy", lint_policy),
         lint::timed("layers", layers),
