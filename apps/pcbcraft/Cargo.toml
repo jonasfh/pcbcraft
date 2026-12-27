@@ -23,7 +23,6 @@ keyring = { version = "3", default-features = false, features = ["apple-native",
 rfd = "0.15"
 craft-cloud-client.workspace = true
 collabcraft-share.workspace = true
-craft-ui.workspace = true
 
 [build-dependencies]
 embed-resource = "3.0.12"

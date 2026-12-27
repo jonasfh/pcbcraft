@@ -3420,7 +3420,6 @@ version = "0.1.0"
 dependencies = [
  "collabcraft-share",
  "craft-cloud-client",
- "craft-ui",
  "eframe",
  "embed-resource",
  "keyring",

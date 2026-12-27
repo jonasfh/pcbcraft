@@ -229,3 +229,31 @@ pub fn backends(config: &UserConfig, base: &str) -> (DesktopCloud, CollabCraft) 
     let share = CollabCraft::from_fn(move || Some(client_for(&config, &base))).for_app("PCBCraft");
     (cloud, share)
 }
+
+#[cfg(test)]
+mod tests {
+    use pcbcraft_ui_egui::cloud::service_url_from;
+
+    /// `service_url_from_env` delegates here; the desktop worker and UI badge share one order.
+    #[test]
+    fn cloud_url_order_matches_ui_helper() {
+        let read = |key: &str| match key {
+            "COLLABCRAFT_URL" => Some("https://collab.example/".to_owned()),
+            "PCBCRAFT_CLOUD_URL" => Some("https://pcb.example/".to_owned()),
+            "CRAFT_CLOUD_URL" => Some("https://craft.example/".to_owned()),
+            _ => None,
+        };
+        assert_eq!(
+            service_url_from(read),
+            Some("https://collab.example/".to_owned())
+        );
+        assert_eq!(
+            service_url_from(|key| if key == "PCBCRAFT_CLOUD_URL" {
+                Some("  https://pcb.example/  ".to_owned())
+            } else {
+                None
+            }),
+            Some("https://pcb.example/".to_owned())
+        );
+    }
+}

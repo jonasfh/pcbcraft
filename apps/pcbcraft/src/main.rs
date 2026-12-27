@@ -258,9 +258,10 @@ fn main() -> eframe::Result {
             }
             if let Some(url) = collab_url.clone() {
                 let (cloud, share) = collab_cloud::backends(&collab_config, &url);
+                let ctx = cc.egui_ctx.clone();
                 app = app
                     .with_cloud_open_url(Box::new(move |url: &str| {
-                        let _ = webbrowser::open(url);
+                        ctx.open_url(eframe::egui::OpenUrl::new_tab(url));
                     }))
                     .with_cloud_service(cloud, share);
             }
