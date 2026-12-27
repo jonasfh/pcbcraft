@@ -133,6 +133,32 @@ impl State {
         self.document.is_some()
     }
 
+    /// Drop the saved copy for this http(s) link and show link-out again.
+    pub(crate) fn clear_saved_browser_copy(&mut self) -> Result<(), String> {
+        let url = self.source.clone();
+        if gate::http_url(Some(url.as_str())).is_none() {
+            return Ok(());
+        }
+        crate::browser::remove_by_url(&url)?;
+        self.document = None;
+        self.load_rx = None;
+        self.textures.clear();
+        self.lru.clear();
+        self.inflight.clear();
+        self.render_rx.clear();
+        self.status.clear();
+        self.error.clear();
+        self.link_out_url = Some(url);
+        Ok(())
+    }
+
+    fn shows_cached_browser_copy(&self) -> bool {
+        self.browser
+            && self.document.is_some()
+            && self.link_out_url.is_none()
+            && gate::http_url(Some(self.source.as_str())).is_some()
+    }
+
     pub fn open_source(&mut self, ctx: &Context, source: String) {
         self.open = true;
         self.source = source.clone();
@@ -460,10 +486,38 @@ impl State {
                 )
                 .on_hover_text(t!("library.datasheet_reader.of_pages.tip"));
             }
+            if self.shows_cached_browser_copy()
+                && ui
+                    .button(t!("library.datasheet_reader.forget_cache"))
+                    .on_hover_text(t!("library.datasheet_reader.forget_cache.tip"))
+                    .clicked()
+            {
+                if let Err(e) = self.clear_saved_browser_copy() {
+                    self.error = e;
+                    self.status.clear();
+                }
+            }
         });
         if !self.source.is_empty() && self.link_out_url.is_none() && self.document.is_some() {
-            ui.label(crate::fonts::caption(&self.source).color(muted))
-                .on_hover_text(t!("library.datasheet_reader.source.tip"));
+            if self.browser && gate::http_url(Some(self.source.as_str())).is_some() {
+                ui.horizontal_wrapped(|ui| {
+                    let link = ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(&self.source)
+                                .underline()
+                                .color(ui.visuals().hyperlink_color),
+                        )
+                        .sense(egui::Sense::click()),
+                    );
+                    link.on_hover_text(t!("library.datasheet_reader.source.tip"));
+                    if link.clicked() {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(self.source.clone()));
+                    }
+                });
+            } else {
+                ui.label(crate::fonts::caption(&self.source).color(muted))
+                    .on_hover_text(t!("library.datasheet_reader.source.tip"));
+            }
         }
         if !self.status.is_empty() {
             ui.label(&self.status);

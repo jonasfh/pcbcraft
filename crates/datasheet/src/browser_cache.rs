@@ -286,6 +286,28 @@ pub fn store_pdf(
     Ok(record)
 }
 
+/// Drop every cached row for a web address and remove blobs that nothing else uses.
+pub fn remove_by_url(store: &mut dyn StringStore, raw_url: &str) -> Result<(), String> {
+    let Some(url) = gate::http_url(Some(raw_url)) else {
+        return Ok(());
+    };
+    let mut index = read_index(store)?;
+    let mut orphaned = Vec::new();
+    index.retain(|r| {
+        if r.source_url.as_deref() == Some(url) {
+            orphaned.push(r.sha256.clone());
+            false
+        } else {
+            true
+        }
+    });
+    write_index(store, &index)?;
+    for digest in orphaned {
+        let _ = remove_blob_if_orphaned(store, &index, &digest);
+    }
+    Ok(())
+}
+
 /// Read cached bytes for a web address when the index lists them.
 pub fn load_by_url(
     store: &mut dyn StringStore,
@@ -509,6 +531,35 @@ mod tests {
             store.get(INDEX_KEY)?.is_none(),
             "rejecting a borderline PDF must not write an index"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn remove_by_url_drops_the_link_but_leaves_other_entries() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let url_a = "https://example.com/a.pdf";
+        let url_b = "https://example.com/b.pdf";
+        let bytes_a = crate::fixture_pdf::padded_one_page_labeled(2048, "a");
+        let bytes_b = crate::fixture_pdf::padded_one_page_labeled(2048, "b");
+        store_pdf(
+            &mut store,
+            bytes_a.clone(),
+            Some(url_a.to_owned()),
+            "2026-01-01T00:00:00Z",
+        )?;
+        store_pdf(
+            &mut store,
+            bytes_b,
+            Some(url_b.to_owned()),
+            "2026-01-02T00:00:00Z",
+        )?;
+        remove_by_url(&mut store, url_a)?;
+        assert!(
+            load_by_url(&mut store, url_a, "2026-01-03T00:00:00Z")?.is_none(),
+            "remove_by_url should drop the chosen link"
+        );
+        load_by_url(&mut store, url_b, "2026-01-03T00:00:00Z")?
+            .ok_or("other cached links should stay")?;
         Ok(())
     }
 

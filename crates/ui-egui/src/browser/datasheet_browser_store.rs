@@ -167,6 +167,12 @@ pub(crate) fn store_pdf(bytes: Vec<u8>, source_url: Option<&str>) -> Result<(), 
     Ok(())
 }
 
+/// Forget cached bytes for a part's web datasheet link.
+pub(crate) fn remove_by_url(url: &str) -> Result<(), String> {
+    let mut store = ActiveStore;
+    browser_cache::remove_by_url(&mut store, url)
+}
+
 /// Load a cached PDF for a part's web datasheet link.
 pub(crate) fn load_by_url(url: &str) -> Result<Option<Vec<u8>>, String> {
     let mut store = ActiveStore;

@@ -8932,7 +8932,7 @@ impl eframe::App for App {
         if self.browser
             && let Ok(session) = self.session.lock()
         {
-            store_recovery(storage, &session.project);
+            store_recovery(storage, &session.project, true);
         }
     }
 }
@@ -8949,11 +8949,15 @@ impl eframe::App for App {
 ///
 /// # Dependencies
 /// - apps/pcbcraft-web/src/main.rs (`opening_session` reads the key back)
-pub(crate) fn store_recovery(storage: &mut dyn eframe::Storage, project: &pcbcraft_doc::Project) {
+pub(crate) fn store_recovery(
+    storage: &mut dyn eframe::Storage,
+    project: &pcbcraft_doc::Project,
+    yield_datasheet_cache: bool,
+) {
     if let Ok(text) = serde_json::to_string(project)
         && text.len() <= pcbcraft_io_limit()
     {
-        if cfg!(target_arch = "wasm32") {
+        if yield_datasheet_cache {
             let _ = crate::browser::yield_storage_for_recovery(text.len());
         }
         storage.set_string("recovery", text);

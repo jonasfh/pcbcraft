@@ -12,7 +12,7 @@ pub fn padded_one_page(min_raw_bytes: usize) -> Vec<u8> {
 }
 
 /// One-page PDF at least `min_raw_bytes` long with distinct text from other labels.
-#[cfg(test)]
+#[cfg(any(test, feature = "fixtures"))]
 pub(crate) fn padded_one_page_labeled(min_raw_bytes: usize, label: &str) -> Vec<u8> {
     let overhead = 900_usize.saturating_add(label.len());
     let pad_len = min_raw_bytes.saturating_sub(overhead);
