@@ -346,6 +346,7 @@ impl Workspace for ManufactureWorkspace {
                     &mut app.plot_viewer,
                     ui,
                     theme,
+                    &app.catalog,
                     &mut app.message,
                     app.make_dir.trim(),
                 );

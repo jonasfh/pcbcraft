@@ -1106,7 +1106,6 @@ fn strings(mode: Option<&str>) -> Result<(), String> {
                 if name == "en.txt"
                     || !name.ends_with(".txt")
                     || name == "converted-fns.txt"
-                    || name == "plural-known.txt"
                     || name == "i18n-ratchet.txt"
                 {
                     continue;
