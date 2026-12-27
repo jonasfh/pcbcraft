@@ -16,6 +16,7 @@
     target_arch = "wasm32",
     allow(dead_code, unused_imports, unused_variables)
 )]
+#![warn(missing_docs)]
 mod a11y;
 mod analyze;
 mod arrange;
@@ -3666,7 +3667,6 @@ impl App {
                 self.shortcuts_open = false;
                 self.binding_capture = None;
                 self.canvas_menu = None;
-                self.edit.measure = None;
                 self.edit.box_from = None;
                 self.edit.box_to = None;
             }
@@ -4019,6 +4019,13 @@ impl App {
             self.change_tab(if remembered_3d { Tab::Board3d } else { *tab });
         }
     }
+    /// The welcome overlay: start a design, run the wizard or open a path.
+    ///
+    /// # Rules
+    /// - New designs and samples call `tool_call`; opening uses the Files flow or a typed path.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/files_home.rs
     fn start_home(&mut self, ui: &mut egui::Ui) {
         ui.ctx()
             .data_mut(|d| d.remove_temp::<Vec<Rect>>(start_tile_key()));
@@ -4242,6 +4249,10 @@ impl App {
             self.home_open = false;
         }
     }
+    /// The File menu: new, open, save, import, export and copy picture.
+    ///
+    /// # Rules
+    /// - Save and export use the same engine tools as non-interactive callers; the browser uses webfs where needed.
     fn file_menu(&mut self, ui: &mut egui::Ui) {
         let file = ui.menu_button(t!("menu.file"), |ui| {
             if ui
@@ -4324,6 +4335,10 @@ impl App {
         }
         file.response.on_hover_text(t!("menu.file.tip"));
     }
+    /// The Edit menu: undo, clipboard, preferences, rules, sync and unrouting.
+    ///
+    /// # Rules
+    /// - Design edits use `tool_call` or `run`; undo and redo call `tool_call("undo", …)` and `tool_call("redo", …)` with empty JSON (no revision).
     fn edit_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button(t!("menu.edit"), |ui| {
             let (can_undo, can_redo) = self
@@ -4533,6 +4548,7 @@ impl App {
         .response
         .on_hover_text(t!("menu.view.tip"));
     }
+    /// The Help menu: shortcuts, command list, guided tours and about.
     fn help_menu(&mut self, ui: &mut egui::Ui) {
         let help = ui.menu_button(t!("menu.help"), |ui| {
             if ui
@@ -6116,6 +6132,13 @@ impl App {
             .color(self.muted()),
         );
     }
+    /// The Rules page in the central panel: net classes, keepouts and fab limits.
+    ///
+    /// # Rules
+    /// - Every change is an engine command through `run` (`rules.*`, `netclass.*`, `board.*`, `checks.*`, and `teardrop.*`), not a direct project edit.
+    ///
+    /// # Dependencies
+    /// - crates/rules/src/lib.rs
     fn rules_tab(&mut self, ui: &mut egui::Ui) {
         if self
             .rule_draft
@@ -6930,6 +6953,10 @@ impl App {
         self.class_pair_section(ui);
         self.fab_rules_section(ui);
     }
+    /// The Builds dock: extra variants, swaps and omitted parts per build.
+    ///
+    /// # Rules
+    /// - Variant changes use `variant.*` commands through `run`.
     fn builds_tab(&mut self, ui: &mut egui::Ui) {
         if let Some((name, _)) = &self.build_note
             && !self.project.variants.iter().any(|v| v.name == *name)
@@ -7284,6 +7311,10 @@ impl App {
             );
         }
     }
+    /// Add one output job and write its files into the make folder.
+    ///
+    /// # Rules
+    /// - Creates the make directory first; failures stay in the status line.
     fn write_job_file(&mut self, job: &str, kind: &str, label: &str) {
         let directory = self.make_directory();
         if std::fs::create_dir_all(&directory).is_err() {
@@ -7331,6 +7362,10 @@ impl App {
             widths.right_min..=most,
         )
     }
+    /// The right aside, or a bottom strip when the window is narrow: properties and assistant.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/aside.rs
     fn inspector(&mut self, ui: &mut egui::Ui) {
         if Self::narrow_window(ui.ctx()) {
             let panel = egui::Panel::bottom("inspector-narrow")
@@ -7733,6 +7768,10 @@ impl App {
                 padded.end(ui);
             });
     }
+    /// The status bar: project line, message, findings counts, zoom and cursor.
+    ///
+    /// # Rules
+    /// - Warning and error counts open the bottom sheet on its Findings tab; the command strip calls `execute_palette_params`.
     fn footer(&mut self, ui: &mut egui::Ui) {
         // Notes count with the warnings: the bar says only "warnings" and "errors".
         let (fix, mind) = self.findings().counts().strip();
@@ -8132,6 +8171,10 @@ impl App {
             ui.add_space(12.0);
         }
     }
+    /// Scripted capture mode: wait frames, apply flags, then save an image or exit.
+    ///
+    /// # Rules
+    /// - Driven by launch flags on `App`; normal editing does not use this path.
     fn capture(&mut self, ctx: &egui::Context) {
         self.frames = self.frames.saturating_add(1);
         if self.frames == 3 && self.capture_sheet {
@@ -8303,6 +8346,10 @@ impl App {
     }
 }
 impl App {
+    /// Copy a PNG preview of the active schematic or board view to the clipboard.
+    ///
+    /// # Dependencies
+    /// - crates/io/src/lib.rs
     fn copy_plot_to_clipboard(&mut self, ctx: &egui::Context) {
         let view = if matches!(self.tab, Tab::Schematic) {
             "schematic"
@@ -8332,6 +8379,7 @@ impl App {
         }
     }
 
+    /// Record a control rectangle for scripted screenshots (e2e tests only).
     fn record_icon(&mut self, _id: &str, _rect: Rect) {
         #[cfg(test)]
         self.icon_rects.insert(_id.to_owned(), _rect);
@@ -8352,6 +8400,7 @@ impl App {
             tool_modifiers::Platform::host(),
         )
     }
+    /// Extra controls for the active layout tool: draw shape, hole size and fiducial size.
     fn draw_tool_options(&mut self, ui: &mut egui::Ui) {
         if self.tab != Tab::Pcb {
             return;
@@ -8440,6 +8489,10 @@ impl App {
     fn tool_strip(&mut self, ui: &mut egui::Ui) {
         self.toolbar_row(ui);
     }
+    /// The Layout 3D tab; picks and enclosure visibility sync through engine commands.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/board3d.rs
     fn board3d_tab(&mut self, ui: &mut egui::Ui) {
         let design_dir = std::path::Path::new(&self.path)
             .parent()
@@ -8461,6 +8514,7 @@ impl App {
         }
     }
 
+    /// Lay out one frame: menus, docks, the active workspace page and modals.
     fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.repaint = Some(ctx.clone());
@@ -8514,8 +8568,6 @@ impl App {
                     self.bottom_sheet(ui);
                     self.page_left = ui.max_rect().left();
                     if let Some(workspace) = workspace::workspace_for(self.tab) {
-                        let canvas_id = format!("canvas.{}", workspace.id());
-                        tour::anchor::anchor_rect(ui, &canvas_id, ui.available_rect_before_wrap());
                         workspace.center(self, ui);
                     } else {
                         match self.tab {
@@ -8544,17 +8596,20 @@ impl App {
             muted,
             accent,
         );
+        self.dismiss_unused_measures();
         self.capture(&ctx);
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
     }
 }
 impl eframe::App for App {
+    /// eframe hook: each painted frame runs `show`.
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.show(ui);
     }
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         self.capture_inputs(raw_input);
     }
+    /// Persist preferences, assistant chat and browser recovery when applicable.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, "preferences", &self.preferences);
         self.assistant_save();
@@ -8634,6 +8689,7 @@ fn recovery_slots(
     }
 }
 
+/// Byte cap for browser recovery JSON and other guarded IO in this crate.
 pub(crate) fn pcbcraft_io_limit() -> usize {
     8 * 1024 * 1024
 }
