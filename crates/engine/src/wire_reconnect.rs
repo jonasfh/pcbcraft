@@ -211,24 +211,23 @@ fn pin_still_wired(p: &Project, net: Id, pin: &PinRef) -> bool {
         return true;
     }
     pins_on_net_at(p, net, pos).is_some_and(|at| {
-        at.iter().any(|other| {
-            other != pin && pin_has_own_schematic_tie(p, net, other, pos)
-        })
+        at.iter()
+            .any(|other| other != pin && pin_has_own_schematic_tie(p, net, other, pos))
     })
 }
 
 /// Whether this pin still meets the net on the sheet without counting co-located pins.
 fn pin_has_own_schematic_tie(p: &Project, net: Id, pin: &PinRef, pos: Point) -> bool {
-    if p
-        .wires
+    if p.wires
         .iter()
         .any(|w| w.net == net && (&w.from == pin || &w.to == pin))
     {
         return true;
     }
-    if p.drawn_wires.iter().any(|w| {
-        w.net == Some(net) && drawn_wire_touches_point(w, pos)
-    }) {
+    if p.drawn_wires
+        .iter()
+        .any(|w| w.net == Some(net) && drawn_wire_touches_point(w, pos))
+    {
         return true;
     }
     p.labels.iter().any(|label| {
@@ -242,12 +241,16 @@ fn pin_has_own_schematic_tie(p: &Project, net: Id, pin: &PinRef, pos: Point) -> 
 }
 
 fn drawn_wire_touches_point(wire: &DrawnWire, pos: Point) -> bool {
-    if wire.points.iter().any(|pt| pt.distance(pos) <= WIRE_ENDPOINT_SNAP) {
+    if wire
+        .points
+        .iter()
+        .any(|pt| pt.distance(pos) <= WIRE_ENDPOINT_SNAP)
+    {
         return true;
     }
-    wire.points.windows(2).any(|seg| {
-        pcbcraft_geom::point_segment(pos, seg[0], seg[1]) <= 1e-4
-    })
+    wire.points
+        .windows(2)
+        .any(|seg| pcbcraft_geom::point_segment(pos, seg[0], seg[1]) <= 1e-4)
 }
 
 fn clear_pin_assignment(p: &mut Project, pin: &PinRef) {
