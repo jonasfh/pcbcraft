@@ -153,7 +153,7 @@ fn a_newcomer_makes_a_chip_inductor_from_its_card_and_places_it_on_the_schematic
         InductorPinout::Pin1AtPad1,
     )?;
     assert!(
-        paints_text(&ctx, &mut app, &format!("Makes {}, 10 uH, 1 A", made.mpn))?,
+        paints_text_tall(&ctx, &mut app, &format!("Makes {}, 10 uH, 1 A", made.mpn))?,
         "the form shows the generic part number, value and current rating"
     );
     let before = app.project.components.len();
@@ -219,7 +219,7 @@ fn a_newcomer_places_both_inductor_pinouts_as_separate_library_symbols() -> Resu
         InductorPinout::Pin1AtPad2,
     )?;
     assert!(
-        paints_text(
+        paints_text_tall(
             &ctx,
             &mut app,
             &format!("Makes {}, 10 uH, 1 A", swapped.mpn)
