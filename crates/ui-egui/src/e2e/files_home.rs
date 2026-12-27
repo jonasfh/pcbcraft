@@ -115,7 +115,13 @@ fn card_shows_value(
             .collect();
         for (cap_pos, cap_size) in captions {
             let col_min_x = cap_pos.x - 8.0;
-            let col_max_x = cap_pos.x + cap_size.x.max(72.0) + 96.0;
+            // Parts, nets and checks paint the count under the caption. The board shape card
+            // lays the preview beside the name and detail line, so the detail sits farther right.
+            let col_max_x = if value.contains(',') {
+                cap_pos.x + 380.0
+            } else {
+                cap_pos.x + cap_size.x.max(72.0) + 96.0
+            };
             let row_min_y = cap_pos.y + cap_size.y - 2.0;
             let row_max_y = cap_pos.y + 200.0;
             let found = output.shapes.iter().any(|shape| {
