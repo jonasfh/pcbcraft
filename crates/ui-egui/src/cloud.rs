@@ -141,8 +141,7 @@ impl CloudApp for App {
         Ok(Some(self.design_uid))
     }
 
-    fn encode(&mut self, uid: u64, into: Destination<'_>) -> Result<Vec<u8>, String> {
-        let json = into.extension().eq_ignore_ascii_case("json");
+    fn encode(&mut self, uid: u64, _into: Destination<'_>) -> Result<Vec<u8>, String> {
         let project = self
             .session
             .lock()
@@ -150,11 +149,7 @@ impl CloudApp for App {
             .project
             .clone();
         project.validate().map_err(|e| e.to_string())?;
-        let bytes = if json {
-            save_bytes(&project)?
-        } else {
-            save_bytes(&project)?
-        };
+        let bytes = save_bytes(&project)?;
         self.cloud_sent.insert(uid, self.revision);
         Ok(bytes)
     }

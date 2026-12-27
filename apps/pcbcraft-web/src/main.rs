@@ -83,7 +83,7 @@ async fn start() -> Result<(), wasm_bindgen::JsValue> {
             eframe::WebOptions::default(),
             Box::new(move |cc| {
                 let session = pcbcraft_mcp::shared(opening_session(cc.storage));
-                let mut app = pcbcraft_ui_egui::App::new(cc, session, None, None, false)
+                let app = pcbcraft_ui_egui::App::new(cc, session, None, None, false)
                     .with_web_transport(transport, offline)
                     .with_distributors(
                         distributors,
@@ -101,10 +101,13 @@ async fn start() -> Result<(), wasm_bindgen::JsValue> {
                         }
                     }));
                 #[cfg(feature = "cloud-web")]
-                {
-                    app.cloud
+                let app = {
+                    let mut wired = app;
+                    wired
+                        .cloud
                         .connect(crate::cloud::Service::new(cc.egui_ctx.clone()));
-                }
+                    wired
+                };
                 Ok(Box::new(WithFonts::new(app)))
             }),
         )
