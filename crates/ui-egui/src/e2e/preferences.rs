@@ -599,7 +599,7 @@ fn a_newcomer_removes_a_linked_folder_from_preferences() -> Result<(), String> {
     if gone {
         Ok(())
     } else {
-        Err("Remove took the folder out of Preferences".into())
+        Err("Remove did not take the folder out of Preferences".into())
     }
 }
 
@@ -632,6 +632,12 @@ fn a_newcomer_adds_a_library_source_in_preferences() -> Result<(), String> {
         "Enter in the folder path field keeps Preferences open"
     );
     tap_id(&ctx, &mut app, "button:Go")?;
+    tap_id(&ctx, &mut app, "tab:Appearance")?;
+    assert!(
+        app.chooser_open(),
+        "the folder chooser stays open when Preferences is clicked"
+    );
+    tap_id(&ctx, &mut app, "tab:Libraries")?;
     tap_id(&ctx, &mut app, "button:Add this folder")?;
     let listed = waits_until(&ctx, &mut app, |app| {
         app.library.pending.is_none()

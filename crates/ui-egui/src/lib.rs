@@ -8203,14 +8203,14 @@ impl App {
         brand::about_window(ui, &mut self.about_open, about_muted);
         self.array_window(ui.ctx());
         self.file_dialog_window(ui.ctx());
+        self.project_settings_window(ui.ctx());
+        self.preferences_window(ui.ctx());
         let chooser_was_open = self.chooser_open();
         if let Some(pick) = self.chooser_window(ui.ctx()) {
             self.chooser_done(ui.ctx(), pick);
         } else if chooser_was_open && !self.chooser_open() {
             self.library_export_cancel();
         }
-        self.project_settings_window(ui.ctx());
-        self.preferences_window(ui.ctx());
         self.store_library_source_prefs();
         if self.shortcuts_open {
             let muted = self.muted();
