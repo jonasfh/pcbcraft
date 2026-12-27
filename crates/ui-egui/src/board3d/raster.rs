@@ -401,10 +401,12 @@ impl RenderProbeSlot {
     #[cfg(test)]
     fn for_cap(cap: usize) -> Self {
         Self {
-            probe: Some(std::sync::Arc::new(std::sync::Mutex::new(ParallelRenderProbe {
-                thread_cap: cap,
-                ..ParallelRenderProbe::default()
-            }))),
+            probe: Some(std::sync::Arc::new(std::sync::Mutex::new(
+                ParallelRenderProbe {
+                    thread_cap: cap,
+                    ..ParallelRenderProbe::default()
+                },
+            ))),
         }
     }
 
@@ -426,33 +428,36 @@ impl RenderProbeSlot {
             .map_err(|_| "parallel render probe lock poisoned".into())
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn record_depth_band(&self) {
         #[cfg(test)]
-        if let Some(p) = &self.probe {
-            if let Ok(mut g) = p.lock() {
-                g.depth_bands += 1;
-                g.depth_pool_sizes.push(rayon::current_num_threads());
-            }
+        if let Some(p) = &self.probe
+            && let Ok(mut g) = p.lock()
+        {
+            g.depth_bands += 1;
+            g.depth_pool_sizes.push(rayon::current_num_threads());
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn record_shade_row(&self) {
         #[cfg(test)]
-        if let Some(p) = &self.probe {
-            if let Ok(mut g) = p.lock() {
-                g.shade_rows += 1;
-                g.shade_pool_sizes.push(rayon::current_num_threads());
-            }
+        if let Some(p) = &self.probe
+            && let Ok(mut g) = p.lock()
+        {
+            g.shade_rows += 1;
+            g.shade_pool_sizes.push(rayon::current_num_threads());
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn record_capped_pool_active(&self) {
         #[cfg(test)]
-        if let Some(p) = &self.probe {
-            if let Ok(mut g) = p.lock() {
-                g.capped_pool_stages += 1;
-                g.capped_pool_sizes.push(rayon::current_num_threads());
-            }
+        if let Some(p) = &self.probe
+            && let Ok(mut g) = p.lock()
+        {
+            g.capped_pool_stages += 1;
+            g.capped_pool_sizes.push(rayon::current_num_threads());
         }
     }
 }
@@ -729,7 +734,7 @@ fn collect_depth_tris(
                 let world = flip(*p);
                 let rel = sub(world, basis.eye);
                 let z = dot(rel, basis.fwd);
-                (z > NEAR).then_some({
+                (z > NEAR).then(|| {
                     let x = dot(rel, basis.right);
                     let y = dot(rel, basis.up);
                     (cx + x / z * focal, cy - y / z * focal, 1.0 / z, world)
@@ -880,6 +885,13 @@ fn raster_depth(
     cy: f64,
     ss: usize,
     band_threads: Option<usize>,
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(
+            unused_variables,
+            reason = "parallel render probe is wired only on native builds"
+        )
+    )]
     probe: &RenderProbeSlot,
     depth: &mut [f32],
     ids: &mut [u32],
@@ -893,12 +905,14 @@ fn raster_depth(
         return;
     }
     #[cfg(not(target_arch = "wasm32"))]
-    raster_depth_parallel_bands(
-        &planned, sh, sw, band_threads, probe, depth, ids, flags,
-    );
+    raster_depth_parallel_bands(&planned, sh, sw, band_threads, probe, depth, ids, flags);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "depth bands share the same framebuffer slices as the serial path"
+)]
 fn raster_depth_parallel_bands(
     planned: &[DepthTri],
     sh: usize,
@@ -1188,10 +1202,12 @@ fn contact_shadow(mesh: &BoardMesh, basis: &Basis, w: usize, h: usize) -> Vec<u8
         let world = flip(p);
         let rel = sub(world, basis.eye);
         let z = dot(rel, basis.fwd);
-        (z > NEAR).then_some((
-            cx + dot(rel, basis.right) / z * focal,
-            cy - dot(rel, basis.up) / z * focal,
-        ))
+        (z > NEAR).then(|| {
+            (
+                cx + dot(rel, basis.right) / z * focal,
+                cy - dot(rel, basis.up) / z * focal,
+            )
+        })
     };
     const RINGS: [(f64, u8); 4] = [(1.0, 46), (0.72, 78), (0.46, 108), (0.2, 140)];
     for part in &mesh.parts {
@@ -1338,7 +1354,7 @@ mod mark_tests {
                     let world = flip(*p);
                     let rel = sub(world, basis.eye);
                     let z = dot(rel, basis.fwd);
-                    (z > NEAR).then_some({
+                    (z > NEAR).then(|| {
                         let x = dot(rel, basis.right);
                         let y = dot(rel, basis.up);
                         (cx + x / z * focal, cy - y / z * focal, 1.0 / z, world)
