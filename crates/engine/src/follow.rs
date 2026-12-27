@@ -717,6 +717,31 @@ mod tests {
     }
 
     #[test]
+    fn netlist_import_without_drawing_adds_a_visible_join() -> Result<(), Error> {
+        let mut s = Session::default();
+        let a = part(&mut s, 20.0, 20.0, 0)?;
+        let b = part(&mut s, 60.0, 20.0, 0)?;
+        let refs: Vec<String> = [a, b]
+            .iter()
+            .filter_map(|id| s.project.component(*id).map(|c| c.reference.clone()))
+            .collect();
+        run(
+            &mut s,
+            "netlist.import",
+            json!({"nets":[{"name":"PWR","pins":[
+                {"reference":refs.first(),"pin":"1"},
+                {"reference":refs.last(),"pin":"1"}
+            ]}]}),
+        )?;
+        assert_eq!(breaks(&s), 0);
+        assert!(net_on(&s, a, "1").is_some());
+        assert_eq!(net_on(&s, a, "1"), net_on(&s, b, "1"));
+        s.undo()?;
+        assert!(s.project.labels.is_empty(), "one undo takes the labels too");
+        Ok(())
+    }
+
+    #[test]
     fn symbol_refresh_keeps_attached_wiring_sound() -> Result<(), Error> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static SEQ: AtomicU64 = AtomicU64::new(0);

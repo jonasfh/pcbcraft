@@ -5,8 +5,8 @@
 //! - A wire end that was joined and no longer is, is cut back to the next joined
 //!   vertex; a wire with nothing left is removed.
 //! - After a delete, a pin the drawing no longer shows connected leaves its net.
-//! - After a paste, a duplicate or a change of page, such a pin keeps its net and
-//!   gets a label or power symbol of that net on it.
+//! - After a paste, a duplicate, a change of page or a netlist edit, such a pin
+//!   keeps its net and gets a label or power symbol of that net on it.
 //! - A pasted wire with a loose end loses its net and is plain drawing.
 //! - What was already broken before the edit is left for Findings to report.
 //!
@@ -64,6 +64,10 @@ impl Project {
         if repair == WiringRepair::Added {
             self.unbind_loose_new_wires(before);
         }
+        let netted: BTreeSet<(Id, String, Id)> = netted_pins(before)
+            .into_iter()
+            .map(|(c, n, net, ..)| (c, n, net))
+            .collect();
         let was: BTreeSet<(Id, String, Id)> = {
             let drawing = Drawing::new(before);
             netted_pins(before)
@@ -72,15 +76,15 @@ impl Project {
                 .map(|(c, n, net, ..)| (c, n, net))
                 .collect()
         };
-        let old_parts: BTreeSet<Id> = before.components.iter().map(|c| c.id).collect();
         let unjoined: Vec<NettedPin> = {
             let drawing = Drawing::new(self);
             netted_pins(self)
                 .into_iter()
                 .filter(|(c, n, net, page, at)| {
-                    let fresh = repair == WiringRepair::Added && !old_parts.contains(c);
-                    (fresh || was.contains(&(*c, n.clone(), *net)))
-                        && !drawing.pin_joined(*page, *net, *at, *c, n)
+                    let pin = (*c, n.clone(), *net);
+                    // On a new part, or newly put on this net by the edit.
+                    let fresh = repair == WiringRepair::Added && !netted.contains(&pin);
+                    (fresh || was.contains(&pin)) && !drawing.pin_joined(*page, *net, *at, *c, n)
                 })
                 .collect()
         };
