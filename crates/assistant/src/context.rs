@@ -280,6 +280,19 @@ mod tests {
     }
 
     #[test]
+    fn the_note_says_when_the_bottom_sheet_closes() {
+        let mut open = ctx(1, None);
+        open.bottom_sheet = Some("findings");
+        let mut closed = open.clone();
+        closed.bottom_sheet = None;
+        let delta = note(&closed, Some(&open.sent()));
+        assert!(
+            delta.contains("Bottom sheet: closed."),
+            "the delta names a closed sheet: {delta}"
+        );
+    }
+
+    #[test]
     fn a_selected_part_is_named_in_the_note_with_its_net_and_position() {
         let n = note(&ctx(1, Some(7)), None);
         assert!(

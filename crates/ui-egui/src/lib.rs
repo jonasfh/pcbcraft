@@ -834,6 +834,7 @@ enum ViewMenuAct {
 ///
 /// # Rules
 /// Findings live in the bottom sheet; use `--tab pcb` with `--sheet` instead of `--tab checks`.
+/// `App::create` still maps `checks` to Layout with the Findings sheet for non-CLI launchers.
 pub fn reject_retired_startup_tab(tab: Option<&str>) -> Result<(), String> {
     if tab == Some("checks") {
         return Err(
@@ -2340,6 +2341,9 @@ impl App {
             editor: authoring::initial_editor(tab, &project),
             ..Default::default()
         };
+        // The old checks page is gone; embedded launchers still pass "checks" here.
+        let open_findings_sheet = tab == Some("checks");
+        let tab = if open_findings_sheet { Some("pcb") } else { tab };
         let mut app = Self {
             session,
             assistant: assistant::State::default(),
@@ -2560,7 +2564,7 @@ impl App {
             capture_select: None,
             capture_menu: false,
             capture_menu_tag: None,
-            capture_sheet: false,
+            capture_sheet: open_findings_sheet,
             capture_schematic_sheet: None,
             frames: 0,
             binding_capture: None,
