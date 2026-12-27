@@ -486,13 +486,13 @@ impl App {
                 {
                     self.shape_add_corner(seg);
                 }
-                if self.outline_ui.corner().is_some()
+                if let Some(corner) = self.outline_ui.corner()
                     && ui
                         .add_enabled(n > 3, egui::Button::new(t!("shape.corner.remove")))
                         .on_hover_text(t!("shape.corner.remove.tip"))
                         .clicked()
                 {
-                    self.shape_remove_corner(seg);
+                    self.shape_remove_corner(corner);
                     self.outline_ui.clear_pick();
                 }
             },
@@ -526,6 +526,34 @@ mod tests {
             )
         })?;
         assert_eq!(hit, OutlineHit::Vertex(1));
+        Ok(())
+    }
+
+    #[test]
+    fn pick_treats_a_straight_edge_midpoint_as_a_side() -> Result<(), String> {
+        let points = vec![
+            Point::new(0.0, 0.0),
+            Point::new(40.0, 0.0),
+            Point::new(40.0, 30.0),
+            Point::new(0.0, 30.0),
+        ];
+        let arcs = vec![None; 4];
+        let hit = pick_at(&points, &arcs, Point::new(20.0, 0.0), 10.0).ok_or("no hit")?;
+        assert_eq!(hit, OutlineHit::Segment(0));
+        Ok(())
+    }
+
+    #[test]
+    fn pick_finds_the_arc_marker_on_a_curved_side() -> Result<(), String> {
+        let points = vec![
+            Point::new(0.0, 0.0),
+            Point::new(40.0, 0.0),
+            Point::new(40.0, 30.0),
+            Point::new(0.0, 30.0),
+        ];
+        let arcs = vec![Some(Point::new(20.0, -3.0)), None, None, None];
+        let hit = pick_at(&points, &arcs, Point::new(20.0, -3.0), 10.0).ok_or("no hit")?;
+        assert_eq!(hit, OutlineHit::ArcMid(0));
         Ok(())
     }
 }
