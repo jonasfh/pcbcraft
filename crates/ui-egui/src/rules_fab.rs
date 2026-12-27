@@ -19,8 +19,6 @@ use pcbcraft_doc::{FabRules, fab_preset, fab_preset_list};
 enum Kind {
     /// Millimetres, 0.001 to 100.
     Mm,
-    /// Millimetres, 0.001 to 10 (a pair gap).
-    MmSmall,
     /// A plain ratio, 1 to 50.
     Ratio,
     /// Millimetres, 0 to 0.5 (plating allowance).
@@ -31,7 +29,6 @@ impl Kind {
     fn range(self) -> (f64, f64) {
         match self {
             Kind::Mm => (0.001, 100.0),
-            Kind::MmSmall => (0.001, 10.0),
             Kind::Ratio => (1.0, 50.0),
             Kind::Plating => (0.0, 0.5),
         }
