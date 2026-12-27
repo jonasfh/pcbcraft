@@ -77,6 +77,7 @@ mod part_listing;
 mod parts_table;
 mod passive_cards;
 mod pin_map;
+mod plugins_panel;
 mod pnp_machine;
 mod pours;
 mod preferences;
