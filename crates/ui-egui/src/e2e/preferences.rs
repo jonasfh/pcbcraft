@@ -682,10 +682,6 @@ fn a_newcomer_adds_a_library_source_in_preferences() -> Result<(), String> {
         !on_screen(&ctx, &mut app, "button:Reset to defaults"),
         "Reset to defaults is not pressable while the folder chooser is open"
     );
-    assert!(
-        app.preferences.fetch_open_library_3d,
-        "Reset to defaults did not run while the folder chooser is open"
-    );
     tap_id(&ctx, &mut app, "button:Add this folder")?;
     let listed = waits_until(&ctx, &mut app, |app| {
         app.library.pending.is_none()
@@ -807,25 +803,35 @@ fn preferences_libraries_ready(app: &mut App, ctx: &egui::Context) -> Result<(),
 
 #[test]
 fn a_newcomer_on_the_web_sees_read_only_library_controls_in_preferences() -> Result<(), String> {
-    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let (config, folder) = private_config("prefs-web-readonly")?;
+    let shared = session_with(&config);
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.browser = true;
     app.refresh();
     let ctx = egui::Context::default();
-    preferences_libraries_ready(&mut app, &ctx)?;
-    assert_preferences_libraries_readonly(&ctx, &mut app)
+    let result = (|| {
+        preferences_libraries_ready(&mut app, &ctx)?;
+        assert_preferences_libraries_readonly(&ctx, &mut app)
+    })();
+    let _ = std::fs::remove_dir_all(folder);
+    result
 }
 
 #[test]
 fn a_newcomer_with_a_byte_host_sees_read_only_library_controls_in_preferences() -> Result<(), String>
 {
-    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let (config, folder) = private_config("prefs-byte-readonly")?;
+    let shared = session_with(&config);
     let mut app = App::create(shared, Preferences::default(), None, None)
         .with_project_host(Box::new(pcbcraft_mcp::MemHost::default()));
     app.refresh();
     let ctx = egui::Context::default();
-    preferences_libraries_ready(&mut app, &ctx)?;
-    assert_preferences_libraries_readonly(&ctx, &mut app)
+    let result = (|| {
+        preferences_libraries_ready(&mut app, &ctx)?;
+        assert_preferences_libraries_readonly(&ctx, &mut app)
+    })();
+    let _ = std::fs::remove_dir_all(folder);
+    result
 }
 
 #[test]

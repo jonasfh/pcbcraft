@@ -263,7 +263,8 @@ fn a_newcomer_opens_library_sources_from_the_view_menu() -> Result<(), String> {
 
 #[test]
 fn a_newcomer_finds_library_sources_in_preferences_not_on_project_pages() -> Result<(), String> {
-    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let (config, folder) = private_config("prefs-tab-not-on-pages")?;
+    let shared = session_with(&config);
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     let ctx = egui::Context::default();
@@ -317,6 +318,7 @@ fn a_newcomer_finds_library_sources_in_preferences_not_on_project_pages() -> Res
         paints_text_tall(&ctx, &mut app, "Built in parts")?,
         "the Libraries tab lists built in parts"
     );
+    let _ = std::fs::remove_dir_all(folder);
     Ok(())
 }
 
