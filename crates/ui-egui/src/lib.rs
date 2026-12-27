@@ -7998,7 +7998,7 @@ impl App {
                             false,
                         );
                     } else if let Some(text) = self.keyboard_cursor_status() {
-                        let layer = self.layer_status();
+                        let layer = self.route_layer_status();
                         let tip = t!("board.footer.key_cursor_xy_mm.tip");
                         let cursor = status_item(ui, None, &text, &tip, false);
                         status_item(ui, None, &layer, &t!("view.layer_status.tip"), false);
@@ -10875,10 +10875,31 @@ mod tests {
             .footprint(10)
             .and_then(|f| f.pad_position("1"))
             .ok_or("missing pad")?;
+        let to = app
+            .project
+            .footprint(11)
+            .and_then(|f| f.pad_position("1"))
+            .ok_or("missing second pad")?;
         let before = app.project.board.tracks.len();
-        app.canvas_click(from, 1.0);
-        assert!(matches!(app.tool, Tool::Route(Some(_))));
+        app.key_cursor = Some(from);
         let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(
+            matches!(app.tool, Tool::Route(Some(_))),
+            "Enter on the first pad should start a route"
+        );
+        app.key_cursor = Some(to);
         frame(
             &ctx,
             &mut app,
@@ -10892,7 +10913,28 @@ mod tests {
             egui::Modifiers::NONE,
         );
         assert!(matches!(app.tool, Tool::Select));
+        assert!(
+            !app.route_drag.active(),
+            "Escape should clear the half-made route drag state"
+        );
         assert_eq!(app.project.board.tracks.len(), before);
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert_eq!(
+            app.project.board.tracks.len(),
+            before,
+            "Enter after Escape must not finish the cancelled route"
+        );
         Ok(())
     }
 
