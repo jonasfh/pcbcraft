@@ -463,7 +463,10 @@ mod tests {
             }
             s.undo()?;
             assert_eq!(net_on(&s, r, "1"), was, "{victim} undo");
-            assert!(joins(&points(&s, wire)?, pin_at(&s, r, "1")?, at), "{victim}");
+            assert!(
+                joins(&points(&s, wire)?, pin_at(&s, r, "1")?, at),
+                "{victim}"
+            );
             assert_eq!(breaks(&s), 0, "{victim} undo");
         }
         Ok(())
@@ -491,7 +494,11 @@ mod tests {
             let mut s = Session::default();
             let (r, _, _) = wired(&mut s)?;
             if command == "object.duplicate" {
-                run(&mut s, command, json!({"ids":[r],"offset":{"x":30.0,"y":30.0}}))?;
+                run(
+                    &mut s,
+                    command,
+                    json!({"ids":[r],"offset":{"x":30.0,"y":30.0}}),
+                )?;
             } else {
                 let copied = run(&mut s, "selection.copy_text", json!({"ids":[r]}))?;
                 run(
@@ -513,7 +520,11 @@ mod tests {
         let mut s = Session::default();
         let page = id_of(&run(&mut s, "schematic.new_sheet", json!({"name":"Two"}))?)?;
         let (r, _, _) = wired(&mut s)?;
-        run(&mut s, "schematic.move_component", json!({"id":r,"sheet":page}))?;
+        run(
+            &mut s,
+            "schematic.move_component",
+            json!({"id":r,"sheet":page}),
+        )?;
         assert_eq!(breaks(&s), 0, "{:?}", s.project.drawn_wires);
         assert!(net_on(&s, r, "1").is_some());
         Ok(())

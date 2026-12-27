@@ -75,8 +75,7 @@ impl Project {
         let old_parts: BTreeSet<Id> = before.components.iter().map(|c| c.id).collect();
         // One pin at a time: a label added for one pin can join its neighbour.
         for (component, number, net, page, at) in netted_pins(self) {
-            let fresh =
-                repair == WiringRepair::Added && !old_parts.contains(&component);
+            let fresh = repair == WiringRepair::Added && !old_parts.contains(&component);
             if !(fresh || was.contains(&(component, number.clone(), net)))
                 || Drawing::new(self).pin_joined(page, net, at, component, &number)
             {
@@ -209,7 +208,11 @@ impl Project {
                 })
                 .collect()
         };
-        for wire in self.drawn_wires.iter_mut().filter(|w| loose.contains(&w.id)) {
+        for wire in self
+            .drawn_wires
+            .iter_mut()
+            .filter(|w| loose.contains(&w.id))
+        {
             wire.net = None;
         }
     }

@@ -120,14 +120,7 @@ impl<'a> Drawing<'a> {
 
     /// True when `at` on `page` is held by a pin, symbol, label, port or a
     /// vertex of another wire of `net`. `dots` also counts a junction dot.
-    pub(crate) fn held(
-        &self,
-        page: Id,
-        net: Id,
-        at: Point,
-        skip_wire: Id,
-        dots: bool,
-    ) -> bool {
+    pub(crate) fn held(&self, page: Id, net: Id, at: Point, skip_wire: Id, dots: bool) -> bool {
         self.points
             .iter()
             .any(|a| a.page == page && a.net.is_none_or(|n| n == net) && same_spot(a.at, at))
