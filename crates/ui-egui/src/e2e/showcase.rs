@@ -78,3 +78,39 @@ fn a_newcomer_opens_the_showcase_example_in_the_browser() -> Result<(), String> 
     );
     Ok(())
 }
+
+/// A newcomer opens the showcase board and its saved probes already read the rails.
+#[test]
+fn a_newcomer_reads_the_showcase_probes_in_analyze() -> Result<(), String> {
+    let _tall = TallScope::enter();
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.home_open = true;
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Showcase board")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Analyze")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    for text in ["3.700 V", "5.000 V", "3.300 V"] {
+        assert!(
+            paints_text(&ctx, &mut app, text)?,
+            "the Scope page paints {text}: {}",
+            app.message
+        );
+    }
+    let reading = app.probe_reading.as_ref().ok_or("no reading")?;
+    let names: Vec<&str> = reading.rows.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names.len(), 6, "{names:?}");
+    assert!(names.contains(&"Sensor rail"), "{names:?}");
+    assert!(
+        reading
+            .rows
+            .iter()
+            .all(|r| r.status == crate::probe_tool::ProbeStatus::Pass),
+        "every saved probe is in range: {:?}",
+        reading.rows
+    );
+    Ok(())
+}

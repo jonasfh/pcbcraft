@@ -38,8 +38,8 @@ mod providers;
 fn first_bare_word(args: &[String]) -> Option<String> {
     let mut skip_next = false;
     for arg in args {
-        if skip_next {
-            skip_next = false;
+        // A flag is never another flag's value: `--sheet` may stand alone.
+        if std::mem::take(&mut skip_next) && !arg.starts_with("--") {
             continue;
         }
         if let Some(key) = arg.strip_prefix("--") {
@@ -57,7 +57,7 @@ fn first_bare_word(args: &[String]) -> Option<String> {
 /// # Do not
 /// - Add a flag that takes a value without adding it here. The first bare
 ///   path after it would be read as a file to open.
-const TAKES_A_VALUE: [&str; 15] = [
+const TAKES_A_VALUE: [&str; 16] = [
     "project",
     "control",
     "size",
@@ -73,6 +73,7 @@ const TAKES_A_VALUE: [&str; 15] = [
     "view3d",
     "assistant",
     "sheet",
+    "presence-roster",
 ];
 
 /// `--sheet` alone opens the findings bottom sheet. `--sheet PAGE` shows that
@@ -115,7 +116,7 @@ fn main() -> eframe::Result {
     let project = |key: &str| option(key).or_else(|| first_bare_word(&args));
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "PCBCraft — one-window Rust EDA\n\n--sample | --project FILE\n--control 127.0.0.1:7991\n--size WxH\n--tab files|schematic|pcb|analyze|rules|settings|libraries|project-library|symbol-editor|footprint-editor|checks|3d\n--light\n--capture /absolute/path.png\n--select REFERENCE\n--search WORDS\n--place-first-online\n--left library|layers\n--context-menu\n--show file-export|export-dialog|export-documentation-package|export-flavour|settings-board|settings-rules|settings-classes|settings-electrical|settings-machines|settings-title\n--menu tree-layer|tree-part|tree-net|library-card|finding|page-tab\n--sheet | --sheet PAGE\n--target silk|edge\n--add-tool part|label|power|port|noconnect|pad|via|hole\n--view3d top|front|side|bottom\n--assistant run|run-done|run-open|review|applied|next"
+            "PCBCraft — one-window Rust EDA\n\n--sample | --project FILE\n--control 127.0.0.1:7991\n--size WxH\n--tab files|schematic|pcb|analyze|rules|settings|libraries|project-library|symbol-editor|footprint-editor|checks|3d\n--light\n--capture /absolute/path.png\n--select REFERENCE\n--search WORDS\n--place-first-online\n--left library|layers\n--context-menu\n--show file-export|export-dialog|export-documentation-package|export-flavour|settings-board|settings-rules|settings-classes|settings-electrical|settings-machines|settings-title\n--menu tree-layer|tree-part|tree-net|library-card|finding|page-tab\n--sheet | --sheet PAGE\n--target silk|edge\n--add-tool part|label|power|port|noconnect|pad|via|hole\n--view3d top|front|side|bottom\n--assistant run|run-done|run-open|review|applied|next\n--presence-roster id:Name,id:Name"
         );
         return Ok(());
     }
@@ -182,6 +183,23 @@ fn main() -> eframe::Result {
     let view3d = option("--view3d");
     let assistant = option("--assistant");
     let place_first = args.iter().any(|a| a == "--place-first-online");
+    let presence_roster: Vec<pcbcraft_ui_egui::presence_bar::RoomPeer> =
+        option("--presence-roster")
+            .map(|raw| {
+                raw.split(',')
+                    .filter_map(|pair| {
+                        let (id, display) = pair.split_once(':')?;
+                        if id.is_empty() || display.is_empty() {
+                            return None;
+                        }
+                        Some(pcbcraft_ui_egui::presence_bar::RoomPeer {
+                            id: id.to_string(),
+                            display: display.to_string(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
     let offline = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
         args.iter().any(|a| a == "--offline"),
     ));
@@ -221,7 +239,7 @@ fn main() -> eframe::Result {
                     offline,
                 );
             // Distributor sources need a place to keep the person's key; with none, the dock shows no card.
-            let app = match distributor_http::key_store(keys_file.clone()) {
+            let mut app = match distributor_http::key_store(keys_file.clone()) {
                 Some(store) => app
                     .with_distributors(
                         std::sync::Arc::new(distributor_http::DistributorHttp::new(
@@ -233,6 +251,9 @@ fn main() -> eframe::Result {
                     .with_default_distributor_cache(),
                 None => app,
             };
+            if !presence_roster.is_empty() {
+                app.set_room_presence(presence_roster);
+            }
             Ok(Box::new(app.with_host(host::host())))
         }),
     )
@@ -288,10 +309,27 @@ fn egui_viewport(size: Option<&str>) -> eframe::egui::ViewportBuilder {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::{first_bare_word, sheet_capture_flags};
 
     fn words(line: &str) -> Vec<String> {
         line.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_file_argument_opens_that_design() -> Result<(), String> {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/io/tests/fixtures/four_layer_saved_before_stackup_names.pcbcraft");
+        let path = fixture
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", fixture.display()))?;
+        let path_arg = path.to_string_lossy().to_string();
+        let bare = first_bare_word(&words(&path_arg)).ok_or("expected a bare project path")?;
+        let project = pcbcraft_io::load_for_open(Path::new(&bare))?;
+        let mut session = pcbcraft_engine::Session::default();
+        session.open_project(project).map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     #[test]
@@ -335,6 +373,12 @@ mod tests {
             (true, None),
             "pcb layout still uses the bare flag"
         );
+    }
+
+    #[test]
+    fn a_bare_flag_does_not_shift_the_next_value_into_the_file() {
+        let line = "--sample --tab pcb --sheet --size 1920x1240 --capture /tmp/shot.png";
+        assert_eq!(first_bare_word(&words(line)), None, "{line}");
     }
 
     #[test]
