@@ -337,6 +337,7 @@ fn walk(path: &Path) {
     let mut painted: BTreeMap<String, &str> = BTreeMap::new();
     let mut no_tip: BTreeMap<String, String> = BTreeMap::new();
     let mut unnamed: BTreeMap<String, usize> = BTreeMap::new();
+    let mut checked = BTreeSet::new();
     for (name, arg, tab) in pages {
         let mut app = sample_app(arg);
         if let Some(tab) = tab {
@@ -392,7 +393,6 @@ fn walk(path: &Path) {
                 .map(|c| c.layer);
             listed.retain(|c| Some(c.layer) == layer);
         }
-        let mut checked = BTreeSet::new();
         for control in listed {
             if !control.enabled {
                 continue;
