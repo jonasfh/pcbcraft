@@ -2709,7 +2709,11 @@ impl App {
             });
         let result = match outcome {
             Ok(v) => v.pointer("/result").cloned().unwrap_or(Value::Null),
-            Err(e) if let Some((what, clash_name)) = e.import_name_conflict_detail() => {
+            Err(e) if e.import_name_conflict() => {
+                let Some((what, clash_name)) = e.import_name_conflict_detail() else {
+                    self.message = e.to_string();
+                    return;
+                };
                 self.dock.import_conflict = Some(ImportConflictPending {
                     sku: sku.to_owned(),
                     params,
