@@ -234,8 +234,33 @@ impl BenchBasis {
     }
 }
 
-/// Headless render entry for performance tests.
-pub fn bench_render(mesh: &BoardMesh, basis: &BenchBasis, w: usize, h: usize) -> egui::ColorImage {
+/// View outline data for headless renders and performance tests.
+pub struct BenchOutline {
+    pub band: Option<MeshPart>,
+    pub rings: Vec<Vec<Point>>,
+    pub thickness: f64,
+}
+
+/// Builds the carved outline band the live 3D tab uses.
+pub fn bench_outline(project: &Project) -> Result<BenchOutline, String> {
+    let thickness = project.board.thickness;
+    let rings = pcbcraft_io::board_carved_outline_rings(project)?;
+    let band = raster::merge_outline_bands(&rings, thickness);
+    Ok(BenchOutline {
+        band,
+        rings,
+        thickness,
+    })
+}
+
+/// Headless render entry for performance tests, including the view outline band.
+pub fn bench_render(
+    mesh: &BoardMesh,
+    basis: &BenchBasis,
+    w: usize,
+    h: usize,
+    outline: &BenchOutline,
+) -> egui::ColorImage {
     raster::render(
         mesh,
         basis.inner(),
@@ -253,7 +278,11 @@ pub fn bench_render(mesh: &BoardMesh, basis: &BenchBasis, w: usize, h: usize) ->
             mask: raster::MASK_SRGB,
             silk: raster::SILK_SRGB,
         },
-        raster::ViewOutline::default(),
+        raster::ViewOutline {
+            band: outline.band.as_ref(),
+            top_rings: &outline.rings,
+            thickness: outline.thickness,
+        },
     )
 }
 
@@ -547,8 +576,7 @@ impl View3d {
                 let thickness = project.board.thickness;
                 self.outline_rings =
                     pcbcraft_io::board_carved_outline_rings(project).unwrap_or_default();
-                self.outline_band =
-                    raster::merge_outline_bands(&self.outline_rings, thickness);
+                self.outline_band = raster::merge_outline_bands(&self.outline_rings, thickness);
                 self.mesh = Some((revision, mesh));
                 if !same_design && !(self.keep_camera && had_mesh) {
                     self.fit();
@@ -1049,8 +1077,7 @@ mod tests {
         view.fit();
         assert_eq!(view.view_angle_preset(), Some(0));
         for _ in 0..4 {
-            view.yaw = (view.yaw + std::f64::consts::FRAC_PI_2)
-                .rem_euclid(std::f64::consts::TAU);
+            view.yaw = (view.yaw + std::f64::consts::FRAC_PI_2).rem_euclid(std::f64::consts::TAU);
         }
         assert_eq!(
             view.view_angle_preset(),

@@ -330,7 +330,35 @@ pub(super) struct ViewOutline<'a> {
     pub thickness: f64,
 }
 
-/// Outer-outline side walls through the board thickness, for the view only.
+/// Outward rim width for the view-only gold edge, in board millimetres.
+const EDGE_RIM_MM: f64 = 0.35;
+
+fn push_band_quad(part: &mut MeshPart, corners: [[f64; 3]; 4], outward_up: bool) {
+    let base = part.positions.len() as u32;
+    for c in corners {
+        part.positions.push(c);
+    }
+    if outward_up {
+        part.indices
+            .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+    } else {
+        part.indices
+            .extend([base, base + 2, base + 1, base, base + 3, base + 2]);
+    }
+}
+
+/// Segment outward normal in the board plane for a counter-clockwise ring.
+fn segment_outward(a: Point, b: Point) -> Option<(f64, f64)> {
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    let len = (dx * dx + dy * dy).sqrt();
+    if len < 1e-9 {
+        return None;
+    }
+    Some((dy / len, -dx / len))
+}
+
+/// Outer-outline gold band for the view only: offset side walls plus top and bottom rims.
 pub(super) fn outline_edge_band_from_ring(ring: &[Point], thickness: f64) -> MeshPart {
     let mut part = MeshPart {
         kind: PartKind::Board,
@@ -353,17 +381,42 @@ pub(super) fn outline_edge_band_from_ring(ring: &[Point], thickness: f64) -> Mes
     for i in 0..ring.len() {
         let a = ring[i];
         let b = ring[(i + 1) % ring.len()];
-        let pa = [a.x, a.y, 0.0];
-        let pb = [b.x, b.y, 0.0];
-        let pa_top = [a.x, a.y, thickness];
-        let pb_top = [b.x, b.y, thickness];
-        let base = part.positions.len() as u32;
-        part.positions.push(pa);
-        part.positions.push(pb);
-        part.positions.push(pb_top);
-        part.positions.push(pa_top);
-        part.indices
-            .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+        let Some((ox, oy)) = segment_outward(a, b) else {
+            continue;
+        };
+        let off = |p: Point| [p.x + ox * EDGE_RIM_MM, p.y + oy * EDGE_RIM_MM];
+        let oa = off(a);
+        let ob = off(b);
+        push_band_quad(
+            &mut part,
+            [
+                [oa[0], oa[1], 0.0],
+                [ob[0], ob[1], 0.0],
+                [ob[0], ob[1], thickness],
+                [oa[0], oa[1], thickness],
+            ],
+            true,
+        );
+        push_band_quad(
+            &mut part,
+            [
+                [a.x, a.y, thickness],
+                [b.x, b.y, thickness],
+                [ob[0], ob[1], thickness],
+                [oa[0], oa[1], thickness],
+            ],
+            true,
+        );
+        push_band_quad(
+            &mut part,
+            [
+                [a.x, a.y, 0.0],
+                [b.x, b.y, 0.0],
+                [ob[0], ob[1], 0.0],
+                [oa[0], oa[1], 0.0],
+            ],
+            false,
+        );
     }
     part
 }
@@ -617,8 +670,7 @@ pub(super) fn render(
     let mut slot = vec![0u32; table.len()];
     let mut lit: Vec<Tri> = Vec::new();
     let shadow = contact_shadow(mesh, basis, w, h);
-    let board_shadow =
-        board_drop_shadow(basis, &rig, w, h, outline.top_rings, outline.thickness);
+    let board_shadow = board_drop_shadow(basis, &rig, w, h, outline.top_rings, outline.thickness);
     // Shade: one pass over the samples, averaged into pixels in linear light.
     let tan = FOV_TAN as f32;
     let (right, up, fwd) = (v3(basis.right), v3(basis.up), v3(basis.fwd));
@@ -1121,8 +1173,8 @@ mod mark_tests {
         let band = outline_edge_band_from_ring(&ring, project.board.thickness);
         assert_eq!(
             band.indices.len() / 6,
-            ring.len(),
-            "each outer segment gets one band wall, including on a notched outline"
+            ring.len() * 3,
+            "each outer segment gets a side wall and top and bottom rims"
         );
         Ok(())
     }
@@ -1146,7 +1198,7 @@ mod mark_tests {
         let outer_edges = 4;
         assert_eq!(
             band.indices.len() / 6,
-            outer_edges,
+            outer_edges * 3,
             "only the rectangular outer rim gets the gold band, not hole rims"
         );
         Ok(())
@@ -1184,7 +1236,7 @@ mod mark_tests {
         let band = outline_edge_band_from_ring(ring, project.board.thickness);
         assert_eq!(
             band.indices.len() / 6,
-            ring.len(),
+            ring.len() * 3,
             "the band follows every segment of the carved outer ring"
         );
         Ok(())
