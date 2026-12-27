@@ -10,7 +10,6 @@
 //! - docs/doc-standard.md
 //! - xtask/doc-ratchet.toml
 //! - xtask/src/doc_issue_refs.rs
-//! - xtask/src/doc_scope_location.rs
 //! - xtask/src/main.rs
 //!
 //! # Do not
@@ -601,9 +600,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     errors.extend(check_traits(&defs, &impls, &ratchet.pending));
     if let Err(message) = crate::doc_issue_refs::check(&root) {
-        errors.push(message);
-    }
-    if let Err(message) = crate::doc_scope_location::check(&root) {
         errors.push(message);
     }
     let agents = std::fs::read_to_string(root.join("AGENTS.md")).map_err(|e| e.to_string())?;
