@@ -95,6 +95,16 @@ pub(crate) struct Installed {
     pub(crate) category: String,
 }
 
+/// `library.import_online` params waiting on Replace / Keep both / Cancel.
+#[derive(Clone)]
+struct ImportConflictPending {
+    sku: String,
+    params: Value,
+    /// Engine field: `symbol` or `footprint`.
+    clash_what: String,
+    clash_name: String,
+}
+
 /// Browser state: the filters, the last installed answer, and the drawings.
 pub(crate) struct Dock {
     /// Seconds of silence before a request goes out; tests lower it.
@@ -154,7 +164,7 @@ pub(crate) struct Dock {
     dragged: Option<Card>,
     pending: Option<Pending>,
     /// Parameters for `library.import_online`, waiting on a name clash choice.
-    import_conflict: Option<(String, Value)>,
+    import_conflict: Option<ImportConflictPending>,
     /// Last successful `library.import_online` parameters per open-library sku.
     online_import_params: BTreeMap<String, Value>,
 }
@@ -2699,9 +2709,14 @@ impl App {
             });
         let result = match outcome {
             Ok(v) => v.pointer("/result").cloned().unwrap_or(Value::Null),
-            Err(e) if e.import_name_conflict() => {
-                self.dock.import_conflict = Some((sku.to_owned(), params));
-                self.message = t!("library.dock.import_conflict.hint", name = name);
+            Err(e) if let Some((what, clash_name)) = e.import_name_conflict_detail() => {
+                self.dock.import_conflict = Some(ImportConflictPending {
+                    sku: sku.to_owned(),
+                    params,
+                    clash_what: what.to_owned(),
+                    clash_name: clash_name.to_owned(),
+                });
+                self.message = t!("library.dock.import_conflict.hint", name = clash_name);
                 return;
             }
             Err(e) => {
@@ -2762,10 +2777,22 @@ impl App {
 
     /// The choice window when an import would overwrite another part with the same name.
     fn dock_import_conflict_window(&mut self, ctx: &egui::Context) {
-        let Some((sku, params)) = self.dock.import_conflict.clone() else {
+        let Some(pending) = self.dock.import_conflict.clone() else {
             return;
         };
-        let name = Self::dock_import_name(&params).to_owned();
+        let body = if pending.clash_what == "footprint" {
+            t!(
+                "library.dock.import_conflict.body_footprint",
+                name = pending.clash_name
+            )
+        } else {
+            t!(
+                "library.dock.import_conflict.body",
+                name = pending.clash_name
+            )
+        };
+        let sku = pending.sku;
+        let params = pending.params;
         let mut open = true;
         let mut picked = None::<&'static str>;
         egui::Window::new(t!("library.dock.import_conflict.title"))
@@ -2774,7 +2801,7 @@ impl App {
             .open(&mut open)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label(t!("library.dock.import_conflict.body", name = name));
+                ui.label(body);
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if crate::ui_kit::button::secondary_button(

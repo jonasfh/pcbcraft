@@ -107,6 +107,14 @@ impl Error {
     pub fn import_name_conflict(&self) -> bool {
         matches!(self, Error::ImportNameConflict { .. })
     }
+
+    /// The clashing library item when `import_name_conflict()` is true.
+    pub fn import_name_conflict_detail(&self) -> Option<(&str, &str)> {
+        match self {
+            Error::ImportNameConflict { what, name } => Some((what, name)),
+            _ => None,
+        }
+    }
 }
 impl From<String> for Error {
     fn from(s: String) -> Self {

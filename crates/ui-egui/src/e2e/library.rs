@@ -2203,18 +2203,16 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
         "keep both adds the part under a new name: {names:?}"
     );
     let count = app.project.library.symbols.len();
-    tap_id(&ctx, &mut app, R_SMALL_CARD)?;
-    frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::PointerMoved(egui::pos2(720.0, 320.0))],
-        egui::Modifiers::NONE,
-    );
+    app.change_tab(Tab::Library);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let pos = control_center(&ctx, &mut app, R_SMALL_CARD)?;
+    double_click_at(&ctx, &mut app, pos)?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_id(&ctx, &mut app, "button:Import")?;
     wait_online_worker(&ctx, &mut app);
     assert!(
         app.message.contains("already"),
-        "a second import from the Library tab is idempotent: {}",
+        "a second import from the Library tab toolbar is idempotent: {}",
         app.message
     );
     assert_eq!(

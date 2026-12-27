@@ -561,6 +561,16 @@ impl App {
         }
     }
 
+    /// True when Import should run for this open-library online card in the Library tab.
+    fn library_online_import_enabled(&self, card: &Card) -> bool {
+        match card {
+            Card::Online(p, _) if p.source == pcbcraft_library::open_library::SOURCE_NAME => {
+                !self.online_part_imported(&p.sku, &p.mpn, None)
+            }
+            _ => false,
+        }
+    }
+
     /// The card of the part the centre is showing, if one is.
     pub(crate) fn library_showing(&self) -> Option<Card> {
         match self.libws.active {
@@ -824,17 +834,20 @@ impl App {
                     &card,
                     Card::Online(p, _)
                         if p.source == pcbcraft_library::open_library::SOURCE_NAME
-                ) && secondary_button(
-                    ui,
-                    None,
-                    &t!("libws.import"),
-                    &t!("library.dock.import_online.tip"),
-                    Size::Large,
-                    true,
-                )
-                .clicked()
-                {
-                    self.dock_import_card(ui.ctx(), &card);
+                ) {
+                    let can_import = self.library_online_import_enabled(&card);
+                    if secondary_button(
+                        ui,
+                        None,
+                        &t!("libws.import"),
+                        &t!("library.dock.import_online.tip"),
+                        Size::Large,
+                        can_import,
+                    )
+                    .clicked()
+                    {
+                        self.dock_import_card(ui.ctx(), &card);
+                    }
                 }
                 if primary_button(
                     ui,
@@ -994,17 +1007,20 @@ impl App {
                             &card,
                             Card::Online(p, _)
                                 if p.source == pcbcraft_library::open_library::SOURCE_NAME
-                        ) && secondary_button(
-                            ui,
-                            None,
-                            &t!("libws.import"),
-                            &t!("library.dock.import_online.tip"),
-                            Size::Normal,
-                            true,
-                        )
-                        .clicked()
-                        {
-                            self.dock_import_card(ui.ctx(), &card);
+                        ) {
+                            let can_import = self.library_online_import_enabled(&card);
+                            if secondary_button(
+                                ui,
+                                None,
+                                &t!("libws.import"),
+                                &t!("library.dock.import_online.tip"),
+                                Size::Normal,
+                                can_import,
+                            )
+                            .clicked()
+                            {
+                                self.dock_import_card(ui.ctx(), &card);
+                            }
                         }
                     }
                 }

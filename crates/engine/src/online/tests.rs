@@ -129,6 +129,29 @@ fn import_online_twice_is_a_no_op() -> Result<(), Error> {
 }
 
 #[test]
+fn import_online_refuses_a_different_footprint_with_the_same_name() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.execute("library.import_online", import_params()?, None)?;
+    let before = s.project.library.clone();
+    let mut params = import_params()?;
+    let mut other = footprint()?;
+    other.description = "Different package".into();
+    params["footprint"] =
+        serde_json::to_value(&other).map_err(|e| Error::Invalid(e.to_string()))?;
+    let err = s
+        .execute("library.import_online", params, None)
+        .err()
+        .ok_or_else(missing)?;
+    let (what, name) = err
+        .import_name_conflict_detail()
+        .ok_or("expected a name clash")?;
+    assert_eq!(what, "footprint");
+    assert_eq!(name, "R_0805_2012Metric");
+    assert_eq!(s.project.library, before);
+    Ok(())
+}
+
+#[test]
 fn import_online_refuses_a_different_part_with_the_same_name() -> Result<(), Error> {
     let mut s = Session::default();
     s.execute("library.import_online", import_params()?, None)?;
