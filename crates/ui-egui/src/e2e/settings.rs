@@ -528,6 +528,31 @@ fn a_newcomer_decides_how_much_the_assistant_may_change() -> Result<(), String> 
 }
 
 #[test]
+fn a_newcomer_picks_the_ollama_preset_and_reads_the_context_size_note() -> Result<(), String> {
+    let mut app = fresh();
+    let ctx = egui::Context::default();
+    app.open_preferences(crate::preferences::TAB_ASSISTANT);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Add connection")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_id(&ctx, &mut app, "combobox:Start from")?;
+    tap_id(&ctx, &mut app, "button:llama.cpp server")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_id(&ctx, &mut app, "combobox:Start from")?;
+    tap_id(&ctx, &mut app, "button:Ollama")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "PARAMETER num_ctx")?,
+        "the context size warning is painted under the preset list"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "http://localhost:11434/v1")?,
+        "the Ollama address is shown in the form"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_opens_the_keys_page_to_pick_tool_keys() -> Result<(), String> {
     let mut app = fresh();
     let ctx = egui::Context::default();

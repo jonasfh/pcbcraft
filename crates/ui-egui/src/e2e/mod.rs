@@ -106,6 +106,7 @@ mod shell;
 mod showcase;
 mod showcase_schematic_layout;
 mod silk_visibility;
+mod sim;
 mod sourcing;
 mod symbol_body;
 mod toolbar;
