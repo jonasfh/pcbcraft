@@ -368,7 +368,7 @@ fn candidates_around(
 ) -> Result<Vec<Value>, Error> {
     let mut raw = Vec::new();
     for angle in ANGLES {
-        let rad = angle.to_rad();
+        let rad = angle.to_radians();
         let dx = max_dist * rad.cos();
         let dy = max_dist * rad.sin();
         let centre = Point::new(anchor.point.x + dx, anchor.point.y + dy);
@@ -430,7 +430,7 @@ fn edge_candidates(p: &Project, satellite: Id) -> Result<Vec<Value>, Error> {
         )));
     }
     let fp = component_footprint(p, satellite)?;
-    let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::MAX, f64::MAX, 0.0, 0.0);
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::MAX, f64::MAX, 0.0_f64, 0.0_f64);
     for pad in &fp.pads {
         let Some(center) = fp.pad_position(&pad.number) else {
             continue;
