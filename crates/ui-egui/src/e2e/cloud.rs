@@ -67,6 +67,30 @@ impl CloudBackend for CloudLog {
                 into: *into,
                 bytes: sample_bytes().map_err(Fault::Refused),
             }),
+            Job::Write { uid, entry, .. } => {
+                let saved = if entry.writable {
+                    Ok(entry.clone())
+                } else {
+                    Err(Fault::Refused("reading only".to_owned()))
+                };
+                Some(Event::Saved {
+                    uid: *uid,
+                    entry: saved,
+                })
+            }
+            Job::Create {
+                uid, folder, name, ..
+            } => {
+                let path = if folder.is_empty() {
+                    format!("/mine/{name}")
+                } else {
+                    format!("{folder}/{name}")
+                };
+                Some(Event::Saved {
+                    uid: *uid,
+                    entry: Ok(entry(&path, true, None)),
+                })
+            }
             _ => None,
         };
         if let Ok(mut log) = self.jobs.lock() {
@@ -284,7 +308,7 @@ fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), Stri
 
 #[test]
 fn a_read_only_shared_design_saves_as_a_copy() -> Result<(), String> {
-    let (mut app, ctx, _share, _cloud) = app_with_cloud()?;
+    let (mut app, ctx, _share, cloud) = app_with_cloud()?;
     let theirs = entry("/shared/team.pcbcraft", false, Some("Owner"));
     open_entry(&mut app, theirs, None);
     pumped(&mut app, &ctx);
@@ -302,9 +326,59 @@ fn a_read_only_shared_design_saves_as_a_copy() -> Result<(), String> {
             app.message
         ));
     }
+    for _ in 0..12 {
+        pumped(&mut app, &ctx);
+    }
+    tap_named_holding(
+        &ctx,
+        &mut app,
+        "Button Save to the cloud",
+        egui::Modifiers::NONE,
+    )?;
+    for _ in 0..24 {
+        pumped(&mut app, &ctx);
+    }
+    let jobs = cloud
+        .jobs
+        .lock()
+        .map_err(|_| "cloud job log unavailable".to_string())?;
+    if jobs.iter().any(|job| {
+        matches!(
+            job,
+            Job::Write { entry, .. } if entry.path.contains("/shared/team")
+        )
+    }) {
+        return Err("Save as a copy must not overwrite the read-only shared file".into());
+    }
+    if !jobs.iter().any(|job| matches!(job, Job::Create { .. })) {
+        return Err("Save as a copy should upload under a new cloud name".into());
+    }
+    drop(jobs);
+    let origin = craft_ui::cloud::origin(&app)
+        .ok_or("after Save as a copy the design should have a writable cloud target")?;
+    if !origin.entry.writable || origin.entry.path.contains("/shared/team") {
+        return Err("the saved copy must not stay on the read-only share path".into());
+    }
     app.tool_call("new_design", serde_json::json!({}));
     if craft_ui::cloud::origin(&app).is_some() {
         return Err("a new design must not keep the old cloud entry".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn sharing_stays_off_the_menu_without_a_cloud_design() -> Result<(), String> {
+    let (mut app, ctx, _share, _cloud) = app_with_cloud()?;
+    pumped(&mut app, &ctx);
+    if app.cloud_share_document_id().is_some() {
+        return Err("a local design should not look like a cloud document".into());
+    }
+    crate::authoring::tests::tap(&ctx, &mut app, "File")?;
+    if crate::authoring::tests::tap(&ctx, &mut app, "Share…").is_ok() {
+        return Err(
+            "File > Share should stay off the menu until the open design is stored in the cloud"
+                .into(),
+        );
     }
     Ok(())
 }

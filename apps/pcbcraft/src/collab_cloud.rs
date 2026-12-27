@@ -1,5 +1,9 @@
 //! CollabCraft cloud and share workers for the desktop shell.
 //!
+//! The service URL comes from `service_url_from` in `pcbcraft_ui_egui::cloud`.
+//! When more than one environment variable is set, the first wins in this
+//! order: `COLLABCRAFT_URL`, then `PCBCRAFT_CLOUD_URL`, then `CRAFT_CLOUD_URL`.
+//!
 //! # Dependencies
 //! - Cargo.toml (`craft-cloud-client`, `collabcraft-share`, `craft-ui` workspace pins)
 //!
