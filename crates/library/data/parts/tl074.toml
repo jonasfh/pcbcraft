@@ -20,186 +20,173 @@ vdd_max = "36 V"
 [[package]]
 id = "dip14"
 label = "DIP-14"
-land_pattern_family = "dip"
-pitch_mm = 2.54
 pin_count = 14
-row_spacing_mm = 7.62
 body_length_mm = 19.05
 body_width_mm = 6.35
+pinout = "connection diagrams, page 3"
+drawing = "N package drawing, page 3"
+
+[package.land]
+style = "dip"
+pitch_mm = 2.54
+span_mm = 7.62
+pad_width_mm = 1.6
+drill_mm = 0.8
+basis = "derived"
 
 [[package.pin]]
 number = "1"
 name = "OUT1"
 kind = "output"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "2"
 name = "IN1-"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "3"
 name = "IN1+"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "4"
 name = "V+"
 kind = "power_in"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "5"
 name = "IN2+"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "6"
 name = "IN2-"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "7"
 name = "OUT2"
 kind = "output"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "8"
 name = "OUT3"
 kind = "output"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "9"
 name = "IN3-"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "10"
 name = "IN3+"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "11"
 name = "V-"
 kind = "power_in"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "12"
 name = "IN4+"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "13"
 name = "IN4-"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "14"
 name = "OUT4"
 kind = "output"
-datasheet_page = "3"
 
 [[package]]
 id = "soic14"
 label = "SOIC-14"
-land_pattern_family = "soic"
-pitch_mm = 1.27
 pin_count = 14
-body_width_mm = 3.9
 body_length_mm = 8.7
+body_width_mm = 3.9
+pinout = "connection diagrams, page 3"
+drawing = "D package drawing, page 3"
+
+[package.land]
+style = "dual"
+pitch_mm = 1.27
+span_mm = 5.4
+pad_width_mm = 0.6
+pad_length_mm = 1.55
+basis = "derived"
 
 [[package.pin]]
 number = "1"
 name = "OUT1"
 kind = "output"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "2"
 name = "IN1-"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "3"
 name = "IN1+"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "4"
 name = "V+"
 kind = "power_in"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "5"
 name = "IN2+"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "6"
 name = "IN2-"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "7"
 name = "OUT2"
 kind = "output"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "8"
 name = "OUT3"
 kind = "output"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "9"
 name = "IN3-"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "10"
 name = "IN3+"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "11"
 name = "V-"
 kind = "power_in"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "12"
 name = "IN4+"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "13"
 name = "IN4-"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "14"
 name = "OUT4"
 kind = "output"
-datasheet_page = "3"

@@ -90,29 +90,77 @@ pub struct PackageVariant {
     pub id: String,
     /// Label shown when picking a package.
     pub label: String,
-    /// IPC land pattern family name passed to `generate_footprint`.
-    pub land_pattern_family: String,
-    /// Pad pitch in millimetres.
-    pub pitch_mm: f64,
     /// Number of pins on this package.
     pub pin_count: u32,
-    /// Row spacing for dual-row packages, in millimetres.
-    #[serde(default)]
-    pub row_spacing_mm: f64,
     /// Nominal body length for the land pattern calculator.
-    #[serde(default)]
     pub body_length_mm: f64,
     /// Nominal body width for the land pattern calculator.
-    #[serde(default)]
     pub body_width_mm: f64,
-    /// Nominal lead width for the land pattern calculator.
-    #[serde(default)]
-    pub lead_width_mm: f64,
-    /// Nominal lead diameter for round leads, in millimetres.
-    #[serde(default)]
-    pub lead_diameter_mm: f64,
+    /// Datasheet figure or table and page the pin list was read from.
+    pub pinout: String,
+    /// Datasheet package drawing and page the dimensions were read from.
+    pub drawing: String,
+    /// Pad arrangement and sizes.
+    pub land: LandPattern,
     /// Pin names and kinds for this variant only.
     pub pin: Vec<PackagePin>,
+}
+
+/// Pad arrangement, seen from the top of the board with +y up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LandStyle {
+    /// Through-hole, two rows, numbered counterclockwise from bottom left.
+    Dip,
+    /// Surface mount, two rows, numbered counterclockwise from bottom left.
+    Dual,
+    /// Surface mount, four sides, pin 1 at the top of the left side.
+    Quad,
+    /// Through-hole, one row, numbered left to right.
+    Single,
+    /// Three leads below and the tab (pad 4) above.
+    Sot223,
+    /// Three leads below, two above; pin 4 sits above pin 3.
+    Sot25,
+}
+
+/// Where the pad sizes come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LandBasis {
+    /// The maker's recommended land pattern.
+    Maker,
+    /// Computed from the maker's lead dimensions; the datasheet gives no land pattern.
+    Derived,
+}
+
+/// Pad sizes and spacing in millimetres.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LandPattern {
+    /// Pad arrangement.
+    pub style: LandStyle,
+    /// Distance between neighbouring pads.
+    pub pitch_mm: f64,
+    /// Centre to centre distance of opposite pad rows; zero for one row.
+    #[serde(default)]
+    pub span_mm: f64,
+    /// Pad size along the pin row (the pad diameter for through-hole).
+    pub pad_width_mm: f64,
+    /// Pad size away from the body; surface mount only.
+    #[serde(default)]
+    pub pad_length_mm: f64,
+    /// Hole diameter for through-hole pads.
+    #[serde(default)]
+    pub drill_mm: f64,
+    /// Tab pad size along the row.
+    #[serde(default)]
+    pub tab_width_mm: f64,
+    /// Tab pad size away from the body.
+    #[serde(default)]
+    pub tab_length_mm: f64,
+    /// Where the pad sizes come from.
+    pub basis: LandBasis,
 }
 
 /// One pin on a package variant.
@@ -125,9 +173,6 @@ pub struct PackagePin {
     pub name: String,
     /// Electrical kind used when filling symbol pin types.
     pub kind: PinKind,
-    /// Optional datasheet page reference for the pin.
-    #[serde(default)]
-    pub datasheet_page: String,
 }
 
 fn bad(message: impl Into<String>) -> String {
@@ -161,6 +206,12 @@ pub fn validate_part_file(file: &PartFile) -> Result<(), String> {
     for pkg in &file.package {
         if pkg.id.is_empty() || pkg.label.is_empty() {
             return Err(bad("package needs id and label"));
+        }
+        if pkg.pinout.trim().is_empty() || pkg.drawing.trim().is_empty() {
+            return Err(bad(format!(
+                "package {} needs its pinout and drawing citations",
+                pkg.id
+            )));
         }
         if pkg.pin.len() != pkg.pin_count as usize {
             return Err(bad(format!(

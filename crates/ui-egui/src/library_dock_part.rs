@@ -37,11 +37,6 @@ impl BuiltinPartState {
         self.open.as_deref()
     }
 
-    #[cfg(test)]
-    pub(crate) fn package_for_test(&self) -> &str {
-        &self.package_id
-    }
-
     pub(crate) fn is_open(&self, id: &str) -> bool {
         self.open.as_deref() == Some(id)
     }
@@ -73,8 +68,8 @@ pub(crate) fn builtin_part_rows(query: &str) -> Vec<BuiltinPartRow> {
             _ => "microcontroller mcu pic",
         };
         let hay = format!(
-            "{} {} {} {family}",
-            entry.mpn, entry.manufacturer, entry.description
+            "{} {} {} {} {family}",
+            entry.mpn, entry.manufacturer, entry.description, entry.keywords
         )
         .to_lowercase();
         if !q.is_empty() && !hay.contains(&q) {
@@ -145,6 +140,12 @@ impl App {
             });
         });
         let pkg_id = self.dock.builtin_part.package_id.clone();
+        let label = file
+            .package
+            .iter()
+            .find(|p| p.id == pkg_id)
+            .map(|p| p.label.clone())
+            .unwrap_or_default();
         let made = generate_builtin_part(&file, &pkg_id);
         match &made {
             Ok(part) => {
@@ -153,7 +154,7 @@ impl App {
                         egui::RichText::new(t!(
                             "library.dock.part.makes",
                             mpn = part.mpn,
-                            package = pkg_id
+                            package = label
                         ))
                         .strong(),
                     )
@@ -226,6 +227,16 @@ mod tests {
             rows.iter().all(|r| r.detail.contains("DIP")),
             "each row names at least one DIP package"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_search_narrows_the_built_in_rows() -> Result<(), String> {
+        let found: Vec<String> = builtin_part_rows("7805")
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(found, vec!["lm7805".to_owned()]);
         Ok(())
     }
 

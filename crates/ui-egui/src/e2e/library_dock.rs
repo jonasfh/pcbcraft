@@ -398,11 +398,13 @@ fn a_newcomer_picks_a_stack_height_for_a_board_to_board_series() -> Result<(), S
     Ok(())
 }
 
-#[test]
-fn builtin_part_open(row_id: &str) -> Result<(egui::Context, App), String> {
+/// Search for the part, so its row is on screen, then open it.
+fn builtin_part_open(mpn: &str, maker: &str) -> Result<(egui::Context, App), String> {
     let (ctx, mut app) = library_open();
+    let row_id = format!("button:{mpn}, {maker}");
+    app.part_search = mpn.to_owned();
     settle(&ctx, &mut app);
-    tap_id(&ctx, &mut app, row_id)?;
+    tap_id(&ctx, &mut app, &row_id)?;
     settle(&ctx, &mut app);
     assert!(
         app.dock.builtin_part.open_for_test().is_some(),
@@ -445,7 +447,7 @@ fn a_newcomer_places_a_dual_op_amp_from_the_builtin_catalog() -> Result<(), Stri
 
 #[test]
 fn a_newcomer_places_a_fixed_regulator_from_the_builtin_catalog() -> Result<(), String> {
-    let (ctx, mut app) = builtin_part_open("button:LM7805, Texas Instruments")?;
+    let (ctx, mut app) = builtin_part_open("LM7805", "Texas Instruments")?;
     assert!(
         paints_text(&ctx, &mut app, "Package")?,
         "the regulator opens its package choices"
@@ -477,7 +479,7 @@ fn a_newcomer_places_a_fixed_regulator_from_the_builtin_catalog() -> Result<(), 
 
 #[test]
 fn a_newcomer_places_a_pic_microcontroller_from_the_builtin_catalog() -> Result<(), String> {
-    let (ctx, mut app) = builtin_part_open("button:PIC16F628A, Microchip")?;
+    let (ctx, mut app) = builtin_part_open("PIC16F628A", "Microchip")?;
     assert!(
         paints_text(&ctx, &mut app, "Package")?,
         "the microcontroller opens its package choices"

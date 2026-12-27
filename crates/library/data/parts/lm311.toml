@@ -2,7 +2,7 @@ schema = 1
 
 [datasheet]
 url = "https://www.ti.com/lit/ds/symlink/lm311-n.pdf"
-revision = "SNOS017C"
+revision = "SNOSBJ1E"
 retrieved = "2026-12-27"
 
 [part]
@@ -20,114 +20,113 @@ vdd_max = "30 V"
 [[package]]
 id = "dip8"
 label = "DIP-8"
-land_pattern_family = "dip"
-pitch_mm = 2.54
 pin_count = 8
-row_spacing_mm = 7.62
 body_length_mm = 10.16
 body_width_mm = 6.35
+pinout = "connection diagrams and pin functions, page 3"
+drawing = "NS package drawing, page 3"
+
+[package.land]
+style = "dip"
+pitch_mm = 2.54
+span_mm = 7.62
+pad_width_mm = 1.6
+drill_mm = 0.8
+basis = "derived"
 
 [[package.pin]]
 number = "1"
-name = "BALANCE"
-kind = "passive"
-datasheet_page = "3"
+name = "GND"
+kind = "power_in"
 
 [[package.pin]]
 number = "2"
-name = "IN-"
+name = "IN+"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "3"
-name = "IN+"
+name = "IN-"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "4"
 name = "V-"
 kind = "power_in"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "5"
 name = "BALANCE"
 kind = "passive"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "6"
-name = "COL OUT"
-kind = "open_collector"
-datasheet_page = "3"
+name = "BALANCE/STROBE"
+kind = "passive"
 
 [[package.pin]]
 number = "7"
-name = "V+"
-kind = "power_in"
-datasheet_page = "3"
+name = "OUTPUT"
+kind = "open_collector"
 
 [[package.pin]]
 number = "8"
-name = "NC"
-kind = "no_connect"
-datasheet_page = "3"
+name = "V+"
+kind = "power_in"
 
 [[package]]
 id = "soic8"
 label = "SOIC-8"
-land_pattern_family = "soic"
-pitch_mm = 1.27
 pin_count = 8
-body_width_mm = 3.9
 body_length_mm = 4.9
+body_width_mm = 3.9
+pinout = "connection diagrams and pin functions, page 3"
+drawing = "D package drawing, page 3"
+
+[package.land]
+style = "dual"
+pitch_mm = 1.27
+span_mm = 5.4
+pad_width_mm = 0.6
+pad_length_mm = 1.55
+basis = "derived"
 
 [[package.pin]]
 number = "1"
-name = "BALANCE"
-kind = "passive"
-datasheet_page = "3"
+name = "GND"
+kind = "power_in"
 
 [[package.pin]]
 number = "2"
-name = "IN-"
+name = "IN+"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "3"
-name = "IN+"
+name = "IN-"
 kind = "analog"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "4"
 name = "V-"
 kind = "power_in"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "5"
 name = "BALANCE"
 kind = "passive"
-datasheet_page = "3"
 
 [[package.pin]]
 number = "6"
-name = "COL OUT"
-kind = "open_collector"
-datasheet_page = "3"
+name = "BALANCE/STROBE"
+kind = "passive"
 
 [[package.pin]]
 number = "7"
-name = "V+"
-kind = "power_in"
-datasheet_page = "3"
+name = "OUTPUT"
+kind = "open_collector"
 
 [[package.pin]]
 number = "8"
-name = "NC"
-kind = "no_connect"
-datasheet_page = "3"
+name = "V+"
+kind = "power_in"

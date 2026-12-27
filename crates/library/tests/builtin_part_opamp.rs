@@ -1,96 +1,125 @@
+//! Pin tables and pad layouts of the built-in op amps and comparators, typed from the datasheets.
 use pcbcraft_library::{
-    auto_fill, builtin_ids, generate_builtin_part, load_builtin, parse_part_file,
-    validate_pin_pad_map,
+    GeneratedBuiltinPart, auto_fill, builtin_ids, generate_builtin_part, load_builtin,
+    parse_part_file, validate_pin_pad_map,
 };
 
-fn every_package_maps(id: &str) -> Result<(), String> {
-    let file = load_builtin(id)?;
-    for pkg in &file.package {
-        let made = generate_builtin_part(&file, &pkg.id)?;
-        let map = auto_fill(&made.symbol, &made.footprint);
-        let findings = validate_pin_pad_map(&made.symbol, &made.footprint, &map);
-        if !findings.is_empty() {
-            return Err(format!(
-                "{id} package {}: pin pad findings: {:?}",
-                pkg.id, findings
-            ));
-        }
-        for pin in &made.symbol.pins {
-            if pin.electrical_type.is_empty() {
-                return Err(format!(
-                    "{id} package {} pin {} has no electrical type",
-                    pkg.id, pin.number
-                ));
-            }
-        }
-    }
+fn make(id: &str, package: &str) -> Result<GeneratedBuiltinPart, String> {
+    generate_builtin_part(&load_builtin(id)?, package)
+}
+
+/// `names` lists pin 1 first.
+fn assert_pinout(id: &str, package: &str, names: &str) -> Result<(), String> {
+    let part = make(id, package)?;
+    let got: Vec<String> = part
+        .symbol
+        .pins
+        .iter()
+        .map(|p| format!("{}={}", p.number, p.name))
+        .collect();
+    let want: Vec<String> = names
+        .split_whitespace()
+        .enumerate()
+        .map(|(i, name)| format!("{}={name}", i + 1))
+        .collect();
+    assert_eq!(got, want, "{id} {package}");
+    let map = auto_fill(&part.symbol, &part.footprint);
+    let findings = validate_pin_pad_map(&part.symbol, &part.footprint, &map);
+    assert!(findings.is_empty(), "{id} {package}: {findings:?}");
     Ok(())
 }
 
-const OPAMP_PARTS: &[&str] = &[
-    "lm741", "tl071", "lm358", "tl072", "lm324", "tl074", "lm393", "lm311",
-];
+// SNOSBJ1E, connection diagrams and pin functions, page 3.
+const LM311: &str =
+    "GND IN+ IN- V- BALANCE BALANCE/STROBE OUTPUT V+";
+
+// SLOS080W, connection diagrams, page 3.
+const TL071: &str = "NC IN- IN+ V- NC OUT V+ NC";
+
+// SLOS002I, connection diagrams, page 3.
+const LM741: &str = "OFFSET N1 IN- IN+ V- OFFSET N2 OUT V+ NC";
+
+// SLOS068W, connection diagrams, page 3.
+const LM358: &str = "OUTA INA- INA+ GND INB+ INB- OUTB VCC";
+
+// SLOS080D, connection diagrams, page 3.
+const TL072: &str = "OUTA INA- INA+ V- INB+ INB- OUTB V+";
+
+// SNOA992B, connection diagrams, page 3.
+const LM393: &str = "OUTA INA- INA+ GND INB+ INB- OUTB VCC";
+
+// SLOS066W, connection diagrams, page 3.
+const LM324: &str = "OUT1 IN1- IN1+ VCC IN2+ IN2- OUT2 OUT3 IN3- IN3+ GND IN4+ IN4- OUT4";
+
+// SLOS080D, connection diagrams, page 3.
+const TL074: &str = "OUT1 IN1- IN1+ V+ IN2+ IN2- OUT2 OUT3 IN3- IN3+ V- IN4+ IN4- OUT4";
 
 #[test]
-fn lm741_symbol_pins_match_footprint_pads_on_every_package() -> Result<(), String> {
-    every_package_maps("lm741")
+fn lm311_pins_match_snosbj1e_on_every_package() -> Result<(), String> {
+    assert_pinout("lm311", "dip8", LM311)?;
+    assert_pinout("lm311", "soic8", LM311)
 }
 
 #[test]
-fn tl071_symbol_pins_match_footprint_pads_on_every_package() -> Result<(), String> {
-    every_package_maps("tl071")
+fn tl071_pins_mark_nc_where_slos080w_says_so() -> Result<(), String> {
+    assert_pinout("tl071", "dip8", TL071)?;
+    assert_pinout("tl071", "soic8", TL071)
 }
 
 #[test]
-fn lm358_symbol_pins_match_footprint_pads_on_every_package() -> Result<(), String> {
-    every_package_maps("lm358")
+fn lm741_pins_carry_the_datasheet_names() -> Result<(), String> {
+    assert_pinout("lm741", "dip8", LM741)?;
+    assert_pinout("lm741", "soic8", LM741)
 }
 
 #[test]
-fn tl072_symbol_pins_match_footprint_pads_on_every_package() -> Result<(), String> {
-    every_package_maps("tl072")
+fn lm358_pins_carry_the_datasheet_names() -> Result<(), String> {
+    assert_pinout("lm358", "dip8", LM358)?;
+    assert_pinout("lm358", "soic8", LM358)
 }
 
 #[test]
-fn lm324_symbol_pins_match_footprint_pads_on_every_package() -> Result<(), String> {
-    every_package_maps("lm324")
+fn tl072_pins_carry_the_datasheet_names() -> Result<(), String> {
+    assert_pinout("tl072", "dip8", TL072)?;
+    assert_pinout("tl072", "soic8", TL072)
 }
 
 #[test]
-fn tl074_symbol_pins_match_footprint_pads_on_every_package() -> Result<(), String> {
-    every_package_maps("tl074")
+fn lm393_pins_carry_the_datasheet_names() -> Result<(), String> {
+    assert_pinout("lm393", "dip8", LM393)?;
+    assert_pinout("lm393", "soic8", LM393)
 }
 
 #[test]
-fn lm393_symbol_pins_match_footprint_pads_on_every_package() -> Result<(), String> {
-    every_package_maps("lm393")
+fn lm324_pins_carry_the_datasheet_names() -> Result<(), String> {
+    assert_pinout("lm324", "dip14", LM324)?;
+    assert_pinout("lm324", "soic14", LM324)
 }
 
 #[test]
-fn lm311_symbol_pins_match_footprint_pads_on_every_package() -> Result<(), String> {
-    every_package_maps("lm311")
+fn tl074_pins_carry_the_datasheet_names() -> Result<(), String> {
+    assert_pinout("tl074", "dip14", TL074)?;
+    assert_pinout("tl074", "soic14", TL074)
 }
 
 #[test]
 fn an_opamp_part_file_without_a_datasheet_url_is_refused() -> Result<(), String> {
-    let mut text = include_str!("../data/parts/lm358.toml").to_owned();
-    text = text.replace(
+    let text = include_str!("../data/parts/lm358.toml").replace(
         "url = \"https://www.ti.com/lit/ds/symlink/lm358.pdf\"",
         "url = \"\"",
     );
-    let parsed = parse_part_file(&text);
-    let Err(err) = parsed else {
-        return Err(format!(
-            "empty datasheet url must be refused, got {:?}",
-            parsed.ok()
-        ));
+    let Err(said) = parse_part_file(&text) else {
+        return Err("empty datasheet url must be refused".into());
     };
-    assert!(err.contains("datasheet url"), "message names url");
+    assert!(said.contains("datasheet url"), "message names url");
     Ok(())
 }
 
 #[test]
 fn embedded_opamp_parts_use_the_analog_dock_category() -> Result<(), String> {
+    const OPAMP_PARTS: &[&str] = &[
+        "lm741", "tl071", "lm358", "tl072", "lm324", "tl074", "lm393", "lm311",
+    ];
     let ids: Vec<_> = builtin_ids().to_vec();
     for part in OPAMP_PARTS {
         assert!(ids.contains(part), "catalog lists {part}");
