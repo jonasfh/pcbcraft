@@ -221,7 +221,7 @@ mod tests {
     fn an_empty_search_lists_every_embedded_cited_part() -> Result<(), String> {
         let rows = builtin_part_rows("");
         let ids: Vec<_> = rows.iter().map(|r| r.id.as_str()).collect();
-        let expected: Vec<_> = pcbcraft_library::builtin_ids().iter().copied().collect();
+        let expected: Vec<_> = pcbcraft_library::builtin_ids().to_vec();
         assert_eq!(ids, expected, "catalog order matches embedded ids");
         assert!(
             rows.iter().all(|r| r.detail.contains("DIP")),
