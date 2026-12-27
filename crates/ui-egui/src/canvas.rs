@@ -1484,15 +1484,15 @@ impl App {
     ) {
         use crate::tour::anchor;
         anchor::anchor_rect(ui, &anchor::canvas_id(workspace), canvas);
-        if let Some((lo, hi)) = self.first_canvas_part_bounds(workspace) {
-            if let Some(screen) = world_bounds_to_screen(camera, canvas, lo, hi) {
-                anchor::anchor_rect(ui, &anchor::canvas_part_id(workspace), screen);
-            }
+        if let Some((lo, hi)) = self.first_canvas_part_bounds(workspace)
+            && let Some(screen) = world_bounds_to_screen(camera, canvas, lo, hi)
+        {
+            anchor::anchor_rect(ui, &anchor::canvas_part_id(workspace), screen);
         }
-        if let Some((lo, hi)) = self.first_canvas_net_bounds(workspace) {
-            if let Some(screen) = world_bounds_to_screen(camera, canvas, lo, hi) {
-                anchor::anchor_rect(ui, &anchor::canvas_net_id(workspace), screen);
-            }
+        if let Some((lo, hi)) = self.first_canvas_net_bounds(workspace)
+            && let Some(screen) = world_bounds_to_screen(camera, canvas, lo, hi)
+        {
+            anchor::anchor_rect(ui, &anchor::canvas_net_id(workspace), screen);
         }
     }
 
