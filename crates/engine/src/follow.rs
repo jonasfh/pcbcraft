@@ -6,14 +6,18 @@
 //!   a group move slides its wires instead of bending them part by part.
 //! - A new wire or label is recorded on the page the command names, else the
 //!   page of the pin or wire it was drawn from.
+//! - Deletes in a row are settled together, so a part and its wire can be
+//!   deleted in one batch.
 //!
 //! # Dependencies
 //! - crates/doc/src/wire_follow.rs (`Project::follow_moved_pins`)
+//! - crates/doc/src/wire_repair.rs (`Project::repair_schematic_wiring`)
 //!
 //! # Do not
 //! - Run the pass over a project import or replace; ids may be reused there.
 
 use super::*;
+use pcbcraft_doc::WiringRepair;
 
 /// True for a command that only changes where parts or their pins are.
 fn moves_parts(command: &str) -> bool {
@@ -29,6 +33,26 @@ fn moves_parts(command: &str) -> bool {
             | "label.move"
             | "power_port.move"
     )
+}
+
+/// How the wiring is repaired after `command`, when it needs to be.
+fn repair_of(command: &str, before: &Project, after: &Project) -> Option<WiringRepair> {
+    match command {
+        "object.delete" => Some(WiringRepair::Deleted),
+        "selection.paste"
+        | "object.duplicate"
+        | "schematic.import_sheet"
+        | "schematic.import_design_block" => Some(WiringRepair::Added),
+        _ => after
+            .components
+            .iter()
+            .any(|c| {
+                before
+                    .component(c.id)
+                    .is_some_and(|was| was.sheet != c.sheet)
+            })
+            .then_some(WiringRepair::Added),
+    }
 }
 
 /// The wiring of one batch, watched command by command.
@@ -68,11 +92,20 @@ impl Follow {
             return Ok(());
         }
         record_new(p, &command.params, known)?;
-        if moves_parts(&command.command) && following.is_some_and(moves_parts) {
+        let name = command.command.as_str();
+        if following.is_some_and(|after| {
+            moves_parts(name) && moves_parts(after) || name == "object.delete" && after == name
+        }) {
             return Ok(());
         }
         p.follow_moved_pins(&self.base, || allocate(next).map_err(|e| e.to_string()))
             .map_err(Error::Invalid)?;
+        if let Some(repair) = repair_of(name, &self.base, p) {
+            p.repair_schematic_wiring(&self.base, repair, || {
+                allocate(next).map_err(|e| e.to_string())
+            })
+            .map_err(Error::Invalid)?;
+        }
         if following.is_some() {
             self.base = p.clone();
         }
@@ -392,6 +425,97 @@ mod tests {
             )
             .is_err()
         );
+        Ok(())
+    }
+
+    fn breaks(s: &Session) -> usize {
+        pcbcraft_doc::schematic_wiring_breaks(&s.project).len()
+    }
+
+    fn net_on(s: &Session, id: Id, number: &str) -> Option<Id> {
+        s.project.pin(&pin_of(id, number)).and_then(|p| p.net)
+    }
+
+    #[test]
+    fn deleting_a_part_or_symbol_or_wire_leaves_nothing_loose() -> Result<(), Error> {
+        for victim in ["part", "symbol", "wire"] {
+            let mut s = Session::default();
+            let (r, wire, at) = wired(&mut s)?;
+            let symbol = s.project.labels.first().ok_or_else(missing)?.id;
+            assert_eq!(breaks(&s), 0, "{victim}");
+            let was = net_on(&s, r, "1");
+            assert!(was.is_some(), "{victim}");
+            let id = match victim {
+                "part" => r,
+                "symbol" => symbol,
+                _ => wire,
+            };
+            run(&mut s, "object.delete", json!({"id":id}))?;
+            assert_eq!(breaks(&s), 0, "{victim}");
+            match victim {
+                // The wire had only the deleted thing to stand on.
+                "part" => assert!(s.project.drawn_wires.is_empty()),
+                "wire" => assert_eq!(net_on(&s, r, "1"), None),
+                _ => {
+                    assert!(s.project.drawn_wires.is_empty());
+                    assert_eq!(net_on(&s, r, "1"), None);
+                }
+            }
+            s.undo()?;
+            assert_eq!(net_on(&s, r, "1"), was, "{victim} undo");
+            assert!(joins(&points(&s, wire)?, pin_at(&s, r, "1")?, at), "{victim}");
+            assert_eq!(breaks(&s), 0, "{victim} undo");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn deleting_a_part_and_its_wire_in_one_batch_works() -> Result<(), Error> {
+        let mut s = Session::default();
+        let (r, wire, _) = wired(&mut s)?;
+        s.batch(
+            &[r, wire].map(|id| Command {
+                command: "object.delete".into(),
+                params: json!({"id":id}),
+            }),
+            None,
+        )?;
+        assert!(s.project.drawn_wires.is_empty());
+        assert_eq!(breaks(&s), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn a_duplicate_or_paste_shows_what_it_is_connected_to() -> Result<(), Error> {
+        for command in ["object.duplicate", "selection.paste"] {
+            let mut s = Session::default();
+            let (r, _, _) = wired(&mut s)?;
+            if command == "object.duplicate" {
+                run(&mut s, command, json!({"ids":[r],"offset":{"x":30.0,"y":30.0}}))?;
+            } else {
+                let copied = run(&mut s, "selection.copy_text", json!({"ids":[r]}))?;
+                run(
+                    &mut s,
+                    command,
+                    json!({"text":copied["text"],"offset":{"x":30.0,"y":30.0}}),
+                )?;
+            }
+            assert_eq!(s.project.components.len(), 2, "{command}");
+            assert_eq!(breaks(&s), 0, "{command}");
+            let copy = s.project.components.last().ok_or_else(missing)?.id;
+            assert_eq!(net_on(&s, copy, "1"), net_on(&s, r, "1"), "{command}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn moving_a_part_to_another_page_leaves_both_pages_sound() -> Result<(), Error> {
+        let mut s = Session::default();
+        let page = id_of(&run(&mut s, "schematic.new_sheet", json!({"name":"Two"}))?)?;
+        let (r, _, _) = wired(&mut s)?;
+        run(&mut s, "schematic.move_component", json!({"id":r,"sheet":page}))?;
+        assert_eq!(breaks(&s), 0, "{:?}", s.project.drawn_wires);
+        assert!(net_on(&s, r, "1").is_some());
         Ok(())
     }
 }

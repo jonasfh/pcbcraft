@@ -231,31 +231,40 @@ impl Pen<'_> {
         outward(self.g, reference, number)
     }
 
-    /// A wire from a pin straight out for `len` grid steps; returns its end.
-    fn stub(&mut self, net: &str, reference: &str, number: &str, len: f64) -> Res<Point> {
+    /// A pin, the point `len` grid steps straight out from it, and the way out.
+    fn reach(&self, reference: &str, number: &str, len: f64) -> Res<(Point, Point, Point)> {
         let start = self.at(reference, number)?;
         let d = self.out(reference, number)?;
         let end = Point::new(start.x + d.x * len * GRID, start.y + d.y * len * GRID);
+        Ok((start, end, d))
+    }
+
+    /// A wire from a pin straight out for `len` grid steps; returns its end.
+    fn stub(&mut self, net: &str, reference: &str, number: &str, len: f64) -> Res<Point> {
+        let (start, end, _) = self.reach(reference, number, len)?;
         self.wire(net, &[start, end])?;
         Ok(end)
     }
 
-    /// Stub plus a net label sitting above its outer part.
+    /// Stub plus a net label sitting above its outer part. The wire ends on the
+    /// label's anchor, so no end is left in empty space.
     fn sig(&mut self, net: &str, reference: &str, number: &str, len: f64) -> Res<()> {
-        let end = self.stub(net, reference, number, len)?;
-        let d = self.out(reference, number)?;
+        let (start, end, d) = self.reach(reference, number, len)?;
         let w = net.chars().count() as f64 * CHAR_MM;
         let back = w / 2.0 + 1.27;
-        self.tag(net, Point::new(end.x - d.x * back, end.y))
+        let anchor = Point::new(end.x - d.x * back, end.y);
+        self.wire(net, &[start, anchor])?;
+        self.tag(net, anchor)
     }
 
-    /// Stub plus a page port that continues the line.
+    /// Stub plus a page port that continues the line: the wire ends on the port.
     fn off(&mut self, net: &str, reference: &str, number: &str, len: f64) -> Res<()> {
-        let end = self.stub(net, reference, number, len)?;
-        let d = self.out(reference, number)?;
+        let (start, end, d) = self.reach(reference, number, len)?;
         let w = (net.chars().count() + 2) as f64 * CHAR_MM;
         let push = w / 2.0 + 1.27;
-        self.port(net, Point::new(end.x + d.x * push, end.y))
+        let anchor = Point::new(end.x + d.x * push, end.y);
+        self.wire(net, &[start, anchor])?;
+        self.port(net, anchor)
     }
 
     /// A top or bottom pin whose supply symbol stands off to the side, clear of

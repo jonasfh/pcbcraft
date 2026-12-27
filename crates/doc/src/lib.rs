@@ -34,6 +34,8 @@ mod power_port;
 mod schematic_connections;
 mod schematic_wiring;
 mod wire_follow;
+mod wire_repair;
+pub use wire_repair::WiringRepair;
 pub use net_merge::NetMerge;
 pub use schematic_wiring::{SchematicWiringBreak, schematic_wiring_breaks};
 mod corner;

@@ -83,45 +83,108 @@ pub(crate) fn connection_points(p: &Project, paged: bool) -> Vec<ConnectionPoint
     out
 }
 
-/// True when `point` on `page` is held by a pin, symbol, label, port or wire
-/// vertex of `net` on that page.
-pub(crate) fn held_by_net(
-    p: &Project,
-    page: Id,
-    net: Option<Id>,
-    point: Point,
-    skip_wire: Option<Id>,
-) -> bool {
-    let anchors = connection_points(p, true);
-    if anchors.iter().any(|a| {
-        a.page == page
-            && (net.is_none() || a.net.is_none() || net == a.net)
-            && same_spot(a.at, point)
-    }) {
-        return true;
-    }
-    if net.is_none() {
-        return false;
-    }
-    let Some(net) = net else {
-        return false;
-    };
-    for w in &p.drawn_wires {
-        if Some(w.id) == skip_wire || w.net != Some(net) || p.schematic_drawn_wire_page(w) != page {
-            continue;
-        }
-        if w.points.iter().any(|q| same_spot(*q, point)) {
-            return true;
+/// The connection points and wire pages of one design, worked out once.
+pub(crate) struct Drawing<'a> {
+    project: &'a Project,
+    points: Vec<ConnectionPoint<'a>>,
+    /// The page of each drawn wire, in the order of `drawn_wires`.
+    wire_pages: Vec<Id>,
+    /// Junction dots as net, page and spot.
+    junctions: Vec<(Id, Id, Point)>,
+}
+
+impl<'a> Drawing<'a> {
+    pub(crate) fn new(project: &'a Project) -> Self {
+        Self {
+            project,
+            points: connection_points(project, true),
+            wire_pages: project
+                .drawn_wires
+                .iter()
+                .map(|w| project.schematic_drawn_wire_page(w))
+                .collect(),
+            junctions: project
+                .labels
+                .iter()
+                .filter(|l| l.kind == "junction")
+                .map(|l| (l.net, project.schematic_label_page(l), l.position))
+                .collect(),
         }
     }
-    for l in &p.labels {
-        if l.kind == "junction"
-            && l.net == net
-            && p.schematic_label_page(l) == page
-            && same_spot(l.position, point)
-        {
-            return true;
-        }
+
+    fn junction_at(&self, page: Id, net: Id, at: Point) -> bool {
+        self.junctions
+            .iter()
+            .any(|(n, p, q)| *n == net && *p == page && same_spot(*q, at))
     }
-    false
+
+    /// True when `at` on `page` is held by a pin, symbol, label, port or a
+    /// vertex of another wire of `net`. `dots` also counts a junction dot.
+    pub(crate) fn held(
+        &self,
+        page: Id,
+        net: Id,
+        at: Point,
+        skip_wire: Id,
+        dots: bool,
+    ) -> bool {
+        self.points
+            .iter()
+            .any(|a| a.page == page && a.net.is_none_or(|n| n == net) && same_spot(a.at, at))
+            || self
+                .project
+                .drawn_wires
+                .iter()
+                .zip(&self.wire_pages)
+                .any(|(w, on)| {
+                    w.id != skip_wire
+                        && *on == page
+                        && w.net == Some(net)
+                        && w.points.iter().any(|q| same_spot(*q, at))
+                })
+            || (dots && self.junction_at(page, net, at))
+    }
+
+    /// The page of the wire at `index` in `drawn_wires`.
+    pub(crate) fn wire_page(&self, index: usize) -> Id {
+        self.wire_pages.get(index).copied().unwrap_or(0)
+    }
+
+    /// True when the drawing shows pin `number` of `component`, at `at` on
+    /// `page`, joined to `net`.
+    pub(crate) fn pin_joined(
+        &self,
+        page: Id,
+        net: Id,
+        at: Point,
+        component: Id,
+        number: &str,
+    ) -> bool {
+        let wire_end = self
+            .project
+            .drawn_wires
+            .iter()
+            .zip(&self.wire_pages)
+            .any(|(w, on)| {
+                w.net == Some(net)
+                    && *on == page
+                    && [w.points.first(), w.points.last()]
+                        .iter()
+                        .any(|e| e.is_some_and(|e| same_spot(*e, at)))
+            });
+        wire_end
+            || self.points.iter().any(|a| {
+                let itself = matches!(
+                    a.owner,
+                    ConnectionOwner::Pin(c, n, _) if c == component && n == number
+                );
+                !itself && a.page == page && a.net == Some(net) && same_spot(a.at, at)
+            })
+            || self.junction_at(page, net, at)
+            || self.project.wires.iter().any(|w| {
+                w.net == net
+                    && (w.from.component == component && w.from.pin == number
+                        || w.to.component == component && w.to.pin == number)
+            })
+    }
 }

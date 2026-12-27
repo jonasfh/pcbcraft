@@ -273,12 +273,19 @@ impl Project {
                 continue;
             };
             let (start, end) = (hit(*first), hit(*last));
-            if let Some(m) = start.or(end)
-                && m.page != m.new_page
+            // A wire changes page only when both ends do; otherwise it stays
+            // and `repair_schematic_wiring` settles the end that left.
+            if let Some((a, b)) = start.zip(end)
+                && a.page != a.new_page
+                && a.new_page == b.new_page
             {
-                repaged.push((id, m.new_page));
+                repaged.push((id, a.new_page));
                 continue;
             }
+            let (start, end) = (
+                start.filter(|m| m.page == m.new_page),
+                end.filter(|m| m.page == m.new_page),
+            );
             if start.is_none() && end.is_none() {
                 continue;
             }

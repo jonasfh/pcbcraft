@@ -6,13 +6,13 @@
 //!   another pin on that net at the same spot.
 //!
 //! # Dependencies
-//! - crates/doc/src/schematic_connections.rs (`held_by_net`, `same_spot`)
+//! - crates/doc/src/schematic_connections.rs (`Drawing`)
 //! - crates/rules/src/lib.rs (`erc` lists each break in Findings)
 //!
 //! # Do not
-//! - Repair breaks here; editing commands and `follow_moved_pins` keep wiring sound.
+//! - Repair breaks here; `wire_follow.rs` and `wire_repair.rs` keep wiring sound.
 
-use crate::schematic_connections::{ConnectionOwner, connection_points, held_by_net, same_spot};
+use crate::schematic_connections::Drawing;
 use crate::{Id, Project};
 use pcbcraft_geom::Point;
 
@@ -43,45 +43,65 @@ fn pin_flagged_no_connect(p: &Project, component: Id, pin: &str) -> bool {
         .any(|f| f.pin.component == component && f.pin.pin == pin)
 }
 
+/// The words naming the pin of `net` closest to `at` on `page`.
+fn nearest_pin(p: &Project, page: Id, net: Id, at: Point) -> Option<String> {
+    p.components
+        .iter()
+        .filter(|c| c.sheet == page)
+        .flat_map(|c| c.pins.iter().map(move |pin| (c, pin)))
+        .filter(|(_, pin)| pin.net == Some(net))
+        .filter_map(|(c, pin)| {
+            let spot = c.pin_world_position(&pin.number, Some(pin.unit))?;
+            Some((spot.distance(at), c, pin))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, c, pin)| format!("{} pin {}", c.reference, pin.number))
+}
+
 /// Every break of the schematic wiring rules in `project`.
 pub fn schematic_wiring_breaks(project: &Project) -> Vec<SchematicWiringBreak> {
-    if project.rule_disabled("wire_loose_end") && project.rule_disabled("pin_not_joined") {
-        return vec![];
-    }
     let mut out = vec![];
-    if !project.rule_disabled("wire_loose_end") {
-        for wire in &project.drawn_wires {
-            let page = project.schematic_drawn_wire_page(wire);
-            let net = wire.net;
-            let (Some(first), Some(last)) = (wire.points.first(), wire.points.last()) else {
+    let loose = !project.rule_disabled("wire_loose_end");
+    let unjoined = !project.rule_disabled("pin_not_joined");
+    if !loose && !unjoined {
+        return out;
+    }
+    let drawing = Drawing::new(project);
+    if loose {
+        for (index, wire) in project.drawn_wires.iter().enumerate() {
+            // A wire with no net is plain drawing and connects nothing.
+            let Some(net) = wire.net else {
                 continue;
             };
-            for (end, label) in [(first, "start"), (last, "end")] {
-                if held_by_net(project, page, net, *end, Some(wire.id)) {
+            let page = drawing.wire_page(index);
+            for end in [wire.points.first(), wire.points.last()]
+                .into_iter()
+                .flatten()
+            {
+                if drawing.held(page, net, *end, wire.id, true) {
                     continue;
                 }
-                let net_words = net
-                    .map(|n| net_name(project, n))
-                    .unwrap_or_else(|| "unbound".into());
+                let near = nearest_pin(project, page, net, *end)
+                    .map(|pin| format!(" near {pin}"))
+                    .unwrap_or_default();
                 out.push(SchematicWiringBreak {
-                code: "wire_loose_end",
-                message: format!(
-                    "Wire {id} {label} is not on a pin, symbol, label, port or wire of {net_words}",
-                    id = wire.id,
-                    label = label
-                ),
-                objects: vec![wire.id],
-                hint: Some(
-                    "Move the wire end onto the pin or symbol, or redraw the connection.".into(),
-                ),
-            });
+                    code: "wire_loose_end",
+                    message: format!(
+                        "A {} wire ends in empty space{near}",
+                        net_name(project, net)
+                    ),
+                    objects: vec![wire.id],
+                    hint: Some(
+                        "Move the wire end onto the pin or symbol, or redraw the connection."
+                            .into(),
+                    ),
+                });
             }
         }
     }
-    if project.rule_disabled("pin_not_joined") {
+    if !unjoined {
         return out;
     }
-    let anchors = connection_points(project, true);
     for c in &project.components {
         for pin in &c.pins {
             let Some(net) = pin.net else {
@@ -93,8 +113,7 @@ pub fn schematic_wiring_breaks(project: &Project) -> Vec<SchematicWiringBreak> {
             let Some(at) = c.pin_world_position(&pin.number, Some(pin.unit)) else {
                 continue;
             };
-            let page = c.sheet;
-            if visibly_joined(project, &anchors, page, net, at, c.id, &pin.number) {
+            if drawing.pin_joined(c.sheet, net, at, c.id, &pin.number) {
                 continue;
             }
             out.push(SchematicWiringBreak {
@@ -113,61 +132,6 @@ pub fn schematic_wiring_breaks(project: &Project) -> Vec<SchematicWiringBreak> {
         }
     }
     out
-}
-
-fn visibly_joined(
-    project: &Project,
-    anchors: &[crate::schematic_connections::ConnectionPoint<'_>],
-    page: Id,
-    net: Id,
-    at: Point,
-    component: Id,
-    number: &str,
-) -> bool {
-    for w in &project.drawn_wires {
-        if w.net != Some(net) || project.schematic_drawn_wire_page(w) != page {
-            continue;
-        }
-        let ends = [w.points.first().copied(), w.points.last().copied()];
-        if ends.iter().any(|e| e.is_some_and(|e| same_spot(e, at))) {
-            return true;
-        }
-    }
-    for a in anchors {
-        if a.page != page || !same_spot(a.at, at) {
-            continue;
-        }
-        if let ConnectionOwner::Pin(other, other_pin, _) = a.owner {
-            if other == component && other_pin == number {
-                continue;
-            }
-            if a.net == Some(net) {
-                return true;
-            }
-            continue;
-        }
-        if matches!(
-            a.owner,
-            ConnectionOwner::Label(_) | ConnectionOwner::Port(_)
-        ) && a.net == Some(net)
-        {
-            return true;
-        }
-    }
-    for l in &project.labels {
-        if l.kind == "junction"
-            && l.net == net
-            && project.schematic_label_page(l) == page
-            && same_spot(l.position, at)
-        {
-            return true;
-        }
-    }
-    project.wires.iter().any(|w| {
-        w.net == net
-            && (w.from.component == component && w.from.pin == number
-                || w.to.component == component && w.to.pin == number)
-    })
 }
 
 #[cfg(test)]

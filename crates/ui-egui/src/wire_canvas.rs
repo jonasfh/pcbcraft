@@ -68,6 +68,7 @@ pub(super) struct BusNamePrompt {
 impl App {
     pub(super) fn clear_wire_draft(&mut self) {
         self.wire_route.clear();
+        self.wire_from_port = None;
         self.wire_place_pending = None;
         self.bus_name_prompt = None;
     }
@@ -191,6 +192,7 @@ impl App {
         }
         let points = self.points_to_page(a, &points);
         let params = json!({
+            "sheet": a,
             "points": points,
             "pins": [{"component": start.component, "pin": start.pin}, {"component": end.component, "pin": end.pin}]
         });
@@ -221,6 +223,7 @@ impl App {
         }
         let points = self.points_to_page(page, &points);
         let params = json!({
+            "sheet": page,
             "points": points,
             "pins": [{"component": start.component, "pin": start.pin}],
             "net": port.net
@@ -246,6 +249,7 @@ impl App {
         let points = self.points_to_page(page, &points);
         let at = Point::new(at.x - off.x, at.y - off.y);
         let mut params = json!({
+            "sheet": page,
             "points": points,
             "tee": {"wire": wire_id, "at": {"x": at.x, "y": at.y}}
         });
@@ -268,6 +272,27 @@ impl App {
     }
 
     fn wire_tool_click(&mut self, pos: Point, zoom: f32, start: Option<PinRef>) {
+        let from_port = self.wire_from_port.clone().filter(|_| start.is_none());
+        if let Some(port) = from_port.clone()
+            && let Some(pin) = self.pick_pin(pos, zoom)
+            && let Some(at) = self.sheet_view().pin_position(&pin)
+        {
+            // Drawn backwards from here, it is a wire from the pin to the symbol.
+            self.wire_route.reverse();
+            self.wire_route.insert(0, at);
+            self.tool = Tool::Wire(Some(pin.clone()));
+            self.finish_wire_to_port(pin, &port);
+            return;
+        }
+        if start.is_none()
+            && from_port.is_none()
+            && self.pick_pin(pos, zoom).is_none()
+            && let Some(port) = self.label_under(pos, zoom).filter(|l| l.kind == "power")
+        {
+            self.wire_route = vec![port.position];
+            self.wire_from_port = Some(port);
+            return;
+        }
         if let Some(pin) = self.pick_pin(pos, zoom) {
             if let Some(start_pin) = start {
                 if start_pin == pin {
@@ -298,10 +323,10 @@ impl App {
             }
             return;
         }
-        let Some(_start_pin) = start else {
-            self.message = "Pick a pin to start the wire.".into();
+        if start.is_none() && from_port.is_none() {
+            self.message = "Pick a pin or a power symbol to start the wire.".into();
             return;
-        };
+        }
         let bend = self.wire_click_point(pos);
         if self.wire_route.len() >= 256 {
             self.message = "A wire can hold at most 256 vertices.".into();
@@ -347,7 +372,7 @@ impl App {
     fn schematic_label_click(&mut self, pos: Point, zoom: f32, kind: SchematicLabelKind) {
         let at = snap(pos);
         let clicked = self.net_at_schematic_point(at, zoom);
-        let (_, local) = self.spot_to_page(at);
+        let (page, local) = self.spot_to_page(at);
         let position = json!({"x": local.x, "y": local.y});
         if kind == SchematicLabelKind::Power {
             let name = self.edit.label.power_net.trim().to_string();
@@ -360,7 +385,7 @@ impl App {
                 .copied()
                 .unwrap_or("bar");
             let mut params = json!({"kind": "power", "name": name, "style": style,
-                "position": position, "rotation": 0.0});
+                "position": position, "rotation": 0.0, "sheet": page});
             if let Some(net) = clicked {
                 params["net"] = json!(net);
             }
@@ -370,7 +395,7 @@ impl App {
         let typed = self.edit.label.name.trim().to_string();
         if !typed.is_empty() {
             let mut params = json!({"kind": "label", "name": typed,
-                "position": position, "rotation": 0.0});
+                "position": position, "rotation": 0.0, "sheet": page});
             if let Some(net) = clicked {
                 params["net"] = json!(net);
             }
@@ -391,7 +416,8 @@ impl App {
         };
         self.run(
             "label.place",
-            json!({"kind": label_kind, "net": net, "position": position, "rotation": 0.0}),
+            json!({"kind": label_kind, "net": net, "position": position, "rotation": 0.0,
+                "sheet": page}),
         );
     }
 
@@ -673,7 +699,10 @@ impl App {
                 .iter()
                 .map(|p| json!({"x": p.x, "y": p.y}))
                 .collect();
-            self.run("wire.draw_bus", json!({"points": points, "name": name}));
+            self.run(
+                "wire.draw_bus",
+                json!({"points": points, "name": name, "sheet": page}),
+            );
             self.bus_draft.clear();
             self.tool = Tool::Select;
             return;
@@ -683,7 +712,7 @@ impl App {
 
     pub(super) fn wire_draft_preview(&self, cursor: Point) -> Vec<Point> {
         let mut out = self.wire_route.clone();
-        if let Tool::Wire(Some(_)) = &self.tool
+        if (matches!(self.tool, Tool::Wire(Some(_))) || self.wire_from_port.is_some())
             && let Some(from) = out.last().copied()
         {
             let tail = self.wire_preview_points(from, cursor);

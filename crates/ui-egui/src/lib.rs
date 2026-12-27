@@ -1515,6 +1515,8 @@ pub struct App {
     net_editor: Option<pcbcraft_doc::Id>,
     pin_pick: Option<String>,
     net_draft: Option<(pcbcraft_doc::Id, String)>,
+    /// The power symbol the wire being drawn started on, when not on a pin.
+    wire_from_port: Option<pcbcraft_doc::Label>,
     wire_route: Vec<Point>,
     wire_place_pending: Option<wire_canvas::WirePlacePending>,
     bus_draft: Vec<Point>,
@@ -2405,6 +2407,7 @@ impl App {
             net_editor: None,
             pin_pick: None,
             net_draft: None,
+            wire_from_port: None,
             wire_route: Vec::new(),
             wire_place_pending: None,
             bus_draft: Vec::new(),
@@ -2919,23 +2922,28 @@ impl App {
     fn ink(&self) -> Color32 {
         self.colours().ink
     }
+    /// The net of the drawn wire `id`, when it is one and carries a net.
+    fn wire_net(&self, id: Id) -> Option<Id> {
+        self.project
+            .drawn_wires
+            .iter()
+            .find(|w| w.id == id)
+            .and_then(|w| w.net)
+    }
     fn select(&mut self, id: Option<Id>) {
+        // Leaving a wire puts out the light it lit; choosing one lights its net.
+        let lit = self.selected.and_then(|id| self.wire_net(id));
+        if lit.is_some() && self.highlight_net == lit {
+            self.highlight_net = None;
+        }
         self.selected = id;
         self.edit.extra.clear();
         self.selected_unit = 1;
         if id.is_some() {
             self.outline_ui.clear_pick();
         }
-        if let Some(id) = id {
-            if let Some(net) = self
-                .project
-                .drawn_wires
-                .iter()
-                .find(|w| w.id == id)
-                .and_then(|w| w.net)
-            {
-                self.highlight_net = Some(net);
-            }
+        if let Some(net) = id.and_then(|id| self.wire_net(id)) {
+            self.highlight_net = Some(net);
         }
         self.adopt_legacy_selection();
         self.load_properties();
