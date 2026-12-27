@@ -74,7 +74,7 @@ pub fn show(
     tab: &mut usize,
     body: impl FnOnce(&mut Ui),
 ) -> Outcome {
-    show_with_extra(ctx, dialog, tab, None, body).0
+    show_with_extra(ctx, dialog, tab, None, false, body).0
 }
 
 /// Like [`show`], with one extra secondary button at the left of the footer.
@@ -85,6 +85,7 @@ pub fn show(
 ///
 /// # Rules
 /// - `extra` is (label, tooltip); the second value is true on the frame it was pressed.
+/// - When `suppress_shortcuts` is true, Escape and Enter do not change the outcome; another window owns them.
 /// - Everything else behaves as in [`show`].
 ///
 /// # Dependencies
@@ -97,6 +98,7 @@ pub fn show_with_extra(
     dialog: &Dialog<'_>,
     tab: &mut usize,
     extra: Option<(&str, &str)>,
+    suppress_shortcuts: bool,
     body: impl FnOnce(&mut Ui),
 ) -> (Outcome, bool) {
     let t = theme::tokens(ctx);
@@ -263,7 +265,7 @@ pub fn show_with_extra(
                 outcome = Outcome::Cancel;
             }
         });
-    if outcome == Outcome::Open && !Popup::is_any_open(ctx) {
+    if outcome == Outcome::Open && !Popup::is_any_open(ctx) && !suppress_shortcuts {
         let typing = typing_at_start || ctx.egui_wants_keyboard_input();
         let (esc, enter) = ctx.input_mut(|i| {
             (
@@ -349,6 +351,58 @@ mod tests {
         let mut tab = 0;
         run(&ctx, vec![], &mut tab);
         assert_eq!(run(&ctx, key(Key::Enter), &mut tab).0, Outcome::Primary);
+    }
+
+    /// Enter does not run the primary action while shortcuts are suppressed.
+    #[test]
+    fn enter_stays_open_while_shortcuts_are_suppressed() {
+        let ctx = context(true);
+        let mut tab = 0;
+        let tabs = [TabItem::new("Board", "Board and stackup")];
+        let spec = Dialog {
+            id: "overlay",
+            title: "Settings",
+            width: 560.0,
+            tabs: &tabs,
+            note: None,
+            cancel: None,
+            primary: ("Done", "Close"),
+        };
+        let mut outcome = Outcome::Open;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(800.0, 600.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                outcome = show_with_extra(ui.ctx(), &spec, &mut tab, None, true, |ui| {
+                    ui.label("Body");
+                })
+                .0;
+            },
+        );
+        assert_eq!(outcome, Outcome::Open);
+        outcome = Outcome::Open;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(800.0, 600.0),
+                )),
+                events: vec![key(Key::Enter)],
+                ..Default::default()
+            },
+            |ui| {
+                outcome = show_with_extra(ui.ctx(), &spec, &mut tab, None, true, |ui| {
+                    ui.label("Body");
+                })
+                .0;
+            },
+        );
+        assert_eq!(outcome, Outcome::Open);
     }
 
     /// Close, Cancel, Save and both tabs are named controls inside the dialog.

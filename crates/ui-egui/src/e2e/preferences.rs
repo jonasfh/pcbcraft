@@ -530,24 +530,12 @@ fn a_newcomer_adds_a_library_source_in_preferences() -> Result<(), String> {
     tap_id(&ctx, &mut app, "button:Choose folder")?;
     assert!(app.chooser_open(), "Choose folder opens the chooser");
     type_into(&ctx, &mut app, "textinput:Folder path", &shelf)?;
-    if !app.prefs_ui.open {
-        app.open_preferences(crate::preferences::TAB_LIBRARIES);
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    assert!(
+        app.prefs_ui.open,
+        "Enter in the folder path field keeps Preferences open"
+    );
     tap_id(&ctx, &mut app, "button:Go")?;
-    for _ in 0..12 {
-        tap_id(&ctx, &mut app, "button:Add this folder")?;
-        if waits_until(&ctx, &mut app, |app| {
-            app.library.pending.is_none()
-                && (app.library.notice.starts_with("Added")
-                    || app
-                        .library_source_rows()
-                        .iter()
-                        .any(|r| r.folder.as_deref().is_some_and(|f| f.starts_with(&shelf))))
-        }) {
-            break;
-        }
-    }
+    tap_id(&ctx, &mut app, "button:Add this folder")?;
     let listed = waits_until(&ctx, &mut app, |app| {
         app.library.pending.is_none()
             && app

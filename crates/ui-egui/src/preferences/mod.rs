@@ -120,10 +120,15 @@ impl App {
         };
         let mut tab = self.prefs_ui.tab;
         let shown = tab;
-        let (outcome, reset_pressed) =
-            dialog::show_with_extra(ctx, &spec, &mut tab, Some((&reset.0, &reset.1)), |ui| {
-                self.preferences_body(ui, shown)
-            });
+        let block_shortcuts = self.chooser_open();
+        let (outcome, reset_pressed) = dialog::show_with_extra(
+            ctx,
+            &spec,
+            &mut tab,
+            Some((&reset.0, &reset.1)),
+            block_shortcuts,
+            |ui| self.preferences_body(ui, shown),
+        );
         self.prefs_ui.tab = tab;
         if reset_pressed {
             self.reset_preferences_tab(ctx, shown);
