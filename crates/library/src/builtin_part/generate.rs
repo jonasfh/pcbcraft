@@ -102,7 +102,7 @@ fn symbol_for_package(
     let mut pins = Vec::with_capacity(numbers.len());
     for (i, n) in numbers.iter().take(left).enumerate() {
         pins.push(symbol_pin(
-            by_number,
+            &by_number,
             pkg.id.as_str(),
             n,
             -(HALF_WIDTH + GRID),
@@ -112,7 +112,7 @@ fn symbol_for_package(
     }
     for (i, n) in numbers.iter().skip(left).take(right).enumerate() {
         pins.push(symbol_pin(
-            by_number,
+            &by_number,
             pkg.id.as_str(),
             n,
             HALF_WIDTH + GRID,
