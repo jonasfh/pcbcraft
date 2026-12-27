@@ -17,7 +17,7 @@
 //!
 //! Dependencies: `crates/rules/src/lib.rs` (`copper`, `gap`), `crates/doc/src/fab.rs`
 //! (`FabRules`), `crates/geom/src/lib.rs`.
-use super::{Copper, Finding, copper, gap};
+use super::{Copper, Finding, FindingMarkers, copper, gap};
 use pcbcraft_doc::{Id, Layer, Project};
 use pcbcraft_geom::Point;
 use std::collections::BTreeMap;

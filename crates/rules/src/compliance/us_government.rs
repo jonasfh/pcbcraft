@@ -2,6 +2,7 @@ use super::entity_match::{EntityMatchConfidence, match_entity_name};
 use super::list_load::load_bundled_list;
 use super::ruleset::{ComplianceRuleSpec, load_rule_set};
 use super::{ComplianceFinding, EVAL_DAY};
+use crate::FindingMarkers;
 use pcbcraft_doc::{Component, PartRole, Project};
 
 pub const US_GOVERNMENT_NDAA_RULE_SET: &str =

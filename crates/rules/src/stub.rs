@@ -12,7 +12,7 @@
 //! # Dependencies
 //! - crates/rules/src/lib.rs (`Copper`, `touching`, `inside`)
 //! - crates/doc/src/lib.rs (`Track::length`)
-use super::{Copper, Finding, inside, touching};
+use super::{Copper, Finding, FindingMarkers, inside, touching};
 use pcbcraft_doc::{Id, Layer, Project, Track};
 use pcbcraft_geom::Point;
 use std::collections::BTreeSet;

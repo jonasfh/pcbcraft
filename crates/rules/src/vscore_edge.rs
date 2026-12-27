@@ -16,7 +16,7 @@
 //! `crates/doc/src/fab.rs` (`FabRules`), `crates/geom/src/lib.rs`
 //! (`segment_distance`), `crates/rules/src/lib.rs` (`copper`, `Finding`).
 
-use super::{Finding, copper};
+use super::{Finding, FindingMarkers, copper};
 use pcbcraft_doc::{Id, Project, board_vscore_segments};
 use pcbcraft_geom::segment_distance;
 use std::collections::BTreeMap;

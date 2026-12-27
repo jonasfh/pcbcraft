@@ -16,6 +16,7 @@ use super::{
     ComplianceFinding, ComplianceRuleSpec, declaration_of, is_unknown, load_failure,
     load_list_snapshot, load_rule_set, push_hit,
 };
+use crate::FindingMarkers;
 use pcbcraft_doc::{ComplianceListSnapshot, DeclarationStatus, PartRole, Project};
 use std::collections::BTreeSet;
 
