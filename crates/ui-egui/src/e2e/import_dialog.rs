@@ -158,7 +158,7 @@ fn a_newcomer_imports_an_svg_drawing_in_the_browser() -> Result<(), String> {
 
 #[test]
 fn a_newcomer_imports_a_schematic_sheet_in_the_browser() -> Result<(), String> {
-    let (app, before) = pick_and_import("Schematic sheet", "power.kicad_sch", SHEET)?;
+    let (app, before) = pick_and_import("Schematic sheet", "power.json", SHEET)?;
     assert_eq!(app.project.sheets.len(), before.sheets.len() + 1);
     assert!(app.project.sheets.iter().any(|s| s.name == "power"));
     Ok(())
