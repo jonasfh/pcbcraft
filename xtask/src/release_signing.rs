@@ -146,13 +146,14 @@ pub fn secrets_in_run_scripts(workflow: &str) -> Vec<String> {
             in_run = true;
             run_indent = indent;
             let rest = run_key.strip_prefix("run:").unwrap_or_default().trim();
-            if rest.contains("${{ secrets.") {
-                problems.push(format!(
-                    "{WORKFLOW}:{}: signing secret interpolated in one-line run script",
-                    number + 1
-                ));
-            }
-            if !rest.is_empty() && rest != "|" && rest != ">" {
+            let block_scalar = rest.is_empty() || rest.starts_with('|') || rest.starts_with('>');
+            if !block_scalar {
+                if rest.contains("${{ secrets.") {
+                    problems.push(format!(
+                        "{WORKFLOW}:{}: signing secret interpolated in one-line run script",
+                        number + 1
+                    ));
+                }
                 in_run = false;
             }
             continue;
@@ -170,7 +171,7 @@ pub fn secrets_in_run_scripts(workflow: &str) -> Vec<String> {
     problems
 }
 
-/// Fails when a signing shell script turns tracing on with `set -x`.
+/// Fails when a signing shell script turns tracing on with `set -x` or `set -o xtrace`.
 pub fn shell_tracing_in_scripts(scripts: &[&str]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut i = 0usize;
@@ -180,16 +181,9 @@ pub fn shell_tracing_in_scripts(scripts: &[&str]) -> Vec<String> {
         i += 2;
         if path.ends_with(".sh") {
             for (number, line) in text.lines().enumerate() {
-                let compact: String = line
-                    .split('#')
-                    .next()
-                    .unwrap_or("")
-                    .chars()
-                    .filter(|c| !c.is_whitespace())
-                    .collect();
-                if compact == "set-x" || compact.starts_with("set-x;") {
+                if line_enables_shell_tracing(line) {
                     problems.push(format!(
-                        "{path}:{}: signing script must not enable set -x",
+                        "{path}:{}: signing script must not enable shell tracing (set -x or set -o xtrace)",
                         number + 1
                     ));
                 }
@@ -197,6 +191,39 @@ pub fn shell_tracing_in_scripts(scripts: &[&str]) -> Vec<String> {
         }
     }
     problems
+}
+
+/// True when a bash `set` line turns xtrace on, not off with `set +x`.
+fn line_enables_shell_tracing(line: &str) -> bool {
+    let line = line.split('#').next().unwrap_or("").trim();
+    let Some(after_set) = line.strip_prefix("set") else {
+        return false;
+    };
+    if let Some(next) = after_set.chars().next()
+        && (next.is_ascii_alphanumeric() || next == '_')
+    {
+        return false;
+    }
+    let after_set = after_set.trim_start();
+    let after_lower = after_set.to_lowercase();
+    if after_lower.starts_with("-o") {
+        let opt = after_lower
+            .strip_prefix("-o")
+            .unwrap_or_default()
+            .trim_start();
+        return opt.starts_with("xtrace");
+    }
+    if after_lower.starts_with("+o") {
+        return false;
+    }
+    if let Some(rest) = after_set.strip_prefix('-') {
+        let flags: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphabetic())
+            .collect();
+        return flags.contains('x');
+    }
+    false
 }
 
 #[cfg(test)]
@@ -260,9 +287,61 @@ xcrun stapler validate.
         assert!(problems[0].contains("run script"), "{}", problems[0]);
     }
 
+    const SAMPLE_WORKFLOW_SECRET_IN_FOLDED_RUN: &str = r#"on:
+  workflow_call:
+    secrets:
+      APPLE_CERTIFICATE:
+        required: false
+jobs:
+  native:
+    steps:
+      - run: |-
+          echo ${{ secrets.APPLE_CERTIFICATE }}
+"#;
+
     #[test]
     fn a_signing_shell_script_with_set_x_is_rejected() {
         let script = "#!/bin/bash\nset -euo pipefail\nset -x\necho hi\n";
+        let problems = shell_tracing_in_scripts(&[MACOS_SCRIPT, script]);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+    }
+
+    #[test]
+    fn a_signing_shell_script_with_set_euxo_pipefail_is_rejected() {
+        let script = "#!/bin/bash\nset -euxo pipefail\necho hi\n";
+        let problems = shell_tracing_in_scripts(&[MACOS_SCRIPT, script]);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+    }
+
+    #[test]
+    fn set_plus_x_does_not_count_as_tracing() {
+        let script = "#!/bin/bash\nset +x\necho hi\n";
+        let problems = shell_tracing_in_scripts(&[MACOS_SCRIPT, script]);
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    #[test]
+    fn secrets_inside_a_folded_run_block_are_rejected() {
+        let problems = secrets_in_run_scripts(SAMPLE_WORKFLOW_SECRET_IN_FOLDED_RUN);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("run script"), "{}", problems[0]);
+    }
+
+    #[test]
+    fn secrets_inside_a_folded_run_gt_block_are_rejected() {
+        let workflow = r#"jobs:
+  j:
+    steps:
+      - run: >-
+          echo ${{ secrets.APPLE_CERTIFICATE }}
+"#;
+        let problems = secrets_in_run_scripts(workflow);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+    }
+
+    #[test]
+    fn set_o_xtrace_is_rejected() {
+        let script = "#!/bin/bash\nset -o xtrace\necho hi\n";
         let problems = shell_tracing_in_scripts(&[MACOS_SCRIPT, script]);
         assert_eq!(problems.len(), 1, "{problems:?}");
     }
