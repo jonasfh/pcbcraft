@@ -48,7 +48,7 @@ impl CloudBackend for CloudLog {
             Job::Read { entry, into } => Some(Event::Read {
                 entry: entry.clone(),
                 into: *into,
-                bytes: sample_bytes().map_err(|e| Fault::Refused(e)),
+                bytes: sample_bytes().map_err(Fault::Refused),
             }),
             _ => None,
         };

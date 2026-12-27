@@ -104,7 +104,7 @@ impl HttpFetcher {
             .http_status_as_error(false)
             .max_redirects(0)
             .timeout_connect(Some(policy.connect_timeout))
-            .user_agent(&user_agent())
+            .user_agent(user_agent())
             .build()
             .into();
         Self {

@@ -9,7 +9,6 @@
 use collabcraft_share::CollabCraft;
 use craft_cloud_client::{Client, Error};
 use craft_ui::cloud::{Account, CloudBackend, Event, Fault, GitView, Job, Post};
-use craft_ui::share::ShareBackend;
 use pcbcraft_engine::user_config::UserConfig;
 
 const TOKEN_FILE: &str = "collabcraft_session";
@@ -74,7 +73,9 @@ fn fault(err: Error) -> Fault {
     match err {
         Error::Unauthenticated => Fault::Unauthenticated,
         Error::NotLinked => Fault::NotLinked,
-        Error::Refused { code, detail } if code == "conflict" || code == "precondition_failed" => {
+        Error::Refused { code, detail: _ }
+            if code == "conflict" || code == "precondition_failed" =>
+        {
             Fault::Conflict
         }
         Error::Unreachable(detail) => Fault::Unreachable(detail),
@@ -114,7 +115,7 @@ impl CloudBackend for DesktopCloud {
                         post.send(event);
                     }
                 }
-                Err(event) => post.send(event),
+                Err(event) => post.send(*event),
             });
         if let Err(e) = started {
             spare.send(Event::Account(Err(Fault::Refused(format!(
@@ -124,7 +125,7 @@ impl CloudBackend for DesktopCloud {
     }
 }
 
-fn run_job(config: &UserConfig, base: &str, job: Job) -> Result<Vec<Event>, Event> {
+fn run_job(config: &UserConfig, base: &str, job: Job) -> Result<Vec<Event>, Box<Event>> {
     let mut client = client_for(config, base);
     match job {
         Job::Account => account_job(&mut client),
@@ -137,25 +138,25 @@ fn run_job(config: &UserConfig, base: &str, job: Job) -> Result<Vec<Event>, Even
                 url: start.login_url,
                 handle: Some(start.handle),
             }]),
-            Err(err) => Err(Event::Account(Err(fault(err)))),
+            Err(err) => Err(Box::new(Event::Account(Err(fault(err))))),
         },
         Job::LinkPoll(handle) => match client.link_poll(&handle) {
             Ok(linked) => Ok(vec![Event::Linked(Ok(linked))]),
-            Err(err) => Err(Event::Linked(Err(fault(err)))),
+            Err(err) => Err(Box::new(Event::Linked(Err(fault(err))))),
         },
         Job::List(path) => match client.list(&path) {
             Ok(entries) => Ok(vec![Event::Listed {
                 path,
                 entries: Ok(entries),
             }]),
-            Err(err) => Err(Event::Listed {
+            Err(err) => Err(Box::new(Event::Listed {
                 path,
                 entries: Err(fault(err)),
-            }),
+            })),
         },
         Job::SharedWithMe => match client.shared_with_me() {
             Ok(entries) => Ok(vec![Event::Shared(Ok(entries))]),
-            Err(err) => Err(Event::Shared(Err(fault(err)))),
+            Err(err) => Err(Box::new(Event::Shared(Err(fault(err))))),
         },
         Job::Read { entry, into } => match client.read(&entry.id) {
             Ok(bytes) => Ok(vec![Event::Read {
@@ -163,11 +164,11 @@ fn run_job(config: &UserConfig, base: &str, job: Job) -> Result<Vec<Event>, Even
                 into,
                 bytes: Ok(bytes),
             }]),
-            Err(err) => Err(Event::Read {
+            Err(err) => Err(Box::new(Event::Read {
                 entry,
                 into,
                 bytes: Err(fault(err)),
-            }),
+            })),
         },
         Job::Write { uid, entry, bytes } => {
             match client.write(&entry.id, &bytes, entry.etag.as_deref()) {
@@ -198,15 +199,15 @@ fn run_job(config: &UserConfig, base: &str, job: Job) -> Result<Vec<Event>, Even
         },
         Job::Conversation(id) => match client.conversation(&id) {
             Ok(conversation) => Ok(vec![Event::Conversation(Ok(conversation))]),
-            Err(err) => Err(Event::Conversation(Err(fault(err)))),
+            Err(err) => Err(Box::new(Event::Conversation(Err(fault(err))))),
         },
     }
 }
 
-fn account_job(client: &mut Client) -> Result<Vec<Event>, Event> {
+fn account_job(client: &mut Client) -> Result<Vec<Event>, Box<Event>> {
     match client.me() {
         Ok(me) => Ok(vec![Event::Account(Ok(account(me)))]),
-        Err(err) => Err(Event::Account(Err(fault(err)))),
+        Err(err) => Err(Box::new(Event::Account(Err(fault(err))))),
     }
 }
 
