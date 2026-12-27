@@ -20,7 +20,7 @@
 //! - crates/ui-egui/src/tour/layout.rs
 //! - crates/ui-egui/src/tour/state.rs
 //! - crates/ui-egui/src/theme.rs
-//! - crates/text/strings/en.txt
+//! - crates/text/strings/en.json
 //!
 //! # Do not
 //! - Let a dim strip click reach the widget underneath it.
