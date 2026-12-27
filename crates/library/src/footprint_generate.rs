@@ -1224,7 +1224,14 @@ pub(crate) fn bounds_from_pads(pads: &[FootprintPad], excess: f64) -> (f64, f64)
     )
 }
 
-pub(crate) fn smd_roundrect(number: &str, x: f64, y: f64, w: f64, h: f64, ratio: f64) -> FootprintPad {
+pub(crate) fn smd_roundrect(
+    number: &str,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    ratio: f64,
+) -> FootprintPad {
     FootprintPad {
         number: number.to_owned(),
         pad_type: "smd".into(),

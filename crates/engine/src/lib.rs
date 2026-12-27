@@ -55,6 +55,8 @@ mod route_auto;
 pub mod scope;
 mod selection_clip;
 mod sim;
+pub mod sim_cache;
+mod sim_tran;
 mod snapmaker;
 pub mod source_cache;
 mod summary;
@@ -176,6 +178,7 @@ fn pin_schema() -> Value {
 /// - crates/engine/src/layout.rs
 /// - crates/engine/src/publication.rs
 /// - crates/engine/src/sim.rs
+/// - crates/engine/src/sim_tran.rs
 /// - crates/engine/src/probe.rs
 ///
 /// # Do not
@@ -3124,6 +3127,7 @@ pub fn commands() -> Vec<CommandSpec> {
         .chain(power_port::commands())
         .chain(tuning::commands())
         .chain(sim::commands())
+        .chain(sim_tran::commands())
         .chain(probe::commands())
         .chain(datasheet_annotations::commands())
         .chain(datasheet_extract::commands())
@@ -11538,6 +11542,7 @@ fn run_read_only(p: &Project, command: &str, params: &Value) -> Result<Value, Er
         "cam.isolation" => cam_isolation(p, params).map_err(Error::Invalid),
         "cam.isolation_paths" => cam_isolation_paths(p, params).map_err(Error::Invalid),
         "sim.dc" => sim::run_read(p, params),
+        "sim.tran" => sim_tran::run_read(p, params),
         c if probe::handles_read(c) => probe::run_read(p, c, params),
         c if snapmaker::handles(c) => snapmaker::run(p, c, params).map_err(Error::Invalid),
         c if layout::handles(c) => layout::run(p, c, params),
@@ -11791,6 +11796,7 @@ fn run_command(
         || snapmaker::handles(command)
         || layout::handles(command)
         || command == "sim.dc"
+        || command == "sim.tran"
         || probe::handles_read(command)
         || publication::handles(command)
         || firmware_plugin_handles(command)

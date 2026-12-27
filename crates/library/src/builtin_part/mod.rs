@@ -23,13 +23,21 @@ use crate::listing::{Category, Lifecycle, ListingSource, PartListing};
 /// Summary row for library search and the dock.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuiltinPartListing {
+    /// Stable id within the file or catalog.
     pub id: String,
+    /// Maker of the part.
     pub manufacturer: String,
+    /// Maker part number.
     pub mpn: String,
+    /// One line about the part.
     pub description: String,
+    /// Library dock kind chip the row sits under.
     pub dock_category: String,
+    /// Extra search words.
     pub keywords: String,
+    /// Datasheet the tables were read from.
     pub datasheet_url: String,
+    /// Package choices in file order.
     pub package_labels: Vec<String>,
 }
 

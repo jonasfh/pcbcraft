@@ -1,7 +1,11 @@
 //! Footprint pads for a cited package.
 //!
+//! # Do not
+//! - Lay pads out with `generate_footprint`; its pads do not follow these datasheets.
+//!
 //! # Rules
-//! - Pad numbering is counterclockwise seen from the top, in y-down millimetres.
+//! - Pad numbering is counterclockwise seen from the top of the board, where
+//!   +y points up as in the board view and the fabrication files.
 //! - Sizes and spacing come only from the part file.
 //!
 //! # Dependencies
@@ -125,6 +129,10 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
             pads.push(smd(5, -pitch, -off, wide, long));
         }
     }
+    // Rows are laid out above with y down; the board and its files are y up.
+    for pad in &mut pads {
+        pad.position.y = -pad.position.y;
+    }
     Ok(pads)
 }
 
@@ -136,7 +144,7 @@ fn mark_pin_one(footprint: &mut FootprintDefinition, style: LandStyle) {
     let (at, size) = (first.position, first.size);
     let mark = match style {
         LandStyle::Quad => Point::new(at.x - size.x / 2.0 - MARK_GAP, at.y),
-        _ => Point::new(at.x, at.y + size.y / 2.0 + MARK_GAP),
+        _ => Point::new(at.x, at.y - size.y / 2.0 - MARK_GAP),
     };
     for graphic in &mut footprint.graphics {
         if let Graphic::Circle { center, .. } = graphic {
