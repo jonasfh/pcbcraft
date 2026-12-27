@@ -1445,6 +1445,7 @@ board.holes_section.text2.tip = Sacar este agujero de la placa.
 unit.mm.tip = Fija el grosor de esta capa en el apilado de la placa. De 0 a 100 milímetros.
 board.stackup_section.apply = Aplicar
 board.stackup_section.apply.tip = Conservar estos cambios en esta capa.
+board.stackup_section.apply.name = Aplicar capa
 board.stackup_section.cancel = Cancelar
 board.stackup_section.cancel.tip = Dejar esta capa como estaba.
 board.stackup_section.recorded_layers_add_up_to = Las capas registradas suman {total} mm.
