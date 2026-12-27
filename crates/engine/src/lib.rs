@@ -10080,6 +10080,10 @@ fn command_never_edits(command: &str) -> bool {
             | "pinmap.check"
             | "plugins.list"
             | "bom.export"
+            | "gerber.files"
+            | "netlist.export"
+            | "components.table.export"
+            | "laser_job.export"
     ) || machines::writes_folder_only(command)
         || collab::reads_the_design(command)
 }
@@ -47295,6 +47299,32 @@ mod tests {
                 .any(|p| p.geometry.as_ref().is_some_and(|g| g.polygon.len() == 3))
         );
         s.project.validate()?;
+        Ok(())
+    }
+
+    #[test]
+    fn exports_that_only_read_the_design_leave_revision_and_history_alone() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        let revision = s.revision;
+        let can_undo = s.can_undo();
+        s.execute("netlist.export", json!({}), None)?;
+        s.execute("components.table.export", json!({}), None)?;
+        s.execute(
+            "laser_job.export",
+            json!({
+                "side":"front",
+                "profile_id":"commarker-b6-mopa",
+                "format":"svg",
+                "operations":["isolation-cut"],
+                "margin_mm":1.0
+            }),
+            None,
+        )?;
+        assert_eq!(s.revision, revision);
+        assert_eq!(s.can_undo(), can_undo);
+        s.execute("net.create", json!({"name":"SPARE"}), Some(revision))?;
+        let after_edit = s.revision;
+        assert_eq!(after_edit, revision + 1);
         Ok(())
     }
 
