@@ -69,11 +69,15 @@ impl InductorPinout {
 pub struct GeneratedInductor {
     /// Generic part number, not a manufacturer MPN.
     pub mpn: String,
+    /// The two pad land pattern for the package.
     pub footprint: FootprintDefinition,
+    /// The two pin symbol that matches the pads.
     pub symbol: SymbolDefinition,
     /// Inductance in henries.
     pub value: f64,
+    /// The imperial package code such as 0603.
     pub package: String,
+    /// Which footprint pad each schematic pin reaches.
     pub pinout: InductorPinout,
     /// Current rating exactly as entered.
     pub current_rating: String,
