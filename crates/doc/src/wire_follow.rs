@@ -1,0 +1,460 @@
+//! Keeping schematic wiring attached when parts and symbols move, and keeping
+//! each wire and label on the page it was drawn on.
+//!
+//! A drawn wire reaches a pin only by ending on the pin's point, so a part that
+//! moves alone leaves its wire behind. The engine runs one pass after an edit
+//! that compares where every connection point was with where it is now.
+//!
+//! # Rules
+//! - A wire that ended on a moved pin or power symbol ends on it again. A
+//!   square run stays square, and the whole wire slides when both ends move
+//!   the same way.
+//! - A power symbol, net label, port or other pin that sat on a moved point on
+//!   the same net and stayed behind is joined to it by a new wire.
+//! - A wire dragged by itself keeps its connected ends where they are.
+//! - A wire that shrinks to nothing is removed.
+//! - A wire or label keeps the page recorded for it; it is never worked out
+//!   again from whichever pin happens to be nearest after a move.
+//!
+//! # Dependencies
+//! - crates/engine/src/follow.rs (calls this once per edit)
+//! - crates/doc/src/power_port.rs (`drag_wire_end`)
+//!
+//! # Do not
+//! - Join two different nets here; only items already on one net are wired.
+
+use crate::power_port::drag_wire_end;
+use crate::{DrawnWire, Id, Project};
+use pcbcraft_geom::Point;
+
+/// Two points this close are the same spot, in millimetres.
+const SAME_SPOT: f64 = 0.05;
+
+fn same(a: Point, b: Point) -> bool {
+    a.distance(b) < SAME_SPOT
+}
+
+/// Which thing a connection point belongs to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Owner<'a> {
+    Pin(Id, &'a str, u32),
+    Label(Id),
+    Port(Id),
+}
+
+/// One point a wire can connect to.
+struct Anchor<'a> {
+    owner: Owner<'a>,
+    page: Id,
+    net: Option<Id>,
+    at: Point,
+}
+
+/// Every pin, label and port of `p` as a connection point. `paged` also works
+/// out the page of each label, which costs a search.
+fn anchors(p: &Project, paged: bool) -> Vec<Anchor<'_>> {
+    let mut out = vec![];
+    for c in &p.components {
+        for pin in &c.pins {
+            let mut units: Vec<u32> = vec![pin.unit];
+            units.extend(pin.appearances.iter().map(|a| a.unit));
+            units.sort_unstable();
+            units.dedup();
+            for unit in units {
+                if let Some(at) = c.pin_world_position(&pin.number, Some(unit)) {
+                    out.push(Anchor {
+                        owner: Owner::Pin(c.id, &pin.number, unit),
+                        page: c.sheet,
+                        net: pin.net,
+                        at,
+                    });
+                }
+            }
+        }
+    }
+    for l in &p.labels {
+        if l.kind != "junction" && l.kind != "bus" {
+            out.push(Anchor {
+                owner: Owner::Label(l.id),
+                page: if paged { p.schematic_label_page(l) } else { 0 },
+                net: Some(l.net),
+                at: l.position,
+            });
+        }
+    }
+    for q in &p.ports {
+        out.push(Anchor {
+            owner: Owner::Port(q.id),
+            page: q.sheet,
+            net: Some(q.net),
+            at: q.position,
+        });
+    }
+    out
+}
+
+/// One pin or power symbol that changed place.
+struct Move {
+    page: Id,
+    new_page: Id,
+    net: Option<Id>,
+    from: Point,
+    to: Point,
+}
+
+impl Project {
+    /// Record the page of every drawn wire and label that has none yet, from
+    /// where it shows now.
+    ///
+    /// # Rules
+    /// - Does nothing in a design with only the first page.
+    /// - A recorded page is kept; entries of deleted objects are dropped.
+    pub fn record_schematic_pages(&mut self) {
+        if self.sheets.is_empty() {
+            self.schematic_pages.clear();
+            return;
+        }
+        let mut found = vec![];
+        for w in &self.drawn_wires {
+            found.push((w.id, self.schematic_drawn_wire_page(w)));
+        }
+        for l in &self.labels {
+            found.push((l.id, self.schematic_label_page(l)));
+        }
+        self.schematic_pages = found.into_iter().collect();
+    }
+
+    /// The recorded page of a drawn wire or label, when that page still exists.
+    pub(crate) fn recorded_page(&self, object: Id) -> Option<Id> {
+        self.schematic_pages
+            .get(&object)
+            .copied()
+            .filter(|page| *page == 0 || self.sheets.iter().any(|s| s.id == *page))
+    }
+
+    /// The vertices drawn wire `id` takes when it is dragged by `delta`: an end
+    /// that is connected stays put and a square leg reaches it.
+    ///
+    /// # Rules
+    /// - An end is connected when a pin, label, port or another wire of its net
+    ///   holds it. A free end moves with the wire.
+    /// - `None` when there is no such wire.
+    ///
+    /// # Do not
+    /// - Apply it to a pin to pin connection record; it has no vertices.
+    pub fn dragged_wire_points(&self, id: Id, delta: Point) -> Option<Vec<Point>> {
+        let wire = self.drawn_wires.iter().find(|w| w.id == id)?;
+        let page = self.schematic_drawn_wire_page(wire);
+        let (first, last) = (*wire.points.first()?, *wire.points.last()?);
+        let net = wire.net;
+        let points_of_net = anchors(self, true);
+        let held = |q: Point| {
+            points_of_net.iter().any(|a| {
+                a.page == page
+                    && (net.is_none() || a.net.is_none() || net == a.net)
+                    && same(a.at, q)
+            }) || self.drawn_wires.iter().any(|w| {
+                w.id != id
+                    && net.is_some()
+                    && w.net == net
+                    && self.schematic_drawn_wire_page(w) == page
+                    && w.points.iter().any(|x| same(*x, q))
+            })
+        };
+        let (hold_first, hold_last) = (held(first), held(last));
+        let mut points: Vec<Point> = wire
+            .points
+            .iter()
+            .map(|q| Point::new(q.x + delta.x, q.y + delta.y))
+            .collect();
+        if hold_first {
+            let next = *points.first()?;
+            points.splice(0..0, leg(first, next));
+        }
+        if hold_last {
+            let previous = *points.last()?;
+            let mut back = leg(last, previous);
+            back.reverse();
+            points.extend(back);
+        }
+        if hold_first || hold_last {
+            let others = |q: Point| {
+                self.drawn_wires
+                    .iter()
+                    .any(|w| w.id != id && w.points.iter().any(|x| same(*x, q)))
+            };
+            tidy(&mut points, &others);
+        }
+        Some(points)
+    }
+
+    /// Carry the wiring along with every pin and power symbol that is somewhere
+    /// else than it was in `before`.
+    ///
+    /// # Rules
+    /// - See the module rules.
+    /// - Only wires `before` already had, and that the edit itself did not
+    ///   reshape, are moved.
+    /// - `new_id` supplies ids for the wires added to keep a connection.
+    ///
+    /// # Do not
+    /// - Call it across a project import or replace; ids may be reused there.
+    pub fn follow_moved_pins(
+        &mut self,
+        before: &Project,
+        mut new_id: impl FnMut() -> Result<Id, String>,
+    ) -> Result<(), String> {
+        if self.components == before.components && self.labels == before.labels {
+            return Ok(());
+        }
+        let old = anchors(before, true);
+        let now = anchors(self, false);
+        let at_now = |owner: Owner<'_>| now.iter().find(|a| a.owner == owner);
+        let power = |id: Id| {
+            before
+                .labels
+                .iter()
+                .any(|l| l.id == id && l.kind == "power")
+        };
+        let moves: Vec<(usize, Move)> = old
+            .iter()
+            .enumerate()
+            .filter_map(|(i, was)| {
+                let is = at_now(was.owner)?;
+                let new_page = match was.owner {
+                    Owner::Pin(..) => is.page,
+                    Owner::Label(id) if power(id) => was.page,
+                    _ => return None,
+                };
+                let moved = was.at.distance(is.at) > 1e-6 || was.page != new_page;
+                moved.then_some((
+                    i,
+                    Move {
+                        page: was.page,
+                        new_page,
+                        net: is.net,
+                        from: was.at,
+                        to: is.at,
+                    },
+                ))
+            })
+            .collect();
+        if moves.is_empty() {
+            return Ok(());
+        }
+        // Connections to keep by a new wire: from the moved point to what stayed.
+        let mut bridges: Vec<(Id, Id, Point, Point)> = vec![];
+        let mut done: Vec<(Id, Point, Id)> = vec![];
+        for (i, m) in &moves {
+            let Some(net) = m.net else { continue };
+            if m.page != m.new_page
+                || done
+                    .iter()
+                    .any(|(page, from, n)| *page == m.page && *n == net && same(*from, m.from))
+            {
+                continue;
+            }
+            done.push((m.page, m.from, net));
+            let mover = old.get(*i).map(|a| a.owner);
+            let linked = |other: Owner<'_>| {
+                let (Some(Owner::Pin(mover, mover_pin, _)), Owner::Pin(c, n, _)) = (mover, other)
+                else {
+                    return false;
+                };
+                self.wires.iter().any(|w| {
+                    let ends = [
+                        (w.from.component, &w.from.pin),
+                        (w.to.component, &w.to.pin),
+                    ];
+                    ends.iter().any(|(e, p)| *e == mover && *p == mover_pin)
+                        && ends.iter().any(|(e, p)| *e == c && *p == n)
+                })
+            };
+            let mut reached = vec![m.to];
+            for other in &old {
+                let Some(is) = at_now(other.owner) else {
+                    continue;
+                };
+                if other.page != m.page || is.net != Some(net) || !same(other.at, m.from) {
+                    continue;
+                }
+                if linked(other.owner) || reached.iter().any(|q| same(*q, is.at)) {
+                    continue;
+                }
+                reached.push(is.at);
+                bridges.push((net, m.page, m.to, is.at));
+            }
+        }
+        self.drag_wires(before, &moves);
+        for (net, page, from, to) in bridges {
+            let joined = self.drawn_wires.iter().any(|w| {
+                let ends = [w.points.first(), w.points.last()];
+                w.net == Some(net)
+                    && ends.iter().any(|q| q.is_some_and(|q| same(*q, from)))
+                    && ends.iter().any(|q| q.is_some_and(|q| same(*q, to)))
+            });
+            if joined {
+                continue;
+            }
+            let mut points = leg(from, to);
+            points.push(to);
+            let id = new_id()?;
+            self.drawn_wires.push(DrawnWire {
+                id,
+                net: Some(net),
+                points,
+            });
+            if !self.sheets.is_empty() {
+                self.schematic_pages.insert(id, page);
+            }
+        }
+        Ok(())
+    }
+
+    fn drag_wires(&mut self, before: &Project, moves: &[(usize, Move)]) {
+        let mut doomed: Vec<Id> = vec![];
+        let mut junctions: Vec<(Id, Point)> = vec![];
+        let mut repaged: Vec<(Id, Id)> = vec![];
+        for wire in &mut self.drawn_wires {
+            let Some(was) = before.drawn_wires.iter().find(|w| w.id == wire.id) else {
+                continue;
+            };
+            if was.points != wire.points {
+                continue;
+            }
+            let (id, net) = (wire.id, wire.net);
+            let page = before.schematic_drawn_wire_page(was);
+            let hit = |q: Point| {
+                moves.iter().map(|(_, m)| m).find(|m| {
+                    m.page == page
+                        && same(m.from, q)
+                        && (net.is_none() || m.net.is_none() || net == m.net)
+                })
+            };
+            let (Some(first), Some(last)) = (was.points.first(), was.points.last()) else {
+                continue;
+            };
+            let (start, end) = (hit(*first), hit(*last));
+            if let Some(m) = start.or(end)
+                && m.page != m.new_page
+            {
+                repaged.push((id, m.new_page));
+                continue;
+            }
+            if start.is_none() && end.is_none() {
+                continue;
+            }
+            // A point other wiring also uses must stay a point of this wire.
+            let shared = |q: Point| {
+                before
+                    .drawn_wires
+                    .iter()
+                    .any(|w| w.id != id && w.points.iter().any(|x| same(*x, q)))
+                    || before
+                        .labels
+                        .iter()
+                        .any(|l| l.kind == "junction" && same(l.position, q))
+            };
+            for (q, m) in [(*first, start), (*last, end)] {
+                let Some(m) = m else { continue };
+                for l in &before.labels {
+                    if l.kind == "junction" && Some(l.net) == net && same(l.position, q) {
+                        junctions.push((l.id, m.to));
+                    }
+                }
+            }
+            let mut points = was.points.clone();
+            let together = start.zip(end).and_then(|(a, b)| {
+                let d = Point::new(a.to.x - a.from.x, a.to.y - a.from.y);
+                let e = Point::new(b.to.x - b.from.x, b.to.y - b.from.y);
+                let inner = points.get(1..points.len().saturating_sub(1))?;
+                (same(d, e) && !inner.iter().any(|q| shared(*q))).then_some(d)
+            });
+            if let Some(d) = together {
+                for q in &mut points {
+                    *q = Point::new(q.x + d.x, q.y + d.y);
+                }
+            } else {
+                if let Some(m) = start {
+                    stretch(&mut points, true, m.to, &shared);
+                }
+                if let Some(m) = end {
+                    stretch(&mut points, false, m.to, &shared);
+                }
+                tidy(&mut points, &shared);
+            }
+            let closed = points
+                .first()
+                .zip(points.last())
+                .is_some_and(|(a, b)| same(*a, *b));
+            if points.len() < 2 || closed {
+                doomed.push(id);
+            } else {
+                wire.points = points;
+            }
+        }
+        self.schematic_pages.extend(repaged);
+        for (id, to) in junctions {
+            if let Some(l) = self.labels.iter_mut().find(|l| l.id == id) {
+                l.position = to;
+            }
+        }
+        self.drawn_wires.retain(|w| !doomed.contains(&w.id));
+        for id in doomed {
+            self.schematic_pages.remove(&id);
+        }
+    }
+}
+
+/// The points of a square run from `from` towards `to`, without `to` itself.
+fn leg(from: Point, to: Point) -> Vec<Point> {
+    let mut out = vec![from];
+    if (from.x - to.x).abs() > 1e-9 && (from.y - to.y).abs() > 1e-9 {
+        out.push(Point::new(to.x, from.y));
+    }
+    out
+}
+
+/// Move one end of a wire: slide the bend beside it when that keeps the run
+/// square, and add a bend only when there is none to slide.
+fn stretch(points: &mut Vec<Point>, first: bool, to: Point, shared: &dyn Fn(Point) -> bool) {
+    let n = points.len();
+    if n >= 3 {
+        let (end, bend, beyond) = if first {
+            (0, 1, 2)
+        } else {
+            (n - 1, n - 2, n - 3)
+        };
+        let (a, b, c) = (points[end], points[bend], points[beyond]);
+        let flat = |p: Point, q: Point| (p.y - q.y).abs() < 1e-9;
+        let upright = |p: Point, q: Point| (p.x - q.x).abs() < 1e-9;
+        if !shared(b) && flat(a, b) && upright(b, c) {
+            points[bend] = Point::new(b.x, to.y);
+            points[end] = to;
+            return;
+        }
+        if !shared(b) && upright(a, b) && flat(b, c) {
+            points[bend] = Point::new(to.x, b.y);
+            points[end] = to;
+            return;
+        }
+    }
+    drag_wire_end(points, first, to);
+}
+
+/// Drop repeated points and bends that no longer turn.
+fn tidy(points: &mut Vec<Point>, shared: &dyn Fn(Point) -> bool) {
+    points.dedup_by(|a, b| same(*a, *b));
+    let mut i = 1;
+    while i + 1 < points.len() {
+        let (a, b, c) = (points[i - 1], points[i], points[i + 1]);
+        let cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if cross.abs() < 1e-9 && !shared(b) {
+            points.remove(i);
+            points.dedup_by(|a, b| same(*a, *b));
+            i = 1;
+        } else {
+            i += 1;
+        }
+    }
+}

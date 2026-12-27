@@ -14,6 +14,7 @@ mod artifacts;
 mod authoring;
 mod backdrill;
 mod bus_entry;
+mod follow;
 mod calc;
 pub mod collab;
 pub mod compliance_lists;
@@ -989,7 +990,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "wire.draw",
             "Draw a free-form schematic wire with explicit vertices, optionally bound to a net",
             schema(
-                json!({"points":{"type":"array","items":point_schema(),"minItems":2,"maxItems":256},"net":id_schema()}),
+                json!({"points":{"type":"array","items":point_schema(),"minItems":2,"maxItems":256},"net":id_schema(),"sheet":{"type":"integer","minimum":0}}),
                 &["points"],
             ),
         ),
@@ -1002,7 +1003,8 @@ pub fn commands() -> Vec<CommandSpec> {
                     "pins":{"type":"array","items":pin_schema(),"maxItems":2},
                     "net":id_schema(),
                     "tee":{"type":"object","properties":{"wire":id_schema(),"at":point_schema()},"required":["wire","at"],"additionalProperties":false},
-                    "junction":{"type":"boolean"}
+                    "junction":{"type":"boolean"},
+                    "sheet":{"type":"integer","minimum":0}
                 }),
                 &["points"],
             ),
@@ -1257,7 +1259,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "label.place",
             "Place a local, global, hierarchical or power symbol, or a junction. Name an existing net by id, or type a net name: the net of that name is used and created when missing, a net given beside a name is renamed to it or merged into the net already called that, so labels of one name always share one net. A power symbol takes a symbol style: ground, bar, arrow or negative",
             schema(
-                json!({"kind":{"type":"string","enum":["label","global","hierarchical","power","junction"]},"net":id_schema(),"name":{"type":"string","minLength":1,"maxLength":128},"position":point_schema(),"rotation":{"type":"number","minimum":-360000.0,"maximum":360000.0},"style":{"type":"string","enum":["ground","bar","arrow","negative"]}}),
+                json!({"kind":{"type":"string","enum":["label","global","hierarchical","power","junction"]},"net":id_schema(),"name":{"type":"string","minLength":1,"maxLength":128},"position":point_schema(),"rotation":{"type":"number","minimum":-360000.0,"maximum":360000.0},"style":{"type":"string","enum":["ground","bar","arrow","negative"]},"sheet":{"type":"integer","minimum":0}}),
                 &["kind", "position"],
             ),
         ),
@@ -1265,7 +1267,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "wire.draw_bus",
             "Draw a multi-net bus wire from explicit vertices and label its first vertex with the bus notation; the name is stem*count, like DB*8 naming DB0 through DB7, and member nets that do not exist yet are created in the same step",
             schema(
-                json!({"points":{"type":"array","items":point_schema(),"minItems":2,"maxItems":256},"name":{"type":"string"}}),
+                json!({"points":{"type":"array","items":point_schema(),"minItems":2,"maxItems":256},"name":{"type":"string"},"sheet":{"type":"integer","minimum":0}}),
                 &["points", "name"],
             ),
         ),
@@ -3394,10 +3396,12 @@ impl Session {
         let auto_sync = candidate.auto_sync;
         let mut needs_sync = false;
         let manual_sync = commands.iter().any(|c| c.command == "board.sync");
-        for command in commands {
+        let mut wiring = follow::Follow::start(&mut candidate);
+        for (at, command) in commands.iter().enumerate() {
             if auto_sync && command_triggers_board_sync(&command.command) {
                 needs_sync = true;
             }
+            let drawn = follow::Follow::drawn(&candidate);
             results.push(run(
                 &self.config,
                 &mut candidate,
@@ -3407,6 +3411,8 @@ impl Session {
                 post_revision,
                 true,
             )?);
+            let following = commands.get(at + 1).map(|c| c.command.as_str());
+            wiring.after(&mut candidate, &mut next, command, &drawn, following)?;
             candidate.prune_object_refs();
             candidate.validate()?;
         }
@@ -4643,7 +4649,7 @@ struct BoardClearanceParams {
     clearance: f64,
 }
 /// Move one object by (dx, dy) millimetres: a part, footprint, track, via,
-/// zone, cutout, datum, board text or drawn graphic. Shared by `object.nudge`
+/// zone, cutout, datum, board text, drawn graphic or schematic label. Shared by `object.nudge`
 /// and `object.group_translate` so both honour the same lock and range rules.
 ///
 /// # Rules
@@ -4741,6 +4747,14 @@ fn translate_object(p: &mut Project, id: Id, dx: f64, dy: f64) -> Result<(), Err
         }
         d.position = position;
         d.hole = None;
+        return Ok(());
+    }
+    if let Some(l) = p.labels.iter_mut().find(|l| l.id == id) {
+        let position = shift(l.position);
+        if !position.valid() {
+            return Err(Error::Invalid("nudged position is out of range".into()));
+        }
+        l.position = position;
         return Ok(());
     }
     if let Some(t) = p.board.texts.iter_mut().find(|t| t.id == id) {
@@ -5531,6 +5545,9 @@ struct WireParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DrawnWireParams {
+    /// Schematic page the new object sits on; read when the edit is recorded.
+    #[serde(default, rename = "sheet")]
+    _sheet: Option<Id>,
     points: Vec<Point>,
     net: Option<Id>,
 }
@@ -5559,6 +5576,9 @@ struct WirePlaceTeeParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WirePlaceParams {
+    /// Schematic page the new object sits on; read when the edit is recorded.
+    #[serde(default, rename = "sheet")]
+    _sheet: Option<Id>,
     points: Vec<Point>,
     #[serde(default)]
     pins: Vec<PinRef>,
@@ -5778,6 +5798,9 @@ struct GraphicPointParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LabelParams {
+    /// Schematic page the new object sits on; read when the edit is recorded.
+    #[serde(default, rename = "sheet")]
+    _sheet: Option<Id>,
     kind: String,
     #[serde(default)]
     net: Option<Id>,
@@ -5799,6 +5822,9 @@ struct LabelParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BusWireParams {
+    /// Schematic page the new object sits on; read when the edit is recorded.
+    #[serde(default, rename = "sheet")]
+    _sheet: Option<Id>,
     points: Vec<Point>,
     name: String,
 }
@@ -16174,17 +16200,18 @@ fn run_command_part_8(
                 .iter()
                 .find(|w| w.id == a.id)
                 .ok_or_else(missing)?;
-            let moved: Vec<Point> = wire
-                .points
-                .iter()
-                .map(|point| Point::new(point.x + a.delta.x, point.y + a.delta.y))
-                .collect();
+            let moved = p.dragged_wire_points(a.id, a.delta).ok_or_else(missing)?;
             if !moved.iter().all(|point| point.valid()) {
                 return Err(Error::Invalid("wire vertex is out of range".into()));
             }
-            if moved == wire.points {
+            if a.delta.x == 0.0 && a.delta.y == 0.0 {
                 return Err(Error::Invalid("wire move is a no-op".into()));
             }
+            let wire = p
+                .drawn_wires
+                .iter()
+                .find(|w| w.id == a.id)
+                .ok_or_else(missing)?;
             let old = wire.points.clone();
             let net = wire.net;
             let wire = p
@@ -16192,11 +16219,13 @@ fn run_command_part_8(
                 .iter_mut()
                 .find(|w| w.id == a.id)
                 .ok_or_else(missing)?;
+            let moved_points = moved.clone();
             wire.points = moved;
             for label in &mut p.labels {
                 if label.kind != "junction"
                     || net.is_none_or(|n| label.net != n)
                     || !old.contains(&label.position)
+                    || moved_points.contains(&label.position)
                 {
                     continue;
                 }
@@ -16981,6 +17010,11 @@ fn run_command_part_9(
             }
             p.sheets.remove(index);
             p.page_settings.retain(|s| s.sheet != a.id);
+            for page in p.schematic_pages.values_mut() {
+                if *page == a.id {
+                    *page = dest;
+                }
+            }
             Ok(json!({"removed":a.id,"moved":moved}))
         }
         "schematic.set_sheet_parent" => {
