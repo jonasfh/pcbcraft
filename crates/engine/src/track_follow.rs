@@ -1072,7 +1072,7 @@ impl Pass<'_> {
 
     /// True when a via of `net` at `at` keeps off every pad, via, hole, mark
     /// and the board edge, and off the copper of other nets on every layer.
-    /// Zones refill around it.
+    /// Poured zones are computed on demand from the current board geometry.
     fn via_fits(&self, at: Point, net: Id, diameter: f64) -> bool {
         let r = diameter / 2.0;
         let gap = self.p.board.clearance.max(VIA_GAP);
@@ -1685,6 +1685,83 @@ mod tests {
                 .as_array()
                 .is_some_and(|a| !a.is_empty()),
             "{result}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn more_than_one_batch_of_moves_settles_copper_like_one_preview() -> Result<(), Error> {
+        let mut s = routed()?;
+        for i in 0..130 {
+            run(
+                &mut s,
+                "pad.add",
+                json!({"shape":"circle","width":0.5,
+                       "position":{"x":2.0 + f64::from(i % 26) * 2.0,
+                                  "y":2.0 + f64::from(i / 26) * 2.0}}),
+            )?;
+        }
+        let ids: Vec<Id> = s.project.board.footprints.iter().map(|f| f.id).collect();
+        assert!(ids.len() > 128, "{}", ids.len());
+        let commands: Vec<Command> = ids
+            .iter()
+            .map(|id| Command {
+                command: "object.nudge".into(),
+                params: json!({"id":id,"dx":0.0,"dy":1.0}),
+            })
+            .collect();
+        let previewed = s.preview(&commands)?.board.tracks.clone();
+        let history = s.history_len();
+        for chunk in commands.chunks(128) {
+            s.batch(chunk, None)?;
+        }
+        s.squash_last_undo(commands.len().div_ceil(128));
+        assert_eq!(s.project.board.tracks, previewed);
+        let vcc = net(&s, "VCC")?;
+        let at = pad(&s, J1, "1")?;
+        assert!(
+            of_net(&s, vcc)
+                .iter()
+                .any(|t| ends(t).iter().any(|e| e.distance(at) < JOIN)),
+            "VCC still reaches J1 after a large move"
+        );
+        s.undo()?;
+        assert_eq!(s.history_len(), history);
+        Ok(())
+    }
+
+    #[test]
+    fn poured_copper_reflects_pad_positions_after_a_move() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        let gnd = net(&s, "GND")?;
+        let at = pad(&s, J1, "2")?;
+        let outline: Vec<Value> = [
+            (-8.0, -8.0),
+            (8.0, -8.0),
+            (8.0, 8.0),
+            (-8.0, 8.0),
+            (-8.0, -8.0),
+        ]
+        .iter()
+        .map(|(x, y)| json!({"x":at.x + x,"y":at.y + y}))
+        .collect();
+        run(
+            &mut s,
+            "zone.place",
+            json!({"net":gnd,"layer":"F.Cu","outline":outline,"filled":true}),
+        )?;
+        let zone = s.project.board.zones.last().ok_or_else(missing)?.clone();
+        let before = pcbcraft_doc::zone_fill(&s.project, &zone).map_err(Error::Invalid)?;
+        run(&mut s, "object.nudge", json!({"id":J1,"dx":4.0,"dy":0.0}))?;
+        let after = pcbcraft_doc::zone_fill(&s.project, &zone).map_err(Error::Invalid)?;
+        let here = pad(&s, J1, "2")?;
+        assert!(
+            after.contains(here),
+            "pour still reaches the pad at its new place"
+        );
+        assert!(
+            (before.area() - after.area()).abs() > 1e-6,
+            "moving the pad changes the poured shape"
         );
         Ok(())
     }

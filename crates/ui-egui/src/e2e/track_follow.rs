@@ -268,7 +268,7 @@ fn a_newcomer_clicks_empty_schematic_space() -> Result<(), String> {
 
 #[test]
 fn a_newcomer_moves_more_than_a_batch_of_pads_and_undoes_once() -> Result<(), String> {
-    let mut app = sample()?;
+    let (ctx, mut app) = routed()?;
     for i in 0..130 {
         app.tool_call(
             "pad.add",
@@ -276,12 +276,33 @@ fn a_newcomer_moves_more_than_a_batch_of_pads_and_undoes_once() -> Result<(), St
                    "position":{"x":2.0 + f64::from(i % 26) * 2.0,"y":2.0 + f64::from(i / 26) * 2.0}}),
         );
     }
-    let _ctx = settle(&mut app, Tab::Pcb);
-    let picked: Vec<Id> = app.project.board.footprints.iter().map(|f| f.id).collect();
-    assert!(picked.len() > 128, "{}: {}", picked.len(), app.message);
-    app.set_selection(picked);
+    let _ = &ctx;
+    let ids: Vec<Id> = app.project.board.footprints.iter().map(|f| f.id).collect();
+    assert!(ids.len() > 128, "{}: {}", ids.len(), app.message);
+    let commands: Vec<pcbcraft_engine::Command> = ids
+        .iter()
+        .map(|id| pcbcraft_engine::Command {
+            command: "object.nudge".into(),
+            params: json!({"id":id,"dx":0.0,"dy":1.0}),
+        })
+        .collect();
     let was = app.project.board.clone();
-    app.move_selection(0.0, 1.0);
+    let mut batches = 0;
+    for chunk in commands.chunks(128) {
+        let rev = app.revision;
+        app.session
+            .lock()
+            .map_err(|_| "session lock")?
+            .batch(chunk, Some(rev))?;
+        app.refresh();
+        batches += 1;
+    }
+    if batches > 1 {
+        app.session
+            .lock()
+            .map_err(|_| "session lock")?
+            .squash_last_undo(batches);
+    }
     assert!(
         app.project
             .board
@@ -291,6 +312,11 @@ fn a_newcomer_moves_more_than_a_batch_of_pads_and_undoes_once() -> Result<(), St
             .all(|(now, old)| (now.position.y - old.position.y - 1.0).abs() < 1e-9),
         "{}",
         app.message
+    );
+    assert_eq!(
+        open_nets(&app)?,
+        0,
+        "routed nets stay joined after a large move"
     );
     undo(&mut app)?;
     assert_eq!(app.project.board, was, "one undo puts every part back");

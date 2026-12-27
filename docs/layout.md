@@ -106,7 +106,7 @@ Tracks and vias joined to a pad follow it when its part is moved, dragged, nudge
 - Only the run that reaches a moved pad is laid again, with 45 degree bends and around other nets. Copper between parts that moved the same way keeps its shape.
 - A via inside a pad moves with the pad. A surface pad that changes side gets a via beside the pad, never in it, so it can be a rivet, with a short track on each side. When there is no clear spot for the via, the connection is left unrouted.
 - Locked and curved tracks do not change; new copper leads from them to the pad.
-- Zones are not moved and refill around the new position. Teardrops at a moved pad are removed.
+- Zone outlines stay put; poured copper is worked out from the current board when it is shown or checked, so it follows moved pads and tracks without moving the outline. Teardrops at a moved pad are removed.
 - When no path exists without crossing another net, the track stays where it was. The command result lists it in `unfollowed`, and the ratsnest and Findings show the open net.
 
 ## Hiding and picking a layer
