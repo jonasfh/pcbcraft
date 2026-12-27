@@ -1,0 +1,45 @@
+schema = 1
+
+[datasheet]
+url = "https://www.ti.com/lit/ds/symlink/lm7805.pdf"
+revision = "SNOSBT0L"
+retrieved = "2026-12-27"
+
+[part]
+id = "lm7805"
+manufacturer = "Texas Instruments"
+mpn = "LM7805"
+description = "Fixed 5 V linear voltage regulator"
+keywords = "7805 linear regulator fixed"
+dock_category = "ic_regulator"
+
+[limits]
+vdd_min = "7 V"
+vdd_max = "35 V"
+
+[[package]]
+id = "to220"
+label = "TO-220"
+land_pattern_family = "to_single"
+pitch_mm = 2.54
+pin_count = 3
+body_width_mm = 10.16
+lead_diameter_mm = 1.0
+
+[[package.pin]]
+number = "1"
+name = "INPUT"
+kind = "power_in"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "2"
+name = "GND"
+kind = "power_in"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "3"
+name = "OUTPUT"
+kind = "power_out"
+datasheet_page = "3"

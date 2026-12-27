@@ -42,6 +42,13 @@ pub struct PartMeta {
     pub description: String,
     #[serde(default)]
     pub keywords: String,
+    /// Library dock kind filter (`ic_mcu`, `ic_regulator`, and similar).
+    #[serde(default = "default_dock_category")]
+    pub dock_category: String,
+}
+
+fn default_dock_category() -> String {
+    "ic_mcu".into()
 }
 
 /// Optional cited electrical limits (strings stay empty when unknown).

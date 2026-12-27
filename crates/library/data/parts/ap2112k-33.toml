@@ -1,0 +1,57 @@
+schema = 1
+
+[datasheet]
+url = "https://www.diodes.com/assets/Datasheets/AP2112.pdf"
+revision = "DS39724 Rev 2"
+retrieved = "2026-12-27"
+
+[part]
+id = "ap2112k-33"
+manufacturer = "Diodes Incorporated"
+mpn = "AP2112K-3.3"
+description = "Fixed 3.3 V low-dropout linear regulator with enable"
+keywords = "LDO 3.3 V regulator enable"
+dock_category = "ic_regulator"
+
+[limits]
+vdd_min = "2.5 V"
+vdd_max = "6 V"
+
+[[package]]
+id = "sot235"
+label = "SOT-23-5"
+land_pattern_family = "sot"
+pitch_mm = 0.95
+pin_count = 5
+body_length_mm = 2.9
+body_width_mm = 2.8
+
+[[package.pin]]
+number = "1"
+name = "VIN"
+kind = "power_in"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "2"
+name = "GND"
+kind = "power_in"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "3"
+name = "EN"
+kind = "input"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "4"
+name = "NC"
+kind = "no_connect"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "5"
+name = "VOUT"
+kind = "power_out"
+datasheet_page = "2"

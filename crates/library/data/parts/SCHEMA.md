@@ -14,7 +14,7 @@ Validation refuses a file when `url` or `revision` is empty.
 
 ## Part
 
-- `[part]`: `id`, `manufacturer`, `mpn`, optional `description` and `keywords`
+- `[part]`: `id`, `manufacturer`, `mpn`, optional `description`, `keywords`, and `dock_category` (`ic_mcu` when omitted)
 - `[[package]]`: one row per placeable package variant (`id`, `label`, `land_pattern_family`, dimensions in mm, `pin_count`)
 - `[[package.pin]]`: pins for that package only (`number`, `name`, `kind` as `PinKind`)
 

@@ -1,4 +1,4 @@
-//! Embedded cited part tables (PIC microcontrollers).
+//! Embedded cited part tables shipped with the app.
 //!
 //! # Rules
 //! - One TOML file per part family under `crates/library/data/parts/`.
@@ -24,11 +24,23 @@ pub const BUILT_INS: &[BuiltinPart] = &[
     part!("pic12f675", "pic12f675.toml"),
     part!("pic16f628a", "pic16f628a.toml"),
     part!("pic18f2550", "pic18f2550.toml"),
+    part!("lm7805", "lm7805.toml"),
+    part!("lm1117-33", "lm1117-33.toml"),
+    part!("lm317", "lm317.toml"),
+    part!("ap2112k-33", "ap2112k-33.toml"),
 ];
 
 /// Ids of embedded cited parts, in catalog order.
 pub fn builtin_ids() -> &'static [&'static str] {
-    &["pic12f675", "pic16f628a", "pic18f2550"]
+    &[
+        "pic12f675",
+        "pic16f628a",
+        "pic18f2550",
+        "lm7805",
+        "lm1117-33",
+        "lm317",
+        "ap2112k-33",
+    ]
 }
 
 /// Load and validate one embedded part file.

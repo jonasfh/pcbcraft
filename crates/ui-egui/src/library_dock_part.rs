@@ -21,6 +21,7 @@ pub(crate) struct BuiltinPartRow {
     pub(crate) mpn: String,
     pub(crate) summary: String,
     pub(crate) detail: String,
+    pub(crate) dock_category: String,
 }
 
 /// The package and open row for cited parts.
@@ -66,8 +67,12 @@ pub(crate) fn builtin_part_rows(query: &str) -> Vec<BuiltinPartRow> {
     let q = query.trim().to_lowercase();
     let mut rows = Vec::new();
     for entry in list {
+        let family = match entry.dock_category.as_str() {
+            "ic_regulator" => "regulator ldo linear voltage",
+            _ => "microcontroller mcu pic",
+        };
         let hay = format!(
-            "{} {} {} microcontroller mcu pic",
+            "{} {} {} {family}",
             entry.mpn, entry.manufacturer, entry.description
         )
         .to_lowercase();
@@ -85,6 +90,7 @@ pub(crate) fn builtin_part_rows(query: &str) -> Vec<BuiltinPartRow> {
                 entry.description
             },
             detail: packages,
+            dock_category: entry.dock_category.clone(),
         });
     }
     rows
@@ -92,10 +98,13 @@ pub(crate) fn builtin_part_rows(query: &str) -> Vec<BuiltinPartRow> {
 
 impl App {
     pub(crate) fn dock_builtin_part_wanted(&self, query: &str) -> Vec<BuiltinPartRow> {
-        if self.dock.tag.is_some() || !self.kind_allows("ic_mcu") {
+        if self.dock.tag.is_some() {
             return Vec::new();
         }
         builtin_part_rows(query)
+            .into_iter()
+            .filter(|row| self.kind_allows(&row.dock_category))
+            .collect()
     }
 
     pub(crate) fn dock_builtin_part_toggle(&mut self, id: &str) {

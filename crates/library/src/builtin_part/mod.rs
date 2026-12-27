@@ -21,6 +21,7 @@ pub struct BuiltinPartListing {
     pub manufacturer: String,
     pub mpn: String,
     pub description: String,
+    pub dock_category: String,
     pub package_labels: Vec<String>,
 }
 
@@ -42,6 +43,7 @@ pub fn listing_for(id: &str) -> Result<BuiltinPartListing, String> {
         manufacturer: file.part.manufacturer,
         mpn: file.part.mpn,
         description: file.part.description,
+        dock_category: file.part.dock_category,
         package_labels,
     })
 }

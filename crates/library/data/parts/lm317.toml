@@ -1,0 +1,45 @@
+schema = 1
+
+[datasheet]
+url = "https://www.ti.com/lit/ds/symlink/lm317.pdf"
+revision = "SNVS044U"
+retrieved = "2026-12-27"
+
+[part]
+id = "lm317"
+manufacturer = "Texas Instruments"
+mpn = "LM317"
+description = "Adjustable linear voltage regulator"
+keywords = "LM317 adjustable linear regulator"
+dock_category = "ic_regulator"
+
+[limits]
+vdd_min = "3 V"
+vdd_max = "40 V"
+
+[[package]]
+id = "to220"
+label = "TO-220"
+land_pattern_family = "to_single"
+pitch_mm = 2.54
+pin_count = 3
+body_width_mm = 10.16
+lead_diameter_mm = 1.0
+
+[[package.pin]]
+number = "1"
+name = "ADJ"
+kind = "input"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "2"
+name = "OUTPUT"
+kind = "power_out"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "3"
+name = "INPUT"
+kind = "power_in"
+datasheet_page = "4"
