@@ -1,9 +1,9 @@
 //! Stories for cloud open, share invites and read-only saves.
 
 use super::super::{App, Preferences};
-use super::support::{TallScope, frame, tap_named_holding, type_into};
+use super::support::{frame, tap_named_holding, type_into, TallScope};
 use crate::cloud::{
-    Account, CloudBackend, Event, Fault, Job, Post, open_entry, save, start, status,
+    open_entry, save, start, status, Account, CloudBackend, Event, Fault, Job, Post,
 };
 use craft_cloud::{Capability, Entry, EntryKind, Share, ShareTarget};
 use craft_ui::share::{Answer, Replier, Request, ShareBackend};
@@ -57,12 +57,11 @@ impl CloudBackend for CloudLog {
                 path: String::new(),
                 entries: Ok(vec![entry("/mine/owned.pcbcraft", true, None)]),
             }),
-            Job::SharedWithMe => Some(Event::Shared(Ok(
-                self.server_shares
-                    .lock()
-                    .map(|rows| rows.clone())
-                    .unwrap_or_default(),
-            ))),
+            Job::SharedWithMe => Some(Event::Shared(Ok(self
+                .server_shares
+                .lock()
+                .map(|rows| rows.clone())
+                .unwrap_or_default()))),
             Job::Read { entry, into } => Some(Event::Read {
                 entry: entry.clone(),
                 into: *into,
@@ -262,11 +261,7 @@ fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), Stri
     if !jobs.iter().any(|job| matches!(job, Job::SharedWithMe)) {
         return Err("Open should ask the service for Shared with me after sharing".into());
     }
-    if cloud
-        .server_shares
-        .lock()
-        .is_ok_and(|rows| rows.is_empty())
-    {
+    if cloud.server_shares.lock().is_ok_and(|rows| rows.is_empty()) {
         return Err("SharedWithMe should list rows the grant stored on the service".into());
     }
     let shared_rows = status(&app)["shared"]

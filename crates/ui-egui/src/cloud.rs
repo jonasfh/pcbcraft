@@ -6,18 +6,18 @@
 
 pub use craft_cloud::{Capability, Entry, EntryKind};
 pub use craft_ui::cloud::{
-    Account, Busy, CloudApp, CloudBackend, CloudFiles, Conflict, CopyFormat, Destination,
-    DocumentKind, Event, Fault, Folder, GitView, Job, Link, Origin, Post, Source, UNAVAILABLE,
     available, browse, can_converse, conflict_modal, destination_name, has_target, link,
     open_entry, open_page, origin, parent_of, prefers_cloud, progress, pump, reload_active, save,
     save_as, save_page, share_button, shares, sign_in, sign_out, start, who, work_together,
+    Account, Busy, CloudApp, CloudBackend, CloudFiles, Conflict, CopyFormat, Destination,
+    DocumentKind, Event, Fault, Folder, GitView, Job, Link, Origin, Post, Source, UNAVAILABLE,
 };
 
 use std::collections::HashMap;
 
 use craft_ui::share::{ShareBackend, ShareDialog, ShareLabels};
-use egui::{Color32, Painter, Rect, Stroke, StrokeKind, pos2};
-use pcbcraft_io::{OpenKind, open_document, save_bytes};
+use egui::{pos2, Color32, Painter, Rect, Stroke, StrokeKind};
+use pcbcraft_io::{open_document, save_bytes, OpenKind};
 
 use crate::App;
 use pcbcraft_text::t;
@@ -202,7 +202,7 @@ impl CloudApp for App {
     fn open_bytes(&mut self, name: &str, bytes: Vec<u8>) -> Result<Option<u64>, String> {
         let kind = open_document(&bytes, name)?;
         let OpenKind::Project(mut project) = kind else {
-            return Err(t!("webfs.not_a_design", name = name));
+            return Err(t!("cloud.open.not_a_design", name = name));
         };
         let stem = std::path::Path::new(name)
             .file_stem()
@@ -377,12 +377,11 @@ mod tests {
             "account job submitted"
         );
         drop(jobs);
-        assert!(
-            app.cloud
-                .account
-                .as_ref()
-                .is_some_and(|a| a.provider_linked)
-        );
+        assert!(app
+            .cloud
+            .account
+            .as_ref()
+            .is_some_and(|a| a.provider_linked));
         Ok(())
     }
 

@@ -10,7 +10,7 @@ use collabcraft_share::CollabCraft;
 use craft_cloud_client::{Client, Error};
 use pcbcraft_engine::user_config::UserConfig;
 use pcbcraft_ui_egui::cloud::{
-    Account, CloudBackend, Event, Fault, GitView, Job, Post, service_url_from,
+    service_url_from, Account, CloudBackend, Event, Fault, GitView, Job, Post,
 };
 
 const TOKEN_FILE: &str = "collabcraft_session";
@@ -24,7 +24,11 @@ fn read_token(config: &UserConfig) -> Option<String> {
     let path = config.file(TOKEN_FILE).ok()?;
     let text = std::fs::read_to_string(path).ok()?;
     let token = text.trim().to_owned();
-    if token.is_empty() { None } else { Some(token) }
+    if token.is_empty() {
+        None
+    } else {
+        Some(token)
+    }
 }
 
 #[expect(
@@ -81,6 +85,7 @@ fn account(me: craft_cloud_client::Me) -> Account {
     }
 }
 
+/// Cloud worker that talks to CollabCraft on a background thread.
 pub struct DesktopCloud {
     base: String,
     config: UserConfig,
