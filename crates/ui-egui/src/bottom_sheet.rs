@@ -9,7 +9,7 @@
 //! kept for the session, once for the Parts tab and once for the other tabs, and the
 //! collapse chevron still folds it to the strip and reopens it at that height.
 //!
-//! Local rules: all words come from `crates/text/strings/en.txt`; every
+//! Local rules: all words come from `crates/text/strings/en.json`; every
 //! control carries a tooltip; findings are read from `App::checks` and
 //! changed only through engine commands (`rules.exclude`,
 //! `rules.exclude_region`).
@@ -225,6 +225,7 @@ impl App {
                 self.region().bottom_open = !open;
             }
             if open && current == SheetTab::Findings {
+                self.tour_panel_hints(ui);
                 let run = t!("sheet.run_checks");
                 if secondary_button(
                     ui,
