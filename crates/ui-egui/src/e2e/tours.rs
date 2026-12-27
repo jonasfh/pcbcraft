@@ -489,14 +489,26 @@ fn access_tree_has_card_dialog_without_dim_nodes() -> Result<(), String> {
         description.contains(body.as_str()) && description.contains("Step 1 of 3"),
         "the dialog description names the body and step counter: `{description}`"
     );
-    for (_, node) in &update.nodes {
-        if node.role() == Role::GenericContainer {
+    // Every container in the window is a GenericContainer node, so the check
+    // names the dim strips and whatever holds them.
+    let strips: Vec<_> = (0..4usize)
+        .map(|i| egui::Id::new(("tour-dim-hit", i)).accesskit_id())
+        .collect();
+    let mut found = 0;
+    for (id, node) in &update.nodes {
+        let is_strip = strips.contains(id);
+        if is_strip || node.children().iter().any(|c| strips.contains(c)) {
             assert!(
                 node.is_hidden(),
-                "dim strip containers must be hidden from assistive technologies"
+                "the dim layer must be hidden from assistive technologies: {node:?}"
             );
         }
+        found += usize::from(is_strip);
     }
+    assert!(
+        found > 0,
+        "the dim strips should be in the tree to be checked"
+    );
     Ok(())
 }
 
