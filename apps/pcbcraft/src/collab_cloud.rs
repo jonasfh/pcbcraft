@@ -1,8 +1,7 @@
 //! CollabCraft cloud and share workers for the desktop shell.
 //!
 //! # Dependencies
-//! - craft_cloud_client::Client
-//! - collabcraft_share::CollabCraft
+//! - Cargo.toml (`craft-cloud-client`, `collabcraft-share`, `craft-ui` workspace pins)
 //!
 //! # Do not
 //! - Log session tokens or device codes.

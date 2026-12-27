@@ -1,8 +1,7 @@
 //! CollabCraft open, save and share wired through craft-ui cloud pages.
 //!
 //! # Dependencies
-//! - craft_ui::cloud (`CloudApp`, `CloudFiles`)
-//! - craft_ui::share (`ShareDialog`)
+//! - Cargo.toml (`craft-ui` workspace pin, cloud feature)
 //! - crates/mcp/src/project_host.rs (`replace_session_from_open`)
 //!
 //! # Do not

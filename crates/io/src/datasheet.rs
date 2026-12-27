@@ -42,7 +42,7 @@ impl HttpDatasheetTransport {
             .http_status_as_error(false)
             .max_redirects(0)
             .timeout_connect(Some(Duration::from_secs(10)))
-            .user_agent(&format!(
+            .user_agent(format!(
                 "PCBCraft/{} (+https://github.com/wdunn001/pcbcraft)",
                 env!("CARGO_PKG_VERSION")
             ))
