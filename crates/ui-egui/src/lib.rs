@@ -2666,6 +2666,7 @@ impl App {
         }
     }
     fn refresh(&mut self) {
+        self.library.refuse_installed_roots = self.browser;
         self.poll_board_check();
         let mut autosave = self.autosave.take();
         let saved = self.saved_revision;

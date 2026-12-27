@@ -616,7 +616,7 @@ schematic.paint_schematic.start_your_circuit = Start your circuit
 schematic.paint_schematic.press_a_to_add_a = Press A to add a symbol, or open the start screen for a worked example
 
 # library.rs request
-library.request.installed_library_browsing_is_available = Installed library browsing is available in the desktop build.
+library.request.installed_library_browsing_is_available = Installed library folders cannot be used in the browser yet.
 
 # library.rs search
 
@@ -770,6 +770,7 @@ library.library_editor.unplated_hole = Unplated hole
 library.library_editor.unplated_hole.tip = A bare drilled hole for a locating peg or screw. It has no copper and no net.
 library.library_editor.copper_outline_of_the_pad.tip = Copper outline of the pad; the mask follows it.
 library.library_editor.corner_ratio = Corner ratio
+library.library_editor.pad_shape = Pad shape
 library.library_editor.shape_circle = circle
 library.library_editor.shape_rect = rect
 library.library_editor.shape_oval = oval
@@ -1790,6 +1791,7 @@ assistant.add.tip = Save this connection.
 assistant.cancel = Cancel
 assistant.cancel.tip = Close without saving.
 assistant.testing = Testing
+assistant.connection = Assistant connection
 assistant.switch.tip = Choose which connection the chat uses.
 assistant.takes_pictures = Model takes pictures
 assistant.takes_pictures.tip = Turn on only if this model can read images. Attach view then sends one.
@@ -2741,8 +2743,8 @@ web.loading.download = Downloading the app
 web.loading.compile = Preparing the app
 web.loading.start = Starting
 web.loading.slow = The first visit takes longest. The next visit loads from this browser's cache.
-web.needs_desktop = Some exports still need the desktop app. Open, Save and the main exports work in the browser through your file picker and downloads.
-web.limits = Browser version: edits are kept in this browser until the storage is cleared. Open picks a file and Save and Export download files. Some exports and library folders still need the desktop app.
+web.needs_desktop = This export cannot be used in the browser yet.
+web.limits = Browser version: edits are kept in this browser until the storage is cleared. Open picks a file and Save and Export download files.
 web.online_cross_origin_refused = This page cannot read the open library host. Online parts stay off; drop a symbol or footprint file to import it.
 web.source_key_kept = This key is kept in this browser's storage for this site, where any script of this page can read it.
 web.recovery.banner = Recovered your last session from this browser.

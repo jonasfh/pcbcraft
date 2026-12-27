@@ -1538,6 +1538,41 @@ fn a_newcomer_cycles_the_tabs_with_the_keyboard_and_wraps_library_to_files() -> 
 }
 
 #[test]
+fn a_newcomer_reaches_the_view_tabs_with_a_few_tab_presses() -> Result<(), String> {
+    let (ctx, mut app) = practice_app();
+    app.change_tab(Tab::Pcb);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let view_tabs = [
+        "Files",
+        "Schematic",
+        "Layout",
+        "Analyze",
+        "Manufacture",
+        "Library",
+    ];
+    let mut presses = 0usize;
+    for _ in 0..15 {
+        let out = frame(
+            &ctx,
+            &mut app,
+            vec![key(egui::Key::Tab)],
+            egui::Modifiers::NONE,
+        );
+        presses += 1;
+        if let Some(label) = a11y::audit::focused_name(&ctx, &out)
+            && view_tabs.contains(&label.as_str())
+        {
+            assert!(
+                presses <= 15,
+                "the workbench tabs should come early in Tab order; took {presses} presses, path so far included {label}"
+            );
+            return Ok(());
+        }
+    }
+    Err("Tab did not reach a workbench tab in 15 presses on the Layout page".to_owned())
+}
+
+#[test]
 fn a_newcomer_switches_view_with_the_keyboard_only() -> Result<(), String> {
     let (ctx, mut app) = practice_app();
     tab_to(&ctx, &mut app, "Layout")?;
@@ -1634,6 +1669,56 @@ fn unnamed_by_role() -> Result<Vec<(String, usize)>, String> {
         }
     }
     Ok(counts)
+}
+
+#[test]
+fn every_interactive_accesskit_node_has_a_name_on_each_tab() -> Result<(), String> {
+    for lower in [0u8, 1u8] {
+        for tab in [
+            Tab::Files,
+            Tab::Schematic,
+            Tab::Pcb,
+            Tab::Board3d,
+            Tab::Rules,
+            Tab::Checks,
+            Tab::Settings,
+        ] {
+            let (ctx, mut app) = practice_app();
+            app.preferences.aside_lower_tab = lower;
+            if lower == 1 {
+                seed_assistant_connection_picker(&mut app);
+            }
+            app.change_tab(tab);
+            if tab == Tab::Pcb {
+                select_first_via(&mut app)?;
+            }
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            if a11y::audit::nodes(&out).is_empty() {
+                return Err(format!("{tab:?} exposes no controls to a screen reader"));
+            }
+            assert_named_accesskit_nodes(&out)?;
+        }
+    }
+    let (ctx, mut app) = practice_app();
+    app.home_open = true;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_named_accesskit_nodes(&out)?;
+
+    let (_shared, mut app, ctx) = authoring::tests::editor("footprint-editor")?;
+    authoring::tests::tap(&ctx, &mut app, "Pad 1 · thru_hole")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_named_accesskit_nodes(&out)?;
+    TALL_SCREEN.with(|tall| tall.set(false));
+
+    let (ctx, mut app) = practice_app();
+    app.open_dialog(file_dialogs::Mode::Export, Some("bom"), None, vec![]);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_named_accesskit_nodes(&out)?;
+    Ok(())
 }
 
 #[test]
@@ -2086,7 +2171,7 @@ fn a_newcomer_sees_the_mark_on_the_start_page() -> Result<(), String> {
 }
 
 #[test]
-fn a_newcomer_sees_that_exporting_needs_the_desktop_app() -> Result<(), String> {
+fn a_newcomer_in_the_browser_is_told_when_export_is_not_available_yet() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.browser = true;
@@ -2097,9 +2182,13 @@ fn a_newcomer_sees_that_exporting_needs_the_desktop_app() -> Result<(), String> 
         let tool = "export";
         app.tool_call(tool, json!({"path": "design.pcbcraft"}));
         assert!(
-            paints_text(&ctx, &mut app, "need the desktop app")?,
-            "{tool} should say it needs the desktop app: {}",
+            paints_text(&ctx, &mut app, "cannot be used in the browser yet")?,
+            "{tool} should say it is not available in the browser: {}",
             app.message
+        );
+        assert!(
+            !paints_text(&ctx, &mut app, "desktop app")?,
+            "the refusal does not send people to the desktop app"
         );
         assert!(
             !std::path::Path::new("design.pcbcraft").exists(),
