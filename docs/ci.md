@@ -3,10 +3,10 @@
 ## Getting started
 
 On [wdunn001/pcbcraft](https://github.com/wdunn001/pcbcraft), push your branch
-and open a pull request against `main` (never push to `main`). Wait for the green
-**CI result** check on that commit and link the Actions run in the pull request
-body. That run is the required proof. A local run of the same commands is
-optional. Clone and first-run steps:
+and open a pull request against `main` (never push to `main`). A branch push
+alone does not satisfy review; the green **CI result** check on the pull request
+commit is the required proof. Link that Actions run in the pull request body. A
+local run of the same commands is optional. Clone and first-run steps:
 [getting-started.md](getting-started.md).
 
 ## The pipeline (`.github/workflows/ci.yml`)
@@ -14,7 +14,9 @@ optional. Clone and first-run steps:
 Every job runs one `cargo xtask` command or one build, so a failure reproduces
 with the same command. Jobs run on self-hosted runners, picked by runner
 labels. The small jobs (change detection, the site checks, the final result) use
-`pcbcraft`. The Rust jobs and the deploy use `pcbcraft-laptop`. On
+`pcbcraft`. The Rust jobs and the deploy use `pcbcraft-laptop`. Unit tests
+and E2E use `pcbcraft-heavy`, the runners with the most processors, because
+their run time falls as processors are added. On
 `refs/heads/main`, change detection and the final result use `pcbcraft-main`, a
 runner reserved for `main`, so a run on `main` never waits behind pull requests to
 start or to report. If that runner is offline, those two jobs queue until it
@@ -382,8 +384,9 @@ A rollback is one atomic symlink swap and runs the same smoke check afterwards.
 
 ## Releases (`release.yml`, `build-dist.yml`)
 
-Push a tag `vX.Y.Z` (or `vX.Y.Z-rc.1`) that matches the workspace version in
-Cargo.toml. The workflow builds, from clean state:
+Maintainer steps, the job order, and the pre-publish checklist live in
+[releasing.md](releasing.md). Push a tag `vX.Y.Z` (or `vX.Y.Z-rc.1`) that
+matches the workspace version in Cargo.toml. The workflow builds, from clean state:
 
 - Per Linux architecture (`x86_64`, `aarch64`):
   - `pcbcraft-<tag>-linux-<arch>.tar.gz` (FHS tree, also the input of the Flatpak and Snap jobs)
@@ -464,6 +467,7 @@ The logo masters and every platform icon live in `assets/brand/`. Run `assets/br
 
 ## See also
 
+- [releasing.md](releasing.md) for tagging, draft review, and publish
 - [getting-started.md](getting-started.md) for branch and proof workflow
 - [CONTRIBUTING.md](../CONTRIBUTING.md) for the full delivery pipeline
 

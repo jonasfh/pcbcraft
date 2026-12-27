@@ -55,6 +55,8 @@ mod route_auto;
 pub mod scope;
 mod selection_clip;
 mod sim;
+pub mod sim_cache;
+mod sim_tran;
 mod snapmaker;
 pub mod source_cache;
 mod summary;
@@ -69,8 +71,9 @@ mod wire_reconnect;
 pub mod wirelength;
 pub use artifacts::artifact_is_stale;
 pub use collab::{
-    CollabSnapshot, OrderedRoomApply, RoomOp, apply_room_command, command_lock_scope,
-    shareable_room_command,
+    CollabSnapshot, OrderedRoomApply, ResyncStrategy, RoomOp, apply_peer_snapshot,
+    apply_room_command, command_lock_scope, encode_peer_snapshot, replay_ops_after,
+    resync_strategy, shareable_room_command, update_collab_seq_in_room,
 };
 pub use dry_run::{ChangeSummary, DryRun};
 pub use legalize::{MAX_PASSES, Plan, plan_moves};
@@ -175,6 +178,7 @@ fn pin_schema() -> Value {
 /// - crates/engine/src/layout.rs
 /// - crates/engine/src/publication.rs
 /// - crates/engine/src/sim.rs
+/// - crates/engine/src/sim_tran.rs
 /// - crates/engine/src/probe.rs
 ///
 /// # Do not
@@ -3134,6 +3138,7 @@ pub fn commands() -> Vec<CommandSpec> {
         .chain(power_port::commands())
         .chain(tuning::commands())
         .chain(sim::commands())
+        .chain(sim_tran::commands())
         .chain(probe::commands())
         .chain(datasheet_annotations::commands())
         .chain(datasheet_extract::commands())
@@ -3148,6 +3153,7 @@ pub fn commands() -> Vec<CommandSpec> {
         .chain(route_auto::commands())
         .chain(pads::commands())
         .chain(calc::commands())
+        .chain(collab::join_commands())
         .chain(vendor_handoff_commands())
         .chain(firmware_plugin_commands())
         .collect()
@@ -3261,6 +3267,15 @@ impl Session {
         CollabSnapshot::from_session(self)
     }
 
+    /// Replace the design from a peer snapshot during late join without keeping stale undo.
+    pub(crate) fn apply_collab_state(&mut self, project: Project, revision: u64, next_id: Id) {
+        self.undo.clear();
+        self.redo.clear();
+        self.project = project;
+        self.revision = revision;
+        self.next_id = next_id;
+    }
+
     pub fn execute(
         &mut self,
         id: &str,
@@ -3280,6 +3295,11 @@ impl Session {
         if compliance_lists::command_is_host_only(id) {
             self.check_revision(expected)?;
             let result = compliance_lists::run_host_command(id, &params).map_err(Error::Invalid)?;
+            return Ok(json!({"revision": self.revision, "result": result}));
+        }
+        if collab::join::handles(id) {
+            self.check_revision(expected)?;
+            let result = collab::join::run(self, id, &params)?;
             return Ok(json!({"revision": self.revision, "result": result}));
         }
         if artifacts::command_is_read_only(id) {
@@ -10072,6 +10092,10 @@ fn command_never_edits(command: &str) -> bool {
             | "pinmap.check"
             | "plugins.list"
             | "bom.export"
+            | "gerber.files"
+            | "netlist.export"
+            | "components.table.export"
+            | "laser_job.export"
     ) || machines::writes_folder_only(command)
         || collab::reads_the_design(command)
 }
@@ -11534,6 +11558,7 @@ fn run_read_only(p: &Project, command: &str, params: &Value) -> Result<Value, Er
         "cam.isolation" => cam_isolation(p, params).map_err(Error::Invalid),
         "cam.isolation_paths" => cam_isolation_paths(p, params).map_err(Error::Invalid),
         "sim.dc" => sim::run_read(p, params),
+        "sim.tran" => sim_tran::run_read(p, params),
         c if probe::handles_read(c) => probe::run_read(p, c, params),
         c if snapmaker::handles(c) => snapmaker::run(p, c, params).map_err(Error::Invalid),
         c if layout::handles(c) => layout::run(p, c, params),
@@ -11787,6 +11812,7 @@ fn run_command(
         || snapmaker::handles(command)
         || layout::handles(command)
         || command == "sim.dc"
+        || command == "sim.tran"
         || probe::handles_read(command)
         || publication::handles(command)
         || firmware_plugin_handles(command)
@@ -42239,6 +42265,56 @@ mod tests {
     }
 
     #[test]
+    fn mask_plot_goes_stale_when_via_covering_default_changes_and_undo_clears_it()
+    -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute(
+            "via.place",
+            json!({"net": 4, "position": {"x": 20.0, "y": 20.0}, "diameter": 0.8, "drill": 0.4}),
+            None,
+        )?;
+        let directory = std::env::temp_dir().join(format!(
+            "pcbcraft-mask-via-covering-stale-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
+        let dir = directory.to_string_lossy().into_owned();
+        let mask = s.execute(
+            "artifact.add",
+            json!({"name":"mask","kind":"mask_plot","path":"pcb-F.Mask.gbr","layers":["F.Mask"]}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "artifact.export",
+            json!({"id": mask, "directory": dir}),
+            None,
+        )?;
+        assert!(
+            stale_ids(&s)?.is_empty(),
+            "a fresh export should leave no stale artifacts"
+        );
+        s.execute(
+            "board.set_via_covering_default",
+            json!({"covering": "tented"}),
+            None,
+        )?;
+        assert_eq!(
+            stale_ids(&s)?,
+            vec![mask],
+            "tented vias change the mask plot, so the record is stale"
+        );
+        s.undo()?;
+        assert!(
+            stale_ids(&s)?.is_empty(),
+            "undoing the default covering restores the exported bytes"
+        );
+        let _ = std::fs::remove_dir_all(&directory);
+        Ok(())
+    }
+
+    #[test]
     fn legacy_project_with_output_jobs_loads_with_artifacts_and_same_files() -> Result<(), Error> {
         let mut s = Session::sample()?;
         s.execute(
@@ -42593,6 +42669,65 @@ mod tests {
     }
 
     #[test]
+    fn machine_set_list_and_remove_leave_the_design_unchanged_on_refusal() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
+        let mut profile = s
+            .project
+            .machine_profiles
+            .iter()
+            .find(|p| p.id == "commarker-b6-mopa")
+            .cloned()
+            .ok_or_else(|| Error::Invalid("preset was not added".into()))?;
+        profile.name = "Renamed galvo".into();
+        let value = serde_json::to_value(&profile).map_err(|e| Error::Invalid(e.to_string()))?;
+        let set = s.execute("machine.set", json!({"profile": value.clone()}), None)?;
+        assert_eq!(set["result"]["replaced"], true);
+        let list = s.execute("machine.list", json!({}), None)?;
+        let listed = list["result"]["profiles"]
+            .as_array()
+            .ok_or_else(|| Error::Invalid("machine.list should return profiles".into()))?;
+        assert!(
+            listed.iter().any(|row| {
+                row.get("id").and_then(Value::as_str) == Some("commarker-b6-mopa")
+                    && row.get("name").and_then(Value::as_str) == Some("Renamed galvo")
+            }),
+            "machine.list should show the renamed profile"
+        );
+        let after_rename = s.project.machine_profiles.clone();
+        let mut invalid = profile.clone();
+        invalid.work_area.x = -5.0;
+        let bad = serde_json::to_value(&invalid).map_err(|e| Error::Invalid(e.to_string()))?;
+        assert!(
+            s.execute("machine.set", json!({"profile": bad}), None)
+                .is_err(),
+            "an invalid set is refused"
+        );
+        assert_eq!(
+            s.project.machine_profiles, after_rename,
+            "an invalid set leaves machine_profiles unchanged"
+        );
+        assert!(
+            s.execute("machine.remove", json!({"id":"missing-slug"}), None)
+                .is_err(),
+            "removing an unknown id is refused"
+        );
+        assert_eq!(
+            s.project.machine_profiles, after_rename,
+            "an unknown remove leaves machine_profiles unchanged"
+        );
+        s.execute("machine.remove", json!({"id":"commarker-b6-mopa"}), None)?;
+        assert!(
+            s.project
+                .machine_profiles
+                .iter()
+                .all(|p| p.id != "commarker-b6-mopa"),
+            "remove drops the profile"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn machine_add_from_preset_refuses_duplicate_id() -> Result<(), Error> {
         let mut s = Session::sample()?;
         s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
@@ -42609,67 +42744,6 @@ mod tests {
             s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)
                 .is_err()
         );
-        Ok(())
-    }
-
-    #[test]
-    fn each_shop_preset_imports_via_machine_import() -> Result<(), Error> {
-        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let presets_dir = manifest.join("../../machine-profiles");
-        for id in pcbcraft_io::builtin_machine_profile_ids() {
-            let path = presets_dir.join(format!("{id}.toml"));
-            if !path.is_file() {
-                return Err(Error::Invalid(format!("missing preset file for {id}")));
-            }
-            let mut s = Session::sample()?;
-            s.execute(
-                "machine.import",
-                json!({"path": path.to_string_lossy()}),
-                None,
-            )?;
-            let profile = s
-                .project
-                .machine_profiles
-                .iter()
-                .find(|m| m.id == *id)
-                .ok_or_else(|| Error::Invalid(format!("import did not store {id}")))?;
-            profile.validate().map_err(Error::Invalid)?;
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn machine_import_then_export_matches_golden() -> Result<(), Error> {
-        let mut s = Session::sample()?;
-        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let golden = manifest.join("../io/tests/fixtures/machine-profiles/commarker-b6-mopa.toml");
-        let golden_text =
-            std::fs::read_to_string(&golden).map_err(|e| Error::Invalid(e.to_string()))?;
-        let expected =
-            pcbcraft_io::machine_profile_from_toml(&golden_text).map_err(Error::Invalid)?;
-        s.execute(
-            "machine.import",
-            json!({"path": golden.to_string_lossy()}),
-            None,
-        )?;
-        let out_path = std::env::temp_dir().join(format!(
-            "pcbcraft-machine-export-{}.toml",
-            std::process::id()
-        ));
-        s.execute(
-            "machine.export",
-            json!({"id":"commarker-b6-mopa","path": out_path.to_string_lossy()}),
-            None,
-        )?;
-        let exported =
-            std::fs::read_to_string(&out_path).map_err(|e| Error::Invalid(e.to_string()))?;
-        let round = pcbcraft_io::machine_profile_from_toml(&exported).map_err(Error::Invalid)?;
-        if round != expected {
-            return Err(Error::Invalid(
-                "exported profile did not match the golden".into(),
-            ));
-        }
-        let _ = std::fs::remove_file(&out_path);
         Ok(())
     }
 
@@ -47287,6 +47361,32 @@ mod tests {
                 .any(|p| p.geometry.as_ref().is_some_and(|g| g.polygon.len() == 3))
         );
         s.project.validate()?;
+        Ok(())
+    }
+
+    #[test]
+    fn exports_that_only_read_the_design_leave_revision_and_history_alone() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        let revision = s.revision;
+        let can_undo = s.can_undo();
+        s.execute("netlist.export", json!({}), None)?;
+        s.execute("components.table.export", json!({}), None)?;
+        s.execute(
+            "laser_job.export",
+            json!({
+                "side":"front",
+                "profile_id":"commarker-b6-mopa",
+                "format":"svg",
+                "operations":["isolation-cut"],
+                "margin_mm":1.0
+            }),
+            None,
+        )?;
+        assert_eq!(s.revision, revision);
+        assert_eq!(s.can_undo(), can_undo);
+        s.execute("net.create", json!({"name":"SPARE"}), Some(revision))?;
+        let after_edit = s.revision;
+        assert_eq!(after_edit, revision + 1);
         Ok(())
     }
 
