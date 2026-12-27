@@ -220,6 +220,12 @@ fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), Stri
     if !name.contains("design") {
         return Err(format!("expected a shared design row, got {name}"));
     }
+    app.show_files(crate::files_home::Page::Open);
+    app.cloud_browse = true;
+    for _ in 0..6 {
+        pumped(&mut app, &ctx);
+    }
+    crate::authoring::tests::tap(&ctx, &mut app, "design.pcbcraft")?;
     Ok(())
 }
 
@@ -259,13 +265,21 @@ fn a_read_only_shared_design_saves_as_a_copy() -> Result<(), String> {
 
 #[test]
 fn without_a_service_url_no_share_control_appears() -> Result<(), String> {
+    let _tall = TallScope::enter();
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let app = App::create(shared, Preferences::default(), None, None);
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::fonts::install(&ctx);
     if status(&app)["available"].as_bool() == Some(true) {
         return Err("cloud should stay unavailable until a backend is wired".into());
     }
     if app.share.available() {
         return Err("File > Share is drawn only when sharing is available".into());
+    }
+    crate::authoring::tests::tap(&ctx, &mut app, "File")?;
+    if crate::authoring::tests::tap(&ctx, &mut app, "Share…").is_ok() {
+        return Err("the File menu should not list Share without a cloud service".into());
     }
     Ok(())
 }
