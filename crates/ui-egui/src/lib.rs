@@ -4332,7 +4332,7 @@ impl App {
     /// The Edit menu: undo, clipboard, preferences, rules, sync and unrouting.
     ///
     /// # Rules
-    /// - Design edits use `tool_call` or `run`; undo and redo are engine commands with the current revision.
+    /// - Design edits use `tool_call` or `run`; undo and redo call `tool_call("undo", …)` and `tool_call("redo", …)` with empty JSON (no revision).
     fn edit_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button(t!("menu.edit"), |ui| {
             let (can_undo, can_redo) = self
@@ -6129,7 +6129,7 @@ impl App {
     /// The Rules page in the central panel: net classes, keepouts and fab limits.
     ///
     /// # Rules
-    /// - Every change is a `rules.*` engine command through `run`, not a direct project edit.
+    /// - Every change is an engine command through `run` (`rules.*`, `netclass.*`, `board.*`, `checks.*`, and `teardrop.*`), not a direct project edit.
     ///
     /// # Dependencies
     /// - crates/rules/src/lib.rs
@@ -6950,7 +6950,7 @@ impl App {
     /// The Builds dock: extra variants, swaps and omitted parts per build.
     ///
     /// # Rules
-    /// - Variant and component changes use `variants.*` and `components.*` commands through `run`.
+    /// - Variant changes use `variant.*` commands through `run`.
     fn builds_tab(&mut self, ui: &mut egui::Ui) {
         if let Some((name, _)) = &self.build_note
             && !self.project.variants.iter().any(|v| v.name == *name)
@@ -7765,7 +7765,7 @@ impl App {
     /// The status bar: project line, message, findings counts, zoom and cursor.
     ///
     /// # Rules
-    /// - Warning and error counts switch to the Checks tab; the command strip calls `execute_palette_params`.
+    /// - Warning and error counts open the bottom sheet on its Findings tab; the command strip calls `execute_palette_params`.
     fn footer(&mut self, ui: &mut egui::Ui) {
         // Notes count with the warnings: the bar says only "warnings" and "errors".
         let (fix, mind) = self.findings().counts().strip();
