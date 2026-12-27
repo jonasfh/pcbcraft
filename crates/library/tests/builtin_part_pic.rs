@@ -128,7 +128,7 @@ fn ccw_twice_area(points: &[pcbcraft_geom::Point]) -> f64 {
 #[test]
 fn no_footprint_is_mirrored_on_the_board() -> Result<(), String> {
     const BOARD_HEIGHT: f64 = 100.0;
-    const PLACE: pcbcraft_geom::Point = pcbcraft_geom::Point::new(40.0, 30.0);
+    const PLACE: pcbcraft_geom::Point = pcbcraft_geom::Point { x: 40.0, y: 30.0 };
     for id in pcbcraft_library::builtin_ids() {
         let file = load_builtin(id)?;
         for pkg in &file.package {
