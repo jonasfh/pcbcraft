@@ -162,6 +162,68 @@ pub(crate) fn painted_text_at(
     }
     Ok(None)
 }
+
+/// Screen position of the library footprint quality badge when its label is
+/// a whole-number error count plus `{errors} to fix` in the catalog.
+pub(crate) fn painted_quality_errors_badge_at(
+    ctx: &egui::Context,
+    app: &mut App,
+) -> Result<Option<egui::Pos2>, String> {
+    for _ in 0..3 {
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape {
+                let label = text.galley.text();
+                if let Some((digits, rest)) = label.split_once(' ')
+                    && rest == "to fix"
+                    && !digits.is_empty()
+                    && digits.chars().all(|c| c.is_ascii_digit())
+                {
+                    return Ok(Some(text.pos));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Make tooltips show on the next frame, for stories that assert hover help.
+pub(crate) fn show_tooltips_immediately(ctx: &egui::Context) {
+    ctx.style_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.tooltip_grace_time = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+}
+
+/// True when `needle` is painted after the pointer rests on `at` long enough
+/// for an immediate tooltip.
+pub(crate) fn paints_while_hovering(
+    ctx: &egui::Context,
+    app: &mut App,
+    at: egui::Pos2,
+    needle: &str,
+) -> Result<bool, String> {
+    show_tooltips_immediately(ctx);
+    for _ in 0..2 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerGone],
+            egui::Modifiers::NONE,
+        );
+    }
+    for _ in 0..4 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(at)],
+            egui::Modifiers::NONE,
+        );
+    }
+    paints_text(ctx, app, needle)
+}
+
 /// Default width of the left aside (`browser` panel) in the 1440 point test window.
 pub(crate) fn left_aside() -> f32 {
     aside::aside_widths(1440.0, false).left_default

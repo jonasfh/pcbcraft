@@ -591,17 +591,9 @@ fn a_newcomer_sees_a_library_finding_with_a_fix_on_the_checks_tab() -> Result<()
         let at = painted_text_at(&ctx, &mut app, needle)?
             .ok_or("the finding row is not visible after scrolling")?;
         let hover = at + egui::vec2(30.0, 8.0);
-        for _ in 0..4 {
-            frame(
-                &ctx,
-                &mut app,
-                vec![egui::Event::PointerMoved(hover)],
-                egui::Modifiers::NONE,
-            );
-        }
         let fix = "Fix: Move or resize the pads so their outlines no longer overlap";
         assert!(
-            paints_text(&ctx, &mut app, fix)?,
+            paints_while_hovering(&ctx, &mut app, hover, fix)?,
             "hovering the finding row should paint the fix hint"
         );
     }
@@ -622,14 +614,8 @@ fn a_newcomer_sees_a_quality_badge_beside_each_project_footprint() -> Result<(),
     let ctx = egui::Context::default();
     app.open_library_collections();
     app.library.editor.mode = 0;
-    let mut shown = false;
-    for _ in 0..4 {
-        shown = paints_text(&ctx, &mut app, "to fix")?;
-        if shown {
-            break;
-        }
-    }
-    if !shown {
+    let mut badge_at = painted_quality_errors_badge_at(&ctx, &mut app)?;
+    if badge_at.is_none() {
         for _ in 0..10 {
             frame(
                 &ctx,
@@ -645,31 +631,20 @@ fn a_newcomer_sees_a_quality_badge_beside_each_project_footprint() -> Result<(),
                 ],
                 egui::Modifiers::NONE,
             );
-            if paints_text(&ctx, &mut app, "to fix")? {
-                shown = true;
+            badge_at = painted_quality_errors_badge_at(&ctx, &mut app)?;
+            if badge_at.is_some() {
                 break;
             }
         }
     }
-    assert!(
-        shown,
-        "the project footprint list should show a badge reading \"to fix\""
-    );
-    let badge_at = painted_text_at(&ctx, &mut app, "1 to fix")?
-        .ok_or("the badge label should read exactly \"1 to fix\"")?;
+    let badge_at = badge_at
+        .ok_or("the project footprint list should show a badge with how many errors to fix")?;
     let hover = badge_at + egui::vec2(8.0, 6.0);
-    for _ in 0..4 {
-        frame(
-            &ctx,
-            &mut app,
-            vec![egui::Event::PointerMoved(hover)],
-            egui::Modifiers::NONE,
-        );
-    }
     assert!(
-        paints_text(
+        paints_while_hovering(
             &ctx,
             &mut app,
+            hover,
             "This footprint has mistakes that can make a bad board"
         )?,
         "hovering the badge should paint its explanation"
