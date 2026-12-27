@@ -155,6 +155,10 @@ a pin to pad line you can read before Place, and stores the rating in a componen
 run from 1 nH to 1 mH. Generated inductors are generic and have no manufacturer part number. The
 CLI and MCP do not have a command for this yet.
 
+## Generate a footprint from a package drawing
+
+Edit footprint offers Generate footprint. Type the numbers from the maker drawing. For SOT, SOIC, TSSOP, SSOP, MSOP and QFP, Lead span is the width across the lead tips; 0 picks a typical one. Pins count counterclockwise seen from the top, and pads follow maker land patterns for the common pitches. Check the result against the drawing of your part, because exposed pads and wide bodies differ between makers. BGA and LGA pads are numbered 1 upward, without row letters.
+
 ## Pad assignments
 
 The Edit page of a part in the project library ends with a Pad assignments card (issue #759). Each
