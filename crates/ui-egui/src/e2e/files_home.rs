@@ -231,6 +231,57 @@ fn card_shows_value(
     Ok(false)
 }
 
+/// Press a gated control in the stat card whose caption is `caption`.
+///
+/// Several cards share the same link label (for example Open Findings on Checks
+/// and on Next). This helper only hits a control in the column under `caption`.
+fn tap_stat_card_control(
+    ctx: &egui::Context,
+    app: &mut App,
+    caption: &str,
+    control_id: &str,
+) -> Result<(), String> {
+    let painted_caption = caption.to_uppercase();
+    for _ in 0..6 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        let column = output.shapes.iter().find_map(|shape| {
+            if let egui::Shape::Text(t) = &shape.shape {
+                let words = t.galley.text();
+                (words == painted_caption || words == caption).then(|| {
+                    let cap_pos = t.pos;
+                    let cap_size = t.galley.size();
+                    (
+                        cap_pos.x - 8.0,
+                        cap_pos.x + cap_size.x.max(72.0) + 96.0,
+                        cap_pos.y,
+                    )
+                })
+            } else {
+                None
+            }
+        });
+        let Some((col_min_x, col_max_x, cap_y)) = column else {
+            continue;
+        };
+        let row_max_y = cap_y + 280.0;
+        if let Some(control) = super::audit::controls(ctx, app).into_iter().find(|c| {
+            c.enabled && c.id.as_deref() == Some(control_id) && {
+                let center = c.rect.center();
+                center.x >= col_min_x
+                    && center.x <= col_max_x
+                    && center.y > cap_y
+                    && center.y < row_max_y
+            }
+        }) {
+            return tap_at(ctx, app, control.rect.center());
+        }
+    }
+    Err(format!(
+        "{control_id} is not in the {caption} stat card column"
+    ))
+}
+
 #[test]
 fn a_newcomer_opens_files_and_sees_the_project_summary() -> Result<(), String> {
     let recents = IsolatedRecents::new()?;
@@ -882,13 +933,26 @@ fn a_newcomer_runs_a_command_from_the_files_page_and_gets_the_menu_result() -> R
     let recents = IsolatedRecents::new()?;
     let (ctx, mut app, files) = files_tab(&recents)?;
     app.path = files[1].clone();
+    app.message.clear();
     type_into(&ctx, &mut app, "textinput:Project name", "From toolbar")?;
+    let revision_before_toolbar_save = app.revision;
     tap_strip(&ctx, &mut app, "button:Save")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         app.message.starts_with("Saved to"),
-        "Save on the tool bar answers: {}",
+        "Save on the tool bar answers when the message was cleared: {}",
         app.message
+    );
+    assert_eq!(
+        app.saved_revision,
+        Some(revision_before_toolbar_save),
+        "Save on the tool bar records the revision"
+    );
+    let on_disk_toolbar =
+        pcbcraft_io::load(std::path::Path::new(&files[1])).map_err(|e| e.to_string())?;
+    assert_eq!(
+        on_disk_toolbar.name, "From toolbar",
+        "the tool bar save wrote the project name to disk"
     );
     type_into(&ctx, &mut app, "textinput:Project name", "From menu")?;
     assert_ne!(
@@ -941,7 +1005,12 @@ fn a_newcomer_sees_no_made_files_and_taps_the_button_to_manufacture() -> Result<
 fn a_newcomer_clicks_the_checks_card_and_the_findings_sheet_opens() -> Result<(), String> {
     let recents = IsolatedRecents::new()?;
     let (ctx, mut app, _) = files_tab(&recents)?;
-    tap_id(&ctx, &mut app, "button:Open Findings")?;
+    tap_stat_card_control(
+        &ctx,
+        &mut app,
+        &t!("files.stat.checks"),
+        "button:Open Findings",
+    )?;
     assert!(
         app.region().bottom_open,
         "the Checks card opens the Findings sheet"
