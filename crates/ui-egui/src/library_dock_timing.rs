@@ -20,8 +20,8 @@ use crate::library_dock_passive::nearest;
 use crate::ui_kit::button::{self, Size};
 use crate::{App, Tab, fonts, t};
 use pcbcraft_library::{
-    CrystalPinout, GeneratedTimingPart, OscillatorPinout, PadRole, TimingKind, TimingPackage,
-    CRYSTAL_PINOUTS, OSCILLATOR_PINOUTS, frequencies_for_decade, generate_timing_part,
+    CRYSTAL_PINOUTS, CrystalPinout, GeneratedTimingPart, OSCILLATOR_PINOUTS, OscillatorPinout,
+    PadRole, TimingKind, TimingPackage, frequencies_for_decade, generate_timing_part,
     pad_role_lines,
 };
 use serde_json::json;
@@ -115,10 +115,11 @@ impl Default for TimingState {
 pub(crate) fn timing_cards(query: &str) -> Vec<TimingKind> {
     let q = query.trim().to_lowercase();
     let mut out = Vec::new();
-    for (kind, words) in [
-        (TimingKind::Crystal, ["crystal", "xtal", "quartz"]),
-        (TimingKind::Oscillator, ["oscillator", "clock"]),
-    ] {
+    const CARDS: [(TimingKind, &[&str]); 2] = [
+        (TimingKind::Crystal, &["crystal", "xtal", "quartz"]),
+        (TimingKind::Oscillator, &["oscillator", "clock"]),
+    ];
+    for (kind, words) in CARDS {
         let hit = q.is_empty()
             || words.iter().any(|w| w.contains(&q) || q.contains(w))
             || "timing generator".contains(&q);
@@ -279,9 +280,7 @@ impl App {
                         });
                     }
                     ui.horizontal(|ui| {
-                        ui.label(
-                            fonts::caption(t!("library.dock.timing.load_label")).color(muted),
-                        );
+                        ui.label(fonts::caption(t!("library.dock.timing.load_label")).color(muted));
                         ui.add(
                             egui::TextEdit::singleline(&mut state.load_capacitance)
                                 .hint_text(t!("library.dock.timing.load_hint"))
@@ -342,12 +341,8 @@ impl App {
                     TimingKind::Oscillator => state.oscillator_pinout.pad_for_logical(pin),
                 } {
                     ui.label(
-                        fonts::caption(t!(
-                            "library.dock.timing.pinmap",
-                            pin = pin,
-                            pad = pad
-                        ))
-                        .color(muted),
+                        fonts::caption(t!("library.dock.timing.pinmap", pin = pin, pad = pad))
+                            .color(muted),
                     );
                 }
             }

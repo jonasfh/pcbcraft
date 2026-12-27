@@ -72,5 +72,23 @@ fn a_newcomer_makes_a_sixteen_megahertz_crystal_from_its_card_and_places_it_on_t
     tap_id(&ctx, &mut app, "button:Place on schematic")?;
     settle(&ctx, &mut app);
     assert_eq!(app.project.components.len(), before + 1);
+    press(&ctx, &mut app, "Case on pads 2 and 4")?;
+    let second = generate_timing_part(
+        TimingKind::Crystal,
+        16e6,
+        TimingPackage::Chip3225,
+        "18 pF",
+        "",
+        CrystalPinout::CaseOn24,
+        OscillatorPinout::VddOnPin1,
+    )?;
+    assert_ne!(made.mpn, second.mpn);
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(
+        app.project.components.len(),
+        before + 2,
+        "a second pinout must place without replacing the first symbol"
+    );
     Ok(())
 }

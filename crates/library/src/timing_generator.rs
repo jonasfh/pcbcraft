@@ -12,8 +12,8 @@
 //! - Assume a pinout when more than one is offered.
 
 use crate::{
-    ChamferCorners, Drill, FootprintDefinition, FootprintPad, Graphic, PadChamfer, SymbolDefinition,
-    SymbolPin, UnitGraphic,
+    ChamferCorners, Drill, FootprintDefinition, FootprintPad, Graphic, PadChamfer,
+    SymbolDefinition, SymbolPin, UnitGraphic,
 };
 use pcbcraft_geom::Point;
 
@@ -209,9 +209,11 @@ pub fn generate_timing_part(
                 return generate_hc49_crystal(frequency_hz, &load);
             }
             let mpn = format!(
-                "XTAL-{}-{}",
+                "XTAL-{}-{}-{}-{}",
                 package_code(package),
-                frequency_slug(frequency_hz)?
+                frequency_slug(frequency_hz)?,
+                id_token(crystal_pinout.id()),
+                rating_slug(&load)
             );
             let footprint = footprint_chip_four_pad(package, kind, &mpn)?;
             let symbol = crystal_symbol_for(&footprint, crystal_pinout)?;
@@ -232,9 +234,11 @@ pub fn generate_timing_part(
                 return Err("oscillators are not offered in the HC-49 can".into());
             }
             let mpn = format!(
-                "XO-{}-{}",
+                "XO-{}-{}-{}-{}",
                 package_code(package),
-                frequency_slug(frequency_hz)?
+                frequency_slug(frequency_hz)?,
+                id_token(oscillator_pinout.id()),
+                rating_slug(&supply)
             );
             let footprint = footprint_chip_four_pad(package, kind, &mpn)?;
             let symbol = oscillator_symbol_for(&footprint, oscillator_pinout)?;
@@ -252,12 +256,9 @@ pub fn generate_timing_part(
     }
 }
 
-fn generate_hc49_crystal(
-    frequency_hz: f64,
-    load: &str,
-) -> Result<GeneratedTimingPart, String> {
+fn generate_hc49_crystal(frequency_hz: f64, load: &str) -> Result<GeneratedTimingPart, String> {
     let slug = frequency_slug(frequency_hz)?;
-    let name = format!("XTAL-HC49-{slug}");
+    let name = format!("XTAL-HC49-{}-{}", slug, rating_slug(load));
     let footprint = footprint_hc49_can(&name)?;
     let symbol = hc49_crystal_symbol_for(&footprint)?;
     Ok(GeneratedTimingPart {
@@ -273,10 +274,35 @@ fn generate_hc49_crystal(
 }
 
 fn validate_frequency(hz: f64) -> Result<(), String> {
-    if !hz.is_finite() || hz < 32_000.0 || hz > 200_000_000.0 {
+    if !hz.is_finite() || !(32_000.0..=200_000_000.0).contains(&hz) {
         return Err("frequency must be from 32 kHz to 200 MHz".into());
     }
     Ok(())
+}
+
+fn id_token(id: &str) -> String {
+    id.to_ascii_uppercase()
+}
+
+fn rating_slug(text: &str) -> String {
+    let slug: String = text
+        .trim()
+        .chars()
+        .filter_map(|c| {
+            if c.is_ascii_alphanumeric() {
+                Some(c.to_ascii_uppercase())
+            } else {
+                None
+            }
+        })
+        .collect();
+    if slug.is_empty() {
+        "R".into()
+    } else if slug.len() > 20 {
+        slug[..20].to_owned()
+    } else {
+        slug
+    }
 }
 
 fn normalize_rating(text: &str, label: &str) -> Result<String, String> {
@@ -299,19 +325,25 @@ fn frequency_slug(hz: f64) -> Result<String, String> {
         if (mhz - mhz.round()).abs() < 1e-6 {
             format!("{}MHZ", mhz.round() as u64)
         } else {
-            format!("{:.3}MHZ", mhz).trim_end_matches('0').trim_end_matches('.').to_uppercase()
+            format!("{:.3}MHZ", mhz)
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_uppercase()
         }
     } else if hz >= 1_000.0 {
         let khz = hz / 1_000.0;
         if (khz - khz.round()).abs() < 1e-3 {
             format!("{}KHZ", khz.round() as u64)
         } else {
-            format!("{:.3}KHZ", khz).trim_end_matches('0').trim_end_matches('.').to_uppercase()
+            format!("{:.3}KHZ", khz)
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_uppercase()
         }
     } else {
         format!("{}HZ", hz.round() as u64)
     };
-  if slug.len() > 24 {
+    if slug.len() > 24 {
         return Err("frequency is too long for the part number".into());
     }
     Ok(slug)
@@ -416,7 +448,7 @@ fn footprint_chip_four_pad(
         width: 0.12,
         layer: "F.SilkS".into(),
     });
-    let mut def = FootprintDefinition {
+    let def = FootprintDefinition {
         name: name.to_owned(),
         description: desc,
         keywords: "timing generic".into(),
@@ -442,7 +474,7 @@ fn footprint_hc49_can(name: &str) -> Result<FootprintDefinition, String> {
         th_pad("2", pitch, 0.0, 0.8),
     ];
     let graphics = vec![fab_rect(body_l, body_w)];
-    let mut def = FootprintDefinition {
+    let def = FootprintDefinition {
         name: name.to_owned(),
         description: "HC-49 through hole crystal can".into(),
         keywords: "crystal generic".into(),
@@ -560,7 +592,7 @@ fn crystal_symbol_body(
             },
         },
     ];
-    let mut symbol = SymbolDefinition {
+    let symbol = SymbolDefinition {
         name: footprint.name.clone(),
         reference: "Y".into(),
         value: footprint.name.clone(),
@@ -620,7 +652,7 @@ fn oscillator_symbol_for(
             layer: String::new(),
         },
     }];
-    let mut symbol = SymbolDefinition {
+    let symbol = SymbolDefinition {
         name: footprint.name.clone(),
         reference: "U".into(),
         value: footprint.name.clone(),
@@ -696,7 +728,9 @@ mod tests {
     ) -> Result<(), String> {
         for pin in &part.symbol.pins {
             let pad = match part.kind {
-                TimingKind::Crystal if part.package == TimingPackage::Hc49Can => &pin.number,
+                TimingKind::Crystal if part.package == TimingPackage::Hc49Can => {
+                    pin.number.as_str()
+                }
                 TimingKind::Crystal => pinout_crystal
                     .pad_for_logical(&pin.name)
                     .ok_or_else(|| format!("logical {}", pin.name))?,
@@ -705,9 +739,11 @@ mod tests {
                     .ok_or_else(|| format!("logical {}", pin.name))?,
             };
             assert_eq!(
-                pin.number, pad,
+                pin.number.as_str(),
+                pad,
                 "pin {} should reach pad {}",
-                pin.name, pad
+                pin.name,
+                pad
             );
             assert!(
                 part.footprint.pads.iter().any(|p| p.number == pad),
@@ -816,7 +852,83 @@ mod tests {
             OscillatorPinout::VddOnPin1,
         )?;
         assert_eq!(part.load_capacitance, "12.5 pF");
-        assert_eq!(part.mpn, "XTAL-3225-32.768KHZ");
+        assert_eq!(part.mpn, "XTAL-3225-32.768KHZ-CASE_ON_1_3-12.5PF");
+        Ok(())
+    }
+
+    #[test]
+    fn two_crystal_choices_get_distinct_library_names() -> Result<(), String> {
+        let shared = (
+            TimingKind::Crystal,
+            16e6,
+            TimingPackage::Chip3225,
+            "18 pF",
+            "",
+        );
+        let case_on_13 = generate_timing_part(
+            shared.0,
+            shared.1,
+            shared.2,
+            shared.3,
+            shared.4,
+            CrystalPinout::CaseOn13,
+            OscillatorPinout::VddOnPin1,
+        )?;
+        let case_on_24 = generate_timing_part(
+            shared.0,
+            shared.1,
+            shared.2,
+            shared.3,
+            shared.4,
+            CrystalPinout::CaseOn24,
+            OscillatorPinout::VddOnPin1,
+        )?;
+        let other_load = generate_timing_part(
+            shared.0,
+            shared.1,
+            shared.2,
+            "22 pF",
+            shared.4,
+            CrystalPinout::CaseOn13,
+            OscillatorPinout::VddOnPin1,
+        )?;
+        assert_ne!(case_on_13.mpn, case_on_24.mpn);
+        assert_ne!(case_on_13.symbol.name, case_on_24.symbol.name);
+        assert_ne!(case_on_13.mpn, other_load.mpn);
+        Ok(())
+    }
+
+    #[test]
+    fn two_oscillator_choices_get_distinct_library_names() -> Result<(), String> {
+        let vdd_on_1 = generate_timing_part(
+            TimingKind::Oscillator,
+            25e6,
+            TimingPackage::Chip3225,
+            "",
+            "3.3 V",
+            CrystalPinout::CaseOn13,
+            OscillatorPinout::VddOnPin1,
+        )?;
+        let vdd_on_4 = generate_timing_part(
+            TimingKind::Oscillator,
+            25e6,
+            TimingPackage::Chip3225,
+            "",
+            "3.3 V",
+            CrystalPinout::CaseOn13,
+            OscillatorPinout::VddOnPin4,
+        )?;
+        let other_supply = generate_timing_part(
+            TimingKind::Oscillator,
+            25e6,
+            TimingPackage::Chip3225,
+            "",
+            "5 V",
+            CrystalPinout::CaseOn13,
+            OscillatorPinout::VddOnPin1,
+        )?;
+        assert_ne!(vdd_on_1.mpn, vdd_on_4.mpn);
+        assert_ne!(vdd_on_1.mpn, other_supply.mpn);
         Ok(())
     }
 }
