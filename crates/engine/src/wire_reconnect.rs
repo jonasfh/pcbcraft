@@ -224,9 +224,10 @@ fn pin_has_own_schematic_tie(p: &Project, net: Id, pin: &PinRef, pos: Point) -> 
     {
         return true;
     }
-    if p.drawn_wires.iter().any(|w| {
-        w.net == Some(net) && drawn_wire_has_endpoint_at(w, pos)
-    }) {
+    if p.drawn_wires
+        .iter()
+        .any(|w| w.net == Some(net) && drawn_wire_has_endpoint_at(w, pos))
+    {
         return true;
     }
     p.labels.iter().any(|label| {
@@ -588,8 +589,8 @@ mod tests {
     }
 
     #[test]
-    fn reconnecting_a_wire_end_away_keeps_the_pin_when_a_junction_still_ties_it() -> Result<(), Error>
-    {
+    fn reconnecting_a_wire_end_away_keeps_the_pin_when_a_junction_still_ties_it()
+    -> Result<(), Error> {
         let mut s = Session::default();
         build(&mut s)?;
         let u1 = s.project.components[0].id;
