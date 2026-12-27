@@ -1,5 +1,5 @@
 //! Companion CAD import, export and cache behaviour for issue #375.
-use pcbcraft_doc::Project;
+use pcbcraft_doc::{Component, Footprint, Layer, LibraryFootprint, Pad, Project};
 use pcbcraft_geom::Point;
 use pcbcraft_io::{
     MeshLayers, SolidcraftLayers, board_mesh, companion_model_cache_key, load_model_with_part,
@@ -11,25 +11,91 @@ use std::path::Path;
 
 type Check = Result<(), String>;
 
+fn smd_pad(number: &str, x: f64, y: f64, width: f64, height: f64) -> FootprintPad {
+    FootprintPad {
+        number: number.into(),
+        pad_type: "smd".into(),
+        shape: "rect".into(),
+        position: Point::new(x, y),
+        rotation: 0.0,
+        size: Point::new(width, height),
+        layers: vec!["F.Cu".into(), "F.Mask".into(), "F.Paste".into()],
+        drill: None,
+        roundrect_ratio: None,
+        chamfer: None,
+        polygon: vec![],
+        raw_source: String::new(),
+    }
+}
+
 fn resistor_footprint() -> FootprintDefinition {
     FootprintDefinition {
         name: "R0603".into(),
         pads: vec![
-            FootprintPad {
-                number: "1".into(),
-                position: Point::new(-0.45, 0.0),
-                size: Point::new(0.55, 0.6),
-                ..Default::default()
-            },
-            FootprintPad {
-                number: "2".into(),
-                position: Point::new(0.45, 0.0),
-                size: Point::new(0.55, 0.6),
-                ..Default::default()
-            },
+            smd_pad("1", -0.45, 0.0, 0.55, 0.6),
+            smd_pad("2", 0.45, 0.0, 0.55, 0.6),
         ],
         ..Default::default()
     }
+}
+
+fn footprint_pads(def: &FootprintDefinition) -> Vec<Pad> {
+    def.pads
+        .iter()
+        .map(|p| Pad {
+            number: p.number.clone(),
+            offset: p.position,
+            diameter: p.size.x.min(p.size.y),
+            net: None,
+            castellated: None,
+            geometry: Some(p.clone()),
+        })
+        .collect()
+}
+
+fn mini_board_project() -> Result<Project, String> {
+    let def = resistor_footprint();
+    def.validate().map_err(|e| e.to_string())?;
+    let pads = footprint_pads(&def);
+    let mut project = Project {
+        name: "mini".into(),
+        ..Project::default()
+    };
+    project.components.push(Component {
+        sheet: 0,
+        id: 1,
+        reference: "R1".into(),
+        value: "1k".into(),
+        kind: "library".into(),
+        position: Point::new(20.0, 20.0),
+        rotation: 0.0,
+        pins: vec![],
+        units: vec![],
+        library_symbol: None,
+        library_footprint: Some(LibraryFootprint {
+            library: "Test".into(),
+            definition: def,
+        }),
+        fields: vec![],
+        compliance: Default::default(),
+        include_in_bom: true,
+        include_in_placement: true,
+        instance: Default::default(),
+        part: None,
+        prototype: Default::default(),
+        sourcing: Default::default(),
+    });
+    project.board.footprints.push(Footprint {
+        id: 2,
+        component: 1,
+        position: Point::new(10.0, 10.0),
+        rotation: 0.0,
+        locked: None,
+        side: Some(Layer::Front),
+        pads,
+        preserved: Default::default(),
+    });
+    Ok(project)
 }
 
 #[test]
@@ -76,10 +142,7 @@ fn a_newcomer_exports_a_component_to_cad_app() -> Check {
 
 #[test]
 fn a_newcomer_exports_board_artifact_to_cad_app() -> Check {
-    let project = Project {
-        name: "mini".into(),
-        ..Project::default()
-    };
+    let project = mini_board_project()?;
     let mesh = board_mesh(&project, MeshLayers::default()).map_err(|e| e.to_string())?;
     let text = solidcraft_board(&project, &mesh, SolidcraftLayers::default())
         .map_err(|e| e.to_string())?;
