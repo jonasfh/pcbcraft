@@ -19,6 +19,7 @@ use crate::library_builtin;
 use crate::library_dock_series::SeriesRow;
 use crate::library_workspace::Active;
 use pcbcraft_library::passive_series::PassiveKind;
+use pcbcraft_library::polarized_capacitor_generator::PolarCapKind;
 use pcbcraft_library::sources::PartResult;
 use pcbcraft_library::{FootprintDefinition, SymbolDefinition};
 use std::collections::{BTreeMap, BTreeSet};
@@ -129,6 +130,8 @@ pub(crate) struct Dock {
     pub(crate) series: crate::library_dock_series::SeriesState,
     /// The resistor or capacitor generator being configured, if any.
     pub(crate) passive: crate::library_dock_passive::PassiveState,
+    /// Electrolytic or tantalum generator being configured, if any.
+    pub(crate) polar_cap: crate::library_dock_polar_cap::PolarCapState,
     /// Frames left in which the row whose form was just opened scrolls to the top.
     reveal: u8,
     /// The "Add a downloaded file" area.
@@ -220,6 +223,7 @@ impl Default for Dock {
             tag: None,
             series: Default::default(),
             passive: Default::default(),
+            polar_cap: Default::default(),
             reveal: 0,
             drop: Default::default(),
             roots: None,
@@ -278,6 +282,7 @@ enum Entry {
     Part(Card),
     Series(SeriesRow),
     Generator(PassiveKind),
+    PolarCapGenerator(PolarCapKind),
 }
 
 impl Entry {
@@ -288,13 +293,15 @@ impl Entry {
             Entry::Series(row) => format!("series/{}", row.id),
             Entry::Generator(PassiveKind::Resistor) => "generator/resistor".into(),
             Entry::Generator(PassiveKind::Capacitor) => "generator/capacitor".into(),
+            Entry::PolarCapGenerator(PolarCapKind::Electrolytic) => "generator/electrolytic".into(),
+            Entry::PolarCapGenerator(PolarCapKind::Tantalum) => "generator/tantalum".into(),
         }
     }
 
     fn has_footprint(&self) -> bool {
         match self {
             Entry::Part(card) => card_has_footprint(card),
-            Entry::Series(_) | Entry::Generator(_) => true,
+            Entry::Series(_) | Entry::Generator(_) | Entry::PolarCapGenerator(_) => true,
         }
     }
 }
@@ -326,6 +333,21 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
             ),
             Entry::Generator(kind) => {
                 let name = generator_words(*kind).0;
+                found_for(
+                    &CardFacts {
+                        source: ListingSource::Generated,
+                        source_id: "generator",
+                        source_ref: &name,
+                        mpn: &name,
+                        manufacturer: "",
+                        description: "",
+                        package: "",
+                    },
+                    None,
+                )
+            }
+            Entry::PolarCapGenerator(kind) => {
+                let (name, ..) = polar_cap_words(*kind);
                 found_for(
                     &CardFacts {
                         source: ListingSource::Generated,
@@ -519,6 +541,23 @@ fn generator_words(kind: PassiveKind) -> (String, String, String, &'static str) 
     }
 }
 
+fn polar_cap_words(kind: PolarCapKind) -> (String, String, String, &'static str) {
+    match kind {
+        PolarCapKind::Electrolytic => (
+            t!("library.dock.polar_cap.electrolytic.row"),
+            t!("library.dock.polar_cap.electrolytic.row.tip"),
+            t!("library.dock.polar_cap.electrolytic.summary"),
+            "omega",
+        ),
+        PolarCapKind::Tantalum => (
+            t!("library.dock.polar_cap.tantalum.row"),
+            t!("library.dock.polar_cap.tantalum.row.tip"),
+            t!("library.dock.polar_cap.tantalum.summary"),
+            "omega",
+        ),
+    }
+}
+
 fn card_has_footprint(card: &Card) -> bool {
     match card {
         Card::BuiltIn(..) | Card::Online(..) => true,
@@ -691,6 +730,7 @@ impl App {
         let open = cards.iter().position(|e| match e {
             Entry::Series(row) => self.dock.series.is_open(&row.id),
             Entry::Generator(kind) => self.dock.passive.is_open(*kind),
+            Entry::PolarCapGenerator(kind) => self.dock.polar_cap.is_open(*kind),
             Entry::Part(_) => false,
         });
         let split = open.map_or(cards.len(), |at| at + 1);
@@ -701,6 +741,7 @@ impl App {
             match entry {
                 Entry::Series(row) => self.dock_series_panel(ui, &row.id),
                 Entry::Generator(kind) => self.dock_passive_panel(ui, *kind),
+                Entry::PolarCapGenerator(kind) => self.dock_polar_cap_panel(ui, *kind),
                 Entry::Part(_) => {}
             }
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -847,6 +888,11 @@ impl App {
                 self.dock_passive_wanted(query)
                     .into_iter()
                     .map(Entry::Generator),
+            );
+            cards.extend(
+                self.dock_polar_cap_wanted(query)
+                    .into_iter()
+                    .map(Entry::PolarCapGenerator),
             );
         }
         if !self.dock.hide_installed && self.dock.tag.is_none() {
@@ -1278,7 +1324,9 @@ impl App {
         for entry in &entries[first..last] {
             match entry {
                 Entry::Part(card) => self.dock_card(ui, card),
-                Entry::Series(_) | Entry::Generator(_) => self.dock_form_card(ui, entry),
+                Entry::Series(_) | Entry::Generator(_) | Entry::PolarCapGenerator(_) => {
+                    self.dock_form_card(ui, entry)
+                }
             }
         }
         ui.add_space((entries.len() - last) as f32 * ROW_HEIGHT);
@@ -1312,6 +1360,19 @@ impl App {
                     String::new(),
                     icon,
                     self.dock.passive.is_open(*kind),
+                )
+            }
+            Entry::PolarCapGenerator(kind) => {
+                let (name, tip, summary, icon) = polar_cap_words(*kind);
+                (
+                    name.clone(),
+                    tip,
+                    name,
+                    summary,
+                    t!("library.dock.note.built_in"),
+                    String::new(),
+                    icon,
+                    self.dock.polar_cap.is_open(*kind),
                 )
             }
             Entry::Part(_) => return,
@@ -1362,6 +1423,7 @@ impl App {
             match entry {
                 Entry::Series(row) => self.dock_series_toggle(&row.id),
                 Entry::Generator(kind) => self.dock_passive_toggle(*kind),
+                Entry::PolarCapGenerator(kind) => self.dock_polar_cap_toggle(*kind),
                 Entry::Part(_) => {}
             }
         }

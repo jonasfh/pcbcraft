@@ -65,6 +65,7 @@ mod library_builtin;
 mod library_collection_file;
 mod library_dock;
 mod library_dock_passive;
+mod library_dock_polar_cap;
 mod library_dock_series;
 mod library_drop;
 mod library_online;

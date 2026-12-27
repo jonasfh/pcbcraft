@@ -937,6 +937,12 @@ mod pin_graphical_tests {
 }
 pub mod passive_generator;
 pub mod passive_series;
+pub mod polarized_capacitor_generator;
 #[cfg(feature = "vendor-integrations")]
 pub mod vendor_integrations;
 pub use passive_generator::{GeneratedPassive, generate_passive};
+pub use polarized_capacitor_generator::{
+    ELECTROLYTIC_PITCHES, GeneratedPolarCap, POLAR_CAP_PINOUTS, PolarCapKind, PolarCapPinout,
+    TANTALUM_CASES, generate_electrolytic, generate_tantalum, offered_pinouts, pinout_by_id,
+    pins_match_pads,
+};

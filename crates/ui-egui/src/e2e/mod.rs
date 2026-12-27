@@ -77,6 +77,7 @@ mod parts_table;
 mod passive_cards;
 mod pin_map;
 mod pnp_machine;
+mod polar_cap_cards;
 mod pours;
 mod preferences;
 mod probes;
