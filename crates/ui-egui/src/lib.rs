@@ -8565,8 +8565,6 @@ impl App {
                     self.bottom_sheet(ui);
                     self.page_left = ui.max_rect().left();
                     if let Some(workspace) = workspace::workspace_for(self.tab) {
-                        let canvas_id = format!("canvas.{}", workspace.id());
-                        tour::anchor::anchor_rect(ui, &canvas_id, ui.available_rect_before_wrap());
                         workspace.center(self, ui);
                     } else {
                         match self.tab {
