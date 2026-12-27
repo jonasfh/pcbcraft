@@ -74,9 +74,17 @@ fn nudge(scale: f32, x: f32, y: f32) -> Vec2 {
     Vec2::new(x * scale, y * scale)
 }
 
+fn all_pad_rects(drafts: &[PartLabelDraft]) -> Vec<Rect> {
+    drafts
+        .iter()
+        .flat_map(|draft| draft.pad_rects.iter().copied())
+        .collect()
+}
+
 /// Lay out reference and value labels for every part in `drafts`.
 pub(crate) fn layout_part_labels(drafts: &[PartLabelDraft], zoom: f32) -> Vec<PartLabelPlan> {
     let scale = (zoom / 10.0).clamp(0.6, 2.0);
+    let pad_obstacles = all_pad_rects(drafts);
     let mut blocked: Vec<Rect> = Vec::new();
     let mut out = Vec::with_capacity(drafts.len());
     for draft in drafts {
@@ -84,15 +92,7 @@ pub(crate) fn layout_part_labels(drafts: &[PartLabelDraft], zoom: f32) -> Vec<Pa
             let n = draft.ref_natural;
             let h = nudge(scale, 12.0, 0.0);
             let v = nudge(scale, 0.0, 10.0);
-            [
-                n,
-                n - v,
-                n - v * 2.0,
-                n - h,
-                n + h,
-                n - h - v,
-                n + h - v,
-            ]
+            [n, n - v, n - v * 2.0, n - h, n + h, n - h - v, n + h - v]
         };
         let mut reference = ref_slot(draft.ref_natural);
         let mut ref_rect = estimate_rect(
@@ -113,7 +113,7 @@ pub(crate) fn layout_part_labels(drafts: &[PartLabelDraft], zoom: f32) -> Vec<Pa
                 zoom,
             )
             .expand(1.0);
-            if !overlaps(&blocked, rect) && !overlaps(&draft.pad_rects, rect) {
+            if !overlaps(&blocked, rect) && !overlaps(&pad_obstacles, rect) {
                 reference = slot;
                 ref_rect = rect;
                 break;
@@ -141,7 +141,7 @@ pub(crate) fn layout_part_labels(drafts: &[PartLabelDraft], zoom: f32) -> Vec<Pa
             if draft.value.is_empty() {
                 break;
             }
-            if !overlaps(&blocked, rect) && !overlaps(&draft.pad_rects, rect) {
+            if !overlaps(&blocked, rect) && !overlaps(&pad_obstacles, rect) {
                 value = Some(slot);
                 blocked.push(rect);
                 break;
@@ -156,13 +156,7 @@ pub(crate) fn layout_part_labels(drafts: &[PartLabelDraft], zoom: f32) -> Vec<Pa
 mod tests {
     use super::*;
 
-    fn draft(
-        reference: &str,
-        value: &str,
-        x: f32,
-        gap: f32,
-        pad: Option<Rect>,
-    ) -> PartLabelDraft {
+    fn draft(reference: &str, value: &str, x: f32, gap: f32, pad: Option<Rect>) -> PartLabelDraft {
         PartLabelDraft {
             reference: reference.into(),
             value: value.into(),
@@ -211,13 +205,47 @@ mod tests {
     }
 
     #[test]
+    fn references_stay_off_neighbour_pads() {
+        let gap = edge_gap_px(10.0);
+        let pad_a = Rect::from_center_size(Pos2::new(45.0, 100.0), Vec2::new(20.0, 10.0));
+        let pad_b = Rect::from_center_size(Pos2::new(55.0, 100.0), Vec2::new(20.0, 10.0));
+        let drafts = vec![
+            draft("R1", "1k", 45.0, gap, Some(pad_a)),
+            draft("R2", "2k", 55.0, gap, Some(pad_b)),
+        ];
+        let plans = layout_part_labels(&drafts, 10.0);
+        let pads = [pad_a, pad_b];
+        for (draft, plan) in drafts.iter().zip(&plans) {
+            let rect = estimate_rect(
+                plan.reference.at,
+                plan.reference.align,
+                &draft.reference,
+                TextRole::BoardReference,
+                10.0,
+            );
+            for pad in pads {
+                assert!(
+                    !rect.intersects(pad),
+                    "{} overlaps a neighbour pad: {:?} on {:?}",
+                    draft.reference,
+                    rect,
+                    pad
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_colliding_value_is_left_out() {
         let tight = vec![PartLabelDraft {
             reference: "R9".into(),
             value: "long_value".into(),
             ref_natural: Pos2::new(50.0, 40.0),
             val_natural: Pos2::new(50.0, 120.0),
-            pad_rects: vec![Rect::from_min_max(Pos2::new(30.0, 110.0), Pos2::new(70.0, 140.0))],
+            pad_rects: vec![Rect::from_min_max(
+                Pos2::new(30.0, 110.0),
+                Pos2::new(70.0, 140.0),
+            )],
         }];
         let plans = layout_part_labels(&tight, 10.0);
         assert!(

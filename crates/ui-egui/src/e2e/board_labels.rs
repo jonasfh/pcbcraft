@@ -5,28 +5,17 @@
 use super::super::*;
 use super::support::*;
 
-fn paint_board_at_zoom(app: &App, zoom: f32) -> egui::FullOutput {
-    let ctx = egui::Context::default();
-    ctx.run_ui(
-        egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(
-                egui::Pos2::ZERO,
-                Vec2::new(1440.0, 940.0),
-            )),
-            ..Default::default()
-        },
-        |root_ui| {
-            egui::CentralPanel::default().show(root_ui, |ui| {
-                let rect = ui.max_rect();
-                let mut camera = app.pcb;
-                camera.zoom = zoom;
-                app.paint_board(ui.painter(), rect, camera, &app.project);
-            });
-        },
-    )
+fn board_output(app: &mut App, ctx: &egui::Context, zoom: f32) -> egui::FullOutput {
+    app.pcb.zoom = zoom;
+    frame(ctx, app, vec![], egui::Modifiers::NONE)
 }
 
-fn board_reference_shapes(output: &egui::FullOutput) -> Vec<(String, Rect)> {
+fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
+    Rect::from_min_size(text.pos, text.galley.size())
+}
+
+fn board_reference_shapes(app: &App, output: &egui::FullOutput) -> Vec<(String, Rect)> {
+    let canvas = app.canvas_rect;
     output
         .shapes
         .iter()
@@ -34,12 +23,12 @@ fn board_reference_shapes(output: &egui::FullOutput) -> Vec<(String, Rect)> {
             let egui::Shape::Text(text) = &shape.shape else {
                 return None;
             };
+            if !canvas.contains(text.pos) {
+                return None;
+            }
             let body = text.galley.text();
             if body.starts_with('R') && body[1..].chars().all(|c| c.is_ascii_digit()) {
-                let rect = text
-                    .align
-                    .anchor_size(text.pos, text.galley.size());
-                Some((body.to_owned(), rect))
+                Some((body.to_owned(), text_screen_rect(text)))
             } else {
                 None
             }
@@ -93,6 +82,7 @@ fn fill_dense_board(app: &mut App) -> Result<(), String> {
 fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
+    let ctx = egui::Context::default();
     app.refresh();
     app.run(
         "component.add",
@@ -100,8 +90,9 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
     );
     app.run("board.sync", json!({}));
     app.change_tab(Tab::Pcb);
-    let near = paint_board_at_zoom(&app, 12.0);
-    let far = paint_board_at_zoom(&app, 6.0);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let near = board_output(&mut app, &ctx, 12.0);
+    let far = board_output(&mut app, &ctx, 6.0);
     let near_h = near
         .shapes
         .iter()
@@ -133,20 +124,18 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
 fn a_newcomer_sees_no_label_collisions_on_dense_board() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
+    let ctx = egui::Context::default();
     fill_dense_board(&mut app)?;
-    let output = paint_board_at_zoom(&app, 10.0);
-    let refs = board_reference_shapes(&output);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let output = board_output(&mut app, &ctx, 10.0);
+    let refs = board_reference_shapes(&app, &output);
     assert!(
         refs.len() >= 55,
         "the dense board paints every reference: got {}",
         refs.len()
     );
     let hit = references_overlap(&refs);
-    assert!(
-        hit.is_none(),
-        "no two reference boxes overlap: {:?}",
-        hit
-    );
+    assert!(hit.is_none(), "no two reference boxes overlap: {:?}", hit);
     Ok(())
 }
 
@@ -154,13 +143,18 @@ fn a_newcomer_sees_no_label_collisions_on_dense_board() -> Result<(), String> {
 fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
+    let ctx = egui::Context::default();
     fill_dense_board(&mut app)?;
-    let output = paint_board_at_zoom(&app, 10.0);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let output = board_output(&mut app, &ctx, 10.0);
+    let canvas = app.canvas_rect;
     let values: Vec<_> = output
         .shapes
         .iter()
         .filter_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if text.galley.text().ends_with('R') => {
+            egui::Shape::Text(text)
+                if canvas.contains(text.pos) && text.galley.text().ends_with('R') =>
+            {
                 Some(text.galley.text().to_owned())
             }
             _ => None,
