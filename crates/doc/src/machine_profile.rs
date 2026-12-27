@@ -1294,35 +1294,44 @@ mod tests {
     }
 
     #[test]
-    fn machine_profile_rejects_negative_work_area() {
+    fn machine_profile_rejects_negative_work_area() -> Result<(), String> {
         let mut p = minimal_laser();
         p.work_area.x = -1.0;
-        let err = p.validate().unwrap_err();
+        let Err(err) = p.validate() else {
+            return Err("a negative width should be refused".into());
+        };
         assert!(
             err.contains("-1"),
             "the refusal should name the width: {err}"
         );
         p.work_area.x = 150.0;
         p.work_area.y = 0.0;
-        let err = p.validate().unwrap_err();
+        let Err(err) = p.validate() else {
+            return Err("a zero height should be refused".into());
+        };
         assert!(
             err.contains('0'),
             "the refusal should name the height: {err}"
         );
+        Ok(())
     }
 
     #[test]
-    fn machine_profile_rejects_feed_or_spindle_out_of_range() {
+    fn machine_profile_rejects_feed_or_spindle_out_of_range() -> Result<(), String> {
         let mut p = minimal_mill();
         p.mill.tool[0].feed_mm_min = 0.0;
-        let err = p.validate().unwrap_err();
+        let Err(err) = p.validate() else {
+            return Err("a zero feed rate should be refused".into());
+        };
         assert!(
             err.contains('0') && err.contains("feed"),
             "the refusal should name the feed: {err}"
         );
         p.mill.tool[0].feed_mm_min = 300.0;
         p.mill.tool[0].spindle_percent = 40.0;
-        let err = p.validate().unwrap_err();
+        let Err(err) = p.validate() else {
+            return Err("a spindle percent below the minimum should be refused".into());
+        };
         assert!(
             err.contains("40") && err.contains("spindle"),
             "the refusal should name the spindle percent: {err}"
@@ -1331,11 +1340,14 @@ mod tests {
             spindle.default_percent = 40.0;
         }
         p.mill.tool[0].spindle_percent = 100.0;
-        let err = p.validate().unwrap_err();
+        let Err(err) = p.validate() else {
+            return Err("a default spindle percent below the minimum should be refused".into());
+        };
         assert!(
             err.contains("40") && err.contains("spindle"),
             "the refusal should name the default spindle percent: {err}"
         );
+        Ok(())
     }
 
     #[test]
