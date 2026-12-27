@@ -4139,7 +4139,7 @@ fn gerber_files_core(
     let mut names: Vec<String> = files.keys().cloned().collect();
     names.push("README-fabrication.txt".into());
     names.sort();
-    let mut readme = fab_export::fab_readme_text(p, &names)?;
+    let mut readme = fab_export::fab_readme_text(p, &names, None)?;
     if !warnings.is_empty() {
         readme.push_str("\nExport warnings\n");
         for warning in &warnings {
@@ -4156,8 +4156,12 @@ pub fn drill_map_plot(p: &Project) -> Result<String, String> {
 }
 
 /// Plain-text fabrication readme for the gerber bundle.
-pub fn fab_readme_text(p: &Project, file_names: &[String]) -> Result<String, String> {
-    fab_export::fab_readme_text(p, file_names)
+pub fn fab_readme_text(
+    p: &Project,
+    file_names: &[String],
+    variant: Option<&str>,
+) -> Result<String, String> {
+    fab_export::fab_readme_text(p, file_names, variant)
 }
 
 /// Generic CSV bill of materials. Identical parts share one row.
@@ -9654,8 +9658,8 @@ mod tests {
         };
         p.validate()?;
         let names = vec!["pcb-F.Cu.gbr".into(), "pcb-B.Cu.gbr".into()];
-        let from_lib = fab_readme_text(&p, &names)?;
-        let from_export = fab_export::fab_readme_text(&p, &names)?;
+        let from_lib = fab_readme_text(&p, &names, None)?;
+        let from_export = fab_export::fab_readme_text(&p, &names, None)?;
         assert_eq!(from_lib, from_export);
         Ok(())
     }
