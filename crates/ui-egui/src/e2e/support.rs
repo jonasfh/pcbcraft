@@ -359,10 +359,29 @@ pub(crate) fn replay_frame(
     output
 }
 
+/// Interactive nodes from the AccessKit tree the frame published.
+///
+/// Why: name gates read `platform_output.accesskit_update` after
+/// `frame` so every story uses the same role filter.
+///
+/// # Rules
+/// - The output must come from a frame run with accesskit enabled.
+///
+/// # Dependencies
+/// - crates/ui-egui/src/a11y.rs (`audit::nodes`, role filter)
+///
+/// # Do not
+/// - Walk nodes by hand in a story; call this instead.
+pub(crate) fn accesskit_nodes(
+    output: &egui::FullOutput,
+) -> Vec<(u64, egui::accesskit::Role, String)> {
+    a11y::audit::nodes(output)
+}
+
 /// Fail when any interactive AccessKit node in this frame has an empty name.
 pub(crate) fn assert_named_accesskit_nodes(output: &egui::FullOutput) -> Result<(), String> {
     let mut unnamed = Vec::new();
-    for (id, role, name) in crate::a11y::audit::nodes(output) {
+    for (id, role, name) in accesskit_nodes(output) {
         if name.is_empty() {
             unnamed.push(format!("{id} | {role:?}"));
         }
