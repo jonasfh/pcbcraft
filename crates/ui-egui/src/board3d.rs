@@ -733,6 +733,45 @@ fn project_colour(project: &Project, key: &str, default: [u8; 3]) -> [u8; 3] {
 /// Largest side of the rendered picture in pixels; 2048 is the smallest texture limit in use.
 const MAX_PICTURE_SIDE: usize = 2048;
 
+fn picture_look(ctx: &egui::Context, env: &Env<'_>) -> raster::Look {
+    let gold = {
+        let f = env.project.board.finish.to_ascii_uppercase();
+        f.contains("ENIG") || f.contains("GOLD")
+    };
+    raster::Look {
+        gold,
+        edge: theme_board_edge(ctx),
+        selected: env.selected,
+        ss: 1,
+        mask: project_colour(env.project, "mask_colour", raster::MASK_SRGB),
+        silk: project_colour(env.project, "silk_colour", raster::SILK_SRGB),
+    }
+}
+
+fn render_picture_image(
+    view: &View3d,
+    ctx: &egui::Context,
+    env: &Env<'_>,
+    size: [usize; 2],
+    ss: usize,
+) -> Option<egui::ColorImage> {
+    let (_, mesh) = view.mesh.as_ref()?;
+    let mut look = picture_look(ctx, env);
+    look.ss = ss.max(1);
+    Some(raster::render(
+        mesh,
+        &view.basis(),
+        size[0],
+        size[1],
+        &look,
+        raster::ViewOutline {
+            band: view.outline_band.as_ref(),
+            top_rings: &view.outline_rings,
+            thickness: env.project.board.thickness,
+        },
+    ))
+}
+
 /// Render the mesh for the current camera, reusing the last picture while
 /// nothing it depends on has changed.
 ///
@@ -761,13 +800,11 @@ fn picture(
     if size[0] < 8 || size[1] < 8 {
         return None;
     }
-    let gold = {
-        let f = env.project.board.finish.to_ascii_uppercase();
-        f.contains("ENIG") || f.contains("GOLD")
-    };
-    let mask = project_colour(env.project, "mask_colour", raster::MASK_SRGB);
-    let silk = project_colour(env.project, "silk_colour", raster::SILK_SRGB);
-    let edge = theme_board_edge(ctx);
+    let look = picture_look(ctx, env);
+    let edge = look.edge;
+    let gold = look.gold;
+    let mask = look.mask;
+    let silk = look.silk;
     let layer_flags = [
         view.show_bodies,
         view.show_copper,
@@ -800,26 +837,7 @@ fn picture(
     {
         return Some(tex.id());
     }
-    let (_, mesh) = view.mesh.as_ref()?;
-    let image = raster::render(
-        mesh,
-        &view.basis(),
-        size[0],
-        size[1],
-        &raster::Look {
-            gold,
-            edge,
-            selected: env.selected,
-            ss: key.ss,
-            mask,
-            silk,
-        },
-        raster::ViewOutline {
-            band: view.outline_band.as_ref(),
-            top_rings: &view.outline_rings,
-            thickness: env.project.board.thickness,
-        },
-    );
+    let image = render_picture_image(view, ctx, env, size, key.ss)?;
     let tex = match view.frame.take() {
         Some(Held(_, mut tex)) => {
             tex.set(image, egui::TextureOptions::LINEAR);
@@ -1089,21 +1107,12 @@ mod tests {
     #[test]
     fn the_frame_edge_colour_follows_the_active_theme() -> Result<(), String> {
         let ctx = egui::Context::default();
-        crate::theme::apply(&ctx, &crate::theme::Tokens::DARK);
-        let dark_edge = theme_board_edge(&ctx);
-        crate::theme::apply(&ctx, &crate::theme::Tokens::LIGHT);
-        let light_edge = theme_board_edge(&ctx);
-        assert_ne!(
-            dark_edge, light_edge,
-            "themes use different board_edge tokens"
-        );
         let mut project = pcbcraft_doc::Project::default();
         project.board.width = 40.0;
         project.board.height = 30.0;
         let mesh = pcbcraft_io::board_mesh(&project, pcbcraft_io::MeshLayers::default())?;
-        let thickness = project.board.thickness;
         let outline_rings = pcbcraft_io::board_carved_outline_rings(&project)?;
-        let outline_band = raster::merge_outline_bands(&outline_rings, thickness);
+        let outline_band = raster::merge_outline_bands(&outline_rings, project.board.thickness);
         let mut view = View3d {
             mesh: Some((1, mesh)),
             outline_band,
@@ -1111,11 +1120,20 @@ mod tests {
             ..View3d::default()
         };
         view.fit();
-        let dark_img = view
-            .still_picture(200, 160, dark_edge, thickness)
+        let env = |project: &pcbcraft_doc::Project| Env {
+            project,
+            revision: 1,
+            selected: None,
+            bg: Color32::BLACK,
+            muted: Color32::GRAY,
+            design_dir: None,
+            message: None,
+        };
+        crate::theme::apply(&ctx, &crate::theme::Tokens::DARK);
+        let dark_img = render_picture_image(&view, &ctx, &env(&project), [200, 160], 1)
             .ok_or("render dark")?;
-        let light_img = view
-            .still_picture(200, 160, light_edge, thickness)
+        crate::theme::apply(&ctx, &crate::theme::Tokens::LIGHT);
+        let light_img = render_picture_image(&view, &ctx, &env(&project), [200, 160], 1)
             .ok_or("render light")?;
         let changed = dark_img
             .pixels
@@ -1125,7 +1143,7 @@ mod tests {
             .count();
         assert!(
             changed > 40,
-            "switching the theme edge token should change painted outline pixels"
+            "switching the active theme should change painted outline pixels through picture_look"
         );
         Ok(())
     }
