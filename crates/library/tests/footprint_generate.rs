@@ -117,7 +117,7 @@ fn soic8_pitch_and_row_span() -> Result<(), String> {
     let def = generate_footprint("soic", LandPatternDensity::Nominal, &p)?;
     assert_eq!(def.pads.len(), 8);
     let row_y = def.pads[0].position.y.abs();
-    assert!(near(row_y, 3.9 / 2.0 + p.pitch * 0.35 / 2.0));
+    assert!(near(row_y, 2.7));
     let xs: Vec<f64> = def.pads.iter().take(4).map(|pad| pad.position.x).collect();
     assert!(near(xs[1] - xs[0], 1.27));
     Ok(())
@@ -132,7 +132,7 @@ fn qfp48_pad_count_and_pitch() -> Result<(), String> {
     p.body_width = 7.0;
     let def = generate_footprint("qfp", LandPatternDensity::Nominal, &p)?;
     assert_eq!(def.pads.len(), 48);
-    assert!(near(def.pads[0].size.x, 0.5 * 0.55));
+    assert!(near(def.pads[0].size.x, 1.2));
     Ok(())
 }
 
@@ -233,7 +233,7 @@ fn tssop16_matches_soic_style_row_count() -> Result<(), String> {
     p.body_width = 4.4;
     let def = generate_footprint("tssop", LandPatternDensity::Nominal, &p)?;
     assert_eq!(def.pads.len(), 16);
-    assert!(near(def.pads[0].size.y, 0.65 * 0.28));
+    assert!(near(def.pads[0].size.x, 0.45));
     Ok(())
 }
 
@@ -245,7 +245,7 @@ fn tssop_honors_terminal_width() -> Result<(), String> {
     p.body_width = 4.4;
     p.lead_width = 0.35;
     let def = generate_footprint("tssop", LandPatternDensity::Nominal, &p)?;
-    assert!(near(def.pads[0].size.y, 0.35));
+    assert!(near(def.pads[0].size.x, 0.35));
     Ok(())
 }
 

@@ -868,6 +868,48 @@ fn a_newcomer_makes_an_msop_from_its_datasheet_numbers() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_types_the_lead_span_of_an_soic() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(
+        shared.clone(),
+        Preferences::default(),
+        None,
+        Some("footprint-editor"),
+    );
+    app.refresh();
+    let ctx = egui::Context::default();
+    authoring::tests::tap(&ctx, &mut app, "Generate footprint")?;
+    app.library.editor.wizard.family = "soic";
+    app.library.editor.wizard.name = "SOIC8_WIDE_SPAN".into();
+    app.library.editor.wizard.pitch = 1.27;
+    app.library.editor.wizard.pin_count = 8;
+    app.library.editor.wizard.body_length = 4.9;
+    app.library.editor.wizard.body_width = 3.9;
+    app.library.editor.wizard.row_spacing = 6.2;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "Lead span")?,
+        "the form asks for the lead span of a gull wing package"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Create footprint")?;
+    authoring::tests::tap(&ctx, &mut app, "Save footprint to project library")?;
+    let session = shared.lock().map_err(|_| "session unavailable")?;
+    let first = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "SOIC8_WIDE_SPAN")
+        .and_then(|f| f.pads.iter().find(|p| p.number == "1"))
+        .ok_or("the library does not hold pad 1 of the new footprint")?;
+    assert!(
+        (first.position.y + 2.8).abs() < 0.005,
+        "pad 1 follows the lead span that was typed"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_sees_why_impossible_numbers_cannot_make_a_footprint() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(
