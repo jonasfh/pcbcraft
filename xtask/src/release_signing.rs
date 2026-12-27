@@ -113,22 +113,19 @@ pub fn signing_secret_names(workflow: &str) -> Vec<String> {
             secrets_indent = Some(indent);
             continue;
         }
-        if in_secrets {
-            if let Some(base) = secrets_indent {
-                if indent <= base && !trimmed.is_empty() {
-                    in_secrets = false;
-                    continue;
-                }
-            }
-            if let Some(name) = trimmed.strip_suffix(':').filter(|s| {
+        if in_secrets && secrets_indent.is_some_and(|base| indent <= base && !trimmed.is_empty()) {
+            in_secrets = false;
+            continue;
+        }
+        if in_secrets
+            && !trimmed.contains(' ')
+            && let Some(name) = trimmed.strip_suffix(':').filter(|s| {
                 !s.is_empty()
                     && s.chars()
                         .all(|c| c.is_ascii_uppercase() || c == '_' || c.is_ascii_digit())
-            }) {
-                if trimmed.ends_with(':') && !trimmed.contains(' ') {
-                    names.push(name.to_string());
-                }
-            }
+            })
+        {
+            names.push(name.to_string());
         }
     }
     names.sort();
@@ -144,10 +141,11 @@ pub fn secrets_in_run_scripts(workflow: &str) -> Vec<String> {
     for (number, line) in workflow.lines().enumerate() {
         let trimmed = line.trim_start();
         let indent = line.len() - trimmed.len();
-        if trimmed.starts_with("run:") {
+        let run_key = trimmed.strip_prefix("- ").unwrap_or(trimmed);
+        if run_key.starts_with("run:") {
             in_run = true;
             run_indent = indent;
-            let rest = trimmed.strip_prefix("run:").unwrap_or_default().trim();
+            let rest = run_key.strip_prefix("run:").unwrap_or_default().trim();
             if rest.contains("${{ secrets.") {
                 problems.push(format!(
                     "{WORKFLOW}:{}: signing secret interpolated in one-line run script",
@@ -159,16 +157,14 @@ pub fn secrets_in_run_scripts(workflow: &str) -> Vec<String> {
             }
             continue;
         }
-        if in_run {
-            if !trimmed.is_empty() && indent <= run_indent {
-                in_run = false;
-            } else if line.contains("${{ secrets.") {
-                problems.push(format!(
-                    "{WORKFLOW}:{}: signing secret interpolated inside a run script",
-                    number + 1
-                ));
-                in_run = false;
-            }
+        if in_run && !trimmed.is_empty() && indent <= run_indent {
+            in_run = false;
+        } else if in_run && line.contains("${{ secrets.") {
+            problems.push(format!(
+                "{WORKFLOW}:{}: signing secret interpolated inside a run script",
+                number + 1
+            ));
+            in_run = false;
         }
     }
     problems
@@ -207,7 +203,7 @@ pub fn shell_tracing_in_scripts(scripts: &[&str]) -> Vec<String> {
 mod tests {
     use super::*;
 
-    const SAMPLE_WORKFLOW: &str = r#"on:
+    const SAMPLE_WORKFLOW_CLEAN: &str = r#"on:
   workflow_call:
     secrets:
       WINDOWS_CERTIFICATE:
@@ -221,8 +217,17 @@ jobs:
         env:
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
         run: ./sign.ps1
-      - name: bad
-        run: echo ${{ secrets.WINDOWS_CERTIFICATE }}
+"#;
+
+    const SAMPLE_WORKFLOW_SECRET_IN_RUN: &str = r#"on:
+  workflow_call:
+    secrets:
+      WINDOWS_CERTIFICATE:
+        required: false
+jobs:
+  native:
+    steps:
+      - run: echo ${{ secrets.WINDOWS_CERTIFICATE }}
 "#;
 
     const SAMPLE_DOC: &str = r#"
@@ -241,7 +246,7 @@ xcrun stapler validate.
     #[test]
     fn every_declared_secret_must_appear_in_the_docs() {
         let bad_doc = SAMPLE_DOC.replace("APPLE_TEAM_ID", "");
-        let problems = check_all(&bad_doc, SAMPLE_WORKFLOW, &[]);
+        let problems = check_all(&bad_doc, SAMPLE_WORKFLOW_CLEAN, &[]);
         assert!(
             problems.iter().any(|p| p.contains("APPLE_TEAM_ID")),
             "{problems:?}"
@@ -250,7 +255,7 @@ xcrun stapler validate.
 
     #[test]
     fn secrets_inside_a_run_block_are_rejected() {
-        let problems = secrets_in_run_scripts(SAMPLE_WORKFLOW);
+        let problems = secrets_in_run_scripts(SAMPLE_WORKFLOW_SECRET_IN_RUN);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("run script"), "{}", problems[0]);
     }
@@ -264,9 +269,9 @@ xcrun stapler validate.
 
     #[test]
     fn a_complete_doc_and_workflow_passes() {
-        let secrets = signing_secret_names(SAMPLE_WORKFLOW);
+        let secrets = signing_secret_names(SAMPLE_WORKFLOW_CLEAN);
         assert!(secrets.contains(&"WINDOWS_CERTIFICATE".to_string()));
-        let problems = check_all(SAMPLE_DOC, SAMPLE_WORKFLOW, &[]);
+        let problems = check_all(SAMPLE_DOC, SAMPLE_WORKFLOW_CLEAN, &[]);
         assert!(problems.is_empty(), "{problems:?}");
     }
 }
