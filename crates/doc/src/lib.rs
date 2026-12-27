@@ -34,6 +34,7 @@ mod power_port;
 pub use net_merge::NetMerge;
 mod corner;
 mod net_properties;
+mod cutout;
 mod outline;
 pub use constraint::{Constraint, ConstraintKind, ConstraintValue, MAX_CONSTRAINTS, driven_target};
 pub use corner::{chamfer_leg_of, chamfered_outline, default_corner_leg};
@@ -81,6 +82,7 @@ pub use net_properties::{
     validate_line_structure, validate_reference_layers, validate_return_path_rule,
     validate_temperature_rise, validate_working_voltage,
 };
+pub use cutout::{CUTOUT_CHORD_ERROR, Cutout, CutoutShape, MAX_CUTOUT_POINTS};
 pub use outline::{
     MIN_ARC_SAGITTA, VALIDATION_CHORD_ERROR, arc_chord_worst_error, arc_polyline, arc_sagitta,
     flatten_outline, outline_extent, segment_arc, validate_outline_arcs,
@@ -2397,19 +2399,6 @@ impl CopperZone {
         self.kind.as_deref() == Some("teardrop")
     }
 }
-/// A circular opening cut through the board substrate.
-///
-/// # Rules
-/// - Centre and radius are in millimetres; the opening is not plated and carries no net.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct Cutout {
-    /// Stable id within the board.
-    pub id: Id,
-    /// Centre of the circle in board coordinates, in millimetres.
-    pub center: Point,
-    /// Radius of the cut in millimetres.
-    pub radius: f64,
-}
 /// A rectangular area that silences one check code for objects inside it.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub struct RuleRegion {
@@ -4134,7 +4123,7 @@ pub struct Board {
     /// Poured copper zones, one polygon per zone on a single layer.
     #[serde(default)]
     pub zones: Vec<CopperZone>,
-    /// Circular holes cut through the board, strictly inside the outline.
+    /// Openings cut through the board, strictly inside the outline.
     pub cutouts: Vec<Cutout>,
     /// Text labels drawn on the board.
     #[serde(default)]
@@ -6394,7 +6383,7 @@ impl Project {
             return Some(Point::new(sx / n as f64, sy / n as f64));
         }
         if let Some(c) = b.cutouts.iter().find(|c| c.id == id) {
-            return Some(c.center);
+            return Some(c.center());
         }
         if let Some(l) = b.user_layers.iter().find(|l| l.id == id) {
             return l.shapes.first().map(ArtShape::anchor);
@@ -7826,15 +7815,7 @@ impl Project {
             }
         }
         for c in &b.cutouts {
-            if !c.center.valid()
-                || !positive(c.radius)
-                || c.center.x - c.radius <= 0.0
-                || c.center.y - c.radius <= 0.0
-                || c.center.x + c.radius >= b.width
-                || c.center.y + c.radius >= b.height
-            {
-                return Err("cutout must be strictly inside the board".into());
-            }
+            c.check(b.width, b.height)?;
         }
         if b.texts.len() > 256 {
             return Err("a board carries at most 256 text labels".into());

@@ -1,6 +1,6 @@
 //! Board outline for fabrication: true arcs in Gerber, DXF and SVG; flattened
 //! rings everywhere else.
-use pcbcraft_doc::{Project, segment_arc};
+use pcbcraft_doc::{Cutout, Project, segment_arc};
 use pcbcraft_geom::{Arc, Point};
 use std::f64::consts::PI;
 
@@ -39,18 +39,29 @@ pub(crate) fn segments(p: &Project) -> Vec<EdgeSegment> {
         });
         return out;
     };
+    ring_segments(&points, &p.board.outline_arcs)
+}
+
+/// The lines and true arcs of one closed ring of corners and arc midpoints.
+pub(crate) fn ring_segments(points: &[Point], arcs: &[Option<Point>]) -> Vec<EdgeSegment> {
     let n = points.len();
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
         let from = points[i];
         let to = points[(i + 1) % n];
-        if let Some(arc) = segment_arc(&points, &p.board.outline_arcs, i) {
+        if let Some(arc) = segment_arc(points, arcs, i) {
             out.push(EdgeSegment::Arc { from, to, arc });
         } else {
             out.push(EdgeSegment::Line { from, to });
         }
     }
     out
+}
+
+/// The lines and true arcs round one cut-out.
+pub(crate) fn cutout_segments(cut: &Cutout) -> Vec<EdgeSegment> {
+    let (points, arcs) = cut.edges();
+    ring_segments(&points, &arcs)
 }
 
 pub(crate) fn flat_ring(p: &Project, max_chord_error: f64) -> Vec<Point> {
@@ -63,7 +74,14 @@ pub(crate) fn flat_ring(p: &Project, max_chord_error: f64) -> Vec<Point> {
 }
 
 pub(crate) fn gerber_body(scale: f64, p: &Project) -> Result<(String, usize), String> {
-    let segs = segments(p);
+    gerber_segments(scale, &segments(p))
+}
+
+/// Gerber draw operations for one closed ring, and how many draws it took.
+pub(crate) fn gerber_segments(
+    scale: f64,
+    segs: &[EdgeSegment],
+) -> Result<(String, usize), String> {
     if segs.is_empty() {
         return Ok((String::new(), 0));
     }
@@ -104,7 +122,18 @@ pub(crate) fn gerber_body(scale: f64, p: &Project) -> Result<(String, usize), St
 }
 
 pub(crate) fn write_dxf_edge(w: &mut super::DxfWriter, p: &Project) -> Result<(), String> {
-    let segs = segments(p);
+    write_dxf_segments(w, segments(p))
+}
+
+/// One cut-out on the Edge layer: a circle entity, or lines and arcs.
+pub(crate) fn write_dxf_cutout(w: &mut super::DxfWriter, cut: &Cutout) -> Result<(), String> {
+    match cut.as_circle() {
+        Some((center, radius)) => w.circle("Edge", center.x, center.y, radius),
+        None => write_dxf_segments(w, cutout_segments(cut)),
+    }
+}
+
+fn write_dxf_segments(w: &mut super::DxfWriter, segs: Vec<EdgeSegment>) -> Result<(), String> {
     if segs.is_empty() {
         return Ok(());
     }

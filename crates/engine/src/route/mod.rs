@@ -15,7 +15,7 @@ mod walk;
 
 use super::{PadRef, pad};
 use crate::Error;
-use pcbcraft_doc::{Id, Layer, Project};
+use pcbcraft_doc::{Cutout, Id, Layer, Project};
 use pcbcraft_geom::Point;
 use pcbcraft_geom::hull::octagon;
 use pcbcraft_rules::{Obstacle, drc, obstacles};
@@ -204,6 +204,30 @@ pub(crate) fn bounds(p: &Project) -> (Point, Point) {
     }
 }
 
+/// Convex hulls that keep a centre line `keep` millimetres from a cut-out.
+///
+/// # Rules
+/// - A circle or a convex shape is one hull.
+/// - A concave shape gets one hull per edge, so its notches stay routable.
+fn cutout_hulls(cut: &Cutout, keep: f64) -> Vec<Vec<Point>> {
+    if let Some((center, radius)) = cut.as_circle() {
+        return vec![octagon(&[center], radius + keep)];
+    }
+    let ring = cut.ring(0.02);
+    let n = ring.len();
+    let turn = |i: usize| {
+        let (a, b, c) = (ring[i], ring[(i + 1) % n], ring[(i + 2) % n]);
+        (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
+    };
+    let convex = (0..n).all(|i| turn(i) >= -1e-9) || (0..n).all(|i| turn(i) <= 1e-9);
+    if convex {
+        return vec![octagon(&ring, keep)];
+    }
+    (0..n)
+        .map(|i| octagon(&[ring[i], ring[(i + 1) % n]], keep))
+        .collect()
+}
+
 /// Hulls of every fixed copper item and cutout that a track of `net` and
 /// `width` must avoid: everything except movable straight tracks.
 pub(crate) fn solid_hulls(p: &Project, layer: Layer, net: Id, width: f64) -> Vec<Hull> {
@@ -220,10 +244,12 @@ pub(crate) fn solid_hulls(p: &Project, layer: Layer, net: Id, width: f64) -> Vec
         })
         .collect();
     for c in &p.board.cutouts {
-        hulls.push(Hull {
-            pts: octagon(&[c.center], clearance + width / 2.0 + c.radius + MARGIN),
-            net: 0,
-        });
+        let keep = clearance + width / 2.0 + MARGIN;
+        hulls.extend(
+            cutout_hulls(c, keep)
+                .into_iter()
+                .map(|pts| Hull { pts, net: 0 }),
+        );
     }
     hulls
 }
