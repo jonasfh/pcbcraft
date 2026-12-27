@@ -38,7 +38,10 @@ fn list_path(config: &UserConfig, id: &str) -> Result<PathBuf, String> {
     Ok(lists_dir(config)?.join(format!("{id}.toml")))
 }
 
-fn load_installed(config: &UserConfig, id: &str) -> Result<pcbcraft_doc::ComplianceListSnapshot, String> {
+fn load_installed(
+    config: &UserConfig,
+    id: &str,
+) -> Result<pcbcraft_doc::ComplianceListSnapshot, String> {
     let path = list_path(config, id)?;
     if path.is_file() {
         let text = pcbcraft_io::read_text(&path)?;
@@ -289,26 +292,32 @@ mod tests {
 
     #[test]
     fn list_update_writes_only_under_the_session_folder() -> Result<(), String> {
-        let base = std::env::temp_dir().join(format!(
-            "pcbcraft-lists-detached-{}",
-            std::process::id()
-        ));
+        let base =
+            std::env::temp_dir().join(format!("pcbcraft-lists-detached-{}", std::process::id()));
         std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
         let config = UserConfig::in_folder(base.join("pcbcraft"));
-        let err = run_host_command(&UserConfig::detached(), "compliance.lists_update", &json!({
-            "text": include_str!(
-                "../../io/tests/fixtures/compliance-lists/synthetic-demo-entities-v2.toml"
-            )
-        }));
+        let err = run_host_command(
+            &UserConfig::detached(),
+            "compliance.lists_update",
+            &json!({
+                "text": include_str!(
+                    "../../io/tests/fixtures/compliance-lists/synthetic-demo-entities-v2.toml"
+                )
+            }),
+        );
         assert!(
             err.is_err(),
             "a detached session does not write compliance lists"
         );
-        let out = run_host_command(&config, "compliance.lists_update", &json!({
-            "text": include_str!(
-                "../../io/tests/fixtures/compliance-lists/synthetic-demo-entities-v2.toml"
-            )
-        }))?;
+        let out = run_host_command(
+            &config,
+            "compliance.lists_update",
+            &json!({
+                "text": include_str!(
+                    "../../io/tests/fixtures/compliance-lists/synthetic-demo-entities-v2.toml"
+                )
+            }),
+        )?;
         assert_eq!(out["id"].as_str(), Some("synthetic-demo-entities"));
         let _ = std::fs::remove_dir_all(&base);
         Ok(())

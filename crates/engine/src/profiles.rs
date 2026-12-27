@@ -328,11 +328,7 @@ pub struct ProfileIdOrPathParams {
 /// text was loaded), `classes` and `pairs` matched against the current design,
 /// `values` (numbers the profile would set), and `areas` (rule areas, keepouts and
 /// placement rows it would write).
-pub fn profile_read(
-    p: &Project,
-    config: &UserConfig,
-    params: &Value,
-) -> Result<Value, String> {
+pub fn profile_read(p: &Project, config: &UserConfig, params: &Value) -> Result<Value, String> {
     let a: ProfileIdOrPathParams = serde_json::from_value(params.clone())
         .map_err(|e| format!("profile read parameters: {e}"))?;
     let has_id = a.id.as_ref().is_some_and(|s| !s.is_empty());
