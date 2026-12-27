@@ -660,6 +660,7 @@ impl App {
         }
     }
     pub(super) fn canvas(&mut self, ui: &mut egui::Ui) {
+        self.dock_drag_clear_stale(ui.ctx());
         if self.tab == Tab::Schematic {
             self.page_switcher(ui);
         }
@@ -940,7 +941,7 @@ impl App {
         self.refresh_placement_ghost(ghost_at);
         self.paint_placement_ghost(&painter, rect, camera);
         if self.tab == Tab::Schematic
-            && ui.input(|i| i.pointer.primary_down())
+            && Self::dock_part_dnd_active(ui.ctx())
             && let (Some(card), Some(pos)) = (self.dock.dragged.as_ref(), cursor)
         {
             let snapped = self.constrained(snap(pos));

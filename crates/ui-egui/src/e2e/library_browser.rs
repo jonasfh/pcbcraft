@@ -168,6 +168,50 @@ fn drag_card_mid_output(
     ))
 }
 
+/// Press on a card and release over the left aside so the schematic never takes the drop.
+fn drag_card_cancel_on_dock(
+    ctx: &egui::Context,
+    app: &mut App,
+    label: &str,
+    release: egui::Pos2,
+) -> Result<(), String> {
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let from = painted_at(&output, label).ok_or_else(|| format!("no card called {label}"))?;
+    let primary = egui::PointerButton::Primary;
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::PointerMoved(from)],
+        egui::Modifiers::NONE,
+    );
+    frame(
+        ctx,
+        app,
+        vec![button(from, primary, true)],
+        egui::Modifiers::NONE,
+    );
+    for step in 1..=4 {
+        let at = from + (release - from) * (step as f32 / 4.0);
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(at)],
+            egui::Modifiers::NONE,
+        );
+    }
+    frame(
+        ctx,
+        app,
+        vec![
+            egui::Event::PointerMoved(release),
+            button(release, primary, false),
+        ],
+        egui::Modifiers::NONE,
+    );
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_drags_a_part_from_the_library_onto_the_schematic() -> Result<(), String> {
     let (ctx, mut app) = library_open()?;
@@ -223,6 +267,41 @@ fn a_newcomer_drags_a_part_from_the_library_onto_the_schematic() -> Result<(), S
         before,
         "one undo removes the dropped part: {}",
         app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_does_not_see_a_library_ghost_after_a_drag_ends_off_the_schematic()
+-> Result<(), String> {
+    let (ctx, mut app) = library_open()?;
+    type_in_library_search(&ctx, &mut app, "resistor")?;
+    let cancel = egui::pos2(220.0, 400.0);
+    drag_card_cancel_on_dock(&ctx, &mut app, "Resistor", cancel)?;
+    let on_canvas = egui::pos2(900.0, 500.0);
+    let primary = egui::PointerButton::Primary;
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::PointerMoved(on_canvas)],
+        egui::Modifiers::NONE,
+    );
+    let held = frame(
+        &ctx,
+        &mut app,
+        vec![button(on_canvas, primary, true)],
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(
+        dock_drag_ghost_marks(&app, &held),
+        0,
+        "a later press on the schematic must not show a stale library ghost"
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![button(on_canvas, primary, false)],
+        egui::Modifiers::NONE,
     );
     Ok(())
 }
@@ -342,7 +421,19 @@ fn a_newcomer_drags_a_part_from_the_library_onto_the_board() -> Result<(), Strin
     let parts = app.project.components.len();
     let pads = app.project.board.footprints.len();
     let drop = egui::pos2(900.0, 500.0);
-    drag_card_to(&ctx, &mut app, "Resistor", drop)?;
+    let mid = drag_card_mid_output(&ctx, &mut app, "Resistor", drop)?;
+    assert_eq!(
+        dock_drag_ghost_marks(&app, &mid),
+        0,
+        "dragging toward the board uses a name pill, not the schematic symbol ghost"
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![button(drop, egui::PointerButton::Primary, false)],
+        egui::Modifiers::NONE,
+    );
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(
         app.project.board.footprints.len(),
         pads + 1,
