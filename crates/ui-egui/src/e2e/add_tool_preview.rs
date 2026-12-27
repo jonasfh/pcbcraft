@@ -204,7 +204,11 @@ fn a_newcomer_hovering_with_an_add_tool_changes_nothing() -> Result<(), String> 
         hover(&ctx, &mut app, at);
     }
     assert!(app.ghost.is_some());
-    assert_eq!(app.project, project, "the document is unchanged");
+    let after = serde_json::to_string(&app.project).map_err(|e| e.to_string())?;
+    let before = serde_json::to_string(&project).map_err(|e| e.to_string())?;
+    if after != before {
+        return Err("the document is unchanged".into());
+    }
     let s = app.session.lock().map_err(|_| "session is busy")?;
     assert_eq!(s.revision, revision, "no edit was made");
     assert_eq!(s.can_undo(), undoable, "the undo history is unchanged");
