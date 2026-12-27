@@ -1,5 +1,5 @@
-//! Stories for the Schematic tool strip: wiring and drawing on the row, one Add
-//! menu for labels, power, buses and ports, and placing that keeps going until Esc.
+//! Stories for the Schematic tool strip: wiring on the row, a Draw menu for sheet
+//! shapes, one Add menu for labels, power, buses and ports, and placing that keeps going until Esc.
 
 use super::super::*;
 use super::board::right_click;
@@ -466,5 +466,129 @@ fn a_newcomer_arms_the_arc_tool_from_the_schematic_strip() -> Result<(), String>
         "Arc arms the sheet arc tool: {}",
         app.message
     );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_draws_a_box_from_the_draw_menu() -> Result<(), String> {
+    let (mut app, ctx) = sample(Tab::Schematic);
+    let before = app.project.graphics.len();
+    tap_strip(&ctx, &mut app, "icon:tool-draw")?;
+    authoring::tests::tap(&ctx, &mut app, "Box")?;
+    assert!(
+        matches!(
+            app.tool,
+            Tool::SheetShape(sheet_shape_tool::SheetShapeKind::Rect)
+        ),
+        "Box in the Draw menu arms the rectangle tool: {}",
+        app.message
+    );
+    let at1 = open_patch(&app);
+    click(&ctx, &mut app, at1, Modifiers::NONE);
+    let at2 = at1 + egui::vec2(80.0, 60.0);
+    click(&ctx, &mut app, at2, Modifiers::NONE);
+    assert_eq!(
+        app.project.graphics.len(),
+        before + 1,
+        "two clicks on the sheet place one rectangle: {}",
+        app.message
+    );
+    Ok(())
+}
+
+fn tab_key() -> egui::Event {
+    egui::Event::Key {
+        key: egui::Key::Tab,
+        physical_key: Some(egui::Key::Tab),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+fn enter_key() -> egui::Event {
+    egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: Some(egui::Key::Enter),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// Press Tab until the named control holds focus.
+fn tab_to_focus(ctx: &egui::Context, app: &mut App, name: &str) -> Result<(), String> {
+    for _ in 0..250 {
+        let out = frame(ctx, app, vec![tab_key()], egui::Modifiers::NONE);
+        if crate::a11y::audit::focused_name(ctx, &out).as_deref() == Some(name) {
+            return Ok(());
+        }
+    }
+    Err(format!("Tab never reached {name}"))
+}
+
+#[test]
+fn a_newcomer_reaches_every_shape_tool_by_keyboard() -> Result<(), String> {
+    use crate::a11y::audit;
+    use crate::sheet_shape_tool::SheetShapeKind;
+    use egui::accesskit::Role;
+    let (mut app, ctx) = sample(Tab::Schematic);
+    ctx.enable_accesskit();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let cases: [(&str, SheetShapeKind, &str); 5] = [
+        ("Line", SheetShapeKind::Line, "two points"),
+        ("Box", SheetShapeKind::Rect, "opposite corners"),
+        ("Circle", SheetShapeKind::Circle, "radius"),
+        ("Arc", SheetShapeKind::Arc, "three points"),
+        ("Outline", SheetShapeKind::Polygon, "closed outline"),
+    ];
+    tab_to_focus(&ctx, &mut app, "Draw")?;
+    frame(&ctx, &mut app, vec![enter_key()], egui::Modifiers::NONE);
+    let open = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let menu_labels: Vec<_> = audit::nodes(&open)
+        .into_iter()
+        .filter(|(_, role, _)| *role == Role::MenuItem)
+        .map(|(_, _, label)| label)
+        .collect();
+    for (name, _, _) in cases {
+        assert!(
+            menu_labels.iter().any(|l| l == name),
+            "the Draw menu lists {name}: {menu_labels:?}"
+        );
+    }
+    for (name, _, tip_bit) in cases {
+        tab_to_focus(&ctx, &mut app, "Draw")?;
+        frame(&ctx, &mut app, vec![enter_key()], egui::Modifiers::NONE);
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let pos = interactive_rects(&ctx, &mut app)
+            .into_iter()
+            .find(|(role_name, _)| role_name.starts_with("MenuItem") && role_name.contains(name))
+            .map(|(_, rect)| rect.center());
+        if let Some(at) = pos {
+            frame(
+                &ctx,
+                &mut app,
+                vec![egui::Event::PointerMoved(at)],
+                egui::Modifiers::NONE,
+            );
+        }
+        assert!(
+            paints_text(&ctx, &mut app, tip_bit)?,
+            "the {name} row has a tooltip that mentions {tip_bit}"
+        );
+    }
+    for (name, kind, _) in cases {
+        tab_to_focus(&ctx, &mut app, "Draw")?;
+        frame(&ctx, &mut app, vec![enter_key()], egui::Modifiers::NONE);
+        tab_to_focus(&ctx, &mut app, name)?;
+        frame(&ctx, &mut app, vec![enter_key()], egui::Modifiers::NONE);
+        assert!(
+            matches!(app.tool, Tool::SheetShape(active) if active == kind),
+            "Enter on {name} arms the shape tool without the pointer: {:?}",
+            app.tool
+        );
+        key(&ctx, &mut app, egui::Key::Escape);
+        assert!(matches!(app.tool, Tool::Select), "Esc returns to Select");
+    }
     Ok(())
 }
