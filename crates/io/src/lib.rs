@@ -10665,17 +10665,17 @@ mod tests {
         id: u32,
     ) -> Result<([f64; 3], [f64; 3], [f64; 3]), String> {
         let body = map.get(&id).ok_or("placement entity missing")?;
-        let point = step_ref_after('#', body)?;
+        let point = step_ref_after("#", body)?;
         let after_point = body
             .split_once(&format!("#{point}"))
             .ok_or("placement point missing")?
             .1;
-        let z_axis = step_ref_after('#', after_point)?;
+        let z_axis = step_ref_after("#", after_point)?;
         let after_z = after_point
             .split_once(&format!("#{z_axis}"))
             .ok_or("placement axis missing")?
             .1;
-        let x_axis = step_ref_after('#', after_z)?;
+        let x_axis = step_ref_after("#", after_z)?;
         Ok((
             step_coords_triple(map.get(&point).ok_or("point missing")?)?,
             step_coords_triple(map.get(&z_axis).ok_or("z axis missing")?)?,
