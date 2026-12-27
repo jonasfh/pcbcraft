@@ -188,7 +188,7 @@ mod tests {
             vrrm_v: 400.0,
             if_a: 2.0,
         };
-        for pinout in bridge_pinouts() {
+        for &pinout in bridge_pinouts() {
             for package in [BridgePackage::Dip4, BridgePackage::Soic4] {
                 let part = generate_bridge(package, pinout, &ratings)?;
                 validate_bridge_geometry(&part.symbol, &part.footprint, pinout)?;

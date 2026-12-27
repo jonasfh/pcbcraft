@@ -212,7 +212,7 @@ mod tests {
             if_a: 1.5,
         };
         for package in [BridgePackage::Dip4, BridgePackage::Soic4] {
-            for pinout in bridge_pinouts() {
+            for &pinout in bridge_pinouts() {
                 let part = generate_bridge(package, pinout, &ratings)?;
                 validate_bridge_geometry(&part.symbol, &part.footprint, pinout)?;
             }
