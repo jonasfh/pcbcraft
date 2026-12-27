@@ -75,6 +75,7 @@ fn a_newcomer_sees_one_offline_note_not_per_card() -> Result<(), String> {
     app.region().left_tab = "library".to_owned();
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.change_tab(Tab::Schematic);
     use_recorded_library(&mut app, "offline-update-note")?;
     app.run(
         "library.import_online",
@@ -84,6 +85,11 @@ fn a_newcomer_sees_one_offline_note_not_per_card() -> Result<(), String> {
         }),
     );
     app.refresh();
+    assert!(
+        !app.project.library.notices.is_empty(),
+        "the import records where the part came from: {}",
+        app.message
+    );
     app.sync_online_import_entries();
     let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     app.part_sources_offline_for_test(flag);

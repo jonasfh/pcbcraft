@@ -616,6 +616,15 @@ impl App {
         self.dock_chips(ui);
         ui.add_space(4.0);
         self.dock_file_drop(ui);
+        // Above the cards: under a long list nobody would see why no badge shows.
+        self.maybe_start_online_update_check(ui.ctx());
+        if self.show_online_update_offline_note() {
+            ui.label(
+                egui::RichText::new(t!("library.dock.online_update.offline"))
+                    .font(crate::fonts::Role::Caption.font())
+                    .color(self.muted()),
+            );
+        }
         let want_installed =
             !self.dock.hide_installed && (!query.is_empty() || !self.dock.kinds.is_empty());
         let signature = if want_installed {
@@ -739,7 +748,6 @@ impl App {
         if let Some(text) = hint {
             self.dock_empty_state(ui, &text);
         }
-        self.maybe_start_online_update_check(ui.ctx());
         self.dock_library_notices(ui);
         ui.add_space(6.0);
         if ui
@@ -753,14 +761,6 @@ impl App {
 
     /// Source and licence lines recorded with parts fetched from open libraries.
     fn dock_library_notices(&self, ui: &mut egui::Ui) {
-        if self.show_online_update_offline_note() {
-            ui.add_space(6.0);
-            ui.label(
-                egui::RichText::new(t!("library.dock.online_update.offline"))
-                    .font(crate::fonts::Role::Caption.font())
-                    .color(self.muted()),
-            );
-        }
         if self.project.library.notices.is_empty() {
             return;
         }
