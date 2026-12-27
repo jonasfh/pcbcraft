@@ -52,7 +52,7 @@ pub fn generate_builtin_part(
 fn symbol_for_package(
     file: &PartFile,
     pkg: &PackageVariant,
-    _footprint: &FootprintDefinition,
+    footprint: &FootprintDefinition,
 ) -> Result<SymbolDefinition, String> {
     const GRID: f64 = 2.54;
     const HALF_WIDTH: f64 = 12.7;

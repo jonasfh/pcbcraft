@@ -30,8 +30,7 @@ fn assert_pinout(id: &str, package: &str, names: &str) -> Result<(), String> {
 }
 
 // SNOSBJ1E, connection diagrams and pin functions, page 3.
-const LM311: &str =
-    "GND IN+ IN- V- BALANCE BALANCE/STROBE OUTPUT V+";
+const LM311: &str = "GND IN+ IN- V- BALANCE BALANCE/STROBE OUTPUT V+";
 
 // SLOS080W, connection diagrams, page 3.
 const TL071: &str = "NC IN- IN+ V- NC OUT V+ NC";
