@@ -218,6 +218,27 @@ mod tests {
 
     struct MapStore(BTreeMap<String, String>);
 
+    struct RefuseBlobWriteStore(MapStore);
+
+    /// Contract: crates/datasheet/src/browser_cache.rs
+    impl StringStore for RefuseBlobWriteStore {
+        fn get(&self, key: &str) -> Result<Option<String>, String> {
+            self.0.get(key)
+        }
+        fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
+            if key.starts_with("pcbcraft.datasheet.bytes.") {
+                return Err("page storage is full".into());
+            }
+            self.0.set(key, value)
+        }
+        fn remove(&mut self, key: &str) -> Result<(), String> {
+            self.0.remove(key)
+        }
+        fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, String> {
+            self.0.keys_with_prefix(prefix)
+        }
+    }
+
     /// Contract: crates/datasheet/src/browser_cache.rs
     impl StringStore for MapStore {
         fn get(&self, key: &str) -> Result<Option<String>, String> {
@@ -388,6 +409,40 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_blob_write_leaves_the_prior_cache() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let url_a = "https://example.com/a.pdf";
+        store_pdf(
+            &mut store,
+            sample_pdf(),
+            Some(url_a.to_owned()),
+            "2026-01-01T00:00:00Z",
+        )?;
+        let index_before = store
+            .get(INDEX_KEY)?
+            .ok_or("the first store should write an index")?
+            .clone();
+        let mut refuse = RefuseBlobWriteStore(store);
+        assert!(
+            store_pdf(
+                &mut refuse,
+                crate::fixture_pdf::padded_one_page(8192),
+                Some("https://example.com/b.pdf".to_owned()),
+                "2026-01-02T00:00:00Z",
+            )
+            .is_err(),
+            "a full page store should report the write failure"
+        );
+        assert_eq!(
+            refuse.0.get(INDEX_KEY)?,
+            Some(index_before),
+            "a failed write must not change the index"
+        );
+        load_by_url(&mut refuse.0, url_a, "2026-01-03T00:00:00Z")?
+            .ok_or("the first cached file should still load")?;
+        Ok(())
+    }
+
     fn a_damaged_index_is_repaired_on_read() -> Result<(), String> {
         let mut store = MapStore(BTreeMap::new());
         store.set(INDEX_KEY, "not-json")?;
