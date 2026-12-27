@@ -189,7 +189,7 @@ pub(crate) fn painted_quality_errors_badge_at(
 
 /// Make tooltips show on the next frame, for stories that assert hover help.
 pub(crate) fn show_tooltips_immediately(ctx: &egui::Context) {
-    ctx.style_mut(|style| {
+    ctx.style_mut_of(ctx.theme(), |style| {
         style.interaction.tooltip_delay = 0.0;
         style.interaction.tooltip_grace_time = 0.0;
         style.interaction.show_tooltips_only_when_still = false;
