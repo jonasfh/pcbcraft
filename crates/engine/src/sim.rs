@@ -4,14 +4,17 @@
 //! - Read-only: `sim.dc` never changes the project or revision.
 //! - Components need a `sim.model` field (`R`, `V`, `I`, `ignore`; `C` and `L` are open at DC).
 //! - Values come from `sim.value` when set, otherwise from `value`.
+//! - A modelled part has pins 1 and 2, or names two of its pins in `sim.pins`.
 //!
 //! # Dependencies
 //! - docs/adr-0001-simulation.md
 //! - crates/sim
+//! - crates/io/src/schematic_sim.rs
 //!
 //! # Do not
 //! - Do not run an external program or touch the UI.
 use super::*;
+use pcbcraft_io::sim_pins;
 use pcbcraft_sim::{Element, Netlist, parse_value, solve_dc};
 use std::collections::BTreeMap;
 
@@ -21,7 +24,7 @@ const MAX_ELEMENTS: usize = pcbcraft_sim::MAX_ELEMENTS;
 pub(super) fn commands() -> Vec<CommandSpec> {
     vec![CommandSpec {
         id: "sim.dc",
-        description: "Run a direct-current solve on the schematic using each part's sim.model field: R for resistors, V for voltage sources with pin 1 at the positive node and pin 2 at the negative node, I for current sources with pin 1 where current leaves and pin 2 where it enters; C and L are open at DC; D and ignore are skipped. Ground is the net named GND or 0, or the net named in sim.ground on any part. Returns node voltages by net name and current through each stamped element. Read only",
+        description: "Run a direct-current solve on the schematic using each part's sim.model field: R for resistors, V for voltage sources with pin 1 at the positive node and pin 2 at the negative node, I for current sources with pin 1 where current leaves and pin 2 where it enters; C and L are open at DC; D and ignore are skipped. A part with more than two pins names the two it stands between in sim.pins, such as 5,2. Ground is the net named GND or 0, or the net named in sim.ground on any part. Returns node voltages by net name and current through each stamped element. Read only",
         input_schema: schema(json!({}), &[]),
     }]
 }
@@ -71,7 +74,10 @@ fn sim_dc(p: &Project, params: &Value) -> Result<Value, Error> {
     for element in netlist.net.elements() {
         let name = element.name().to_string();
         let amps = match element {
-            Element::VoltageSource { .. } => currents.get(&name).copied(),
+            Element::VoltageSource { .. } | Element::Inductor { .. } => {
+                currents.get(&name).copied()
+            }
+            Element::Capacitor { .. } => Some(0.0),
             Element::CurrentSource { amps, .. } => Some(*amps),
             Element::Resistor { a, b, ohms, .. } => {
                 let va = solution.node_volts[*a];
@@ -186,14 +192,12 @@ fn build_netlist(p: &Project) -> Result<BuiltNetlist, String> {
                 comp.reference
             ));
         }
-        if comp.pins.len() != 2 {
-            return Err(format!(
-                "{} has sim.model {model} but {} pins; only two-pin parts are supported",
-                comp.reference,
-                comp.pins.len()
-            ));
-        }
-        for pin in &comp.pins {
+        let (first, second) = sim_pins(comp)?;
+        for pin in comp
+            .pins
+            .iter()
+            .filter(|p| p.number == first || p.number == second)
+        {
             let Some(net) = pin.net else {
                 return Err(format!(
                     "{} pin {} is not on a net",
@@ -245,8 +249,9 @@ fn build_netlist(p: &Project) -> Result<BuiltNetlist, String> {
             .or_else(|| Some(comp.value.as_str()).filter(|v| !v.is_empty()))
             .ok_or_else(|| format!("{} needs a value for sim.model {upper}", comp.reference))?;
         let value = parse_value(value_text).map_err(|e| format!("{}: {e}", comp.reference))?;
-        let node_a = node_index(p, &node_by_net, ground.id, comp, "1")?;
-        let node_b = node_index(p, &node_by_net, ground.id, comp, "2")?;
+        let (first, second) = sim_pins(comp)?;
+        let node_a = node_index(p, &node_by_net, ground.id, comp, &first)?;
+        let node_b = node_index(p, &node_by_net, ground.id, comp, &second)?;
         let element = match upper.as_str() {
             "R" => Element::Resistor {
                 name: comp.reference.clone(),
@@ -436,6 +441,64 @@ mod tests {
         let volts = mid["volts"].as_f64().ok_or_else(missing)?;
         if (volts - 5.0).abs() > 1e-9 {
             return Err(Error::Invalid(format!("MID was {volts} V, wanted 5 V")));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn sim_pins_makes_a_part_with_more_pins_a_source() -> Result<(), Error> {
+        let mut s = Session::default();
+        s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"R1","value":"1k","position":{"x":0.0,"y":0.0}}),
+            None,
+        )?;
+        s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"V1","position":{"x":5.0,"y":0.0}}),
+            None,
+        )?;
+        s.execute(
+            "netlist.import",
+            json!({"nets":[
+                {"name":"GND","pins":[{"reference":"V1","pin":"1"},{"reference":"R1","pin":"2"}]},
+                {"name":"VCC","pins":[{"reference":"V1","pin":"2"},{"reference":"R1","pin":"1"}]},
+            ]}),
+            None,
+        )?;
+        for (reference, key, value) in [
+            ("R1", "sim.model", "R"),
+            ("V1", "sim.model", "V"),
+            ("V1", "sim.value", "5"),
+            ("V1", "sim.pins", "2,1"),
+        ] {
+            s.execute(
+                "component.field",
+                json!({"reference":reference,"key":key,"value":value}),
+                None,
+            )?;
+        }
+        let out = s.execute("sim.dc", json!({}), None)?;
+        let vcc = out["result"]["nets"]
+            .as_array()
+            .and_then(|nets| nets.iter().find(|n| n["name"] == "VCC"))
+            .and_then(|n| n["volts"].as_f64())
+            .ok_or_else(missing)?;
+        assert!((vcc - 5.0).abs() < 1e-9, "{vcc}");
+        let spice = pcbcraft_io::spice_netlist(&s.project).map_err(Error::Invalid)?;
+        assert!(spice.contains("V1 1 0 5.000000e0"), "{spice}");
+        for bad in ["2", "2,2", "2,9"] {
+            s.execute(
+                "component.field",
+                json!({"reference":"V1","key":"sim.pins","value":bad}),
+                None,
+            )?;
+            let why = s
+                .execute("sim.dc", json!({}), None)
+                .err()
+                .map(|e| e.to_string())
+                .unwrap_or_default();
+            assert!(why.contains("sim.pins"), "{bad}: {why}");
         }
         Ok(())
     }
