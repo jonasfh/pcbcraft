@@ -62,11 +62,7 @@ pub fn segments(template: &str) -> Vec<Segment> {
 /// Under a left-to-right language the segments run left to right in template order.
 /// Under right to left the segment order is reversed, and each placeholder value is
 /// drawn in a left-to-right layout so names and numbers stay in reading order.
-pub fn show(ui: &mut Ui, catalog: &Catalog, key: &str, args: &[(&str, &str)]) {
-    show_styled(ui, catalog, key, args, |text| egui::RichText::new(text));
-}
-
-/// Like [`show`], but each segment is drawn through `rich` so callers can set size and colour.
+/// Each segment is drawn through `rich` so callers can set size and colour.
 pub fn show_styled(
     ui: &mut Ui,
     catalog: &Catalog,
@@ -144,11 +140,12 @@ mod tests {
         let mut lines = Vec::new();
         for _ in 0..2 {
             let out = frame(&ctx, vec![], |ui| {
-                show(
+                show_styled(
                     ui,
                     &catalog,
                     "mixed_line.net_sentence",
                     &[("name", "NET_VCC")],
+                    |text| egui::RichText::new(text),
                 );
             });
             lines = painted_text(&out);

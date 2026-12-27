@@ -597,11 +597,12 @@ fn a_latin_net_name_inside_a_pseudo_rtl_sentence_stays_in_order() -> Result<(), 
                 ..Default::default()
             },
             |ui| {
-                mixed_line::show(
+                mixed_line::show_styled(
                     ui,
                     &catalog,
                     "mixed_line.net_sentence",
                     &[("name", "SCL_NET_1")],
+                    |text| egui::RichText::new(text),
                 );
             },
         );
