@@ -3085,7 +3085,7 @@ impl App {
                 );
             }
         }
-        let label_gap = board_labels::edge_gap_px(camera.zoom);
+        let label_gap = edge_gap_px(camera.zoom);
         let footprint_pad_rects: Vec<(Id, Layer, Vec<Rect>)> = p
             .board
             .footprints
