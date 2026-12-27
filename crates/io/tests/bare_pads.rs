@@ -6,11 +6,12 @@
 //! - crates/doc/src/lib.rs (`Component::is_bare_pad`)
 //! - crates/io/src/board_mesh.rs, crates/io/src/part_bodies.rs
 
-use pcbcraft_doc::{Component, Project};
+use pcbcraft_doc::{Component, ComponentField, Project};
 use pcbcraft_engine::Session;
 use pcbcraft_geom::Point;
 use pcbcraft_io::{
     COPPER_THICKNESS, MeshLayers, MeshPart, PartKind, board_mesh, part_boxes, parts_table_csv,
+    parts_table_csv_layout, placement_rows,
 };
 use serde_json::{Value, json};
 
@@ -98,15 +99,35 @@ fn a_bare_pad_is_not_a_part_in_the_bill_or_the_placement() -> Result<(), String>
     assert!(!c.in_bom());
     assert!(!c.in_placement());
     assert!(!parts_table_csv(&p, &[], None, false)?.contains("TP1"));
+    assert!(!parts_table_csv_layout(&p, None)?.contains("TP1"));
+    assert!(placement_rows(&p)?.iter().all(|row| row.reference != "TP1"));
     Ok(())
 }
 
 #[test]
-fn a_part_with_a_part_number_is_still_a_part() -> Result<(), String> {
+fn a_pad_with_a_maker_a_part_number_or_a_body_is_still_a_part() -> Result<(), String> {
     let p = with_pad(json!({"shape":"circle","width":1.6}))?;
-    let mut c: Component = p.components.first().ok_or("no pad")?.clone();
-    c.sourcing.mpn = "LOOP-1".into();
-    assert!(!c.is_bare_pad());
-    assert!(c.in_placement());
+    let pad: &Component = p.components.first().ok_or("no pad")?;
+    let mut number = pad.clone();
+    number.sourcing.mpn = "LOOP-1".into();
+    let mut maker = pad.clone();
+    maker.sourcing.manufacturer = "Maker".into();
+    let mut body = pad.clone();
+    body.fields.push(ComponentField {
+        key: "body".into(),
+        value: "loop".into(),
+    });
+    for part in [number, maker, body] {
+        assert!(!part.is_bare_pad());
+        let mut with_part = p.clone();
+        with_part.components = vec![part];
+        assert!(parts_table_csv(&with_part, &[], None, false)?.contains("TP1"));
+        assert!(parts_table_csv_layout(&with_part, None)?.contains("TP1"));
+        assert!(
+            placement_rows(&with_part)?
+                .iter()
+                .any(|row| row.reference == "TP1")
+        );
+    }
     Ok(())
 }
