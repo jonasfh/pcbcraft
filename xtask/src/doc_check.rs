@@ -752,9 +752,10 @@ mod tests {
         let text = fx("|/// Contract: crates/a/src/gone.rs\n|impl X for Y {}");
         let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]));
         assert_eq!(bad.len(), 1);
-        assert!(bad
-            .iter()
-            .all(|m| m.contains("f.rs:1") && m.contains("does not exist")));
+        assert!(
+            bad.iter()
+                .all(|m| m.contains("f.rs:1") && m.contains("does not exist"))
+        );
         let ok = check_paths(
             "f.rs",
             &parse_blocks(&text),
@@ -782,9 +783,10 @@ mod tests {
         let text = fx("|//! # Dependencies\n|//! - lib\n");
         let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&["lib"]));
         assert_eq!(bad.len(), 1);
-        assert!(bad
-            .iter()
-            .all(|m| m.contains("not a repo-root relative path")));
+        assert!(
+            bad.iter()
+                .all(|m| m.contains("not a repo-root relative path"))
+        );
         let text = fx("|//! # Dependencies\n|//! - Cargo.toml\n");
         assert!(check_paths("f.rs", &parse_blocks(&text), &exists_in(&["Cargo.toml"])).is_empty());
     }
@@ -809,9 +811,10 @@ mod tests {
         assert!(check_traits(&defs, &impls, &BTreeSet::new()).is_empty());
         impls.extend(find_impls("crates/b/src/lib.rs", &fx(IMPL_OK)));
         let bad = check_traits(&defs, &impls, &BTreeSet::new());
-        assert!(bad
-            .iter()
-            .any(|m| m.contains("crates/b/src/lib.rs but not listed")));
+        assert!(
+            bad.iter()
+                .any(|m| m.contains("crates/b/src/lib.rs but not listed"))
+        );
     }
 
     #[test]
@@ -851,9 +854,10 @@ mod tests {
         );
         assert_eq!(bare.len(), 1);
         let bad = check_traits(&defs, &bare, &BTreeSet::new());
-        assert!(bad
-            .iter()
-            .any(|m| m.contains("needs a doc line `Contract: crates/a/src/lib.rs`")));
+        assert!(
+            bad.iter()
+                .any(|m| m.contains("needs a doc line `Contract: crates/a/src/lib.rs`"))
+        );
         let good = find_impls("crates/a/src/lib.rs", &fx(IMPL_OK));
         assert!(check_traits(&defs, &good, &BTreeSet::new()).is_empty());
     }
@@ -868,9 +872,11 @@ mod tests {
     #[test]
     fn agents_over_60_lines_fails() {
         let long = agents_text(&"filler\n".repeat(60));
-        assert!(check_agents(&long)
-            .iter()
-            .any(|m| m.contains("the limit is 60")));
+        assert!(
+            check_agents(&long)
+                .iter()
+                .any(|m| m.contains("the limit is 60"))
+        );
         assert!(check_agents(&agents_text(&"filler\n".repeat(50))).is_empty());
     }
 
@@ -903,9 +909,10 @@ mod tests {
     fn ratchet_rise_fails() {
         let (bad, _) = check_ratchet(&map(&[("a", 6)]), &map(&[("a", 5)]));
         assert_eq!(bad.len(), 1);
-        assert!(bad
-            .iter()
-            .all(|m| m.contains("a has 6") && m.contains("allows 5")));
+        assert!(
+            bad.iter()
+                .all(|m| m.contains("a has 6") && m.contains("allows 5"))
+        );
         let (ok, _) = check_ratchet(&map(&[("a", 5)]), &map(&[("a", 5)]));
         assert!(ok.is_empty());
     }
@@ -922,9 +929,11 @@ mod tests {
         let (bad, notices) = check_ratchet(&map(&[("a", 3)]), &map(&[("a", 5), ("b", 2)]));
         assert!(bad.is_empty());
         assert_eq!(notices.len(), 2);
-        assert!(notices
-            .iter()
-            .any(|m| m == "docs-check: a is down to 3, lower the ratchet"));
+        assert!(
+            notices
+                .iter()
+                .any(|m| m == "docs-check: a is down to 3, lower the ratchet")
+        );
         assert!(notices.iter().any(|m| m.contains("b is down to 0")));
     }
 
@@ -932,9 +941,10 @@ mod tests {
     fn ratchet_missing_crate_fails() {
         let (bad, _) = check_ratchet(&map(&[("new", 1)]), &map(&[("a", 5)]));
         assert_eq!(bad.len(), 1);
-        assert!(bad
-            .iter()
-            .all(|m| m.contains("new has 1") && m.contains("no ratchet entry")));
+        assert!(
+            bad.iter()
+                .all(|m| m.contains("new has 1") && m.contains("no ratchet entry"))
+        );
         let (ok, _) = check_ratchet(&map(&[("new", 1)]), &map(&[("new", 1)]));
         assert!(ok.is_empty());
     }
