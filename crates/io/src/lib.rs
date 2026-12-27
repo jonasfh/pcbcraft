@@ -10660,10 +10660,12 @@ mod tests {
         Ok([parts[0], parts[1], parts[2]])
     }
 
+    type StepAxis2Placement = ([f64; 3], [f64; 3], [f64; 3]);
+
     fn step_axis2_placement(
         map: &BTreeMap<u32, String>,
         id: u32,
-    ) -> Result<([f64; 3], [f64; 3], [f64; 3]), String> {
+    ) -> Result<StepAxis2Placement, String> {
         let body = map.get(&id).ok_or("placement entity missing")?;
         let point = step_ref_after("#", body)?;
         let after_point = body
@@ -10686,7 +10688,7 @@ mod tests {
     fn step_occurrence_local_placement(
         step: &str,
         part: &str,
-    ) -> Result<([f64; 3], [f64; 3], [f64; 3]), String> {
+    ) -> Result<StepAxis2Placement, String> {
         let data = step_data_section(step)?;
         let map = step_entity_map(data);
         let marker = format!("NEXT_ASSEMBLY_USAGE_OCCURRENCE('{part}'");
