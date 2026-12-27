@@ -1105,7 +1105,7 @@ settings.settings_tab.at = At
 
 # lib.rs dock_frame
 
-# lib.rs workbench_tabs
+# workbench_dock.rs doc_title
 docks.workbench_tabs.files = Files
 docks.workbench_tabs.schematic = Schematic
 docks.workbench_tabs.layout = Layout

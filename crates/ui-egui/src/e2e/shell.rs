@@ -344,7 +344,8 @@ fn docks_strings_are_all_catalog_keys() -> Result<(), String> {
     let listed = pcbcraft_text::scan::converted_fns();
     for (file, function) in [
         ("lib.rs", "dock_frame"),
-        ("lib.rs", "workbench_tabs"),
+        ("workbench_dock.rs", "doc_title"),
+        ("workbench_dock.rs", "doc_tip"),
         ("lib.rs", "builds_tab"),
         ("lib.rs", "shortcut_rows"),
         ("lib.rs", "command_tip"),

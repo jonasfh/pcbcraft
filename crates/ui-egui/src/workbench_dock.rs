@@ -2,7 +2,7 @@
 //!
 //! # Rules
 //! - `Doc` mirrors `Tab`; stable `id()` strings match `shell.tab.*` anchors.
-//! - `App` holds `DockState<Doc>` and lends it to `DockArea` through `std::mem::take`.
+//! - `App` holds `DockState<Doc>` and lends it to `DockArea` through `std::mem::replace`.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/lib.rs (`App`, `Tab`, `document_page`)
@@ -10,8 +10,9 @@
 
 use super::{App, Tab};
 use egui::{Id, Ui, WidgetText};
-use egui_dock::{DockArea, DockState, Style, TabViewer};
 use egui_dock::widgets::tab_viewer::OnCloseResponse;
+use egui_dock::{DockArea, DockState, Style, TabViewer};
+use pcbcraft_text::t;
 use serde::{Deserialize, Serialize};
 
 /// A workbench document open in the central dock; mirrors `Tab` for serde layout.
@@ -157,7 +158,7 @@ impl TabViewer for Viewer<'_> {
     }
 
     fn on_tab_button(&mut self, tab: &mut Self::Tab, response: &egui::Response) {
-        response.on_hover_text(doc_tip(*tab));
+        response.clone().on_hover_text(doc_tip(*tab));
     }
 
     fn on_close(&mut self, tab: &mut Self::Tab) -> OnCloseResponse {
@@ -184,7 +185,7 @@ impl App {
 
     /// Paints the central dock and syncs `tab` with the focused document.
     pub(crate) fn show_document_dock(&mut self, ui: &mut Ui) {
-        let mut dock = std::mem::take(&mut self.documents);
+        let mut dock = std::mem::replace(&mut self.documents, initial_dock_state(self.tab));
         let style = self.document_dock_style(ui.ctx());
         let mut viewer = Viewer { app: self };
         DockArea::new(&mut dock)
@@ -199,7 +200,8 @@ impl App {
 
     fn document_dock_style(&self, ctx: &egui::Context) -> Style {
         let tokens = crate::theme::tokens(ctx);
-        let mut style = Style::from_egui(ctx.style().as_ref());
+        let egui_style = ctx.style_of(ctx.theme());
+        let mut style = Style::from_egui(egui_style.as_ref());
         style.tab_bar.bg_fill = tokens.ground;
         style.tab_bar.height = crate::theme::BAR_HEIGHT;
         style.tab_bar.inner_margin = egui::Margin::symmetric(8, 0);
