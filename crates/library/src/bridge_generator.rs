@@ -259,11 +259,7 @@ mod tests {
             "SOIC row centre spacing",
         )?;
         approx_mm(s1.size.x, BRIDGE_SOIC4_PAD_LENGTH_MM, "SOIC pad length")?;
-        approx_mm(
-            s1.size.y,
-            BRIDGE_SOIC4_PITCH_MM * 0.35,
-            "SOIC pad width",
-        )?;
+        approx_mm(s1.size.y, BRIDGE_SOIC4_PITCH_MM * 0.35, "SOIC pad width")?;
         Ok(())
     }
 
