@@ -76,8 +76,10 @@ fn a_newcomer_exports_a_component_to_cad_app() -> Check {
 
 #[test]
 fn a_newcomer_exports_board_artifact_to_cad_app() -> Check {
-    let mut project = Project::default();
-    project.name = "mini".into();
+    let project = Project {
+        name: "mini".into(),
+        ..Project::default()
+    };
     let mesh = board_mesh(&project, MeshLayers::default()).map_err(|e| e.to_string())?;
     let text = solidcraft_board(&project, &mesh, SolidcraftLayers::default())
         .map_err(|e| e.to_string())?;
