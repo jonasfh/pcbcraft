@@ -457,7 +457,7 @@ fn a_newcomer_moves_two_shapes_and_is_told_why_the_locked_one_stayed() -> Result
         "the locked cut-out stays put"
     );
     assert!(
-        app.message.contains("locked") || app.message.contains("1"),
+        app.message.contains("stayed") && app.message.contains("locked"),
         "the status should explain the locked one stayed: {}",
         app.message
     );
