@@ -117,7 +117,7 @@ impl App {
                     ui,
                     FormWidth::Page,
                     &t!("analyze.eye.prbs"),
-                    &t!("analyze.eye.prbs.tip"),
+                    None,
                     None,
                     |ui| {
                         if select(
@@ -139,7 +139,7 @@ impl App {
                     ui,
                     FormWidth::Page,
                     &t!("analyze.eye.rate"),
-                    &t!("analyze.eye.rate.tip"),
+                    None,
                     None,
                     |ui| {
                         let spec = NumberSpec {
@@ -168,7 +168,7 @@ impl App {
                     ui,
                     FormWidth::Page,
                     &t!("analyze.eye.length"),
-                    &t!("analyze.eye.length.tip"),
+                    None,
                     None,
                     |ui| {
                         let spec = NumberSpec {
@@ -294,11 +294,12 @@ impl App {
         let tokens = theme::tokens(ui.ctx());
         ui.label(fonts::section_caption(t!("analyze.eye.props.opening")).color(tokens.muted));
         if let Some(out) = &self.analyze.eye.last {
+            let height_tip = t!("analyze.eye.props.height.tip");
             form_row(
                 ui,
                 FormWidth::Aside,
                 &t!("analyze.eye.props.height"),
-                &t!("analyze.eye.props.height.tip"),
+                Some(height_tip.as_str()),
                 None,
                 |ui| {
                     ui.label(
@@ -310,11 +311,12 @@ impl App {
                     );
                 },
             );
+            let width_tip = t!("analyze.eye.props.width.tip");
             form_row(
                 ui,
                 FormWidth::Aside,
                 &t!("analyze.eye.props.width"),
-                &t!("analyze.eye.props.width.tip"),
+                Some(width_tip.as_str()),
                 None,
                 |ui| {
                     ui.label(
@@ -326,11 +328,12 @@ impl App {
                     );
                 },
             );
+            let result_tip = t!("analyze.eye.props.result.tip");
             form_row(
                 ui,
                 FormWidth::Aside,
                 &t!("analyze.eye.props.result"),
-                &t!("analyze.eye.props.result.tip"),
+                Some(result_tip.as_str()),
                 None,
                 |ui| {
                     ui.label(fonts::strong(out.status_label).color(tokens.text));
@@ -356,12 +359,16 @@ mod tests {
     use super::EyeState;
 
     #[test]
-    fn eye_panel_renders_mask_overlay() {
+    fn eye_panel_renders_mask_overlay() -> Result<(), String> {
         let mut state = EyeState::default();
         state.refresh();
-        let out = state.last.expect("estimate runs for defaults");
+        let out = state
+            .last
+            .as_ref()
+            .ok_or_else(|| "defaults should produce an estimate".to_string())?;
         assert!(out.mask.width_min_ui > 0.0);
         assert!(out.mask.height_min_v > 0.0);
         assert!(out.density.hits.iter().any(|&h| h > 0));
+        Ok(())
     }
 }

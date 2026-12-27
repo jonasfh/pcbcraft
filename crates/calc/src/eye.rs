@@ -169,10 +169,9 @@ fn fold_density(
     let v_max = hi + margin;
     let mut hits = vec![0u32; phases * volts];
     let intervals = wave.len() / spu;
-    for i in 0..wave.len() {
+    for (i, &v) in wave.iter().enumerate() {
         let phase = ((i % spu) as f64 / spu as f64 * phases as f64).floor() as usize;
         let phase = phase.min(phases.saturating_sub(1));
-        let v = wave[i];
         let row = if v_max > v_min {
             ((v - v_min) / (v_max - v_min) * volts as f64).floor() as usize
         } else {
