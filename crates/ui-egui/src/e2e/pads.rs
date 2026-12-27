@@ -262,7 +262,8 @@ fn a_newcomer_places_a_pad_and_sees_bare_copper_with_no_part_fields() -> Result<
     for text in [
         "Sourcing",
         "SOURCING",
-        "Include in BOM",
+        "Include in parts list",
+        "Include in placement file",
         "Assign footprint in Library",
     ] {
         assert!(
@@ -275,6 +276,8 @@ fn a_newcomer_places_a_pad_and_sees_bare_copper_with_no_part_fields() -> Result<
         .component(component)
         .map(|c| c.reference.clone())
         .ok_or("no part")?;
+    let c = app.project.component(component).ok_or("no part")?;
+    assert!(!c.in_placement(), "a bare pad is not in the placement file");
     app.change_tab(Tab::Board3d);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let mesh = pcbcraft_io::board_mesh(&app.project, pcbcraft_io::MeshLayers::default())?;
