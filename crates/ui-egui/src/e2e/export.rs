@@ -450,9 +450,7 @@ fn a_newcomer_gets_a_bring_up_checklist_for_the_board() -> Result<(), String> {
     Ok(())
 }
 
-fn design_with_uncovered_probe_net(
-    shared: &std::sync::Arc<std::sync::Mutex<pcbcraft_engine::Session>>,
-) -> Result<Id, String> {
+fn design_with_uncovered_probe_net(shared: &pcbcraft_mcp::SharedSession) -> Result<Id, String> {
     let geometry = pcbcraft_library::FootprintPad {
         number: "1".into(),
         pad_type: "smd".into(),
