@@ -345,6 +345,28 @@ fn raster_threads(band_threads: Option<usize>) -> usize {
     })
 }
 
+/// Horizontal band height and band count for the native parallel depth pass.
+fn depth_band_schedule(sh: usize, sw: usize, band_threads: Option<usize>) -> (usize, usize) {
+    let threads = raster_threads(band_threads);
+    if threads <= 1 || sh == 0 || sw == 0 {
+        return (sh.max(1), 1);
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        return (sh, 1);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let band_h = sh.div_ceil(threads);
+        let band_px = band_h * sw;
+        if band_px == 0 {
+            return (sh, 1);
+        }
+        let bands = (sh * sw).div_ceil(band_px);
+        (band_h, bands)
+    }
+}
+
 /// Run `work` in parallel: the global rayon pool by default, or a cached pool when capped.
 #[cfg(not(target_arch = "wasm32"))]
 fn run_raster_parallel<R: Send>(band_threads: Option<usize>, work: impl FnOnce() -> R + Send) -> R {
@@ -767,8 +789,8 @@ fn raster_depth(
     table: &mut Vec<(u32, F3)>,
 ) {
     let planned = collect_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, table);
-    let threads = raster_threads(band_threads);
-    if threads <= 1 || sh == 0 || sw == 0 {
+    let (band_h, bands) = depth_band_schedule(sh, sw, band_threads);
+    if bands <= 1 {
         raster_depth_tris(&planned, sw, depth, ids, flags, 0, sh);
         return;
     }
@@ -779,7 +801,6 @@ fn raster_depth(
     #[cfg(not(target_arch = "wasm32"))]
     {
         use rayon::prelude::*;
-        let band_h = sh.div_ceil(threads);
         let band_px = band_h * sw;
         if band_px == 0 {
             raster_depth_tris(&planned, sw, depth, ids, flags, 0, sh);
@@ -1223,6 +1244,22 @@ mod mark_tests {
             }
         }
         n
+    }
+
+    #[test]
+    fn capped_workers_split_depth_into_multiple_bands() {
+        assert_eq!(depth_band_schedule(600, 800, Some(1)).1, 1);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            assert!(
+                depth_band_schedule(600, 800, Some(4)).1 > 1,
+                "a four worker cap must shard the depth buffer into parallel bands"
+            );
+            assert!(
+                raster_threads(Some(4)) > 1,
+                "row shading must see more than one worker when the bench cap is four"
+            );
+        }
     }
 
     #[test]

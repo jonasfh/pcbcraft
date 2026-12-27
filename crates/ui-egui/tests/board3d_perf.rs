@@ -22,6 +22,7 @@ fn six_hundred_parts_render_stays_within_the_baseline() -> Result<(), String> {
     let start = pcbcraft_clock::instant_now();
     let _ = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 800, 600, 0);
     let elapsed = start.elapsed().as_millis() as u64;
+    eprintln!("board3d_bench_elapsed_ms={elapsed} band_threads=default");
     let limit = regression_limit_ms();
     if elapsed > limit {
         return Err(format!(
@@ -43,6 +44,19 @@ fn small_board_picture_is_unchanged_between_serial_and_parallel() -> Result<(), 
             return Err("parallel band rasterising changed pixels on a small board".into());
         }
     }
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn six_hundred_parts_serial_band_cap_logs_baseline_timing() -> Result<(), String> {
+    let project = bench_project_600_parts();
+    let mesh = board_mesh(&project, MeshLayers::default())?;
+    let basis = bench_camera();
+    let start = pcbcraft_clock::instant_now();
+    let _ = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 800, 600, 1);
+    let elapsed = start.elapsed().as_millis() as u64;
+    eprintln!("board3d_bench_elapsed_ms={elapsed} band_threads=1");
     Ok(())
 }
 
