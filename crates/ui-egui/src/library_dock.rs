@@ -134,7 +134,7 @@ pub(crate) struct Dock {
     pub(crate) header: crate::library_dock_header::HeaderState,
     /// Frames left in which the row whose form was just opened scrolls to the top.
     reveal: u8,
-    /// The "Add a downloaded file" area.
+    /// The "Add downloaded file" area.
     pub(crate) drop: crate::library_drop::DropState,
     /// Folders to read instead of the user's installed ones (tests).
     pub(crate) roots: Option<Vec<std::path::PathBuf>>,
