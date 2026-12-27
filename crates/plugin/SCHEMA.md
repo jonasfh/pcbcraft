@@ -56,10 +56,16 @@ rules import commands.
 
 ## Trust
 
-Each plugin folder is approved explicitly by the user or operator. Optional
-`content_hash` covers every file listed under `export_templates`, `rule_set_bundles`
-and `importers`, sorted by relative path. The manifest itself is not hashed. For
-each path the digest includes the path string, the file length in bytes, and the
-file bytes. `referenced_files_content_hash` in `crates/plugin` computes the
-expected value after you fill the manifest. Code plugins (WebAssembly) are out of
-scope for schema 1.
+Each plugin folder is approved explicitly by the user or operator. The engine
+stores approvals in `plugin-approvals.toml` next to the registry root (not
+inside a plugin folder), keyed by plugin id and the sha256 digest of
+`plugin.toml` plus every path the manifest references (export templates, rule set
+bundles, importers). Exports run only when that digest matches the on-disk tree.
+
+Optional `content_hash` on the manifest is separate from approval. It covers every
+file listed under `export_templates`, `rule_set_bundles` and `importers`, sorted by
+relative path. The manifest itself is not hashed. For each path the digest
+includes the path string, the file length in bytes, and the file bytes.
+`referenced_files_content_hash` in `crates/plugin` computes the expected value
+after you fill the manifest. Code plugins (WebAssembly) are out of scope for
+schema 1.
