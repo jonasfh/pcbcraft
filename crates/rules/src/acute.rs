@@ -187,7 +187,7 @@ fn acute_rect_pad_findings(
     seen: &mut BTreeSet<(Id, Id, String)>,
 ) -> Vec<Finding> {
     let mut result = vec![];
-    for layer in [Layer::Front, Layer::Back] {
+    for layer in project.copper_layers() {
         for track in project
             .board
             .tracks
@@ -204,7 +204,7 @@ fn acute_rect_pad_findings(
                         if pad.net != Some(track.net) || !is_sharp_rect_pad(pad) {
                             continue;
                         }
-                        if !footprint.pad_on_copper(pad, layer) {
+                        if !project.pad_on_copper(footprint, pad, layer) {
                             continue;
                         }
                         let outline = pad_outline_world(footprint, pad);
@@ -262,7 +262,7 @@ fn acute_rect_pad_findings(
 pub(crate) fn acute_angle_findings(project: &Project) -> Vec<Finding> {
     let mut result = vec![];
     let mut seen: BTreeSet<(Id, Id)> = BTreeSet::new();
-    for layer in [Layer::Front, Layer::Back] {
+    for layer in project.copper_layers() {
         let tracks: Vec<&Track> = project
             .board
             .tracks
@@ -428,7 +428,6 @@ mod tests {
         at: Point,
         rotation: f64,
         side: Option<Layer>,
-        layers: &[&str],
         pads: &[(String, Point, FootprintPad)],
     ) -> Result<(), String> {
         let comp_id = fp_id - 10;
@@ -744,7 +743,6 @@ mod tests {
             Point::default(),
             0.0,
             None,
-            &["F.Cu"],
             &[
                 ("1".into(), Point::new(-3.0, 0.0), g1),
                 ("2".into(), Point::new(3.0, 0.0), g2),
@@ -779,7 +777,6 @@ mod tests {
             Point::new(0.0, 0.0),
             0.0,
             None,
-            &["F.Cu"],
             &[("1".into(), Point::new(-4.0, 0.0), roundrect)],
         )?;
         rect_pad_with_options(
@@ -788,11 +785,10 @@ mod tests {
             Point::new(10.0, 0.0),
             0.0,
             None,
-            &["F.Cu"],
             &[("1".into(), Point::default(), circle)],
         )?;
-        track(&mut p, 90, Point::new(-10.0, 2.0), Point::new(-5.0, 1.0));
-        track(&mut p, 91, Point::new(2.0, 2.0), Point::new(10.0, 1.0));
+        track(&mut p, 90, Point::new(-10.0, 3.0), Point::new(-5.0, 0.0));
+        track(&mut p, 91, Point::new(2.0, 1.0), Point::new(9.0, 0.0));
         p.validate()?;
         assert!(acute(&p).is_empty());
         Ok(())
@@ -813,7 +809,6 @@ mod tests {
             Point::new(5.0, 5.0),
             45.0,
             None,
-            &["F.Cu"],
             &[("1".into(), Point::default(), g)],
         )?;
         track(&mut p, 92, Point::new(-2.0, 9.0), Point::new(5.0, 5.0));
@@ -837,7 +832,6 @@ mod tests {
             Point::new(5.0, 5.0),
             45.0,
             None,
-            &["F.Cu"],
             &[("1".into(), Point::default(), g)],
         )?;
         track(&mut p, 95, Point::new(0.0, 0.0), Point::new(5.0, 5.0));
@@ -896,7 +890,7 @@ mod tests {
             &mut p,
             98,
             Point::new(-10.0, 0.0),
-            Point::new(-1.0 - outside, 2.0),
+            Point::new(-1.0 - outside, 0.0),
         );
         p.validate()?;
         assert_eq!(acute(&p).len(), 1);
@@ -919,7 +913,6 @@ mod tests {
             Point::new(10.0, 10.0),
             0.0,
             Some(Layer::Back),
-            &["B.Cu"],
             &[("1".into(), Point::default(), g)],
         )?;
         track_on_layer(
@@ -951,12 +944,88 @@ mod tests {
             Point::new(10.0, 10.0),
             0.0,
             None,
-            &["*.Cu"],
             &[("1".into(), Point::default(), g)],
         )?;
         track(&mut p, 94, Point::new(0.0, 15.0), Point::new(10.0, 10.0));
         p.validate()?;
         assert_eq!(acute(&p).len(), 1);
+        Ok(())
+    }
+
+    fn four_layer_project() -> Project {
+        let mut p = Project::default();
+        for name in ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"] {
+            p.board.layer_records.push(pcbcraft_doc::LayerRecord {
+                name: name.into(),
+                kind: "copper".into(),
+                thickness: 0.035,
+                copper_role: None,
+                ..Default::default()
+            });
+        }
+        p
+    }
+
+    #[test]
+    fn shallow_rect_pad_join_on_four_layer_bottom_copper_is_reported() -> Result<(), String> {
+        let mut p = four_layer_project();
+        assert_eq!(p.bottom_layer().index(), 3);
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        let mut g = rect_pad_geom("1", "rect", None);
+        g.layers = vec!["B.Cu".into()];
+        rect_pad_with_options(
+            &mut p,
+            40,
+            Point::new(10.0, 10.0),
+            0.0,
+            Some(Layer::Back),
+            &[("1".into(), Point::default(), g)],
+        )?;
+        let bottom = p.bottom_layer();
+        track_on_layer(
+            &mut p,
+            99,
+            Point::new(0.0, 5.0),
+            Point::new(10.0, 10.0),
+            bottom,
+        );
+        p.validate()?;
+        assert_eq!(acute(&p).len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn back_smd_pad_ignores_inner_copper_tracks_on_four_layers() -> Result<(), String> {
+        let mut p = four_layer_project();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        let mut g = rect_pad_geom("1", "rect", None);
+        g.layers = vec!["B.Cu".into()];
+        rect_pad_with_options(
+            &mut p,
+            40,
+            Point::new(10.0, 10.0),
+            0.0,
+            Some(Layer::Back),
+            &[("1".into(), Point::default(), g)],
+        )?;
+        let inner = Layer::from_index(1)?;
+        track_on_layer(
+            &mut p,
+            100,
+            Point::new(0.0, 5.0),
+            Point::new(10.0, 10.0),
+            inner,
+        );
+        p.validate()?;
+        assert!(acute(&p).is_empty());
         Ok(())
     }
 }
