@@ -14,6 +14,7 @@
 
 use crate::App;
 use pcbcraft_doc::Layer;
+use pcbcraft_text::t;
 
 impl App {
     /// Move the routing layer one step through the stackup, wrapping at the ends.
