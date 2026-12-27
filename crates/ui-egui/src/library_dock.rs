@@ -18,6 +18,7 @@ use super::*;
 use crate::library_builtin;
 use crate::library_dock_series::SeriesRow;
 use crate::library_workspace::Active;
+use pcbcraft_library::header_generator::HeaderConnectorKind;
 use pcbcraft_library::passive_series::PassiveKind;
 use pcbcraft_library::sources::PartResult;
 use pcbcraft_library::{FootprintDefinition, SymbolDefinition};
@@ -129,6 +130,8 @@ pub(crate) struct Dock {
     pub(crate) series: crate::library_dock_series::SeriesState,
     /// The resistor or capacitor generator being configured, if any.
     pub(crate) passive: crate::library_dock_passive::PassiveState,
+    /// The pin header or socket generator being configured, if any.
+    pub(crate) header: crate::library_dock_header::HeaderState,
     /// Frames left in which the row whose form was just opened scrolls to the top.
     reveal: u8,
     /// The "Add a downloaded file" area.
@@ -220,6 +223,7 @@ impl Default for Dock {
             tag: None,
             series: Default::default(),
             passive: Default::default(),
+            header: Default::default(),
             reveal: 0,
             drop: Default::default(),
             roots: None,
@@ -277,7 +281,8 @@ impl Card {
 enum Entry {
     Part(Card),
     Series(SeriesRow),
-    Generator(PassiveKind),
+    PassiveGenerator(PassiveKind),
+    HeaderGenerator(HeaderConnectorKind),
 }
 
 impl Entry {
@@ -286,15 +291,21 @@ impl Entry {
         match self {
             Entry::Part(card) => card.key(),
             Entry::Series(row) => format!("series/{}", row.id),
-            Entry::Generator(PassiveKind::Resistor) => "generator/resistor".into(),
-            Entry::Generator(PassiveKind::Capacitor) => "generator/capacitor".into(),
+            Entry::PassiveGenerator(PassiveKind::Resistor) => "generator/resistor".into(),
+            Entry::PassiveGenerator(PassiveKind::Capacitor) => "generator/capacitor".into(),
+            Entry::HeaderGenerator(HeaderConnectorKind::PinHeader) => {
+                "generator/pin_header".into()
+            }
+            Entry::HeaderGenerator(HeaderConnectorKind::Socket) => "generator/socket".into(),
         }
     }
 
     fn has_footprint(&self) -> bool {
         match self {
             Entry::Part(card) => card_has_footprint(card),
-            Entry::Series(_) | Entry::Generator(_) => true,
+            Entry::Series(_)
+            | Entry::PassiveGenerator(_)
+            | Entry::HeaderGenerator(_) => true,
         }
     }
 }
@@ -324,8 +335,23 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
                 },
                 None,
             ),
-            Entry::Generator(kind) => {
+            Entry::PassiveGenerator(kind) => {
                 let name = generator_words(*kind).0;
+                found_for(
+                    &CardFacts {
+                        source: ListingSource::Generated,
+                        source_id: "generator",
+                        source_ref: &name,
+                        mpn: &name,
+                        manufacturer: "",
+                        description: "",
+                        package: "",
+                    },
+                    None,
+                )
+            }
+            Entry::HeaderGenerator(kind) => {
+                let name = crate::library_dock_header::header_words(*kind).0;
                 found_for(
                     &CardFacts {
                         source: ListingSource::Generated,
@@ -690,7 +716,8 @@ impl App {
         // before and after it are laid out separately.
         let open = cards.iter().position(|e| match e {
             Entry::Series(row) => self.dock.series.is_open(&row.id),
-            Entry::Generator(kind) => self.dock.passive.is_open(*kind),
+            Entry::PassiveGenerator(kind) => self.dock.passive.is_open(*kind),
+            Entry::HeaderGenerator(kind) => self.dock.header.is_open(*kind),
             Entry::Part(_) => false,
         });
         let split = open.map_or(cards.len(), |at| at + 1);
@@ -700,7 +727,8 @@ impl App {
             ui.spacing_mut().item_spacing.y = 4.0;
             match entry {
                 Entry::Series(row) => self.dock_series_panel(ui, &row.id),
-                Entry::Generator(kind) => self.dock_passive_panel(ui, *kind),
+                Entry::PassiveGenerator(kind) => self.dock_passive_panel(ui, *kind),
+                Entry::HeaderGenerator(kind) => self.dock_header_panel(ui, *kind),
                 Entry::Part(_) => {}
             }
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -846,7 +874,12 @@ impl App {
             cards.extend(
                 self.dock_passive_wanted(query)
                     .into_iter()
-                    .map(Entry::Generator),
+                    .map(Entry::PassiveGenerator),
+            );
+            cards.extend(
+                self.dock_header_wanted(query)
+                    .into_iter()
+                    .map(Entry::HeaderGenerator),
             );
         }
         if !self.dock.hide_installed && self.dock.tag.is_none() {
@@ -1278,7 +1311,9 @@ impl App {
         for entry in &entries[first..last] {
             match entry {
                 Entry::Part(card) => self.dock_card(ui, card),
-                Entry::Series(_) | Entry::Generator(_) => self.dock_form_card(ui, entry),
+                Entry::Series(_)
+                | Entry::PassiveGenerator(_)
+                | Entry::HeaderGenerator(_) => self.dock_form_card(ui, entry),
             }
         }
         ui.add_space((entries.len() - last) as f32 * ROW_HEIGHT);
@@ -1301,7 +1336,7 @@ impl App {
                 "plug",
                 self.dock.series.is_open(&row.id),
             ),
-            Entry::Generator(kind) => {
+            Entry::PassiveGenerator(kind) => {
                 let (name, tip, summary, icon) = generator_words(*kind);
                 (
                     name.clone(),
@@ -1312,6 +1347,19 @@ impl App {
                     String::new(),
                     icon,
                     self.dock.passive.is_open(*kind),
+                )
+            }
+            Entry::HeaderGenerator(kind) => {
+                let (name, tip, summary, icon) = crate::library_dock_header::header_words(*kind);
+                (
+                    name.clone(),
+                    tip,
+                    name,
+                    summary,
+                    t!("library.dock.note.built_in"),
+                    String::new(),
+                    icon,
+                    self.dock.header.is_open(*kind),
                 )
             }
             Entry::Part(_) => return,
@@ -1361,7 +1409,8 @@ impl App {
             self.dock.reveal = if open { 0 } else { REVEAL_FRAMES };
             match entry {
                 Entry::Series(row) => self.dock_series_toggle(&row.id),
-                Entry::Generator(kind) => self.dock_passive_toggle(*kind),
+                Entry::PassiveGenerator(kind) => self.dock_passive_toggle(*kind),
+                Entry::HeaderGenerator(kind) => self.dock_header_toggle(*kind),
                 Entry::Part(_) => {}
             }
         }

@@ -935,8 +935,13 @@ mod pin_graphical_tests {
         assert!(!pin.decoration_paths().is_empty());
     }
 }
+pub mod header_generator;
 pub mod passive_generator;
 pub mod passive_series;
 #[cfg(feature = "vendor-integrations")]
 pub mod vendor_integrations;
+pub use header_generator::{
+    GeneratedHeader, HeaderConnectorKind, HeaderGeneratorInput, HeaderPinout, PITCHES_MM,
+    POSITIONS_PER_ROW_MAX, POSITIONS_PER_ROW_MIN, generate_header, pin_pad_preview_rows,
+};
 pub use passive_generator::{GeneratedPassive, generate_passive};
