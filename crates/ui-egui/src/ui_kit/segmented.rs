@@ -538,10 +538,14 @@ mod tests {
                 },
             )
         };
-        frame(&ctx, vec![], |ui| draw(ui, &mut selected));
+        frame(&ctx, vec![], |ui| {
+            draw(ui, &mut selected);
+        });
         let id = first.get().ok_or("the frame did not draw the control")?;
         ctx.memory_mut(|m| m.request_focus(id));
-        frame(&ctx, key(Key::Enter), |ui| draw(ui, &mut selected));
+        frame(&ctx, key(Key::Enter), |ui| {
+            draw(ui, &mut selected);
+        });
         assert_eq!(selected, 0);
         Ok(())
     }

@@ -337,7 +337,12 @@ fn loop_area_xy(board: &MeshPart, ring: &[u32]) -> f64 {
     loop_signed_area_xy(board, ring).abs()
 }
 
-fn trace_outline_loop(
+fn same_xy(a: [f64; 3], b: [f64; 3]) -> bool {
+    const EPS: f64 = 1e-4;
+    (a[0] - b[0]).abs() < EPS && (a[1] - b[1]).abs() < EPS
+}
+
+fn trace_wall_top_loop(
     board: &MeshPart,
     start: u32,
     via: u32,
@@ -376,6 +381,53 @@ fn trace_outline_loop(
     ring
 }
 
+/// Top edges of vertical board walls (outer rim and hole rims), not cap seams.
+fn wall_top_rim_edges(board: &MeshPart, z0: f64, z_top: f64) -> Vec<(u32, u32)> {
+    const Z_EPS: f64 = 1e-4;
+    let at_top = |i: u32| (board.positions[i as usize][2] - z_top).abs() < Z_EPS;
+    let wall_top = |i: u32| {
+        let p = board.positions[i as usize];
+        if !at_top(i) {
+            return false;
+        }
+        board
+            .positions
+            .iter()
+            .any(|q| (q[2] - z0).abs() < Z_EPS && same_xy(p, *q))
+    };
+    let edge_key = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
+    let mut edges = std::collections::HashSet::new();
+    for tri in board.indices.as_chunks::<3>().0 {
+        let verts = [tri[0], tri[1], tri[2]];
+        for pair in [
+            (verts[0], verts[1]),
+            (verts[1], verts[2]),
+            (verts[2], verts[0]),
+        ] {
+            if wall_top(pair.0) && wall_top(pair.1) {
+                edges.insert(edge_key(pair.0, pair.1));
+            }
+        }
+    }
+    edges.into_iter().collect()
+}
+
+fn extrude_band_along_ring(board: &MeshPart, part: &mut MeshPart, ring: &[u32]) {
+    for i in 0..ring.len() {
+        let a = ring[i];
+        let b = ring[(i + 1) % ring.len()];
+        let pa = board.positions[a as usize];
+        let pb = board.positions[b as usize];
+        let base = part.positions.len() as u32;
+        part.positions.push(pa);
+        part.positions.push(pb);
+        part.positions.push([pb[0], pb[1], pb[2] + EDGE_BAND_MM]);
+        part.positions.push([pa[0], pa[1], pa[2] + EDGE_BAND_MM]);
+        part.indices
+            .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+}
+
 /// Top outer outline, extruded for the view. Not part of the engine mesh.
 fn outline_edge_band(board: &MeshPart) -> MeshPart {
     let mut part = MeshPart {
@@ -396,83 +448,52 @@ fn outline_edge_band(board: &MeshPart) -> MeshPart {
     if board.indices.len() < 3 || board.positions.is_empty() {
         return part;
     }
-    const Z_EPS: f64 = 1e-4;
+    let z0 = board
+        .positions
+        .iter()
+        .map(|p| p[2])
+        .fold(f64::INFINITY, f64::min);
     let z_top = board
         .positions
         .iter()
         .map(|p| p[2])
         .fold(f64::NEG_INFINITY, f64::max);
-    let edge_key = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
-    let mut edge_use: std::collections::HashMap<(u32, u32), u32> = std::collections::HashMap::new();
-    for tri in board.indices.as_chunks::<3>().0 {
-        let verts = [tri[0], tri[1], tri[2]];
-        let pts = verts.map(|i| board.positions[i as usize]);
-        if pts.iter().any(|p| p[2] < z_top - Z_EPS) {
-            continue;
-        }
-        let e1 = sub(pts[1], pts[0]);
-        let e2 = sub(pts[2], pts[0]);
-        let mut n = cross(e1, e2);
-        let len = dot(n, n).sqrt();
-        if len < 1e-12 {
-            continue;
-        }
-        n = [n[0] / len, n[1] / len, n[2] / len];
-        if n[2] < 0.7 {
-            continue;
-        }
-        for pair in [
-            (verts[0], verts[1]),
-            (verts[1], verts[2]),
-            (verts[2], verts[0]),
-        ] {
-            *edge_use.entry(edge_key(pair.0, pair.1)).or_default() += 1;
-        }
-    }
-    let boundary: Vec<(u32, u32)> = edge_use
-        .into_iter()
-        .filter_map(|(e, c)| (c == 1).then_some(e))
-        .collect();
+    let boundary = wall_top_rim_edges(board, z0, z_top);
     if boundary.is_empty() {
         return part;
     }
+    let edge_key = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
     let mut adj: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
     for (a, b) in &boundary {
         adj.entry(*a).or_default().push(*b);
         adj.entry(*b).or_default().push(*a);
     }
     let mut used: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
-    let mut best_loop: Vec<u32> = Vec::new();
+    let mut loops: Vec<Vec<u32>> = Vec::new();
     let mut best_area = 0.0;
     for &(a, b) in &boundary {
         if used.contains(&edge_key(a, b)) {
             continue;
         }
-        let ring = trace_outline_loop(board, a, b, &adj, &mut used);
+        let ring = trace_wall_top_loop(board, a, b, &adj, &mut used);
         if ring.len() < 3 {
             continue;
         }
         let area = loop_area_xy(board, &ring);
         if area > best_area {
             best_area = area;
-            best_loop = ring;
         }
+        loops.push(ring);
     }
-    if loop_signed_area_xy(board, &best_loop) < 0.0 {
-        best_loop.reverse();
-    }
-    for i in 0..best_loop.len() {
-        let a = best_loop[i];
-        let b = best_loop[(i + 1) % best_loop.len()];
-        let pa = board.positions[a as usize];
-        let pb = board.positions[b as usize];
-        let base = part.positions.len() as u32;
-        part.positions.push(pa);
-        part.positions.push(pb);
-        part.positions.push([pb[0], pb[1], pb[2] + EDGE_BAND_MM]);
-        part.positions.push([pa[0], pa[1], pa[2] + EDGE_BAND_MM]);
-        part.indices
-            .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+    let threshold = best_area * (1.0 - 1e-6);
+    for mut ring in loops {
+        if loop_area_xy(board, &ring) + 1e-9 < threshold {
+            continue;
+        }
+        if loop_signed_area_xy(board, &ring) < 0.0 {
+            ring.reverse();
+        }
+        extrude_band_along_ring(board, &mut part, &ring);
     }
     part
 }
