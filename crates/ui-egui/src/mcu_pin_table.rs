@@ -6,7 +6,7 @@
 //! - Fix calls `pinmap.assignment.relocate` to drop duplicates or move invalid functions.
 //!
 //! # Dependencies
-//! - crates/plugin/src/pin_map_detail.rs `pin_map_detail`
+//! - crates/engine/src/pin_map.rs `pin_map_detail`
 //! - crates/doc/src/firmware_design.rs `load_firmware_context`
 //! - crates/ui-egui/src/properties.rs (`part_properties`)
 //!
@@ -22,7 +22,7 @@ use crate::ui_kit::{
 };
 use pcbcraft_doc::Component;
 use pcbcraft_doc::firmware_design::load_firmware_context;
-use pcbcraft_plugin::pin_map_detail::pin_map_detail;
+use pcbcraft_engine::pin_map_detail;
 use serde_json::Value;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

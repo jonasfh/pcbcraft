@@ -172,18 +172,16 @@ fn block_matches_assignment(block: &str, pin: &str, function: &str) -> bool {
         if let Some(value) = trimmed
             .strip_prefix("pin = ")
             .and_then(|_| quoted_value(trimmed))
+            && value == pin
         {
-            if value == pin {
-                got_pin = true;
-            }
+            got_pin = true;
         }
         if let Some(value) = trimmed
             .strip_prefix("function = ")
             .and_then(|_| quoted_value(trimmed))
+            && value == function
         {
-            if value == function {
-                got_function = true;
-            }
+            got_function = true;
         }
     }
     got_pin && got_function

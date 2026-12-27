@@ -171,3 +171,5 @@ pub fn pin_map_assignment_relocate(p: &mut Project, params: &Value) -> Result<Va
     }
     Ok(result)
 }
+
+pub use pcbcraft_plugin::pin_map_detail::{PinDetail, PinDetailRow, pin_map_detail};
