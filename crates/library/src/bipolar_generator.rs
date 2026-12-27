@@ -204,6 +204,40 @@ mod tests {
     }
 
     #[test]
+    fn sot23_bipolar_spreads_pads_across_two_rows() -> Result<(), String> {
+        let pinout = bjt_pinouts_for_package(BipolarPackage::Sot23)[0];
+        let ratings = BipolarRatings {
+            vceo_v: 40.0,
+            ic_a: 0.2,
+            gain: 100.0,
+        };
+        let part = generate_bipolar(
+            BipolarPolarity::Npn,
+            BipolarPackage::Sot23,
+            pinout,
+            &ratings,
+        )?;
+        let ys: std::collections::BTreeSet<i64> = part
+            .footprint
+            .pads
+            .iter()
+            .map(|p| (p.position.y * 1_000.0).round() as i64)
+            .collect();
+        if ys.len() < 2 {
+            let coords: Vec<(f64, f64)> = part
+                .footprint
+                .pads
+                .iter()
+                .map(|p| (p.position.x, p.position.y))
+                .collect();
+            return Err(format!(
+                "SOT-23 must place pads on two rows, not one; pads sit at {coords:?}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn npn_sot23_and_pnp_to92_pinouts_validate() -> Result<(), String> {
         let ratings = BipolarRatings {
             vceo_v: 45.0,
