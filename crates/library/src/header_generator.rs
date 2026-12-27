@@ -588,7 +588,7 @@ mod tests {
 
     #[test]
     fn header_pads_never_overlap_at_any_offered_pitch_and_row_count() -> Result<(), String> {
-        for &pitch_mm in PITCHES_MM {
+        for pitch_mm in PITCHES_MM {
             for rows in [1u32, 2] {
                 for &pinout in HeaderPinout::for_rows(rows) {
                     for positions in [2u32, 10, 40] {
