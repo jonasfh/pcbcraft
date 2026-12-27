@@ -2407,6 +2407,7 @@ library.datasheet_reader.loading = Loading the document...
 library.datasheet_reader.ready = Document ready.
 library.datasheet_reader.bad_page = That page number is not in this document.
 library.datasheet_reader.link_out = This datasheet cannot be read here. Open it in your browser: {url}
+library.datasheet_reader.link_out.lead = This datasheet cannot be read here. Open it in your browser:
 library.datasheet_reader.link_out.tip = Cross-origin fetches are blocked. Use the link to open the PDF on the maker site.
 library.dock.show_source = Show source and licence
 library.dock.show_source.tip = Say where this part comes from and under what licence.

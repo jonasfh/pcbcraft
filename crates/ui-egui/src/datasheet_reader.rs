@@ -32,6 +32,8 @@ pub struct State {
     source: String,
     status: String,
     error: String,
+    /// Set when a remote fetch is blocked; drawn as a clickable link.
+    link_out_url: Option<String>,
     document: Option<Arc<HayroDocument>>,
     load_rx: Option<Receiver<Result<Arc<HayroDocument>, String>>>,
     scale: f32,
@@ -56,6 +58,7 @@ impl Default for State {
             source: String::new(),
             status: String::new(),
             error: String::new(),
+            link_out_url: None,
             document: None,
             load_rx: None,
             scale: 1.25,
@@ -80,10 +83,29 @@ impl State {
         &self.error
     }
 
+    #[cfg(test)]
+    pub(crate) fn link_out_url(&self) -> Option<&str> {
+        self.link_out_url.as_deref()
+    }
+
+    /// Web datasheet URL to attach when the user drops a PDF onto the blocked link.
+    pub(crate) fn http_source_for_cache_attach(&self) -> Option<&str> {
+        if !self.browser || !self.open {
+            return None;
+        }
+        let s = self.source.trim();
+        if s.starts_with("http://") || s.starts_with("https://") {
+            Some(s)
+        } else {
+            None
+        }
+    }
+
     pub fn open_source(&mut self, ctx: &Context, source: String) {
         self.open = true;
         self.source = source.clone();
         self.error.clear();
+        self.link_out_url = None;
         self.status = t!("library.datasheet_reader.loading");
         self.document = None;
         self.textures.clear();
@@ -136,7 +158,7 @@ impl State {
                     Err(e) => self.error = e.to_string(),
                 },
                 Ok(None) => {
-                    self.error = t!("library.datasheet_reader.link_out", url = source);
+                    self.link_out_url = Some(source.clone());
                 }
                 Err(e) => self.error = e,
             }
@@ -158,6 +180,7 @@ impl State {
         self.textures.clear();
         self.lru.clear();
         self.error.clear();
+        self.link_out_url = None;
         self.status.clear();
     }
 
@@ -407,7 +430,13 @@ impl State {
         if !self.status.is_empty() {
             ui.label(&self.status);
         }
-        if !self.error.is_empty() {
+        if let Some(url) = &self.link_out_url {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(t!("library.datasheet_reader.link_out.lead"));
+                ui.hyperlink_to(url, url)
+                    .on_hover_text(t!("library.datasheet_reader.link_out.tip"));
+            });
+        } else if !self.error.is_empty() {
             ui.colored_label(Color32::from_rgb(200, 80, 80), &self.error);
         }
         let Some(doc) = self.document.clone() else {

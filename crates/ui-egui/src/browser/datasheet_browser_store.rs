@@ -79,6 +79,42 @@ impl StringStore for ActiveStore {
             })
         }
     }
+
+    fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, String> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            with_wasm_store(|storage| {
+                let len = storage
+                    .length()
+                    .map_err(|_| "Page storage would not list keys.".to_string())?;
+                let mut keys = Vec::new();
+                for i in 0..len {
+                    let key = storage
+                        .key(i)
+                        .map_err(|_| "Page storage would not read a key.".to_string())?;
+                    if let Some(key) = key.filter(|k| k.starts_with(prefix)) {
+                        keys.push(key);
+                    }
+                }
+                Ok(keys)
+            })
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            TEST_PAGE_STORE.with(|slot| {
+                let guard = slot.borrow();
+                Ok(guard
+                    .as_ref()
+                    .map(|map| {
+                        map.keys()
+                            .filter(|k| k.starts_with(prefix))
+                            .cloned()
+                            .collect()
+                    })
+                    .unwrap_or_default())
+            })
+        }
+    }
 }
 
 /// Replace page storage for headless browser stories.
@@ -94,7 +130,31 @@ pub(crate) fn clear_test_page_store() {
 }
 
 fn now_rfc3339() -> String {
-    "1970-01-01T00:00:00Z".into()
+    unix_secs_to_rfc3339(pcbcraft_clock::unix_secs())
+}
+
+/// Format whole UTC seconds as RFC 3339 for cache timestamps.
+fn unix_secs_to_rfc3339(secs: u64) -> String {
+    const DAY: u64 = 86_400;
+    let (year, month, day) = civil_from_days((secs / DAY) as i64);
+    let hour = (secs % DAY) / 3600;
+    let minute = (secs % 3600) / 60;
+    let second = secs % 60;
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+fn civil_from_days(z: i64) -> (u32, u32, u32) {
+    let z = z + 719_468;
+    let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
+    let doe = (z - era * 146_097) as u32;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = year + if month <= 2 { 1 } else { 0 };
+    (year as u32, month, day)
 }
 
 /// Cache PDF bytes when the browser build accepts them.

@@ -22,6 +22,8 @@ pub trait StringStore {
     fn set(&mut self, key: &str, value: &str) -> Result<(), String>;
     /// Remove a value or report why the remove failed.
     fn remove(&mut self, key: &str) -> Result<(), String>;
+    /// List keys that start with `prefix` (for index repair after damage).
+    fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, String>;
 }
 
 /// Storage key for the PDF bytes of one digest.
@@ -34,12 +36,23 @@ struct IndexDoc {
     records: Vec<CacheRecord>,
 }
 
-fn read_index(store: &dyn StringStore) -> Result<Vec<CacheRecord>, String> {
+fn repair_index(store: &mut dyn StringStore) -> Result<Vec<CacheRecord>, String> {
+    let prefix = "pcbcraft.datasheet.bytes.";
+    for key in store.keys_with_prefix(prefix)? {
+        let _ = store.remove(&key);
+    }
+    let _ = store.remove(INDEX_KEY);
+    Ok(Vec::new())
+}
+
+fn read_index(store: &mut dyn StringStore) -> Result<Vec<CacheRecord>, String> {
     let Some(text) = store.get(INDEX_KEY)? else {
         return Ok(Vec::new());
     };
-    let doc: IndexDoc = serde_json::from_str(&text)
-        .map_err(|_| "The datasheet index in page storage is damaged.".to_string())?;
+    let doc: IndexDoc = match serde_json::from_str::<IndexDoc>(&text) {
+        Ok(doc) => doc,
+        Err(_) => return repair_index(store),
+    };
     Ok(doc.records)
 }
 
@@ -97,8 +110,11 @@ pub fn store_pdf(
     gate::validate_pdf_bytes(&bytes)?;
     let sha256 = gate::sha256_hex(&bytes);
     let mut record = CacheRecord::new(sha256, url, None, bytes.len() as u64, now);
-    if storage_weight(record.byte_len) > CACHE_CAP_BYTES {
-        return Ok(record);
+    if record.byte_len > CACHE_CAP_BYTES {
+        return Err(format!(
+            "That PDF is too large to cache (limit {} bytes).",
+            CACHE_CAP_BYTES
+        ));
     }
     let key = record.sha256.clone();
     let encoded = encode_bytes(&bytes)?;
@@ -114,14 +130,19 @@ pub fn store_pdf(
         index.push(record.clone());
     }
     let dropped = evict_for_page_storage(&mut index, CACHE_CAP_BYTES);
-    for digest in dropped {
-        let _ = store.remove(&bytes_key(&digest));
-    }
     if !index.iter().any(|r| r.sha256 == key) {
         return Ok(record);
     }
-    store.set(&bytes_key(&key), &encoded)?;
-    write_index(store, &index)?;
+    store
+        .set(&bytes_key(&key), &encoded)
+        .map_err(|e| format!("Could not store the datasheet bytes: {e}"))?;
+    for digest in dropped {
+        let _ = store.remove(&bytes_key(&digest));
+    }
+    write_index(store, &index).map_err(|e| {
+        let _ = store.remove(&bytes_key(&key));
+        format!("Could not update the datasheet index: {e}")
+    })?;
     Ok(record)
 }
 
@@ -175,6 +196,14 @@ mod tests {
             self.0.remove(key);
             Ok(())
         }
+        fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, String> {
+            Ok(self
+                .0
+                .keys()
+                .filter(|k| k.starts_with(prefix))
+                .cloned()
+                .collect())
+        }
     }
 
     fn sample_pdf() -> Vec<u8> {
@@ -195,18 +224,21 @@ mod tests {
         let index_before = store
             .get(INDEX_KEY)?
             .ok_or("index should exist after a store")?;
-        let too_large =
-            crate::fixture_pdf::padded_one_page((CACHE_CAP_BYTES as usize * 3).div_ceil(4) + 4096);
+        let too_large = crate::fixture_pdf::padded_one_page(CACHE_CAP_BYTES as usize + 4096);
         assert!(
-            storage_weight(too_large.len() as u64) > CACHE_CAP_BYTES,
-            "fixture should exceed the page storage cap"
+            too_large.len() as u64 > CACHE_CAP_BYTES,
+            "fixture should exceed the raw byte cap"
         );
-        store_pdf(
-            &mut store,
-            too_large,
-            Some("https://example.com/large.pdf".to_owned()),
-            "2026-01-02T00:00:00Z",
-        )?;
+        assert!(
+            store_pdf(
+                &mut store,
+                too_large,
+                Some("https://example.com/large.pdf".to_owned()),
+                "2026-01-02T00:00:00Z",
+            )
+            .is_err(),
+            "oversize PDFs should be rejected before the index changes"
+        );
         let index_after = store
             .get(INDEX_KEY)?
             .ok_or("index should still exist after rejecting an oversize pdf")?;
@@ -220,27 +252,38 @@ mod tests {
     #[test]
     fn eviction_drops_the_least_recently_used_pdf() -> Result<(), String> {
         let mut store = MapStore(BTreeMap::new());
-        let raw_each = 1024 * 1024 + 512 * 1024;
-        let url_old = "https://example.com/old.pdf";
-        let url_new = "https://example.com/new.pdf";
+        let raw_each = 1024 * 1024;
+        let url_a = "https://example.com/a.pdf";
+        let url_b = "https://example.com/b.pdf";
+        let url_c = "https://example.com/c.pdf";
         store_pdf(
             &mut store,
             crate::fixture_pdf::padded_one_page(raw_each),
-            Some(url_old.to_owned()),
+            Some(url_a.to_owned()),
             "2026-01-01T00:00:00Z",
         )?;
         store_pdf(
             &mut store,
-            crate::fixture_pdf::padded_one_page(raw_each + 64),
-            Some(url_new.to_owned()),
+            crate::fixture_pdf::padded_one_page(raw_each),
+            Some(url_b.to_owned()),
             "2026-01-02T00:00:00Z",
         )?;
+        load_by_url(&mut store, url_a, "2026-01-03T00:00:00Z")?
+            .ok_or("touch should keep the first entry fresh")?;
+        store_pdf(
+            &mut store,
+            crate::fixture_pdf::padded_one_page(raw_each),
+            Some(url_c.to_owned()),
+            "2026-01-04T00:00:00Z",
+        )?;
         assert!(
-            load_by_url(&mut store, url_old, "2026-01-03T00:00:00Z")?.is_none(),
-            "oldest entry should be evicted when the cap is exceeded"
+            load_by_url(&mut store, url_b, "2026-01-05T00:00:00Z")?.is_none(),
+            "the entry not touched since insert should leave first"
         );
-        load_by_url(&mut store, url_new, "2026-01-03T00:00:00Z")?
-            .ok_or("newest entry should still be cached")?;
+        load_by_url(&mut store, url_a, "2026-01-05T00:00:00Z")?
+            .ok_or("the touched entry should still be cached")?;
+        load_by_url(&mut store, url_c, "2026-01-05T00:00:00Z")?
+            .ok_or("the newest entry should still be cached")?;
         Ok(())
     }
 

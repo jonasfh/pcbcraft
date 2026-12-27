@@ -43,10 +43,33 @@ fn a_blocked_fetch_shows_a_message_with_the_link() -> Result<(), String> {
         app.datasheet.open,
         "the reader should open to explain the blocked fetch"
     );
+    assert_eq!(
+        app.datasheet.link_out_url(),
+        Some(url),
+        "the reader should offer the blocked datasheet link"
+    );
+    clear_test_page_store();
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_attaches_a_dropped_pdf_to_a_blocked_datasheet_link() -> Result<(), String> {
+    let (ctx, mut app) = browser_app();
+    use_test_page_store(BTreeMap::new());
+    let url = "https://example.com/maker.pdf";
+    let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
+        .map_err(|e| format!("read fixture pdf: {e}"))?;
+    app.open_datasheet(&ctx, url.to_owned());
+    assert_eq!(
+        app.datasheet.link_out_url(),
+        Some(url),
+        "the blocked link should be showing before the drop"
+    );
+    app.webfs_open_bytes("maker.pdf", &bytes, &ctx);
+    app.open_datasheet(&ctx, url.to_owned());
     assert!(
-        app.datasheet.error_text().contains(url),
-        "the message should carry the datasheet link, got: {}",
-        app.datasheet.error_text()
+        waits_for_text(&ctx, &mut app, "of 1")?,
+        "after the drop the cached link should render page one"
     );
     clear_test_page_store();
     Ok(())

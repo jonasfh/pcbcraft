@@ -116,7 +116,10 @@ impl App {
     pub(crate) fn webfs_open_bytes(&mut self, name: &str, bytes: &[u8], ctx: &egui::Context) {
         if name.to_ascii_lowercase().ends_with(".pdf") {
             if self.browser {
-                let _ = crate::browser::store_pdf(bytes.to_vec(), None);
+                let attach = self.datasheet.http_source_for_cache_attach();
+                if let Err(reason) = crate::browser::store_pdf(bytes.to_vec(), attach) {
+                    self.message = reason;
+                }
             }
             let failure = self
                 .datasheet_pane
