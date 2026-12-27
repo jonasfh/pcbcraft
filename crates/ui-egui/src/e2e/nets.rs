@@ -692,7 +692,7 @@ fn a_newcomer_spotlights_a_net_and_sees_its_name_in_the_spotlight_line() -> Resu
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.change_tab(Tab::Pcb);
     open_tree_row(&ctx, &mut app, "nets");
-    authoring::tests::tap(&ctx, &mut app, "VCC")?;
+    tap_properties_text(&ctx, &mut app, "VCC")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(
         app.highlight_net,
@@ -728,7 +728,7 @@ fn a_newcomer_spotlights_a_net_in_pseudo_rtl_and_the_latin_name_stays_in_order()
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.change_tab(Tab::Pcb);
     open_tree_row(&ctx, &mut app, "nets");
-    authoring::tests::tap(&ctx, &mut app, "VCC")?;
+    tap_properties_text(&ctx, &mut app, "VCC")?;
     let mut pieces = Vec::new();
     for _ in 0..3 {
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
