@@ -468,16 +468,15 @@ impl App {
                                     egui::Label::new(fonts::strong(&row.name).color(colour))
                                         .truncate(),
                                 );
+                                let detail = if in_preferences && !wide {
+                                    format!("{} · {}", row.location, row.kind)
+                                } else {
+                                    row.location.clone()
+                                };
                                 ui.add(
-                                    egui::Label::new(fonts::caption(&row.location).color(t.muted))
+                                    egui::Label::new(fonts::caption(&detail).color(t.muted))
                                         .truncate(),
                                 );
-                                if in_preferences && !wide {
-                                    ui.add(
-                                        egui::Label::new(fonts::caption(&row.kind).color(t.muted))
-                                            .truncate(),
-                                    );
-                                }
                             });
                             if in_preferences {
                                 return;
@@ -580,7 +579,7 @@ impl App {
             ui.label(fonts::caption(t!("prefs.libraries.web_add")).color(t.muted));
             self.library_sources_feedback_lines(ui, &t);
         } else {
-            self.library_sources_add_card(ui, surface);
+            self.library_sources_add_card(ui);
         }
         ui.add_space(theme::SPACE[3]);
         card(
@@ -638,7 +637,7 @@ impl App {
     /// # Rules
     /// - Add folder is off in the browser build, which has no folder paths, and says why.
     /// - The Preferences tab draws a short web note instead of this card when the host cannot add folders safely.
-    fn library_sources_add_card(&mut self, ui: &mut egui::Ui, _surface: LibrarySourcesSurface) {
+    fn library_sources_add_card(&mut self, ui: &mut egui::Ui) {
         let t = theme::tokens(ui.ctx());
         let web = self.host.takes_bytes();
         card(

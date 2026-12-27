@@ -632,15 +632,19 @@ fn a_newcomer_adds_a_library_source_in_preferences() -> Result<(), String> {
         "Enter in the folder path field keeps Preferences open"
     );
     tap_id(&ctx, &mut app, "button:Go")?;
-    tap_id(&ctx, &mut app, "tab:Appearance")?;
+    tap_id(&ctx, &mut app, "checkbox:Fetch #D models")?;
+    assert!(
+        app.preferences.fetch_open_library_3d,
+        "Fetch 3D models is on before the chooser layering check"
+    );
+    tap_id(&ctx, &mut app, "button:Reset to defaults")?;
     assert!(
         app.chooser_open(),
-        "the folder chooser stays open when Preferences is clicked"
+        "the folder chooser stays open when Reset to defaults is pressed"
     );
-    assert_eq!(
-        app.prefs_ui.tab,
-        crate::preferences::TAB_LIBRARIES,
-        "the Libraries tab stays selected while the chooser is on top"
+    assert!(
+        app.preferences.fetch_open_library_3d,
+        "Reset to defaults did not run through Preferences while the chooser is on top"
     );
     tap_id(&ctx, &mut app, "button:Add this folder")?;
     let listed = waits_until(&ctx, &mut app, |app| {
