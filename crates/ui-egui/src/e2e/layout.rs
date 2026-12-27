@@ -492,6 +492,72 @@ fn a_newcomer_zooms_to_four_hundred_percent_and_every_dock_still_fits() -> Resul
     Ok(())
 }
 
+/// After zooming in on a wide window, narrowing to 320 points refits the sample
+/// schematic so value labels such as the green LED stay inside the view.
+#[test]
+fn a_newcomer_narrows_the_window_and_still_sees_the_whole_sample_schematic() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.preferences.reduced_motion = true;
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Schematic);
+    let ctx = egui::Context::default();
+    let wide = Vec2::new(1280.0, 800.0);
+    for _ in 0..3 {
+        frame_at(&ctx, &mut app, wide, vec![], egui::Modifiers::NONE);
+    }
+    let zoom_before = app.schematic.zoom;
+    let at = app.canvas_rect.center();
+    for _ in 0..12 {
+        frame_at(
+            &ctx,
+            &mut app,
+            wide,
+            vec![
+                egui::Event::PointerMoved(at),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, 80.0),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            egui::Modifiers::NONE,
+        );
+    }
+    assert!(
+        app.schematic.zoom > zoom_before * 1.8,
+        "scrolling over the canvas zooms in before the window narrows: {} to {}",
+        zoom_before,
+        app.schematic.zoom
+    );
+    let narrow = Vec2::new(320.0, 640.0);
+    let mut out = frame_at(&ctx, &mut app, narrow, vec![], egui::Modifiers::NONE);
+    for _ in 0..2 {
+        out = frame_at(&ctx, &mut app, narrow, vec![], egui::Modifiers::NONE);
+    }
+    let spills = spilled_text(&out, narrow.x);
+    assert!(
+        spills.is_empty(),
+        "the fitted schematic keeps labels inside a 320 point window: {spills:?}"
+    );
+    let rect = app.canvas_rect;
+    assert!(
+        rect.width() > 40.0 && rect.height() > 40.0,
+        "the schematic canvas has a drawable area at this width"
+    );
+    for c in &app.sheet_view().components {
+        let spot = app.schematic.screen(c.position, rect);
+        assert!(
+            rect.contains(spot),
+            "part {} stays inside the canvas after the window narrows",
+            c.reference
+        );
+    }
+    Ok(())
+}
+
 /// Every start screen tile keeps its title on one line and the tiles share one
 /// width, in a huge browser window and in a small one, at every zoom.
 ///
