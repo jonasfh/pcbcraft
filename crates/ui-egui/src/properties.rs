@@ -685,5 +685,12 @@ mod kind_name_tests {
                 "{kind}: {name}"
             );
         }
+        for (kind, name) in [
+            ("test_point", "Test point"),
+            ("ic_mcu", &kind_name("mcu")),
+            ("esd", &kind_name("tvs")),
+        ] {
+            assert_eq!(kind_name(kind), name, "{kind}");
+        }
     }
 }
