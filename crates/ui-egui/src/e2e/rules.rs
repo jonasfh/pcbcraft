@@ -194,7 +194,7 @@ fn a_newcomer_picks_two_connections_to_keep_apart_by_a_set_distance() -> Result<
         app.message
     );
     assert!(
-        paints_text(&ctx, &mut app, "pair")?,
+        painted_text_at(&ctx, &mut app, "pair")?.is_some(),
         "the spacing rule row names where it came from"
     );
     Ok(())
@@ -226,7 +226,7 @@ fn a_newcomer_marks_a_stricter_corner_with_a_height_limit() -> Result<(), String
         "the area sits where and as strict as typed"
     );
     assert!(
-        paints_text(&ctx, &mut app, "area")?,
+        painted_text_at(&ctx, &mut app, "area")?.is_some(),
         "the rule area row names where it came from"
     );
     Ok(())
