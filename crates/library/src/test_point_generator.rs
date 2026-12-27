@@ -19,7 +19,9 @@ use pcbcraft_geom::Point;
 /// Surface-mount round pad or plated through-hole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TestPointStyle {
+    /// Round surface-mount pad; no paste aperture.
     RoundSmd,
+    /// Plated through-hole with diameter equal to the drill size.
     RoundThru,
 }
 
@@ -80,11 +82,15 @@ impl TestPointPinout {
 pub struct GeneratedTestPoint {
     /// Generic id, not a catalog part number.
     pub id: String,
+    /// One-pad land pattern for the board.
     pub footprint: FootprintDefinition,
+    /// One-pin schematic symbol linked to the footprint.
     pub symbol: SymbolDefinition,
+    /// Surface-mount pad or through-hole.
     pub style: TestPointStyle,
     /// Pad diameter or drill size in millimetres.
     pub size_mm: f64,
+    /// How the lone pin and pad are numbered.
     pub pinout: TestPointPinout,
 }
 
