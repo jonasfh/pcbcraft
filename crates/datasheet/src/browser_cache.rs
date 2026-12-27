@@ -203,7 +203,9 @@ mod tests {
             Some("https://example.com/large.pdf".to_owned()),
             "2026-01-02T00:00:00Z",
         )?;
-        let index_after = store.get(INDEX_KEY)?.unwrap();
+        let index_after = store
+            .get(INDEX_KEY)?
+            .ok_or("index should still exist after rejecting an oversize pdf")?;
         assert_eq!(index_before, index_after);
         let loaded = load_by_url(&store, url_small, "2026-01-03T00:00:00Z")?
             .ok_or("small cached pdf should still load")?;
