@@ -433,7 +433,7 @@ impl App {
             let net = row
                 .objects
                 .first()
-                .map(|&first| self.project.net_name(first))
+                .map(|&first| self.project.net_name(first).to_owned())
                 .filter(|net| net != "unassigned");
             let chip_width = net.as_ref().map_or(0.0, |net| {
                 ui.painter()
