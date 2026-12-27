@@ -60,7 +60,7 @@ Sources: SPICE3 manual, circuit description chapter; Electronic Design, "Taking 
 
 ## 10. The engine (2026-12-27)
 
-Decided in #1121: the app takes the `dune-core` engine, with pause and resume added, and accepts ECL-2.0 for its BSIM4 files as a licence exception for that crate alone. This replaces writing our own transient and nonlinear solvers. It changes nothing yet in what the app does: `sim.dc` and the netlist export still use the code of sections 2 to 4.
+Decided in #1121: the app takes the `dune-core` engine, with pause and resume added, and accepts ECL-2.0 for its BSIM4 files as a licence exception for that crate alone. The maintainer also accepts the UC Berkeley terms of use of BSIM3: the BSIM Research Group is acknowledged in the product documentation (`NOTICE`, `README.md`, the site licence page) and the University code is not charged for. This replaces writing our own transient and nonlinear solvers. It changes nothing yet in what the app does: `sim.dc` and the netlist export still use the code of sections 2 to 4.
 
 - The patched source is in `vendor/dune-core`; the patch is `vendor/dune-core/pause-resume.patch`. Its netlist reader and raw file crates are pinned registry versions.
 - Callers use the `Simulator` and `Transient` traits of `crates/sim`. No engine type appears outside that crate.
