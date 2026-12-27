@@ -382,11 +382,15 @@ fn a_newcomer_sees_a_drop_overlay_when_dragging_a_file_over_the_browser() -> Res
     let (ctx, mut app) = browser_app(&host);
 
     assert!(
-        !paints_text(&ctx, &mut app, "Drop file to open")?,
+        !paints_text(&ctx, &mut app, "Drop file here")?,
         "no drop overlay when nothing is hovered"
     );
 
+    app.region().left_tab = "library".to_owned();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+
     let mut shows_overlay = false;
+    let mut shows_library_hint = false;
     for _ in 0..2 {
         let mut output = ctx.run_ui(
             egui::RawInput {
@@ -402,7 +406,13 @@ fn a_newcomer_sees_a_drop_overlay_when_dragging_a_file_over_the_browser() -> Res
         output.textures_delta.clear();
         shows_overlay = output.shapes.iter().any(|shape| {
             if let egui::Shape::Text(text) = &shape.shape {
-                return text.galley.text().contains("Drop file to open");
+                return text.galley.text().contains("Drop file here");
+            }
+            false
+        });
+        shows_library_hint = output.shapes.iter().any(|shape| {
+            if let egui::Shape::Text(text) = &shape.shape {
+                return text.galley.text().contains("part file");
             }
             false
         });
@@ -411,10 +421,14 @@ fn a_newcomer_sees_a_drop_overlay_when_dragging_a_file_over_the_browser() -> Res
         shows_overlay,
         "drop overlay appears while dragging a file over the browser"
     );
+    assert!(
+        shows_library_hint,
+        "drop overlay mentions part files when the Library aside is open"
+    );
 
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        !paints_text(&ctx, &mut app, "Drop file to open")?,
+        !paints_text(&ctx, &mut app, "Drop file here")?,
         "drop overlay disappears once the drag leaves"
     );
     Ok(())

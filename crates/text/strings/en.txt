@@ -4371,8 +4371,9 @@ webfs.not_a_design = {name} is a library or part file, not a whole design, so it
 webfs.save_failed = Could not save the design: {reason}
 webfs.exported = Downloaded {format}.
 webfs.export_unavailable = {format} cannot be downloaded from the browser yet.
-webfs.drop.title = Drop file to open
+webfs.drop.title = Drop file here
 webfs.drop.hint = Drop a design (.pcbcraft) or PDF here to open it.
+webfs.drop.hint.with_library = Drop a design (.pcbcraft), PDF, or part file (.kicad_sym, .kicad_mod) here.
 
 # project_status.rs footer
 status.project.name.tip = The project you are working on.

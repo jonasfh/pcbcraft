@@ -144,7 +144,7 @@ impl App {
                     }))
         });
         if show_overlay {
-            Self::webfs_drop_overlay(ctx);
+            Self::webfs_drop_overlay(ctx, library_active);
         }
         if ctx.current_pass_index() == 0 {
             let dropped = ctx.input(|i| i.raw.dropped_files.clone());
@@ -177,8 +177,13 @@ impl App {
     }
 
     /// Paint a non-interactive foreground overlay while a file is dragged over the window.
-    fn webfs_drop_overlay(ctx: &egui::Context) {
+    fn webfs_drop_overlay(ctx: &egui::Context, library_active: bool) {
         let t = theme::tokens(ctx);
+        let hint = if library_active {
+            t!("webfs.drop.hint.with_library")
+        } else {
+            t!("webfs.drop.hint")
+        };
         let screen = ctx.content_rect();
         let dim_painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
@@ -213,10 +218,7 @@ impl App {
                             (ui_kit::icons::UPLOAD.0)(ui.painter(), icon_r, t.copper);
                             ui.add_space(theme::SPACE[1]);
                             ui.label(fonts::strong(t!("webfs.drop.title")).color(t.text));
-                            ui.label(
-                                fonts::text(fonts::Role::Body, t!("webfs.drop.hint"))
-                                    .color(t.muted),
-                            );
+                            ui.label(fonts::text(fonts::Role::Body, hint).color(t.muted));
                         });
                     });
             });
