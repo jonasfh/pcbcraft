@@ -320,9 +320,6 @@ fn spill_line(text: &str, end: f32) -> String {
 /// new spill and on a listed one that no longer happens, so the list shrinks as layouts are fixed.
 const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Analyze dock: \"Cursors\" ends at 352",
-    "PlotFiles dock: \"Load a folder of plot files to\" ends at 370",
-    "PlotFiles dock: \"Load\" ends at 340",
-    "PlotFiles dock: \"middle-drag: pan · scroll: zoo\" ends at 436",
     "Shortcuts dialog: \"Load the hovered or selected o\" ends at 433",
     "Shortcuts dialog: \"Move tool: drop the selection \" ends at 365",
     "Shortcuts dialog: \"Return to the select tool and \" ends at 402",

@@ -145,16 +145,17 @@ pub fn ui(
         }
     });
 
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label(
             egui::RichText::new("Plot folder")
                 .small()
                 .color(theme.muted),
         );
+        let field_w = ui.available_width().max(80.0);
         let path_response = ui
             .add(
                 crate::targets::text_field(&mut state.folder_path)
-                    .desired_width(220.0)
+                    .desired_width(field_w)
                     .hint_text("Path to copper and drill files"),
             )
             .named("Path to copper and drill files")
@@ -211,7 +212,7 @@ pub fn ui(
         ui.label(egui::RichText::new(hint).small().color(theme.muted));
     }
 
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let measure_label = if state.measure_mode {
             "Measure (on)"
         } else {
@@ -234,10 +235,13 @@ pub fn ui(
         {
             state.needs_fit = true;
         }
-        ui.label(
-            egui::RichText::new("middle-drag: pan · scroll: zoom · Esc exits measure")
-                .small()
-                .color(theme.muted),
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new("middle-drag: pan · scroll: zoom · Esc exits measure")
+                    .small()
+                    .color(theme.muted),
+            )
+            .wrap(),
         );
     });
 
@@ -247,12 +251,13 @@ pub fn ui(
     }
 
     let Some(package) = state.package.clone() else {
-        ui.centered_and_justified(|ui| {
-            ui.label(
+        ui.add(
+            egui::Label::new(
                 egui::RichText::new("Load a folder of plot files to inspect layers here.")
                     .color(theme.muted),
-            );
-        });
+            )
+            .wrap(),
+        );
         return;
     };
 
