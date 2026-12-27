@@ -942,7 +942,7 @@ impl App {
         self.paint_placement_ghost(&painter, rect, camera);
         if self.tab == Tab::Schematic
             && ui.input(|i| i.pointer.primary_down())
-            && let (Some(card), Some(pos)) = (self.dock.dragged.as_ref(), cursor)
+            && let (Some(card), Some(pos)) = (self.dock.dragged_card(), cursor)
         {
             let snapped = self.constrained(snap(pos));
             self.paint_library_dock_drag_ghost(&painter, rect, camera, card, snapped);

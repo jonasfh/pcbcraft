@@ -14,6 +14,7 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/library.rs (the preview painters)
+//! - crates/ui-egui/src/library_dock.rs (`Card`, cached symbol paths)
 //! - crates/ui-egui/src/canvas/sheet.rs (power symbols)
 //! - crates/ui-egui/src/pad_tool.rs, via_tool.rs, pour_panel.rs (board ghosts)
 //!
@@ -309,6 +310,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/library.rs (`library_geometry_paths`, `paint_library_paths`)
+    /// - crates/ui-egui/src/library_dock.rs (`Dock::drawing`, `Card`)
     pub(crate) fn paint_library_dock_drag_ghost(
         &self,
         painter: &egui::Painter,
@@ -336,7 +338,7 @@ impl App {
             }
             Card::Installed(i) => {
                 let key = format!("installed/{}/{}", i.path, i.name);
-                if let Some(paths) = self.dock.drawings.get(&key) {
+                if let Some(paths) = self.dock.drawing(&key) {
                     let moved: Vec<Vec<Point>> = paths
                         .iter()
                         .map(|path| path.iter().map(|p| p.offset(at)).collect())
@@ -346,7 +348,7 @@ impl App {
             }
             Card::Online(p, _) => {
                 let key = format!("online/{}", p.sku);
-                if let Some(paths) = self.dock.drawings.get(&key) {
+                if let Some(paths) = self.dock.drawing(&key) {
                     let moved: Vec<Vec<Point>> = paths
                         .iter()
                         .map(|path| path.iter().map(|p| p.offset(at)).collect())

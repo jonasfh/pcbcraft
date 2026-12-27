@@ -242,6 +242,18 @@ impl Default for Dock {
     }
 }
 
+impl Dock {
+    /// Cached schematic paths for a library card key.
+    pub(crate) fn drawing(&self, key: &str) -> Option<&[Vec<Point>]> {
+        self.drawings.get(key).map(Vec::as_slice)
+    }
+
+    /// The library card being dragged toward the canvas, if any.
+    pub(crate) fn dragged_card(&self) -> Option<&Card> {
+        self.dragged.as_ref()
+    }
+}
+
 /// A row of the visible list.
 #[derive(Clone)]
 pub(crate) enum Card {
