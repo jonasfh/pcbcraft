@@ -120,9 +120,7 @@ fn load_limits(id: &str) -> Result<LimitsDraft, String> {
             })
         })
         .unwrap_or(90.0);
-    let skew = limits
-        .and_then(|l| l.skew_budget_ps)
-        .unwrap_or(0.0);
+    let skew = limits.and_then(|l| l.skew_budget_ps).unwrap_or(0.0);
     let stub = limits
         .and_then(|l| l.max_stub_mm)
         .or_else(|| {
@@ -264,80 +262,34 @@ impl App {
     fn apply_protocol_template(&mut self) {
         let id = self.active_profile_id();
         let nets = self.protocol_template.nets.clone();
-        let params = json!({"id": id, "nets_override": nets});
-        self.run("rules.profile_apply", params);
-        if self.canvas_refusal.is_some() {
-            return;
-        }
-        let limits = match &self.protocol_template.limits {
-            Some(l) => l.clone(),
-            None => return,
-        };
-        let class_name = self
-            .protocol_template
-            .preview
-            .as_ref()
-            .and_then(|p| p.get("classes"))
-            .and_then(Value::as_array)
-            .and_then(|a| a.first())
-            .and_then(|c| c.get("name"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        if let Some(class) = self
-            .project
-            .net_classes
-            .iter()
-            .find(|c| c.name == class_name)
-        {
+        let mut params = json!({"id": id, "nets_override": nets});
+        if let Some(limits) = &self.protocol_template.limits {
+            let plane = PLANE_KEYS
+                .get(limits.reference_plane)
+                .map(|key| match *key {
+                    "rules.protocol.plane.required" => "required",
+                    "rules.protocol.plane.recommended" => "recommended",
+                    _ => "optional",
+                });
+            let mut lim = json!({
+                "impedance_ohm": limits.impedance_ohm,
+                "skew_budget_ps": limits.skew_ps,
+            });
             if limits.stub_mm > 0.0 {
-                self.run(
-                    "netclass.stub_rules",
-                    json!({"class": class.id, "max_stub": limits.stub_mm}),
-                );
+                lim["max_stub_mm"] = json!(limits.stub_mm);
             }
             if limits.max_vias > 0 {
-                self.run(
-                    "netclass.via_rules",
-                    json!({"class": class.id, "max_vias": limits.max_vias}),
-                );
+                lim["max_vias"] = json!(limits.max_vias);
             }
+            if let Some(plane) = plane {
+                lim["reference_plane"] = json!(plane);
+            }
+            params["limits"] = lim;
         }
-        if let Some(pair) = self.project.board.diff_pairs.iter().find(|p| {
-            p.profile.as_deref() == Some(id) || p.name.eq_ignore_ascii_case(class_name)
-        }) {
-            let z_tol = self
-                .protocol_template
-                .preview
-                .as_ref()
-                .and_then(|p| {
-                    p.get("values")
-                        .and_then(Value::as_array)
-                        .and_then(|rows| {
-                            rows.iter().find(|r| {
-                                r.get("field")
-                                    .and_then(Value::as_str)
-                                    == Some("pair.impedance_tolerance")
-                            })
-                        })
-                        .and_then(|r| r.get("value").and_then(Value::as_f64))
-                        .map(|pct| (pct / 100.0).clamp(0.0, 1.0))
-                })
-                .unwrap_or(0.1);
-            self.run(
-                "board.set_diffpair",
-                json!({
-                    "id": pair.id,
-                    "name": pair.name,
-                    "net_p": pair.net_p,
-                    "net_n": pair.net_n,
-                    "gap": pair.gap,
-                    "target_impedance": limits.impedance_ohm,
-                    "impedance_tolerance": z_tol,
-                    "length_tolerance": pair.length_tolerance,
-                }),
-            );
+        self.run("rules.profile_apply", params);
+        if self.canvas_refusal.is_none() {
+            self.protocol_template.open = false;
         }
-        self.protocol_template.open = false;
     }
 
     fn add_missing_protocol_parts(&mut self) {
@@ -383,10 +335,8 @@ impl App {
             added += 1;
             x += 15.0;
         }
-        self.protocol_template.add_note = Some(t!(
-            "rules.protocol.add_missing.done",
-            count = added
-        ));
+        self.protocol_template.add_note =
+            Some(t!("rules.protocol.add_missing.done", count = added));
         self.refresh_protocol_template_preview();
     }
 
@@ -400,14 +350,8 @@ impl App {
         }
         let title = t!("rules.protocol.title");
         let note = t!("rules.protocol.note");
-        let close = (
-            t!("rules.protocol.close"),
-            t!("rules.protocol.close.tip"),
-        );
-        let apply = (
-            t!("rules.protocol.apply"),
-            t!("rules.protocol.apply.tip"),
-        );
+        let close = (t!("rules.protocol.close"), t!("rules.protocol.close.tip"));
+        let apply = (t!("rules.protocol.apply"), t!("rules.protocol.apply.tip"));
         let add = (
             t!("rules.protocol.add_missing"),
             t!("rules.protocol.add_missing.tip"),
@@ -428,13 +372,10 @@ impl App {
             .as_ref()
             .is_some_and(pairs_blocked);
         let mut tab = 0usize;
-        let (outcome, extra) = dialog::show_with_extra(
-            ctx,
-            &spec,
-            &mut tab,
-            Some((&add.0, &add.1)),
-            |ui| self.protocol_template_body(ui, blocked),
-        );
+        let (outcome, extra) =
+            dialog::show_with_extra(ctx, &spec, &mut tab, Some((&add.0, &add.1)), |ui| {
+                self.protocol_template_body(ui, blocked)
+            });
         if extra {
             self.add_missing_protocol_parts();
         }
@@ -450,15 +391,16 @@ impl App {
 
     fn protocol_template_body(&mut self, ui: &mut egui::Ui, blocked: bool) {
         if let Some(error) = self.protocol_template.error.clone() {
-            ui.label(
-                fonts::text(fonts::Role::Body, error).color(theme::tokens(ui.ctx()).red),
-            );
+            ui.label(fonts::text(fonts::Role::Body, error).color(theme::tokens(ui.ctx()).red));
         }
         if let Some(note) = self.protocol_template.add_note.clone() {
             ui.label(fonts::caption(note).color(self.muted()));
         }
-        ui.label(t!("rules.protocol.nets", nets = self.protocol_template.nets.join(", ")))
-            .on_hover_text(t!("rules.protocol.nets.tip"));
+        ui.label(t!(
+            "rules.protocol.nets",
+            nets = self.protocol_template.nets.join(", ")
+        ))
+        .on_hover_text(t!("rules.protocol.nets.tip"));
         let labels: Vec<String> = TEMPLATES
             .iter()
             .map(|choice| pcbcraft_text::lookup(choice.label_key, &[]))
@@ -551,7 +493,9 @@ impl App {
                 .cloned()
                 .unwrap_or_default();
             if companions.is_empty() {
-                ui.label(crate::fonts::caption(t!("rules.protocol.parts.empty")).color(self.muted()));
+                ui.label(
+                    crate::fonts::caption(t!("rules.protocol.parts.empty")).color(self.muted()),
+                );
             }
             for row in companions {
                 let role = row
@@ -594,10 +538,34 @@ impl App {
             }
         }
         if blocked {
-            ui.colored_label(
-                ui.visuals().error_fg_color,
-                t!("rules.protocol.blocked"),
-            );
+            ui.colored_label(ui.visuals().error_fg_color, t!("rules.protocol.blocked"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn companion_status_uses_all_four_labels() {
+        let project = pcbcraft_doc::Project::default();
+        let skipped = BTreeSet::from(["series_resistor".to_owned()]);
+        assert_eq!(
+            part_status(&project, &skipped, "series_resistor"),
+            PartStatus::Skip
+        );
+        assert_eq!(
+            part_status(&project, &BTreeSet::new(), "custom_part"),
+            PartStatus::Optional
+        );
+        assert_eq!(
+            status_label(PartStatus::Found).0,
+            "rules.protocol.status.found"
+        );
+        assert_eq!(
+            status_label(PartStatus::Missing).0,
+            "rules.protocol.status.missing"
+        );
     }
 }

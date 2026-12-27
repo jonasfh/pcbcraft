@@ -2530,7 +2530,15 @@ pub fn commands() -> Vec<CommandSpec> {
                     "id":{"type":"string","minLength":1,"maxLength":64,"description":"built-in profile id"},
                     "path":{"type":"string","minLength":1,"maxLength":4096,"description":"path to profile TOML"},
                     "nets_override":{"type":"array","items":{"type":"string","minLength":1,"maxLength":128},"maxItems":128,"description":"only assign nets in this list"},
-                    "dry_run":{"type":"boolean","default":false}
+                    "dry_run":{"type":"boolean","default":false},
+                    "limits":{"type":"object","description":"optional bus limit edits applied with the profile",
+                        "properties":{
+                            "impedance_ohm":{"type":"number","minimum":1,"maximum":2000},
+                            "skew_budget_ps":{"type":"number","minimum":0,"maximum":1000000},
+                            "max_stub_mm":{"type":"number","minimum":0,"maximum":100},
+                            "max_vias":{"type":"integer","minimum":0,"maximum":1024},
+                            "reference_plane":{"type":"string","enum":["required","recommended","optional"]}
+                        }}
                 }),
                 &[],
             ),

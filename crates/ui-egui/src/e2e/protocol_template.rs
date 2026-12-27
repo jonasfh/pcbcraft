@@ -50,10 +50,7 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
     let ctx = egui::Context::default();
     usb_connections(&ctx, &mut app);
     open_dialog(&ctx, &mut app)?;
-    assert!(
-        app.protocol_template.open,
-        "the menu opened the dialog"
-    );
+    assert!(app.protocol_template.open, "the menu opened the dialog");
     for words in [
         "USB 2.0 HS",
         "Differential impedance",
@@ -102,9 +99,6 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
         1,
         "one differential pair was added"
     );
-    assert_eq!(
-        app.project.board.diff_pairs[0].target_impedance,
-        Some(90.0)
-    );
+    assert_eq!(app.project.board.diff_pairs[0].target_impedance, Some(90.0));
     Ok(())
 }

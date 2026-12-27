@@ -301,6 +301,37 @@ fn a_newcomer_applies_a_usb_profile_to_their_design() -> Result<(), Error> {
 }
 
 #[test]
+fn profile_apply_limits_override_is_one_undo_step() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.execute("net.create", json!({"name":"USB_D+"}), None)?;
+    s.execute("net.create", json!({"name":"USB_D-"}), None)?;
+    s.batch(
+        &[Command {
+            command: "rules.profile_apply".into(),
+            params: json!({
+                "id":"usb2",
+                "limits":{"impedance_ohm":88.0,"skew_budget_ps":12.0,"reference_plane":"recommended"}
+            }),
+        }],
+        None,
+    )?;
+    let pair = &s.project.board.diff_pairs[0];
+    assert_eq!(pair.target_impedance, Some(88.0));
+    assert_eq!(pair.skew_limit_ps, Some(12.0));
+    let embedded = s
+        .project
+        .library
+        .interface_profiles
+        .iter()
+        .find(|e| e.id == "usb2")
+        .ok_or_else(missing)?;
+    assert!(embedded.toml.contains("reference_plane = \"recommended\""));
+    s.undo()?;
+    assert!(s.project.net_classes.is_empty());
+    assert!(s.project.board.diff_pairs.is_empty());
+    Ok(())
+}
+
 fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Result<(), Error> {
     let mut s = Session::default();
     s.execute("net.create", json!({"name":"USB_D+"}), None)?;

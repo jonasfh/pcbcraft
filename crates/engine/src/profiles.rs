@@ -16,7 +16,9 @@ use pcbcraft_doc::{DiffPair, Id, NetClass, NetPairRule, RuleArea, RuleForbid, Ru
 use pcbcraft_doc::{
     InterfaceProfileDocument, NetClassSpec, Project, collect_unsupported, companion_plan,
 };
-use pcbcraft_io::{interface_profile_content_hash, interface_profile_from_toml};
+use pcbcraft_io::{
+    interface_profile_content_hash, interface_profile_from_toml, interface_profile_to_toml,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -378,6 +380,22 @@ pub fn profile_read(p: &Project, params: &Value) -> Result<Value, String> {
     Ok(preview)
 }
 
+/// Optional limit edits applied with the profile in the same undo step.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileApplyLimits {
+    #[serde(default)]
+    pub impedance_ohm: Option<f64>,
+    #[serde(default)]
+    pub skew_budget_ps: Option<f64>,
+    #[serde(default)]
+    pub max_stub_mm: Option<f64>,
+    #[serde(default)]
+    pub max_vias: Option<u32>,
+    #[serde(default)]
+    pub reference_plane: Option<String>,
+}
+
 /// JSON parameters for `profile_apply`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -394,6 +412,9 @@ pub struct ProfileApplyParams {
     /// When true, return the plan JSON without mutating the project.
     #[serde(default)]
     pub dry_run: bool,
+    /// Edited bus and class limits applied before the project is validated.
+    #[serde(default)]
+    pub limits: Option<ProfileApplyLimits>,
 }
 
 /// Applies a built-in or file-based interface rule profile to the project.
@@ -597,6 +618,9 @@ pub fn profile_apply(p: &mut Project, next: &mut Id, params: &Value) -> Result<V
         for row in doc.keepout.iter().chain(doc.placement.iter()) {
             apply_rule_area_row(p, next, &profile_id, row, row.forbid.as_deref())?;
         }
+        if let Some(limits) = a.limits.as_ref() {
+            apply_limits_override(p, &profile_id, limits, &text)?;
+        }
         p.validate()?;
         Ok(json!({"applied": true, "plan": plan}))
     })();
@@ -607,6 +631,79 @@ pub fn profile_apply(p: &mut Project, next: &mut Id, params: &Value) -> Result<V
             Err(e)
         }
     }
+}
+
+fn apply_limits_override(
+    p: &mut Project,
+    profile_id: &str,
+    lim: &ProfileApplyLimits,
+    base_toml: &str,
+) -> Result<(), String> {
+    for class in p.net_classes.iter_mut() {
+        if class.profile.as_deref() != Some(profile_id) {
+            continue;
+        }
+        if let Some(stub) = lim.max_stub_mm {
+            if !stub.is_finite() || !(0.0..=100.0).contains(&stub) {
+                return Err("max stub must be 0 to 100 millimetres".into());
+            }
+            if stub > 0.0 {
+                class.max_stub = Some(stub);
+            }
+        }
+        if let Some(vias) = lim.max_vias {
+            if vias > 0 {
+                class.max_vias = Some(vias);
+            }
+        }
+    }
+    for pair in p.board.diff_pairs.iter_mut() {
+        if pair.profile.as_deref() != Some(profile_id) {
+            continue;
+        }
+        if let Some(z) = lim.impedance_ohm {
+            if !z.is_finite() || !(1.0..=2000.0).contains(&z) {
+                return Err("impedance must be 1 to 2000 ohms".into());
+            }
+            pair.target_impedance = Some(z);
+        }
+        if let Some(skew) = lim.skew_budget_ps {
+            if !skew.is_finite() || !(0.0..=1_000_000.0).contains(&skew) {
+                return Err("skew budget must be 0 to 1000000 picoseconds".into());
+            }
+            pair.skew_limit_ps = Some(skew);
+        }
+    }
+    if let Some(plane) = lim.reference_plane.as_deref() {
+        if !matches!(plane, "required" | "recommended" | "optional") {
+            return Err("reference_plane must be required, recommended or optional".into());
+        }
+        let mut doc = interface_profile_from_toml(base_toml)?;
+        let bus = doc.bus.get_or_insert_with(|| pcbcraft_doc::BusTemplate {
+            name: doc.profile.name.clone(),
+            schematic_type: String::new(),
+            limits: None,
+        });
+        let limits = bus.limits.get_or_insert_with(Default::default);
+        limits.reference_plane = Some(plane.to_owned());
+        let text = interface_profile_to_toml(&doc)?;
+        if let Some(entry) = p
+            .library
+            .interface_profiles
+            .iter_mut()
+            .find(|entry| entry.id == profile_id)
+        {
+            entry.toml = text;
+        } else {
+            p.library
+                .interface_profiles
+                .push(pcbcraft_doc::InterfaceProfileEntry {
+                    id: profile_id.to_owned(),
+                    toml: text,
+                });
+        }
+    }
+    Ok(())
 }
 
 /// Write one rule-area, keepout or placement row onto the board, replacing the
