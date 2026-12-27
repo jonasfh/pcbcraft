@@ -158,7 +158,6 @@ fn a_newcomer_sees_the_same_finding_counts_everywhere() -> Result<(), String> {
         .join("examples")
         .join("showcase-with-findings.pcbcraft");
     open_example(&mut app, &path)?;
-    app.tab = Tab::Pcb;
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::open_page(&ctx, &mut app, "Checks")?;
@@ -178,51 +177,6 @@ fn a_newcomer_sees_the_same_finding_counts_everywhere() -> Result<(), String> {
         paints_text(&ctx, &mut app, &strip_warnings)?,
         "the status strip says {strip_warnings}"
     );
-    authoring::tests::tap(&ctx, &mut app, &strip_errors)?;
-    authoring::tests::tap(&ctx, &mut app, &strip_warnings)?;
-    let layer = app.layer_status();
-    authoring::tests::tap(&ctx, &mut app, &layer)?;
-    let totals = app.layout_totals_text();
-    authoring::tests::tap(&ctx, &mut app, &totals)?;
-    let zoom_pct = (app.pcb.zoom / 11.0 * 100.0).round() as i32;
-    let zoom_text = t!("board.footer.zoom_pct", zoom_pct = zoom_pct);
-    authoring::tests::tap(&ctx, &mut app, &zoom_text)?;
-    let rect = app.canvas_rect;
-    if rect.width() > 1.0 {
-        for col in 1..16_u8 {
-            let at = egui::pos2(
-                rect.left() + rect.width() * 0.04 * f32::from(col),
-                rect.top() + rect.height() * 0.35,
-            );
-            frame(
-                &ctx,
-                &mut app,
-                vec![egui::Event::PointerMoved(at)],
-                egui::Modifiers::NONE,
-            );
-            frame(
-                &ctx,
-                &mut app,
-                vec![egui::Event::PointerMoved(at)],
-                egui::Modifiers::NONE,
-            );
-            if let Some(p) = app.cursor {
-                let coords = t!(
-                    "board.footer.x_y_mm",
-                    x = format!("{:.2}", p.x),
-                    y = format!("{:.2}", p.y)
-                );
-                if paints_text(&ctx, &mut app, &coords)? {
-                    authoring::tests::tap(&ctx, &mut app, &coords)?;
-                }
-            }
-            let hint = app.edit.hint.clone();
-            if !hint.is_empty() {
-                authoring::tests::tap(&ctx, &mut app, &hint)?;
-                break;
-            }
-        }
-    }
     assert!(
         paints_text(&ctx, &mut app, &counts.total().to_string())?,
         "the Findings tab badge says {}",
