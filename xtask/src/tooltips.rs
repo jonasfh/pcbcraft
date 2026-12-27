@@ -588,8 +588,10 @@ mod tests {
     }
 
     #[test]
-    fn tooltip_standard_doc_links_from_agents_and_examples_exist_in_sources() {
+    fn tooltip_standard_doc_links_from_agents_and_examples_exist_in_sources() -> Result<(), String>
+    {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-        check_tooltip_standard_doc(&root).unwrap_or_else(|e| panic!("{e}"));
+        check_tooltip_standard_doc(&root)?;
+        Ok(())
     }
 }
