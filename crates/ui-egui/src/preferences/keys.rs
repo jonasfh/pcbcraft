@@ -123,7 +123,7 @@ impl App {
                     .collect();
                 let group = t!("prefs.keys.filter");
                 let search_name = t!("prefs.keys.search");
-                let draw_filters = |ui: &mut egui::Ui, full_width: bool| {
+                let mut draw_filters = |ui: &mut egui::Ui, full_width: bool| {
                     segmented_styled(
                         ui,
                         "prefs-keys-area",
