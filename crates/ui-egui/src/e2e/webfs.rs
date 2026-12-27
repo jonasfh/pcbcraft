@@ -85,8 +85,8 @@ fn a_newcomer_opens_a_design_in_the_browser() -> Result<(), String> {
 }
 
 #[test]
-fn a_newcomer_sees_the_opening_loading_view_while_a_design_opens_in_the_browser(
-) -> Result<(), String> {
+fn a_newcomer_sees_the_opening_loading_view_while_a_design_opens_in_the_browser()
+-> Result<(), String> {
     let host = Shared::default();
     host.staged
         .borrow_mut()
@@ -115,7 +115,11 @@ fn a_newcomer_sees_the_opening_loading_view_while_a_design_opens_in_the_browser(
         saw_loading,
         "the Files loading view should show while a design opens"
     );
-    assert_eq!(app.project, sample, "the design still opens: {}", app.message);
+    assert_eq!(
+        app.project, sample,
+        "the design still opens: {}",
+        app.message
+    );
     assert!(
         app.files_home.loading_step.is_none(),
         "the loading view hides once opening finishes"

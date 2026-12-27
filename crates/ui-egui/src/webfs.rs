@@ -22,8 +22,8 @@
 //! - Branch on `App::browser` here; ask the host.
 //! - Add a second open path: the picker, drag and drop all end in `webfs_open_bytes`.
 use crate::{App, Tab, file_dialogs::DialogState, files_home::Page, t};
-use pcbcraft_io::formats::{FormatSpec, Run};
 use pcbcraft_io::OpenKind;
+use pcbcraft_io::formats::{FormatSpec, Run};
 use serde_json::json;
 
 /// How long a requested file picker is waited on before polling stops, in seconds.
@@ -194,7 +194,11 @@ impl App {
                     }
                 }
                 None => {
-                    self.message = t!("webfs.open_failed", name = name, reason = "missing parsed design");
+                    self.message = t!(
+                        "webfs.open_failed",
+                        name = name,
+                        reason = "missing parsed design"
+                    );
                     failed = true;
                 }
             },
@@ -208,7 +212,11 @@ impl App {
                 finished = true;
             }
             _ => {
-                self.message = t!("webfs.open_failed", name = name, reason = "unexpected open step");
+                self.message = t!(
+                    "webfs.open_failed",
+                    name = name,
+                    reason = "unexpected open step"
+                );
                 failed = true;
             }
         }
