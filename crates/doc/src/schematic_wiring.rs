@@ -19,9 +19,13 @@ use pcbcraft_geom::Point;
 /// One schematic drawing versus netlist mismatch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SchematicWiringBreak {
+    /// Rule code, for example `wire_loose_end`.
     pub code: &'static str,
+    /// Plain sentence for the user.
     pub message: String,
+    /// Schematic object ids involved in the break.
     pub objects: Vec<Id>,
+    /// Optional fix hint shown in the UI.
     pub hint: Option<String>,
 }
 

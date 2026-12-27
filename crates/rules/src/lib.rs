@@ -4095,7 +4095,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn erc_reports_loose_schematic_wiring_from_a_saved_break() -> Result<(), String> {
         let mut p = Project::default();
         p.nets.push(Net {
@@ -4132,6 +4131,7 @@ mod tests {
         Ok(())
     }
 
+    #[test]
     fn a_single_pin_net_is_reported_once() -> Result<(), String> {
         let mut p = two_pins_one_net()?;
         p.components.truncate(1);
