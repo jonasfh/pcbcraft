@@ -4,13 +4,13 @@
 //! - Lay pads out with `generate_footprint`; its pads do not follow these datasheets.
 //!
 //! # Rules
-//! - Pad numbering is counterclockwise seen from the top of the board, where
-//!   +y points up as in the board view and the fabrication files.
+//! - Footprint coordinates are y down. Pad numbering is counterclockwise seen from the top.
 //! - Sizes and spacing come only from the part file.
 //!
 //! # Dependencies
 //! - crates/library/src/builtin_part/parse.rs
 //! - crates/library/src/footprint_generate.rs
+//! - crates/library/src/footprint_generate/leaded.rs
 use crate::builtin_part::parse::{LandStyle, PackageVariant};
 use crate::footprint_generate::{
     LandPatternDensity, base_footprint, bounds_from_pads, smd_roundrect, th_pad,
@@ -38,7 +38,12 @@ pub(crate) fn footprint_for_package(
         half_y,
         name.to_owned(),
     );
-    mark_pin_one(&mut footprint, pkg.land.style);
+    mark_pin_one(
+        &mut footprint,
+        pkg.land.style,
+        pkg.body_length_mm,
+        pkg.body_width_mm,
+    );
     footprint.name = name.to_owned();
     footprint.validate().map_err(|e| e.to_string())?;
     Ok(footprint)
@@ -81,16 +86,24 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                 return wrong_count();
             }
             let row = count / 2;
-            for i in 0..count {
-                let (x, y) = if i < row {
-                    (at(i, row), off)
-                } else {
-                    (-at(i - row, row), -off)
-                };
+            for i in 0..row {
+                let x = at(i, row);
+                let y = -off;
+                let number = (i + 1).to_string();
                 pads.push(if through {
-                    th_pad(&(i + 1).to_string(), x, y, wide, land.drill_mm)
+                    th_pad(&number, x, y, wide, land.drill_mm)
                 } else {
                     smd(i + 1, x, y, wide, long)
+                });
+            }
+            for i in 0..row {
+                let x = -at(i, row);
+                let y = off;
+                let number = (row + i + 1).to_string();
+                pads.push(if through {
+                    th_pad(&number, x, y, wide, land.drill_mm)
+                } else {
+                    smd(row + i + 1, x, y, wide, long)
                 });
             }
         }
@@ -114,37 +127,44 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                 return wrong_count();
             }
             for i in 0..3 {
-                pads.push(smd(i + 1, at(i, 3), off, wide, long));
+                pads.push(smd(i + 1, at(i, 3), -off, wide, long));
             }
-            pads.push(smd(4, 0.0, -off, land.tab_width_mm, land.tab_length_mm));
+            pads.push(smd(4, 0.0, off, land.tab_width_mm, land.tab_length_mm));
         }
         LandStyle::Sot25 => {
             if count != 5 {
                 return wrong_count();
             }
             for i in 0..3 {
-                pads.push(smd(i + 1, at(i, 3), off, wide, long));
+                pads.push(smd(i + 1, at(i, 3), -off, wide, long));
             }
-            pads.push(smd(4, pitch, -off, wide, long));
-            pads.push(smd(5, -pitch, -off, wide, long));
+            pads.push(smd(4, pitch, off, wide, long));
+            pads.push(smd(5, -pitch, off, wide, long));
         }
-    }
-    // Rows are laid out above with y down; the board and its files are y up.
-    for pad in &mut pads {
-        pad.position.y = -pad.position.y;
     }
     Ok(pads)
 }
 
-/// Move the silk dot next to pad 1.
-fn mark_pin_one(footprint: &mut FootprintDefinition, style: LandStyle) {
+/// Move the silk dot next to pad 1 without covering the body.
+fn mark_pin_one(footprint: &mut FootprintDefinition, style: LandStyle, body_l: f64, body_w: f64) {
     let Some(first) = footprint.pads.first() else {
         return;
     };
-    let (at, size) = (first.position, first.size);
     let mark = match style {
-        LandStyle::Quad => Point::new(at.x - size.x / 2.0 - MARK_GAP, at.y),
-        _ => Point::new(at.x, at.y - size.y / 2.0 - MARK_GAP),
+        LandStyle::Quad => {
+            let at = first.position;
+            let size = first.size;
+            Point::new(at.x - size.x / 2.0 - MARK_GAP, at.y)
+        }
+        LandStyle::Dip | LandStyle::Dual => {
+            let top = (first.position.y - first.size.y / 2.0).min(-body_w / 2.0);
+            Point::new(-(body_l / 2.0 + MARK_GAP), top - MARK_GAP)
+        }
+        _ => {
+            let at = first.position;
+            let size = first.size;
+            Point::new(at.x, at.y - size.y / 2.0 - MARK_GAP)
+        }
     };
     for graphic in &mut footprint.graphics {
         if let Graphic::Circle { center, .. } = graphic {

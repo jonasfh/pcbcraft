@@ -115,10 +115,20 @@ fn a_part_file_without_a_datasheet_url_is_refused() {
     assert!(said.contains("datasheet url"), "got {said:?}");
 }
 
-/// Pads 1, 2, 3 and on must turn counterclockwise seen from the top of the
-/// board (+y up), or the part only fits from underneath.
+/// Pads must turn counterclockwise in fabrication coordinates (+y up), or the
+/// part only fits from underneath.
+fn ccw_twice_area(points: &[pcbcraft_geom::Point]) -> f64 {
+    points
+        .iter()
+        .zip(points.iter().cycle().skip(1))
+        .map(|(a, b)| a.x * b.y - b.x * a.y)
+        .sum()
+}
+
 #[test]
 fn no_footprint_is_mirrored_on_the_board() -> Result<(), String> {
+    const BOARD_HEIGHT: f64 = 100.0;
+    const PLACE: pcbcraft_geom::Point = pcbcraft_geom::Point::new(40.0, 30.0);
     for id in pcbcraft_library::builtin_ids() {
         let file = load_builtin(id)?;
         for pkg in &file.package {
@@ -127,11 +137,14 @@ fn no_footprint_is_mirrored_on_the_board() -> Result<(), String> {
             if pads.iter().all(|p| p.position.y.abs() < 0.001) {
                 continue;
             }
-            let twice_area: f64 = pads
+            let fab: Vec<_> = pads
                 .iter()
-                .zip(pads.iter().cycle().skip(1))
-                .map(|(a, b)| a.position.x * b.position.y - b.position.x * a.position.y)
-                .sum();
+                .map(|pad| {
+                    let board = PLACE.offset(pad.position);
+                    pcbcraft_geom::Point::new(board.x, BOARD_HEIGHT - board.y)
+                })
+                .collect();
+            let twice_area = ccw_twice_area(&fab);
             assert!(twice_area > 0.0, "{id} {} is mirrored", pkg.id);
         }
     }
