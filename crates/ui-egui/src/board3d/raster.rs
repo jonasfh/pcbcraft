@@ -715,9 +715,7 @@ fn raster_depth(
     flags: &mut [u8],
     table: &mut Vec<(u32, F3)>,
 ) {
-    let planned = plan_depth_tris(
-        scene, mesh, basis, sw, sh, focal, cx, cy, ss, true, table,
-    );
+    let planned = plan_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, true, table);
     let threads = raster_threads(band_threads);
     if threads <= 1 || sh == 0 {
         raster_depth_tris(&planned, sw, depth, ids, flags, 0, sh);
