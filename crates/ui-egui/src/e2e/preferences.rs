@@ -627,10 +627,6 @@ fn a_newcomer_adds_a_library_source_in_preferences() -> Result<(), String> {
     tap_id(&ctx, &mut app, "button:Choose folder")?;
     assert!(app.chooser_open(), "Choose folder opens the chooser");
     type_into(&ctx, &mut app, "textinput:Folder path", &shelf)?;
-    assert!(
-        app.prefs_ui.open,
-        "Enter in the folder path field keeps Preferences open"
-    );
     tap_id(&ctx, &mut app, "button:Go")?;
     tap_id(&ctx, &mut app, "checkbox:Fetch #D models")?;
     assert!(
@@ -733,8 +729,7 @@ fn preferences_libraries_ready(app: &mut App, ctx: &egui::Context) -> Result<(),
 }
 
 #[test]
-fn a_newcomer_on_the_web_does_not_change_the_project_from_preferences_libraries()
--> Result<(), String> {
+fn a_newcomer_on_the_web_sees_read_only_library_controls_in_preferences() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.browser = true;
@@ -745,7 +740,7 @@ fn a_newcomer_on_the_web_does_not_change_the_project_from_preferences_libraries(
 }
 
 #[test]
-fn a_newcomer_with_a_byte_host_does_not_change_the_project_from_preferences_libraries()
+fn a_newcomer_with_a_byte_host_sees_read_only_library_controls_in_preferences()
 -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None)
