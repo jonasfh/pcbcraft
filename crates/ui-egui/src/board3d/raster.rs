@@ -326,10 +326,10 @@ fn raster_threads(band_threads: Option<usize>) -> usize {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        if let Ok(raw) = std::env::var("PCBCRAFT_3D_THREADS") {
-            if let Ok(n) = raw.parse::<usize>() {
-                return n.max(1);
-            }
+        if let Ok(raw) = std::env::var("PCBCRAFT_3D_THREADS")
+            && let Ok(n) = raw.parse::<usize>()
+        {
+            return n.max(1);
         }
         rayon::current_num_threads().max(1)
     }
@@ -363,7 +363,6 @@ fn warm_lit_cache(
 
 struct ShadeBand<'a> {
     w: usize,
-    h: usize,
     y: usize,
     ss: usize,
     sw: usize,
@@ -853,7 +852,6 @@ pub(super) fn render(
             .map(|y| {
                 ShadeBand {
                     w,
-                    h,
                     y,
                     ss,
                     sw,
@@ -882,7 +880,6 @@ pub(super) fn render(
                 .map(|y| {
                     ShadeBand {
                         w,
-                        h,
                         y,
                         ss,
                         sw,
@@ -913,7 +910,6 @@ pub(super) fn render(
                 .map(|y| {
                     ShadeBand {
                         w,
-                        h,
                         y,
                         ss,
                         sw,
@@ -1122,6 +1118,7 @@ mod mark_tests {
                 mask: MASK_SRGB,
                 silk: SILK_SRGB,
             },
+            Some(1),
         );
         let hits = img
             .pixels
