@@ -5,7 +5,7 @@
 //! - Land patterns are generated; pin numbers must match the cited package table.
 //!
 //! # Dependencies
-//! - crates/library/data/parts/*.toml
+//! - crates/library/data/parts/rp2040.toml
 //! - crates/library/src/footprint_generate.rs
 //! - crates/library/src/pin_pad_map.rs
 mod builtins;

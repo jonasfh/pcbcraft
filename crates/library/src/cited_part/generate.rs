@@ -17,8 +17,11 @@ use crate::{FootprintDefinition, SymbolDefinition};
 /// Generated symbol, footprint and suggested part number for one package choice.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeneratedCitedPart {
+    /// Manufacturer part number used when placing the part.
     pub part_number: String,
+    /// Land pattern generated from cited dimensions.
     pub footprint: FootprintDefinition,
+    /// Symbol with pin names and kinds from the cited file.
     pub symbol: SymbolDefinition,
 }
 

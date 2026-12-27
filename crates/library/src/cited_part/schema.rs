@@ -2,11 +2,17 @@
 use crate::PinKind;
 use serde::{Deserialize, Serialize};
 
+/// Schema version number for cited part TOML files.
 pub const CITED_PART_SCHEMA: u32 = 1;
+/// Maximum byte length for id and slug fields.
 pub const MAX_ID_BYTES: usize = 64;
+/// Maximum byte length for human-readable names.
 pub const MAX_NAME_BYTES: usize = 128;
+/// Maximum byte length for long text such as URLs.
 pub const MAX_TEXT_BYTES: usize = 4096;
+/// Maximum number of package variants per part.
 pub const MAX_PACKAGES: usize = 16;
+/// Maximum number of pin rows per part.
 pub const MAX_PINS: usize = 512;
 
 /// Datasheet provenance required on every cited part file.
