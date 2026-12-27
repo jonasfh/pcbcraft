@@ -114,7 +114,7 @@ pub struct GeneratedHeader {
 }
 
 /// Inputs to build one header or socket.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct HeaderGeneratorInput {
     pub kind: HeaderConnectorKind,
     pub pitch_mm: f64,
@@ -278,7 +278,7 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
         description: String::new(),
         keywords: format!(
             "generic header socket connector {} {}",
-            input.kind_keyword(),
+            input.kind.kind_keyword(),
             input.pinout.id()
         ),
         pitch: input.pitch_mm,
