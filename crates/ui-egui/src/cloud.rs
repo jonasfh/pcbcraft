@@ -108,6 +108,11 @@ impl App {
         conflict_modal(self, ctx);
         save_window(self, ctx);
         self.share.show(ctx);
+        if self.share.is_open() {
+            ctx.accesskit_node_builder(ShareDialog::query_field_id(), |node| {
+                node.set_label(t!("cloud.share.recipients"));
+            });
+        }
     }
 
     /// Start cloud account lookup when a service is wired.
