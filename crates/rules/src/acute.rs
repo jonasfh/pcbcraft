@@ -67,10 +67,8 @@ fn internal_angle_deg(ax: f64, ay: f64, bx: f64, by: f64) -> Option<f64> {
 
 /// Interior corner where a track meets a sharp rectangular pad edge, in degrees.
 ///
-/// Uses the acute angle between the track direction and the edge tangent so
-/// outline winding cannot flip shallow joins to obtuse readings. Near
-/// perpendicular entries within `NEAR_PERP_PAD_SLACK_DEG` of ninety degrees
-/// pass the same limit as track-to-track joints.
+/// Uses `a.min(180.0 - a)` between the track direction and the edge tangent so
+/// outline winding cannot flip a shallow join to an obtuse reading.
 fn rect_pad_join_corner_deg(ax: f64, ay: f64, tx: f64, ty: f64) -> Option<f64> {
     let a = angle_between_deg(ax, ay, tx, ty)?;
     Some(a.min(180.0 - a))
