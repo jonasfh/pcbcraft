@@ -24,12 +24,12 @@ use crate::{App, Tab, file_dialogs::DialogState, t};
 use pcbcraft_datasheet::{HayroRenderer, PageRenderer};
 use pcbcraft_io::formats::{FormatSpec, Run};
 use serde_json::json;
+use std::sync::{Arc, Mutex};
 
 /// How long a requested file picker is waited on before polling stops, in seconds.
 const PICK_WAIT_SECONDS: f64 = 120.0;
 
 /// What the app remembers about a picker it asked the host to show.
-#[derive(Default)]
 pub(crate) struct State {
     /// Set when the user asked for a picker; the next frame starts the wait.
     requested: bool,
@@ -37,6 +37,19 @@ pub(crate) struct State {
     until: Option<f64>,
     /// The file being waited on is a library collection, not a design.
     library: bool,
+    /// PDF bytes read from egui drops; filled asynchronously on the web.
+    pdf_drop_inbox: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            requested: false,
+            until: None,
+            library: false,
+            pdf_drop_inbox: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
 }
 
 impl App {
@@ -106,10 +119,57 @@ impl App {
                 self.webfs_open_bytes(&name, &bytes, ctx);
             }
         }
+        if self.host.takes_bytes() {
+            self.webfs_take_dropped_pdfs(ctx);
+        }
         if self.webfs.until.is_some_and(|until| now < until) {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         } else {
             self.webfs.until = None;
+        }
+    }
+
+    /// Consume PDFs from egui's dropped-file list so picker and drag-and-drop share one path.
+    fn webfs_take_dropped_pdfs(&mut self, ctx: &egui::Context) {
+        let dropped = ctx.input_mut(|i| {
+            let mut taken = Vec::new();
+            i.raw.dropped_files.retain(|file| {
+                let name = file.path().file_name().map_or_else(
+                    || file.path().display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                if name.to_ascii_lowercase().ends_with(".pdf") {
+                    taken.push((name, file.clone()));
+                    false
+                } else {
+                    true
+                }
+            });
+            taken
+        });
+        let inbox = Arc::clone(&self.webfs.pdf_drop_inbox);
+        for (name, file) in dropped {
+            let inbox = Arc::clone(&inbox);
+            let ctx = ctx.clone();
+            let done = move |bytes: Result<Vec<u8>, String>| {
+                if let Ok(bytes) = bytes {
+                    if let Ok(mut inbox) = inbox.lock() {
+                        inbox.push((name, bytes));
+                    }
+                }
+                ctx.request_repaint();
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            done(file.bytes());
+            #[cfg(target_arch = "wasm32")]
+            wasm_bindgen_futures::spawn_local(async move { done(file.bytes_async().await) });
+        }
+        let ready = match self.webfs.pdf_drop_inbox.lock() {
+            Ok(mut inbox) => std::mem::take(&mut *inbox),
+            Err(_) => return,
+        };
+        for (name, bytes) in ready {
+            self.webfs_open_bytes(&name, &bytes, ctx);
         }
     }
 

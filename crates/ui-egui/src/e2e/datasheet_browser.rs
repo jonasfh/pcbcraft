@@ -10,7 +10,9 @@ use eframe::Storage as _;
 use pcbcraft_datasheet::{browser_cache::CACHE_CAP_BYTES, fixture_pdf, gate};
 use pcbcraft_mcp::MemHost;
 use pcbcraft_text::t;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
+use std::sync::Arc;
 
 #[derive(Default)]
 struct MemoryStorage(BTreeMap<String, String>);
@@ -28,22 +30,76 @@ impl eframe::Storage for MemoryStorage {
     fn flush(&mut self) {}
 }
 
-fn output_paints_page_texture(output: &egui::FullOutput) -> bool {
-    output.shapes.iter().any(|shape| match &shape.shape {
-        egui::Shape::Rect(rect) => !matches!(rect.fill_texture_id(), egui::TextureId::Managed(0)),
-        egui::Shape::Mesh(mesh) => !matches!(mesh.texture_id, egui::TextureId::Managed(0)),
-        _ => false,
+fn is_datasheet_page_texture_name(name: &str) -> bool {
+    name.starts_with("datasheet-page-")
+        || name.starts_with("library-datasheet-page-")
+        || name.starts_with("datasheet-TileKey")
+}
+
+fn datasheet_page_texture_ids(ctx: &egui::Context) -> HashSet<egui::TextureId> {
+    let tex_mngr = ctx.tex_manager();
+    let Ok(mngr) = tex_mngr.read() else {
+        return HashSet::new();
+    };
+    mngr.allocated()
+        .filter(|(_, meta)| is_datasheet_page_texture_name(&meta.name))
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+fn output_paints_datasheet_page(ctx: &egui::Context, output: &egui::FullOutput) -> bool {
+    let page_ids = datasheet_page_texture_ids(ctx);
+    if page_ids.is_empty() {
+        return false;
+    }
+    output.shapes.iter().any(|shape| {
+        let id = match &shape.shape {
+            egui::Shape::Rect(rect) => rect.fill_texture_id(),
+            egui::Shape::Mesh(mesh) => mesh.texture_id,
+            _ => return false,
+        };
+        page_ids.contains(&id)
     })
 }
 
 fn waits_for_page_texture(ctx: &egui::Context, app: &mut App) -> Result<bool, String> {
     for _ in 0..120 {
         let out = frame(ctx, app, vec![], egui::Modifiers::NONE);
-        if output_paints_page_texture(&out) {
+        if output_paints_datasheet_page(ctx, &out) {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// A dropped PDF as egui hands it to the app in a story frame.
+#[derive(Debug)]
+struct DroppedPdf(Vec<u8>);
+
+impl egui::DroppedFile for DroppedPdf {
+    fn path(&self) -> &Path {
+        Path::new("dropped.pdf")
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Ok(self.0.clone())
+    }
+}
+
+fn drop_pdf_on_app(ctx: &egui::Context, app: &mut App, bytes: Vec<u8>) {
+    let file: egui::DroppedFileHandle = Arc::new(DroppedPdf(bytes));
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440.0, 940.0),
+            )),
+            dropped_files: vec![file],
+            ..Default::default()
+        },
+        |ui| app.show(ui),
+    );
+    output.textures_delta.clear();
+    let _ = frame(ctx, app, vec![], egui::Modifiers::NONE);
 }
 
 fn click_label(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(), String> {
@@ -85,10 +141,10 @@ fn a_newcomer_drops_a_pdf_and_sees_page_one() -> Result<(), String> {
     use_test_page_store(BTreeMap::new());
     let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
         .map_err(|e| format!("read fixture pdf: {e}"))?;
-    app.webfs_open_bytes("dropped.pdf", &bytes, &ctx);
+    drop_pdf_on_app(&ctx, &mut app, bytes.clone());
     assert!(
         app.datasheet_pane.has_document(),
-        "a dropped PDF should open in the reader pane"
+        "a PDF dropped on the app should open in the reader pane"
     );
     assert!(
         waits_for_text(&ctx, &mut app, "of 1")?,
