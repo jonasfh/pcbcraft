@@ -32,6 +32,7 @@ mod status_git;
 mod status_schema;
 mod test_standards;
 mod tooltips;
+mod wcag_doc;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
