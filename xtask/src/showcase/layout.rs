@@ -105,8 +105,10 @@ const FITTED_EDGE_GAP_PX: f64 = (FITTED_REFERENCE_FONT_PX * 0.35).clamp(3.0, 18.
 pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
     let s = scale();
     let edge_gap_mm = FITTED_EDGE_GAP_PX / s;
-    let ref_height_mm = FITTED_REFERENCE_FONT_PX / s;
-    let val_height_mm = 12.0 / s;
+    let ref_height_mm = (FITTED_REFERENCE_FONT_PX * 1.15) / s;
+    let val_height_mm = (12.0_f64 * 1.15) / s;
+    let ref_char_mm = (FITTED_REFERENCE_FONT_PX * 0.62) / s;
+    let val_char_mm = (12.0_f64 * 0.62) / s;
     let p = project;
     let mut bodies: Vec<(String, Rect)> = Vec::new();
     let mut labels: Vec<(String, Rect)> = Vec::new();
@@ -134,8 +136,8 @@ pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
         );
         bodies.push((c.reference.clone(), body));
         let cx = f.position.x + (x0 + x1) / 2.0;
-        let rw = c.reference.chars().count() as f64 * 7.6 / s;
-        let vw = c.value.chars().count() as f64 * 5.9 / s;
+        let rw = c.reference.chars().count() as f64 * ref_char_mm;
+        let vw = c.value.chars().count() as f64 * val_char_mm;
         labels.push((
             format!("{} label", c.reference),
             (

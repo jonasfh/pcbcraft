@@ -307,6 +307,11 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
         values.iter().map(|(v, _)| v).collect::<Vec<_>>()
     );
     assert!(
+        !values.iter().any(|(value, _)| value == "6R"),
+        "the last stacked value hides when every candidate is blocked: got {:?}",
+        values.iter().map(|(v, _)| v).collect::<Vec<_>>()
+    );
+    assert!(
         values.len() < 6,
         "some stacked values hide when every candidate is blocked; six cannot all paint: got {:?}",
         values.iter().map(|(v, _)| v).collect::<Vec<_>>()
