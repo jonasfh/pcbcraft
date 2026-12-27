@@ -52,6 +52,8 @@ Stages in words:
 
 A reviewer may add a `### Review` comment on the issue or the pull request. It is optional and never replaces CI.
 
+**Automated proof.** Nobody is asked to test a change by hand. Behaviour is proven by an automated test that runs on green CI, such as a story that clicks the real control.
+
 ## 2. Roles, step by step
 
 Replace `N` with the issue number and `<agent>` with your handle (a GitHub login or an agent name such as `claude-agent-docs`). All commands use the GitHub CLI, `gh`, authenticated as you.
@@ -303,15 +305,15 @@ Integrators verify pull requests and merge them into `main`, so `main` is always
 5. Never rewrite `main` and never push to it directly. All changes arrive by pull request.
 6. Keep a ledger in `integration-ledger.md`: date, branch, branch head, issue, fork main before and after, Actions run, conflict files and how each was resolved. Comment on each issue with the merge commit, and post any resolution that changes logic so the worker and reviewer see it.
 
-### Owner test
+### Automated proof
 
-The maintainer tests on fork `main`. Screenshots are local (`cargo xtask screenshots --out target/screenshots`). Only after the maintainer has tested:
+The maintainer does not test changes by hand. Every acceptance point needs an automated test that passes on green CI; for a change the user sees, that is a story that drives the real control. Screenshots are local (`cargo xtask screenshots --out target/screenshots`). Once the proof is on fork `main`:
 
 - The maintainer opens one pull request per feature from the feature branch to upstream `main`, with a body that starts with the Tags line, and sets `status:pr-open` on the issue.
 - Upstream pull requests merge only with green CI.
 - When upstream merges, the issue closes, and the status epic #352 is updated.
 
-If the maintainer finds a problem, they comment on the issue; the status goes back to `status:in-progress` and the worker continues on the same branch.
+If code is on `main` and a point has no test, the issue stays `status:open` `ready` and its acceptance says which test to add. If a point cannot be automated (real hardware, an external paid account, a subjective choice), a comment says why and the issue is tagged `status:blocked`.
 
 ## 3. Tags and claiming
 
@@ -333,8 +335,7 @@ Vocabulary, one line each. "One" means exactly one value.
 | conflict (one) | `conflict:ui-egui-lib` edits crates/ui-egui/src/lib.rs; `conflict:parallel-safe` stays out of that file |
 | size (one) | `size:s` one PR, one crate, under a day; `size:m` one PR, several crates; `size:l` several PRs or an epic |
 | machine (zero or more) | `machine:neoden-yy1` `machine:eufymake-e1` `machine:snapmaker-cnc` `machine:commarker-b6` |
-| status (one) | `status:open` `status:claimed` `status:in-progress` `status:pr-open` `status:blocked` |
-| status (one) | `status:open` `status:claimed` `status:in-progress` `status:pr-open` `status:needs-owner-test` `status:blocked` `status:review` |
+| status (one) | `status:open` `status:claimed` `status:in-progress` `status:pr-open` `status:blocked` `status:review` |
 | stage (one) | `stage:research` `stage:enrich` `ready` (bare; an issue never carries both `ready` and a `stage:` tag) |
 | research | `research:needed` `research:done` `research:n/a` |
 | enrich | `enrich:done` (an `### Enrichment` comment exists) |
@@ -422,7 +423,7 @@ These come from the rule files in `.cursor/rules/` (listed in AGENTS.md) and app
 - **Names.** Never name other EDA tools in code, docs, UI strings, issues or pull requests. Describe formats and behaviours instead ("the board interchange format", "the plot layer format").
 - **UI.** Every control gets a tooltip. Panels keep real margins and padding. Labels are short plain words. UI strings go in `crates/text/strings/en.txt`. Status dots, arrows and ticks are painted shapes or icons, never text characters. UI changes are inspected rendered, not only in tests. The design is in [docs/design-system.md](docs/design-system.md) and [docs/page-layouts.md](docs/page-layouts.md); read them before UI work and update them when you change a documented rule.
 - **Changeset and docs.** Every pull request adds one changeset file in `.changes/` (see `.changes/README.md`) and updates the docs it touches, or states `docs: n/a: <reason>`. The Lint job runs `cargo xtask changeset require` and fails a pull request that needs a change file and has none. Run `cargo xtask changeset check` yourself for the full rules.
-- **Publishing.** Do not publish releases or push to third-party repositories without authorization.
+- **Publishing.** Do not publish releases or push to third-party repositories without authorization. Tagged release steps for maintainers are in `docs/releasing.md`.
 
 ## 6. Testing
 
@@ -459,7 +460,7 @@ Workers do not merge their own pull requests. Pushing to `main` directly is not 
 
 - **Program status epic #95** on wdunn001/pcbcraft (it was #95 on the old tracker): every roadmap line with its issue, what is in flight, open owner decisions, and the enrichment and research comment links. Update it when an issue is opened, claimed, finished or dropped.
 - **The issue itself**: body, `### Research`, `### Enrichment`, build reports are in the pull request body, `### Review`.
-- **Repository docs**: `.cursor/rules/*.mdc` (the canonical agent rules, one file per topic; see [Cursor rules docs](https://cursor.com/docs/rules)), AGENTS.md and CLAUDE.md (thin pointers to those rules), `docs/design-system.md` and `docs/page-layouts.md` (the UI design), `docs/agents/` (role briefs for parallel workers), README.md (what works, how to run), ROADMAP.md (milestones), `docs/architecture.md` (layers and decisions), `docs/validation.md` (evidence for the initial subset), `docs/mcp.md` (MCP client setup), `docs/ci.md` (every CI job and its local command), ATTRIBUTION.md (provenance).
+- **Repository docs**: `.cursor/rules/*.mdc` (the canonical agent rules, one file per topic; see [Cursor rules docs](https://cursor.com/docs/rules)), AGENTS.md and CLAUDE.md (thin pointers to those rules), `docs/design-system.md` and `docs/page-layouts.md` (the UI design), `docs/agents/` (role briefs for parallel workers), README.md (what works, how to run), ROADMAP.md (milestones), `docs/architecture.md` (layers and decisions), `docs/validation.md` (evidence for the initial subset), `docs/mcp.md` (MCP client setup), `docs/ci.md` (every CI job and its local command), `docs/releasing.md` (tag, draft review, and publish), ATTRIBUTION.md (provenance).
 - **Research notes**, available on request from the maintainer: the feature parity matrix, per-issue research notes (routing, length and impedance, pours, fabrication checks, 3D view, simulation), the manufacturing artifact format survey, the shop equipment and machine profile notes, the tagging standard and the coordinator's queue. Ask on the issue you are working and the relevant note is posted or summarised there. A searchable knowledge base of captured standards and sources backs the research stage; findings from it arrive on issues as `### Research` comments.
 
 ## 9. Instructions adopted from the pipeline review
@@ -484,7 +485,6 @@ These are proposals, not current rules. Follow sections 1 to 9 until an item mov
 - **Lease sweeper.** A command that lists expired claims and, on request, posts "Claim expired, released" and sets `status:open`.
 - **Anchor check.** `scripts/queue.sh anchors <N>` greps every anchor in an enrichment at `main` and flags missing ones; run by the enricher before posting and by the worker before claiming.
 - **Text-rule linter before posting.** `scripts/post-check.sh <file>` fails on forbidden product names, em-dashes, AI attribution and a malformed Tags line; run it before every `gh issue comment`, `edit` or `create`.
-- **Packaged owner test with branch option.** `cargo xtask owner-test --branch <name>`, wrapping the screenshot capture, a side-by-side sheet against `main` and the one-line command to run the branch.
 - **Required check.** Keep the CI result job as the required check on `main`.
 - **Versioned pipeline rules and agent definitions.** Partially adopted: AGENTS.md, CLAUDE.md, `.cursor/rules/`, and `docs/agents/` in the repository. Still to do: pre-post check scripts (`scripts/post-check.sh`, `scripts/queue.sh`).
 - **Budgets per agent and per stage.** Turn and cost limits on every headless worker, sized by the `size:` tag, and a cap per stage so research does not starve enrichment.
