@@ -149,7 +149,7 @@ use targets::TapButton;
 
 /// Guidance shown when a panel section has no content yet: what belongs
 /// there and the command that fills it, so a first-run user is never left
-/// staring at a blank list. Each constant is a catalog key (en.txt), read
+/// staring at a blank list. Each constant is a catalog key (en.json), read
 /// through `empty_state`.
 #[cfg(test)]
 const EMPTY_SYMBOLS: &str = "empty.symbols";
@@ -3121,8 +3121,6 @@ impl App {
     }
     /// Switches the main tab, normalizes selection across schematic and board, resets the tool.
     ///
-    /// # Rules
-    /// - `Tab::Checks` opens the bottom sheet instead of changing `tab`.
     fn change_tab(&mut self, tab: Tab) {
         if tab == Tab::Pcb
             && let Some(c) = self.selected.and_then(|id| self.project.component(id))
