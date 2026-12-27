@@ -37,7 +37,7 @@ It runs the bounded annealing polish over the unlocked parts. The polish tries s
 - The work is bounded by a move count, never by time: `moves` is 1 to 20000 (default 50 per unlocked part, at least 500), at most 500 unlocked parts, and no clock is read. The random generator is seeded (`seed`, default 0), so the same board and seed give the same result.
 - The result lists the parts that moved (`moved`: `footprint`, `reference`, `x`, `y`, `turns`), their `count`, how many parts were `unlocked`, the wire length before and after in millimetres, and a plain `message`.
 - It refuses with a plain sentence, and writes nothing and adds no undo step, when no part can move, when nothing would improve, or when the result would add a rule error (the checks are run before and after).
-- Wire already routed is not moved with the parts. Arrange is meant for a board before routing, and a routed board may refuse with the new-error sentence.
+- Tracks joined to a moved part follow its pads, as after any other move. Arrange measures and checks the board before they follow, so it is meant for a board before routing, and a routed board may refuse with the new-error sentence.
 
 ## rules.decoupling_set and the decoupling checks
 

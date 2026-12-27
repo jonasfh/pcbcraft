@@ -3297,7 +3297,8 @@ impl Session {
         }
         if compliance_lists::command_is_host_only(id) {
             self.check_revision(expected)?;
-            let result = compliance_lists::run_host_command(id, &params).map_err(Error::Invalid)?;
+            let result = compliance_lists::run_host_command(&self.config, id, &params)
+                .map_err(Error::Invalid)?;
             return Ok(json!({"revision": self.revision, "result": result}));
         }
         if collab::join::handles(id) {
@@ -3322,7 +3323,7 @@ impl Session {
     /// What applying an interface profile would do to this design: the profile
     /// as `rules.profile_read` returns it, with the design untouched.
     pub fn profile_preview(&self, params: &Value) -> Result<Value, Error> {
-        profiles::profile_read(&self.project, params).map_err(Error::Invalid)
+        profiles::profile_read(&self.project, &self.config, params).map_err(Error::Invalid)
     }
     /// Run a read-only command against the current design without changing it
     /// or the undo history.
@@ -3379,8 +3380,12 @@ impl Session {
             let mut results = vec![];
             for command in commands {
                 results.push(
-                    compliance_lists::run_host_command(&command.command, &command.params)
-                        .map_err(Error::Invalid)?,
+                    compliance_lists::run_host_command(
+                        &self.config,
+                        &command.command,
+                        &command.params,
+                    )
+                    .map_err(Error::Invalid)?,
                 );
             }
             return Ok(json!({"revision": self.revision, "results": results}));
@@ -3424,7 +3429,13 @@ impl Session {
         // Every command is one undo step, even when it leaves the design equal to
         // what it was (a link set to its current value, a glossary lookup). Only
         // commands that write files or the clipboard and never edit the design
-        // leave history alone.
+        // leave history alone, so the page records the wiring pass wrote for
+        // them are dropped again.
+        if commands.iter().all(|c| command_never_edits(&c.command)) {
+            candidate
+                .schematic_pages
+                .clone_from(&self.project.schematic_pages);
+        }
         if candidate != self.project || commands.iter().any(|c| !command_never_edits(&c.command)) {
             self.commit(candidate);
         }
@@ -3708,6 +3719,7 @@ impl Session {
 /// # Dependencies
 /// - crates/engine/src/follow.rs
 /// - crates/engine/src/track_follow.rs
+/// - crates/engine/src/dry_run.rs (previews through the same pass)
 fn apply_edits(
     config: &user_config::UserConfig,
     candidate: &mut Project,
@@ -16264,9 +16276,6 @@ fn run_command_part_8(
             if !moved.iter().all(|point| point.valid()) {
                 return Err(Error::Invalid("wire vertex is out of range".into()));
             }
-            if a.delta.x == 0.0 && a.delta.y == 0.0 {
-                return Err(Error::Invalid("wire move is a no-op".into()));
-            }
             let wire = p
                 .drawn_wires
                 .iter()
@@ -16274,6 +16283,10 @@ fn run_command_part_8(
                 .ok_or_else(missing)?;
             let old = wire.points.clone();
             let net = wire.net;
+            // Dragging a held wire along its own run tidies back to where it was.
+            if a.delta.x == 0.0 && a.delta.y == 0.0 || moved == old {
+                return Err(Error::Invalid("wire move is a no-op".into()));
+            }
             let wire = p
                 .drawn_wires
                 .iter_mut()
@@ -21767,9 +21780,11 @@ fn run_command_part_17(
         }
         // rules.profile_list: lists built-in interface rule profiles.
         "rules.profile_list" => Ok(profiles::profile_list()),
-        "rules.profile_read" => profiles::profile_read(p, params).map_err(Error::Invalid),
+        "rules.profile_read" => profiles::profile_read(p, config, params).map_err(Error::Invalid),
         // rules.profile_apply: applies one interface rule profile by id or path.
-        "rules.profile_apply" => profiles::profile_apply(p, next, params).map_err(Error::Invalid),
+        "rules.profile_apply" => {
+            profiles::profile_apply(p, next, config, params).map_err(Error::Invalid)
+        }
         "plugins.list" => plugins::plugins_list(params).map_err(Error::Invalid),
         "plugins.approve" => plugins::plugins_approve(params).map_err(Error::Invalid),
         "plugins.export" => plugins::plugins_export(p, params).map_err(Error::Invalid),

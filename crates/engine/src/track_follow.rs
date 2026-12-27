@@ -1402,6 +1402,14 @@ mod tests {
                 "{command}: {:?}",
                 s.project.board.tracks
             );
+            let to = pad(&s, J1, "1")?;
+            assert!(
+                of_net(&s, vcc)
+                    .iter()
+                    .any(|t| ends(t).iter().any(|e| e.distance(to) < JOIN)),
+                "{command}: no track ends on the pad: {:?}",
+                s.project.board.tracks
+            );
             assert!(
                 track_errors(&s).is_empty(),
                 "{command}: {:?}",
@@ -1449,6 +1457,77 @@ mod tests {
             assert!(now.start.distance(shift(old.start)) < JOIN, "{now:?}");
             assert!(now.end.distance(shift(old.end)) < JOIN, "{now:?}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_dry_run_shows_the_copper_the_move_would_change() -> Result<(), Error> {
+        let mut s = routed()?;
+        let moves = [Command {
+            command: "footprint.move".into(),
+            params: json!({"id":J1,"position":{"x":11.5,"y":29.5}}),
+        }];
+        let previewed = s.dry_run(&moves, None)?.summary;
+        assert!(
+            previewed
+                .added
+                .iter()
+                .chain(&previewed.removed)
+                .chain(&previewed.moved)
+                .chain(&previewed.changed)
+                .any(|(kind, _)| kind == "track"),
+            "{previewed:?}"
+        );
+        let shown = s.preview(&moves)?.board.tracks;
+        s.batch(&moves, None)?;
+        assert_eq!(s.project.board.tracks, shown);
+        Ok(())
+    }
+
+    #[test]
+    fn parts_turned_about_one_point_share_one_motion() {
+        // Two pads far apart, both turned a quarter turn about the origin.
+        let turned = |x: f64, y: f64| Motion {
+            old: Frame {
+                center: Point::new(x, y),
+                x: Point::new(1.0, 0.0),
+                y: Point::new(0.0, 1.0),
+            },
+            new: Frame {
+                center: Point::new(-y, x),
+                x: Point::new(0.0, 1.0),
+                y: Point::new(-1.0, 0.0),
+            },
+        };
+        assert!(turned(3.0, 4.0).same(&turned(20.0, -7.0)));
+        // Each turned about its own centre is not one motion.
+        let mut spun = turned(20.0, -7.0);
+        spun.new.center = spun.old.center;
+        assert!(!turned(3.0, 4.0).same(&spun));
+    }
+
+    #[test]
+    fn a_curved_track_is_kept_and_led_to_the_pad() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        let vcc = net(&s, "VCC")?;
+        let at = pad(&s, J1, "1")?;
+        run(
+            &mut s,
+            "track.add_arc",
+            json!({"net":vcc,"start":at,"mid":{"x":at.x + 2.0,"y":at.y - 1.0},
+                   "end":{"x":at.x + 4.0,"y":at.y}}),
+        )?;
+        let was = s.project.board.tracks.clone();
+        move_j1(&mut s)?;
+        assert!(was.iter().all(|t| s.project.board.tracks.contains(t)));
+        let to = pad(&s, J1, "1")?;
+        assert!(
+            of_net(&s, vcc)
+                .iter()
+                .any(|t| ends(t).iter().any(|e| e.distance(to) < JOIN)),
+            "{:?}",
+            s.project.board.tracks
+        );
         Ok(())
     }
 
@@ -1599,6 +1678,8 @@ mod tests {
         let was = s.project.board.tracks.clone();
         let result = move_j1(&mut s)?;
         assert_eq!(s.project.board.tracks, was);
+        let vcc = net(&s, "VCC")?;
+        assert!(open_nets(&s).contains(&vcc), "the net is shown as open");
         assert!(
             result["unfollowed"]
                 .as_array()

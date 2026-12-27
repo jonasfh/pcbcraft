@@ -146,6 +146,18 @@ fn a_newcomer_drags_a_routed_part_and_its_tracks_come_along() -> Result<(), Stri
         app.message
     );
     assert_eq!(open_nets(&app)?, 0, "{:?}", app.project.board.tracks);
+    let footprint = app.project.footprint(10).ok_or("footprint")?;
+    let pad = footprint.pads.first().ok_or("pad")?;
+    let pad_at = footprint.pad_world_position(pad);
+    assert!(
+        app.project
+            .board
+            .tracks
+            .iter()
+            .any(|t| t.start.distance(pad_at) < 1e-6 || t.end.distance(pad_at) < 1e-6),
+        "a track ends on the moved pad: {:?}",
+        app.project.board.tracks
+    );
     Ok(())
 }
 
@@ -251,5 +263,36 @@ fn a_newcomer_clicks_empty_schematic_space() -> Result<(), String> {
     let at = screen(&app, empty);
     tap_at(&ctx, &mut app, at)?;
     assert!(app.selected.is_none());
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_moves_more_than_a_batch_of_pads_and_undoes_once() -> Result<(), String> {
+    let mut app = sample()?;
+    for i in 0..130 {
+        app.tool_call(
+            "pad.add",
+            json!({"shape":"circle","width":0.5,
+                   "position":{"x":2.0 + f64::from(i % 26) * 2.0,"y":2.0 + f64::from(i / 26) * 2.0}}),
+        );
+    }
+    let _ctx = settle(&mut app, Tab::Pcb);
+    let picked: Vec<Id> = app.project.board.footprints.iter().map(|f| f.id).collect();
+    assert!(picked.len() > 128, "{}: {}", picked.len(), app.message);
+    app.set_selection(picked);
+    let was = app.project.board.clone();
+    app.move_selection(0.0, 1.0);
+    assert!(
+        app.project
+            .board
+            .footprints
+            .iter()
+            .zip(&was.footprints)
+            .all(|(now, old)| (now.position.y - old.position.y - 1.0).abs() < 1e-9),
+        "{}",
+        app.message
+    );
+    undo(&mut app)?;
+    assert_eq!(app.project.board, was, "one undo puts every part back");
     Ok(())
 }
