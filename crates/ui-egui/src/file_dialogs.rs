@@ -1252,7 +1252,7 @@ fn detail(
                 });
                 ui.add(
                     crate::targets::text_field(&mut d.path)
-                        .desired_width((ui.available_width() - 8.0).max(0.0).min(340.0)),
+                        .desired_width((ui.available_width() - 8.0).clamp(0.0, 340.0)),
                 )
                 .on_hover_text(match d.mode {
                     Mode::Import => format!(
