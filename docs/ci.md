@@ -3,10 +3,10 @@
 ## Getting started
 
 On [wdunn001/pcbcraft](https://github.com/wdunn001/pcbcraft), push your branch
-and open a pull request against `main` (never push to `main`). Wait for the green
-**CI result** check on that commit and link the Actions run in the pull request
-body. That run is the required proof. A local run of the same commands is
-optional. Clone and first-run steps:
+and open a pull request against `main` (never push to `main`). A branch push
+alone does not satisfy review; the green **CI result** check on the pull request
+commit is the required proof. Link that Actions run in the pull request body. A
+local run of the same commands is optional. Clone and first-run steps:
 [getting-started.md](getting-started.md).
 
 ## The pipeline (`.github/workflows/ci.yml`)
