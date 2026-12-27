@@ -1,6 +1,6 @@
 # Making a board on a fiber laser
 
-A galvo fiber laser can remove the copper, drill the holes and cut the board out. In Manufacture, under Outputs, choose the laser in the Fiber laser group and press Write laser files. The browser app downloads one zip file; the desktop app writes a `fiber-laser` folder under the output folder.
+A galvo fiber laser can remove the copper, drill the holes and cut the board out. In Manufacture, under Outputs, open the Fiber laser group, choose the laser and press Write laser files. The browser app downloads one zip file; the desktop app writes a `fiber-laser` folder under the output folder.
 
 ## What you get
 

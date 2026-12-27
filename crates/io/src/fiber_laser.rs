@@ -1274,7 +1274,8 @@ mod tests {
         assert_eq!(cleaning["interval"], 0.01);
         let notes = file(&package, "laser-notes.txt")?;
         let mut confirmed = 0;
-        for line in notes.lines() {
+        // The indented lines are the settings of each layer.
+        for line in notes.lines().filter(|l| l.starts_with("  ")) {
             let pass = line.starts_with("  marking:") || line.starts_with("  cleaning:");
             assert_eq!(
                 line.contains("confirmed in use on a 60 W unit with the 150 mm lens"),
@@ -1338,8 +1339,32 @@ mod tests {
         let plain = fiber_laser_package(&two_sided(), &unpicked, &FiberLaserOptions::default())?;
         assert!(plain.checks.is_empty());
         assert!(file(&plain, "laser-notes.txt")?.contains("no rivet is picked"));
-        let package =
-            fiber_laser_package(&two_sided(), &riveting()?, &FiberLaserOptions::default())?;
+        // Give the pad under the second via surface mount geometry: a pad with
+        // none is read as through hole, where a rivet does no harm.
+        let mut mounted = two_sided();
+        if let Some(pad) = mounted
+            .board
+            .footprints
+            .first_mut()
+            .and_then(|fp| fp.pads.first_mut())
+        {
+            pad.geometry = Some(pcbcraft_library::FootprintPad {
+                number: pad.number.clone(),
+                pad_type: "smd".into(),
+                shape: "circle".into(),
+                position: pad.offset,
+                rotation: 0.0,
+                size: Point::new(1.6, 1.6),
+                layers: vec!["F.Cu".into(), "F.Paste".into()],
+                drill: None,
+                roundrect_ratio: None,
+                chamfer: None,
+                polygon: vec![],
+                raw_source: String::new(),
+            });
+        }
+        crate::test_support::embed_pad_geometry(&mut mounted);
+        let package = fiber_laser_package(&mounted, &riveting()?, &FiberLaserOptions::default())?;
         let notes = file(&package, "laser-notes.txt")?;
         assert!(notes.contains("rivet M0.9x2.5, hole 0.95 mm"));
         assert!(notes.contains("1. (3, 3), pad 1.2 mm"));
