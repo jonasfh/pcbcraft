@@ -9535,6 +9535,49 @@ mod tests {
     }
 
     #[test]
+    fn schematic_pages_survive_save_and_open() -> Result<(), String> {
+        let mut s = pcbcraft_engine::Session::default();
+        let page = s
+            .execute("schematic.new_sheet", json!({"name":"Two"}), None)
+            .map_err(|e| e.to_string())?
+            .get("result")
+            .and_then(|r| r.get("id"))
+            .and_then(|i| i.as_u64())
+            .ok_or("the new page should have an id")?;
+        let net = s
+            .execute("net.create", json!({"name":"SDA"}), None)
+            .map_err(|e| e.to_string())?
+            .get("result")
+            .and_then(|r| r.get("id"))
+            .and_then(|i| i.as_u64())
+            .ok_or("the net should have an id")?;
+        let wire = s
+            .execute(
+                "wire.place",
+                json!({"points":[{"x":10.0,"y":10.0},{"x":30.0,"y":10.0}],"net":net,"sheet":page}),
+                None,
+            )
+            .map_err(|e| e.to_string())?
+            .get("result")
+            .and_then(|r| r.get("id"))
+            .and_then(|i| i.as_u64())
+            .ok_or("the wire should have an id")?;
+        s.project.record_schematic_pages();
+        let expect = s.project.schematic_pages.clone();
+        if expect.get(&wire) != Some(&page) {
+            return Err("the wire should stay on the page it was drawn on".into());
+        }
+        let bytes = save_bytes(&s.project)?;
+        match open_document(&bytes, "pages.pcbcraft")? {
+            OpenKind::Project(back) => {
+                assert_eq!(back.schematic_pages, expect);
+            }
+            _ => return Err("expected a native project file".into()),
+        }
+        Ok(())
+    }
+
+    #[test]
     fn open_document_reads_a_project_archive_zip() -> Result<(), String> {
         let project = Project {
             name: "Archive upload".into(),

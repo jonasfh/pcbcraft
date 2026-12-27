@@ -404,6 +404,26 @@ impl App {
         all
     }
 
+    /// Engine command that moves `id` by (dx, dy), matching pointer release on
+    /// the same kind (labels and power symbols use their move commands).
+    fn move_by_delta(&self, id: Id, dx: f64, dy: f64) -> (&'static str, serde_json::Value) {
+        if let Some(c) = self.project.component(id) {
+            let to = Point::new(c.position.x + dx, c.position.y + dy);
+            return ("component.move", json!({"id":id,"position":to}));
+        }
+        if let Some(label) = self.project.labels.iter().find(|l| l.id == id) {
+            let to = self.item_to_page(
+                id,
+                Point::new(label.position.x + dx, label.position.y + dy),
+            );
+            if label.kind == "power" {
+                return ("power_port.move", json!({"id":id,"position":to}));
+            }
+            return ("label.move", json!({"id":id,"position":to}));
+        }
+        ("object.nudge", json!({"id":id,"dx":dx,"dy":dy}))
+    }
+
     /// Move one object that is not a part by (dx, dy). A refusal, such as a
     /// lock, is shown with its reason.
     pub(super) fn nudge_item(&mut self, id: Id, dx: f64, dy: f64) {
@@ -413,7 +433,8 @@ impl App {
         if self.with_group_members(vec![id]).len() > 1 {
             self.move_selection(dx, dy);
         } else {
-            self.run("object.nudge", json!({"id":id,"dx":dx,"dy":dy}));
+            let (command, params) = self.move_by_delta(id, dx, dy);
+            self.run(command, params);
         }
     }
 
@@ -426,12 +447,7 @@ impl App {
         let mut commands = Vec::new();
         let mut refused: Option<String> = None;
         for id in self.with_group_members(self.selection()) {
-            let (command, params) = if let Some(c) = self.project.component(id) {
-                let to = Point::new(c.position.x + dx, c.position.y + dy);
-                ("component.move", json!({"id":id,"position":to}))
-            } else {
-                ("object.nudge", json!({"id":id,"dx":dx,"dy":dy}))
-            };
+            let (command, params) = self.move_by_delta(id, dx, dy);
             match session.peek(command, params.clone()) {
                 Ok(_) => commands.push(pcbcraft_engine::Command {
                     command: command.into(),
