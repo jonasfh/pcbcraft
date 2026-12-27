@@ -347,6 +347,7 @@ impl App {
                     q == query
                         && (parts.as_ref().is_ok_and(Vec::is_empty)
                             || parts.is_err()
+                            || self.dock.capture_place.is_some()
                             || self.dock_online_read())
                 }))
     }

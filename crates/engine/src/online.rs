@@ -398,10 +398,10 @@ fn import(
 }
 
 fn refusal(what: &str, name: &str) -> Error {
-    Error::Invalid(format!(
-        "a different {what} named {name} is already in the project library; \
-         choose replace to overwrite it or keep_both to add this one under a new name"
-    ))
+    Error::ImportNameConflict {
+        what: what.to_owned(),
+        name: name.to_owned(),
+    }
 }
 
 /// First `name_2`, `name_3`, ... that is not taken.

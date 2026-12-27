@@ -141,6 +141,7 @@ fn import_online_refuses_a_different_part_with_the_same_name() -> Result<(), Err
         .execute("library.import_online", params, None)
         .err()
         .ok_or_else(missing)?;
+    assert!(err.import_name_conflict());
     let text = err.to_string();
     assert!(
         text.contains("replace") && text.contains("keep_both"),

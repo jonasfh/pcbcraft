@@ -4,5 +4,5 @@ area: library
 issues: [324]
 user_visible: true
 docs: [crates/ui-egui/src/library_dock.rs, crates/ui-egui/src/library_online.rs, docs/library-tab.md]
-summary: Online library cards can be imported into the project with licence notices, name clash choices and stories for placement and offline use.
+summary: Online library cards can be imported into the project with licence notices, a top-level name clash window, structured import refusal and stories for placement, offline use, replace and cancel.
 ---

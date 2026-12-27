@@ -1988,6 +1988,31 @@ fn wait_online_worker(ctx: &egui::Context, app: &mut App) {
     waits_until(ctx, app, |app| !app.dock_worker_busy());
 }
 
+const R_SMALL_CARD: &str = "button:R_Small, Open library \u{b7} CC-BY-SA #.#";
+
+/// Hover an open-library card and press Import, as a person does from the part browser.
+fn import_open_library_card(
+    ctx: &egui::Context,
+    app: &mut App,
+    card_gate_id: &str,
+) -> Result<(), String> {
+    let pos = control_center(ctx, app, card_gate_id)?;
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::PointerMoved(pos)],
+        egui::Modifiers::NONE,
+    );
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::PointerMoved(pos)],
+        egui::Modifiers::NONE,
+    );
+    tap_id(ctx, app, "button:Import")?;
+    Ok(())
+}
+
 fn search_open_library(ctx: &egui::Context, app: &mut App, query: &str) -> Result<(), String> {
     app.part_search = query.into();
     assert!(
@@ -2064,16 +2089,30 @@ fn a_newcomer_imports_a_part_and_sees_where_its_licence_is_recorded() -> Result<
         "the online list answers: {}",
         app.message
     );
-    let part = online_part(&app, "R_Small")?;
-    app.import_online_for_test(&ctx, &part);
+    let before: std::collections::BTreeSet<_> = app
+        .project
+        .library
+        .symbols
+        .iter()
+        .map(|s| s.name.clone())
+        .collect();
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
     wait_online_worker(&ctx, &mut app);
-    assert!(
-        app.project
-            .library
-            .symbols
-            .iter()
-            .any(|s| s.name == "R" || s.name == "R_Small"),
-        "import adds the symbol to the project library"
+    let added: Vec<_> = app
+        .project
+        .library
+        .symbols
+        .iter()
+        .filter(|s| !before.contains(&s.name))
+        .collect();
+    assert_eq!(
+        added.len(),
+        1,
+        "import adds one symbol to the project library"
+    );
+    assert_eq!(
+        added[0].name, "R",
+        "the R_Small online card imports the R symbol definition"
     );
     assert!(
         app.project
@@ -2099,8 +2138,7 @@ fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> 
     let (shared, mut app, ctx) = open_online_library("offline-import")?;
     search_open_library(&ctx, &mut app, "resistor")?;
     assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
-    let part = online_part(&app, "R_Small")?;
-    app.import_online_for_test(&ctx, &part);
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
     wait_online_worker(&ctx, &mut app);
     let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let dir = std::env::temp_dir().join(format!(
@@ -2115,8 +2153,7 @@ fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> 
         paints_text(&ctx, &mut app, "R_Small")?,
         "cached parts still list offline"
     );
-    let cached = online_part(&app, "R_Small")?;
-    app.import_online_for_test(&ctx, &cached);
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
     wait_online_worker(&ctx, &mut app);
     assert!(
         app.message.contains("already"),
@@ -2131,8 +2168,8 @@ fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> 
         waits_for_text(&ctx, &mut app, "STM32F103R8Tx")?,
         "the offline cache should still list the STM32 part"
     );
-    let chip = online_part(&app, "STM32F103R8Tx")?;
-    app.import_online_for_test(&ctx, &chip);
+    const STM32_CARD: &str = "button:STM#F#R#Tx, Open library \u{b7} CC-BY-SA #.#";
+    import_open_library_card(&ctx, &mut app, STM32_CARD)?;
     wait_online_worker(&ctx, &mut app);
     assert!(
         app.message.contains("no connection") || app.message.contains("not saved"),
@@ -2156,8 +2193,7 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
         !paints_text(&ctx, &mut app, "Imported")?,
         "a different part with the same symbol name is not treated as imported"
     );
-    let part = online_part(&app, "R_Small")?;
-    app.import_online_for_test(&ctx, &part);
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
     wait_online_worker(&ctx, &mut app);
     assert!(
         app.dock_import_conflict_open(),
@@ -2175,6 +2211,60 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
     assert!(
         names.iter().any(|n| n == "R_2"),
         "keep both adds the part under a new name: {names:?}"
+    );
+    let _ = shared;
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_replaces_a_part_when_importing_over_a_taken_name() -> Result<(), String> {
+    let (shared, mut app, ctx) = open_online_library("replace-clash")?;
+    let mut other = authoring::new_symbol();
+    other.name = "R".into();
+    other.description = "placeholder".into();
+    other.pins = vec![];
+    app.run("library.symbol.upsert", json!({"definition": other}));
+    search_open_library(&ctx, &mut app, "resistor")?;
+    assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
+    wait_online_worker(&ctx, &mut app);
+    assert!(app.dock_import_conflict_open());
+    tap_id(&ctx, &mut app, "button:Replace")?;
+    wait_online_worker(&ctx, &mut app);
+    let r = app
+        .project
+        .library
+        .symbols
+        .iter()
+        .find(|s| s.name == "R")
+        .ok_or("the library should still hold R")?;
+    assert_ne!(
+        r.description, "placeholder",
+        "replace overwrites the existing symbol"
+    );
+    let _ = shared;
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_cancels_import_when_a_part_name_is_taken() -> Result<(), String> {
+    let (shared, mut app, ctx) = open_online_library("cancel-clash")?;
+    let mut other = authoring::new_symbol();
+    other.name = "R".into();
+    other.description = "stays".into();
+    other.pins = vec![];
+    app.run("library.symbol.upsert", json!({"definition": other}));
+    let library_before = app.project.library.clone();
+    search_open_library(&ctx, &mut app, "resistor")?;
+    assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
+    wait_online_worker(&ctx, &mut app);
+    assert!(app.dock_import_conflict_open());
+    tap_id(&ctx, &mut app, "button:Cancel")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.project.library.symbols, library_before.symbols,
+        "cancel leaves the project library unchanged"
     );
     let _ = shared;
     Ok(())

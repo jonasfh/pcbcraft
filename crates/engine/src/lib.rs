@@ -96,6 +96,17 @@ pub enum Error {
     Invalid(String),
     #[error("stale revision: expected {expected}, current {current}")]
     Stale { expected: u64, current: u64 },
+    #[error(
+        "a different {what} named {name} is already in the project library; \
+         choose replace to overwrite it or keep_both to add this one under a new name"
+    )]
+    ImportNameConflict { what: String, name: String },
+}
+impl Error {
+    /// True when `library.import_online` refused because the name is taken.
+    pub fn import_name_conflict(&self) -> bool {
+        matches!(self, Error::ImportNameConflict { .. })
+    }
 }
 impl From<String> for Error {
     fn from(s: String) -> Self {

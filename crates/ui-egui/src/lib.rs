@@ -8723,6 +8723,7 @@ impl App {
         self.browser_recovery_banner(ui);
         self.footer(ui);
         self.renumber_window(&ctx);
+        self.dock_import_conflict_frame(&ctx);
         self.rules_dialog_window(&ctx);
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);

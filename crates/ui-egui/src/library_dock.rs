@@ -740,7 +740,6 @@ impl App {
         {
             self.change_tab(Tab::Library);
         }
-        self.dock_import_conflict_window(ui.ctx());
     }
 
     /// Source and licence lines recorded with parts fetched from open libraries.
@@ -2681,18 +2680,46 @@ impl App {
         });
     }
 
+    /// Paint the import name-clash window from the top-level frame loop.
+    pub(crate) fn dock_import_conflict_frame(&mut self, ctx: &egui::Context) {
+        self.dock_import_conflict_window(ctx);
+    }
+
     /// Run `library.import_online`, or ask what to do when the name is taken.
     fn dock_run_import_online(&mut self, sku: &str, params: Value) {
         let name = Self::dock_import_name(&params).to_owned();
-        let result = self.run_and_keep("library.import_online", params.clone());
-        if result.is_null() {
-            let err = self.message.clone();
-            if err.contains("choose replace") || err.contains("keep_both") {
+        let outcome = self
+            .session
+            .lock()
+            .map_err(|_| {
+                pcbcraft_engine::Error::Invalid(t!("dialogs.run_and_keep.session_unavailable"))
+            })
+            .and_then(|mut s| {
+                s.execute(
+                    "library.import_online",
+                    params.clone(),
+                    Some(self.revision),
+                )
+            });
+        let result = match outcome {
+            Ok(v) => v.pointer("/result").cloned().unwrap_or(Value::Null),
+            Err(e) if e.import_name_conflict() => {
                 self.dock.import_conflict = Some((sku.to_owned(), params));
                 self.message = t!("library.dock.import_conflict.hint", name = name);
+                return;
             }
+            Err(e) => {
+                self.message = e.to_string();
+                return;
+            }
+        };
+        if result.is_null() {
             return;
         }
+        self.message = t!(
+            "dialogs.run_and_keep.command_reported",
+            command = "library.import_online"
+        );
         self.refresh();
         self.dock
             .online_import_params
