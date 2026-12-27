@@ -118,6 +118,7 @@ fn native_prefers_reduced_motion() -> bool {
         .split_whitespace()
         .filter_map(|pair| u8::from_str_radix(pair, 16).ok())
         .collect();
+    // First-byte bit 0x02 is menu animation in UserPreferencesMask; clear means less motion.
     bytes.first().is_some_and(|b| b & 0x02 == 0)
 }
 
@@ -170,6 +171,7 @@ pub(crate) fn wheel_zoom_delta(ui: &Ui, reduced: bool) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use super::{clear_reduced_motion_reader, reduced_motion_reader_scope};
     use crate::Preferences;
 
     #[test]
