@@ -15,7 +15,6 @@ fn near(got: f64, want: f64) -> Result<(), String> {
 }
 
 #[test]
-#[ignore = "built in SIM-0-02, #473"]
 fn wave_roundtrips_three_samples() -> Result<(), String> {
     let wave = three()?;
     for (t, v) in [(0.0, 0.0), (1e-3, 1.0), (2e-3, 2.0), (0.5e-3, 0.5)] {
@@ -32,7 +31,6 @@ fn wave_roundtrips_three_samples() -> Result<(), String> {
 }
 
 #[test]
-#[ignore = "built in SIM-0-02, #473"]
 fn wave_refuses_decreasing_time() -> Result<(), String> {
     let why = Waveform::listed("v", "V", vec![0.0, 2.0, 1.0], vec![0.0; 3])
         .err()
@@ -47,7 +45,6 @@ fn wave_refuses_decreasing_time() -> Result<(), String> {
 }
 
 #[test]
-#[ignore = "built in SIM-0-02, #473"]
 fn wave_refuses_nan() -> Result<(), String> {
     let why = Waveform::listed("v", "V", vec![0.0, 1.0], vec![0.0, f64::NAN])
         .err()
@@ -62,7 +59,6 @@ fn wave_refuses_nan() -> Result<(), String> {
 }
 
 #[test]
-#[ignore = "built in SIM-0-02, #473"]
 fn wave_refuses_over_bound() -> Result<(), String> {
     let mut wave = Waveform::uniform("v", "V", 0.0, 1.0, vec![0.0; MAX_SAMPLES])?;
     let why = wave

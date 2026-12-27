@@ -207,8 +207,73 @@ impl Waveform {
     ///   1e-9 of the whole span counts as the end sample, so rounding cannot refuse an end.
     /// - An empty waveform is an error.
     pub fn value_at(&self, t: f64) -> Result<f64, String> {
-        let _ = (self, t);
-        Err("not built yet: SIM-0-02 (#473)".to_string())
+        let n = self.values.len();
+        if n == 0 {
+            return Err(format!("waveform {} has no samples", self.name));
+        }
+        if !t.is_finite() {
+            return Err(format!(
+                "waveform {} needs a finite time",
+                self.name
+            ));
+        }
+        let first = self.time(0).ok_or_else(|| {
+            format!("waveform {} has no samples", self.name)
+        })?;
+        let last = self.time(n - 1).ok_or_else(|| {
+            format!("waveform {} has no samples", self.name)
+        })?;
+        let span = last - first;
+        if t < first {
+            return Err(format!(
+                "waveform {} has no sample at time {t}",
+                self.name
+            ));
+        }
+        let end_slack = 1e-9 * span;
+        if t > last {
+            if t > last + end_slack {
+                return Err(format!(
+                    "waveform {} has no sample at time {t}",
+                    self.name
+                ));
+            }
+            return Ok(self.values[n - 1]);
+        }
+        let mut i = 0;
+        while i < n {
+            let ti = self.time(i).ok_or_else(|| {
+                format!("waveform {} has no sample at index {i}", self.name)
+            })?;
+            if ti < t {
+                i += 1;
+                continue;
+            }
+            if ti == t {
+                while i + 1 < n {
+                    let next = self.time(i + 1).ok_or_else(|| {
+                        format!("waveform {} has no sample at index {}", self.name, i + 1)
+                    })?;
+                    if next == ti {
+                        i += 1;
+                    } else {
+                        break;
+                    }
+                }
+                return Ok(self.values[i]);
+            }
+            if i == 0 {
+                return Ok(self.values[0]);
+            }
+            let t0 = self.time(i - 1).ok_or_else(|| {
+                format!("waveform {} has no sample at index {}", self.name, i - 1)
+            })?;
+            let v0 = self.values[i - 1];
+            let v1 = self.values[i];
+            let frac = (t - t0) / (ti - t0);
+            return Ok(v0 + frac * (v1 - v0));
+        }
+        Ok(self.values[n - 1])
     }
 
     /// A uniform copy of `n` samples at `t0`, `t0 + dt` and so on, each read with
@@ -218,8 +283,21 @@ impl Waveform {
     /// - Keeps the name and unit.
     /// - Refuses `dt` not above zero, `n` over `MAX_SAMPLES` and any time `value_at` refuses.
     pub fn resample(&self, t0: f64, dt: f64, n: usize) -> Result<Waveform, String> {
-        let _ = (self, t0, dt, n);
-        Err("not built yet: SIM-0-02 (#473)".to_string())
+        if !t0.is_finite() || !dt.is_finite() || dt <= 0.0 {
+            return Err(format!(
+                "waveform {} needs a finite start and a step above zero",
+                self.name
+            ));
+        }
+        if n > MAX_SAMPLES {
+            return Err(over_bound(&self.name));
+        }
+        let mut values = Vec::with_capacity(n);
+        for k in 0..n {
+            let t = t0 + k as f64 * dt;
+            values.push(self.value_at(t)?);
+        }
+        Waveform::uniform(&self.name, &self.unit, t0, dt, values)
     }
 }
 
