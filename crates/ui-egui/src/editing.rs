@@ -152,7 +152,13 @@ impl App {
                 .labels
                 .iter()
                 .find(|l| l.id == id)
-                .map(|l| around(l.position, 1.5));
+                .map(|l| around(l.position, 1.5))
+                .or_else(|| {
+                    p.ports
+                        .iter()
+                        .find(|q| q.id == id)
+                        .map(|q| around(q.position, 1.5))
+                });
         }
         if let Some(f) = p.footprint(id) {
             return Some(around(f.position, reach_of(&f.drawing_points(p))));
@@ -177,6 +183,22 @@ impl App {
         if let Some(t) = b.texts.iter().find(|t| t.id == id) {
             return Some(around(t.position, t.size.max(1.0)));
         }
+        if let Some(f) = b.fiducials.iter().find(|f| f.id == id) {
+            return Some(around(f.position, f.diameter / 2.0));
+        }
+        if let Some(t) = b.netties.iter().find(|t| t.id == id) {
+            return Some(around(t.position, t.diameter));
+        }
+        if let Some(d) = b.datums.iter().find(|d| d.id == id) {
+            return Some(around(p.datum_position(d), 0.5));
+        }
+        if let Some(a) = b.rule_areas.iter().find(|a| a.id == id) {
+            let r = &a.region;
+            return Some((
+                Point::new(r.x, r.y),
+                Point::new(r.x + r.width, r.y + r.height),
+            ));
+        }
         p.graphics
             .iter()
             .find(|g| g.id == id && g.layer == "board")
@@ -196,6 +218,7 @@ impl App {
             candidates.extend(p.components.iter().map(|c| c.id));
             candidates.extend(p.graphics.iter().map(|g| g.id));
             candidates.extend(p.labels.iter().map(|l| l.id));
+            candidates.extend(p.ports.iter().map(|q| q.id));
         } else {
             let board = &p.board;
             candidates.extend(board.footprints.iter().map(|f| f.id));
@@ -205,6 +228,10 @@ impl App {
             candidates.extend(board.cutouts.iter().map(|c| c.id));
             candidates.extend(board.holes.iter().map(|h| h.id));
             candidates.extend(board.texts.iter().map(|t| t.id));
+            candidates.extend(board.fiducials.iter().map(|f| f.id));
+            candidates.extend(board.netties.iter().map(|t| t.id));
+            candidates.extend(board.datums.iter().map(|d| d.id));
+            candidates.extend(board.rule_areas.iter().map(|a| a.id));
             candidates.extend(
                 p.graphics
                     .iter()
@@ -314,13 +341,78 @@ impl App {
         self.selection_message();
     }
 
-    /// Where a part sits before a drag moves it.
+    /// Where an object sits before a drag moves it: the point the drag
+    /// carries, snapped as the pointer goes.
     pub(super) fn drag_origin(&self, id: Id) -> Option<Point> {
         let view = self.sheet_view();
         let p: &Project = &view;
+        let b = &p.board;
         p.component(id)
             .and_then(|c| c.unit_placement(self.selected_unit).map(|p| p.0))
             .or_else(|| p.footprint(id).map(|f| f.position))
+            .or_else(|| b.holes.iter().find(|h| h.id == id).map(|h| h.position))
+            .or_else(|| b.cutouts.iter().find(|c| c.id == id).map(|c| c.center))
+            .or_else(|| b.fiducials.iter().find(|f| f.id == id).map(|f| f.position))
+            .or_else(|| b.netties.iter().find(|t| t.id == id).map(|t| t.position))
+            .or_else(|| {
+                b.datums
+                    .iter()
+                    .find(|d| d.id == id)
+                    .map(|d| p.datum_position(d))
+            })
+            .or_else(|| b.vias.iter().find(|v| v.id == id).map(|v| v.position))
+            .or_else(|| b.texts.iter().find(|t| t.id == id).map(|t| t.position))
+            .or_else(|| {
+                b.zones
+                    .iter()
+                    .find(|z| z.id == id)
+                    .and_then(|z| z.outline.first().copied())
+            })
+            .or_else(|| {
+                b.rule_areas
+                    .iter()
+                    .find(|a| a.id == id)
+                    .map(|a| Point::new(a.region.x, a.region.y))
+            })
+            .or_else(|| {
+                p.graphics
+                    .iter()
+                    .find(|g| g.id == id)
+                    .and_then(|g| g.points.first().copied())
+            })
+            .or_else(|| p.ports.iter().find(|q| q.id == id).map(|q| q.position))
+    }
+
+    /// `ids` with the rest of any drawing group they belong to, so the lines
+    /// and the figure of a dimension move as one.
+    fn with_group_members(&self, ids: Vec<Id>) -> Vec<Id> {
+        let mut all: Vec<Id> = vec![];
+        for id in ids {
+            let group = self
+                .project
+                .graphic_groups
+                .iter()
+                .find(|g| g.graphics.contains(&id));
+            for member in group.map_or_else(|| vec![id], |g| g.graphics.clone()) {
+                if !all.contains(&member) {
+                    all.push(member);
+                }
+            }
+        }
+        all
+    }
+
+    /// Move one object that is not a part by (dx, dy). A refusal, such as a
+    /// lock, is shown with its reason.
+    pub(super) fn nudge_item(&mut self, id: Id, dx: f64, dy: f64) {
+        if dx == 0.0 && dy == 0.0 {
+            return;
+        }
+        if self.with_group_members(vec![id]).len() > 1 {
+            self.move_selection(dx, dy);
+        } else {
+            self.run("object.nudge", json!({"id":id,"dx":dx,"dy":dy}));
+        }
     }
 
     /// The commands that slide the selection by (dx, dy), leaving out objects
@@ -329,7 +421,7 @@ impl App {
         let Ok(session) = self.session.lock() else {
             return vec![];
         };
-        self.selection()
+        self.with_group_members(self.selection())
             .into_iter()
             .filter_map(|id| {
                 let (command, params) = if let Some(c) = self.project.component(id) {
@@ -349,10 +441,20 @@ impl App {
 
     /// The commands a drag of `id` to `at` runs when the pointer lets go.
     fn drag_moves(&self, id: Id, at: Point) -> Vec<pcbcraft_engine::Command> {
-        if self.selection().len() > 1
+        let part = self.project.footprint(id).is_some() || self.project.component(id).is_some();
+        if (self.selection().len() > 1 || self.with_group_members(vec![id]).len() > 1)
             && let Some(origin) = self.drag_origin(id)
         {
             return self.selection_moves(at.x - origin.x, at.y - origin.y);
+        }
+        if !part {
+            let Some(origin) = self.drag_origin(id) else {
+                return vec![];
+            };
+            return vec![pcbcraft_engine::Command {
+                command: "object.nudge".into(),
+                params: json!({"id":id,"dx":at.x - origin.x,"dy":at.y - origin.y}),
+            }];
         }
         let mut params = json!({"id":id,"position":self.item_to_page(id, at)});
         if self.project.component(id).is_some() {

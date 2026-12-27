@@ -685,7 +685,7 @@ pub const ROWS: &[Row] = &[
     row(
         TK::Select,
         None,
-        &[T::Part, T::Via, T::NetLabel],
+        &[T::Part, T::Via, T::NetLabel, T::Junction, T::Port, T::Other],
         Drag,
         None,
         CA::MovePart,

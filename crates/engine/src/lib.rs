@@ -4711,7 +4711,8 @@ struct BoardClearanceParams {
     clearance: f64,
 }
 /// Move one object by (dx, dy) millimetres: a part, footprint, track, via,
-/// zone, cutout, datum, board text, drawn graphic or schematic label. Shared by `object.nudge`
+/// zone, cutout, mounting hole, assembly mark, net tie, rule area, datum, board
+/// text, drawn graphic, schematic label or port. Shared by `object.nudge`
 /// and `object.group_translate` so both honour the same lock and range rules.
 ///
 /// # Rules
@@ -4825,6 +4826,45 @@ fn translate_object(p: &mut Project, id: Id, dx: f64, dy: f64) -> Result<(), Err
             return Err(Error::Invalid("nudged position is out of range".into()));
         }
         t.position = position;
+        return Ok(());
+    }
+    let moved = |pt: Point| {
+        let to = shift(pt);
+        if to.valid() {
+            Ok(to)
+        } else {
+            Err(Error::Invalid("nudged position is out of range".into()))
+        }
+    };
+    if let Some(h) = p.board.holes.iter_mut().find(|h| h.id == id) {
+        let (position, end) = (moved(h.position)?, h.end.map(moved).transpose()?);
+        (h.position, h.end) = (position, end);
+        return Ok(());
+    }
+    if let Some(f) = p.board.fiducials.iter_mut().find(|f| f.id == id) {
+        f.position = moved(f.position)?;
+        return Ok(());
+    }
+    if let Some(t) = p.board.netties.iter_mut().find(|t| t.id == id) {
+        t.position = moved(t.position)?;
+        return Ok(());
+    }
+    if let Some(a) = p.board.rule_areas.iter_mut().find(|a| a.id == id) {
+        if a.footprint_ref.is_some() {
+            return Err(Error::Invalid(
+                "the area is attached to a part and moves with it".into(),
+            ));
+        }
+        let corner = moved(Point::new(a.region.x, a.region.y))?;
+        moved(Point::new(
+            a.region.x + a.region.width,
+            a.region.y + a.region.height,
+        ))?;
+        (a.region.x, a.region.y) = (corner.x, corner.y);
+        return Ok(());
+    }
+    if let Some(q) = p.ports.iter_mut().find(|q| q.id == id) {
+        q.position = moved(q.position)?;
         return Ok(());
     }
     Err(missing())

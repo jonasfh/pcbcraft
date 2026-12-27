@@ -103,6 +103,8 @@ A free pad is an ordinary part, so clearance checks, net connectivity, Gerber, d
 
 Tracks and vias joined to a pad follow it when its part is moved, dragged, nudged, rotated, mirrored, flipped, aligned, snapped, docked or moved in a group, in the same undo step. While you drag, every picked part and its tracks are drawn where they will land; Escape puts them back.
 
+Mounting holes, cut-outs, assembly marks, net ties, datums, text, drawn shapes and dimensions are dragged the same way as parts, and each drag is one undo step. A copper pour or a keepout covers an area, so click it first and then drag; a drag on one that is not picked draws a selection box. A part that is a single pad moves once it is selected. A locked item stays and the status line says why.
+
 - Only the run that reaches a moved pad is laid again, with 45 degree bends and around other nets. Copper between parts that moved the same way keeps its shape.
 - A via inside a pad moves with the pad. A surface pad that changes side gets a via in the pad.
 - Locked and curved tracks do not change; new copper leads from them to the pad.

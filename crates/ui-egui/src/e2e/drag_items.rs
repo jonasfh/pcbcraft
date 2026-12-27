@@ -1,0 +1,387 @@
+//! Every placed item is taken hold of with the pointer, dragged, and put back
+//! by one undo (#1198).
+
+use super::super::*;
+use super::modifiers::{click, drag, screen_of};
+use super::support::*;
+use egui::Modifiers;
+use pcbcraft_geom::Point;
+
+const DX: f64 = 6.0;
+const DY: f64 = 4.0;
+
+fn pt(x: f64, y: f64) -> Point {
+    Point::new(x, y)
+}
+
+/// An empty design with the items `build` asks for, shown on `tab`.
+fn bench(tab: Tab, build: &[(&str, serde_json::Value)]) -> Result<(App, egui::Context), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    for (command, params) in build {
+        let before = app.revision;
+        app.run(command, params.clone());
+        if app.revision == before {
+            return Err(format!("{command}: {}", app.message));
+        }
+    }
+    app.change_tab(tab);
+    app.needs_fit = true;
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    }
+    app.finish_board_check();
+    Ok((app, ctx))
+}
+
+fn net(name: &str) -> (&'static str, serde_json::Value) {
+    ("net.create", json!({"name": name}))
+}
+
+fn net_id(name: &str) -> Result<Id, String> {
+    // Nets are the first objects of a bench, so their ids are known.
+    let (app, _) = bench(Tab::Pcb, &[net(name)])?;
+    app.project
+        .nets
+        .first()
+        .map(|n| n.id)
+        .ok_or_else(|| "net".into())
+}
+
+fn move_by(ctx: &egui::Context, app: &mut App, grab: Point) {
+    let from = screen_of(app, grab);
+    let to = screen_of(app, pt(grab.x + DX, grab.y + DY));
+    drag(ctx, app, from, to, Modifiers::NONE);
+}
+
+fn undo(app: &mut App) -> Result<(), String> {
+    app.session
+        .lock()
+        .map_err(|_| "session lock")?
+        .undo()
+        .map_err(|e| e.to_string())?;
+    app.refresh();
+    Ok(())
+}
+
+/// Drag from `grab` and check that `anchor` went with the pointer, and that
+/// one undo puts it back.
+fn dragged(
+    ctx: &egui::Context,
+    app: &mut App,
+    grab: Point,
+    anchor: impl Fn(&Project) -> Option<Point>,
+) -> Result<(), String> {
+    let was = anchor(&app.project).ok_or("the item should be there")?;
+    move_by(ctx, app, grab);
+    let now = anchor(&app.project).ok_or("the item should remain")?;
+    let want = pt(was.x + DX, was.y + DY);
+    assert!(
+        now.distance(want) < 0.8,
+        "moved from {was:?} to {now:?}, wanted {want:?}: {}",
+        app.message
+    );
+    undo(app)?;
+    assert_eq!(anchor(&app.project), Some(was), "one undo puts it back");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_drags_a_mounting_hole() -> Result<(), String> {
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[(
+            "board.hole_place",
+            json!({"position":pt(20.0, 15.0),"diameter":3.2}),
+        )],
+    )?;
+    dragged(&ctx, &mut app, pt(20.0, 15.0), |p| {
+        p.board.holes.first().map(|h| h.position)
+    })
+}
+
+#[test]
+fn a_newcomer_drags_a_cut_out() -> Result<(), String> {
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[(
+            "board.cutout.add",
+            json!({"center":pt(20.0, 15.0),"radius":3.0}),
+        )],
+    )?;
+    dragged(&ctx, &mut app, pt(23.0, 15.0), |p| {
+        p.board.cutouts.first().map(|c| c.center)
+    })
+}
+
+#[test]
+fn a_newcomer_drags_an_assembly_mark() -> Result<(), String> {
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[(
+            "board.fiducial_place",
+            json!({"position":pt(20.0, 15.0),"diameter":1.0}),
+        )],
+    )?;
+    dragged(&ctx, &mut app, pt(20.0, 15.0), |p| {
+        p.board.fiducials.first().map(|f| f.position)
+    })
+}
+
+#[test]
+fn a_newcomer_drags_a_net_tie() -> Result<(), String> {
+    let a = net_id("A")?;
+    let (mut app, ctx) = bench(Tab::Pcb, &[net("A"), net("B")])?;
+    let b = app
+        .project
+        .nets
+        .iter()
+        .map(|n| n.id)
+        .find(|n| *n != a)
+        .ok_or("two nets")?;
+    app.run(
+        "board.nettie_place",
+        json!({"net_a":a,"net_b":b,"position":pt(20.0, 15.0),"diameter":1.5}),
+    );
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    dragged(&ctx, &mut app, pt(20.0, 15.0), |p| {
+        p.board.netties.first().map(|t| t.position)
+    })
+}
+
+#[test]
+fn a_newcomer_drags_a_datum() -> Result<(), String> {
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[(
+            "board.datum_add",
+            json!({"name":"D1","position":pt(20.0, 15.0)}),
+        )],
+    )?;
+    dragged(&ctx, &mut app, pt(20.0, 15.0), |p| {
+        p.board.datums.first().map(|d| d.position)
+    })
+}
+
+#[test]
+fn a_newcomer_drags_a_via() -> Result<(), String> {
+    let gnd = net_id("GND")?;
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[
+            net("GND"),
+            ("via.place", json!({"net":gnd,"position":pt(20.0, 15.0)})),
+        ],
+    )?;
+    dragged(&ctx, &mut app, pt(20.0, 15.0), |p| {
+        p.board.vias.first().map(|v| v.position)
+    })
+}
+
+#[test]
+fn a_newcomer_drags_board_text() -> Result<(), String> {
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[(
+            "text.place",
+            json!({"text":"HELLO","position":pt(20.0, 15.0),"size":2.0}),
+        )],
+    )?;
+    dragged(&ctx, &mut app, pt(21.0, 16.0), |p| {
+        p.board.texts.first().map(|t| t.position)
+    })
+}
+
+#[test]
+fn a_newcomer_drags_a_drawn_shape() -> Result<(), String> {
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[(
+            "graphic.add",
+            json!({"layer":"board","shape":"rect","width":0.15,"sublayer":"F.SilkS",
+                   "points":[pt(14.0, 12.0), pt(24.0, 20.0)]}),
+        )],
+    )?;
+    dragged(&ctx, &mut app, pt(19.0, 12.0), |p| {
+        p.graphics.first().and_then(|g| g.points.first().copied())
+    })
+}
+
+#[test]
+fn a_newcomer_drags_a_dimension_and_all_of_it_moves() -> Result<(), String> {
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[(
+            "dimension.add",
+            json!({"layer":"board","start":pt(12.0, 12.0),"end":pt(28.0, 12.0),"offset":4.0}),
+        )],
+    )?;
+    let was = app.project.graphics.clone();
+    let grab = was
+        .iter()
+        .find(|g| g.points.len() == 2 && (g.points[0].y - g.points[1].y).abs() < 1e-6)
+        .map(|g| pt(g.points[0].x + 4.0, g.points[0].y))
+        .ok_or("the dimension line")?;
+    move_by(&ctx, &mut app, grab);
+    for (old, new) in was.iter().zip(&app.project.graphics) {
+        assert!(
+            new.points[0].distance(pt(old.points[0].x + DX, old.points[0].y + DY)) < 0.8,
+            "every piece moves: {old:?} {new:?}: {}",
+            app.message
+        );
+    }
+    undo(&mut app)?;
+    assert_eq!(app.project.graphics, was, "one undo puts it back");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_picks_a_keepout_and_drags_it() -> Result<(), String> {
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[(
+            "rules.area_add",
+            json!({"keepout":true,"clearance":0.1,"x":14.0,"y":12.0,"width":10.0,"height":8.0}),
+        )],
+    )?;
+    let inside = pt(19.0, 16.0);
+    let at = screen_of(&app, inside);
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    assert!(app.selected.is_some(), "a click picks the area");
+    dragged(&ctx, &mut app, inside, |p| {
+        p.board
+            .rule_areas
+            .first()
+            .map(|a| pt(a.region.x, a.region.y))
+    })
+}
+
+#[test]
+fn a_newcomer_drags_a_pour_only_once_it_is_picked() -> Result<(), String> {
+    let gnd = net_id("GND")?;
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[
+            net("GND"),
+            (
+                "zone.place",
+                json!({"net":gnd,"outline":[pt(10.0, 10.0), pt(30.0, 10.0),
+                                            pt(30.0, 26.0), pt(10.0, 26.0)]}),
+            ),
+        ],
+    )?;
+    let was = app.project.board.zones.clone();
+    let inside = pt(18.0, 17.0);
+    move_by(&ctx, &mut app, inside);
+    assert_eq!(app.project.board.zones, was, "an unpicked pour stays put");
+    app.select(None);
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    let at = screen_of(&app, inside);
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    assert_eq!(app.selected, was.first().map(|z| z.id), "a click picks it");
+    dragged(&ctx, &mut app, inside, |p| {
+        p.board
+            .zones
+            .first()
+            .and_then(|z| z.outline.first().copied())
+    })
+}
+
+#[test]
+fn a_newcomer_drags_a_locked_shape_and_is_told_why_it_stays() -> Result<(), String> {
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[(
+            "board.cutout.add",
+            json!({"center":pt(20.0, 15.0),"radius":3.0}),
+        )],
+    )?;
+    let id = app
+        .project
+        .board
+        .cutouts
+        .first()
+        .map(|c| c.id)
+        .ok_or("cut")?;
+    app.run("object.set_locked", json!({"id":id,"locked":true}));
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    let was = app.project.board.cutouts.clone();
+    move_by(&ctx, &mut app, pt(23.0, 15.0));
+    assert_eq!(app.project.board.cutouts, was);
+    assert!(app.message.contains("locked"), "{}", app.message);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_nudges_a_mounting_hole_with_an_arrow_key() -> Result<(), String> {
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[(
+            "board.hole_place",
+            json!({"position":pt(20.0, 15.0),"diameter":3.2}),
+        )],
+    )?;
+    let at = screen_of(&app, pt(20.0, 15.0));
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert_ne!(
+        app.project.board.holes.first().map(|h| h.position),
+        Some(pt(20.0, 15.0)),
+        "{}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_drags_a_port() -> Result<(), String> {
+    let sda = net_id("SDA")?;
+    let (mut app, ctx) = bench(
+        Tab::Schematic,
+        &[
+            net("SDA"),
+            (
+                "schematic.place_port",
+                json!({"name":"SDA","net":sda,"sheet":0,"position":pt(20.0, 15.0)}),
+            ),
+        ],
+    )?;
+    dragged(&ctx, &mut app, pt(20.0, 15.0), |p| {
+        p.ports.first().map(|q| q.position)
+    })
+}
+
+#[test]
+fn a_newcomer_drags_a_junction() -> Result<(), String> {
+    let sda = net_id("SDA")?;
+    let (mut app, ctx) = bench(
+        Tab::Schematic,
+        &[
+            net("SDA"),
+            (
+                "label.place",
+                json!({"kind":"junction","net":sda,"position":pt(20.0, 15.0)}),
+            ),
+        ],
+    )?;
+    dragged(&ctx, &mut app, pt(20.0, 15.0), |p| {
+        p.labels.first().map(|l| l.position)
+    })
+}
+
+#[test]
+fn a_newcomer_drags_a_shape_drawn_on_the_sheet() -> Result<(), String> {
+    let (mut app, ctx) = bench(
+        Tab::Schematic,
+        &[(
+            "graphic.add",
+            json!({"layer":"schematic","shape":"line",
+                   "points":[pt(14.0, 12.0), pt(24.0, 12.0)]}),
+        )],
+    )?;
+    dragged(&ctx, &mut app, pt(19.0, 12.0), |p| {
+        p.graphics.first().and_then(|g| g.points.first().copied())
+    })
+}

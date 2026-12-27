@@ -152,7 +152,10 @@ impl Project {
         before: &Project,
         mut new_id: impl FnMut() -> Result<Id, String>,
     ) -> Result<(), String> {
-        if self.components == before.components && self.labels == before.labels {
+        if self.components == before.components
+            && self.labels == before.labels
+            && self.ports == before.ports
+        {
             return Ok(());
         }
         let old = anchors(before, true);
