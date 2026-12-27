@@ -1,5 +1,5 @@
-//! Copper and current calculators: trace_width, via_current_resistance,
-//! trace_resistance_drop.
+//! Copper and current calculators: trace_width, via_current_capacity,
+//! via_current_resistance, trace_resistance_drop.
 //!
 //! IPC-2221 constants and the public IPC-2152 1 oz table come from the
 //! source trail in `crates/calc/data/calculators.toml`. The standards
@@ -187,11 +187,28 @@ pub struct ViaCurrentOut {
     pub count: Option<f64>,
 }
 
+/// Ampacity of one plated via barrel for a temperature rise.
+///
+/// # Rules
+/// - IPC-2221 internal constant on the plating annulus; same model as
+///   [`via_current_resistance`].
+/// - Treat the ampacity as within about 10 % of that IPC-2221 curve;
+///   pad spreading and actual plating thickness are not modelled.
+/// # Dependencies
+/// - `crates/calc/src/copper.rs` for [`via_current_resistance`].
+/// # Do not
+/// - Use it for AC or pulsed loads without a separate check.
+pub fn via_current_capacity(a: ViaCurrent) -> Result<f64, Error> {
+    via_current_resistance(a).map(|out| out.current)
+}
+
 /// Current, resistance and parallel count for a plated via.
 ///
 /// # Rules
 /// - Barrel area is the plating annulus; current uses the IPC-2221
 ///   internal constant, the usual via convention.
+/// - Treat ampacity as within about 10 % of IPC-2221; resistance is exact
+///   for the modelled cylinder only.
 /// - count = ceil(target_current / current), present only when asked.
 /// # Dependencies
 /// - `crates/calc/src/lib.rs` for `crate::consts` (RHO_CU, MIL_MM), `crate::num`, `crate::finite`.
