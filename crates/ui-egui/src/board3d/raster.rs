@@ -530,7 +530,7 @@ struct DepthTri {
     clippy::too_many_arguments,
     reason = "depth planning shares scene, camera, supersample size, and id table"
 )]
-fn build_depth_tris(
+fn collect_depth_tris(
     scene: &Scene<'_>,
     mesh: &BoardMesh,
     basis: &Basis,
@@ -655,6 +655,21 @@ fn build_depth_tris(
     planned
 }
 
+fn build_depth_tris(
+    scene: &Scene<'_>,
+    mesh: &BoardMesh,
+    basis: &Basis,
+    sw: usize,
+    sh: usize,
+    focal: f64,
+    cx: f64,
+    cy: f64,
+    ss: usize,
+    table: &mut Vec<(u32, F3)>,
+) -> Vec<DepthTri> {
+    collect_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, true, table)
+}
+
 fn plan_depth_tris(
     scene: &Scene<'_>,
     mesh: &BoardMesh,
@@ -667,7 +682,7 @@ fn plan_depth_tris(
     ss: usize,
     table: &mut Vec<(u32, F3)>,
 ) -> Vec<DepthTri> {
-    build_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, true, table)
+    build_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, table)
 }
 
 fn raster_depth_tris(
@@ -1191,9 +1206,17 @@ mod mark_tests {
             &mut table,
         );
         let culled = table.len();
+        let expected = {
+            let mut alt = Vec::new();
+            build_depth_tris(&scene, &mesh, &basis, sw, sh, focal, cx, cy, ss, &mut alt).len()
+        };
+        assert_eq!(
+            culled, expected,
+            "raster_depth must plan the same triangles as build_depth_tris"
+        );
         let uncull = {
             let mut alt = Vec::new();
-            build_depth_tris(
+            collect_depth_tris(
                 &scene, &mesh, &basis, sw, sh, focal, cx, cy, ss, false, &mut alt,
             )
             .len()
