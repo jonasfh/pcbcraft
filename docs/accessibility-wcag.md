@@ -98,9 +98,9 @@ this issue covers. Workbench docking of the main tabs is tracked in [#203](https
 | --- | --- | --- |
 | Library card onto schematic or board | Library left aside | **Place** on the card, then click the drawing; or **Place on schematic** / **Place on board** in the card menu |
 | Left or right dock width | Aside inner edge | Edit > Preferences > Appearance > Side docks: width in points, or **Wider left** / **Narrower left** / **Wider right** / **Narrower right** |
-| Move a part on the sheet | Schematic or board canvas | Pick tool: click the part, click the destination (same as drag move) |
+| Move a part on the sheet | Schematic or board canvas | **Move** tool (toolbar or handle on the selection): select the part, arm Move, click the destination |
 | Resize a schematic symbol body | Schematic canvas handle | Properties: body width and height fields |
-| Pan the drawing | Canvas | Scroll bars, keyboard pan keys, and the canvas **Fit** control |
+| Pan the drawing | Canvas | Hold **Space** and drag, middle-drag, the scroll wheel (zoom), and the canvas **Fit** control |
 
 ## Desktop equivalents
 

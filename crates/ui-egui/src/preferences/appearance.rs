@@ -228,9 +228,11 @@ impl App {
         let ctx = ui.ctx().clone();
         let window = ctx.content_rect().width();
         let library = self.tab == crate::Tab::Library;
-        let mut right = f64::from(aside::inspector_width(&ctx, window, library));
-        let mut left = f64::from(aside::left_aside_width(&ctx, window, library));
         let rule = aside::aside_widths(window, library);
+        let right_before = f64::from(aside::inspector_width(&ctx, window, library));
+        let left_before = f64::from(aside::left_aside_width(&ctx, window, library));
+        let mut right = right_before;
+        let mut left = left_before;
         card(
             ui,
             &t!("prefs.docks"),
@@ -270,7 +272,8 @@ impl App {
                             }
                             let narrower = t!("prefs.docks.right.narrower");
                             let narrower_tip = t!("prefs.docks.right.narrower.tip");
-                            let narrow_btn = ui.button(&narrower).on_hover_text(narrower_tip.clone());
+                            let narrow_btn =
+                                ui.button(&narrower).on_hover_text(narrower_tip.clone());
                             a11y::name_control(&narrow_btn, &narrower, None);
                             if narrow_btn.clicked() {
                                 right -= f64::from(DOCK_WIDTH_STEP);
@@ -278,7 +281,6 @@ impl App {
                         });
                     },
                 );
-                aside::set_inspector_width(&ctx, window, library, right as f32);
                 let name = t!("prefs.docks.left");
                 form_row(
                     ui,
@@ -312,7 +314,8 @@ impl App {
                             }
                             let narrower = t!("prefs.docks.left.narrower");
                             let narrower_tip = t!("prefs.docks.left.narrower.tip");
-                            let narrow_btn = ui.button(&narrower).on_hover_text(narrower_tip.clone());
+                            let narrow_btn =
+                                ui.button(&narrower).on_hover_text(narrower_tip.clone());
                             a11y::name_control(&narrow_btn, &narrower, None);
                             if narrow_btn.clicked() {
                                 left -= f64::from(DOCK_WIDTH_STEP);
@@ -320,9 +323,15 @@ impl App {
                         });
                     },
                 );
-                aside::set_left_aside_width(&ctx, window, library, left as f32);
             },
         );
+        let width_changed = |before: f64, after: f64| (after - before).abs() >= 0.5;
+        if width_changed(right_before, right) {
+            aside::set_inspector_width(&ctx, window, library, right as f32);
+        }
+        if width_changed(left_before, left) {
+            aside::set_left_aside_width(&ctx, window, library, left as f32);
+        }
     }
 
     fn prefs_board_view(&mut self, ui: &mut egui::Ui) {

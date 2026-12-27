@@ -1255,6 +1255,82 @@ fn a_newcomer_widens_the_right_dock_and_the_canvas_buttons_move_with_it() -> Res
 }
 
 #[test]
+fn a_newcomer_opens_appearance_without_changing_saved_dock_widths() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+
+    let width = 1440.0_f32;
+    let height = 940.0_f32;
+    let ctx = egui::Context::default();
+    let rule = crate::aside::aside_widths(width, false);
+    let dock = (rule.right_default + 48.0).min(rule.right_max);
+    let library_left = (rule.left_default + 52.0).min(rule.left_max);
+    let panel = |width: f32| egui::containers::panel::PanelState {
+        outer_rect: Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, height)),
+    };
+    ctx.data_mut(|d| {
+        d.insert_persisted(egui::Id::new(crate::aside::INSPECTOR_ID), panel(dock));
+        d.insert_persisted(
+            egui::Id::new(crate::aside::LEFT_LIBRARY_ID),
+            panel(library_left),
+        );
+    });
+
+    for _ in 0..5 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(width, height),
+                )),
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        output.textures_delta.clear();
+    }
+    let before_right = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+        .ok_or("the right aside should have a saved width")?;
+    let before_library_left = crate::aside::loaded_panel_width(&ctx, crate::aside::LEFT_LIBRARY_ID)
+        .ok_or("the library left aside should have a saved width")?;
+
+    app.open_preferences(crate::preferences::TAB_APPEARANCE);
+    for _ in 0..8 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    app.prefs_ui.open = false;
+
+    for _ in 0..3 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(width, height),
+                )),
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        output.textures_delta.clear();
+    }
+    let after_right = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+        .ok_or("the right aside should still have a saved width")?;
+    let after_library_left = crate::aside::loaded_panel_width(&ctx, crate::aside::LEFT_LIBRARY_ID)
+        .ok_or("the library left aside should still have a saved width")?;
+    assert!(
+        (after_right - before_right).abs() < 0.5,
+        "opening Appearance must not change the right dock width: before {before_right}, after {after_right}"
+    );
+    assert!(
+        (after_library_left - before_library_left).abs() < 0.5,
+        "opening Appearance on the schematic must not copy the drawing left width onto the library aside: before {before_library_left}, after {after_library_left}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_widens_the_right_dock_without_dragging() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
