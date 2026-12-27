@@ -664,7 +664,7 @@ fn raster_depth_tris(
             if (xr - 0.5).floor() < first as f64 {
                 continue;
             }
-            let row = py * sw;
+            let row = (py - band_y0) * sw;
             for px in first..=last {
                 let iz = (tri.a.2 + tri.dx * (px as f64 + 0.5 - tri.a.0) + tri.dy * (fy - tri.a.1))
                     as f32;
