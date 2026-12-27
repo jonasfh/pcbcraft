@@ -743,52 +743,52 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/ui_kit/checkbox.rs
-    /// - crates/ui-egui/src/icons.rs (`icon_button`; icon `text` for part marking)
+    /// - crates/ui-egui/src/icons.rs (`icon_button_named`; icon `text` for part marking)
     fn view3d_controls(&mut self, ui: &mut egui::Ui) {
         use crate::ui_kit::checkbox::checkbox;
-        egui::ScrollArea::horizontal()
-            .auto_shrink([false, true])
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_space(Self::PAGE_GUTTER);
-                    ui.spacing_mut().item_spacing.x = 12.0;
-                    let v = &mut self.view3d;
-                    ui.label(t!("board.board3d.show_layers"));
-                    for (field, label, tip) in [
-                        (
-                            &mut v.show_bodies,
-                            t!("board.board3d.show_parts"),
-                            t!("board.board3d.show_parts.tip"),
-                        ),
-                        (
-                            &mut v.show_silk,
-                            t!("board.board3d.show_silk"),
-                            t!("board.board3d.show_silk.tip"),
-                        ),
-                        (
-                            &mut v.show_copper,
-                            t!("board.board3d.show_copper"),
-                            t!("board.board3d.show_copper.tip"),
-                        ),
-                        (
-                            &mut v.show_mask,
-                            t!("board.board3d.show_mask"),
-                            t!("board.board3d.show_mask.tip"),
-                        ),
-                    ] {
-                        ui.horizontal(|ui| {
-                            ui.label(label.clone());
-                            checkbox(ui, field, &label, &tip);
-                        });
-                    }
-                    let marking_tip = t!("board.board3d.part_marking.tip");
-                    if crate::icons::icon_button(ui, "text", &marking_tip, v.show_marking).clicked()
-                    {
-                        v.show_marking = !v.show_marking;
-                    }
-                });
-            });
+        ui.add_space(Self::PAGE_GUTTER);
+        ui.spacing_mut().item_spacing.x = 12.0;
+        ui.set_max_width(ui.available_width());
+        ui.horizontal_wrapped(|ui| {
+            ui.label(t!("board.board3d.show_layers"));
+            let v = &mut self.view3d;
+            for (field, label, tip) in [
+                (
+                    &mut v.show_bodies,
+                    t!("board.board3d.show_parts"),
+                    t!("board.board3d.show_parts.tip"),
+                ),
+                (
+                    &mut v.show_silk,
+                    t!("board.board3d.show_silk"),
+                    t!("board.board3d.show_silk.tip"),
+                ),
+                (
+                    &mut v.show_copper,
+                    t!("board.board3d.show_copper"),
+                    t!("board.board3d.show_copper.tip"),
+                ),
+                (
+                    &mut v.show_mask,
+                    t!("board.board3d.show_mask"),
+                    t!("board.board3d.show_mask.tip"),
+                ),
+            ] {
+                checkbox(ui, field, &label, &tip);
+            }
+            let marking_tip = t!("board.board3d.part_marking.tip");
+            if crate::icons::icon_button_named(
+                ui,
+                "text",
+                &t!("board.board3d.part_marking"),
+                &marking_tip,
+                v.show_marking,
+            )
+            .clicked()
+            {
+                v.show_marking = !v.show_marking;
+            }
+        });
     }
 
     /// Turn, Fit and zoom at the lower right of the 3D viewport, and the drag hint.
@@ -828,22 +828,32 @@ impl App {
                     .inner_margin(egui::Margin::same(4))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            if crate::icons::icon_button(
-                                ui,
-                                "rotate",
-                                &t!("workspace.turn.tip"),
-                                false,
-                            )
+                            if {
+                                let r = crate::icons::icon_button_named(
+                                    ui,
+                                    "rotate",
+                                    &t!("workspace.turn"),
+                                    &t!("workspace.turn.tip"),
+                                    false,
+                                );
+                                self.record_icon("board3d-turn", r.rect);
+                                r
+                            }
                             .clicked()
                             {
                                 turn = true;
                             }
-                            if crate::icons::icon_button(
-                                ui,
-                                "zoom-out",
-                                &t!("board.canvas.text2.tip"),
-                                false,
-                            )
+                            if {
+                                let r = crate::icons::icon_button_named(
+                                    ui,
+                                    "zoom-out",
+                                    &t!("board.canvas.zoom_out"),
+                                    &t!("board.canvas.text2.tip"),
+                                    false,
+                                );
+                                self.record_icon("board3d-zoom-out", r.rect);
+                                r
+                            }
                             .clicked()
                             {
                                 zoom_out = true;
@@ -856,22 +866,32 @@ impl App {
                                 .size(12.0),
                             )
                             .on_hover_text(t!("board.footer.zoom_pct.tip"));
-                            if crate::icons::icon_button(
-                                ui,
-                                "zoom-in",
-                                &t!("board.canvas.text.tip"),
-                                false,
-                            )
+                            if {
+                                let r = crate::icons::icon_button_named(
+                                    ui,
+                                    "zoom-in",
+                                    &t!("board.canvas.zoom_in"),
+                                    &t!("board.canvas.text.tip"),
+                                    false,
+                                );
+                                self.record_icon("board3d-zoom-in", r.rect);
+                                r
+                            }
                             .clicked()
                             {
                                 zoom_in = true;
                             }
-                            if crate::icons::icon_button(
-                                ui,
-                                "fit",
-                                &t!("board.board3d.reset_view.tip"),
-                                false,
-                            )
+                            if {
+                                let r = crate::icons::icon_button_named(
+                                    ui,
+                                    "fit",
+                                    &t!("board.board3d.fit_view"),
+                                    &t!("board.board3d.reset_view.tip"),
+                                    false,
+                                );
+                                self.record_icon("board3d-fit", r.rect);
+                                r
+                            }
                             .clicked()
                             {
                                 fit = true;

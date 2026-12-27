@@ -508,7 +508,7 @@ fn a_newcomer_turns_the_3d_view_from_the_layout_toolbar() -> Result<(), String> 
     super::support::tap_id(
         &ctx,
         &mut app,
-        "button:Turn. Turn the board a quarter turn.",
+        "button:Turn",
     )?;
     assert!(
         (app.view3d.yaw - before).abs() > 1e-9,

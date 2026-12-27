@@ -1105,6 +1105,42 @@ fn a_newcomer_hides_the_parts_in_3d_and_sees_only_the_bare_board() -> Result<(),
 }
 
 #[test]
+fn a_newcomer_zooms_the_3d_view_from_the_corner_fab() -> Result<(), String> {
+    let (ctx, mut app, _) = open_3d()?;
+    let before = app.view3d.dist;
+    tap_id(&ctx, &mut app, "button:Zoom in")?;
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let after_in = app.view3d.dist;
+    assert!(
+        (after_in - before).abs() > 1e-6,
+        "Zoom in changes the camera distance"
+    );
+    tap_id(&ctx, &mut app, "button:Zoom out")?;
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        (app.view3d.dist - after_in).abs() > 1e-6,
+        "Zoom out changes the camera distance again"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_toggles_silk_copper_and_mask_in_3d() -> Result<(), String> {
+    let (ctx, mut app, _) = open_3d()?;
+    for label in ["Silk", "Copper", "Mask"] {
+        tap_id(&ctx, &mut app, &format!("checkbox:{label}"))?;
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_reads_the_3d_hint_until_the_first_drag() -> Result<(), String> {
     let (ctx, mut app, _) = open_3d()?;
     assert!(

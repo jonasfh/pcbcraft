@@ -37,8 +37,10 @@ pub const BOX_SIZE: f32 = 16.0;
 /// - Pass an empty `name`.
 pub fn checkbox(ui: &mut Ui, checked: &mut bool, name: &str, tip: &str) -> Response {
     let t = theme::tokens(ui.ctx());
-    let (target, mut response) =
-        ui.allocate_exact_size(Vec2::splat(CONTROL_HEIGHT), Sense::click());
+    let (target, mut response) = ui.allocate_exact_size(
+        Vec2::splat(CONTROL_HEIGHT),
+        Sense::click().union(Sense::focusable_noninteractive()),
+    );
     if response.clicked() {
         *checked = !*checked;
         response.mark_changed();

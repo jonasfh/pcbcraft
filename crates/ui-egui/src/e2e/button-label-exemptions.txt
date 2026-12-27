@@ -13,7 +13,6 @@ button:Collapse Layer # · Top | layers tree row; shorten in a later wording pas
 button:Copper & drill files | manufacture card; shorten in a later wording pass
 button:D#, Green LED top | layers tree row; shorten in a later wording pass
 button:Edit shape in Layout | files card link; shorten in a later wording pass
-button:Front. Look at the board from the front edge. | 3D view preset; shorten in a later wording pass
 button:Graphic # · unit # | symbol editor row; shorten in a later wording pass
 button:Hide Drills and vias | layers tree row; shorten in a later wording pass
 button:Hide Layer # · Bottom | layers tree row; shorten in a later wording pass
@@ -50,11 +49,8 @@ button:Show or hide parts from the libraries installed on this comp | library so
 button:Show or hide the common parts that ship with the app. | library source toggle; shorten in a later wording pass
 button:Show or hide the part number or value printed on the top of * | 3D setting; shorten in a later wording pass
 button:Show or hide the parts saved in this design's own library. | library source toggle; shorten in a later wording pass
-button:Side. Look at the board from the side edge. | 3D view preset; shorten in a later wording pass
 button:Solder mask, shown, unlocked | layers tree row; shorten in a later wording pass
 button:Start from a rectangle | files shape card; shorten in a later wording pass
-button:Top view. Look straight down at the board. | 3D view preset; shorten in a later wording pass
 button:Turn on Open library | library sources card; shorten in a later wording pass
-button:Turn. Turn the board a quarter turn. | 3D toolbar; shorten in a later wording pass
 button:Two layers · #.# mm | settings stackup summary; shorten in a later wording pass
 button:Two layers · thin #.# mm | settings stackup summary; shorten in a later wording pass
