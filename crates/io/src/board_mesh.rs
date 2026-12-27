@@ -1537,8 +1537,8 @@ fn slab_carve_holes(project: &Project) -> Vec<(Vec<Point>, bool)> {
 /// Outer outline of each board surface after cut-outs and through-holes are carved.
 pub fn board_carved_outline_rings(project: &Project) -> Result<Vec<Vec<Point>>, String> {
     project.validate()?;
-    let outline =
-        board_outer_ring(project).ok_or("board outline has no area, so there is nothing to build")?;
+    let outline = board_outer_ring(project)
+        .ok_or("board outline has no area, so there is nothing to build")?;
     Ok(carve(&outline, slab_carve_holes(project))
         .into_iter()
         .map(|(outer, _)| outer)
