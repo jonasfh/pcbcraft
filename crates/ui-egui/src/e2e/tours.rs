@@ -246,7 +246,7 @@ fn a_newcomer_clicks_the_highlighted_control_while_a_tour_step_is_open() -> Resu
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         paints_text(&ctx, &mut app, "Try it")?,
-        "a wait_for step offers Try it instead of Next"
+        "a wait_for step offers Try it"
     );
     let anchor_rect = anchor::lookup(&ctx, target)
         .ok_or_else(|| format!("expected anchor `{target}` while the tour step is open"))?;
@@ -257,6 +257,67 @@ fn a_newcomer_clicks_the_highlighted_control_while_a_tour_step_is_open() -> Resu
         app.tab,
         Tab::Pcb,
         "a click in the spotlight cutout reaches the highlighted Layout tab"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_cannot_press_the_dimmed_app_behind_a_tour_step() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    start_keyboard_probe(&mut app);
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let dimmed = anchor::lookup(&ctx, "shell.tab.layout").ok_or("the Layout tab is an anchor")?;
+    tap_at(&ctx, &mut app, dimmed.center())?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(app.tab, Tab::Schematic, "a click on the dim does nothing");
+    assert!(
+        paints_text(&ctx, &mut app, "Step 1 of 3")?,
+        "the step stays open"
+    );
+    Ok(())
+}
+
+#[test]
+fn tab_and_esc_work_on_a_full_screen_tour_step() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    start_keyboard_probe(&mut app);
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert!(
+        paints_text(&ctx, &mut app, "Step 2 of 3")?,
+        "step two has no target"
+    );
+    for _ in 0..6 {
+        let out = frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        if let Some(name) = a11y::audit::focused_name(&ctx, &out) {
+            assert!(
+                ["Back", "Skip", "Next"].contains(&name.as_str()),
+                "Tab should stay on the tour card buttons, saw {name}"
+            );
+        }
+    }
+    key(&ctx, &mut app, egui::Key::Escape);
+    assert!(
+        !paints_text(&ctx, &mut app, "Step 2 of 3")?,
+        "Esc closes the full screen step"
     );
     Ok(())
 }
