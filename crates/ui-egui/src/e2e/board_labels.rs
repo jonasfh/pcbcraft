@@ -5,6 +5,9 @@
 use super::super::*;
 use super::support::*;
 
+const COURTYARD_MARGIN_MM: f64 = 0.9;
+const BOARD_SPOT: (f64, f64) = (22.0, 22.0);
+
 fn settle_board_shell(ctx: &egui::Context, app: &mut App) {
     app.needs_fit = false;
     for _ in 0..4 {
@@ -13,11 +16,64 @@ fn settle_board_shell(ctx: &egui::Context, app: &mut App) {
     pin_board_view(app, ctx);
 }
 
+fn board_camera(app: &App) -> Camera {
+    Camera {
+        mirror: app.pcb.mirror,
+        turns: app.pcb.turns,
+        up: app.pcb.up,
+        center: app.pcb.center,
+        zoom: app.pcb.zoom,
+    }
+}
+
 fn board_output(app: &mut App, ctx: &egui::Context, zoom: f32, center: Point) -> egui::FullOutput {
     app.pcb.center = center;
     app.pcb.zoom = zoom;
     pin_board_view(app, ctx);
     frame(ctx, app, vec![], egui::Modifiers::NONE)
+}
+
+fn move_board_footprints(app: &mut App, at: Point) -> Result<(), String> {
+    let ids: Vec<Id> = app.project.board.footprints.iter().map(|f| f.id).collect();
+    for id in ids {
+        app.run(
+            "footprint.move",
+            json!({"id": id, "position": {"x": at.x, "y": at.y}}),
+        );
+    }
+    app.refresh();
+    Ok(())
+}
+
+fn courtyard_top_screen_y(
+    footprint: &pcbcraft_doc::Footprint,
+    app: &App,
+) -> Result<f32, String> {
+    let rect = app.canvas_rect;
+    let camera = board_camera(app);
+    let pts: Vec<Point> = footprint
+        .pads
+        .iter()
+        .flat_map(|pad| pad.outline_points())
+        .collect();
+    let first = pts.first().ok_or("the footprint has no pad outline")?;
+    let (mut lo, mut hi) = (*first, *first);
+    for q in &pts {
+        lo = Point::new(lo.x.min(q.x), lo.y.min(q.y));
+        hi = Point::new(hi.x.max(q.x), hi.y.max(q.y));
+    }
+    let top_local = if camera.up {
+        lo.y - COURTYARD_MARGIN_MM
+    } else {
+        hi.y + COURTYARD_MARGIN_MM
+    };
+    let mid_x = (lo.x + hi.x) / 2.0;
+    Ok(camera
+        .screen(
+            footprint.position.offset(Point::new(mid_x, top_local)),
+            rect,
+        )
+        .y)
 }
 
 fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
@@ -38,8 +94,16 @@ fn board_text_rect(app: &App, output: &egui::FullOutput, label: &str) -> Option<
     })
 }
 
-fn board_reference_top(app: &App, output: &egui::FullOutput, label: &str) -> Option<f32> {
-    board_text_rect(app, output, label).map(|rect| rect.min.y)
+fn reference_gap_above_courtyard(
+    app: &App,
+    output: &egui::FullOutput,
+    footprint: &pcbcraft_doc::Footprint,
+    reference: &str,
+) -> Result<f32, String> {
+    let courtyard_top = courtyard_top_screen_y(footprint, app)?;
+    let rect = board_text_rect(app, output, reference)
+        .ok_or_else(|| format!("the reference {reference} is not painted"))?;
+    Ok(courtyard_top - rect.max.y)
 }
 
 fn board_reference_shapes(app: &App, output: &egui::FullOutput) -> Vec<(String, Rect)> {
@@ -81,12 +145,11 @@ fn painted_board_values(app: &App, output: &egui::FullOutput) -> Vec<String> {
         .shapes
         .iter()
         .filter_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if canvas.intersects(text.visual_bounding_rect()) => {
+            egui::Shape::Text(text) if canvas.intersects(text_screen_rect(text)) => {
                 let body = text.galley.text();
-                if body.ends_with('R') && body.chars().any(|c| c.is_ascii_digit()) {
-                    Some(body.to_owned())
-                } else {
-                    None
+                match body {
+                    "1R" | "99R" => Some(body.to_owned()),
+                    _ => None,
                 }
             }
             _ => None,
@@ -94,8 +157,8 @@ fn painted_board_values(app: &App, output: &egui::FullOutput) -> Vec<String> {
         .collect()
 }
 
-fn place_stacked_pair(app: &mut App) -> Point {
-    let center = Point::new(12.0, 12.0);
+fn place_stacked_pair(app: &mut App) -> Result<Point, String> {
+    let at = Point::new(BOARD_SPOT.0, BOARD_SPOT.1);
     app.change_tab(Tab::Pcb);
     app.refresh();
     for (reference, value) in [("R_SHOW", "1R"), ("R_HIDE", "99R")] {
@@ -105,16 +168,17 @@ fn place_stacked_pair(app: &mut App) -> Point {
                 "kind": "resistor",
                 "reference": reference,
                 "value": value,
-                "position": {"x": center.x, "y": center.y},
+                "position": {"x": at.x, "y": at.y},
             }),
         );
     }
     app.run("board.sync", json!({}));
-    app.refresh();
-    center
+    move_board_footprints(app, at)?;
+    Ok(at)
 }
 
-fn fill_stacked_reference_board(app: &mut App) -> Result<(), String> {
+fn fill_stacked_reference_board(app: &mut App) -> Result<Point, String> {
+    let at = Point::new(BOARD_SPOT.0, BOARD_SPOT.1);
     app.change_tab(Tab::Pcb);
     app.refresh();
     for index in 1..=6 {
@@ -124,21 +188,19 @@ fn fill_stacked_reference_board(app: &mut App) -> Result<(), String> {
                 "kind": "resistor",
                 "reference": format!("R{index}"),
                 "value": format!("{index}R"),
-                "position": {"x": 8.0, "y": 8.0},
+                "position": {"x": at.x, "y": at.y},
             }),
         );
     }
     app.run("board.sync", json!({}));
-    app.refresh();
-    app.pcb.center = Point::new(8.0, 8.0);
-    app.pcb.zoom = 24.0;
+    move_board_footprints(app, at)?;
     if app.project.board.footprints.len() < 6 {
         return Err(format!(
             "expected six stacked footprints, got {}",
             app.project.board.footprints.len()
         ));
     }
-    Ok(())
+    Ok(at)
 }
 
 #[test]
@@ -149,22 +211,31 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
     app.refresh();
     app.run(
         "component.add",
-        json!({"kind":"resistor","reference":"R_SCALE","value":"1k","position":{"x":20.0,"y":20.0}}),
+        json!({"kind":"resistor","reference":"R_SCALE","value":"1k","position":{"x":BOARD_SPOT.0,"y":BOARD_SPOT.1}}),
     );
     app.run("board.sync", json!({}));
+    move_board_footprints(&mut app, Point::new(BOARD_SPOT.0, BOARD_SPOT.1))?;
     app.change_tab(Tab::Pcb);
-    let center = Point::new(20.0, 20.0);
+    let center = Point::new(BOARD_SPOT.0, BOARD_SPOT.1);
     app.pcb.center = center;
     settle_board_shell(&ctx, &mut app);
+    let footprint = app
+        .project
+        .board
+        .footprints
+        .first()
+        .ok_or("a footprint exists after sync")?
+        .clone();
     let near = board_output(&mut app, &ctx, 18.0, center);
     let far = board_output(&mut app, &ctx, 7.0, center);
-    let near_top = board_reference_top(&app, &near, "R_SCALE")
-        .ok_or("the reference is not painted at zoom 18")?;
-    let far_top = board_reference_top(&app, &far, "R_SCALE")
-        .ok_or("the reference is not painted at zoom 7")?;
+    let gap_near =
+        reference_gap_above_courtyard(&app, &near, &footprint, "R_SCALE")?;
+    let gap_far = reference_gap_above_courtyard(&app, &far, &footprint, "R_SCALE")?;
+    let font_gap_near = crate::canvas::edge_gap_px(18.0);
+    let font_gap_far = crate::canvas::edge_gap_px(7.0);
     assert!(
-        near_top < far_top - 4.0,
-        "the reference sits farther above the part when zoomed in: {near_top} vs {far_top}"
+        gap_near > gap_far + (font_gap_near - font_gap_far) * 0.5,
+        "the reference keeps more air above the courtyard when zoomed in: {gap_near} vs {gap_far} (font gaps {font_gap_near} vs {font_gap_far})"
     );
     Ok(())
 }
@@ -174,9 +245,8 @@ fn a_newcomer_sees_no_label_collisions_on_dense_board() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     let ctx = egui::Context::default();
-    fill_stacked_reference_board(&mut app)?;
+    let center = fill_stacked_reference_board(&mut app)?;
     settle_board_shell(&ctx, &mut app);
-    let center = Point::new(8.0, 8.0);
     let output = board_output(&mut app, &ctx, 24.0, center);
     let refs = board_reference_shapes(&app, &output);
     assert!(
@@ -198,7 +268,7 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     let ctx = egui::Context::default();
-    let center = place_stacked_pair(&mut app);
+    let center = place_stacked_pair(&mut app)?;
     settle_board_shell(&ctx, &mut app);
     let output = board_output(&mut app, &ctx, 20.0, center);
     let values = painted_board_values(&app, &output);

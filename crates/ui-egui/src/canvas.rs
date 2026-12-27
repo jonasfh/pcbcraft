@@ -148,6 +148,7 @@ mod layout_art;
 /// view controls so they sit inside the margin the rulers leave.
 pub(crate) const RULER_SIZE: f32 = 22.0;
 mod board_labels;
+pub(crate) use board_labels::edge_gap_px;
 pub(crate) mod sheet;
 pub(crate) mod text_style;
 mod underlay;
@@ -3085,12 +3086,12 @@ impl App {
             }
         }
         let label_gap = board_labels::edge_gap_px(camera.zoom);
-        let painted_pad_rects: Vec<Rect> = p
+        let footprint_pad_rects: Vec<(Id, Vec<Rect>)> = p
             .board
             .footprints
             .iter()
             .filter(|f| self.part_pads_shown(f))
-            .flat_map(|f| footprint_pad_screen_rects(f, camera, rect))
+            .map(|f| (f.id, footprint_pad_screen_rects(f, camera, rect)))
             .collect();
         let mut label_work: Vec<(Id, board_labels::PartLabelDraft)> = Vec::new();
         for f in p
@@ -3105,6 +3106,11 @@ impl App {
             let boxes = Self::footprint_boxes(f, rect, camera);
             let (ref_natural, val_natural) =
                 board_part_label_anchors(f, p, boxes.as_ref(), camera, rect, label_gap);
+            let pad_obstacles = footprint_pad_rects
+                .iter()
+                .filter(|(id, _)| *id != f.id)
+                .flat_map(|(_, rects)| rects.iter().copied())
+                .collect();
             label_work.push((
                 f.id,
                 board_labels::PartLabelDraft {
@@ -3112,7 +3118,7 @@ impl App {
                     value: c.value.clone(),
                     ref_natural,
                     val_natural,
-                    pad_rects: Vec::new(),
+                    pad_obstacles,
                 },
             ));
         }
@@ -3122,9 +3128,7 @@ impl App {
                 .iter()
                 .map(|(_, draft)| draft.clone())
                 .collect::<Vec<_>>(),
-            &painted_pad_rects,
             camera.zoom,
-            rect,
         );
         let label_plan: std::collections::HashMap<Id, board_labels::PartLabelPlan> = label_work
             .into_iter()
