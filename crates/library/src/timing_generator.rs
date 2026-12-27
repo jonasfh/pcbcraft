@@ -943,8 +943,8 @@ mod tests {
     }
 
     #[test]
-    fn two_supply_voltages_that_differ_only_by_decimal_placement_get_distinct_names(
-    ) -> Result<(), String> {
+    fn two_supply_voltages_that_differ_only_by_decimal_placement_get_distinct_names()
+    -> Result<(), String> {
         let one_two_five = generate_timing_part(
             TimingKind::Oscillator,
             25e6,
