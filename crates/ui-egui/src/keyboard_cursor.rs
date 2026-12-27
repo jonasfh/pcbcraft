@@ -83,7 +83,7 @@ impl App {
     }
 
     /// True when Layout-tab board keys may run (not the Layers tree or another control).
-    fn layout_board_owns_keyboard(&self, ctx: &egui::Context) -> bool {
+    pub(super) fn layout_board_owns_keyboard(&self, ctx: &egui::Context) -> bool {
         if self.tree.keyboard_focused() {
             return false;
         }
