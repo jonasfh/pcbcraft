@@ -408,6 +408,9 @@ mod tests {
     /// Reset to defaults stays off while another overlay owns the keyboard.
     #[test]
     fn reset_stays_off_while_shortcuts_are_suppressed() {
+        use crate::ui_kit::testing::{click, frame};
+        use egui::pos2;
+
         let ctx = context(true);
         let mut tab = 0;
         let tabs = [TabItem::new("Board", "Board and stackup")];
@@ -420,31 +423,51 @@ mod tests {
             cancel: None,
             primary: ("Done", "Close"),
         };
+        let extra = Some(("Reset to defaults", "Reset the tab"));
+        let draw = |ui: &mut Ui, suppress: bool| {
+            show_with_extra(ui.ctx(), &spec, &mut tab, extra, suppress, |ui| {
+                ui.label("Body");
+            })
+        };
+        frame(&ctx, vec![], |ui| {
+            let _ = draw(ui, true);
+        });
+        let out = frame(&ctx, vec![], |ui| draw(ui, true));
+        let reset_center = out.platform_output.accesskit_update.and_then(|update| {
+            update.nodes.iter().find_map(|(_, node)| {
+                if node.label() != Some("Reset to defaults") {
+                    return None;
+                }
+                node.bounds().map(|bounds| {
+                    pos2(
+                        (bounds.x0 + bounds.x1) as f32 * 0.5,
+                        (bounds.y0 + bounds.y1) as f32 * 0.5,
+                    )
+                })
+            })
+        });
+        let reset_center = match reset_center {
+            Some(center) => center,
+            None => {
+                assert!(false, "Reset to defaults was not in the accessibility tree");
+                pos2(0.0, 0.0)
+            }
+        };
         let mut reset_pressed = false;
-        let _ = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    Vec2::new(800.0, 600.0),
-                )),
-                ..Default::default()
-            },
-            |ui| {
-                (_, reset_pressed) = show_with_extra(
-                    ui.ctx(),
-                    &spec,
-                    &mut tab,
-                    Some(("Reset to defaults", "Reset the tab")),
-                    true,
-                    |ui| {
-                        ui.label("Body");
-                    },
-                );
-            },
-        );
+        frame(&ctx, click(reset_center), |ui| {
+            (_, reset_pressed) = draw(ui, true);
+        });
         assert!(
             !reset_pressed,
             "Reset does not run while shortcuts are suppressed"
+        );
+        reset_pressed = false;
+        frame(&ctx, click(reset_center), |ui| {
+            (_, reset_pressed) = draw(ui, false);
+        });
+        assert!(
+            reset_pressed,
+            "Reset runs when shortcuts are not suppressed and the button is clicked"
         );
     }
 
