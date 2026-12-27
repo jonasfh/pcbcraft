@@ -227,7 +227,10 @@ mod tests {
         for id in ["pic12f675", "lm7805", "ap2112k-33"] {
             assert!(all.iter().any(|x| x == id), "{id} is listed: {all:?}");
         }
-        let found: Vec<String> = builtin_part_rows("7805").into_iter().map(|r| r.id).collect();
+        let found: Vec<String> = builtin_part_rows("7805")
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
         assert_eq!(found, ["lm7805"]);
     }
 }

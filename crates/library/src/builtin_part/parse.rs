@@ -84,7 +84,7 @@ pub struct PackageVariant {
     pub pin: Vec<PackagePin>,
 }
 
-/// Pad arrangement, seen from the top of the board.
+/// Pad arrangement, seen from the top of the board with +y up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LandStyle {
