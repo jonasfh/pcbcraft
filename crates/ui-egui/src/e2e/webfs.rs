@@ -139,6 +139,39 @@ fn a_newcomer_downloads_a_bill_of_materials_in_the_browser() -> Result<(), Strin
     Ok(())
 }
 
+#[test]
+fn a_newcomer_compares_with_a_picked_file_in_the_browser() -> Result<(), String> {
+    let host = Shared::default();
+    let (ctx, mut app) = browser_app(&host);
+    app.tool_call("sample_design", json!({}));
+    let baseline = pcbcraft_io::save_bytes(&app.project)?;
+    let r1_id = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "R1")
+        .ok_or("the worked example should include R1")?
+        .id;
+    app.run("component.value", json!({"id": r1_id, "value": "470"}));
+    host.staged
+        .borrow_mut()
+        .push(("yesterday.pcbcraft".into(), baseline));
+    authoring::tests::tap(&ctx, &mut app, "File")?;
+    authoring::tests::tap(&ctx, &mut app, "Compare with another design\u{2026}")?;
+    let edited = app.project.clone();
+    authoring::tests::tap(&ctx, &mut app, "Choose baseline file\u{2026}")?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        app.compare_tint.contains_key(&r1_id),
+        "the edited part is highlighted: {}",
+        app.message
+    );
+    assert_eq!(app.project, edited, "the open design is not replaced");
+    Ok(())
+}
+
 /// A collection file as bytes: one symbol saved the way Save library writes it.
 fn collection_bytes() -> Result<Vec<u8>, String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
