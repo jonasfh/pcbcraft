@@ -1424,6 +1424,97 @@ fn a_newcomer_widens_the_right_dock_without_dragging() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_tunes_both_side_docks_from_appearance() -> Result<(), String> {
+    let _tall = TallScope::enter();
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+
+    let width = 1440.0_f32;
+    let height = 940.0_f32;
+    let ctx = egui::Context::default();
+    let rule = crate::aside::aside_widths(width, false);
+    for _ in 0..5 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(width, height),
+                )),
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        output.textures_delta.clear();
+    }
+
+    app.open_preferences(crate::preferences::TAB_APPEARANCE);
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+
+    let typed_right = (rule.right_default + 32.0).round() as i32;
+    type_into(
+        &ctx,
+        &mut app,
+        "spinbutton:Right aside width",
+        &typed_right.to_string(),
+    )?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let after_type = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+        .ok_or("the right aside should have a saved width after typing")?;
+    assert!(
+        (after_type - typed_right as f32).abs() < 1.0,
+        "typing the right width should persist: wanted {typed_right}, got {after_type}"
+    );
+
+    authoring::tests::tap(&ctx, &mut app, "Narrower right")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let after_narrow_right = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+        .ok_or("the right aside should still have a saved width")?;
+    assert!(
+        after_narrow_right <= after_type - crate::aside::DOCK_WIDTH_STEP + 1.0,
+        "Narrower right should shrink the dock: {after_type} to {after_narrow_right}"
+    );
+
+    let typed_left = (rule.left_default + 28.0).round() as i32;
+    type_into(
+        &ctx,
+        &mut app,
+        "spinbutton:Left aside width",
+        &typed_left.to_string(),
+    )?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Wider left")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Narrower left")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+
+    app.prefs_ui.open = false;
+    for _ in 0..5 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(width, height),
+                )),
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        output.textures_delta.clear();
+    }
+    let after_left = crate::aside::loaded_panel_width(&ctx, crate::aside::LEFT_ASIDE_ID)
+        .ok_or("the drawing left aside should have a saved width")?;
+    assert!(
+        (after_left - typed_left as f32).abs() < 1.5,
+        "the left dock width should match what was typed after the step buttons: wanted {typed_left}, got {after_left}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_pans_near_the_right_edge_and_the_selection_handles_flip_left() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
