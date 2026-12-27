@@ -25,6 +25,8 @@ struct SolidcraftKeyHint {
     step_mtime_nanos: Option<u128>,
     step_len: Option<u64>,
     sidecar_path: Option<std::path::PathBuf>,
+    /// When false, the stub is a native design and STEP neighbours are ignored for the hint.
+    tracks_step_sidecar: bool,
     key: ModelCacheKey,
 }
 
@@ -226,28 +228,32 @@ impl ModelCache {
             && h.len == meta.len()
             && h.mtime_nanos == mtime_nanos
         {
-            let step_ok = match (&h.sidecar_path, h.step_mtime_nanos, h.step_len) {
-                (Some(sidecar), Some(step_mtime), Some(step_len)) => std::fs::metadata(sidecar)
-                    .ok()
-                    .and_then(|meta| {
-                        let len = meta.len();
-                        let mtime = meta.modified().ok().and_then(|t| {
-                            t.duration_since(std::time::UNIX_EPOCH)
-                                .ok()
-                                .map(|d| d.as_nanos())
+            let step_ok = if !h.tracks_step_sidecar {
+                true
+            } else {
+                match (&h.sidecar_path, h.step_mtime_nanos, h.step_len) {
+                    (Some(sidecar), Some(step_mtime), Some(step_len)) => std::fs::metadata(sidecar)
+                        .ok()
+                        .and_then(|meta| {
+                            let len = meta.len();
+                            let mtime = meta.modified().ok().and_then(|t| {
+                                t.duration_since(std::time::UNIX_EPOCH)
+                                    .ok()
+                                    .map(|d| d.as_nanos())
+                            });
+                            mtime.map(|m| (m, len))
+                        })
+                        .is_some_and(|(m, l)| m == step_mtime && l == step_len),
+                    (None, None, None) => {
+                        let p = std::path::Path::new(path);
+                        let default = p.parent().and_then(|dir| {
+                            p.file_stem()
+                                .map(|stem| dir.join(format!("{}.step", stem.to_string_lossy())))
                         });
-                        mtime.map(|m| (m, len))
-                    })
-                    .is_some_and(|(m, l)| m == step_mtime && l == step_len),
-                (None, None, None) => {
-                    let p = std::path::Path::new(path);
-                    let default = p.parent().and_then(|dir| {
-                        p.file_stem()
-                            .map(|stem| dir.join(format!("{}.step", stem.to_string_lossy())))
-                    });
-                    default.is_none_or(|candidate| !candidate.is_file())
+                        default.is_none_or(|candidate| !candidate.is_file())
+                    }
+                    _ => false,
                 }
-                _ => false,
             };
             if step_ok {
                 return h.key.clone();
@@ -260,8 +266,12 @@ impl ModelCache {
         if bytes.len() > crate::model_load::MAX_MODEL_BYTES {
             return fallback;
         }
-        let key = crate::model_load::model_cache_key_solidcraft_path(path, &bytes, cad_part);
         let interop = crate::companion_cad::is_companion_interop_stub(&bytes);
+        let key = if interop {
+            crate::model_load::model_cache_key_solidcraft_path(path, &bytes, cad_part)
+        } else {
+            crate::model_load::model_cache_key_solidcraft(path, &bytes, cad_part)
+        };
         let step_path = interop
             .then(|| crate::companion_cad::companion_step_sidecar_path(path, &bytes))
             .flatten();
@@ -277,6 +287,7 @@ impl ModelCache {
                     step_mtime_nanos: step_hint.map(|s| s.0),
                     step_len: step_hint.map(|s| s.1),
                     sidecar_path: step_path,
+                    tracks_step_sidecar: interop,
                     key: key.clone(),
                 },
             );

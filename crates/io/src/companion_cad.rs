@@ -303,17 +303,24 @@ pub fn write_footprint_body(
     let project_path = directory.join(&project_name);
     let step_text = crate::step_footprint_package(def, height_mm)?;
     let new_step_hash = content_sha256_hex(step_text.as_bytes());
-    if project_path.is_file() {
-        let existing = std::fs::read(&project_path)
-            .map_err(|_| "The companion project file could not be read.".to_string())?;
-        if is_companion_interop_stub(&existing) {
+    if project_path.is_file() || step_path.is_file() {
+        if project_path.is_file() {
+            let existing = std::fs::read(&project_path)
+                .map_err(|_| "The companion project file could not be read.".to_string())?;
+            if !is_companion_interop_stub(&existing) {
+                return Err(
+                    "This folder already has a companion CAD project that is not a PCBCraft export stub. \
+                     Remove or move those files before replacing."
+                        .into(),
+                );
+            }
             let integrity = companion_integrity_hash(&existing)?;
             let stub = parse_stub(&existing)?;
-            if stub
+            let hash_ok = stub
                 .content_sha256
                 .as_ref()
-                .is_some_and(|want| want != &integrity)
-            {
+                .is_some_and(|want| want == &integrity);
+            if !hash_ok {
                 return Err(
                     "This folder already has a companion CAD project that was edited in the CAD app. \
                      Reimport or remove those files before replacing."
@@ -337,6 +344,12 @@ pub fn write_footprint_body(
                     );
                 }
             }
+        } else {
+            return Err(
+                "This folder already has a STEP sidecar from a companion CAD export. \
+                 Remove those files before replacing."
+                    .into(),
+            );
         }
     }
     std::fs::write(&step_path, step_text.as_bytes())
@@ -598,6 +611,47 @@ mod tests {
                 );
             }
             Ok(_) => return Err("expected overwrite refusal".into()),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn export_refuses_when_the_stub_lost_its_integrity_field() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let mut value: Value =
+            serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        value
+            .get_mut("metadata")
+            .and_then(|m| m.get_mut(COMPANION_METADATA_KEY))
+            .and_then(Value::as_object_mut)
+            .map(|meta| meta.remove("content_sha256"));
+        let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
+        std::fs::write(&project, &out).map_err(|e| e.to_string())?;
+        match write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0) {
+            Err(message) => {
+                assert!(
+                    message.contains("edited in the CAD app"),
+                    "missing integrity field blocks replace: {message}"
+                );
+            }
+            Ok(_) => return Err("expected replace refusal when integrity is missing".into()),
         }
         Ok(())
     }
