@@ -1108,6 +1108,34 @@ fn a_newcomer_hides_the_parts_in_3d_and_sees_only_the_bare_board() -> Result<(),
 }
 
 #[test]
+fn a_newcomer_turns_four_times_and_the_isometric_preset_still_matches() -> Result<(), String> {
+    let (ctx, mut app, _) = open_3d()?;
+    app.view3d.fit();
+    let (yaw0, pitch0) = (app.view3d.yaw, app.view3d.pitch);
+    assert_eq!(
+        app.view3d.view_angle_preset(),
+        Some(0),
+        "the default fitted view is isometric"
+    );
+    for _ in 0..4 {
+        tap_id(&ctx, &mut app, "icon:board3d-turn")?;
+        for _ in 0..2 {
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        }
+    }
+    assert!(
+        (app.view3d.yaw - yaw0).abs() < 0.02 && (app.view3d.pitch - pitch0).abs() < 0.02,
+        "four quarter turns return the same camera angle"
+    );
+    assert_eq!(
+        app.view3d.view_angle_preset(),
+        Some(0),
+        "the isometric preset still highlights after a full turn"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_zooms_the_3d_view_from_the_corner_fab() -> Result<(), String> {
     let (ctx, mut app, _) = open_3d()?;
     let before = app.view3d.dist;

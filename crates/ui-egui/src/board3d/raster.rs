@@ -1058,6 +1058,29 @@ mod mark_tests {
     }
 
     #[test]
+    fn the_view_outline_band_follows_every_side_of_a_notched_outline() -> Result<(), String> {
+        use pcbcraft_doc::Project;
+        use pcbcraft_geom::Point;
+        let mut project = Project::default();
+        project.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(40.0, 0.0),
+            Point::new(40.0, 12.0),
+            Point::new(28.0, 12.0),
+            Point::new(28.0, 30.0),
+            Point::new(0.0, 30.0),
+        ]);
+        let ring = pcbcraft_io::board_outer_ring(&project).ok_or("board outline")?;
+        let band = outline_edge_band_from_ring(&ring, project.board.thickness);
+        assert_eq!(
+            band.indices.len() / 6,
+            ring.len(),
+            "each outer segment gets one band wall, including on a notched outline"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn the_view_outline_band_runs_only_along_the_outer_ring() -> Result<(), String> {
         use pcbcraft_doc::{Cutout, Project};
         use pcbcraft_geom::Point;
