@@ -10,7 +10,7 @@
 //! # Dependencies
 //! - docs/guide/en/
 //! - docs/shots/catalog.toml
-//! - crates/text/strings/en.txt
+//! - crates/text/strings/en.json
 //! - xtask/doc-ratchet.toml
 //! - xtask/src/main.rs
 //!
@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 const GUIDE_ROOT: &str = "docs/guide/en";
 const RATCHET_FILE: &str = "xtask/doc-ratchet.toml";
 const SHOT_CATALOG: &str = "docs/shots/catalog.toml";
-const ENGLISH: &str = "crates/text/strings/en.txt";
+const ENGLISH: &str = "crates/text/strings/en.json";
 const MAX_WORDS: usize = 20;
 const COVERAGE_KEY: &str = "unmentioned";
 
@@ -494,11 +494,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let catalog_path = root.join(ENGLISH);
     let catalog_text = std::fs::read_to_string(&catalog_path)
         .map_err(|e| format!("{}: {e}", catalog_path.display()))?;
-    let (pairs, parse_errors) = pcbcraft_text::parse(&catalog_text);
+    let (pairs, parse_errors) = pcbcraft_text::parse_json(&catalog_text);
     if !parse_errors.is_empty() {
         return Err(parse_errors
             .iter()
-            .map(|e| format!("en.txt {e}"))
+            .map(|e| format!("en.json {e}"))
             .collect::<Vec<_>>()
             .join("\n"));
     }
