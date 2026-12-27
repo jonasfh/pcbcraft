@@ -147,17 +147,18 @@ fn a_newcomer_drags_a_routed_part_and_its_tracks_come_along() -> Result<(), Stri
     );
     assert_eq!(open_nets(&app)?, 0, "{:?}", app.project.board.tracks);
     let footprint = app.project.footprint(10).ok_or("footprint")?;
-    let pad = footprint.pads.first().ok_or("pad")?;
-    let pad_at = footprint.pad_world_position(pad);
-    assert!(
-        app.project
-            .board
-            .tracks
-            .iter()
-            .any(|t| t.start.distance(pad_at) < 1e-6 || t.end.distance(pad_at) < 1e-6),
-        "a track ends on the moved pad: {:?}",
-        app.project.board.tracks
-    );
+    for number in ["1", "2"] {
+        let pad_at = footprint
+            .pad_position(number)
+            .ok_or_else(|| format!("pad {number}"))?;
+        assert!(
+            app.project.board.tracks.iter().any(|t| {
+                t.start.distance(pad_at) < 1e-6 || t.end.distance(pad_at) < 1e-6
+            }),
+            "VCC and GND each have a track end on pad {number}: {:?}",
+            app.project.board.tracks
+        );
+    }
     Ok(())
 }
 
