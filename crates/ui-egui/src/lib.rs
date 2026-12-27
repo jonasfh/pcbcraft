@@ -3118,6 +3118,15 @@ impl App {
             self.needs_fit = true;
         }
         self.tour.note_tab_change(pcbcraft_clock::instant_now());
+        if matches!(tab, Tab::Pcb | Tab::Board3d) {
+            if let Some(ws) = workspace_for(tab) {
+                self.preferences
+                    .layouts
+                    .entry(ws.id().to_owned())
+                    .or_insert_with(|| ws.default_layout())
+                    .view_3d = tab == Tab::Board3d;
+            }
+        }
         self.tab = tab;
         self.tool = Tool::Select;
         self.drag = None;

@@ -234,9 +234,11 @@ impl App {
                 .layouts
                 .get("layout")
                 .is_some_and(|l| l.view_3d);
-            if remembered {
-                tab = Tab::Board3d;
-            }
+            tab = if self.tab == Tab::Board3d || remembered {
+                Tab::Board3d
+            } else {
+                Tab::Pcb
+            };
         }
         if self.tab != tab {
             self.change_tab(tab);

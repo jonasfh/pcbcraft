@@ -541,6 +541,24 @@ fn a_newcomer_opens_the_bottom_sheet_and_reads_its_tabs() -> Result<(), String> 
 }
 
 #[test]
+fn a_newcomer_keeps_board3d_after_the_document_dock_syncs() -> Result<(), String> {
+    let mut app = fresh();
+    app.tool_call("sample_design", json!({}));
+    app.refresh();
+    let ctx = egui::Context::default();
+    app.change_tab(Tab::Board3d);
+    for _ in 0..5 {
+        super::support::frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        app.tab,
+        Tab::Board3d,
+        "the dock must not downgrade a direct 3D tab request"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_turns_the_3d_view_from_the_layout_toolbar() -> Result<(), String> {
     let mut app = fresh();
     app.tool_call("sample_design", json!({}));
