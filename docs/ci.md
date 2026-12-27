@@ -384,8 +384,9 @@ A rollback is one atomic symlink swap and runs the same smoke check afterwards.
 
 ## Releases (`release.yml`, `build-dist.yml`)
 
-Push a tag `vX.Y.Z` (or `vX.Y.Z-rc.1`) that matches the workspace version in
-Cargo.toml. The workflow builds, from clean state:
+Maintainer steps, the job order, and the pre-publish checklist live in
+[releasing.md](releasing.md). Push a tag `vX.Y.Z` (or `vX.Y.Z-rc.1`) that
+matches the workspace version in Cargo.toml. The workflow builds, from clean state:
 
 - Per Linux architecture (`x86_64`, `aarch64`):
   - `pcbcraft-<tag>-linux-<arch>.tar.gz` (FHS tree, also the input of the Flatpak and Snap jobs)
@@ -466,6 +467,7 @@ The logo masters and every platform icon live in `assets/brand/`. Run `assets/br
 
 ## See also
 
+- [releasing.md](releasing.md) for tagging, draft review, and publish
 - [getting-started.md](getting-started.md) for branch and proof workflow
 - [CONTRIBUTING.md](../CONTRIBUTING.md) for the full delivery pipeline
 

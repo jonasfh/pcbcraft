@@ -82,7 +82,8 @@ impl Web {
 
     /// Play the browser until the dock shows `needle`: answer what the page was asked for.
     fn shows(&mut self, needle: &str) -> Result<bool, String> {
-        for _ in 0..100 {
+        let started = pcbcraft_clock::instant_now();
+        loop {
             let asked: Vec<HttpRequest> = self
                 .asked
                 .lock()
@@ -104,10 +105,12 @@ impl Web {
             if paints_text_tall(&self.ctx, &mut self.app, needle)? {
                 return Ok(true);
             }
-            // The pacing of a source is counted in whole seconds.
-            std::thread::sleep(std::time::Duration::from_millis(25));
+            // The pacing of a source is counted in whole seconds, so this waits on the
+            // clock and draws frames rather than counting them.
+            if started.elapsed() > WORKER_ANSWER_LIMIT {
+                return Ok(false);
+            }
         }
-        Ok(false)
     }
 
     fn type_search(&mut self, text: &str) -> Result<(), String> {
