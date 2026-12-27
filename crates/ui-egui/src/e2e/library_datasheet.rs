@@ -9,6 +9,8 @@ use pcbcraft_datasheet::fixtures;
 
 /// The id of the browser card of the built-in resistor.
 const RESISTOR_CARD: &str = "button:Resistor, Built in \u{b7} MIT OR Apache-#.#";
+/// Reader slot key for the built-in resistor in the practice design.
+const RESISTOR_SLOT: &str = "built-in/resistor";
 
 /// The Library tab on the Datasheet page of the resistor, with the named fixture PDF open.
 ///
@@ -425,12 +427,12 @@ fn a_split_column_reads_its_file_only_when_asked() -> Result<(), String> {
         .map(|p| p.card.key())
         .ok_or("the LED is the second tab")?;
     assert!(
-        !app.libws.datasheet.viewer(&key).is_open(),
+        !app.libws.datasheet.slot(&key).is_open(),
         "showing a column reads no file"
     );
     tap_id(&ctx, &mut app, "button:Read here, LED")?;
     assert!(
-        app.libws.datasheet.viewer(&key).is_open(),
+        app.libws.datasheet.slot(&key).is_open(),
         "Read here opens the PDF in that column"
     );
     Ok(())
@@ -446,11 +448,11 @@ fn a_newcomer_splits_zooms_and_links_datasheet_readers() -> Result<(), String> {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert_eq!(app.libws.datasheet.split, 2, "two columns are chosen");
-    let zoom_before = app.libws.datasheet.single()?.zoom;
+    let zoom_before = app.libws.datasheet.slot(RESISTOR_SLOT).zoom;
     tap_id(&ctx, &mut app, "button:Zoom in")?;
     assert!(
-        app.libws.datasheet.single()?.zoom > zoom_before,
-        "zoom in enlarges the focused reader"
+        app.libws.datasheet.slot(RESISTOR_SLOT).zoom > zoom_before,
+        "zoom in enlarges the reader that owns the open PDF"
     );
     if !app.libws.datasheet.linked_pages {
         tap_id(&ctx, &mut app, "checkbox:Linked pages")?;
@@ -512,20 +514,20 @@ fn split_readers_use_distinct_textures_for_different_pdfs_on_the_same_page() -> 
     let resistor_key = "built-in/resistor";
     let led_key = "built-in/led";
     assert!(
-        app.libws.datasheet.viewer(resistor_key).is_open()
-            && app.libws.datasheet.viewer(led_key).is_open(),
+        app.libws.datasheet.slot(resistor_key).is_open()
+            && app.libws.datasheet.slot(led_key).is_open(),
         "both columns should open their PDFs on page one"
     );
     let resistor_tex = app
         .libws
         .datasheet
-        .viewer(resistor_key)
+        .slot(resistor_key)
         .texture_name_for(0)
         .ok_or("the resistor reader should cache page one")?;
     let led_tex = app
         .libws
         .datasheet
-        .viewer(led_key)
+        .slot(led_key)
         .texture_name_for(0)
         .ok_or("the LED reader should cache page one")?;
     assert_ne!(
@@ -548,7 +550,7 @@ fn linked_scrolling_keeps_pages_in_sync() -> Result<(), String> {
     let keys: Vec<String> = app.libws.parts.iter().map(|p| p.card.key()).collect();
     let pages: Vec<usize> = keys
         .iter()
-        .map(|k| app.libws.datasheet.viewer(k).page)
+        .map(|k| app.libws.datasheet.slot(k).page)
         .collect();
     assert!(
         pages.iter().all(|&p| p == 1),

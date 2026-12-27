@@ -60,8 +60,8 @@ pub(crate) struct ReaderBank {
 }
 
 impl ReaderBank {
-    /// The reader for `key`, creating or touching it.
-    pub(crate) fn viewer(&mut self, key: &str) -> &mut ViewerState {
+    /// The reader slot for `key`, creating or touching it without changing focus.
+    pub(crate) fn slot(&mut self, key: &str) -> &mut ViewerState {
         if !self.slots.contains_key(key) {
             while self.slots.len() >= MAX_READERS {
                 let Some(old) = self.order.first().cloned() else {
@@ -74,10 +74,16 @@ impl ReaderBank {
             self.order.retain(|k| k != key);
             self.order.push(key.to_owned());
         }
-        self.focus = key.to_owned();
         let state = self.slots.entry(key.to_owned()).or_default();
         state.texture_scope.clone_from(key);
         state
+    }
+
+    /// Marks `key` as the reader that handled the last control click.
+    pub(crate) fn focus_part(&mut self, key: &str) {
+        if self.slots.contains_key(key) {
+            self.focus = key.to_owned();
+        }
     }
 
     /// Drop a part reader and its textures.
@@ -348,8 +354,9 @@ impl ViewerState {
     }
 
     /// The row with the page controls and the copy button.
-    fn page_bar(&mut self, ui: &mut egui::Ui, pages: usize, t: &theme::Tokens) {
+    fn page_bar(&mut self, ui: &mut egui::Ui, pages: usize, t: &theme::Tokens) -> bool {
         self.pending_page = None;
+        let mut used = false;
         ui.horizontal_wrapped(|ui| {
             if secondary_button(
                 ui,
@@ -362,6 +369,7 @@ impl ViewerState {
             .clicked()
             {
                 self.zoom = (self.display_zoom() - 0.25).max(0.5);
+                used = true;
             }
             if secondary_button(
                 ui,
@@ -374,6 +382,7 @@ impl ViewerState {
             .clicked()
             {
                 self.zoom = (self.display_zoom() + 0.25).min(3.0);
+                used = true;
             }
             if secondary_button(
                 ui,
@@ -388,6 +397,7 @@ impl ViewerState {
                 let page = self.page.saturating_sub(1);
                 self.pending_page = Some(page);
                 self.go_to(page);
+                used = true;
             }
             ui.label(
                 fonts::text(
@@ -409,6 +419,7 @@ impl ViewerState {
                 let page = (self.page + 1).min(pages.saturating_sub(1));
                 self.pending_page = Some(page);
                 self.go_to(page);
+                used = true;
             }
             let chosen = self.selected();
             if secondary_button(
@@ -422,12 +433,15 @@ impl ViewerState {
             .clicked()
             {
                 ui.ctx().copy_text(chosen);
+                used = true;
             }
         });
+        used
     }
 
     /// The row with the search box, Find, the result count and the result steppers.
-    fn search_bar(&mut self, ui: &mut egui::Ui, t: &theme::Tokens) {
+    fn search_bar(&mut self, ui: &mut egui::Ui, t: &theme::Tokens) -> bool {
+        let mut used = false;
         ui.horizontal_wrapped(|ui| {
             let field = ui
                 .add(
@@ -451,6 +465,7 @@ impl ViewerState {
             );
             if find.clicked() || enter {
                 self.run_search();
+                used = true;
             }
             let count = self.search.count();
             if count > 0 {
@@ -476,6 +491,7 @@ impl ViewerState {
                 .clicked()
                 {
                     self.step_result(-1);
+                    used = true;
                 }
                 if secondary_button(
                     ui,
@@ -488,11 +504,13 @@ impl ViewerState {
                 .clicked()
                 {
                     self.step_result(1);
+                    used = true;
                 }
             } else if self.searched {
                 ui.label(fonts::text(fonts::Role::Body, t!("libws.ds.no_results")).color(t.muted));
             }
         });
+        used
     }
 
     /// The page picture with the search marks, the selection and the drag handling.
@@ -608,11 +626,12 @@ impl ViewerState {
         t: &theme::Tokens,
         title: &str,
         allow_close: bool,
-    ) -> bool {
+    ) -> (bool, bool) {
         let Some(pages) = self.doc.as_ref().map(Document::page_count) else {
-            return false;
+            return (false, false);
         };
         let mut close = false;
+        let mut used = false;
         card(
             ui,
             title,
@@ -630,11 +649,12 @@ impl ViewerState {
                     .clicked()
                 {
                     close = true;
+                    used = true;
                 }
             },
             |ui| {
-                self.page_bar(ui, pages, t);
-                self.search_bar(ui, t);
+                used |= self.page_bar(ui, pages, t);
+                used |= self.search_bar(ui, t);
                 if let Some(problem) = self.error.clone() {
                     ui.label(
                         fonts::text(fonts::Role::Body, t!("libws.ds.problem", reason = problem))
@@ -645,7 +665,7 @@ impl ViewerState {
                 self.page_body(ui, t);
             },
         );
-        close
+        (close, used)
     }
 }
 
@@ -661,7 +681,7 @@ impl App {
         let key = part_card.key();
         let open_keys: Vec<String> = self.libws.parts.iter().map(|p| p.card.key()).collect();
         {
-            let viewer = self.libws.datasheet.viewer(&key);
+            let viewer = self.libws.datasheet.slot(&key);
             if viewer.is_open()
                 && f.datasheet
                     .as_deref()
@@ -673,8 +693,8 @@ impl App {
         if open_keys.len() >= 2 {
             self.library_datasheet_split_bar(ui, &open_keys, &key);
         }
-        let reader_open = self.libws.datasheet.viewer(&key).is_open();
-        let reader_error = self.libws.datasheet.viewer(&key).error.clone();
+        let reader_open = self.libws.datasheet.slot(&key).is_open();
+        let reader_error = self.libws.datasheet.slot(&key).error.clone();
         let local_pdf = f.datasheet.as_deref().is_some_and(is_local_pdf);
         let mut read_here = false;
         card(
@@ -727,7 +747,8 @@ impl App {
             },
         );
         if read_here && let Some(url) = f.datasheet.as_deref() {
-            self.libws.datasheet.viewer(&key).read_local(url);
+            self.libws.datasheet.slot(&key).read_local(url);
+            self.libws.datasheet.focus_part(&key);
         }
         card(
             ui,
@@ -743,7 +764,7 @@ impl App {
         let groups = self
             .libws
             .datasheet
-            .viewer(&key)
+            .slot(&key)
             .values
             .groups(&self.project.files, f)
             .to_vec();
@@ -794,11 +815,15 @@ impl App {
         let mut page_links: Vec<(String, usize)> = Vec::new();
         let mut forget_keys: Vec<String> = Vec::new();
         if split <= 1 {
-            let close = {
-                let viewer = self.libws.datasheet.viewer(&key);
-                viewer.show(ui, &t, &t!("libws.ds.reader"), true)
-            };
-            if let Some(page) = self.libws.datasheet.viewer(&key).pending_page {
+            let (close, used) = self
+                .libws
+                .datasheet
+                .slot(&key)
+                .show(ui, &t, &t!("libws.ds.reader"), true);
+            if used {
+                self.libws.datasheet.focus_part(&key);
+            }
+            if let Some(page) = self.libws.datasheet.slot(&key).pending_page {
                 page_links.push((key.clone(), page));
             }
             if close {
@@ -828,7 +853,7 @@ impl App {
                 .collect();
             // A reader left open on an address the part no longer has is closed.
             for (part_key, url) in &datasheet_urls {
-                let viewer = self.libws.datasheet.viewer(part_key);
+                let viewer = self.libws.datasheet.slot(part_key);
                 if viewer.is_open() && url.as_deref().is_some_and(|u| viewer.owner != u) {
                     viewer.close();
                 }
@@ -844,10 +869,11 @@ impl App {
                         .find(|p| p.card.key() == *part_key)
                         .map(|p| p.card.name())
                         .unwrap_or_default();
-                    let viewer = self.libws.datasheet.viewer(part_key);
-                    if !viewer.is_open() {
+                    let open = self.libws.datasheet.slot(part_key).is_open();
+                    let column_error = self.libws.datasheet.slot(part_key).error.clone();
+                    if !open {
                         // A part without a readable PDF keeps its titled column.
-                        let why = match (&viewer.error, url) {
+                        let why = match (&column_error, url) {
                             (Some(reason), _) => t!("libws.ds.problem", reason = reason),
                             (None, Some(_)) => t!("libws.ds.source_unavailable"),
                             (None, None) => t!("libws.ds.no_link"),
@@ -878,16 +904,20 @@ impl App {
                             },
                         );
                         if read && let Some(url) = local {
-                            self.libws.datasheet.viewer(part_key).read_local(url);
+                            self.libws.datasheet.slot(part_key).read_local(url);
+                            self.libws.datasheet.focus_part(part_key);
                         }
                         continue;
                     }
-                    let close = self
+                    let (close, used) = self
                         .libws
                         .datasheet
-                        .viewer(part_key)
+                        .slot(part_key)
                         .show(col, &t, title, false);
-                    if let Some(page) = self.libws.datasheet.viewer(part_key).pending_page {
+                    if used {
+                        self.libws.datasheet.focus_part(part_key);
+                    }
+                    if let Some(page) = self.libws.datasheet.slot(part_key).pending_page {
                         page_links.push((part_key.clone(), page));
                     }
                     if close {
