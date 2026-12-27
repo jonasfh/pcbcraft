@@ -1,9 +1,10 @@
+use super::cutout_hulls;
 use super::walk::{
     Failure, Hull, Space, Turn, acute, find_path, length, optimize, path_ok, skeletons, walkaround,
 };
 use crate::{Error, Session, missing};
-use pcbcraft_doc::{Id, Layer, Track};
-use pcbcraft_geom::hull::octagon;
+use pcbcraft_doc::{Cutout, Id, Layer, Track};
+use pcbcraft_geom::hull::{octagon, strictly_inside};
 use pcbcraft_geom::{Point, segment_distance};
 use serde_json::{Value, json};
 use std::cmp::Ordering;
@@ -740,5 +741,34 @@ fn find_path_picks_a_legal_route_or_reports_a_specific_failure() -> Result<(), S
         .map_err(|e| format!("{}: {e:?}", "detour above the pad row"))?;
     assert!(path_ok(&detour, &choke));
     assert!(length(&detour) > 5.0 + 0.2);
+    Ok(())
+}
+
+#[test]
+fn an_l_shaped_board_cutout_blocks_copper_through_its_leg() -> Result<(), String> {
+    let cut = Cutout::path(
+        1,
+        vec![
+            Point::new(10.0, 10.0),
+            Point::new(20.0, 10.0),
+            Point::new(20.0, 15.0),
+            Point::new(15.0, 15.0),
+            Point::new(15.0, 20.0),
+            Point::new(10.0, 20.0),
+        ],
+        vec![],
+    );
+    let keep = 0.2;
+    let hulls = cutout_hulls(&cut, keep);
+    let inside_hole = Point::new(11.0, 17.0);
+    assert!(
+        hulls.iter().any(|h| strictly_inside(h, inside_hole, 0.0)),
+        "the wide leg of an L cutout must be a routing obstacle"
+    );
+    let copper_pocket = Point::new(16.0, 16.0);
+    assert!(
+        !hulls.iter().any(|h| strictly_inside(h, copper_pocket, 0.0)),
+        "copper in the notch beside the L must stay routable"
+    );
     Ok(())
 }
