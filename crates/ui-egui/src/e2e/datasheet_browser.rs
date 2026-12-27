@@ -26,8 +26,8 @@ fn a_newcomer_drops_a_pdf_and_sees_page_one() -> Result<(), String> {
         "a dropped PDF should open in the reader pane"
     );
     assert!(
-        waits_for_text(&ctx, &mut app, "Datasheet text")?,
-        "the reader window should show the first page"
+        waits_for_text(&ctx, &mut app, "of 1")?,
+        "the reader window should show page one of one"
     );
     clear_test_page_store();
     Ok(())

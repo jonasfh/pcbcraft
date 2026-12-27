@@ -3832,6 +3832,7 @@ datasheet.pane.prev_page = Vorherige Seite
 datasheet.pane.prev_page.tip = Die vorherige Seite des Datenblatts zeigen.
 datasheet.pane.next_page = Nächste Seite
 datasheet.pane.next_page.tip = Die nächste Seite des Datenblatts zeigen.
+datasheet.pane.page = {page} von {pages}
 datasheet.pane.search = Datenblatt durchsuchen
 datasheet.pane.search.tip = Gib die Wörter ein, nach denen im Datenblatttext gesucht werden soll.
 datasheet.pane.find = Suchen

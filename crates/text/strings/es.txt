@@ -3760,6 +3760,7 @@ datasheet.pane.prev_page = Página anterior
 datasheet.pane.prev_page.tip = Mostrar la página anterior de la hoja de datos.
 datasheet.pane.next_page = Página siguiente
 datasheet.pane.next_page.tip = Mostrar la página siguiente de la hoja de datos.
+datasheet.pane.page = {page} de {pages}
 datasheet.pane.search = Buscar en la hoja de datos
 datasheet.pane.search.tip = Escribe las palabras que quieres buscar en el texto de la hoja de datos.
 datasheet.pane.find = Buscar

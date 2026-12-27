@@ -4484,6 +4484,7 @@ datasheet.pane.prev_page = Page précédente
 datasheet.pane.prev_page.tip = Afficher la page précédente de la fiche technique.
 datasheet.pane.next_page = Page suivante
 datasheet.pane.next_page.tip = Afficher la page suivante de la fiche technique.
+datasheet.pane.page = {page} sur {pages}
 datasheet.pane.search = Chercher dans la fiche technique
 datasheet.pane.search.tip = Saisissez les mots à chercher dans le texte de la fiche technique.
 datasheet.pane.find = Trouver
