@@ -54,6 +54,45 @@ pub(crate) fn in_format_list(
     scrolled_to_at(ctx, app, label, 450.0)
 }
 
+/// Scroll the options column of the open dialog until `label` shows.
+fn in_options_column(ctx: &egui::Context, app: &mut App, label: &str) -> Result<bool, String> {
+    scrolled_to_at(ctx, app, label, 560.0)
+}
+
+const SHORT_VIEW: (f32, f32) = (1280.0, 600.0);
+
+fn settle_short(ctx: &egui::Context, app: &mut App) {
+    for _ in 0..4 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
+}
+
+fn export_button_visible(output: &egui::FullOutput) -> bool {
+    output.shapes.iter().any(|shape| {
+        if let egui::Shape::Text(text) = &shape.shape
+            && text.galley.text() == "Export"
+        {
+            let center = text.pos + text.galley.size() / 2.0;
+            return shape.clip_rect.contains(center);
+        }
+        false
+    })
+}
+
+/// The export dialog window stays inside the screen at the given size.
+fn export_dialog_fits(ctx: &egui::Context, width: f32, height: f32) -> Result<(), String> {
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(width, height));
+    let rect = ctx
+        .memory(|m| m.area_rect(egui::Id::new("file-dialog")))
+        .ok_or("the export dialog should register an area")?;
+    if !screen.contains_rect(rect) {
+        return Err(format!(
+            "the dialog should fit inside a {width} by {height} window, but its area is {rect:?}"
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn file_export(ctx: &egui::Context, app: &mut App, entry: &str) -> Result<(), String> {
     authoring::tests::tap(ctx, app, "File")?;
     authoring::tests::tap(ctx, app, "Export")?;
@@ -1113,4 +1152,74 @@ fn a_newcomer_exports_the_board_to_solidcraft() -> Result<(), String> {
         "the file carries the PCBCraft metadata key"
     );
     Ok(())
+}
+
+#[test]
+fn a_newcomer_scrolls_bom_export_options_in_a_short_window() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let (ctx, mut app) = board(dir.path());
+    REPLAY_SCREEN.with(|cell| cell.set(Some(SHORT_VIEW)));
+    let result = (|| {
+        settle_short(&ctx, &mut app);
+        file_export(&ctx, &mut app, "Bill of materials")?;
+        settle_short(&ctx, &mut app);
+        export_dialog_fits(&ctx, SHORT_VIEW.0, SHORT_VIEW.1)?;
+        let before = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        assert!(
+            !export_button_visible(&before),
+            "the export button starts below the fold in a short window"
+        );
+        assert!(
+            in_options_column(&ctx, &mut app, "Export")?,
+            "the right column scrolls until the export button is reachable"
+        );
+        authoring::tests::tap(&ctx, &mut app, "Export")?;
+        settle_short(&ctx, &mut app);
+        let text =
+            std::fs::read_to_string(dir.path().join("bom.csv")).map_err(|e| e.to_string())?;
+        assert!(
+            text.starts_with("Reference,Value,Footprint,MPN,Manufacturer,Quantity"),
+            "the bill of materials file was written after scrolling: {text}"
+        );
+        Ok(())
+    })();
+    REPLAY_SCREEN.with(|cell| cell.set(None));
+    result
+}
+
+#[test]
+fn a_newcomer_scrolls_a_package_export_in_a_short_window() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let (ctx, mut app) = board(dir.path());
+    REPLAY_SCREEN.with(|cell| cell.set(Some(SHORT_VIEW)));
+    let result = (|| {
+        settle_short(&ctx, &mut app);
+        file_export(&ctx, &mut app, "More…")?;
+        assert!(
+            in_format_list(&ctx, &mut app, "Prototype fab (Gerber + drill)")?,
+            "the fab package is listed under Packages"
+        );
+        authoring::tests::tap(&ctx, &mut app, "Prototype fab (Gerber + drill)")?;
+        settle_short(&ctx, &mut app);
+        export_dialog_fits(&ctx, SHORT_VIEW.0, SHORT_VIEW.1)?;
+        assert!(
+            in_options_column(&ctx, &mut app, "Export package")?,
+            "the right column scrolls until the package export button is reachable"
+        );
+        authoring::tests::tap(&ctx, &mut app, "Export package")?;
+        settle_short(&ctx, &mut app);
+        let found: Vec<String> = std::fs::read_dir(dir.path())
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            found.iter().any(|n| n.ends_with("-fab-A.zip")),
+            "the package zip was written after scrolling: {found:?} / {}",
+            app.message
+        );
+        Ok(())
+    })();
+    REPLAY_SCREEN.with(|cell| cell.set(None));
+    result
 }
