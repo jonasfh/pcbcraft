@@ -184,12 +184,19 @@ fn push_finding(
     message: String,
     objects: Vec<Id>,
 ) {
-    if project.rule_disabled(code) {
+    // An override on the code itself wins. Otherwise the "Companion parts present"
+    // row covers every companion code. An unsourced power net is not a missing part.
+    let row = if code == "power_not_driven" || project.rule_severity.contains_key(code) {
+        code
+    } else {
+        "missing_companion"
+    };
+    if project.rule_disabled(row) {
         return;
     }
     out.push(Finding {
         code,
-        severity: project.rule_severity(code, "warning"),
+        severity: project.rule_severity(row, "warning"),
         message,
         objects,
         hint: None,
@@ -1350,6 +1357,35 @@ mod tests {
                 .iter()
                 .any(|f| f.code == "missing_series_resistor")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn the_companion_row_covers_the_family_and_one_code_can_still_differ() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.extend([net(1, "SCL"), net(2, "VCC")]);
+        p.components.push(part(
+            10,
+            "U1",
+            "ic",
+            "IO",
+            vec![pin("1", Some(1), "open_emitter")],
+        ));
+        let pullup = |p: &Project| {
+            companion_findings(p)
+                .into_iter()
+                .find(|f| f.code == "missing_pullup")
+        };
+        assert!(pullup(&p).is_some(), "the net needs a pull-up");
+        p.rule_severity
+            .insert("missing_companion".into(), "info".into());
+        assert_eq!(pullup(&p).map(|f| f.severity).as_deref(), Some("info"));
+        p.rule_severity
+            .insert("missing_companion".into(), "off".into());
+        assert!(pullup(&p).is_none(), "the family row silences the finding");
+        p.rule_severity
+            .insert("missing_pullup".into(), "error".into());
+        assert_eq!(pullup(&p).map(|f| f.severity).as_deref(), Some("error"));
         Ok(())
     }
 }

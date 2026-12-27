@@ -331,3 +331,71 @@ fn a_newcomer_finds_a_newly_added_check_in_the_off_list() -> Result<(), String> 
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_switches_the_companion_parts_check_off() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    {
+        let mut s = shared.lock().map_err(|_| "session lock".to_string())?;
+        let id = s.project.nets.iter().map(|n| n.id).max().unwrap_or(0) + 1;
+        s.project.nets.push(pcbcraft_doc::Net {
+            id,
+            name: "CUSTOM_BUS".into(),
+            ..Default::default()
+        });
+        s.project.companion_rules.push(pcbcraft_doc::CompanionRule {
+            id: "story".into(),
+            name: "bus resistor".into(),
+            net_patterns: vec!["CUSTOM_*".into()],
+            required_kind: "resistor".into(),
+            value_min: Some("100".into()),
+            value_max: Some("150".into()),
+            before_kind: None,
+            anchor_kind: None,
+            sink_kind: None,
+            count: None,
+            exactly: None,
+            role: None,
+            finding_code: Some("missing_series_resistor".into()),
+        });
+        s.revision += 1;
+    }
+    app.refresh();
+    app.change_tab(Tab::Pcb);
+    let ctx = egui::Context::default();
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    open_from_menu(&ctx, &mut app)?;
+    tap_id(&ctx, &mut app, "button:Run checks")?;
+    assert!(
+        app.checks.to_string().contains("bus resistor"),
+        "the missing part is reported: {}",
+        app.checks
+    );
+    tap_id(&ctx, &mut app, "tab:Rules")?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    tap_id(&ctx, &mut app, "checkbox:Companion parts present is on")?;
+    assert_eq!(
+        app.project
+            .rule_severity
+            .get("missing_companion")
+            .map(String::as_str),
+        Some("off"),
+        "the row is switched off: {}",
+        app.message
+    );
+    tap_id(&ctx, &mut app, "tab:Results")?;
+    tap_id(&ctx, &mut app, "button:Run checks")?;
+    assert!(
+        !app.checks.to_string().contains("bus resistor"),
+        "the finding goes away: {}",
+        app.checks
+    );
+    Ok(())
+}
