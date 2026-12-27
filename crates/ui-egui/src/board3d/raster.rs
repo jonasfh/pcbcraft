@@ -323,7 +323,56 @@ fn make_tri(part: &MeshPart, nf: F3, look: &Look, mats: &Mats, rig: &Rig) -> Tri
 /// Millimetres of gold-coloured rim the 3D view draws above the board outline.
 const EDGE_BAND_MM: f64 = 0.08;
 
-/// Top outline perimeter, extruded for the view. Not part of the engine mesh.
+fn loop_area_xy(board: &MeshPart, ring: &[u32]) -> f64 {
+    let mut a = 0.0;
+    for i in 0..ring.len() {
+        let p0 = board.positions[ring[i] as usize];
+        let p1 = board.positions[ring[(i + 1) % ring.len()] as usize];
+        a += p0[0] * p1[1] - p1[0] * p0[1];
+    }
+    a.abs() * 0.5
+}
+
+fn trace_outline_loop(
+    board: &MeshPart,
+    start: u32,
+    via: u32,
+    adj: &std::collections::HashMap<u32, Vec<u32>>,
+    used: &mut std::collections::HashSet<(u32, u32)>,
+) -> Vec<u32> {
+    let edge_key = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
+    let mut ring = vec![start];
+    let mut cur = start;
+    let mut nxt = via;
+    while nxt != start {
+        used.insert(edge_key(cur, nxt));
+        ring.push(nxt);
+        let Some(neighs) = adj.get(&nxt) else {
+            return vec![];
+        };
+        let mut found = None;
+        for &v in neighs {
+            if v == cur {
+                continue;
+            }
+            if !used.contains(&edge_key(nxt, v)) {
+                found = Some(v);
+                break;
+            }
+        }
+        let Some(nn) = found else {
+            return vec![];
+        };
+        cur = nxt;
+        nxt = nn;
+        if ring.len() > board.positions.len().saturating_add(2) {
+            return vec![];
+        }
+    }
+    ring
+}
+
+/// Top outer outline, extruded for the view. Not part of the engine mesh.
 fn outline_edge_band(board: &MeshPart) -> MeshPart {
     let mut part = MeshPart {
         kind: PartKind::Board,
@@ -376,10 +425,38 @@ fn outline_edge_band(board: &MeshPart) -> MeshPart {
             *edge_use.entry(edge_key(pair.0, pair.1)).or_default() += 1;
         }
     }
-    for ((a, b), count) in edge_use {
-        if count != 1 {
+    let boundary: Vec<(u32, u32)> = edge_use
+        .into_iter()
+        .filter_map(|(e, c)| (c == 1).then_some(e))
+        .collect();
+    if boundary.is_empty() {
+        return part;
+    }
+    let mut adj: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+    for (a, b) in &boundary {
+        adj.entry(*a).or_default().push(*b);
+        adj.entry(*b).or_default().push(*a);
+    }
+    let mut used: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
+    let mut best_loop: Vec<u32> = Vec::new();
+    let mut best_area = 0.0;
+    for &(a, b) in &boundary {
+        if used.contains(&edge_key(a, b)) {
             continue;
         }
+        let ring = trace_outline_loop(board, a, b, &adj, &mut used);
+        if ring.len() < 3 {
+            continue;
+        }
+        let area = loop_area_xy(board, &ring);
+        if area > best_area {
+            best_area = area;
+            best_loop = ring;
+        }
+    }
+    for i in 0..best_loop.len() {
+        let a = best_loop[i];
+        let b = best_loop[(i + 1) % best_loop.len()];
         let pa = board.positions[a as usize];
         let pb = board.positions[b as usize];
         let base = part.positions.len() as u32;
@@ -650,6 +727,7 @@ pub(super) fn render(
                 && pid == id0
                 && pfl == flags[first]
                 && shadow[y * w + x] == 0
+                && board_shadow[y * w + x] == 0
             {
                 out.push(px);
                 continue;
@@ -667,7 +745,12 @@ pub(super) fn render(
                     let at = sy * sw + sx;
                     let id = ids[at] as usize;
                     let c = if id == 0 {
-                        backdrop(x as f32 / fw, y as f32 / fh)
+                        let mut c = backdrop(x as f32 / fw, y as f32 / fh);
+                        let dark = board_shadow[y * w + x];
+                        if dark > 0 {
+                            c = scale3(c, 1.0 - f32::from(dark) / 255.0);
+                        }
+                        c
                     } else {
                         if slot[id - 1] == 0 {
                             let (pi, nf) = table[id - 1];
@@ -681,7 +764,7 @@ pub(super) fn render(
                             t.diffuse
                         };
                         if t.ground {
-                            let dark = shadow[y * w + x].max(board_shadow[y * w + x]);
+                            let dark = shadow[y * w + x];
                             c = scale3(c, 1.0 - f32::from(dark) / 255.0);
                         }
                         if t.shiny {
@@ -729,7 +812,11 @@ pub(super) fn render(
                 (px[2].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
             );
             flat = None;
-            if (uniform || ss == 1) && id0 != 0 && shadow[y * w + x] == 0 {
+            if (uniform || ss == 1)
+                && id0 != 0
+                && shadow[y * w + x] == 0
+                && board_shadow[y * w + x] == 0
+            {
                 let at = slot[id0 as usize - 1] as usize;
                 if at > 0 && !lit[at - 1].shiny {
                     flat = Some((id0, flags[first], colour));
@@ -797,8 +884,10 @@ fn board_drop_shadow(mesh: &BoardMesh, basis: &Basis, rig: &Rig, w: usize, h: us
     min_y -= pad;
     max_x += pad;
     max_y += pad;
-    let shift_x = f64::from(-rig.key[0]) * 12.0 + 6.0;
-    let shift_y = f64::from(rig.key[1]) * 10.0 + 8.0;
+    let span_x = (max_x - min_x).max(1.0);
+    let span_y = (max_y - min_y).max(1.0);
+    let shift_x = f64::from(-rig.key[0]) * span_x * 0.08;
+    let shift_y = f64::from(rig.key[1]) * span_y * 0.06;
     min_x += shift_x;
     max_x += shift_x;
     min_y += shift_y;
@@ -1000,6 +1089,34 @@ mod mark_tests {
             let s = surface(&part, [0.0, 0.0, 1.0], true, &look, &mats);
             assert_eq!(s.albedo, lin3(edge));
         }
+    }
+
+    #[test]
+    fn the_view_outline_band_runs_only_along_the_outer_ring() -> Result<(), String> {
+        use pcbcraft_doc::{Cutout, Point, Project};
+        use pcbcraft_io::{MeshLayers, board_mesh};
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        project.board.cutouts.push(Cutout {
+            id: 1,
+            center: Point::new(20.0, 15.0),
+            radius: 4.0,
+        });
+        let mesh = board_mesh(&project, MeshLayers::default())?;
+        let slab = mesh
+            .parts
+            .iter()
+            .find(|p| p.kind == PartKind::Board && p.name == "board")
+            .ok_or("the mesh should carry the board slab")?;
+        let band = outline_edge_band(slab);
+        let outer_edges = 4;
+        assert_eq!(
+            band.indices.len() / 6,
+            outer_edges,
+            "only the rectangular outer rim gets the gold band, not hole rims"
+        );
+        Ok(())
     }
 
     #[test]

@@ -519,18 +519,20 @@ impl View3d {
     }
 
     /// Which preset the floating view control should show (0 isometric through 3 front).
-    pub(crate) fn view_angle_index(&self) -> usize {
+    pub(crate) fn view_angle_preset(&self) -> Option<usize> {
         const EPS: f64 = 0.02;
         if (self.yaw - VIEW_CARDINAL_YAW).abs() < EPS && (self.pitch - VIEW_TOP_PITCH).abs() < EPS {
-            1
+            Some(1)
         } else if (self.yaw - VIEW_CARDINAL_YAW).abs() < EPS
             && (self.pitch - VIEW_BOTTOM_PITCH).abs() < EPS
         {
-            2
+            Some(2)
         } else if (self.yaw - VIEW_CARDINAL_YAW).abs() < EPS && self.pitch.abs() < EPS {
-            3
+            Some(3)
+        } else if (self.yaw - FIT_YAW).abs() < EPS && (self.pitch - FIT_PITCH).abs() < EPS {
+            Some(0)
         } else {
-            0
+            None
         }
     }
 
@@ -545,6 +547,13 @@ impl View3d {
             3 => VIEW_FRONT_PITCH,
             _ => FIT_PITCH,
         };
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mesh_includes_layer(&self, kind: PartKind) -> bool {
+        self.mesh
+            .as_ref()
+            .is_some_and(|(_, m)| m.parts.iter().any(|p| p.kind == kind))
     }
 
     #[cfg(test)]

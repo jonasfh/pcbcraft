@@ -1114,16 +1114,16 @@ fn a_newcomer_zooms_the_3d_view_from_the_corner_fab() -> Result<(), String> {
     }
     let after_in = app.view3d.dist;
     assert!(
-        (after_in - before).abs() > 1e-6,
-        "Zoom in changes the camera distance"
+        after_in < before,
+        "Zoom in moves the camera closer to the board"
     );
     tap_id(&ctx, &mut app, "button:Zoom out")?;
     for _ in 0..2 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert!(
-        (app.view3d.dist - after_in).abs() > 1e-6,
-        "Zoom out changes the camera distance again"
+        app.view3d.dist > after_in,
+        "Zoom out moves the camera farther from the board"
     );
     Ok(())
 }
@@ -1151,6 +1151,17 @@ fn a_newcomer_toggles_silk_copper_and_mask_in_3d() -> Result<(), String> {
             before, after,
             "tapping {label} toggles whether that layer is shown"
         );
+        let kind = match *label {
+            "Silk" => pcbcraft_io::PartKind::SilkTop,
+            "Copper" => pcbcraft_io::PartKind::CopperTop,
+            "Mask" => pcbcraft_io::PartKind::MaskTop,
+            _ => continue,
+        };
+        assert_eq!(
+            app.view3d.mesh_includes_layer(kind),
+            after,
+            "the rebuilt mesh {label} visibility matches the checkbox"
+        );
     }
     Ok(())
 }
@@ -1170,6 +1181,34 @@ fn a_newcomer_reads_the_3d_hint_until_the_first_drag() -> Result<(), String> {
     assert!(
         app.view3d.hint_seen,
         "the first drag dismisses the hint for this session"
+    );
+    assert!(
+        !paints_text(&ctx, &mut app, "Drag to turn the board.")?,
+        "the drag hint text is gone after the first orbit"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_can_return_to_isometric_after_orbiting_the_board() -> Result<(), String> {
+    let (ctx, mut app, _) = open_3d()?;
+    let default = (app.view3d.yaw, app.view3d.pitch);
+    let centre = app.view3d.rect.center();
+    drag(&ctx, &mut app, centre, egui::vec2(80.0, 40.0));
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        (app.view3d.yaw - default.0).abs() > 0.05 || (app.view3d.pitch - default.1).abs() > 0.05,
+        "the drag leaves a non-preset angle"
+    );
+    super::support::tap_segment(&ctx, &mut app, "3D view", 0.0, f32::INFINITY, 0, 4)?;
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        (app.view3d.yaw - default.0).abs() < 0.02 && (app.view3d.pitch - default.1).abs() < 0.02,
+        "Isometric applies again after a free orbit"
     );
     Ok(())
 }

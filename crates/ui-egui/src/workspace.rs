@@ -533,7 +533,8 @@ impl App {
                 t!("workspace.side_bottom"),
                 t!("workspace.front"),
             );
-            let mut angle_idx = self.view3d.view_angle_index();
+            const NO_VIEW_PRESET: usize = 4;
+            let mut angle_idx = self.view3d.view_angle_preset().unwrap_or(NO_VIEW_PRESET);
             let was_angle = angle_idx;
             egui::Area::new(egui::Id::new("layout-3d-view-angle"))
                 .pivot(egui::Align2::LEFT_TOP)
@@ -584,12 +585,14 @@ impl App {
                                 ],
                                 SegmentedStyle {
                                     group_name: Some(&group),
+                                    none_selected: Some(NO_VIEW_PRESET),
+                                    reselectable: true,
                                     ..Default::default()
                                 },
                             );
                         });
                 });
-            if angle_idx != was_angle {
+            if angle_idx != was_angle && angle_idx < NO_VIEW_PRESET {
                 self.view3d.set_view_angle(angle_idx);
             }
         }
@@ -808,7 +811,7 @@ impl App {
                 .pivot(egui::Align2::CENTER_BOTTOM)
                 .fixed_pos(egui::pos2(rect.center().x, rect.bottom() - 12.0))
                 .constrain_to(rect)
-                .order(egui::Order::Foreground)
+                .order(egui::Order::Middle)
                 .show(ctx, |ui| {
                     ui.label(
                         egui::RichText::new(hint)
