@@ -83,6 +83,19 @@ fn a_newcomer_cuts_a_polygon_and_a_freehand_shape() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_closes_a_freehand_cutout_by_clicking_the_first_point() -> Result<(), String> {
+    let (ctx, mut app) = bare_board()?;
+    authoring::tests::tap(&ctx, &mut app, "Freehand")?;
+    for (x, y) in [(8.0, 8.0), (18.0, 8.0), (13.0, 16.0)] {
+        click_board(&ctx, &mut app, x, y);
+    }
+    click_board(&ctx, &mut app, 8.0, 8.0);
+    let drawn = app.project.board.cutouts.first().ok_or("a freehand cut")?;
+    assert_eq!(drawn.edges().0.len(), 3, "{}", app.message);
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_reshapes_a_cutout_by_its_handles_and_undoes_it() -> Result<(), String> {
     let (ctx, mut app) = bare_board()?;
     authoring::tests::tap(&ctx, &mut app, "Rectangle")?;

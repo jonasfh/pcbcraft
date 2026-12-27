@@ -157,7 +157,7 @@ impl App {
                     .cutout_ui
                     .points
                     .first()
-                    .is_some_and(|first| pos.distance(*first) < 6.0 / f64::from(zoom));
+                    .is_some_and(|first| at.distance(*first) < 6.0 / f64::from(zoom));
                 if closing && self.cutout_ui.points.len() >= 3 {
                     self.cutout_finish();
                 } else if self.cutout_ui.points.len() >= pcbcraft_doc::MAX_CUTOUT_POINTS {
