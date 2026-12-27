@@ -455,6 +455,8 @@ impl App {
             .on_hover_text(t!("rules.protocol.limits.tip"));
         if let Some(limits) = &mut self.protocol_template.limits {
             ui.horizontal(|ui| {
+                let impedance = t!("rules.protocol.impedance");
+                ui.label(impedance.clone());
                 ui.add(number_entry::localized_active(
                     egui::DragValue::new(&mut limits.impedance_ohm)
                         .range(20.0..=200.0)
@@ -462,7 +464,9 @@ impl App {
                     1,
                 ))
                 .on_hover_text(t!("rules.protocol.impedance.tip"))
-                .named(&t!("rules.protocol.impedance"));
+                .named(&impedance);
+                let skew = t!("rules.protocol.skew");
+                ui.label(skew.clone());
                 ui.add(number_entry::localized_active(
                     egui::DragValue::new(&mut limits.skew_ps)
                         .range(0.0..=1_000_000.0)
@@ -470,9 +474,11 @@ impl App {
                     0,
                 ))
                 .on_hover_text(t!("rules.protocol.skew.tip"))
-                .named(&t!("rules.protocol.skew"));
+                .named(&skew);
             });
             ui.horizontal(|ui| {
+                let stub = t!("rules.protocol.stub");
+                ui.label(stub.clone());
                 ui.add(number_entry::localized_active(
                     egui::DragValue::new(&mut limits.stub_mm)
                         .range(0.0..=100.0)
@@ -480,14 +486,16 @@ impl App {
                     2,
                 ))
                 .on_hover_text(t!("rules.protocol.stub.tip"))
-                .named(&t!("rules.protocol.stub"));
+                .named(&stub);
+                let vias = t!("rules.protocol.vias");
+                ui.label(vias.clone());
                 ui.add(
                     egui::DragValue::new(&mut limits.max_vias)
                         .range(0..=1024)
                         .speed(1.0),
                 )
                 .on_hover_text(t!("rules.protocol.vias.tip"))
-                .named(&t!("rules.protocol.vias"));
+                .named(&vias);
             });
             let planes: Vec<String> = PLANE_KEYS
                 .iter()
