@@ -328,7 +328,7 @@ fn finish_of(
     }
     let corner =
         corner.or_else(|| old.and_then(|o| o.chamfer.map(|c| c.ratio).or(o.roundrect_ratio)));
-    if corner.is_some_and(|c| !c.is_finite() || !(0.0..=0.5).contains(&c)) {
+    if corner.is_some_and(|c| !c.is_finite() || !(0.01..=0.5).contains(&c)) {
         return Err(invalid("corner_ratio is 0.01 to 0.5"));
     }
     let drill_height = match drill_height {
@@ -420,7 +420,8 @@ fn build_pad(
         check_size(d, "the drill")?;
         let slot = finish.drill_height.unwrap_or(d);
         check_size(slot, "the slot length")?;
-        if d >= size.x || slot >= size.y {
+        let short = size.x.min(size.y);
+        if d >= short || slot >= size.y {
             return Err(invalid("the drill must be smaller than the copper"));
         }
         if let Some((ring, _)) = &style.custom
@@ -1263,6 +1264,15 @@ mod tests {
             )
             .is_err(),
             "a slot longer than the copper is refused"
+        );
+        assert!(
+            s.execute(
+                "pad.add",
+                json!({"position":{"x":11.0,"y":10.0},"shape":"rect","width":3.0,"height":2.0,"side":"through","drill":2.5,"drill_height":1.0}),
+                None
+            )
+            .is_err(),
+            "a slot wider than the shorter copper side is refused"
         );
         Ok(())
     }
