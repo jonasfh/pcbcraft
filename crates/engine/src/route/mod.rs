@@ -11,7 +11,7 @@
 //! - crates/rules/src/lib.rs
 mod drag;
 mod shove;
-mod walk;
+pub(crate) mod walk;
 
 use super::{PadRef, pad};
 use crate::Error;

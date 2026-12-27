@@ -99,6 +99,16 @@ Half pads (clipped by the board edge) and castellated hole rows are not part of 
 
 A free pad is an ordinary part, so clearance checks, net connectivity, Gerber, drill and placement output, undo and saving treat it like any other pad.
 
+## Moving parts with routed copper
+
+Tracks and vias joined to a pad follow it when its part is moved, dragged, nudged, rotated, mirrored, flipped, aligned, snapped, docked or moved in a group, in the same undo step. While you drag, every picked part and its tracks are drawn where they will land; Escape puts them back.
+
+- Only the run that reaches a moved pad is laid again, with 45 degree bends and around other nets. Copper between parts that moved the same way keeps its shape.
+- A via inside a pad moves with the pad. A surface pad that changes side gets a via in the pad.
+- Locked and curved tracks do not change; new copper leads from them to the pad.
+- Zones are not moved and refill around the new position. Teardrops at a moved pad are removed.
+- When no path exists without crossing another net, the track stays where it was. The command result lists it in `unfollowed`, and the ratsnest and Findings show the open net.
+
 ## Hiding and picking a layer
 
 The eye on a layer row hides everything that belongs to that layer: its tracks, zones, pads, part outlines and courtyards, reference and value labels, text, drawn board shapes, the vias that only reach hidden layers, and the ratsnest lines whose ends are all on hidden layers. A part mounted on a hidden side goes as one thing. Click the name of a layer row to pick it: its elements stay at full strength, everything else dims, and the hint says what the layer holds ("Top copper: 6 tracks, 3 pads, 6 silkscreen items, 2 vias shown"). Click the name again to clear it. Only the arrow opens or closes a layer row. The focus button still dims everything else without picking the row.

@@ -1577,6 +1577,8 @@ pub struct App {
     /// The symbol corner handle being dragged, and the part it belongs to.
     symbol_resize: Option<symbol_resize::SymbolGrab>,
     drag_offset: Point,
+    /// The last drag preview, by revision, dragged object and position.
+    drag_cache: Option<(u64, Id, Point, Project)>,
     cursor: Option<Point>,
     /// What the armed Add tool shows under the pointer this frame.
     ghost: Option<canvas::ghost::PlacementGhost>,
@@ -2505,6 +2507,7 @@ impl App {
             outline_ui: outline_arcs::OutlineUi::default(),
             symbol_resize: None,
             drag_offset: Point::default(),
+            drag_cache: None,
             cursor: None,
             ghost: None,
             ghost_paths: None,
@@ -2922,6 +2925,37 @@ impl App {
         // Automatic sync can add a footprint inside any schematic edit, so a
         // part new to the board follows the active layer after every command.
         self.adopt_active_layer(&known);
+    }
+    /// Runs several commands as one undo step. False when the engine refused
+    /// them, with the reason in the status line.
+    ///
+    /// # Rules
+    /// - Uses the same stale revision guard as `run`.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/lib.rs (`Session::batch`)
+    fn run_together(&mut self, commands: &[pcbcraft_engine::Command]) -> bool {
+        if commands
+            .iter()
+            .any(|c| self.main_refuses(&c.command, &c.params))
+        {
+            return false;
+        }
+        let outcome = self
+            .session
+            .lock()
+            .map_err(|_| t!("dialogs.run.session_unavailable"))
+            .and_then(|mut s| {
+                s.batch(commands, Some(self.revision))
+                    .map_err(|e| e.to_string())
+            });
+        let done = outcome.is_ok();
+        if let Err(e) = outcome {
+            self.canvas_refusal = Some(e.clone());
+            self.message = e;
+        }
+        self.refresh();
+        done
     }
     /// Runs one engine command, sets the status line, and returns `/result`, or null on error.
     ///

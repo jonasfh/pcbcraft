@@ -114,6 +114,7 @@ mod toolbar;
 mod tours;
 mod tours_progress;
 mod tours_replay;
+mod track_follow;
 mod track_round_corners;
 mod tree_rows;
 mod ui_kit_rows;

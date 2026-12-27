@@ -62,6 +62,7 @@ mod snapmaker;
 pub mod source_cache;
 mod summary;
 mod teardrop;
+mod track_follow;
 mod track_round;
 mod tuning;
 pub mod user_config;
@@ -1734,7 +1735,7 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "footprint.move",
-            "Move a board footprint; existing routed tracks stay fixed",
+            "Move a board footprint; tracks and vias joined to its pads follow, and locked copper is kept and led to the new place",
             schema(
                 json!({"id":id_schema(),"position":point_schema()}),
                 &["id", "position"],
@@ -1742,7 +1743,7 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "footprint.rotate",
-            "Set footprint rotation in degrees; existing tracks stay fixed",
+            "Set footprint rotation in degrees; tracks and vias joined to its pads follow",
             schema(
                 json!({"id":id_schema(),"degrees":{"type":"number"}}),
                 &["id", "degrees"],
@@ -3403,30 +3404,19 @@ impl Session {
         let post_revision = self.revision.saturating_add(1);
         let mut candidate = self.project.clone();
         let mut next = self.next_id;
-        let mut results = vec![];
         let auto_sync = candidate.auto_sync;
-        let mut needs_sync = false;
+        let needs_sync = auto_sync
+            && commands
+                .iter()
+                .any(|c| command_triggers_board_sync(&c.command));
         let manual_sync = commands.iter().any(|c| c.command == "board.sync");
-        let mut wiring = follow::Follow::start(&mut candidate);
-        for (at, command) in commands.iter().enumerate() {
-            if auto_sync && command_triggers_board_sync(&command.command) {
-                needs_sync = true;
-            }
-            let drawn = follow::Follow::drawn(&candidate);
-            results.push(run(
-                &self.config,
-                &mut candidate,
-                &mut next,
-                &command.command,
-                &command.params,
-                post_revision,
-                true,
-            )?);
-            let following = commands.get(at + 1).map(|c| c.command.as_str());
-            wiring.after(&mut candidate, &mut next, command, &drawn, following)?;
-            candidate.prune_object_refs();
-            candidate.validate()?;
-        }
+        let mut results = apply_edits(
+            &self.config,
+            &mut candidate,
+            &mut next,
+            commands,
+            post_revision,
+        )?;
         if auto_sync && needs_sync && !manual_sync {
             results.push(sync_board_from_schematic(&mut candidate, &mut next)?);
             candidate.validate()?;
@@ -3442,6 +3432,21 @@ impl Session {
             self.next_id = next;
         }
         Ok(json!({"revision":self.revision,"results":results}))
+    }
+    /// The design as `commands` would leave it, with wiring and copper
+    /// settled, without committing anything: no revision bump, no undo entry.
+    /// A drag draws this while the pointer is held.
+    pub fn preview(&self, commands: &[Command]) -> Result<Project, Error> {
+        let mut candidate = self.project.clone();
+        let mut next = self.next_id;
+        apply_edits(
+            &self.config,
+            &mut candidate,
+            &mut next,
+            commands,
+            self.revision,
+        )?;
+        Ok(candidate)
     }
     /// Run one command on a scratch copy and return its result without
     /// committing anything: no revision bump, no undo entry. For read
@@ -3691,6 +3696,51 @@ impl Session {
         s.project.auto_sync = true;
         Ok(s)
     }
+}
+
+/// Run editing commands on `candidate` in order, settling the schematic wiring
+/// and the board copper after each move.
+///
+/// # Rules
+/// - The result of a command whose copper could not all follow lists those
+///   objects in `unfollowed`.
+///
+/// # Dependencies
+/// - crates/engine/src/follow.rs
+/// - crates/engine/src/track_follow.rs
+fn apply_edits(
+    config: &user_config::UserConfig,
+    candidate: &mut Project,
+    next: &mut Id,
+    commands: &[Command],
+    revision: u64,
+) -> Result<Vec<Value>, Error> {
+    let mut results = vec![];
+    let mut wiring = follow::Follow::start(candidate);
+    let mut copper = track_follow::Follow::start(candidate);
+    for (at, command) in commands.iter().enumerate() {
+        let drawn = follow::Follow::drawn(candidate);
+        results.push(run(
+            config,
+            candidate,
+            next,
+            &command.command,
+            &command.params,
+            revision,
+            true,
+        )?);
+        let following = commands.get(at + 1).map(|c| c.command.as_str());
+        wiring.after(candidate, next, command, &drawn, following)?;
+        let left = copper.after(candidate, next, &command.command, following)?;
+        if !left.is_empty()
+            && let Some(Value::Object(result)) = results.last_mut()
+        {
+            result.insert("unfollowed".into(), json!(left));
+        }
+        candidate.prune_object_refs();
+        candidate.validate()?;
+    }
+    Ok(results)
 }
 
 /// Deserialize command parameters from JSON into a typed struct.
