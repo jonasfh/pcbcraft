@@ -4,10 +4,15 @@
 
 use super::super::*;
 use super::board::right_click;
-use super::modifiers::{click, sample, screen_of};
+use super::modifiers::{click, drag, sample, screen_of};
 use super::support::*;
 use egui::Modifiers;
 use pcbcraft_geom::Point;
+
+const ALT: Modifiers = Modifiers {
+    alt: true,
+    ..Modifiers::NONE
+};
 
 /// A spot where a track runs under a part, clear of its pads and of the
 /// track's ends, with the part and the track.
@@ -128,5 +133,101 @@ fn a_newcomer_picks_the_covered_track_with_the_keyboard_alone() -> Result<(), St
     }
     key(&ctx, &mut app, egui::Key::Enter);
     assert_eq!(app.selected, Some(track), "{}", app.message);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_uses_alt_click_to_reach_the_track_under_a_part() -> Result<(), String> {
+    let (mut app, ctx) = sample(Tab::Pcb);
+    let (spot, part, track) = covered(&mut app, &ctx)?;
+    let at = screen_of(&app, spot);
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    assert_eq!(app.selected, Some(part), "the part on top is first");
+    click(&ctx, &mut app, at, ALT);
+    assert_eq!(app.selected, Some(track), "{}", app.message);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_drags_the_selected_track_even_with_a_part_on_top() -> Result<(), String> {
+    let (mut app, ctx) = sample(Tab::Pcb);
+    let (spot, part, track) = covered(&mut app, &ctx)?;
+    let part_y = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.id == part)
+        .ok_or("the part")?
+        .position
+        .y;
+    let at = screen_of(&app, spot);
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    assert_eq!(app.selected, Some(track), "the track is selected");
+    let before = app
+        .project
+        .board
+        .tracks
+        .iter()
+        .find(|t| t.id == track)
+        .ok_or("the track")?
+        .start
+        .y;
+    drag(
+        &ctx,
+        &mut app,
+        at,
+        at + egui::vec2(0.0, 48.0),
+        Modifiers::NONE,
+    );
+    let after = app
+        .project
+        .board
+        .tracks
+        .iter()
+        .find(|t| t.id == track)
+        .ok_or("the track")?
+        .start
+        .y;
+    assert_ne!(before, after, "the track moved");
+    let still = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.id == part)
+        .ok_or("the part")?
+        .position
+        .y;
+    assert_eq!(still, part_y, "the part on top did not move");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_finds_a_covered_track_listed_under_its_net_in_the_layers_tree() -> Result<(), String>
+{
+    let (mut app, ctx) = sample(Tab::Pcb);
+    let (spot, _, track) = covered(&mut app, &ctx)?;
+    let net = app
+        .project
+        .board
+        .tracks
+        .iter()
+        .find(|t| t.id == track)
+        .ok_or("the track")?
+        .net;
+    let at = screen_of(&app, spot);
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    assert_eq!(app.selected, Some(track), "{}", app.message);
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    }
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some(format!("side:top/copper/net:{net}/track:{track}").as_str()),
+        "the covered track stays under its net in the tree"
+    );
     Ok(())
 }

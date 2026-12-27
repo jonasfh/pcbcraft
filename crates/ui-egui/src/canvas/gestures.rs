@@ -208,7 +208,7 @@ impl App {
     }
 
     /// What is under `pos`: pins and pads first, then vias, junctions, labels,
-    /// vertices, track ends, segments and finally whole parts.
+    /// vertices, track ends, whole parts, then track segments and other ids.
     ///
     /// # Rules
     /// - Reach is in screen points, so it feels the same at every zoom.
@@ -241,6 +241,11 @@ impl App {
                 if near(t.end.distance(pos), 6.0) {
                     return Hit::TrackEnd(t.id, true);
                 }
+            }
+            if let Some(id) = self.pick_filtered(pos, zoom)
+                && (self.project.component(id).is_some() || self.project.footprint(id).is_some())
+            {
+                return Hit::Part(id);
             }
             if let Some(id) = self.pick_track(pos, zoom) {
                 return Hit::TrackSegment(id);
@@ -959,10 +964,17 @@ impl App {
         }
         if self.project.footprint(id).is_some() || self.project.component(id).is_some() {
             Hit::Part(id)
-        } else if self.project.board.tracks.iter().any(|t| t.id == id)
-            || self.project.drawn_wires.iter().any(|w| w.id == id)
-        {
-            hit
+        } else if self.project.board.tracks.iter().any(|t| t.id == id) {
+            Hit::TrackSegment(id)
+        } else if self.project.drawn_wires.iter().any(|w| w.id == id) {
+            let sheet = self.sheet_view();
+            let near = |d: f64, px: f64| d * zoom as f64 <= px;
+            let segment = sheet.drawn_wires.iter().find(|w| w.id == id).and_then(|w| {
+                w.points.windows(2).enumerate().find_map(|(i, pair)| {
+                    near(segment_distance(pos, pair[0], pair[1]), 5.0).then_some(i)
+                })
+            });
+            Hit::WireSegment(id, segment.unwrap_or(0))
         } else {
             Hit::Other(id)
         }
