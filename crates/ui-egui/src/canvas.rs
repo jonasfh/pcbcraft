@@ -941,7 +941,7 @@ impl App {
         self.refresh_placement_ghost(ghost_at);
         self.paint_placement_ghost(&painter, rect, camera);
         if self.tab == Tab::Schematic
-            && Self::dock_part_dnd_active(ui.ctx())
+            && ui.input(|i| i.pointer.primary_down())
             && let (Some(card), Some(pos)) = (self.dock.dragged.as_ref(), cursor)
         {
             let snapped = self.constrained(snap(pos));
