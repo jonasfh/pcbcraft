@@ -71,7 +71,7 @@ pub(crate) fn symbol_outline(c: &Component, camera: Camera, rect: Rect) -> (Rect
     (drawn, bounds.expand(OUTLINE_MARGIN))
 }
 
-/// Screen anchors for a footprint's reference above and value below the silk.
+/// Screen anchors for a footprint's reference above and value below the courtyard.
 fn board_part_label_anchors(
     f: &pcbcraft_doc::Footprint,
     p: &Project,
@@ -80,10 +80,10 @@ fn board_part_label_anchors(
     rect: Rect,
     gap: f32,
 ) -> (Pos2, Pos2) {
-    if let Some((_, silk)) = boxes {
-        let top = silk.iter().fold(f32::INFINITY, |m, q| m.min(q.y));
-        let bottom = silk.iter().fold(f32::NEG_INFINITY, |m, q| m.max(q.y));
-        let mid = silk.iter().map(|q| q.x).sum::<f32>() / silk.len().max(1) as f32;
+    if let Some((_, courtyard)) = boxes {
+        let top = courtyard.iter().fold(f32::INFINITY, |m, q| m.min(q.y));
+        let bottom = courtyard.iter().fold(f32::NEG_INFINITY, |m, q| m.max(q.y));
+        let mid = courtyard.iter().map(|q| q.x).sum::<f32>() / courtyard.len().max(1) as f32;
         return (Pos2::new(mid, top - gap), Pos2::new(mid, bottom + gap));
     }
     let points = f
@@ -3085,6 +3085,13 @@ impl App {
             }
         }
         let label_gap = board_labels::edge_gap_px(camera.zoom);
+        let painted_pad_rects: Vec<Rect> = p
+            .board
+            .footprints
+            .iter()
+            .filter(|f| self.part_pads_shown(f))
+            .flat_map(|f| footprint_pad_screen_rects(f, camera, rect))
+            .collect();
         let mut label_work: Vec<(Id, board_labels::PartLabelDraft)> = Vec::new();
         for f in p
             .board
@@ -3105,7 +3112,7 @@ impl App {
                     value: c.value.clone(),
                     ref_natural,
                     val_natural,
-                    pad_rects: footprint_pad_screen_rects(f, camera, rect),
+                    pad_rects: Vec::new(),
                 },
             ));
         }
@@ -3115,6 +3122,7 @@ impl App {
                 .iter()
                 .map(|(_, draft)| draft.clone())
                 .collect::<Vec<_>>(),
+            &painted_pad_rects,
             camera.zoom,
             rect,
         );

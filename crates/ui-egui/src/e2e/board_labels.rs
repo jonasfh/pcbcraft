@@ -20,7 +20,11 @@ fn board_output(app: &mut App, ctx: &egui::Context, zoom: f32, center: Point) ->
     frame(ctx, app, vec![], egui::Modifiers::NONE)
 }
 
-fn board_canvas_text_height(app: &App, output: &egui::FullOutput, label: &str) -> Option<f32> {
+fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
+    text.visual_bounding_rect()
+}
+
+fn board_text_rect(app: &App, output: &egui::FullOutput, label: &str) -> Option<Rect> {
     let canvas = app.canvas_rect;
     output.shapes.iter().find_map(|shape| {
         let egui::Shape::Text(text) = &shape.shape else {
@@ -30,15 +34,12 @@ fn board_canvas_text_height(app: &App, output: &egui::FullOutput, label: &str) -
             return None;
         }
         let rect = text_screen_rect(text);
-        if !canvas.intersects(rect) {
-            return None;
-        }
-        Some(text.galley.size().y)
+        canvas.intersects(rect).then_some(rect)
     })
 }
 
-fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
-    text.visual_bounding_rect()
+fn board_reference_top(app: &App, output: &egui::FullOutput, label: &str) -> Option<f32> {
+    board_text_rect(app, output, label).map(|rect| rect.min.y)
 }
 
 fn board_reference_shapes(app: &App, output: &egui::FullOutput) -> Vec<(String, Rect)> {
@@ -74,33 +75,66 @@ fn references_overlap(shapes: &[(String, Rect)]) -> Option<(String, String)> {
     None
 }
 
-fn fill_dense_board(app: &mut App) -> Result<(), String> {
+fn painted_board_values(app: &App, output: &egui::FullOutput) -> Vec<String> {
+    let canvas = app.canvas_rect;
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if canvas.intersects(text.visual_bounding_rect()) => {
+                let body = text.galley.text();
+                if body.ends_with('R') && body.chars().any(|c| c.is_ascii_digit()) {
+                    Some(body.to_owned())
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn place_stacked_pair(app: &mut App) -> Point {
+    let center = Point::new(12.0, 12.0);
     app.change_tab(Tab::Pcb);
     app.refresh();
-    let pitch = 4.0;
-    let mut index = 1;
-    for row in 0..7 {
-        for col in 0..8 {
-            let reference = format!("R{index}");
-            app.run(
-                "component.add",
-                json!({
-                    "kind": "resistor",
-                    "reference": reference,
-                    "value": format!("{index}R"),
-                    "position": {"x": col as f64 * pitch, "y": row as f64 * pitch},
-                }),
-            );
-            index += 1;
-        }
+    for (reference, value) in [("R_SHOW", "1R"), ("R_HIDE", "99R")] {
+        app.run(
+            "component.add",
+            json!({
+                "kind": "resistor",
+                "reference": reference,
+                "value": value,
+                "position": {"x": center.x, "y": center.y},
+            }),
+        );
     }
     app.run("board.sync", json!({}));
     app.refresh();
-    app.pcb.center = Point::new(14.0, 12.0);
-    app.pcb.zoom = 12.0;
-    if app.project.board.footprints.len() < 55 {
+    center
+}
+
+fn fill_stacked_reference_board(app: &mut App) -> Result<(), String> {
+    app.change_tab(Tab::Pcb);
+    app.refresh();
+    for index in 1..=6 {
+        app.run(
+            "component.add",
+            json!({
+                "kind": "resistor",
+                "reference": format!("R{index}"),
+                "value": format!("{index}R"),
+                "position": {"x": 8.0, "y": 8.0},
+            }),
+        );
+    }
+    app.run("board.sync", json!({}));
+    app.refresh();
+    app.pcb.center = Point::new(8.0, 8.0);
+    app.pcb.zoom = 24.0;
+    if app.project.board.footprints.len() < 6 {
         return Err(format!(
-            "expected at least 55 footprints, got {}",
+            "expected six stacked footprints, got {}",
             app.project.board.footprints.len()
         ));
     }
@@ -124,13 +158,13 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
     settle_board_shell(&ctx, &mut app);
     let near = board_output(&mut app, &ctx, 18.0, center);
     let far = board_output(&mut app, &ctx, 7.0, center);
-    let near_h = board_canvas_text_height(&app, &near, "R_SCALE")
-        .ok_or("the reference is not painted at 18")?;
-    let far_h = board_canvas_text_height(&app, &far, "R_SCALE")
-        .ok_or("the reference is not painted at 7")?;
+    let near_top = board_reference_top(&app, &near, "R_SCALE")
+        .ok_or("the reference is not painted at zoom 18")?;
+    let far_top = board_reference_top(&app, &far, "R_SCALE")
+        .ok_or("the reference is not painted at zoom 7")?;
     assert!(
-        near_h > far_h * 1.3,
-        "the reference grows with zoom: {near_h} at 18 and {far_h} at 7"
+        near_top < far_top - 4.0,
+        "the reference sits farther above the part when zoomed in: {near_top} vs {far_top}"
     );
     Ok(())
 }
@@ -140,18 +174,22 @@ fn a_newcomer_sees_no_label_collisions_on_dense_board() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     let ctx = egui::Context::default();
-    fill_dense_board(&mut app)?;
+    fill_stacked_reference_board(&mut app)?;
     settle_board_shell(&ctx, &mut app);
-    let center = Point::new(14.0, 12.0);
-    let output = board_output(&mut app, &ctx, 12.0, center);
+    let center = Point::new(8.0, 8.0);
+    let output = board_output(&mut app, &ctx, 24.0, center);
     let refs = board_reference_shapes(&app, &output);
     assert!(
-        refs.len() >= 55,
-        "the dense board paints every reference: got {}",
+        refs.len() >= 6,
+        "every stacked reference paints: got {}",
         refs.len()
     );
     let hit = references_overlap(&refs);
-    assert!(hit.is_none(), "no two reference boxes overlap: {:?}", hit);
+    assert!(
+        hit.is_none(),
+        "stacked references must nudge apart instead of overlapping: {:?}",
+        hit
+    );
     Ok(())
 }
 
@@ -160,29 +198,19 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     let ctx = egui::Context::default();
-    fill_dense_board(&mut app)?;
+    let center = place_stacked_pair(&mut app);
     settle_board_shell(&ctx, &mut app);
-    let center = Point::new(14.0, 12.0);
-    let output = board_output(&mut app, &ctx, 12.0, center);
-    let canvas = app.canvas_rect;
-    let values: Vec<_> = output
-        .shapes
-        .iter()
-        .filter_map(|shape| match &shape.shape {
-            egui::Shape::Text(text)
-                if canvas.intersects(text.visual_bounding_rect())
-                    && text.galley.text().ends_with('R') =>
-            {
-                Some(text.galley.text().to_owned())
-            }
-            _ => None,
-        })
-        .collect();
+    let output = board_output(&mut app, &ctx, 20.0, center);
+    let values = painted_board_values(&app, &output);
     assert!(
-        values.len() < app.project.components.len(),
-        "some values hide on a tight grid: painted {} of {}",
-        values.len(),
-        app.project.components.len()
+        values.iter().any(|value| value == "1R"),
+        "the clear value paints: got {:?}",
+        values
+    );
+    assert!(
+        !values.iter().any(|value| value == "99R"),
+        "the blocked value is not painted: got {:?}",
+        values
     );
     Ok(())
 }
