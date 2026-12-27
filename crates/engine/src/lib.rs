@@ -42251,6 +42251,56 @@ mod tests {
     }
 
     #[test]
+    fn mask_plot_goes_stale_when_via_covering_default_changes_and_undo_clears_it()
+    -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute(
+            "via.place",
+            json!({"net": 4, "position": {"x": 20.0, "y": 20.0}, "diameter": 0.8, "drill": 0.4}),
+            None,
+        )?;
+        let directory = std::env::temp_dir().join(format!(
+            "pcbcraft-mask-via-covering-stale-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
+        let dir = directory.to_string_lossy().into_owned();
+        let mask = s.execute(
+            "artifact.add",
+            json!({"name":"mask","kind":"mask_plot","path":"pcb-F.Mask.gbr","layers":["F.Mask"]}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "artifact.export",
+            json!({"id": mask, "directory": dir}),
+            None,
+        )?;
+        assert!(
+            stale_ids(&s)?.is_empty(),
+            "a fresh export should leave no stale artifacts"
+        );
+        s.execute(
+            "board.set_via_covering_default",
+            json!({"covering": "tented"}),
+            None,
+        )?;
+        assert_eq!(
+            stale_ids(&s)?,
+            vec![mask],
+            "tented vias change the mask plot, so the record is stale"
+        );
+        s.undo()?;
+        assert!(
+            stale_ids(&s)?.is_empty(),
+            "undoing the default covering restores the exported bytes"
+        );
+        let _ = std::fs::remove_dir_all(&directory);
+        Ok(())
+    }
+
+    #[test]
     fn legacy_project_with_output_jobs_loads_with_artifacts_and_same_files() -> Result<(), Error> {
         let mut s = Session::sample()?;
         s.execute(
