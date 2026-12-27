@@ -52,9 +52,8 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
     open_dialog(&ctx, &mut app)?;
     assert!(app.protocol_template.open, "the menu opened the dialog");
     for words in [
-        "USB 2.0 HS",
+        "USB 2.0",
         "Differential impedance",
-        "Pair skew",
         "Required parts",
         "Series resistor",
         "ESD protection",
@@ -64,26 +63,15 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
             "the dialog shows {words}"
         );
     }
-    let status_words = ["Found", "Missing", "Optional"];
     assert!(
-        status_words
-            .iter()
-            .any(|word| paints_text(&ctx, &mut app, word).unwrap_or(false)),
-        "companion rows show a text status label"
+        paints_text(&ctx, &mut app, "Missing")?,
+        "bare USB nets show missing companion parts"
     );
-    if paints_text(&ctx, &mut app, "Missing")? {
-        authoring::tests::tap(&ctx, &mut app, "Skip")?;
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        assert!(
-            paints_text(&ctx, &mut app, "Skip")?,
-            "Skip is a word label on the row"
-        );
-    }
-    authoring::tests::tap(&ctx, &mut app, "USB 2.0 FS")?;
+    authoring::tests::tap(&ctx, &mut app, "Skip")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        paints_text(&ctx, &mut app, "USB 2.0 FS")?,
-        "the template control can switch to full speed"
+        paints_text(&ctx, &mut app, "Skip")?,
+        "Skip is a word label on the row"
     );
     authoring::tests::tap(&ctx, &mut app, "Apply template")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -94,6 +82,25 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
         app.message
     );
     assert_eq!(app.project.net_classes[0].name, "USB");
+    let dp = app
+        .project
+        .nets
+        .iter()
+        .find(|n| n.name == "USB_D+")
+        .map(|n| n.id)
+        .ok_or("USB_D+")?;
+    let dn = app
+        .project
+        .nets
+        .iter()
+        .find(|n| n.name == "USB_D-")
+        .map(|n| n.id)
+        .ok_or("USB_D-")?;
+    assert!(
+        app.project.net_classes[0].nets.contains(&dp)
+            && app.project.net_classes[0].nets.contains(&dn),
+        "both USB data nets joined the class"
+    );
     assert_eq!(
         app.project.board.diff_pairs.len(),
         1,

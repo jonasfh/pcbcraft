@@ -122,6 +122,12 @@ fn user_profiles_dir() -> Result<PathBuf, String> {
         .ok_or_else(|| "no user configuration folder was found".into())
 }
 
+/// Resolved TOML for a profile id (project library, user folder, then built-in).
+pub fn profile_toml_for_project(p: &Project, id: &str) -> Result<String, String> {
+    validate_profile_id(id)?;
+    resolve_profile_by_id(p, id).map(|(text, _)| text)
+}
+
 fn resolve_profile_by_id(p: &Project, id: &str) -> Result<(String, String), String> {
     validate_profile_id(id)?;
     if let Some(entry) = p
@@ -516,6 +522,16 @@ pub fn profile_apply(p: &mut Project, next: &mut Id, params: &Value) -> Result<V
     if a.dry_run {
         return Ok(json!({"dry_run": true, "plan": plan}));
     }
+    if override_slice.is_some() {
+        let matched: usize = doc
+            .net_class
+            .iter()
+            .map(|class| resolve_nets_for_class(p, class, override_slice).0.len())
+            .sum();
+        if matched == 0 {
+            return Err("no selected nets match this profile".into());
+        }
+    }
     let snapshot = p.clone();
     let apply_result = (|| -> Result<Value, String> {
         for class in &doc.net_class {
@@ -529,6 +545,13 @@ pub fn profile_apply(p: &mut Project, next: &mut Id, params: &Value) -> Result<V
             }
         }
         for pair in &doc.pair {
+            if let Some(names) = override_slice {
+                if !names.iter().any(|n| n == &pair.net_p)
+                    || !names.iter().any(|n| n == &pair.net_n)
+                {
+                    continue;
+                }
+            }
             let net_p = net_id_by_name(p, &pair.net_p)
                 .ok_or_else(|| format!("pair {} needs net {}", pair.name, pair.net_p))?;
             let net_n = net_id_by_name(p, &pair.net_n)
@@ -654,27 +677,53 @@ fn apply_limits_override(
             }
             if stub > 0.0 {
                 class.max_stub = Some(stub);
+            } else {
+                class.max_stub = None;
             }
         }
-        if let Some(vias) = lim.max_vias.filter(|&v| v > 0) {
-            class.max_vias = Some(vias);
+        if let Some(vias) = lim.max_vias {
+            if vias > 0 {
+                class.max_vias = Some(vias);
+            } else {
+                class.max_vias = None;
+            }
         }
     }
-    for pair in p.board.diff_pairs.iter_mut() {
-        if pair.profile.as_deref() != Some(profile_id) {
-            continue;
+    let has_profile_pairs = p
+        .board
+        .diff_pairs
+        .iter()
+        .any(|pair| pair.profile.as_deref() == Some(profile_id));
+    if let Some(z) = lim.impedance_ohm {
+        if !z.is_finite() || !(1.0..=2000.0).contains(&z) {
+            return Err("impedance must be 1 to 2000 ohms".into());
         }
-        if let Some(z) = lim.impedance_ohm {
-            if !z.is_finite() || !(1.0..=2000.0).contains(&z) {
-                return Err("impedance must be 1 to 2000 ohms".into());
+        if has_profile_pairs {
+            for pair in p.board.diff_pairs.iter_mut() {
+                if pair.profile.as_deref() != Some(profile_id) {
+                    continue;
+                }
+                pair.target_impedance = Some(z);
             }
-            pair.target_impedance = Some(z);
+        } else {
+            for class in p.net_classes.iter_mut() {
+                if class.profile.as_deref() == Some(profile_id) {
+                    class.target_impedance = Some(z);
+                }
+            }
         }
-        if let Some(skew) = lim.skew_budget_ps {
-            if !skew.is_finite() || !(0.0..=1_000_000.0).contains(&skew) {
-                return Err("skew budget must be 0 to 1000000 picoseconds".into());
+    }
+    if has_profile_pairs {
+        for pair in p.board.diff_pairs.iter_mut() {
+            if pair.profile.as_deref() != Some(profile_id) {
+                continue;
             }
-            pair.skew_limit_ps = Some(skew);
+            if let Some(skew) = lim.skew_budget_ps {
+                if !skew.is_finite() || !(0.0..=1_000_000.0).contains(&skew) {
+                    return Err("skew budget must be 0 to 1000000 picoseconds".into());
+                }
+                pair.skew_limit_ps = Some(skew);
+            }
         }
     }
     if let Some(plane) = lim.reference_plane.as_deref() {

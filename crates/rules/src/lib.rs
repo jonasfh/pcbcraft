@@ -49,7 +49,9 @@ mod width_advice;
 
 pub use si_codes::{SIGNAL_INTEGRITY_CODES, is_signal_integrity};
 
-pub use companion::{companion_findings, companion_findings_for_rules};
+pub use companion::{
+    CompanionRoleStatus, companion_findings, companion_findings_for_rules, companion_role_status,
+};
 pub use via_current::{ViaCurrentAdvice, via_capacity};
 pub use width_advice::{WidthAdvice, width_advice, width_advice_on_layer};
 

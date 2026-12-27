@@ -821,11 +821,251 @@ pub fn companion_findings(project: &Project) -> Vec<Finding> {
     out
 }
 
+/// Whether a companion role is satisfied on the given nets, for protocol template UI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompanionRoleStatus {
+    /// The check ran and the part is present or not required on these nets.
+    Satisfied,
+    /// The profile expects this part on these nets and it is absent or unverified.
+    Missing,
+}
+
+fn finding_touches_scope(project: &Project, finding: &Finding, scope: &BTreeSet<Id>) -> bool {
+    if scope.is_empty() {
+        return true;
+    }
+    finding.objects.iter().any(|&id| {
+        if scope.contains(&id) {
+            return true;
+        }
+        project.component(id).is_some_and(|c| {
+            c.pins
+                .iter()
+                .any(|p| p.net.is_some_and(|n| scope.contains(&n)))
+        })
+    })
+}
+
+fn scoped_net_ids(project: &Project, net_names: &[String]) -> BTreeSet<Id> {
+    net_names
+        .iter()
+        .filter_map(|name| project.nets.iter().find(|n| &n.name == name).map(|n| n.id))
+        .collect()
+}
+
+fn series_resistor_on_scope(
+    project: &Project,
+    graph: &SchematicGraph,
+    scope: &BTreeSet<Id>,
+) -> CompanionRoleStatus {
+    let mut any = false;
+    for net in &project.nets {
+        if !scope.is_empty() && !scope.contains(&net.id) {
+            continue;
+        }
+        if !net_matches_usb_data(&net.name) {
+            continue;
+        }
+        any = true;
+        let on_net: Vec<_> = project
+            .components
+            .iter()
+            .filter(|c| c.pins.iter().any(|p| p.net == Some(net.id)))
+            .collect();
+        let Some(_connector) = on_net.iter().find(|c| kind_matches(&c.kind, "connector")) else {
+            return CompanionRoleStatus::Missing;
+        };
+        let mcu_nets: BTreeSet<Id> = project
+            .components
+            .iter()
+            .filter(|c| kind_matches(&c.kind, "mcu") || kind_matches(&c.kind, "ic"))
+            .flat_map(|c| c.pins.iter().filter_map(|p| p.net))
+            .collect();
+        let reached = bfs_from_anchor(graph, net.id);
+        let by_id: BTreeMap<Id, &str> = project
+            .nets
+            .iter()
+            .map(|n| (n.id, n.name.as_str()))
+            .collect();
+        let targets: Vec<Id> = mcu_nets
+            .into_iter()
+            .filter(|n| {
+                reached.contains_key(n)
+                    || by_id.get(n).is_some_and(|name| net_matches_usb_data(name))
+            })
+            .collect();
+        if targets.is_empty() {
+            return CompanionRoleStatus::Missing;
+        }
+        let ok = targets.iter().any(|target| {
+            path_has_resistor_in_range(project, graph, net.id, *target, 22.0, 33.0)
+        });
+        if !ok {
+            return CompanionRoleStatus::Missing;
+        }
+    }
+    if any {
+        CompanionRoleStatus::Satisfied
+    } else {
+        CompanionRoleStatus::Missing
+    }
+}
+
+fn esd_on_scope(
+    project: &Project,
+    graph: &SchematicGraph,
+    scope: &BTreeSet<Id>,
+) -> CompanionRoleStatus {
+    let mut checked = false;
+    for c in &project.components {
+        if !kind_matches(&c.kind, "connector") {
+            continue;
+        }
+        for pin in &c.pins {
+            let Some(net) = pin.net else {
+                continue;
+            };
+            if !scope.is_empty() && !scope.contains(&net) {
+                continue;
+            }
+            if is_power_net(project, net) || is_ground_net(project, net) {
+                continue;
+            }
+            checked = true;
+            if !protection_on_path_to_sink(project, graph, net, &["ic", "mcu"]) {
+                return CompanionRoleStatus::Missing;
+            }
+        }
+    }
+    if checked {
+        CompanionRoleStatus::Satisfied
+    } else {
+        CompanionRoleStatus::Missing
+    }
+}
+
+fn pull_up_on_scope(
+    project: &Project,
+    graph: &SchematicGraph,
+    scope: &BTreeSet<Id>,
+) -> CompanionRoleStatus {
+    let mut any = false;
+    for net in &project.nets {
+        if !scope.is_empty() && !scope.contains(&net.id) {
+            continue;
+        }
+        let u = net.name.to_ascii_uppercase();
+        if u != "SDA" && u != "SCL" {
+            continue;
+        }
+        any = true;
+        if !open_drain_on_net(project, net.id) {
+            return CompanionRoleStatus::Missing;
+        }
+        let pullups = count_pullups_to_power(project, graph, net.id);
+        if pullups != 1 {
+            return CompanionRoleStatus::Missing;
+        }
+    }
+    if any {
+        CompanionRoleStatus::Satisfied
+    } else {
+        CompanionRoleStatus::Missing
+    }
+}
+
+fn termination_on_scope(
+    project: &Project,
+    graph: &SchematicGraph,
+    scope: &BTreeSet<Id>,
+) -> CompanionRoleStatus {
+    let mut any = false;
+    for h in &project.nets {
+        if !scope.is_empty() && !scope.contains(&h.id) {
+            continue;
+        }
+        if !net_pattern_matches(&h.name, "*CAN*") && !h.name.eq_ignore_ascii_case("CANH") {
+            continue;
+        }
+        let l_name = h.name.replace("_H", "_L").replace("CANH", "CANL");
+        let Some(l) = project.nets.iter().find(|n| n.name == l_name) else {
+            any = true;
+            return CompanionRoleStatus::Missing;
+        };
+        if !scope.is_empty() && !scope.contains(&l.id) {
+            continue;
+        }
+        any = true;
+        let ends = bus_end_nets(project, graph, "CAN*");
+        if ends.is_empty() {
+            return CompanionRoleStatus::Missing;
+        }
+        if !termination_on_can_pair(project, graph, h.id, l.id) {
+            return CompanionRoleStatus::Missing;
+        }
+    }
+    if any {
+        CompanionRoleStatus::Satisfied
+    } else {
+        CompanionRoleStatus::Missing
+    }
+}
+
+/// Report companion presence for one profile role, limited to these net names.
+pub fn companion_role_status(
+    project: &Project,
+    role: &str,
+    net_names: &[String],
+) -> CompanionRoleStatus {
+    let code = match role {
+        "series_resistor" => "missing_series_resistor",
+        "esd" => "missing_tvs",
+        "pull_up" => "missing_pullup",
+        "termination" => "missing_bus_termination",
+        _ => return CompanionRoleStatus::Satisfied,
+    };
+    let scope = scoped_net_ids(project, net_names);
+    let graph = schematic_net_graph(project);
+    for finding in companion_findings(project) {
+        if finding.code != code {
+            continue;
+        }
+        if finding_touches_scope(project, &finding, &scope) {
+            return CompanionRoleStatus::Missing;
+        }
+    }
+    match role {
+        "series_resistor" => series_resistor_on_scope(project, &graph, &scope),
+        "esd" => esd_on_scope(project, &graph, &scope),
+        "pull_up" => pull_up_on_scope(project, &graph, &scope),
+        "termination" => termination_on_scope(project, &graph, &scope),
+        _ => CompanionRoleStatus::Satisfied,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use pcbcraft_doc::{Net, Pin};
     use pcbcraft_geom::Point;
+
+    #[test]
+    fn companion_role_status_marks_bare_usb_nets_missing() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets
+            .extend([net(1, "USB_D+"), net(2, "USB_D-")]);
+        p.validate()?;
+        let nets = vec!["USB_D+".to_owned(), "USB_D-".to_owned()];
+        assert_eq!(
+            companion_role_status(&p, "series_resistor", &nets),
+            CompanionRoleStatus::Missing
+        );
+        assert_eq!(
+            companion_role_status(&p, "esd", &nets),
+            CompanionRoleStatus::Missing
+        );
+        Ok(())
+    }
 
     fn pin(num: &str, net: Option<Id>, electrical_type: &str) -> Pin {
         Pin {

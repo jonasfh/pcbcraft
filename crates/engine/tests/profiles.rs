@@ -310,7 +310,7 @@ fn profile_apply_limits_override_is_one_undo_step() -> Result<(), Error> {
             command: "rules.profile_apply".into(),
             params: json!({
                 "id":"usb2",
-                "limits":{"impedance_ohm":88.0,"skew_budget_ps":12.0,"reference_plane":"recommended"}
+                "limits":{"impedance_ohm":88.0,"skew_budget_ps":12.0,"max_stub_mm":2.0,"max_vias":4,"reference_plane":"recommended"}
             }),
         }],
         None,
@@ -318,6 +318,8 @@ fn profile_apply_limits_override_is_one_undo_step() -> Result<(), Error> {
     let pair = &s.project.board.diff_pairs[0];
     assert_eq!(pair.target_impedance, Some(88.0));
     assert_eq!(pair.skew_limit_ps, Some(12.0));
+    assert_eq!(s.project.net_classes[0].max_stub, Some(2.0));
+    assert_eq!(s.project.net_classes[0].max_vias, Some(4));
     let embedded = s
         .project
         .library
@@ -329,6 +331,43 @@ fn profile_apply_limits_override_is_one_undo_step() -> Result<(), Error> {
     s.undo()?;
     assert!(s.project.net_classes.is_empty());
     assert!(s.project.board.diff_pairs.is_empty());
+    assert!(
+        s.project
+            .library
+            .interface_profiles
+            .iter()
+            .find(|e| e.id == "usb2")
+            .is_none(),
+        "undo drops the embedded profile copy"
+    );
+    Ok(())
+}
+
+#[test]
+fn profile_apply_with_override_skips_pair_when_one_leg_missing() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.execute("net.create", json!({"name":"USB_D+"}), None)?;
+    s.execute(
+        "rules.profile_apply",
+        json!({"id":"usb2","nets_override":["USB_D+"]}),
+        None,
+    )?;
+    assert_eq!(s.project.net_classes.len(), 1);
+    assert!(s.project.board.diff_pairs.is_empty());
+    Ok(())
+}
+
+#[test]
+fn can_profile_applies_bus_impedance_to_the_class() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.execute("net.create", json!({"name":"CAN_H"}), None)?;
+    s.execute("net.create", json!({"name":"CAN_L"}), None)?;
+    s.execute(
+        "rules.profile_apply",
+        json!({"id":"can","limits":{"impedance_ohm":120.0}}),
+        None,
+    )?;
+    assert_eq!(s.project.net_classes[0].target_impedance, Some(120.0));
     Ok(())
 }
 

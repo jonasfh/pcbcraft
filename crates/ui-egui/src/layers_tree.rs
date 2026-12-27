@@ -4040,6 +4040,9 @@ fn merge_protocol_net_names(app: &crate::App, row_names: &[String]) -> Vec<Strin
         names.insert(app.project.net_name(net).to_owned());
     }
     for id in app.selection() {
+        if app.project.footprint(id).is_some() {
+            continue;
+        }
         if let Some(net) = app.net_for_selection(id) {
             names.insert(app.project.net_name(net).to_owned());
         }
