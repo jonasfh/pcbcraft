@@ -475,8 +475,8 @@ impl App {
             });
     }
 
-    /// The 2D | 3D and Top | Bottom toggles, a floating kit card just inside the
-    /// canvas, below the top ruler and right of the left ruler.
+    /// The 2D | 3D and Top | Bottom toggles, a floating kit card at the top right
+    /// inside the canvas, inset from the rulers.
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/ui_kit/segmented.rs
@@ -515,8 +515,12 @@ impl App {
         });
         let tokens = crate::theme::tokens(ctx);
         let inset = crate::canvas::RULER_SIZE + crate::theme::SPACE[2];
-        egui::Area::new(egui::Id::new("layout-view-toggles"))
-            .fixed_pos(rect.left_top() + egui::vec2(inset, inset))
+        let toggles = egui::Id::new("layout-view-toggles");
+        let last_size = ctx.memory(|m| m.area_rect(toggles)).map(|r| r.size());
+        let shown = egui::Area::new(toggles)
+            .pivot(egui::Align2::RIGHT_TOP)
+            .fixed_pos(rect.right_top() + egui::vec2(-inset, inset))
+            .constrain_to(rect)
             // Background: floating windows sit at Middle and menus and
             // popups at Foreground, so the toggles stay under both even
             // when clicked or when they first appear.
@@ -528,7 +532,9 @@ impl App {
                     .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS_CARD))
                     .inner_margin(egui::Margin::same(4))
                     .show(ui, |ui| {
-                        ui.horizontal(|ui| {
+                        // A narrow canvas wraps the controls onto further rows.
+                        ui.set_max_width((rect.width() - 2.0 * inset).max(0.0));
+                        ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = crate::theme::SPACE[1];
                             segmented(
                                 ui,
@@ -586,6 +592,11 @@ impl App {
                         });
                     });
             });
+        // The right hand pivot places the card by its size on the last pass, so a
+        // card that just wrapped or unwrapped is laid out again before painting.
+        if last_size.is_some_and(|size| (size - shown.response.rect.size()).length() > 0.5) {
+            ctx.request_discard("view toggles changed size");
+        }
         if self.tab == Tab::Pcb && self.board_behind() {
             let mut update = false;
             egui::Area::new(egui::Id::new("layout-sync-notice"))

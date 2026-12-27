@@ -1,22 +1,15 @@
-//! Schematic placement and drawing of the showcase, page by page.
-//!
-//! Every part is listed once with its page, centre and rotation in grid steps
-//! of 2.54 mm. The drawing functions then add the wires, supply symbols,
-//! labels and page ports that read the three pages left to right: supply at
-//! the top of a block, ground at the bottom, signals in between.
+//! Schematic placement and drawing for the showcase, one `SPOTS` table and page functions.
 //!
 //! # Rules
-//! - Coordinates in `SPOTS` and in the page functions are grid steps; every
-//!   pin end and wire vertex lands on the 2.54 mm grid.
-//! - A wire is never drawn through a symbol: a part either touches a rail wire
-//!   with a pin end, or reaches a supply symbol or label by a short stub.
-//! - Net labels sit above their stub; page ports sit past the end of a stub.
+//! - Coordinates are 2.54 mm grid steps.
+//! - Wires do not cross symbol bodies.
+//! - Labels sit above stubs.
+//! - Page ports sit past stub ends.
 //!
 //! # Dependencies
 //! - xtask/src/showcase/design.rs (pin to net assignments)
 //! - xtask/src/showcase/mod.rs (`Gen`, `outward`)
-//! - crates/engine/src/lib.rs (`wire.draw`, `wire.connect`, `label.place`,
-//!   `schematic.place_port`)
+//! - crates/engine/src/lib.rs (`wire.draw`, `wire.connect`, `label.place`, `schematic.place_port`)
 //!
 //! # Do not
 //! - Change a net: this file only draws what the netlist already says.
@@ -33,11 +26,11 @@ pub const CHAR_MM: f64 = 2.7;
 
 /// Where one part sits: page index, centre in grid steps, rotation in degrees.
 ///
-/// Why: the layout is data, so moving a part is a one-line edit and the audit
-/// can say which line to change.
+/// Why: the layout is data, so a move is a one-line edit and the audit names the line.
 ///
 /// # Rules
-/// - `x` and `y` are whole grid steps; a part's pins then land on the grid.
+/// - `x` and `y` are whole grid steps.
+/// - A part's pins then land on the grid.
 /// - Two-pin parts stand upright only with rotation 90 or 270, which puts pin
 ///   1 at the bottom or the top.
 ///
@@ -981,16 +974,13 @@ fn frame(p: &pcbcraft_doc::Project) -> (Rect, Rect) {
     (inner, block)
 }
 
-/// Every problem the three pages show, as plain sentences; empty when the
-/// drawing is clean.
-///
-/// Why: the pages are read as a drawing, so text on text, a wire through a
-/// part, an object past the frame or off the grid must fail a test instead of
-/// waiting for a screenshot.
+/// Every layout problem on the three pages, as plain sentences.
+/// Returns an empty list when the schematic is clean.
+/// Catches overlap, wires through parts, objects past the frame and off-grid placement before screenshots.
 ///
 /// # Rules
-/// - Text is measured as the canvas paints it at the A4 fit of a 1600 x 1000
-///   window (`PX`); the frame is derived the way the canvas derives it.
+/// - Text size uses the A4 fit of a 1600 x 1000 window (`PX`).
+/// - The frame matches the canvas.
 ///
 /// # Dependencies
 /// - `crates/ui-egui/src/canvas.rs` (text sizes and offsets, mirrored by the constants here)
