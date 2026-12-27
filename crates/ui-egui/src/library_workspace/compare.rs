@@ -11,6 +11,8 @@
 //!
 //! # Do not
 //! - Convert a price between currencies.
+use std::collections::HashMap;
+
 use super::facts::{PartFacts, date_text, price_text};
 use super::model::part_project;
 use super::overview::{flag_words, key_parameters, lifecycle_words};
@@ -22,6 +24,76 @@ use pcbcraft_library::FootprintDefinition;
 
 /// The order quantities the page offers.
 pub(crate) const QUANTITIES: [u32; 3] = [1, 100, 1000];
+
+/// Per-part 3D views on the Compare page so camera and mesh survive frames.
+#[derive(Default)]
+pub(crate) struct Compare3dSlots {
+    views: HashMap<String, board3d::View3d>,
+    footprint_keys: HashMap<String, String>,
+    revisions: HashMap<String, u64>,
+    fit_dist: HashMap<String, f64>,
+    span_ratio: HashMap<String, f64>,
+}
+
+impl Compare3dSlots {
+    /// Drop preview state for a closed part tab.
+    pub(crate) fn forget(&mut self, part_key: &str) {
+        self.views.remove(part_key);
+        self.footprint_keys.remove(part_key);
+        self.revisions.remove(part_key);
+        self.fit_dist.remove(part_key);
+        self.span_ratio.remove(part_key);
+    }
+
+    /// View and revision for one compared part at matched physical scale.
+    fn prepare(
+        &mut self,
+        part_key: &str,
+        footprint_key: &str,
+        span_ratio: f64,
+        config: &pcbcraft_engine::user_config::UserConfig,
+    ) -> (&mut board3d::View3d, u64) {
+        let part_key = part_key.to_owned();
+        let footprint_changed = self
+            .footprint_keys
+            .get(&part_key)
+            .is_none_or(|k| k != footprint_key);
+        if footprint_changed {
+            let mut view = board3d::View3d::for_config(config);
+            view.fit();
+            let base = view.dist;
+            view.dist = base * span_ratio;
+            self.fit_dist.insert(part_key.clone(), base);
+            self.span_ratio.insert(part_key.clone(), span_ratio);
+            self.footprint_keys
+                .insert(part_key.clone(), footprint_key.to_owned());
+            self.revisions
+                .entry(part_key.clone())
+                .and_modify(|r| *r += 1)
+                .or_insert(1);
+            self.views.insert(part_key.clone(), view);
+        } else if self
+            .span_ratio
+            .get(&part_key)
+            .is_none_or(|r| (*r - span_ratio).abs() > f64::EPSILON)
+            && let (Some(view), Some(base)) = (
+                self.views.get_mut(&part_key),
+                self.fit_dist.get(&part_key).copied(),
+            )
+        {
+            view.dist = base * span_ratio;
+            self.span_ratio.insert(part_key.clone(), span_ratio);
+        }
+        let rev = self.revisions.get(&part_key).copied().unwrap_or(1);
+        match self.views.get_mut(&part_key) {
+            Some(view) => (view, rev),
+            None => {
+                self.footprint_keys.remove(&part_key);
+                self.prepare(&part_key, &footprint_key, span_ratio, config)
+            }
+        }
+    }
+}
 
 /// One row of the compare table.
 #[derive(Clone, Debug, PartialEq)]
@@ -102,12 +174,7 @@ fn footprint_span_mm(def: &FootprintDefinition) -> f32 {
 
 impl App {
     /// Footprint and 3D previews of compared parts at one scale.
-    fn library_compare_previews(
-        &mut self,
-        ui: &mut egui::Ui,
-        cards: &[Card],
-        t: &theme::Tokens,
-    ) {
+    fn library_compare_previews(&mut self, ui: &mut egui::Ui, cards: &[Card], t: &theme::Tokens) {
         if cards.is_empty() {
             return;
         }
@@ -154,13 +221,18 @@ impl App {
                         let model_h = side;
                         if let Some(def) = self.dock_card_footprint(card) {
                             let (project, _centre) = part_project(&def);
-                            let mut view =
-                                board3d::View3d::for_config(&self.user_config());
-                            view.fit();
-                            view.dist *= f64::from(scale / span.max(0.1));
+                            let fp_key = format!("{}|{}|{:?}", def.name, def.pads.len(), def.model);
+                            let span_ratio = f64::from(scale / span.max(0.1));
+                            let config = self.user_config();
+                            let (view, rev) = self.libws.compare_3d.prepare(
+                                &card.key(),
+                                &fp_key,
+                                span_ratio,
+                                &config,
+                            );
                             let mut env = board3d::Env {
                                 project: &project,
-                                revision: 1,
+                                revision: rev,
                                 selected: None,
                                 bg: self.surface(),
                                 muted: t.muted,
@@ -168,7 +240,7 @@ impl App {
                                 message: None,
                             };
                             board3d::viewport(
-                                &mut view,
+                                view,
                                 col,
                                 &mut env,
                                 egui::vec2(col.available_width(), model_h),

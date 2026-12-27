@@ -101,24 +101,25 @@ impl ReaderBank {
     }
 
     #[cfg(test)]
-    pub(crate) fn single(&self) -> &ViewerState {
+    pub(crate) fn single(&self) -> Result<&ViewerState, String> {
         self.slots
             .get(&self.focus)
             .or_else(|| self.slots.values().next())
-            .expect("library datasheet stories open one reader at a time")
+            .ok_or_else(|| "library datasheet stories open one reader at a time".into())
     }
 
     #[cfg(test)]
-    pub(crate) fn single_mut(&mut self) -> &mut ViewerState {
+    pub(crate) fn single_mut(&mut self) -> Result<&mut ViewerState, String> {
         let key = if self.focus.is_empty() {
             self.slots.keys().next().cloned()
         } else {
             Some(self.focus.clone())
         };
-        let key = key.expect("library datasheet stories open one reader at a time");
+        let key =
+            key.ok_or_else(|| "library datasheet stories open one reader at a time".into())?;
         self.slots
             .get_mut(&key)
-            .expect("library datasheet stories open one reader at a time")
+            .ok_or_else(|| "library datasheet stories open one reader at a time".into())
     }
 
     /// Move every reader in `keys` to `page` when linked pages is on.
@@ -130,7 +131,9 @@ impl ReaderBank {
             return;
         }
         for key in keys {
-            if key != source && let Some(v) = self.slots.get_mut(key) {
+            if key != source
+                && let Some(v) = self.slots.get_mut(key)
+            {
                 v.go_to(page);
             }
         }
@@ -138,7 +141,6 @@ impl ReaderBank {
 }
 
 /// The reader: the open document, the page on show and everything cached for it.
-#[derive(Default)]
 pub(crate) struct ViewerState {
     /// The open document, when there is one.
     pub(crate) doc: Option<Document>,
@@ -168,7 +170,32 @@ pub(crate) struct ViewerState {
     pending_page: Option<usize>,
 }
 
+impl Default for ViewerState {
+    fn default() -> Self {
+        Self {
+            doc: None,
+            owner: String::new(),
+            page: 0,
+            query: String::new(),
+            search: DocSearch::default(),
+            searched: false,
+            layers: HashMap::new(),
+            textures: HashMap::new(),
+            selection: None,
+            error: None,
+            values: ValuesCache::default(),
+            zoom: 1.0,
+            pending_page: None,
+        }
+    }
+}
+
 impl ViewerState {
+    /// Fit-to-width scale; unset zero means full width.
+    fn display_zoom(&self) -> f32 {
+        let z = if self.zoom == 0.0 { 1.0 } else { self.zoom };
+        z.clamp(0.5, 3.0)
+    }
     /// Open a PDF from bytes the person supplied.
     pub(crate) fn open(&mut self, source: &str, bytes: Vec<u8>) -> Result<(), String> {
         let doc = Document::open(bytes)?;
@@ -320,11 +347,11 @@ impl ViewerState {
                 &t!("libws.ds.zoom_out"),
                 &t!("libws.ds.zoom_out.tip"),
                 Size::Small,
-                self.zoom > 0.5,
+                self.display_zoom() > 0.5,
             )
             .clicked()
             {
-                self.zoom = (self.zoom - 0.25).max(0.5);
+                self.zoom = (self.display_zoom() - 0.25).max(0.5);
             }
             if secondary_button(
                 ui,
@@ -332,11 +359,11 @@ impl ViewerState {
                 &t!("libws.ds.zoom_in"),
                 &t!("libws.ds.zoom_in.tip"),
                 Size::Small,
-                self.zoom < 3.0,
+                self.display_zoom() < 3.0,
             )
             .clicked()
             {
-                self.zoom = (self.zoom + 0.25).min(3.0);
+                self.zoom = (self.display_zoom() + 0.25).min(3.0);
             }
             if secondary_button(
                 ui,
@@ -473,7 +500,7 @@ impl ViewerState {
         if !has_text {
             ui.label(fonts::text(fonts::Role::Body, t!("libws.ds.no_text")).color(t.muted));
         }
-        let zoom = self.zoom.clamp(0.5, 3.0);
+        let zoom = self.display_zoom();
         let width = ui.available_width() * zoom;
         let size = egui::vec2(width, width * ph / pw);
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
@@ -617,16 +644,18 @@ impl App {
     pub(super) fn library_datasheet_page(
         &mut self,
         ui: &mut egui::Ui,
-        card: &library_dock::Card,
+        part_card: &library_dock::Card,
         f: &PartFacts,
     ) {
         let t = theme::tokens(ui.ctx());
-        let key = card.key();
+        let key = part_card.key();
         let open_keys: Vec<String> = self.libws.parts.iter().map(|p| p.card.key()).collect();
         {
             let viewer = self.libws.datasheet.viewer(&key);
             if viewer.is_open()
-                && f.datasheet.as_deref().is_some_and(|u| u != viewer.owner.as_str())
+                && f.datasheet
+                    .as_deref()
+                    .is_some_and(|u| u != viewer.owner.as_str())
             {
                 viewer.close();
             }
@@ -682,9 +711,7 @@ impl App {
                         );
                     }
                 }
-                if !reader_open
-                    && let Some(problem) = reader_error
-                {
+                if !reader_open && let Some(problem) = reader_error {
                     ui.label(
                         fonts::text(fonts::Role::Body, t!("libws.ds.problem", reason = problem))
                             .color(t.red),
@@ -779,16 +806,20 @@ impl App {
                 .filter(|p| keys.iter().any(|k| k == &p.card.key()))
                 .map(|p| t!("libws.ds.reader_for", name = p.card.name()))
                 .collect();
-            for part_key in &keys {
-                let url = self
-                    .libws
-                    .parts
-                    .iter()
-                    .find(|p| p.card.key() == *part_key)
-                    .and_then(|p| {
-                        let facts = self.library_facts(ui, &p.card);
-                        facts.datasheet.clone()
-                    });
+            let datasheet_urls: Vec<(String, Option<String>)> = keys
+                .iter()
+                .filter_map(|part_key| {
+                    let part_card = self
+                        .libws
+                        .parts
+                        .iter()
+                        .find(|p| p.card.key() == *part_key)
+                        .map(|p| p.card.clone())?;
+                    let facts = self.library_facts(ui, &part_card);
+                    Some((part_key.clone(), facts.datasheet))
+                })
+                .collect();
+            for (part_key, url) in &datasheet_urls {
                 let viewer = self.libws.datasheet.viewer(part_key);
                 if let Some(url) = url.as_deref() {
                     let lower = url.to_ascii_lowercase();

@@ -263,12 +263,6 @@ fn a_newcomer_opens_the_protection_diode_from_the_part_list() -> Result<(), Stri
 }
 
 #[test]
-#[test]
-fn a_newcomer_compares_two_parts_and_sees_differences() -> Result<(), String> {
-    a_newcomer_compares_two_parts_and_sees_their_differences()
-}
-
-#[test]
 fn a_newcomer_compares_two_parts_and_sees_their_differences() -> Result<(), String> {
     let (ctx, mut app) = library_open();
     tap_id(&ctx, &mut app, RESISTOR_CARD)?;

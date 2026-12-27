@@ -47,7 +47,7 @@ fn reading(fixture: &str) -> Result<(egui::Context, App, tempfile::TempDir), Str
     tap_id(&ctx, &mut app, RESISTOR_CARD)?;
     tap_id(&ctx, &mut app, "tab:Datasheet")?;
     tap_id(&ctx, &mut app, "button:Read here")?;
-    if !app.libws.datasheet.single().is_open() {
+    if !app.libws.datasheet.single()?.is_open() {
         return Err("Read here should open the PDF".into());
     }
     for _ in 0..3 {
@@ -98,7 +98,7 @@ fn a_newcomer_turns_the_pages_of_a_datasheet_in_the_library_tab() -> Result<(), 
     );
     tap_id(&ctx, &mut app, "button:Next page")?;
     assert_eq!(
-        app.libws.datasheet.single().page,
+        app.libws.datasheet.single()?.page,
         1,
         "Next page shows page two"
     );
@@ -108,7 +108,7 @@ fn a_newcomer_turns_the_pages_of_a_datasheet_in_the_library_tab() -> Result<(), 
     );
     tap_id(&ctx, &mut app, "button:Previous page")?;
     assert_eq!(
-        app.libws.datasheet.single().page,
+        app.libws.datasheet.single()?.page,
         0,
         "Previous page goes back"
     );
@@ -120,7 +120,7 @@ fn a_newcomer_searches_a_datasheet_and_steps_through_the_results() -> Result<(),
     let (ctx, mut app, _dir) = reading("two-pages.pdf")?;
     type_into(&ctx, &mut app, "textinput:Search the datasheet", "Pin")?;
     tap_id(&ctx, &mut app, "button:Find")?;
-    let total = app.libws.datasheet.single().search.count();
+    let total = app.libws.datasheet.single()?.search.count();
     assert!(total >= 1, "the word Pin is in the datasheet");
     assert!(
         paints_text_tall(&ctx, &mut app, &format!("1 of {total} results"))?,
@@ -137,14 +137,14 @@ fn a_newcomer_searches_a_datasheet_and_steps_through_the_results() -> Result<(),
     );
     tap_id(&ctx, &mut app, "button:Previous result")?;
     assert_eq!(
-        app.libws.datasheet.single().search.active,
+        app.libws.datasheet.single()?.search.active,
         0,
         "Previous goes back"
     );
     type_into(&ctx, &mut app, "textinput:Search the datasheet", "Absolute")?;
     tap_id(&ctx, &mut app, "button:Find")?;
     assert_eq!(
-        app.libws.datasheet.single().page,
+        app.libws.datasheet.single()?.page,
         1,
         "a result on page two shows page two"
     );
@@ -165,7 +165,7 @@ fn a_newcomer_selects_datasheet_text_and_copies_it() -> Result<(), String> {
         "Copy waits until some text is selected"
     );
     drag_across_page(&ctx, &mut app)?;
-    let chosen = app.libws.datasheet.single().selected();
+    let chosen = app.libws.datasheet.single()?.selected();
     assert!(
         chosen.contains("LM317"),
         "dragging across the page selects its words in reading order: {chosen}"
@@ -225,7 +225,7 @@ fn a_newcomer_closes_the_datasheet_reader_and_keeps_the_link_page() -> Result<()
     let (ctx, mut app, _dir) = reading("text-one-page.pdf")?;
     tap_id(&ctx, &mut app, "button:Close")?;
     assert!(
-        !app.libws.datasheet.single().is_open(),
+        !app.libws.datasheet.single()?.is_open(),
         "Close shuts the document"
     );
     assert!(
@@ -287,7 +287,7 @@ const DIODE_CARD: &str = "button:Protection diode, Built in \u{b7} MIT OR Apache
 fn two_readers_open(fixture: &str) -> Result<(egui::Context, App, tempfile::TempDir), String> {
     let (ctx, mut app, dir) = reading(fixture)?;
     let url = {
-        let viewer = app.libws.datasheet.single();
+        let viewer = app.libws.datasheet.single()?;
         viewer.owner.clone()
     };
     tap_id(&ctx, &mut app, LED_CARD)?;

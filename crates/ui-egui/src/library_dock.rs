@@ -1712,7 +1712,10 @@ impl App {
             Some(texture) => {
                 let at = Rect::from_center_size(
                     rect.center(),
-                    egui::Vec2::new(rect.width().min(rect.height()), rect.height().min(rect.width())),
+                    egui::Vec2::new(
+                        rect.width().min(rect.height()),
+                        rect.height().min(rect.width()),
+                    ),
                 );
                 ui.painter_at(rect).image(
                     texture,

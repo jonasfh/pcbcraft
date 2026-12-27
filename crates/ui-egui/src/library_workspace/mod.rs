@@ -119,6 +119,8 @@ pub(crate) struct State {
     pub(crate) compare_highlight: bool,
     /// Compare page: index into `compare::QUANTITIES`.
     pub(crate) compare_qty: usize,
+    /// Compare page: one 3D view per open part for matched-scale previews.
+    pub(crate) compare_3d: compare::Compare3dSlots,
     /// Vendors page: index into `vendors::BREAKS` for the order quantity.
     pub(crate) vendors_qty: usize,
     /// A read of a definition for the editor, running on a worker.
@@ -155,6 +157,7 @@ impl Default for State {
             compare_only_diff: false,
             compare_highlight: true,
             compare_qty: 1,
+            compare_3d: compare::Compare3dSlots::default(),
             vendors_qty: 1,
             draft_read: None,
             quotes_checked: false,
@@ -190,6 +193,7 @@ impl App {
                     let oldest = if showing == 0 { 1 } else { 0 };
                     let drop_key = self.libws.parts[oldest].card.key();
                     self.libws.datasheet.forget(&drop_key);
+                    self.libws.compare_3d.forget(&drop_key);
                     self.libws.parts.remove(oldest);
                 }
                 self.libws.parts.push(PartPage { card: card.clone() });
@@ -751,6 +755,7 @@ impl App {
             Active::Part(i) if i < self.libws.parts.len() => {
                 let key = self.libws.parts[i].card.key();
                 self.libws.datasheet.forget(&key);
+                self.libws.compare_3d.forget(&key);
                 self.libws.parts.remove(i);
                 self.libws.active = Active::Part(i.saturating_sub(1));
             }
