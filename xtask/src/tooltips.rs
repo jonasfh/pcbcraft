@@ -88,31 +88,20 @@ pub struct Finding {
 /// - Default run lists findings and exits zero.
 /// - `--strict` fails on findings or stale exemptions.
 pub fn run(args: &[String]) -> Result<(), String> {
+    run_at(Path::new("."), args)
+}
+
+/// Run the tooltip lint from `root` instead of the process working directory.
+pub fn run_at(root: &Path, args: &[String]) -> Result<(), String> {
     let strict = args.iter().any(|a| a == "--strict");
-    let root = Path::new(".");
-    let mut tips = Vec::new();
-    let mut files = Vec::new();
-    collect_rs(&root.join(SOURCE_DIR), &mut files)?;
-    files.sort();
-    for path in files {
-        let text =
-            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let name = path
-            .to_string_lossy()
-            .trim_start_matches("./")
-            .replace('\\', "/");
-        tips.extend(scan_source(&name, &text));
+    let report = scan_at(root)?;
+    for f in &report.findings {
+        eprintln!(
+            "{}:{}: {}: {}",
+            f.tip.file, f.tip.line, f.rule, f.tip.text
+        );
     }
-    if let Ok(text) = std::fs::read_to_string(root.join(CATALOG)) {
-        tips.extend(scan_catalog(CATALOG, &text));
-    }
-    let exemption_text = std::fs::read_to_string(root.join(EXEMPTIONS)).unwrap_or_default();
-    let exemptions = parse_exemptions(&exemption_text)?;
-    let (findings, stale) = apply_exemptions(check(&tips), &exemptions);
-    for f in &findings {
-        eprintln!("{}:{}: {}: {}", f.tip.file, f.tip.line, f.rule, f.tip.text);
-    }
-    for e in &stale {
+    for e in &report.stale {
         eprintln!(
             "{EXEMPTIONS}: exemption matches nothing: {} | {} | {}",
             e.file, e.rule, e.text
@@ -120,15 +109,63 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     eprintln!(
         "tooltips: {} checked, {} failing, {} exempt, {} stale exemptions",
-        tips.len(),
-        findings.len(),
-        exemptions.len() - stale.len(),
-        stale.len()
+        report.checked,
+        report.findings.len(),
+        report.exempt,
+        report.stale.len()
     );
-    if strict && (!findings.is_empty() || !stale.is_empty()) {
+    if strict && (!report.findings.is_empty() || !report.stale.is_empty()) {
         return Err("tooltip lint failed (see docs/tooltips.md)".into());
     }
     Ok(())
+}
+
+/// Scan result after exemptions are applied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanReport {
+    /// Tips that were checked.
+    pub checked: usize,
+    /// Rule failures that are not exempted.
+    pub findings: Vec<Finding>,
+    /// Exemptions that matched no finding.
+    pub stale: Vec<Exemption>,
+    /// Exemptions that hid a finding.
+    pub exempt: usize,
+}
+
+/// Collect tips under `root`, run rules and drop exempt findings.
+pub fn scan_at(root: &Path) -> Result<ScanReport, String> {
+    let mut tips = Vec::new();
+    let mut files = Vec::new();
+    collect_rs(&root.join(SOURCE_DIR), &mut files)?;
+    files.sort();
+    for path in files {
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let name = repo_relative(root, &path);
+        tips.extend(scan_source(&name, &text));
+    }
+    let catalog = root.join(CATALOG);
+    if let Ok(text) = std::fs::read_to_string(&catalog) {
+        tips.extend(scan_catalog(CATALOG, &text));
+    }
+    let exemption_text = std::fs::read_to_string(root.join(EXEMPTIONS)).unwrap_or_default();
+    let exemptions = parse_exemptions(&exemption_text)?;
+    let (findings, stale) = apply_exemptions(check(&tips), &exemptions);
+    Ok(ScanReport {
+        checked: tips.len(),
+        findings,
+        stale,
+        exempt: exemptions.len().saturating_sub(stale.len()),
+    })
+}
+
+fn repo_relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .trim_start_matches("./")
+        .replace('\\', "/")
 }
 
 fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -526,5 +563,37 @@ mod tests {
         let (kept, stale) = apply_exemptions(check(&[tip("Zoom out on the drawing.")]), &ex);
         assert!(kept.is_empty());
         assert_eq!(stale.len(), 1);
+    }
+
+    #[test]
+    fn tooltip_lint_scans_a_fixture_tree_and_strict_fails() -> Result<(), String> {
+        let root =
+            std::env::temp_dir().join(format!("pcbcraft_tooltips_lint_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let src = root.join("crates/ui-egui/src");
+        std::fs::create_dir_all(&src).map_err(|e| e.to_string())?;
+        let panel = src.join("panel.rs");
+        std::fs::write(
+            &panel,
+            "ui.button(\"Zoom\")\n    .on_hover_text(\"Zoom the view in on the canvas.\")\n    .clicked();\nui.button(\"Pan\")\n    .on_hover_text(\"Pan view\")\n    .clicked();\n",
+        )
+        .map_err(|e| e.to_string())?;
+        std::fs::write(
+            root.join("crates/ui-egui/tooltip-exemptions.txt"),
+            "# empty fixture tree\n",
+        )
+        .map_err(|e| e.to_string())?;
+        let report = scan_at(&root)?;
+        assert_eq!(report.checked, 2);
+        assert_eq!(report.findings.len(), 1);
+        let f = &report.findings[0];
+        assert_eq!(f.rule, "too-short");
+        assert_eq!(f.tip.file, "crates/ui-egui/src/panel.rs");
+        assert_eq!(f.tip.line, 5);
+        assert_eq!(f.tip.text, "Pan view");
+        run_at(&root, &[])?;
+        assert!(run_at(&root, &[String::from("--strict")]).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
     }
 }
