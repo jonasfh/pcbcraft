@@ -20,6 +20,7 @@
 //! - Add a CI step with no matching `cargo xtask` subcommand.
 mod a11y;
 mod changeset;
+#[cfg(test)]
 mod commands;
 mod compliance_lists;
 mod coverage;

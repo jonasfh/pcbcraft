@@ -246,7 +246,8 @@ mod tests {
     #[test]
     fn docs_check_is_one_command_in_help() -> Result<(), String> {
         let line = "  docs check   paths and ratchet";
-        let got = command_from_usage_line(line).as_deref();
+        let parsed = command_from_usage_line(line);
+        let got = parsed.as_deref();
         if got != Some("docs") {
             return Err(format!("expected Some(\"docs\"), got {got:?}"));
         }
