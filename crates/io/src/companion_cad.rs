@@ -433,6 +433,16 @@ mod tests {
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
         let def = pcbcraft_library::FootprintDefinition {
             name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
             ..Default::default()
         };
         def.validate().map_err(|e| e.to_string())?;
