@@ -32,4 +32,4 @@ Unverified extractions set `confirmed = false`.
 
 ## Verification
 
-`cargo test -p pcbcraft-library --test research_library_harvest` checks manifest rows, PDF bytes, part TOMLs and `gaps.toml` through `crates/library/src/research_harvest.rs`.
+`cargo test -p pcbcraft-library --test research_library_harvest` checks manifest rows, PDF bytes, part TOMLs and `gaps.toml` in `crates/library/tests/research_library_harvest.rs`.

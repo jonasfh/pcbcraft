@@ -92,7 +92,6 @@ pub use part_substitutes::{
     SecondSource, read_sidecar, sidecar_path_for_symbol, write_sidecar,
 };
 pub mod records;
-pub mod research_harvest;
 pub mod samtec;
 pub mod service_api;
 pub mod service_client;
@@ -115,7 +114,6 @@ pub use footprint_check::{
     FindingSeverity, FootprintFinding, MIN_COURTYARD_EXCESS_MM, check_footprint,
     courtyard_half_extents, courtyard_layer_is_back, is_courtyard_layer,
 };
-pub use research_harvest::{ResearchHarvestSummary, verify_research_library_harvest};
 pub use footprint_generate::{LandPatternDensity, LandPatternParams, generate_footprint};
 pub use ipc7351::generate_footprint_from_key;
 pub use model_align::{
