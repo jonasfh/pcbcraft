@@ -59,7 +59,7 @@ fn pick(ctx: &egui::Context, app: &mut App, dropdown: &str, entry: &str) -> Resu
 /// Two output pins on one net, connected with the same commands as the schematic.
 fn two_outputs_on_one_net(
     app: &mut App,
-    shared: &pcbcraft_mcp::Shared,
+    shared: &pcbcraft_mcp::SharedSession,
 ) -> Result<(u64, u64), String> {
     app.run("net.create", json!({"name": "FIGHT"}));
     if app.message.contains("refused") {
@@ -559,6 +559,10 @@ fn a_newcomer_lets_two_outputs_share_a_net() -> Result<(), String> {
         "the output pair is set to OK: {} {:?}",
         app.message,
         app.project.pin_matrix
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "OK *")?,
+        "a changed cell carries a star"
     );
     app.refresh();
     assert!(
