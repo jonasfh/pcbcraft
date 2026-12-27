@@ -89,15 +89,9 @@ impl ReaderBank {
     }
 
     /// Page pictures held across every open reader.
+    #[cfg(test)]
     pub(crate) fn texture_total(&self) -> usize {
         self.slots.values().map(|v| v.texture_count()).sum()
-    }
-
-    /// True when the focused reader has a document.
-    pub(crate) fn is_open(&self) -> bool {
-        self.slots
-            .get(&self.focus)
-            .is_some_and(ViewerState::is_open)
     }
 
     #[cfg(test)]
@@ -106,20 +100,6 @@ impl ReaderBank {
             .get(&self.focus)
             .or_else(|| self.slots.values().next())
             .ok_or_else(|| "library datasheet stories open one reader at a time".into())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn single_mut(&mut self) -> Result<&mut ViewerState, String> {
-        let key = if self.focus.is_empty() {
-            self.slots.keys().next().cloned()
-        } else {
-            Some(self.focus.clone())
-        };
-        let key =
-            key.ok_or_else(|| "library datasheet stories open one reader at a time".to_string())?;
-        self.slots
-            .get_mut(&key)
-            .ok_or_else(|| "library datasheet stories open one reader at a time".to_string())
     }
 
     /// Move every reader in `keys` to `page` when linked pages is on.
@@ -216,6 +196,7 @@ impl ViewerState {
     }
 
     /// How many page textures are cached right now.
+    #[cfg(test)]
     pub(crate) fn texture_count(&self) -> usize {
         self.textures.len()
     }

@@ -202,7 +202,7 @@ impl App {
                             .map(|d| footprint_span_mm(&d))
                             .unwrap_or(scale);
                         let side = 140.0 * (span / scale);
-                        col.label(fonts::strong(&card.name()).color(t.text));
+                        col.label(fonts::strong(card.name()).color(t.text));
                         col.add_space(theme::SPACE[1]);
                         let (rect, _) = col.allocate_exact_size(
                             egui::vec2(col.available_width(), side + theme::SPACE[3]),
