@@ -327,10 +327,19 @@ fn a_newcomer_follows_each_card_link_to_its_tab() -> Result<(), String> {
         let (ctx, mut app) = l_shaped_files()?;
         tap_id(&ctx, &mut app, control)?;
         match tab {
-            None => assert!(
-                app.region().bottom_open,
-                "{control} opens the Findings sheet"
-            ),
+            None => {
+                assert_eq!(
+                    app.tab,
+                    Tab::Pcb,
+                    "{control} switches to Layout before opening the sheet"
+                );
+                assert!(app.region().bottom_open, "{control} opens the bottom sheet");
+                assert_eq!(
+                    app.region().bottom_tab,
+                    "findings",
+                    "{control} lands on Findings"
+                );
+            }
             Some(Tab::Files) if control == "button:Stackup and finish" => assert!(
                 app.project_settings.open,
                 "{control} opens Project settings"

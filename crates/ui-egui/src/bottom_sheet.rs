@@ -160,7 +160,7 @@ impl App {
             .map(|t| (SheetTab::from_id(t.id), (t.label)(), (t.tip)()))
             .collect();
         let findings_header = open && current == SheetTab::Findings;
-        // At 320 points the run and filter controls move to a second row so the tab labels fit.
+        // Below 480 points the run and filter controls move to a second row so the tab labels fit.
         let narrow = findings_header && ui.available_width() < 480.0;
         let items: Vec<TabItem<'_>> = labels
             .iter()
