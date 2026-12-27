@@ -48,6 +48,16 @@ fn key(ctx: &egui::Context, app: &mut App, key: egui::Key, modifiers: egui::Modi
     frame(ctx, app, vec![], egui::Modifiers::NONE);
 }
 
+fn tab_key(key: egui::Key) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
 #[test]
 fn a_newcomer_opens_rules_and_checks_from_the_edit_menu() -> Result<(), String> {
     let (ctx, mut app) = board();
@@ -81,7 +91,12 @@ fn a_newcomer_opens_rules_and_checks_from_the_edit_menu() -> Result<(), String> 
 
 fn tab_to(ctx: &egui::Context, app: &mut App, name: &str) -> Result<(), String> {
     for _ in 0..250 {
-        let out = frame(ctx, app, vec![key(egui::Key::Tab)], egui::Modifiers::NONE);
+        let out = frame(
+            ctx,
+            app,
+            vec![tab_key(egui::Key::Tab)],
+            egui::Modifiers::NONE,
+        );
         if let Some(label) = crate::a11y::audit::focused_name(ctx, &out) {
             if label == name {
                 return Ok(());
