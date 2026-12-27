@@ -412,10 +412,8 @@ impl App {
             return ("component.move", json!({"id":id,"position":to}));
         }
         if let Some(label) = self.project.labels.iter().find(|l| l.id == id) {
-            let to = self.item_to_page(
-                id,
-                Point::new(label.position.x + dx, label.position.y + dy),
-            );
+            let to =
+                self.item_to_page(id, Point::new(label.position.x + dx, label.position.y + dy));
             if label.kind == "power" {
                 return ("power_port.move", json!({"id":id,"position":to}));
             }
