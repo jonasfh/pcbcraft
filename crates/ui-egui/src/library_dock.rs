@@ -2705,6 +2705,10 @@ impl App {
         footprint_name: Option<String>,
     ) {
         let mut params = value;
+        if let Some(map) = params.as_object_mut() {
+            // `import_open` shapes place params; only `library.place_online` reads `fields`.
+            map.remove("fields");
+        }
         params["on_conflict"] = json!("replace");
         let ok = !self.run_and_keep("library.import_online", params).is_null();
         self.refresh();

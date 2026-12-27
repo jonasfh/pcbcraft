@@ -221,6 +221,13 @@ fn import_online_with_a_bad_definition_changes_nothing() -> Result<(), Error> {
     stray["unexpected"] = json!(1);
     assert!(s.execute("library.import_online", stray, None).is_err());
 
+    let mut place_only = import_params()?;
+    place_only["fields"] = json!([{"key": "MPN", "value": "R"}]);
+    assert!(
+        s.execute("library.import_online", place_only, None)
+            .is_err()
+    );
+
     assert_eq!(s.revision, revision);
     assert!(s.project.library.symbols.is_empty());
     assert!(s.project.library.notices.is_empty());
