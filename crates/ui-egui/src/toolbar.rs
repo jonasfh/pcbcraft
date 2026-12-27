@@ -435,18 +435,6 @@ impl App {
         out
     }
 
-    /// The kinds the Add menu offers on the schematic, in menu order.
-    ///
-    /// # Rules
-    /// - Each entry arms the tool that places it; the tool then keeps placing until
-    ///   the person presses Esc or picks Select.
-    /// - Ids stay `tool-<kind>` so a story finds an entry by its name.
-    ///
-    /// # Dependencies
-    /// - crates/ui-egui/src/tool_modifiers.rs (tool tips)
-    ///
-    /// # Do not
-    /// - Put a strip drawing tool here: sheet shapes live under Draw; text stays on the strip.
     /// The shape kinds the Draw menu offers on the schematic, in menu order.
     ///
     /// # Rules
@@ -515,6 +503,18 @@ impl App {
             .collect()
     }
 
+    /// The kinds the Add menu offers on the schematic, in menu order.
+    ///
+    /// # Rules
+    /// - Each entry arms the tool that places it; the tool then keeps placing until
+    ///   the person presses Esc or picks Select.
+    /// - Ids stay `tool-<kind>` so a story finds an entry by its name.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/tool_modifiers.rs (tool tips)
+    ///
+    /// # Do not
+    /// - Put a strip drawing tool here: sheet shapes live under Draw; text stays on the strip.
     fn add_menu(&self) -> Vec<Item> {
         use tool_modifiers::ToolKind;
         let entry = |id, icon, label: String, tip: String, armed, act| Item {
