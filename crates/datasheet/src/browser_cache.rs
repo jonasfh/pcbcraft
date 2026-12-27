@@ -36,22 +36,16 @@ struct IndexDoc {
     records: Vec<CacheRecord>,
 }
 
-fn repair_index(store: &mut dyn StringStore) -> Result<Vec<CacheRecord>, String> {
-    let prefix = "pcbcraft.datasheet.bytes.";
-    for key in store.keys_with_prefix(prefix)? {
-        let _ = store.remove(&key);
-    }
-    let _ = store.remove(INDEX_KEY);
-    Ok(Vec::new())
-}
-
 fn read_index(store: &mut dyn StringStore) -> Result<Vec<CacheRecord>, String> {
     let Some(text) = store.get(INDEX_KEY)? else {
         return Ok(Vec::new());
     };
     let doc: IndexDoc = match serde_json::from_str::<IndexDoc>(&text) {
         Ok(doc) => doc,
-        Err(_) => return repair_index(store),
+        Err(_) => {
+            let _ = store.remove(INDEX_KEY);
+            return Ok(Vec::new());
+        }
     };
     Ok(doc.records)
 }
@@ -167,24 +161,30 @@ pub fn store_pdf(
             "That PDF does not fit in the datasheet cache with the other saved files.".to_owned(),
         );
     }
+    let blob_key = bytes_key(&key);
+    let previous_blob = store.get(&blob_key)?;
     let mut freed: Vec<(String, String)> = Vec::new();
     for digest in dropped {
-        let blob_key = bytes_key(&digest);
-        if let Some(text) = store.get(&blob_key)? {
-            freed.push((blob_key.clone(), text));
+        let evict_key = bytes_key(&digest);
+        if let Some(text) = store.get(&evict_key)? {
+            freed.push((evict_key.clone(), text));
         }
-        store.remove(&blob_key)?;
+        store.remove(&evict_key)?;
     }
-    if store.set(&bytes_key(&key), &encoded).is_err() {
-        for (blob_key, text) in freed {
-            let _ = store.set(&blob_key, &text);
+    if store.set(&blob_key, &encoded).is_err() {
+        for (evict_key, text) in freed {
+            let _ = store.set(&evict_key, &text);
         }
         return Err("Could not store the datasheet bytes.".into());
     }
     if let Err(e) = write_index(store, &index) {
-        let _ = store.remove(&bytes_key(&key));
-        for (blob_key, text) in freed {
+        if let Some(text) = previous_blob {
             let _ = store.set(&blob_key, &text);
+        } else {
+            let _ = store.remove(&blob_key);
+        }
+        for (evict_key, text) in freed {
+            let _ = store.set(&evict_key, &text);
         }
         return Err(format!("Could not update the datasheet index: {e}"));
     }
@@ -214,7 +214,7 @@ pub fn load_by_url(
     let digest = index[pos].sha256.clone();
     let bytes = load_by_digest(store, &digest)?;
     let _ = write_index(store, &index);
-    bytes
+    Ok(bytes)
 }
 
 /// Read cached bytes by SHA-256 key when the blob is still present.
@@ -233,6 +233,33 @@ mod tests {
     struct MapStore(BTreeMap<String, String>);
 
     struct RefuseBlobWriteStore(MapStore);
+
+    struct RefuseBlobWriteAfterEvictionStore {
+        inner: MapStore,
+        blob_writes: usize,
+    }
+
+    /// Contract: crates/datasheet/src/browser_cache.rs
+    impl StringStore for RefuseBlobWriteAfterEvictionStore {
+        fn get(&self, key: &str) -> Result<Option<String>, String> {
+            self.inner.get(key)
+        }
+        fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
+            if key.starts_with("pcbcraft.datasheet.bytes.") {
+                self.blob_writes += 1;
+                if self.blob_writes >= 3 {
+                    return Err("page storage is full".into());
+                }
+            }
+            self.inner.set(key, value)
+        }
+        fn remove(&mut self, key: &str) -> Result<(), String> {
+            self.inner.remove(key)
+        }
+        fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, String> {
+            self.inner.keys_with_prefix(prefix)
+        }
+    }
 
     /// Contract: crates/datasheet/src/browser_cache.rs
     impl StringStore for RefuseBlobWriteStore {
@@ -423,6 +450,47 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_blob_write_after_eviction_restores_removed_blobs() -> Result<(), String> {
+        let mut store = RefuseBlobWriteAfterEvictionStore {
+            inner: MapStore(BTreeMap::new()),
+            blob_writes: 0,
+        };
+        let raw_each = 1024 * 1024;
+        let url_a = "https://example.com/a.pdf";
+        let url_b = "https://example.com/b.pdf";
+        let url_c = "https://example.com/c.pdf";
+        store_pdf(
+            &mut store,
+            crate::fixture_pdf::padded_one_page(raw_each),
+            Some(url_a.to_owned()),
+            "2026-01-01T00:00:00Z",
+        )?;
+        store_pdf(
+            &mut store,
+            crate::fixture_pdf::padded_one_page(raw_each),
+            Some(url_b.to_owned()),
+            "2026-01-02T00:00:00Z",
+        )?;
+        load_by_url(&mut store, url_a, "2026-01-03T00:00:00Z")?
+            .ok_or("touch the first entry before forcing eviction")?;
+        assert!(
+            store_pdf(
+                &mut store,
+                crate::fixture_pdf::padded_one_page(raw_each),
+                Some(url_c.to_owned()),
+                "2026-01-04T00:00:00Z",
+            )
+            .is_err(),
+            "the third blob write should fail once the cache is full"
+        );
+        load_by_url(&mut store.inner, url_a, "2026-01-05T00:00:00Z")?
+            .ok_or("eviction rollback should keep the touched entry")?;
+        load_by_url(&mut store.inner, url_b, "2026-01-05T00:00:00Z")?
+            .ok_or("eviction rollback should keep entries that were not evicted")?;
+        Ok(())
+    }
+
+    #[test]
     fn a_failed_blob_write_leaves_the_prior_cache() -> Result<(), String> {
         let mut store = MapStore(BTreeMap::new());
         let url_a = "https://example.com/a.pdf";
@@ -476,8 +544,8 @@ mod tests {
             "repair should remove the broken index entry"
         );
         assert!(
-            store.get(&bytes_key("deadbeef"))?.is_none(),
-            "repair should remove orphaned blobs"
+            store.get(&bytes_key("deadbeef"))?.is_some(),
+            "a broken index should keep cached blobs until they are evicted or replaced"
         );
         Ok(())
     }

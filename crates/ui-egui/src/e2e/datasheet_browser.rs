@@ -67,6 +67,24 @@ fn a_blocked_fetch_shows_a_message_with_the_link() -> Result<(), String> {
 }
 
 #[test]
+fn a_pdf_dropped_after_leaving_the_reader_is_not_attached() -> Result<(), String> {
+    let (ctx, mut app) = browser_app();
+    use_test_page_store(BTreeMap::new());
+    let url = "https://example.com/maker.pdf";
+    let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
+        .map_err(|e| format!("read fixture pdf: {e}"))?;
+    app.open_datasheet(&ctx, url.to_owned());
+    app.change_tab(Tab::Schematic);
+    app.webfs_open_bytes("maker.pdf", &bytes, &ctx);
+    assert!(
+        load_by_url(url)?.is_none(),
+        "a PDF dropped after leaving the library reader should not attach to the old link"
+    );
+    clear_test_page_store();
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_attaches_a_dropped_pdf_to_a_blocked_datasheet_link() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());

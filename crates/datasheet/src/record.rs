@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 
 /// One cached datasheet file. Project files store only the URL and hash, never the bytes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct CacheRecord {
     /// Lower-case hex SHA-256 of the PDF bytes.
     pub sha256: String,

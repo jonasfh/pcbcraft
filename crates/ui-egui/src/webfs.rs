@@ -21,6 +21,7 @@
 //! - Branch on `App::browser` here; ask the host.
 //! - Add a second open path: the picker, drag and drop all end in `webfs_open_bytes`.
 use crate::{App, Tab, file_dialogs::DialogState, t};
+use pcbcraft_datasheet::HayroRenderer;
 use pcbcraft_io::formats::{FormatSpec, Run};
 use serde_json::json;
 
@@ -123,15 +124,17 @@ impl App {
                 return;
             }
             let mut pdf_message = None;
-            if self.host.takes_bytes() {
-                if let Some(url) = self.datasheet.http_source_for_cache_attach() {
-                    let url = url.to_owned();
-                    match crate::browser::store_pdf(bytes.to_vec(), Some(url.as_str())) {
-                        Err(reason) => pdf_message = Some(reason),
-                        Ok(()) => {
-                            pdf_message = Some(t!("webfs.datasheet_attached"));
-                            self.open_datasheet(ctx, url);
-                        }
+            if self.host.takes_bytes()
+                && self.library_link_out_on_screen()
+                && let Some(url) = self.datasheet.http_source_for_cache_attach()
+                && HayroRenderer.open(bytes).is_ok()
+            {
+                let url = url.to_owned();
+                match crate::browser::store_pdf(bytes.to_vec(), Some(url.as_str())) {
+                    Err(reason) => pdf_message = Some(reason),
+                    Ok(()) => {
+                        pdf_message = Some(t!("webfs.datasheet_attached"));
+                        self.open_datasheet(ctx, url);
                     }
                 }
             }

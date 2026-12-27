@@ -1,7 +1,9 @@
 //! Page storage bridge for the browser datasheet cache.
 
 use pcbcraft_datasheet::browser_cache::{self, StringStore};
+#[cfg(not(target_arch = "wasm32"))]
 use std::cell::RefCell;
+#[cfg(not(target_arch = "wasm32"))]
 use std::collections::BTreeMap;
 
 #[cfg(not(target_arch = "wasm32"))]

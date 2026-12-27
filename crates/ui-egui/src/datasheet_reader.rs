@@ -5,7 +5,7 @@ use egui::{Color32, Context, Rect, TextureHandle, TextureOptions, Ui, Vec2};
 use image::RgbaImage;
 use pcbcraft_datasheet::{
     HayroDocument, HayroRenderer, MAX_TEXTURE_SIDE, PAGE_GAP_PX, PageDocument, PageRenderer,
-    RenderRequest, TileRect, load_bytes, page_height_px, page_offsets, page_width_px,
+    RenderRequest, TileRect, gate, load_bytes, page_height_px, page_offsets, page_width_px,
     scroll_height, tile_grid, visible_pages,
 };
 use pcbcraft_text::t;
@@ -77,12 +77,6 @@ impl Default for State {
 }
 
 impl State {
-    /// The message shown when a datasheet did not open.
-    #[cfg(test)]
-    pub(crate) fn error_text(&self) -> &str {
-        &self.error
-    }
-
     #[cfg(test)]
     pub(crate) fn link_out_url(&self) -> Option<&str> {
         self.link_out_url.as_deref()
@@ -155,7 +149,7 @@ impl State {
             }
             return;
         }
-        let is_remote = source.starts_with("http://") || source.starts_with("https://");
+        let is_remote = gate::http_url(Some(source.as_str())).is_some();
         if is_remote {
             self.open = true;
             self.status.clear();
@@ -174,7 +168,10 @@ impl State {
                 Ok(None) => {
                     self.link_out_url = Some(source.clone());
                 }
-                Err(e) => self.error = e,
+                Err(_) => {
+                    self.link_out_url = Some(source.clone());
+                    self.error.clear();
+                }
             }
         } else {
             match load() {
