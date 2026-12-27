@@ -13,7 +13,7 @@ slice.
 | `name` | string | Title shown in lists, 1 to 128 bytes. |
 | `version` | string | Semver string, 1 to 32 bytes. |
 | `license` | string | SPDX id or plain licence name, 1 to 128 bytes. |
-| `content_hash` | string | Optional `sha256:` hex digest of the manifest file bytes. |
+| `content_hash` | string | Optional `sha256:` hex digest of referenced files (see Trust). |
 | `export_templates` | array | Zero or more export template entries (see below). |
 | `rule_set_bundles` | array | Optional paths to rule set files for the rules import path. |
 | `importers` | array | Reserved; data-only importers name a format id and path. |
@@ -54,5 +54,9 @@ rules import commands.
 ## Trust
 
 Each plugin folder is approved explicitly by the user or operator. Optional
-`content_hash` on the manifest supports tamper checks after install. Code
-plugins (WebAssembly) are out of scope for schema 1.
+`content_hash` covers every file listed under `export_templates`, `rule_set_bundles`
+and `importers`, sorted by relative path. The manifest itself is not hashed. For
+each path the digest includes the path string, the file length in bytes, and the
+file bytes. `referenced_files_content_hash` in `crates/plugin` computes the
+expected value after you fill the manifest. Code plugins (WebAssembly) are out of
+scope for schema 1.
