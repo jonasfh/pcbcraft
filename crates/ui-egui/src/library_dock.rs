@@ -204,6 +204,11 @@ pub(crate) struct Pending {
     pub(crate) rx: Reply,
 }
 
+/// Queue a library read for [`App::dock_poll`] from another dock module.
+pub(crate) fn dock_set_pending(app: &mut App, pending: Pending) {
+    app.dock.pending = Some(pending);
+}
+
 impl Default for Dock {
     fn default() -> Self {
         Self {

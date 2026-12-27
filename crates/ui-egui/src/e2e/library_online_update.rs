@@ -93,7 +93,7 @@ fn a_newcomer_sees_one_offline_note_not_per_card() -> Result<(), String> {
 }
 
 fn load_symbol_r() -> Result<pcbcraft_library::SymbolDefinition, String> {
-    const DEVICE: &str = include_str!("../../../../library/tests/fixtures/device.kicad_sym");
+    const DEVICE: &str = include_str!("../../../library/tests/fixtures/device.kicad_sym");
     pcbcraft_library::read_symbols(DEVICE)
         .map_err(|e| e.to_string())?
         .into_iter()

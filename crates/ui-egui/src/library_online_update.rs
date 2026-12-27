@@ -288,14 +288,17 @@ impl App {
         let reply = spawn_read(ctx, move || {
             crate::library_online::import_open(&source, &sku_copy, fetch_3d)
         });
-        self.dock.pending = Some(crate::library_dock::Pending {
-            intent: crate::library_dock::Intent::ReplaceOnline {
-                symbol_name: symbol_name.to_owned(),
-                footprint_name: footprint_name.map(str::to_owned),
+        crate::library_dock::dock_set_pending(
+            self,
+            crate::library_dock::Pending {
+                intent: crate::library_dock::Intent::ReplaceOnline {
+                    symbol_name: symbol_name.to_owned(),
+                    footprint_name: footprint_name.map(str::to_owned),
+                },
+                name: symbol_name.to_owned(),
+                rx: reply,
             },
-            name: symbol_name.to_owned(),
-            rx: reply,
-        });
+        );
         self.dock.online_update.replace_name = Some(symbol_name.to_owned());
     }
 
