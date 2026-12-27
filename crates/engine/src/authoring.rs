@@ -1285,7 +1285,7 @@ pub(super) fn run(
             #[cfg(target_arch = "wasm32")]
             {
                 Err(Error::Invalid(
-                    "embedding a model needs the desktop app".into(),
+                    "Embedding a model cannot be used in the browser yet.".into(),
                 ))
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -1485,7 +1485,7 @@ pub(super) fn run(
             {
                 let _ = a;
                 Err(Error::Invalid(
-                    "Opening a companion CAD project needs the desktop app.".into(),
+                    "Opening a companion CAD project cannot be used in the browser yet.".into(),
                 ))
             }
             #[cfg(not(target_arch = "wasm32"))]
