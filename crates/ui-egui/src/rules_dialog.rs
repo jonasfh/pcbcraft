@@ -376,6 +376,14 @@ impl App {
         self.rules_dialog.filter = filter;
         ui.add_space(theme::SPACE[1]);
         let mut any = false;
+        let show_group = SIGNAL_INTEGRITY_RULES.iter().any(|code| {
+            let level = self.project.rule_severity.get(*code).map(String::as_str);
+            match filter {
+                1 => level.is_some(),
+                2 => level == Some("off"),
+                _ => true,
+            }
+        });
         let mut row = |ui: &mut egui::Ui, code: &str| {
             let level = self.project.rule_severity.get(code).cloned();
             let off = level.as_deref() == Some("off");
@@ -390,17 +398,19 @@ impl App {
             self.rules_row(ui, code, level.as_deref());
             true
         };
-        let group = t!("rules.dialog.group.signal_integrity");
-        let group_tip = t!("rules.dialog.group.signal_integrity.tip");
-        ui.label(fonts::section_caption(&group).color(muted))
-            .on_hover_text(&group_tip);
-        ui.add_space(theme::SPACE[0]);
-        for code in SIGNAL_INTEGRITY_RULES {
-            if row(ui, code) {
-                any = true;
+        if show_group {
+            let group = t!("rules.dialog.group.signal_integrity");
+            let group_tip = t!("rules.dialog.group.signal_integrity.tip");
+            ui.label(fonts::section_caption(&group).color(muted))
+                .on_hover_text(&group_tip);
+            ui.add_space(theme::SPACE[0]);
+            for code in SIGNAL_INTEGRITY_RULES {
+                if row(ui, code) {
+                    any = true;
+                }
             }
+            ui.add_space(theme::SPACE[1]);
         }
-        ui.add_space(theme::SPACE[1]);
         for code in rule_codes() {
             if is_signal_integrity_rule(code) {
                 continue;
@@ -525,7 +535,18 @@ mod tests {
     /// new check appears here without touching this window.
     #[test]
     fn signal_integrity_group_lists_seven_rule_rows() -> Result<(), String> {
-        assert_eq!(SIGNAL_INTEGRITY_RULES.len(), 7);
+        assert_eq!(
+            SIGNAL_INTEGRITY_RULES,
+            [
+                "impedance_target",
+                "return_path",
+                "parallel_crosstalk",
+                "stub_length",
+                "testpoint_coverage",
+                "peripheral_instance_conflict",
+                "missing_companion",
+            ]
+        );
         for code in SIGNAL_INTEGRITY_RULES {
             assert!(
                 CHECK_CODES.iter().any(|(c, _)| *c == code),

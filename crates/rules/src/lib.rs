@@ -1631,6 +1631,10 @@ pub fn erc(project: &Project) -> Vec<Finding> {
     }
     result.extend(decoupling::missing_decoupling(project));
     result.extend(esd_device_far_findings(project));
+    // Rules stored on the project. The built-in interface checks are not part of the live checks.
+    if !project.companion_rules.is_empty() {
+        result.extend(companion::project_rule_findings(project));
+    }
     for net in &project.nets {
         let open_count = project
             .components

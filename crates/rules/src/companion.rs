@@ -826,6 +826,15 @@ pub fn companion_findings_for_rules(
     out
 }
 
+/// The companion rules stored on the project, evaluated on its schematic.
+pub(crate) fn project_rule_findings(project: &Project) -> Vec<Finding> {
+    companion_findings_for_rules(
+        project,
+        &project.companion_rules,
+        &schematic_net_graph(project),
+    )
+}
+
 /// Built-in interface companion checks plus any rules stored on the project.
 pub fn companion_findings(project: &Project) -> Vec<Finding> {
     let graph = schematic_net_graph(project);
