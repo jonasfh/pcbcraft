@@ -125,7 +125,7 @@ fn a_newcomer_switches_the_library_between_symbols_and_footprints() -> Result<()
     assert_eq!(radios.len(), 1, "the view switch is one radio group");
 
     assert!(
-        paints_count_on_symbols(&ctx, &app)?,
+        paints_count_on_symbols(&ctx, &mut app)?,
         "the Symbols segment shows a live count"
     );
     tap_library_view(&ctx, &mut app, 1)?;
