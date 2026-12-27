@@ -10,11 +10,7 @@ fn open_preferences_appearance(ctx: &egui::Context, app: &mut App) -> Result<(),
     Ok(())
 }
 
-fn pick_theme_segment(
-    ctx: &egui::Context,
-    app: &mut App,
-    slot: usize,
-) -> Result<(), String> {
+fn pick_theme_segment(ctx: &egui::Context, app: &mut App, slot: usize) -> Result<(), String> {
     tap_dialog_segment(ctx, app, "Theme", slot, 3)
 }
 
@@ -1150,7 +1146,10 @@ fn a_newcomer_switches_theme_on_the_3d_tab_and_the_outline_edge_changes() -> Res
     }
     let light_token = theme::tokens(&ctx).board_edge;
     assert!(!theme::tokens(&ctx).is_dark(), "the theme is now light");
-    assert_ne!(dark_token, light_token, "the edge token should change with the theme");
+    assert_ne!(
+        dark_token, light_token,
+        "the edge token should change with the theme"
+    );
     let light = edge_band_pixels(&app, &ctx)?;
     assert!(
         light > 30,
