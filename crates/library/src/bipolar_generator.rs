@@ -22,8 +22,11 @@ use std::collections::BTreeMap;
 /// Electrical ratings entered on the form.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BipolarRatings {
+    /// Maximum collector to emitter voltage in volts.
     pub vceo_v: f64,
+    /// Maximum collector current in amperes.
     pub ic_a: f64,
+    /// DC current gain (hFE).
     pub gain: f64,
 }
 
@@ -32,12 +35,19 @@ pub struct BipolarRatings {
 pub struct GeneratedBipolar {
     /// Project-library symbol name, also used as the generic catalog label.
     pub catalog_name: String,
+    /// Land pattern matching the chosen package.
     pub footprint: FootprintDefinition,
+    /// Three-terminal schematic symbol with B, E and C names from the pinout.
     pub symbol: SymbolDefinition,
+    /// NPN or PNP polarity used for the symbol body.
     pub polarity: BipolarPolarity,
+    /// Footprint family (SOT-23 or TO-92).
     pub package: BipolarPackage,
+    /// Pad to terminal mapping used for pin names and validation.
     pub pinout: BjtPinout,
+    /// Ratings copied from the form input.
     pub ratings: BipolarRatings,
+    /// Symbol parameters (`Vceo`, `Ic`, `hFE`) for the properties panel.
     pub parameters: BTreeMap<String, String>,
 }
 
@@ -212,9 +222,13 @@ mod tests {
             bjt_pinouts_for_package(BipolarPackage::Sot23)[0],
         )?;
         for pinout in bjt_pinouts_for_package(BipolarPackage::To92) {
-            let pnp =
-                generate_bipolar(BipolarPolarity::Pnp, BipolarPackage::To92, pinout, &ratings)?;
-            validate_bjt_geometry(&pnp.symbol, &pnp.footprint, pinout)?;
+            let pnp = generate_bipolar(
+                BipolarPolarity::Pnp,
+                BipolarPackage::To92,
+                *pinout,
+                &ratings,
+            )?;
+            validate_bjt_geometry(&pnp.symbol, &pnp.footprint, *pinout)?;
         }
         Ok(())
     }

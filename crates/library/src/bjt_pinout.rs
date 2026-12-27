@@ -16,8 +16,11 @@ use crate::{FootprintDefinition, SymbolDefinition};
 /// One schematic terminal on a three pin bipolar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BjtTerminal {
+    /// Base terminal (symbol pin B).
     Base,
+    /// Emitter terminal (symbol pin E).
     Emitter,
+    /// Collector terminal (symbol pin C).
     Collector,
 }
 
@@ -37,7 +40,9 @@ impl BjtTerminal {
 /// Footprint families the bipolar generator knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BipolarPackage {
+    /// Small outline transistor, three gull-wing leads.
     Sot23,
+    /// Through-hole round package with three leads in a row.
     To92,
 }
 
@@ -54,11 +59,14 @@ impl BipolarPackage {
 /// NPN or PNP polarity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BipolarPolarity {
+    /// NPN transistor symbol.
     Npn,
+    /// PNP transistor symbol.
     Pnp,
 }
 
 impl BipolarPolarity {
+    /// Short label for names and value text (`NPN` or `PNP`).
     pub fn token(self) -> &'static str {
         match self {
             Self::Npn => "NPN",
@@ -70,10 +78,15 @@ impl BipolarPolarity {
 /// A named pinout: which pad carries each terminal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BjtPinout {
+    /// Stable id suffix in generated catalog names.
     pub id: &'static str,
+    /// Text shown in the pinout picker.
     pub label: &'static str,
+    /// Footprint pad number wired to the base.
     pub base_pad: u32,
+    /// Footprint pad number wired to the emitter.
     pub emitter_pad: u32,
+    /// Footprint pad number wired to the collector.
     pub collector_pad: u32,
 }
 
@@ -91,6 +104,7 @@ impl BjtPinout {
         }
     }
 
+    /// Footprint pad number for one terminal.
     pub fn pad_for(self, terminal: BjtTerminal) -> u32 {
         match terminal {
             BjtTerminal::Base => self.base_pad,
