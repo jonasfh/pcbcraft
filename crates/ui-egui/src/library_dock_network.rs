@@ -220,18 +220,10 @@ impl BridgeState {
     }
 }
 
+#[derive(Default)]
 pub(crate) struct NetworkDockState {
     pub(crate) resistor: ResistorNetworkState,
     pub(crate) bridge: BridgeState,
-}
-
-impl Default for NetworkDockState {
-    fn default() -> Self {
-        Self {
-            resistor: ResistorNetworkState::default(),
-            bridge: BridgeState::default(),
-        }
-    }
 }
 
 pub(crate) fn network_cards_wanted(query: &str) -> Vec<NetworkCard> {
