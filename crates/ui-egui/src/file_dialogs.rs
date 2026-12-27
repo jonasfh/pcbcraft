@@ -731,8 +731,7 @@ impl App {
             match bytes {
                 Ok(bytes) => self.import_take(name, bytes),
                 Err(why) => {
-                    self.edit.dialog.error =
-                        t!("library.drop.unreadable", file = name, why = why);
+                    self.edit.dialog.error = t!("library.drop.unreadable", file = name, why = why);
                 }
             }
         }

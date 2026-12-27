@@ -36,7 +36,11 @@ fn import_command(name: &str) -> Option<&'static str> {
 }
 
 /// Read a dropped file into the inbox; a browser read finishes later.
-pub(crate) fn read(file: egui::DroppedFileHandle, inbox: Arc<Mutex<Vec<Read>>>, ctx: egui::Context) {
+pub(crate) fn read(
+    file: egui::DroppedFileHandle,
+    inbox: Arc<Mutex<Vec<Read>>>,
+    ctx: egui::Context,
+) {
     let name = file.path().file_name().map_or_else(
         || file.path().display().to_string(),
         |n| n.to_string_lossy().into_owned(),
