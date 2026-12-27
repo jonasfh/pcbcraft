@@ -146,9 +146,7 @@ mod tests {
             let text = std::fs::read_to_string(&path)
                 .map_err(|e| format!("read preset file {id}: {e}"))?;
             let mut lines = text.lines();
-            let source = lines
-                .next()
-                .ok_or_else(|| format!("{id}.toml is empty"))?;
+            let source = lines.next().ok_or_else(|| format!("{id}.toml is empty"))?;
             let retrieved = lines
                 .next()
                 .ok_or_else(|| format!("{id}.toml has no retrieved line"))?;

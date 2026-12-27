@@ -44,8 +44,7 @@ fn machine_import_then_export_matches_golden() -> Result<(), Error> {
         .join("../io/tests/fixtures/machine-profiles/commarker-b6-mopa.toml");
     let golden_text =
         std::fs::read_to_string(&golden).map_err(|e| Error::Invalid(e.to_string()))?;
-    let expected =
-        pcbcraft_io::machine_profile_from_toml(&golden_text).map_err(Error::Invalid)?;
+    let expected = pcbcraft_io::machine_profile_from_toml(&golden_text).map_err(Error::Invalid)?;
     s.execute(
         "machine.import",
         json!({"path": golden.to_string_lossy()}),
@@ -60,8 +59,7 @@ fn machine_import_then_export_matches_golden() -> Result<(), Error> {
         json!({"id":"commarker-b6-mopa","path": out_path.to_string_lossy()}),
         None,
     )?;
-    let exported =
-        std::fs::read_to_string(&out_path).map_err(|e| Error::Invalid(e.to_string()))?;
+    let exported = std::fs::read_to_string(&out_path).map_err(|e| Error::Invalid(e.to_string()))?;
     let round = pcbcraft_io::machine_profile_from_toml(&exported).map_err(Error::Invalid)?;
     if round != expected {
         return Err(Error::Invalid(
