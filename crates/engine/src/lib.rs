@@ -10085,6 +10085,7 @@ fn command_never_edits(command: &str) -> bool {
     matches!(
         command,
         "library.export"
+            | "library.footprint.export_body_step"
             | "selection.copy_text"
             | "plugins.export"
             | "plugins.approve"
