@@ -187,7 +187,10 @@ fn pour(
             knockout.push(poly::circle(center, radius + project.board.clearance));
         } else if let Some(hole) = ring(&cutout.ring(crate::CUTOUT_CHORD_ERROR)) {
             let grown = poly::offset(&[vec![hole]], project.board.clearance).ok_or_else(|| {
-                format!("zone {} clearance growth left the coordinate range", zone.id)
+                format!(
+                    "zone {} clearance growth left the coordinate range",
+                    zone.id
+                )
             })?;
             knockout.extend(grown);
         }

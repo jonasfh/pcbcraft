@@ -101,16 +101,22 @@ pub(crate) struct EditedShape {
 /// The corner and curve markers and where they sit.
 pub(crate) fn handles(shape: &EditedShape) -> Vec<(CutoutHandle, Point)> {
     if let Some((center, radius)) = shape.circle {
-        return vec![(CutoutHandle::Radius, Point::new(center.x + radius, center.y))];
+        return vec![(
+            CutoutHandle::Radius,
+            Point::new(center.x + radius, center.y),
+        )];
     }
     let corners = shape
         .points
         .iter()
         .enumerate()
         .map(|(i, p)| (CutoutHandle::Corner(i), *p));
-    let curves = (0..shape.points.len())
-        .filter(|_| !shape.drawn)
-        .map(|i| (CutoutHandle::Curve(i), curve_point(&shape.points, &shape.arcs, i)));
+    let curves = (0..shape.points.len()).filter(|_| !shape.drawn).map(|i| {
+        (
+            CutoutHandle::Curve(i),
+            curve_point(&shape.points, &shape.arcs, i),
+        )
+    });
     corners.chain(curves).collect()
 }
 
@@ -118,7 +124,9 @@ pub(crate) fn handles(shape: &EditedShape) -> Vec<(CutoutHandle, Point)> {
 fn side_path(shape: &EditedShape, i: usize) -> Vec<Point> {
     let (points, arcs) = (&shape.points, &shape.arcs);
     match pcbcraft_doc::segment_arc(points, arcs, i) {
-        Some(arc) => (0..=24).map(|k| arc.point_at(f64::from(k) / 24.0)).collect(),
+        Some(arc) => (0..=24)
+            .map(|k| arc.point_at(f64::from(k) / 24.0))
+            .collect(),
         None => vec![points[i], points[(i + 1) % points.len()]],
     }
 }
@@ -628,15 +636,31 @@ impl App {
         ui.label(t!("cutout.shape"));
         ui.horizontal_wrapped(|ui| {
             for (kind, label, tip) in [
-                (CutoutKind::Circle, t!("cutout.circle"), t!("cutout.circle.tip")),
+                (
+                    CutoutKind::Circle,
+                    t!("cutout.circle"),
+                    t!("cutout.circle.tip"),
+                ),
                 (
                     CutoutKind::Rectangle,
                     t!("cutout.rectangle"),
                     t!("cutout.rectangle.tip"),
                 ),
-                (CutoutKind::Rounded, t!("cutout.rounded"), t!("cutout.rounded.tip")),
-                (CutoutKind::Ellipse, t!("cutout.ellipse"), t!("cutout.ellipse.tip")),
-                (CutoutKind::Polygon, t!("cutout.polygon"), t!("cutout.polygon.tip")),
+                (
+                    CutoutKind::Rounded,
+                    t!("cutout.rounded"),
+                    t!("cutout.rounded.tip"),
+                ),
+                (
+                    CutoutKind::Ellipse,
+                    t!("cutout.ellipse"),
+                    t!("cutout.ellipse.tip"),
+                ),
+                (
+                    CutoutKind::Polygon,
+                    t!("cutout.polygon"),
+                    t!("cutout.polygon.tip"),
+                ),
                 (CutoutKind::Ell, t!("cutout.ell"), t!("cutout.ell.tip")),
                 (
                     CutoutKind::Chamfered,
@@ -688,7 +712,14 @@ impl App {
 
     /// Size, side and corner actions of the selected cut-out.
     pub(crate) fn cutout_properties(&mut self, ui: &mut egui::Ui, id: Id) {
-        let Some(cut) = self.project.board.cutouts.iter().find(|c| c.id == id).cloned() else {
+        let Some(cut) = self
+            .project
+            .board
+            .cutouts
+            .iter()
+            .find(|c| c.id == id)
+            .cloned()
+        else {
             if self.edited_shape().is_some_and(|s| s.drawn && s.id == id) {
                 self.shape_part_controls(ui);
             }
@@ -707,20 +738,21 @@ impl App {
             &t!("cutout.section"),
             &t!("cutout.section.tip"),
             |ui| {
-                let size = |ui: &mut egui::Ui, label: String, tip: String, value: &mut f64, name: &str| {
-                    ui.horizontal(|ui| {
-                        ui.label(label);
-                        ui.add(crate::number_entry::localized_active(
-                            egui::DragValue::new(value)
-                                .speed(0.1)
-                                .range(0.1..=2000.0)
-                                .suffix(format!(" {}", t!("unit.mm"))),
-                            3,
-                        ))
-                        .on_hover_text(tip)
-                        .named(name);
-                    });
-                };
+                let size =
+                    |ui: &mut egui::Ui, label: String, tip: String, value: &mut f64, name: &str| {
+                        ui.horizontal(|ui| {
+                            ui.label(label);
+                            ui.add(crate::number_entry::localized_active(
+                                egui::DragValue::new(value)
+                                    .speed(0.1)
+                                    .range(0.1..=2000.0)
+                                    .suffix(format!(" {}", t!("unit.mm"))),
+                                3,
+                            ))
+                            .on_hover_text(tip)
+                            .named(name);
+                        });
+                    };
                 if cut.as_circle().is_some() {
                     size(
                         ui,
@@ -791,4 +823,3 @@ impl App {
         }
     }
 }
-

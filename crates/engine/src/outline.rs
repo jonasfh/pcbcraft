@@ -13,11 +13,11 @@
 //! - crates/geom/src/lib.rs#arc_through
 pub(crate) mod shapes;
 use super::*;
+use pcbcraft_doc::arc_after_move;
 use pcbcraft_doc::{
     flatten_outline, outline_area, outline_extent, outline_signed_area, segment_arc,
     validate_outline_arcs,
 };
-use pcbcraft_doc::arc_after_move;
 
 pub(super) fn commands() -> Vec<CommandSpec> {
     vec![
@@ -140,10 +140,6 @@ fn mid_for_radius(a: Point, b: Point, radius: f64, left: bool) -> Result<Point, 
         (a.x + b.x) / 2.0 + nx * sagitta * sign,
         (a.y + b.y) / 2.0 + ny * sagitta * sign,
     ))
-}
-
-fn is_left(a: Point, b: Point, m: Point) -> bool {
-    (b.x - a.x) * (m.y - a.y) - (b.y - a.y) * (m.x - a.x) > 0.0
 }
 
 /// Check the edited outline and write it back, fitting width and height.

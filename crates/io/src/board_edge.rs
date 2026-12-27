@@ -78,10 +78,7 @@ pub(crate) fn gerber_body(scale: f64, p: &Project) -> Result<(String, usize), St
 }
 
 /// Gerber draw operations for one closed ring, and how many draws it took.
-pub(crate) fn gerber_segments(
-    scale: f64,
-    segs: &[EdgeSegment],
-) -> Result<(String, usize), String> {
+pub(crate) fn gerber_segments(scale: f64, segs: &[EdgeSegment]) -> Result<(String, usize), String> {
     if segs.is_empty() {
         return Ok((String::new(), 0));
     }

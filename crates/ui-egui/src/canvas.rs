@@ -2884,7 +2884,8 @@ impl App {
                 self.paint_keepout_ring(painter, center, radius);
             } else {
                 let ring = c.ring(pcbcraft_doc::CUTOUT_CHORD_ERROR);
-                let screen: Vec<egui::Pos2> = ring.iter().map(|q| camera.screen(*q, rect)).collect();
+                let screen: Vec<egui::Pos2> =
+                    ring.iter().map(|q| camera.screen(*q, rect)).collect();
                 crate::shape_preview::fill_concave(painter, &ring, &screen, art.bg);
                 painter.add(egui::Shape::closed_line(screen, edge));
             }

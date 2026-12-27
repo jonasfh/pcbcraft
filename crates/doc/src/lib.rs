@@ -33,8 +33,8 @@ mod net_merge;
 mod power_port;
 pub use net_merge::NetMerge;
 mod corner;
-mod net_properties;
 mod cutout;
+mod net_properties;
 mod outline;
 pub use constraint::{Constraint, ConstraintKind, ConstraintValue, MAX_CONSTRAINTS, driven_target};
 pub use corner::{chamfer_leg_of, chamfered_outline, default_corner_leg};
@@ -62,6 +62,7 @@ pub use component_kind::{
     assign_kind_from_library, is_ic_like_kind, is_valid_component_kind, kind_matches,
     parse_component_kind, validate_component_kinds,
 };
+pub use cutout::{CUTOUT_CHORD_ERROR, Cutout, CutoutShape, MAX_CUTOUT_POINTS};
 pub use drawing_frame::{
     DrawingFrame, MAX_LOGO_TEXT, MAX_TITLE_BLOCK_FIELDS, MAX_TITLE_BLOCK_LABEL,
     MAX_TITLE_BLOCK_TEMPLATE, PAGE_SIZES, TitleBlockField, known_page_size, page_size_mm,
@@ -82,11 +83,10 @@ pub use net_properties::{
     validate_line_structure, validate_reference_layers, validate_return_path_rule,
     validate_temperature_rise, validate_working_voltage,
 };
-pub use cutout::{CUTOUT_CHORD_ERROR, Cutout, CutoutShape, MAX_CUTOUT_POINTS};
 pub use outline::{
-    ShapeEdges, arc_after_move, move_side, remove_corner, side_offset,
-    MIN_ARC_SAGITTA, VALIDATION_CHORD_ERROR, arc_chord_worst_error, arc_polyline, arc_sagitta,
-    flatten_outline, outline_extent, segment_arc, validate_outline_arcs,
+    MIN_ARC_SAGITTA, ShapeEdges, VALIDATION_CHORD_ERROR, arc_after_move, arc_chord_worst_error,
+    arc_polyline, arc_sagitta, flatten_outline, move_side, outline_extent, remove_corner,
+    segment_arc, side_offset, validate_outline_arcs,
 };
 pub use package_def::{
     MAX_PACKAGE_CONTENTS, MAX_PROJECT_PACKAGES, PACKAGE_CONTAINERS, PACKAGE_TOKENS, PackageContent,

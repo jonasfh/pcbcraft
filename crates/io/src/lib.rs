@@ -4080,10 +4080,7 @@ fn gerber_files_core(
             let ring: Vec<(f64, f64)> = (0..=n)
                 .map(|i| {
                     let a = std::f64::consts::TAU * i as f64 / n as f64;
-                    (
-                        center.x + radius * a.cos(),
-                        center.y + radius * a.sin(),
-                    )
+                    (center.x + radius * a.cos(), center.y + radius * a.sin())
                 })
                 .collect();
             outline.stroke(edge_code, &ring, false)?;
@@ -8068,12 +8065,9 @@ pub fn preview_png(p: &Project, view: &str) -> Result<Vec<u8>, String> {
         }
         for c in &p.board.cutouts {
             match c.as_circle() {
-                Some((center, radius)) => disk(
-                    &mut image,
-                    to_pixel(center),
-                    radius * scale,
-                    [19, 28, 41],
-                ),
+                Some((center, radius)) => {
+                    disk(&mut image, to_pixel(center), radius * scale, [19, 28, 41])
+                }
                 None => {
                     let points: Vec<Point> = c
                         .ring(pcbcraft_doc::CUTOUT_CHORD_ERROR)
@@ -11563,7 +11557,10 @@ mod tests {
             pour: Default::default(),
             preserved: Default::default(),
         });
-        project.board.cutouts.push(pcbcraft_doc::Cutout::circle(6, Point::new(46.0, 20.0), 2.0));
+        project
+            .board
+            .cutouts
+            .push(pcbcraft_doc::Cutout::circle(6, Point::new(46.0, 20.0), 2.0));
         let through_pad = pcbcraft_doc::Pad {
             number: "1".into(),
             offset: Point::new(0.0, 0.0),
