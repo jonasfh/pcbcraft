@@ -73,17 +73,30 @@ impl Project {
                 .collect()
         };
         let old_parts: BTreeSet<Id> = before.components.iter().map(|c| c.id).collect();
-        // One pin at a time: a label added for one pin can join its neighbour.
-        for (component, number, net, page, at) in netted_pins(self) {
-            let fresh = repair == WiringRepair::Added && !old_parts.contains(&component);
-            if !(fresh || was.contains(&(component, number.clone(), net)))
-                || Drawing::new(self).pin_joined(page, net, at, component, &number)
-            {
-                continue;
-            }
+        let unjoined: Vec<NettedPin> = {
+            let drawing = Drawing::new(self);
+            netted_pins(self)
+                .into_iter()
+                .filter(|(c, n, net, page, at)| {
+                    let fresh = repair == WiringRepair::Added && !old_parts.contains(c);
+                    (fresh || was.contains(&(*c, n.clone(), *net)))
+                        && !drawing.pin_joined(*page, *net, *at, *c, n)
+                })
+                .collect()
+        };
+        // Stacked pins need one label between them.
+        let mut labelled: Vec<(Id, Id, Point)> = vec![];
+        for (component, number, net, page, at) in unjoined {
             match repair {
                 WiringRepair::Deleted => self.release_pin(component, &number),
                 WiringRepair::Added => {
+                    if labelled
+                        .iter()
+                        .any(|(n, p, q)| *n == net && *p == page && same_spot(*q, at))
+                    {
+                        continue;
+                    }
+                    labelled.push((net, page, at));
                     let id = new_id()?;
                     let power = self
                         .labels
