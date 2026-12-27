@@ -1072,9 +1072,13 @@ pub fn fiber_laser_package(
     setups.retain(|s| !s.operations.is_empty());
     let setups = ordered(setups, &options.order);
 
+    let rivet_clearance_mm = machine
+        .laser
+        .rivet_clearance_mm
+        .unwrap_or(DEFAULT_RIVET_CLEARANCE_MM);
     let checks = rivet
         .as_ref()
-        .map_or_else(Vec::new, |r| rivet_checks(p, r, options.isolation_width_mm));
+        .map_or_else(Vec::new, |r| rivet_checks(p, r, rivet_clearance_mm));
     let not_done = limits(p, &holes, dropped_text);
     let pages = setups
         .iter()

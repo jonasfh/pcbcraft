@@ -47507,18 +47507,25 @@ mod tests {
             pcbcraft_io::laser_job_validate_work_area(&profile, width, height).is_err(),
             "160 mm board must not fit a 150 mm field"
         );
-        let err = s.execute(
-            "laser_job.export",
-            json!({
-                "side":"front",
-                "profile_id":"commarker-b6-mopa-150",
-                "format":"svg",
-                "operations":["isolation-cut"],
-                "margin_mm":1.0
-            }),
-            None,
+        let err = s
+            .execute(
+                "laser_job.export",
+                json!({
+                    "side":"front",
+                    "profile_id":"commarker-b6-mopa-150",
+                    "format":"svg",
+                    "operations":["isolation-cut"],
+                    "margin_mm":1.0
+                }),
+                None,
+            )
+            .err()
+            .ok_or("export must refuse an oversize board")?;
+        let message = err.to_string();
+        assert!(
+            message.contains("work area") || message.contains("lens field"),
+            "oversize refusal must mention the field limit, not: {message}"
         );
-        assert!(err.is_err(), "export must refuse an oversize board");
         Ok(())
     }
 
