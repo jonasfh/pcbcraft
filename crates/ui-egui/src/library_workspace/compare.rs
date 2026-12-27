@@ -233,13 +233,9 @@ impl App {
                         let model_h = side;
                         if let Some(def) = self.dock_card_footprint(card) {
                             let (project, _centre) = part_project(&def);
-                            let model_path = def
-                                .model
-                                .as_ref()
-                                .map(|m| m.path.as_str())
-                                .unwrap_or("");
-                            let fp_key =
-                                format!("{}|{}|{}", def.name, def.pads.len(), model_path);
+                            let model_path =
+                                def.model.as_ref().map(|m| m.path.as_str()).unwrap_or("");
+                            let fp_key = format!("{}|{}|{}", def.name, def.pads.len(), model_path);
                             let span_ratio = f64::from(scale / span.max(0.1));
                             let config = self.user_config();
                             let bg = self.surface();

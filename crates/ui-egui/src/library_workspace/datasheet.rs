@@ -815,11 +815,11 @@ impl App {
         let mut page_links: Vec<(String, usize)> = Vec::new();
         let mut forget_keys: Vec<String> = Vec::new();
         if split <= 1 {
-            let (close, used) = self
-                .libws
-                .datasheet
-                .slot(&key)
-                .show(ui, &t, &t!("libws.ds.reader"), true);
+            let (close, used) =
+                self.libws
+                    .datasheet
+                    .slot(&key)
+                    .show(ui, &t, &t!("libws.ds.reader"), true);
             if used {
                 self.libws.datasheet.focus_part(&key);
             }
