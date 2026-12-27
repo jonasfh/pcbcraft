@@ -299,6 +299,8 @@ fn rating_slug(text: &str) -> String {
         .filter_map(|c| {
             if c.is_ascii_alphanumeric() {
                 Some(c.to_ascii_uppercase())
+            } else if c == '.' {
+                Some('.')
             } else {
                 None
             }
@@ -306,8 +308,8 @@ fn rating_slug(text: &str) -> String {
         .collect();
     if slug.is_empty() {
         "R".into()
-    } else if slug.len() > 20 {
-        slug[..20].to_owned()
+    } else if slug.len() > 32 {
+        slug[..32].to_owned()
     } else {
         slug
     }
@@ -937,6 +939,32 @@ mod tests {
         )?;
         assert_ne!(vdd_on_1.mpn, vdd_on_4.mpn);
         assert_ne!(vdd_on_1.mpn, other_supply.mpn);
+        Ok(())
+    }
+
+    #[test]
+    fn two_supply_voltages_that_differ_only_by_decimal_placement_get_distinct_names(
+    ) -> Result<(), String> {
+        let one_two_five = generate_timing_part(
+            TimingKind::Oscillator,
+            25e6,
+            TimingPackage::Chip3225,
+            "",
+            "1.25 V",
+            CrystalPinout::CaseOn13,
+            OscillatorPinout::VddOnPin1,
+        )?;
+        let twelve_five = generate_timing_part(
+            TimingKind::Oscillator,
+            25e6,
+            TimingPackage::Chip3225,
+            "",
+            "12.5 V",
+            CrystalPinout::CaseOn13,
+            OscillatorPinout::VddOnPin1,
+        )?;
+        assert_ne!(one_two_five.mpn, twelve_five.mpn);
+        assert_ne!(one_two_five.symbol.name, twelve_five.symbol.name);
         Ok(())
     }
 }
