@@ -2696,6 +2696,36 @@ impl App {
         self.dock.pending.is_some()
     }
 
+    /// Commits a fetched upstream copy as `library.import_online` replace, then
+    /// optionally offers to refresh placed parts.
+    fn finish_replace_online_import(
+        &mut self,
+        value: Value,
+        symbol_name: &str,
+        footprint_name: Option<String>,
+    ) {
+        let mut params = value;
+        params["on_conflict"] = json!("replace");
+        let ok = !self.run_and_keep("library.import_online", params).is_null();
+        self.refresh();
+        let known = board_side::footprint_ids(&self.project);
+        self.adopt_active_layer(&known);
+        if ok {
+            self.online_update_replace_done(symbol_name, footprint_name);
+        }
+    }
+
+    /// Test hook: same replace path as `dock_finish` after a worker fetch.
+    #[cfg(test)]
+    pub(crate) fn replace_online_import_for_test(
+        &mut self,
+        value: Value,
+        symbol_name: &str,
+        footprint_name: Option<String>,
+    ) {
+        self.finish_replace_online_import(value, symbol_name, footprint_name);
+    }
+
     /// A worker read finished: import or place the part.
     fn dock_finish(&mut self, intent: Intent, name: &str, result: Result<Value, String>) {
         let value = match result {
@@ -2722,15 +2752,7 @@ impl App {
             footprint_name,
         } = intent
         {
-            let mut params = value;
-            params["on_conflict"] = json!("replace");
-            let ok = !self.run_and_keep("library.import_online", params).is_null();
-            self.refresh();
-            let known = board_side::footprint_ids(&self.project);
-            self.adopt_active_layer(&known);
-            if ok {
-                self.online_update_replace_done(&symbol_name, footprint_name);
-            }
+            self.finish_replace_online_import(value, &symbol_name, footprint_name);
             return;
         }
         let mut params = json!({"symbol": value["symbol"], "notice": value["notice"]});
