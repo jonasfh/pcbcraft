@@ -1149,9 +1149,7 @@ fn detail(
     go: &mut bool,
 ) {
     ui.label(crate::fonts::title(f.label));
-    ui.add(
-        egui::Label::new(egui::RichText::new(f.tip).color(muted)).wrap(),
-    );
+    ui.add(egui::Label::new(egui::RichText::new(f.tip).color(muted)).wrap());
     ui.add_space(8.0);
     for o in f.options {
         option_row(ui, d, f, o, project);
@@ -1174,17 +1172,16 @@ fn detail(
                     "Save to"
                 });
                 ui.add(
-                    crate::targets::text_field(&mut d.path).desired_width(
-                        (ui.available_width() - 8.0).clamp(120.0, 340.0),
-                    ),
+                    crate::targets::text_field(&mut d.path)
+                        .desired_width((ui.available_width() - 8.0).clamp(120.0, 340.0)),
                 )
-                    .on_hover_text(match d.mode {
-                        Mode::Import => format!(
-                            "The file to bring in. Accepts {}.",
-                            formats::accept_list(Direction::Import)
-                        ),
-                        _ => "Where to write the whole project.".to_owned(),
-                    });
+                .on_hover_text(match d.mode {
+                    Mode::Import => format!(
+                        "The file to bring in. Accepts {}.",
+                        formats::accept_list(Direction::Import)
+                    ),
+                    _ => "Where to write the whole project.".to_owned(),
+                });
             });
             if d.mode == Mode::Import
                 && d.path != before
