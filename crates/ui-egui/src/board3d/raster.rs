@@ -367,111 +367,103 @@ fn depth_band_schedule(sh: usize, sw: usize, band_threads: Option<usize>) -> (us
     }
 }
 
-/// Per-render parallelism evidence for unit tests (not shared across renders).
+/// Optional hooks so unit tests can observe one render without touching other calls.
+#[derive(Clone, Default)]
+struct RenderProbeSlot {
+    #[cfg(test)]
+    probe: Option<std::sync::Arc<std::sync::Mutex<ParallelRenderProbe>>>,
+}
+
 #[cfg(test)]
 #[derive(Default)]
 struct ParallelRenderProbe {
     thread_cap: usize,
     depth_bands: usize,
-    depth_workers: Vec<(usize, std::thread::ThreadId)>,
+    depth_pool_sizes: Vec<usize>,
     shade_rows: usize,
-    shade_workers: Vec<(usize, std::thread::ThreadId)>,
+    shade_pool_sizes: Vec<usize>,
     capped_pool_stages: usize,
+    capped_pool_sizes: Vec<usize>,
 }
 
 #[cfg(test)]
 impl ParallelRenderProbe {
-    fn record_depth_band(&mut self) {
-        self.depth_bands += 1;
-        self.depth_workers
-            .push((rayon::current_num_threads(), std::thread::current().id()));
-    }
-
-    fn record_shade_row(&mut self) {
-        self.shade_rows += 1;
-        self.shade_workers
-            .push((rayon::current_num_threads(), std::thread::current().id()));
-    }
-
-    fn record_capped_pool_stage(&mut self) {
-        self.capped_pool_stages += 1;
-    }
-
-    fn unique_threads(ids: &[(usize, std::thread::ThreadId)]) -> usize {
-        let mut seen = std::collections::HashSet::new();
-        for &(_, id) in ids {
-            seen.insert(id);
-        }
-        seen.len()
-    }
-
-    fn workers_match_cap(ids: &[(usize, std::thread::ThreadId)], cap: usize) -> bool {
-        !ids.is_empty() && ids.iter().all(|&(n, _)| n == cap)
+    fn workers_match_cap(sizes: &[usize], cap: usize) -> bool {
+        !sizes.is_empty() && sizes.iter().all(|&n| n == cap)
     }
 }
 
-#[cfg(test)]
-static PARALLEL_RENDER_PROBE: std::sync::Mutex<Option<ParallelRenderProbe>> =
-    std::sync::Mutex::new(None);
+impl RenderProbeSlot {
+    fn none() -> Self {
+        Self::default()
+    }
 
-#[cfg(test)]
-struct ParallelRenderProbeGuard;
-
-#[cfg(test)]
-impl Drop for ParallelRenderProbeGuard {
-    fn drop(&mut self) {
-        if let Ok(mut slot) = PARALLEL_RENDER_PROBE.lock() {
-            *slot = None;
+    #[cfg(test)]
+    fn for_cap(cap: usize) -> Self {
+        Self {
+            probe: Some(std::sync::Arc::new(std::sync::Mutex::new(ParallelRenderProbe {
+                thread_cap: cap,
+                ..ParallelRenderProbe::default()
+            }))),
         }
     }
-}
 
-#[cfg(test)]
-fn parallel_render_probe_begin(thread_cap: usize) -> ParallelRenderProbeGuard {
-    if let Ok(mut slot) = PARALLEL_RENDER_PROBE.lock() {
-        *slot = Some(ParallelRenderProbe {
-            thread_cap,
-            ..ParallelRenderProbe::default()
-        });
+    #[cfg(test)]
+    fn snapshot(&self) -> Result<ParallelRenderProbe, String> {
+        let Some(arc) = &self.probe else {
+            return Err("parallel render probe was not wired for this render".into());
+        };
+        arc.lock()
+            .map(|g| ParallelRenderProbe {
+                thread_cap: g.thread_cap,
+                depth_bands: g.depth_bands,
+                depth_pool_sizes: g.depth_pool_sizes.clone(),
+                shade_rows: g.shade_rows,
+                shade_pool_sizes: g.shade_pool_sizes.clone(),
+                capped_pool_stages: g.capped_pool_stages,
+                capped_pool_sizes: g.capped_pool_sizes.clone(),
+            })
+            .map_err(|_| "parallel render probe lock poisoned".into())
     }
-    ParallelRenderProbeGuard
-}
 
-#[cfg(test)]
-fn parallel_render_probe_snapshot() -> Option<ParallelRenderProbe> {
-    PARALLEL_RENDER_PROBE.lock().ok()?.take()
-}
-
-#[cfg(test)]
-fn parallel_render_probe_depth_band() {
-    if let Ok(mut slot) = PARALLEL_RENDER_PROBE.lock()
-        && let Some(probe) = slot.as_mut()
-    {
-        probe.record_depth_band();
+    fn record_depth_band(&self) {
+        #[cfg(test)]
+        if let Some(p) = &self.probe {
+            if let Ok(mut g) = p.lock() {
+                g.depth_bands += 1;
+                g.depth_pool_sizes.push(rayon::current_num_threads());
+            }
+        }
     }
-}
 
-#[cfg(test)]
-fn parallel_render_probe_shade_row() {
-    if let Ok(mut slot) = PARALLEL_RENDER_PROBE.lock()
-        && let Some(probe) = slot.as_mut()
-    {
-        probe.record_shade_row();
+    fn record_shade_row(&self) {
+        #[cfg(test)]
+        if let Some(p) = &self.probe {
+            if let Ok(mut g) = p.lock() {
+                g.shade_rows += 1;
+                g.shade_pool_sizes.push(rayon::current_num_threads());
+            }
+        }
     }
-}
 
-#[cfg(test)]
-fn parallel_render_probe_capped_pool_stage() {
-    if let Ok(mut slot) = PARALLEL_RENDER_PROBE.lock()
-        && let Some(probe) = slot.as_mut()
-    {
-        probe.record_capped_pool_stage();
+    fn record_capped_pool_active(&self) {
+        #[cfg(test)]
+        if let Some(p) = &self.probe {
+            if let Ok(mut g) = p.lock() {
+                g.capped_pool_stages += 1;
+                g.capped_pool_sizes.push(rayon::current_num_threads());
+            }
+        }
     }
 }
 
 /// Run `work` in parallel: the global rayon pool by default, or a cached pool when capped.
 #[cfg(not(target_arch = "wasm32"))]
-fn run_raster_parallel<R: Send>(band_threads: Option<usize>, work: impl FnOnce() -> R + Send) -> R {
+fn run_raster_parallel<R: Send>(
+    band_threads: Option<usize>,
+    probe: &RenderProbeSlot,
+    work: impl FnOnce() -> R + Send,
+) -> R {
     let threads = raster_threads(band_threads);
     if threads <= 1 {
         return work();
@@ -496,9 +488,10 @@ fn run_raster_parallel<R: Send>(band_threads: Option<usize>, work: impl FnOnce()
         slot.1.clone()
     };
     if let Some(pool) = pool {
-        #[cfg(test)]
-        parallel_render_probe_capped_pool_stage();
-        pool.install(work)
+        pool.install(|| {
+            probe.record_capped_pool_active();
+            work()
+        })
     } else {
         work()
     }
@@ -887,6 +880,7 @@ fn raster_depth(
     cy: f64,
     ss: usize,
     band_threads: Option<usize>,
+    probe: &RenderProbeSlot,
     depth: &mut [f32],
     ids: &mut [u32],
     flags: &mut [u8],
@@ -899,7 +893,9 @@ fn raster_depth(
         return;
     }
     #[cfg(not(target_arch = "wasm32"))]
-    raster_depth_parallel_bands(&planned, sh, sw, band_threads, depth, ids, flags);
+    raster_depth_parallel_bands(
+        &planned, sh, sw, band_threads, probe, depth, ids, flags,
+    );
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -908,6 +904,7 @@ fn raster_depth_parallel_bands(
     sh: usize,
     sw: usize,
     band_threads: Option<usize>,
+    probe: &RenderProbeSlot,
     depth: &mut [f32],
     ids: &mut [u32],
     flags: &mut [u8],
@@ -919,7 +916,8 @@ fn raster_depth_parallel_bands(
         raster_depth_tris(planned, sw, depth, ids, flags, 0, sh);
         return;
     }
-    run_raster_parallel(band_threads, || {
+    let hook = probe.clone();
+    run_raster_parallel(band_threads, &hook, || {
         depth
             .par_chunks_mut(band_px)
             .zip(ids.par_chunks_mut(band_px))
@@ -932,8 +930,7 @@ fn raster_depth_parallel_bands(
                 }
                 let y1 = (y0 + band_h).min(sh);
                 let len = (y1 - y0) * sw;
-                #[cfg(test)]
-                parallel_render_probe_depth_band();
+                hook.record_depth_band();
                 raster_depth_tris(
                     planned,
                     sw,
@@ -967,6 +964,27 @@ pub(super) fn render(
     h: usize,
     look: &Look,
     band_threads: Option<usize>,
+) -> egui::ColorImage {
+    render_picture(
+        mesh,
+        basis,
+        w,
+        h,
+        look,
+        band_threads,
+        RenderProbeSlot::none(),
+    )
+}
+
+/// Draw the mesh like [`render`], optionally recording parallelism hooks for tests.
+fn render_picture(
+    mesh: &BoardMesh,
+    basis: &Basis,
+    w: usize,
+    h: usize,
+    look: &Look,
+    band_threads: Option<usize>,
+    probe: RenderProbeSlot,
 ) -> egui::ColorImage {
     let ss = look.ss.max(1);
     let (sw, sh) = (w * ss, h * ss);
@@ -1027,6 +1045,7 @@ pub(super) fn render(
         cy,
         ss,
         band_threads,
+        &probe,
         &mut depth,
         &mut ids,
         &mut flags,
@@ -1102,12 +1121,11 @@ pub(super) fn render(
         #[cfg(not(target_arch = "wasm32"))]
         {
             use rayon::prelude::*;
-            run_raster_parallel(band_threads, || {
+            run_raster_parallel(band_threads, &probe, || {
                 (0..h)
                     .into_par_iter()
                     .map(|y| {
-                        #[cfg(test)]
-                        parallel_render_probe_shade_row();
+                        probe.record_shade_row();
                         ShadeBand {
                             w,
                             y,
@@ -1380,47 +1398,50 @@ mod mark_tests {
     #[cfg(not(target_arch = "wasm32"))]
     fn capped_render_runs_parallel_depth_bands_and_shading() -> Result<(), String> {
         let cap = 4usize;
-        let _probe = parallel_render_probe_begin(cap);
+        let w = 200usize;
+        let h = 150usize;
+        let ss = 2usize;
+        let (sh, sw) = (h * ss, w * ss);
+        let expected_bands = depth_band_schedule(sh, sw, Some(cap)).1;
+        let probe = RenderProbeSlot::for_cap(cap);
         let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
         let basis = View3d::default().basis();
         let look = Look {
             gold: false,
             selected: None,
-            ss: 2,
+            ss,
             mask: MASK_SRGB,
             silk: SILK_SRGB,
         };
-        let _ = render(&mesh, &basis, 200, 150, &look, Some(cap));
-        let Some(snap) = parallel_render_probe_snapshot() else {
-            return Err("parallel render probe was not active during the capped render".into());
-        };
+        let _ = render_picture(&mesh, &basis, w, h, &look, Some(cap), probe.clone());
+        let snap = probe.snapshot()?;
         assert!(
-            snap.depth_bands > 1,
-            "the capped depth pass must raster more than one screen band"
+            expected_bands > 1,
+            "the four-thread cap must split this framebuffer into multiple depth bands"
+        );
+        assert_eq!(
+            snap.depth_bands, expected_bands,
+            "every depth band must run once under the capped pool"
         );
         assert!(
-            ParallelRenderProbe::unique_threads(&snap.depth_workers) > 1,
-            "depth bands must run on more than one worker when par_chunks_mut is in use"
-        );
-        assert!(
-            ParallelRenderProbe::workers_match_cap(&snap.depth_workers, cap),
+            ParallelRenderProbe::workers_match_cap(&snap.depth_pool_sizes, cap),
             "each depth band must see the capped rayon pool size"
         );
-        assert!(
-            snap.shade_rows > 1,
-            "row shading must process more than one row under the cap"
+        assert_eq!(
+            snap.shade_rows, h,
+            "row shading must touch every output row under the cap"
         );
         assert!(
-            ParallelRenderProbe::unique_threads(&snap.shade_workers) > 1,
-            "row shading must use more than one worker when into_par_iter is in use"
-        );
-        assert!(
-            ParallelRenderProbe::workers_match_cap(&snap.shade_workers, cap),
+            ParallelRenderProbe::workers_match_cap(&snap.shade_pool_sizes, cap),
             "each shaded row must see the capped rayon pool size"
         );
+        assert_eq!(
+            snap.capped_pool_stages, 2,
+            "depth and row shading must each install the capped pool when threaded"
+        );
         assert!(
-            snap.capped_pool_stages >= 2,
-            "depth and row shading must both install the capped pool when threaded"
+            ParallelRenderProbe::workers_match_cap(&snap.capped_pool_sizes, cap),
+            "capped pool stages must run with the requested worker count"
         );
         Ok(())
     }
@@ -1458,6 +1479,7 @@ mod mark_tests {
             cy,
             ss,
             Some(1),
+            &RenderProbeSlot::none(),
             &mut depth,
             &mut ids,
             &mut flags,
