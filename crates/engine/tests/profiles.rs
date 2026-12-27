@@ -332,6 +332,7 @@ fn profile_apply_limits_override_is_one_undo_step() -> Result<(), Error> {
     Ok(())
 }
 
+#[test]
 fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Result<(), Error> {
     let mut s = Session::default();
     s.execute("net.create", json!({"name":"USB_D+"}), None)?;

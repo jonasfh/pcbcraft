@@ -68,6 +68,8 @@ const PLANE_KEYS: [&str; 3] = [
 #[derive(Clone, Debug)]
 pub(crate) struct LimitsDraft {
     pub impedance_ohm: f64,
+    /// Skew limit from the profile TOML when present; omitted on apply when `None` and still 0.
+    pub skew_from_profile: Option<f64>,
     pub skew_ps: f64,
     pub stub_mm: f64,
     pub max_vias: u32,
@@ -120,7 +122,8 @@ fn load_limits(id: &str) -> Result<LimitsDraft, String> {
             })
         })
         .unwrap_or(90.0);
-    let skew = limits.and_then(|l| l.skew_budget_ps).unwrap_or(0.0);
+    let skew_from_profile = limits.and_then(|l| l.skew_budget_ps);
+    let skew = skew_from_profile.unwrap_or(0.0);
     let stub = limits
         .and_then(|l| l.max_stub_mm)
         .or_else(|| {
@@ -146,6 +149,7 @@ fn load_limits(id: &str) -> Result<LimitsDraft, String> {
         .unwrap_or(0);
     Ok(LimitsDraft {
         impedance_ohm: impedance,
+        skew_from_profile,
         skew_ps: skew,
         stub_mm: stub,
         max_vias,
@@ -273,8 +277,10 @@ impl App {
                 });
             let mut lim = json!({
                 "impedance_ohm": limits.impedance_ohm,
-                "skew_budget_ps": limits.skew_ps,
             });
+            if limits.skew_from_profile.is_some() || limits.skew_ps != 0.0 {
+                lim["skew_budget_ps"] = json!(limits.skew_ps);
+            }
             if limits.stub_mm > 0.0 {
                 lim["max_stub_mm"] = json!(limits.stub_mm);
             }
