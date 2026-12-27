@@ -231,7 +231,7 @@ impl App {
 
     /// Drop a half-made route and return to Select.
     pub(crate) fn cancel_keyboard_route(&mut self) {
-        self.route_drag = route_drag::State::default();
+        self.route_drag = super::route_drag::State::default();
         self.tool = Tool::Select;
     }
 
