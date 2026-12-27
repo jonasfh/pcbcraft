@@ -14,11 +14,16 @@ use serde::Deserialize;
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PartFile {
+    /// File format version; must be 1.
     pub schema: u32,
+    /// Datasheet citation required on every cited part.
     pub datasheet: DatasheetProvenance,
+    /// Identity and catalog fields for the family.
     pub part: PartMeta,
+    /// Optional electrical limits when cited in the datasheet.
     #[serde(default)]
     pub limits: PartLimitsToml,
+    /// Package variants, each with its own pin list.
     pub package: Vec<PackageVariant>,
 }
 
@@ -26,8 +31,11 @@ pub struct PartFile {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DatasheetProvenance {
+    /// Public datasheet URL for the part family.
     pub url: String,
+    /// Datasheet revision or document id string.
     pub revision: String,
+    /// ISO date when the file was retrieved for citation.
     pub retrieved: String,
 }
 
@@ -35,11 +43,16 @@ pub struct DatasheetProvenance {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PartMeta {
+    /// Stable id shared with the catalog and filenames.
     pub id: String,
+    /// Manufacturer name shown in the library.
     pub manufacturer: String,
+    /// Manufacturer part number for the family.
     pub mpn: String,
+    /// Short description for search.
     #[serde(default)]
     pub description: String,
+    /// Extra search keywords from the cited file.
     #[serde(default)]
     pub keywords: String,
     /// Library dock kind filter (`ic_mcu`, `ic_regulator`, and similar).
@@ -55,12 +68,16 @@ fn default_dock_category() -> String {
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PartLimitsToml {
+    /// Minimum supply voltage when cited.
     #[serde(default)]
     pub vdd_min: String,
+    /// Maximum supply voltage when cited.
     #[serde(default)]
     pub vdd_max: String,
+    /// Minimum input high level when cited.
     #[serde(default)]
     pub vih_min: String,
+    /// Maximum input low level when cited.
     #[serde(default)]
     pub vil_max: String,
 }
@@ -69,21 +86,32 @@ pub struct PartLimitsToml {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackageVariant {
+    /// Stable id for this variant within the part file.
     pub id: String,
+    /// Label shown when picking a package.
     pub label: String,
+    /// IPC land pattern family name passed to `generate_footprint`.
     pub land_pattern_family: String,
+    /// Pad pitch in millimetres.
     pub pitch_mm: f64,
+    /// Number of pins on this package.
     pub pin_count: u32,
+    /// Row spacing for dual-row packages, in millimetres.
     #[serde(default)]
     pub row_spacing_mm: f64,
+    /// Nominal body length for the land pattern calculator.
     #[serde(default)]
     pub body_length_mm: f64,
+    /// Nominal body width for the land pattern calculator.
     #[serde(default)]
     pub body_width_mm: f64,
+    /// Nominal lead width for the land pattern calculator.
     #[serde(default)]
     pub lead_width_mm: f64,
+    /// Nominal lead diameter for round leads, in millimetres.
     #[serde(default)]
     pub lead_diameter_mm: f64,
+    /// Pin names and kinds for this variant only.
     pub pin: Vec<PackagePin>,
 }
 
@@ -91,9 +119,13 @@ pub struct PackageVariant {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackagePin {
+    /// Pad number matching the generated footprint.
     pub number: String,
+    /// Pin name placed on the symbol.
     pub name: String,
+    /// Electrical kind used when filling symbol pin types.
     pub kind: PinKind,
+    /// Optional datasheet page reference for the pin.
     #[serde(default)]
     pub datasheet_page: String,
 }

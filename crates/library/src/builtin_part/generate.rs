@@ -15,10 +15,15 @@ use pcbcraft_geom::Point;
 /// Generated symbol, footprint and catalog fields for one package choice.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeneratedBuiltinPart {
+    /// Manufacturer part number from the cited file.
     pub mpn: String,
+    /// Land pattern for the chosen package.
     pub footprint: FootprintDefinition,
+    /// Symbol with pins aligned to footprint pad order.
     pub symbol: SymbolDefinition,
+    /// Package variant id from the part file.
     pub package_id: String,
+    /// Datasheet URL copied from the cited file.
     pub datasheet_url: String,
 }
 

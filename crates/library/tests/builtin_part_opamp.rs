@@ -79,21 +79,19 @@ fn an_opamp_part_file_without_a_datasheet_url_is_refused() -> Result<(), String>
         "url = \"\"",
     );
     let parsed = parse_part_file(&text);
-    assert!(
-        parsed.is_err(),
-        "empty datasheet url must be refused, got {:?}",
-        parsed.ok()
-    );
-    assert!(
-        parsed.unwrap_err().contains("datasheet url"),
-        "message names url"
-    );
+    let Err(err) = parsed else {
+        return Err(format!(
+            "empty datasheet url must be refused, got {:?}",
+            parsed.ok()
+        ));
+    };
+    assert!(err.contains("datasheet url"), "message names url");
     Ok(())
 }
 
 #[test]
 fn embedded_opamp_parts_use_the_analog_dock_category() -> Result<(), String> {
-    let ids: Vec<_> = builtin_ids().iter().copied().collect();
+    let ids: Vec<_> = builtin_ids().to_vec();
     for part in OPAMP_PARTS {
         assert!(ids.contains(part), "catalog lists {part}");
     }

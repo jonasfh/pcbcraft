@@ -47,15 +47,13 @@ fn a_part_file_without_a_datasheet_revision_is_refused() -> Result<(), String> {
     let mut text = include_str!("../data/parts/pic12f675.toml").to_owned();
     text = text.replace("revision = \"DS41190G\"", "revision = \"\"");
     let parsed = parse_part_file(&text);
-    assert!(
-        parsed.is_err(),
-        "empty datasheet revision must be refused, got {:?}",
-        parsed.ok()
-    );
-    assert!(
-        parsed.unwrap_err().contains("datasheet revision"),
-        "message names revision"
-    );
+    let Err(err) = parsed else {
+        return Err(format!(
+            "empty datasheet revision must be refused, got {:?}",
+            parsed.ok()
+        ));
+    };
+    assert!(err.contains("datasheet revision"), "message names revision");
     Ok(())
 }
 

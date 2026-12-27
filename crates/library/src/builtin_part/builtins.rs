@@ -16,10 +16,13 @@ macro_rules! part {
 /// One embedded part file.
 #[derive(Clone, Copy)]
 pub struct BuiltinPart {
+    /// Stable part id used in the catalog and `load_builtin`.
     pub id: &'static str,
+    /// Embedded TOML for the part family.
     pub toml: &'static str,
 }
 
+/// Embedded cited part tables loaded at compile time.
 pub const BUILT_INS: &[BuiltinPart] = &[
     part!("pic12f675", "pic12f675.toml"),
     part!("pic16f628a", "pic16f628a.toml"),
