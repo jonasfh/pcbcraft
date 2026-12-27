@@ -366,14 +366,54 @@ impl App {
         }
         self.dock.online_update.refresh = None;
         if outcome == Outcome::Primary {
-            self.run("symbol.refresh", json!({"name": symbol}));
+            let mut steps: Vec<(&str, Value)> = vec![("symbol.refresh", json!({"name": symbol}))];
             if let Some(fp) = footprint.as_ref() {
-                self.run("footprint.refresh", json!({"name": fp}));
+                steps.push(("footprint.refresh", json!({"name": fp})));
             }
-            self.message = t!("library.dock.online_update.refreshed", name = symbol);
+            let refreshed = t!("library.dock.online_update.refreshed", name = symbol);
+            self.run_command_batch(steps, refreshed);
         } else {
             self.message = t!("library.dock.online_update.replaced", name = symbol);
         }
+    }
+
+    /// Runs several engine commands as one undo step, like `run` on success or refusal.
+    ///
+    /// # Rules
+    /// - All or none: a refusal leaves the project untouched.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/lib.rs (`Session::batch`)
+    fn run_command_batch(&mut self, steps: Vec<(&str, Value)>, success_message: String) {
+        let commands: Vec<pcbcraft_engine::Command> = steps
+            .into_iter()
+            .map(|(command, params)| pcbcraft_engine::Command {
+                command: command.to_owned(),
+                params,
+            })
+            .collect();
+        let revision = self.revision;
+        let known = board_side::footprint_ids(&self.project);
+        let outcome = self
+            .session
+            .lock()
+            .map_err(|_| t!("dialogs.run.session_unavailable"))
+            .and_then(|mut s| {
+                s.batch(&commands, Some(revision))
+                    .map_err(|e| e.to_string())
+            });
+        match outcome {
+            Ok(_) => {
+                self.canvas_refusal = None;
+                self.message = success_message;
+            }
+            Err(e) => {
+                self.canvas_refusal = Some(e.clone());
+                self.message = e;
+            }
+        }
+        self.refresh();
+        self.adopt_active_layer(&known);
     }
 
     /// Test hook: mark one symbol as having an update without reaching a host.

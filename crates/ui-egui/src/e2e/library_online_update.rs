@@ -73,6 +73,78 @@ fn a_newcomer_sees_an_update_badge_and_keeps_placed_parts_until_confirming() -> 
 }
 
 #[test]
+fn a_newcomer_refreshes_placed_parts_in_one_undo_step() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    app.region().left_tab = "library".to_owned();
+    let ctx = egui::Context::default();
+    let none = egui::Modifiers::NONE;
+    frame(&ctx, &mut app, vec![], none);
+    app.change_tab(Tab::Schematic);
+    use_recorded_library(&mut app, "real-part-update-refresh")?;
+    let source = app
+        .part_sources
+        .open()
+        .ok_or("the open library should be on")?;
+    let found = pcbcraft_library::sources::PartSource::search(source.as_ref(), "resistor")
+        .map_err(|e| e.to_string())?;
+    let part = found
+        .iter()
+        .find(|p| p.mpn == "R")
+        .ok_or("the library should know the part R")?;
+    app.place_online_for_test(&ctx, part, "schematic", Point::new(25.0, 25.0));
+    assert!(
+        waits_until(&ctx, &mut app, |app| app.project.components.len() == 1),
+        "placing the part adds it to the schematic"
+    );
+    let before = placed_r_description(&shared)?;
+    assert!(
+        waits_until(&ctx, &mut app, |app| app.online_update_settled()),
+        "the online update check finishes before the refresh story continues"
+    );
+    app.online_update_force_available("R", "Device/R");
+    app.start_online_part_update(&ctx, "R", Some("R_0805_2012Metric"));
+    assert!(
+        waits_until(&ctx, &mut app, |app| !app.dock_worker_busy()),
+        "the worker finishes fetching the upstream copy"
+    );
+    frame(&ctx, &mut app, vec![], none);
+    assert!(
+        paints_text(&ctx, &mut app, "Refresh placed parts?")?,
+        "after the replace, the app asks before refreshing placed copies"
+    );
+    app.run(
+        "library.symbol.set_properties",
+        serde_json::json!({"name": "R", "description": "Updated at source"}),
+    );
+    app.refresh();
+    assert_ne!(
+        placed_r_description(&shared)?,
+        "Updated at source",
+        "the project library changed but the placed copy did not yet"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Refresh placed parts")?;
+    frame(&ctx, &mut app, vec![], none);
+    assert_eq!(
+        placed_r_description(&shared)?,
+        "Updated at source",
+        "confirming refresh copies the project library onto the schematic part"
+    );
+    assert!(
+        app.tool_call("undo", serde_json::json!({})),
+        "undo is available after the refresh batch: {}",
+        app.message
+    );
+    assert_eq!(
+        placed_r_description(&shared)?,
+        before,
+        "one undo puts the placed symbol back before the refresh"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_keeps_the_update_badge_when_a_replace_import_fails() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
@@ -107,7 +179,11 @@ fn a_newcomer_keeps_the_update_badge_when_a_replace_import_fails() -> Result<(),
         waits_for_text(&ctx, &mut app, "Update available")?,
         "the project-library card shows the update badge"
     );
-    app.replace_online_import_for_test(serde_json::json!({}), "R", Some("R_0805_2012Metric".to_owned()));
+    app.replace_online_import_for_test(
+        serde_json::json!({}),
+        "R",
+        Some("R_0805_2012Metric".to_owned()),
+    );
     frame(&ctx, &mut app, vec![], none);
     assert!(
         app.symbol_has_online_update("R"),
@@ -164,4 +240,16 @@ fn load_symbol_r() -> Result<pcbcraft_library::SymbolDefinition, String> {
 
 fn stale_notice() -> String {
     "Imported symbol from Open library (open-library): Device.kicad_symdir/R.kicad_sym, file revision stale. Licence CC-BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).".to_owned()
+}
+
+fn placed_r_description(shared: &pcbcraft_mcp::SharedSession) -> Result<String, String> {
+    shared
+        .lock()
+        .map_err(|_| "session".to_owned())?
+        .project
+        .components
+        .first()
+        .and_then(|c| c.library_symbol.as_ref())
+        .map(|s| s.definition.description.clone())
+        .ok_or_else(|| "the schematic should have one placed resistor".to_owned())
 }
