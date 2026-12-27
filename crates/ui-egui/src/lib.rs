@@ -3119,7 +3119,7 @@ impl App {
         }
         self.tour.note_tab_change(pcbcraft_clock::instant_now());
         if matches!(tab, Tab::Pcb | Tab::Board3d) {
-            if let Some(ws) = workspace_for(tab) {
+            if let Some(ws) = workspace::workspace_for(tab) {
                 self.preferences
                     .layouts
                     .entry(ws.id().to_owned())
