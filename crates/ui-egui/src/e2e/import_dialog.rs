@@ -145,14 +145,14 @@ fn a_newcomer_imports_a_schematic_file_in_the_browser() -> Result<(), String> {
 #[test]
 fn a_newcomer_imports_a_dxf_drawing_in_the_browser() -> Result<(), String> {
     let (app, before) = pick_and_import("DXF drawing", "art.dxf", DXF)?;
-    assert!(app.project.board.graphics.len() > before.board.graphics.len());
+    assert!(app.project.graphics.len() > before.graphics.len());
     Ok(())
 }
 
 #[test]
 fn a_newcomer_imports_an_svg_drawing_in_the_browser() -> Result<(), String> {
     let (app, before) = pick_and_import("SVG drawing", "art.svg", SVG)?;
-    assert!(app.project.board.graphics.len() > before.board.graphics.len());
+    assert!(app.project.graphics.len() > before.graphics.len());
     Ok(())
 }
 
@@ -238,9 +238,9 @@ fn a_newcomer_drops_a_file_on_the_import_window() -> Result<(), String> {
     output.textures_delta.clear();
     settle(&ctx, &mut app);
     assert_eq!(app.edit.dialog.format, "svg_drawing", "the entry follows");
-    let before = app.project.board.graphics.len();
+    let before = app.project.graphics.len();
     tap(&ctx, &mut app, "Import")?;
-    assert!(app.project.board.graphics.len() > before, "{}", app.message);
+    assert!(app.project.graphics.len() > before, "{}", app.message);
     Ok(())
 }
 

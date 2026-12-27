@@ -3688,11 +3688,6 @@ impl Session {
     }
 }
 
-/// Deserialize command parameters from JSON into a typed struct.
-///
-/// # Rules
-/// - Unknown fields are rejected when the target type uses `deny_unknown_fields`.
-/// - serde errors become `Error::Invalid` with the serializer message.
 /// The contents of a file to import: the text given, else the file at `path`.
 ///
 /// Why: a browser has no path to hand over, so it sends the chosen file's text; `path`
@@ -3711,6 +3706,11 @@ fn import_source(path: &str, text: Option<String>) -> Result<String, Error> {
     }
 }
 
+/// Deserialize command parameters from JSON into a typed struct.
+///
+/// # Rules
+/// - Unknown fields are rejected when the target type uses `deny_unknown_fields`.
+/// - serde errors become `Error::Invalid` with the serializer message.
 fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T, Error> {
     serde_json::from_value(v.clone()).map_err(|e| Error::Invalid(e.to_string()))
 }
@@ -31439,10 +31439,10 @@ mod tests {
     #[test]
     fn imports_read_given_text_without_a_file() -> Result<(), Error> {
         let mut s = Session::sample()?;
-        let before = s.project.board.graphics.len();
+        let before = s.project.graphics.len();
         let svg = "<svg width=\"20mm\" height=\"20mm\"><line x1=\"1mm\" y1=\"1mm\" x2=\"9mm\" y2=\"1mm\"/></svg>";
         s.execute("svg.import", json!({"text": svg}), None)?;
-        assert_eq!(s.project.board.graphics.len(), before + 1);
+        assert_eq!(s.project.graphics.len(), before + 1);
         s.execute(
             "schematic.import_sheet",
             json!({"path": "power.json", "text": "{\"components\":[{\"kind\":\"led\",\"position\":{\"x\":1,\"y\":2}}]}"}),
