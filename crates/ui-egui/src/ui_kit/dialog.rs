@@ -85,7 +85,8 @@ pub fn show(
 ///
 /// # Rules
 /// - `extra` is (label, tooltip); the second value is true on the frame it was pressed.
-/// - When `suppress_shortcuts` is true, Escape and Enter do not change the outcome; another window owns them.
+/// - When `suppress_shortcuts` is true, Escape and Enter do not change the outcome, and Close,
+///   Cancel and the primary button do not run; another window owns the keyboard.
 /// - Everything else behaves as in [`show`].
 ///
 /// # Dependencies
@@ -107,6 +108,7 @@ pub fn show_with_extra(
     // A box that gave up focus this frame because Enter committed it must not also
     // press the primary button, so what was focused at the start counts as typing.
     let typing_at_start = ctx.egui_wants_keyboard_input();
+    let footer_actions_enabled = !suppress_shortcuts;
     let frame = Frame::new()
         .fill(t.panel)
         .stroke(Stroke::new(theme::BORDER, t.edge))
@@ -148,7 +150,7 @@ pub fn show_with_extra(
                 "Close",
                 "Close without saving",
                 Size::Normal,
-                true,
+                footer_actions_enabled,
             )
             .clicked()
             {
@@ -246,7 +248,7 @@ pub fn show_with_extra(
                 dialog.primary.0,
                 dialog.primary.1,
                 Size::Normal,
-                true,
+                footer_actions_enabled,
             )
             .clicked()
             {
@@ -259,8 +261,15 @@ pub fn show_with_extra(
                 buttons.label(fonts::text(fonts::Role::Body, note).color(t.text));
             }
             if let Some((label, tip)) = dialog.cancel
-                && button::secondary_button(&mut buttons, None, label, tip, Size::Normal, true)
-                    .clicked()
+                && button::secondary_button(
+                    &mut buttons,
+                    None,
+                    label,
+                    tip,
+                    Size::Normal,
+                    footer_actions_enabled,
+                )
+                .clicked()
             {
                 outcome = Outcome::Cancel;
             }
@@ -407,7 +416,7 @@ mod tests {
 
     /// Reset to defaults stays off while another overlay owns the keyboard.
     #[test]
-    fn reset_stays_off_while_shortcuts_are_suppressed() {
+    fn reset_stays_off_while_shortcuts_are_suppressed() -> Result<(), String> {
         use crate::ui_kit::testing::{click, frame};
         use egui::pos2;
 
@@ -446,29 +455,87 @@ mod tests {
                 })
             })
         });
-        let reset_center = match reset_center {
-            Some(center) => center,
-            None => {
-                assert!(false, "Reset to defaults was not in the accessibility tree");
-                pos2(0.0, 0.0)
-            }
-        };
+        let reset_center = reset_center
+            .ok_or_else(|| "Reset to defaults was not in the accessibility tree".to_owned())?;
         let mut reset_pressed = false;
         frame(&ctx, click(reset_center), |ui| {
             (_, reset_pressed) = draw(ui, true);
         });
-        assert!(
-            !reset_pressed,
-            "Reset does not run while shortcuts are suppressed"
-        );
+        if reset_pressed {
+            return Err("Reset does not run while shortcuts are suppressed".into());
+        }
         reset_pressed = false;
         frame(&ctx, click(reset_center), |ui| {
             (_, reset_pressed) = draw(ui, false);
         });
-        assert!(
-            reset_pressed,
-            "Reset runs when shortcuts are not suppressed and the button is clicked"
-        );
+        if !reset_pressed {
+            return Err(
+                "Reset runs when shortcuts are not suppressed and the button is clicked".into(),
+            );
+        }
+        Ok(())
+    }
+
+    /// Done stays off while another overlay owns the keyboard.
+    #[test]
+    fn done_stays_off_while_shortcuts_are_suppressed() -> Result<(), String> {
+        use crate::ui_kit::testing::{click, frame};
+        use egui::pos2;
+
+        let ctx = context(true);
+        let mut tab = 0;
+        let tabs = [TabItem::new("Board", "Board and stackup")];
+        let spec = Dialog {
+            id: "overlay-done",
+            title: "Settings",
+            width: 560.0,
+            tabs: &tabs,
+            note: None,
+            cancel: None,
+            primary: ("Done", "Close"),
+        };
+        let draw = |ui: &mut Ui, suppress: bool| {
+            show_with_extra(ui.ctx(), &spec, &mut tab, None, suppress, |ui| {
+                ui.label("Body");
+            })
+            .0
+        };
+        frame(&ctx, vec![], |ui| {
+            let _ = draw(ui, true);
+        });
+        let out = frame(&ctx, vec![], |ui| draw(ui, true));
+        let done_center = out.platform_output.accesskit_update.and_then(|update| {
+            update.nodes.iter().find_map(|(_, node)| {
+                if node.label() != Some("Done") {
+                    return None;
+                }
+                node.bounds().map(|bounds| {
+                    pos2(
+                        (bounds.x0 + bounds.x1) as f32 * 0.5,
+                        (bounds.y0 + bounds.y1) as f32 * 0.5,
+                    )
+                })
+            })
+        });
+        let done_center =
+            done_center.ok_or_else(|| "Done was not in the accessibility tree".to_owned())?;
+        let mut outcome = Outcome::Open;
+        frame(&ctx, click(done_center), |ui| {
+            outcome = draw(ui, true);
+        });
+        if outcome != Outcome::Open {
+            return Err("Done does not run while shortcuts are suppressed".into());
+        }
+        outcome = Outcome::Open;
+        frame(&ctx, click(done_center), |ui| {
+            outcome = draw(ui, false);
+        });
+        if outcome != Outcome::Primary {
+            return Err(
+                "Done runs when shortcuts are not suppressed and the button is clicked".into(),
+            );
+        }
+        Ok(())
     }
 
     /// Close, Cancel, Save and both tabs are named controls inside the dialog.
