@@ -254,7 +254,6 @@ fn paint_card(
                             on_back(ctrl, progress);
                         }
                         first_focus.get_or_insert(back.id);
-                        last_focus = Some(back.id);
                     }
                     let skip = ui
                         .button(t!("tour.runner.skip"))
@@ -263,7 +262,6 @@ fn paint_card(
                         end_and_focus(ctx, ctrl, progress, &step.target);
                     }
                     first_focus.get_or_insert(skip.id);
-                    last_focus = Some(skip.id);
                     let primary = if step.wait_for.is_some() {
                         let try_it = ui
                             .button(t!("tour.runner.try_it"))
