@@ -37,11 +37,6 @@ impl BuiltinPartState {
         self.open.as_deref()
     }
 
-    #[cfg(test)]
-    pub(crate) fn package_for_test(&self) -> &str {
-        &self.package_id
-    }
-
     pub(crate) fn is_open(&self, id: &str) -> bool {
         self.open.as_deref() == Some(id)
     }
