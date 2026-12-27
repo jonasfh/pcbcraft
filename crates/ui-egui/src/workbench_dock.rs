@@ -163,22 +163,23 @@ impl TabViewer for Viewer<'_> {
 
     fn on_close(&mut self, tab: &mut Self::Tab) -> OnCloseResponse {
         let tab = Tab::from(*tab);
-        if !self.app.closed_tabs.iter().any(|t| *t == tab) {
-            self.app.closed_tabs.push(tab);
-        }
+        self.app.close_document_tab(tab, false);
         OnCloseResponse::Close
     }
 }
 
 impl App {
-    /// Removes a document tab the way the dock close button does.
-    pub(crate) fn close_document_tab(&mut self, tab: Tab) {
+    /// Records a closed document tab and optionally removes it from the dock state.
+    pub(crate) fn close_document_tab(&mut self, tab: Tab, remove_from_dock_state: bool) {
+        if !self.closed_tabs.contains(&tab) {
+            self.closed_tabs.push(tab);
+        }
+        if !remove_from_dock_state {
+            return;
+        }
         let doc = Doc::from(tab);
         if let Some(path) = self.documents.find_tab(&doc) {
             self.documents.remove_tab(path);
-        }
-        if !self.closed_tabs.iter().any(|t| *t == tab) {
-            self.closed_tabs.push(tab);
         }
         self.absorb_active_document_tab();
     }

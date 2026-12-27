@@ -111,7 +111,7 @@ fn a_newcomer_documents_open_as_dock_tabs() -> Result<(), String> {
             "the dock shows the {label} document tab"
         );
     }
-    app.close_document_tab(Tab::Rules);
+    app.close_document_tab(Tab::Rules, true);
     settled(&ctx, &mut app);
     assert!(
         !tab_bar_text(&ctx, &mut app, "Rules")?,
