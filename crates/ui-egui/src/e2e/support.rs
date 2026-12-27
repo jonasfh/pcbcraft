@@ -49,7 +49,7 @@ pub(crate) fn use_recorded_library(app: &mut App, name: &str) -> Result<(), Stri
 
 /// How long a story gives the library worker thread to answer before it
 /// gives up. A loaded runner can starve that thread for minutes, so the limit is three minutes.
-const WORKER_ANSWER_LIMIT: std::time::Duration = std::time::Duration::from_secs(180);
+pub(crate) const WORKER_ANSWER_LIMIT: std::time::Duration = std::time::Duration::from_secs(180);
 
 /// Draw frames until `done` holds or the answer limit passes. Returns whether
 /// `done` held.
@@ -448,7 +448,7 @@ fn control_center_within(
 }
 
 /// Screen row below which nothing belongs to the tool bar.
-const TOOL_BAR_BOTTOM: f32 = 120.0;
+pub(crate) const TOOL_BAR_BOTTOM: f32 = 120.0;
 
 /// Click a tool in the tool bar under the tabs. A tool that does not fit the
 /// row lives in the "More" menu, so a person opens More and picks it by name.

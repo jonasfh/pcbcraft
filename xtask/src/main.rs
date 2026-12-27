@@ -22,6 +22,7 @@ mod changeset;
 mod compliance_lists;
 mod coverage;
 mod doc_check;
+mod doc_issue_refs;
 mod e2e;
 mod i18n;
 mod lint;

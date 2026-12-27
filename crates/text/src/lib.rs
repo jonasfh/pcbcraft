@@ -1231,7 +1231,7 @@ mod tests {
         if !errors.is_empty() {
             return Err(format!("en.json failed to parse: {errors:?}"));
         }
-        assert_eq!(entries.len(), 5130, "all 5130 English keys are present");
+        assert_eq!(entries.len(), 5136, "all 5136 English keys are present");
         let catalog = Catalog::english();
         assert_eq!(catalog.get("language.name"), "English");
         assert_eq!(catalog.get("language.direction"), "ltr");
