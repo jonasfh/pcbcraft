@@ -29,8 +29,15 @@ fn library_open() -> (egui::Context, App) {
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Library);
     app.region().left_tab = "library".to_owned();
     let ctx = egui::Context::default();
+    ctx.all_styles_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.tooltip_grace_time = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+    set_library_aside_width(&ctx, 400.0);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     (ctx, app)
 }
@@ -54,7 +61,7 @@ fn tap_library_view(ctx: &egui::Context, app: &mut App, slot: usize) -> Result<(
 }
 
 fn hover_at(ctx: &egui::Context, app: &mut App, pos: egui::Pos2) {
-    for _ in 0..2 {
+    for _ in 0..6 {
         frame(
             ctx,
             app,
@@ -155,7 +162,7 @@ fn a_newcomer_reads_the_disabled_footprints_tooltip() -> Result<(), String> {
     );
     hover_at(&ctx, &mut app, pos);
     assert!(
-        paints_text(&ctx, &mut app, "No part with a board footprint")?,
+        waits_for_text(&ctx, &mut app, "No part with a board footprint")?,
         "a Footprints segment with nothing to show explains itself in the tooltip"
     );
     Ok(())
