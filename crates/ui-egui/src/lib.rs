@@ -8035,8 +8035,11 @@ impl App {
         brand::about_window(ui, &mut self.about_open, about_muted);
         self.array_window(ui.ctx());
         self.file_dialog_window(ui.ctx());
+        let chooser_was_open = self.chooser_open();
         if let Some(pick) = self.chooser_window(ui.ctx()) {
             self.chooser_done(ui.ctx(), pick);
+        } else if chooser_was_open && !self.chooser_open() {
+            self.library_export_cancel();
         }
         self.project_settings_window(ui.ctx());
         self.preferences_window(ui.ctx());
@@ -8811,9 +8814,9 @@ mod tests {
         }
         Ok(false)
     }
-    /// The visible loop a newcomer follows: type a folder, press Add folder,
-    /// watch its collections appear, select one, press Remove source, and
-    /// watch both the list and the remembered config forget it.
+    /// The visible loop a newcomer follows: choose a folder, watch its collections
+    /// appear, select one, press Remove source, and watch both the list and the
+    /// remembered config forget it.
     fn source_round_trip(config: &pcbcraft_engine::user_config::UserConfig) -> Result<(), String> {
         let file = config.file("library-sources.json")?;
         let shared = e2e::support::session_with(config);
@@ -8831,20 +8834,12 @@ mod tests {
         .map_err(|e| format!("fixture shelf missing: {e}"))?
         .to_string_lossy()
         .into_owned();
-        type_into(
-            &ctx,
-            &mut app,
-            "textinput:Folder to add as a library source",
-            &shelf,
-        )?;
-        let mut added = false;
-        for _ in 0..12 {
-            authoring::tests::tap(&ctx, &mut app, "Add folder")?;
-            if waits_until(&ctx, &mut app, |app| app.library.notice.contains("Added")) {
-                added = true;
-                break;
-            }
-        }
+        e2e::support::tap_id(&ctx, &mut app, "button:Choose folder")?;
+        e2e::support::type_into(&ctx, &mut app, "textinput:Folder path", &shelf)?;
+        e2e::support::tap_id(&ctx, &mut app, "button:Go")?;
+        e2e::support::tap_id(&ctx, &mut app, "button:Add this folder")?;
+        let added =
+            e2e::support::waits_until(&ctx, &mut app, |app| app.library.notice.contains("Added"));
         assert!(
             added,
             "adding the folder reports back: {}",
