@@ -133,8 +133,8 @@ fn soic8_wide_body_keeps_separate_row_pads() -> Result<(), String> {
     let def = generate_footprint("soic", LandPatternDensity::Nominal, &p)?;
     let pad = &def.pads[0];
     let opposite_row = &def.pads[def.pads.len() / 2];
-    let row_gap = (opposite_row.position.y - pad.position.y).abs();
-    assert!(row_gap > pad.size.y);
+    let row_gap = (opposite_row.position.x - pad.position.x).abs();
+    assert!(row_gap > pad.size.x);
     Ok(())
 }
 
@@ -148,8 +148,8 @@ fn soic_honours_optional_pad_length_along_the_lead() -> Result<(), String> {
     p.pad_length = 1.5;
     let def = generate_footprint("soic", LandPatternDensity::Nominal, &p)?;
     for pad in &def.pads {
-        assert!(near(pad.size.y, 1.5));
-        assert!(near(pad.size.x, 1.0));
+        assert!(near(pad.size.x, 1.5));
+        assert!(near(pad.size.y, 1.0));
     }
     Ok(())
 }

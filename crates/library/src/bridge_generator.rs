@@ -236,12 +236,12 @@ mod tests {
         let p2 = pad_by_number(&dip.footprint, "2")?;
         let p3 = pad_by_number(&dip.footprint, "3")?;
         approx_mm(
-            (p3.position.x - p1.position.x).abs(),
+            (p2.position.y - p1.position.y).abs(),
             BRIDGE_DIP4_PITCH_MM,
             "DIP pitch",
         )?;
         approx_mm(
-            (p2.position.y - p1.position.y).abs(),
+            (p3.position.x - p1.position.x).abs(),
             BRIDGE_DIP4_ROW_SPACING_MM,
             "DIP row spacing",
         )?;
@@ -251,17 +251,25 @@ mod tests {
         let s2 = pad_by_number(&soic.footprint, "2")?;
         let s3 = pad_by_number(&soic.footprint, "3")?;
         approx_mm(
-            (s2.position.x - s1.position.x).abs(),
+            (s2.position.y - s1.position.y).abs(),
             BRIDGE_SOIC4_PITCH_MM,
             "SOIC pitch",
         )?;
         approx_mm(
-            (s3.position.y - s1.position.y).abs(),
+            (s3.position.x - s1.position.x).abs(),
             BRIDGE_SOIC4_ROW_CENTER_SPACING_MM,
             "SOIC row centre spacing",
         )?;
-        approx_mm(s1.size.x, BRIDGE_SOIC4_PAD_WIDTH_MM, "SOIC pad width")?;
-        approx_mm(s1.size.y, BRIDGE_SOIC4_PAD_LENGTH_MM, "SOIC pad length")?;
+        approx_mm(
+            s1.size.x,
+            BRIDGE_SOIC4_PAD_LENGTH_MM,
+            "SOIC pad along the lead",
+        )?;
+        approx_mm(
+            s1.size.y,
+            BRIDGE_SOIC4_PAD_WIDTH_MM,
+            "SOIC pad across the lead",
+        )?;
         Ok(())
     }
 
