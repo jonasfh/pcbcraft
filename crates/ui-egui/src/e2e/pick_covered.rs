@@ -6,6 +6,7 @@ use super::super::*;
 use super::board::right_click;
 use super::modifiers::{click, drag, sample, screen_of};
 use super::support::*;
+use crate::authoring;
 use egui::Modifiers;
 use pcbcraft_geom::Point;
 
@@ -83,14 +84,28 @@ fn a_newcomer_clicks_again_to_reach_the_track_under_a_part() -> Result<(), Strin
 }
 
 #[test]
-fn a_newcomer_reads_what_is_here_in_the_right_click_menu() -> Result<(), String> {
+fn a_newcomer_picks_the_covered_track_from_the_right_click_list() -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Pcb);
-    let (spot, _, _) = covered(&mut app, &ctx)?;
+    let (spot, _, track) = covered(&mut app, &ctx)?;
     let at = screen_of(&app, spot);
     right_click(&ctx, &mut app, at);
     assert!(paints_text(&ctx, &mut app, "Select what is here")?);
     open_list(&ctx, &mut app)?;
     assert!(paints_text(&ctx, &mut app, "track on UNDER")?);
+    authoring::tests::tap(&ctx, &mut app, "track on UNDER")?;
+    assert_eq!(app.selected, Some(track), "{}", app.message);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_picks_the_covered_track_from_the_menu_with_the_pointer_alone() -> Result<(), String> {
+    let (mut app, ctx) = sample(Tab::Pcb);
+    let (spot, _, track) = covered(&mut app, &ctx)?;
+    let at = screen_of(&app, spot);
+    right_click(&ctx, &mut app, at);
+    authoring::tests::tap(&ctx, &mut app, "Select what is here")?;
+    authoring::tests::tap(&ctx, &mut app, "track on UNDER")?;
+    assert_eq!(app.selected, Some(track), "{}", app.message);
     Ok(())
 }
 
@@ -121,6 +136,11 @@ fn a_newcomer_picks_the_covered_track_with_the_keyboard_alone() -> Result<(), St
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], Modifiers::NONE);
     }
+    assert!(app.canvas_menu.is_some(), "Shift+F10 opens the canvas menu");
+    assert!(
+        paints_text(&ctx, &mut app, "Select what is here")?,
+        "the covered-item list is visible"
+    );
     open_list(&ctx, &mut app)?;
     let row = app
         .items_under(spot, app.pcb.zoom)
