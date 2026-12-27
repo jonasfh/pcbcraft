@@ -768,11 +768,11 @@ impl App {
                                     fonts::text(Role::Body, entry.label.clone()),
                                 )
                                 .on_hover_text(&entry.tip);
-                            row.named(&entry.label);
                             if row.clicked() {
                                 action = Some(entry.act);
                                 ui.close();
                             }
+                            row.named(&entry.label);
                         }
                     });
                 }
@@ -814,11 +814,11 @@ impl App {
                         let row = ui
                             .selectable_label(item.armed, fonts::text(Role::Body, label.clone()))
                             .on_hover_text(&item.tip);
-                        row.named(&label);
                         if row.clicked() {
                             action = Some(item.act);
                             ui.close();
                         }
+                        row.named(&label);
                     }
                 });
             }
