@@ -63,11 +63,6 @@ fn internal_angle_deg(ax: f64, ay: f64, bx: f64, by: f64) -> Option<f64> {
     angle_between_deg(ax, ay, bx, by)
 }
 
-/// Smaller angle at a track-to-pad corner where one leg follows the pad edge.
-fn pad_corner_deg(ax: f64, ay: f64, bx: f64, by: f64) -> Option<f64> {
-    angle_between_deg(ax, ay, bx, by).map(|between| between.min(180.0 - between))
-}
-
 fn is_sharp_rect_pad(pad: &Pad) -> bool {
     let Some(g) = pad.geometry.as_ref() else {
         return false;
@@ -75,10 +70,7 @@ fn is_sharp_rect_pad(pad: &Pad) -> bool {
     g.shape == "rect" && g.roundrect_ratio.unwrap_or(0.0) <= 1e-9
 }
 
-fn pad_outline_world(
-    footprint: &pcbcraft_doc::Footprint,
-    pad: &Pad,
-) -> Vec<Point> {
+fn pad_outline_world(footprint: &pcbcraft_doc::Footprint, pad: &Pad) -> Vec<Point> {
     pad.outline_points()
         .into_iter()
         .map(|p| footprint.position.offset(p.rotate(-footprint.rotation)))
@@ -139,31 +131,26 @@ fn entry_on_rect_pad(
     best.map(|(_, hit, edge)| (hit, edge))
 }
 
-fn edge_direction_into_pad(v0: Point, v1: Point, outline: &[Point]) -> Option<(f64, f64)> {
+/// Unit vector along the pad outline edge from `v0` toward `v1`.
+fn edge_unit_tangent(v0: Point, v1: Point) -> Option<(f64, f64)> {
     let dx = v1.x - v0.x;
     let dy = v1.y - v0.y;
     let len = dx.hypot(dy);
     if len <= NODE_MERGE_MM {
         return None;
     }
-    let mut nx = -dy / len;
-    let mut ny = dx / len;
-    let mid = Point::new((v0.x + v1.x) / 2.0, (v0.y + v1.y) / 2.0);
-    let probe = mid.offset(Point::new(nx * 0.01, ny * 0.01));
-    if !inside(probe, outline) {
-        nx = -nx;
-        ny = -ny;
-    }
-    Some((nx, ny))
+    Some((dx / len, dy / len))
 }
 
-fn acute_rect_pad_findings(
-    project: &Project,
-    seen: &mut BTreeSet<(Id, Id)>,
-) -> Vec<Finding> {
+fn acute_rect_pad_findings(project: &Project, seen: &mut BTreeSet<(Id, Id)>) -> Vec<Finding> {
     let mut result = vec![];
     for layer in [Layer::Front, Layer::Back] {
-        for track in project.board.tracks.iter().filter(|t| t.layer == layer && t.arc.is_none()) {
+        for track in project
+            .board
+            .tracks
+            .iter()
+            .filter(|t| t.layer == layer && t.arc.is_none())
+        {
             for &(end, other) in &[(track.start, track.end), (track.end, track.start)] {
                 let (dx, dy, len) = direction_from(end, other);
                 if len <= NODE_MERGE_MM {
@@ -183,10 +170,10 @@ fn acute_rect_pad_findings(
                         };
                         let v0 = outline[edge];
                         let v1 = outline[edge + 1];
-                        let Some((ex, ey)) = edge_direction_into_pad(v0, v1, &outline) else {
+                        let Some((ex, ey)) = edge_unit_tangent(v0, v1) else {
                             continue;
                         };
-                        let Some(angle) = pad_corner_deg(dx, dy, ex, ey) else {
+                        let Some(angle) = internal_angle_deg(dx, dy, ex, ey) else {
                             continue;
                         };
                         if angle + 1e-6 >= MIN_INTERNAL_ANGLE_DEG {
@@ -335,8 +322,8 @@ mod tests {
     }
 
     fn rect_pad_at(p: &mut Project, fp_id: Id, at: Point) -> Result<(), String> {
-        let mut component = component_template("resistor", fp_id, "U1".into(), at)
-            .ok_or("component template")?;
+        let mut component =
+            component_template("resistor", fp_id, "U1".into(), at).ok_or("component template")?;
         component.pins.truncate(1);
         component.pins[0].net = Some(1);
         let geometry = FootprintPad {
@@ -475,6 +462,28 @@ mod tests {
         });
         rect_pad_at(&mut p, 40, Point::new(10.0, 10.0))?;
         track(&mut p, 50, Point::new(0.0, 10.0), Point::new(10.0, 10.0));
+        p.validate()?;
+        assert!(acute(&p).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn near_perpendicular_rect_pad_join_passes() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        rect_pad_at(&mut p, 40, Point::new(10.0, 10.0))?;
+        // One degree past perpendicular at the pad edge; internal angle stays above the limit.
+        let one_deg = 1.0_f64.to_radians();
+        track(
+            &mut p,
+            50,
+            Point::new(0.0, 10.0),
+            Point::new(10.0, 10.0 - 10.0 * one_deg.tan()),
+        );
         p.validate()?;
         assert!(acute(&p).is_empty());
         Ok(())
