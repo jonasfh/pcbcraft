@@ -11038,7 +11038,10 @@ mod tests {
         press(&mut app, egui::Key::K);
         assert!(app.key_cursor.is_some(), "K arms the keyboard cursor");
         app.change_tab(Tab::Schematic);
-        assert!(app.key_cursor.is_none(), "the cursor stays on the Layout tab");
+        assert!(
+            app.key_cursor.is_none(),
+            "the cursor stays on the Layout tab"
+        );
         Ok(())
     }
 
