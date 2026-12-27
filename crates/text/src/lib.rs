@@ -1369,10 +1369,7 @@ mod area_tests {
     #[test]
     fn converted_ui_plurals_show_one_and_two_items_in_english() {
         let english = Catalog::english();
-        assert_eq!(
-            english.plural("library.browser.set_len.parts", 1),
-            "1 part"
-        );
+        assert_eq!(english.plural("library.browser.set_len.parts", 1), "1 part");
         assert_eq!(
             english.plural("library.browser.set_len.parts", 2),
             "2 parts"

@@ -185,15 +185,12 @@ pub fn ui(
                         });
                     let count = pkg.layers.len() as u64;
                     let count_s = count.to_string();
-                    let suffix = pcbcraft_text::plural_category(catalog.number_tag(), count)
-                        .suffix();
+                    let suffix =
+                        pcbcraft_text::plural_category(catalog.number_tag(), count).suffix();
                     let key = format!("manufacture.plot_viewer.loaded.{suffix}");
                     *message = catalog.format(
                         &key,
-                        &[
-                            ("count", &count_s),
-                            ("folder", state.folder_path.trim()),
-                        ],
+                        &[("count", &count_s), ("folder", state.folder_path.trim())],
                     );
                     state.package = Some(pkg);
                 }
@@ -328,8 +325,7 @@ pub fn ui(
                 let count_s = count.to_string();
                 let diameter = format!("{:.3}", tool.diameter_mm);
                 let tool_s = tool.number.to_string();
-                let suffix =
-                    pcbcraft_text::plural_category(catalog.number_tag(), count).suffix();
+                let suffix = pcbcraft_text::plural_category(catalog.number_tag(), count).suffix();
                 let key = format!("manufacture.plot_viewer.drill_tool.{suffix}");
                 ui.label(catalog.format(
                     &key,
