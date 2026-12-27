@@ -93,6 +93,50 @@ fn finding_counts_split_by_loudness() {
 }
 
 #[test]
+fn a_newcomer_documents_open_as_dock_tabs() -> Result<(), String> {
+    let mut app = fresh();
+    app.tool_call("sample_design", json!({}));
+    app.refresh();
+    let ctx = egui::Context::default();
+    app.change_tab(Tab::Schematic);
+    settled(&ctx, &mut app);
+    app.change_tab(Tab::Pcb);
+    settled(&ctx, &mut app);
+    authoring::tests::tap(&ctx, &mut app, "View")?;
+    authoring::tests::tap(&ctx, &mut app, "Rules")?;
+    settled(&ctx, &mut app);
+    for label in ["Schematic", "Layout", "Rules"] {
+        assert!(
+            paints_text(&ctx, &mut app, label)?,
+            "the dock shows the {label} document tab"
+        );
+    }
+    app.close_document_tab(Tab::Rules);
+    settled(&ctx, &mut app);
+    assert!(
+        !tab_bar_text(&ctx, &mut app, "Rules")?,
+        "Rules is gone from the dock tab bar after close"
+    );
+    authoring::tests::tap(&ctx, &mut app, "View")?;
+    authoring::tests::tap(&ctx, &mut app, "Rules")?;
+    settled(&ctx, &mut app);
+    assert!(
+        tab_bar_text(&ctx, &mut app, "Rules")?,
+        "Rules opens again from the View menu"
+    );
+    Ok(())
+}
+
+fn tab_bar_text(ctx: &egui::Context, app: &mut App, label: &str) -> Result<bool, String> {
+    let out = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let bar_bottom = crate::theme::BAR_HEIGHT * 2.0 + 40.0;
+    Ok(out.shapes.iter().any(|shape| match &shape.shape {
+        egui::Shape::Text(t) if t.galley.text() == label => t.pos.y < bar_bottom,
+        _ => false,
+    }))
+}
+
+#[test]
 fn a_newcomer_switches_the_left_aside_between_layers_and_library() -> Result<(), String> {
     let mut app = fresh();
     app.tool_call("sample_design", json!({}));
