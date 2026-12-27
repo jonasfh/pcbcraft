@@ -239,12 +239,23 @@ fn trim_rating(text: &str) -> Option<String> {
     }
 }
 
-/// Through-hole pad diameter and drill for a header pitch so adjacent lands do not share copper.
+/// Side length of the square pins the offered strip pitches usually mate with (millimetres).
+fn header_square_pin_width_mm(pitch_mm: f64) -> f64 {
+    if (pitch_mm - 1.27).abs() < 0.001 {
+        0.40
+    } else if (pitch_mm - 2.0).abs() < 0.001 {
+        0.50
+    } else {
+        0.64
+    }
+}
+
+/// Through-hole pad diameter and drill for a header pitch.
 fn header_land_pad_and_drill(pitch_mm: f64) -> (f64, f64) {
     if (pitch_mm - 1.27).abs() < 0.001 {
-        (1.0, 0.55)
+        (1.0, 0.65)
     } else if (pitch_mm - 2.0).abs() < 0.001 {
-        (1.3, 0.65)
+        (1.35, 0.80)
     } else {
         (1.7, 1.0)
     }
@@ -318,12 +329,8 @@ fn part_name(
 }
 
 #[cfg(test)]
-fn pin1_silk_near_pad_one(fp: &FootprintDefinition) -> bool {
-    let Some(pad1) = fp.pads.iter().find(|p| p.number.trim() == "1") else {
-        return false;
-    };
-    let reach = pad1.size.x.max(pad1.size.y) + 1.5;
-    fp.graphics.iter().any(|graphic| {
+fn silk_pin1_circle(fp: &FootprintDefinition) -> Option<(pcbcraft_geom::Point, f64)> {
+    fp.graphics.iter().find_map(|graphic| {
         let Graphic::Circle {
             center,
             radius,
@@ -331,14 +338,44 @@ fn pin1_silk_near_pad_one(fp: &FootprintDefinition) -> bool {
             ..
         } = graphic
         else {
-            return false;
+            return None;
         };
-        layer == "F.SilkS" && *radius > 0.05 && *radius < 2.0 && {
-            let dx = center.x - pad1.position.x;
-            let dy = center.y - pad1.position.y;
-            dx * dx + dy * dy <= reach * reach
-        }
+        (layer == "F.SilkS" && *radius > 0.05 && *radius < 2.0).then_some((*center, *radius))
     })
+}
+
+#[cfg(test)]
+fn pad_half_reach(pad: &crate::FootprintPad) -> f64 {
+    pad.size.x.max(pad.size.y) * 0.5
+}
+
+#[cfg(test)]
+fn center_distance(a: pcbcraft_geom::Point, b: pcbcraft_geom::Point) -> f64 {
+    let dx = a.x - b.x;
+    let dy = a.y - b.y;
+    (dx * dx + dy * dy).sqrt()
+}
+
+#[cfg(test)]
+fn pin1_silk_placement_ok(fp: &FootprintDefinition) -> bool {
+    let Some(pad1) = fp.pads.iter().find(|p| p.number.trim() == "1") else {
+        return false;
+    };
+    let Some((center, radius)) = silk_pin1_circle(fp) else {
+        return false;
+    };
+    let d1 = center_distance(center, pad1.position);
+    const PAD_MARGIN: f64 = 0.05;
+    for pad in &fp.pads {
+        let need = pad_half_reach(pad) + radius + PAD_MARGIN;
+        if center_distance(center, pad.position) < need {
+            return false;
+        }
+        if pad.number.trim() != "1" && center_distance(center, pad.position) <= d1 + 1e-6 {
+            return false;
+        }
+    }
+    true
 }
 
 fn build_description(
@@ -634,7 +671,7 @@ mod tests {
             "pin 1 should be the right pad for linear reverse"
         );
         assert!(
-            pin1_silk_near_pad_one(&part.footprint),
+            pin1_silk_placement_ok(&part.footprint),
             "silk should sit beside pad 1, not only at the top-left corner"
         );
         Ok(())
@@ -662,9 +699,68 @@ mod tests {
             "pad numbered 1 should sit where the map points"
         );
         assert!(
-            pin1_silk_near_pad_one(&part.footprint),
+            pin1_silk_placement_ok(&part.footprint),
             "the pin 1 mark should follow the pad numbered 1"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn header_drill_clears_square_pin_diagonal_at_every_offered_pitch() -> Result<(), String> {
+        for pitch_mm in PITCHES_MM {
+            let input = HeaderGeneratorInput {
+                kind: HeaderConnectorKind::PinHeader,
+                pitch_mm,
+                rows: 1,
+                positions_per_row: 5,
+                pinout: HeaderPinout::Linear,
+                voltage_rating: None,
+                current_rating: None,
+                pin_pad_map: None,
+            };
+            let part = generate_header(&input)?;
+            let pin_width = header_square_pin_width_mm(pitch_mm);
+            let need = pin_width * std::f64::consts::SQRT_2;
+            for pad in &part.footprint.pads {
+                let Some(drill) = pad.drill.as_ref() else {
+                    return Err("through-hole pad missing drill".into());
+                };
+                let hole = drill.size.x.max(drill.size.y);
+                assert!(
+                    hole + 1e-6 >= need,
+                    "drill {hole} mm at {pitch_mm} mm pitch should clear {need:.3} mm pin diagonal"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn pin1_silk_is_nearest_to_pad_one_and_clear_for_every_pitch_and_pinout() -> Result<(), String>
+    {
+        for pitch_mm in PITCHES_MM {
+            for rows in [1u32, 2] {
+                for &pinout in HeaderPinout::for_rows(rows) {
+                    for positions in [2u32, 10, 40] {
+                        let input = HeaderGeneratorInput {
+                            kind: HeaderConnectorKind::PinHeader,
+                            pitch_mm,
+                            rows,
+                            positions_per_row: positions,
+                            pinout,
+                            voltage_rating: None,
+                            current_rating: None,
+                            pin_pad_map: None,
+                        };
+                        let part = generate_header(&input)?;
+                        assert!(
+                            pin1_silk_placement_ok(&part.footprint),
+                            "pin 1 silk at {pitch_mm} mm {rows}x{positions} {pinout:?}"
+                        );
+                    }
+                }
+            }
+        }
         Ok(())
     }
 

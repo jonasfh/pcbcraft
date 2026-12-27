@@ -1279,7 +1279,7 @@ fn smd_circle(number: &str, x: f64, y: f64, diameter: f64) -> FootprintPad {
 ///
 /// # Rules
 /// - No-op when no pad `1` or no silk marker circle exists.
-/// - Offset is up and left of the pad centre in footprint space.
+/// - The mark sits outside the pad field, aligned with pad `1` on the dominant row axis.
 ///
 /// # Dependencies
 /// - crates/library/src/lib.rs `FootprintDefinition`, `Graphic`
@@ -1287,16 +1287,37 @@ fn smd_circle(number: &str, x: f64, y: f64, diameter: f64) -> FootprintPad {
 /// # Do not
 /// - Call before pad numbers are final.
 pub fn align_pin1_silk_mark(fp: &mut FootprintDefinition) {
-    let Some(pad1) = fp
+    let Some(pad1_pos) = fp
         .pads
         .iter()
         .find(|p| p.number.trim() == "1")
-        .map(|p| (p.position, p.size))
+        .map(|p| p.position)
     else {
         return;
     };
-    let reach = pad1.1.x.max(pad1.1.y) * 0.5 + 0.35;
-    let target = Point::new(pad1.0.x - reach, pad1.0.y - reach);
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    let mut cx = 0.0;
+    let mut cy = 0.0;
+    for pad in &fp.pads {
+        let hx = pad.size.x * 0.5;
+        let hy = pad.size.y * 0.5;
+        min_x = min_x.min(pad.position.x - hx);
+        max_x = max_x.max(pad.position.x + hx);
+        min_y = min_y.min(pad.position.y - hy);
+        max_y = max_y.max(pad.position.y + hy);
+        cx += pad.position.x;
+        cy += pad.position.y;
+    }
+    let count = fp.pads.len() as f64;
+    cx /= count;
+    cy /= count;
+    let span_x = max_x - min_x;
+    let span_y = max_y - min_y;
+    const CLEARANCE: f64 = 0.35;
+    let outward_x = if pad1_pos.x < cx { -1.0 } else { 1.0 };
     for graphic in &mut fp.graphics {
         if let Graphic::Circle {
             center,
@@ -1308,6 +1329,23 @@ pub fn align_pin1_silk_mark(fp: &mut FootprintDefinition) {
             && *radius > 0.05
             && *radius < 2.0
         {
+            let mark_r = *radius;
+            let target = if span_x >= span_y {
+                let x = if outward_x < 0.0 {
+                    min_x - CLEARANCE - mark_r
+                } else {
+                    max_x + CLEARANCE + mark_r
+                };
+                Point::new(x, pad1_pos.y)
+            } else {
+                let outward_y = if pad1_pos.y < cy { -1.0 } else { 1.0 };
+                let y = if outward_y < 0.0 {
+                    min_y - CLEARANCE - mark_r
+                } else {
+                    max_y + CLEARANCE + mark_r
+                };
+                Point::new(pad1_pos.x, y)
+            };
             *center = target;
             return;
         }
