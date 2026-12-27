@@ -703,6 +703,35 @@ fn a_newcomer_adds_a_library_source_in_preferences() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_sees_source_kind_beside_location_in_narrow_preferences() -> Result<(), String> {
+    let (folder, mut app, ctx) = libraries_open("prefs-narrow-kind")?;
+    let size = egui::vec2(720.0, 800.0);
+    let needle = "Ships with the app · Part of the app";
+    let mut found = false;
+    for _ in 0..3 {
+        let output = frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
+        found = output.shapes.iter().any(|shape| {
+            if let egui::Shape::Text(text) = &shape.shape {
+                return text.galley.text().contains(needle);
+            }
+            false
+        });
+        if found {
+            break;
+        }
+    }
+    let _ = std::fs::remove_dir_all(folder);
+    if found {
+        Ok(())
+    } else {
+        Err(
+            "at a narrow width Preferences prints each kind before its location under the source name"
+                .into(),
+        )
+    }
+}
+
+#[test]
 fn a_newcomer_keeps_preferences_open_while_the_folder_chooser_handles_keys() -> Result<(), String> {
     let shelf = std::fs::canonicalize(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../library/tests/fixtures"),
