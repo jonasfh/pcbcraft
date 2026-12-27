@@ -13,14 +13,16 @@
 //! # Do not
 //! - Add packages beyond DIP-4 and SOIC-4 without a matching land pattern family.
 
-/// Through-hole pitch for four-lead bridge outlines (2.54 mm; IPC nominal 100 mil).
-pub const BRIDGE_DIP4_PITCH_MM: f64 = 2.54;
-/// Row spacing for four-lead through-hole bridge outlines (~5.1 mm; common DB-style body).
-pub const BRIDGE_DIP4_ROW_SPACING_MM: f64 = 5.1;
-/// Gull-wing pitch for four-lead mini SMD bridge land patterns (2.5 mm).
+/// In-row pin pitch for DB-style four-lead through-hole bridge bodies (~5.1 mm).
+pub const BRIDGE_DIP4_PITCH_MM: f64 = 5.1;
+/// Row spacing for DB-style four-lead through-hole bridge bodies (7.62 mm; nominal 300 mil DIP row).
+pub const BRIDGE_DIP4_ROW_SPACING_MM: f64 = 7.62;
+/// Gull-wing pitch for four-lead mini SMD bridge land patterns (2.5 mm; TO-269AA class).
 pub const BRIDGE_SOIC4_PITCH_MM: f64 = 2.5;
-/// Pad-row span for four-lead mini SMD bridge land patterns (6.7 mm; mini-bridge package drawing).
-pub const BRIDGE_SOIC4_LEAD_SPAN_MM: f64 = 6.7;
+/// Pad length for four-lead mini SMD bridge land patterns (1.5 mm; TO-269AA nominal land).
+pub const BRIDGE_SOIC4_PAD_LENGTH_MM: f64 = 1.5;
+/// Centre-to-centre spacing between opposite pad rows (6.0 mm; TO-269AA nominal land).
+pub const BRIDGE_SOIC4_ROW_CENTER_SPACING_MM: f64 = 6.0;
 
 use crate::bridge_pinout::{BridgePackage, BridgePinout, apply_terminal_names};
 use crate::footprint_generate::{LandPatternDensity, LandPatternParams, generate_footprint};
@@ -66,9 +68,9 @@ fn validate_ratings(r: &BridgeRatings) -> Result<(), String> {
     Ok(())
 }
 
-fn soic4_body_width_for_lead_span(span_mm: f64, pitch_mm: f64) -> f64 {
+fn soic4_body_width_for_row_centers(row_center_mm: f64, pitch_mm: f64) -> f64 {
     let pad_w = pitch_mm * 0.35;
-    span_mm - pad_w
+    row_center_mm - pad_w
 }
 
 fn footprint_params(package: BridgePackage, name: &str) -> LandPatternParams {
@@ -88,10 +90,11 @@ fn footprint_params(package: BridgePackage, name: &str) -> LandPatternParams {
             keywords: "generic bridge rectifier soic".into(),
             pitch: BRIDGE_SOIC4_PITCH_MM,
             pin_count: 4,
-            body_width: soic4_body_width_for_lead_span(
-                BRIDGE_SOIC4_LEAD_SPAN_MM,
+            body_width: soic4_body_width_for_row_centers(
+                BRIDGE_SOIC4_ROW_CENTER_SPACING_MM,
                 BRIDGE_SOIC4_PITCH_MM,
             ),
+            lead_width: BRIDGE_SOIC4_PAD_LENGTH_MM,
             ..LandPatternParams::default()
         },
     }
@@ -252,8 +255,14 @@ mod tests {
         )?;
         approx_mm(
             (s3.position.y - s1.position.y).abs(),
-            BRIDGE_SOIC4_LEAD_SPAN_MM,
-            "SOIC lead span",
+            BRIDGE_SOIC4_ROW_CENTER_SPACING_MM,
+            "SOIC row centre spacing",
+        )?;
+        approx_mm(s1.size.x, BRIDGE_SOIC4_PAD_LENGTH_MM, "SOIC pad length")?;
+        approx_mm(
+            s1.size.y,
+            BRIDGE_SOIC4_PITCH_MM * 0.35,
+            "SOIC pad width",
         )?;
         Ok(())
     }

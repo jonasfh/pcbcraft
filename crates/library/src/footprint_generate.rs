@@ -323,7 +323,7 @@ fn soic(
     let per_side = count / 2;
     let body_w = require_finite_positive(params.body_width, "body width")?;
     let span = (per_side as f64 - 1.0) * pitch;
-    let pad_l = pitch * 0.55;
+    let pad_l = optional_lead_width(params, pitch * 0.55)?;
     let pad_w = pitch * 0.35;
     let row_y = body_w / 2.0 + pad_w / 2.0;
     let mut pads = Vec::new();
