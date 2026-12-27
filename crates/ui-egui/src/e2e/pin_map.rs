@@ -233,7 +233,7 @@ fn a_newcomer_is_told_a_pin_cannot_do_the_function_it_was_given() -> Result<(), 
 }
 
 #[test]
-fn a_newcomer_moves_a_conflicting_signal_to_a_free_pin() -> Result<(), String> {
+fn a_newcomer_drops_a_duplicate_pin_function_with_fix() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     shared
