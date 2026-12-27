@@ -47520,7 +47520,7 @@ mod tests {
                 None,
             )
             .err()
-            .ok_or("export must refuse an oversize board")?;
+            .ok_or_else(|| Error::Invalid("export must refuse an oversize board".into()))?;
         let message = err.to_string();
         assert!(
             message.contains("work area") || message.contains("lens field"),
