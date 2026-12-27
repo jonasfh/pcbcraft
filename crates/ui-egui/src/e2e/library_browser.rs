@@ -58,10 +58,10 @@ fn dock_drag_ghost_marks(app: &App, output: &egui::FullOutput) -> usize {
                     *n += usize::from(p.points.first().is_some_and(|q| canvas.contains(*q)));
                 }
             }
-            egui::Shape::LineSegment { stroke, points } => {
-                if stroke.color == tint && canvas.contains(points[0]) {
-                    *n += 1;
-                }
+            egui::Shape::LineSegment { stroke, points }
+                if stroke.color == tint && canvas.contains(points[0]) =>
+            {
+                *n += 1;
             }
             _ => {}
         }
