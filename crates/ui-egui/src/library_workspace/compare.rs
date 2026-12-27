@@ -99,6 +99,12 @@ impl Compare3dSlots {
         });
         (view, rev)
     }
+
+    /// Matched-scale ratio stored for one part, for end-to-end tests.
+    #[cfg(test)]
+    pub(crate) fn span_ratio_for(&self, part_key: &str) -> Option<f64> {
+        self.span_ratio.get(part_key).copied()
+    }
 }
 
 /// One row of the compare table.

@@ -315,16 +315,41 @@ fn two_readers_open(fixture: &str) -> Result<(egui::Context, App, tempfile::Temp
 #[test]
 fn closing_a_tab_frees_its_textures() -> Result<(), String> {
     let (ctx, mut app, _dir) = two_readers_open("two-pages.pdf")?;
+    let led_key = "built-in/led";
+    let resistor_key = "built-in/resistor";
+    assert!(
+        app.libws.datasheet.holds_reader(led_key)
+            && app.libws.datasheet.holds_reader(resistor_key),
+        "both open tabs keep a reader slot"
+    );
+    let led_textures = app.libws.datasheet.texture_count_for(led_key);
+    let resistor_textures = app.libws.datasheet.texture_count_for(resistor_key);
+    assert!(
+        led_textures > 0 && resistor_textures > 0,
+        "each reader caches page textures: led {led_textures}, resistor {resistor_textures}"
+    );
     let before = app.libws.datasheet.texture_total();
-    assert!(before > 0, "open readers cache page textures: {before}");
     tap_id(&ctx, &mut app, "button:Close part")?;
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
+    assert!(
+        !app.libws.datasheet.holds_reader(led_key),
+        "closing the LED tab drops its reader slot"
+    );
+    assert!(
+        app.libws.datasheet.holds_reader(resistor_key),
+        "the resistor reader stays open"
+    );
+    assert_eq!(
+        app.libws.datasheet.texture_count_for(resistor_key),
+        resistor_textures,
+        "the other tab's textures are unchanged"
+    );
     let after = app.libws.datasheet.texture_total();
     assert!(
-        after < before,
-        "closing a part tab should drop its reader textures: {before} -> {after}"
+        after < before && after == resistor_textures,
+        "closing a part tab should drop only its reader textures: {before} -> {after}"
     );
     Ok(())
 }
@@ -387,10 +412,36 @@ fn a_split_column_reads_its_file_only_when_asked() -> Result<(), String> {
         !app.libws.datasheet.viewer(&key).is_open(),
         "showing a column reads no file"
     );
-    tap_id(&ctx, &mut app, "button:Read here")?;
+    tap_id(&ctx, &mut app, "button:Read here, LED")?;
     assert!(
         app.libws.datasheet.viewer(&key).is_open(),
         "Read here opens the PDF in that column"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_splits_zooms_and_links_datasheet_readers() -> Result<(), String> {
+    let (ctx, mut app, _dir) = reading("text-one-page.pdf")?;
+    tap_id(&ctx, &mut app, DIODE_CARD)?;
+    tap_id(&ctx, &mut app, "tab:Datasheet")?;
+    tap_segment(&ctx, &mut app, "One", 0.0, f32::INFINITY, 1, 3)?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(app.libws.datasheet.split, 2, "two columns are chosen");
+    let zoom_before = app.libws.datasheet.single()?.zoom;
+    tap_id(&ctx, &mut app, "button:Zoom in")?;
+    assert!(
+        app.libws.datasheet.single()?.zoom > zoom_before,
+        "zoom in enlarges the focused reader"
+    );
+    if !app.libws.datasheet.linked_pages {
+        tap_id(&ctx, &mut app, "checkbox:Linked pages")?;
+    }
+    assert!(
+        app.libws.datasheet.linked_pages,
+        "linked pages can be turned on"
     );
     Ok(())
 }

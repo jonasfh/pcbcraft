@@ -2859,6 +2859,7 @@ libws.padmap.role.no_connect = Sin conexión
 libws.ds.title = Hoja de datos
 libws.ds.no_link = No consta enlace a hoja de datos para esta pieza. Añade uno en los campos de la pieza.
 libws.ds.read = Leer aquí
+libws.ds.read_for = Leer aquí, {name}
 libws.ds.read.tip = Abre este archivo PDF en la página de abajo, con controles de página y búsqueda. Solo un PDF guardado en este equipo se abre aquí.
 libws.ds.read_failed = No se pudo leer ese archivo.
 libws.ds.reader = Lector de hoja de datos

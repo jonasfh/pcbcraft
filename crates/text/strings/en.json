@@ -2783,6 +2783,7 @@
   "libws.ds.title": "Datasheet",
   "libws.ds.no_link": "No datasheet link is recorded for this part. Add one in the part's fields.",
   "libws.ds.read": "Read here",
+  "libws.ds.read_for": "Read here, {name}",
   "libws.ds.read.tip": "Open this PDF file in the page below, with page controls and search. Only a PDF saved on this computer opens here.",
   "libws.ds.read_failed": "That file could not be read.",
   "libws.ds.reader": "Datasheet reader",

@@ -3102,6 +3102,7 @@ libws.padmap.role.no_connect = Nicht verbinden
 libws.ds.title = Datenblatt
 libws.ds.no_link = Für dieses Bauteil ist kein Datenblatt-Link eingetragen. In den Feldern des Bauteils einen hinzufügen.
 libws.ds.read = Hier lesen
+libws.ds.read_for = Hier lesen, {name}
 libws.ds.read.tip = Diese PDF-Datei unten auf der Seite öffnen, mit Seitensteuerung und Suche. Nur eine auf diesem Computer gespeicherte PDF öffnet sich hier.
 libws.ds.read_failed = Diese Datei konnte nicht gelesen werden.
 libws.ds.reader = Datenblatt-Leser

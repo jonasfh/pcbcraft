@@ -3031,6 +3031,7 @@ libws.padmap.role.no_connect = Non connecté
 libws.ds.title = Fiche technique
 libws.ds.no_link = Aucun lien de fiche technique n'est enregistré pour ce composant. Ajoutez-en un dans ses champs.
 libws.ds.read = Lire ici
+libws.ds.read_for = Lire ici, {name}
 libws.ds.read.tip = Ouvrir ce fichier PDF dans la page ci-dessous, avec navigation et recherche. Seul un PDF enregistré sur cet ordinateur s'ouvre ici.
 libws.ds.read_failed = Ce fichier n'a pas pu être lu.
 libws.ds.reader = Lecteur de fiche technique

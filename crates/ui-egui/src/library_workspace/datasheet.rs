@@ -8,7 +8,8 @@
 //!
 //! Local rules: nothing is fetched and no file is read while painting. A PDF opens only when
 //! the person presses Read here on a local PDF address, or from bytes handed to `open`. With
-//! no document the page shows the link and the details only.
+//! no document the page shows the link and the details only. Linked page index follows the
+//! prev and next controls only; search hits and value jumps do not move the other readers.
 //!
 //! # Dependencies
 //! - crates/datasheet/src/lib.rs (`Document`, `DocSearch`, `Selection`, `char_at_point`,
@@ -92,6 +93,19 @@ impl ReaderBank {
     #[cfg(test)]
     pub(crate) fn texture_total(&self) -> usize {
         self.slots.values().map(|v| v.texture_count()).sum()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn holds_reader(&self, key: &str) -> bool {
+        self.slots.contains_key(key)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn texture_count_for(&self, key: &str) -> usize {
+        self.slots
+            .get(key)
+            .map(|v| v.texture_count())
+            .unwrap_or(0)
     }
 
     #[cfg(test)]
@@ -808,6 +822,13 @@ impl App {
                 for (((col, part_key), title), (_, url)) in
                     cols.iter_mut().zip(&keys).zip(&titles).zip(&datasheet_urls)
                 {
+                    let column_name = self
+                        .libws
+                        .parts
+                        .iter()
+                        .find(|p| p.card.key() == *part_key)
+                        .map(|p| p.card.name())
+                        .unwrap_or_default();
                     let viewer = self.libws.datasheet.viewer(part_key);
                     if !viewer.is_open() {
                         // A part without a readable PDF keeps its titled column.
@@ -832,7 +853,7 @@ impl App {
                                     read = secondary_button(
                                         ui,
                                         None,
-                                        &t!("libws.ds.read"),
+                                        &t!("libws.ds.read_for", name = column_name),
                                         &t!("libws.ds.read.tip"),
                                         Size::Normal,
                                         true,
