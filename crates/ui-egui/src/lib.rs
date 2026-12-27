@@ -8047,19 +8047,28 @@ impl App {
             egui::Window::new(t!("board.footer.keyboard_shortcuts"))
                 .open(&mut self.shortcuts_open)
                 .show(ui, |ui| {
-                    egui::Grid::new("shortcut-list")
-                        .num_columns(3)
-                        .spacing([16.0, 4.0])
-                        .show(ui, |ui| {
-                            for (keys, action, context) in
-                                self.preferences.active_keymap().rows_for_help()
-                            {
+                    let width = ui.available_width();
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.set_width(width);
+                        for (keys, action, context) in
+                            self.preferences.active_keymap().rows_for_help()
+                        {
+                            ui.horizontal_top(|ui| {
                                 ui.label(egui::RichText::new(keys).monospace().strong());
-                                ui.label(action);
-                                ui.label(egui::RichText::new(context).small().color(muted));
-                                ui.end_row();
-                            }
-                        });
+                                ui.vertical(|ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.add(egui::Label::new(action).wrap());
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(context).small().color(muted),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
+                            });
+                            ui.add_space(4.0);
+                        }
+                    });
                 });
         }
     }

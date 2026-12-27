@@ -323,16 +323,6 @@ const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "PlotFiles dock: \"Load a folder of plot files to\" ends at 370",
     "PlotFiles dock: \"Load\" ends at 340",
     "PlotFiles dock: \"middle-drag: pan · scroll: zoo\" ends at 436",
-    "Shortcuts dialog: \"Load the hovered or selected o\" ends at 433",
-    "Shortcuts dialog: \"Move tool: drop the selection \" ends at 365",
-    "Shortcuts dialog: \"Return to the select tool and \" ends at 402",
-    "Shortcuts dialog: \"Rotate the hovered or selected\" ends at 424",
-    "Shortcuts dialog: \"Route tool: click two pads to \" ends at 357",
-    "Shortcuts dialog: \"Step through copper on the sam\" ends at 381",
-    "Shortcuts dialog: \"Via tool: click to place a via\" ends at 353",
-    "Shortcuts dialog: \"Wire tool: click two pins to c\" ends at 356",
-    "Shortcuts dialog: \"Zoom the view so the whole des\" ends at 345",
-    "Shortcuts dialog: \"Zoom the view to the current s\" ends at 344",
     "Command palette: \"# of # commands match; click o\" spills",
     "Command palette: \"PARAMETERS\" ends at 381",
     "Command palette: \"design.summary   A short summa\" ends at 468",
@@ -464,6 +454,18 @@ fn a_newcomer_keeps_the_reflow_baseline_when_commands_are_added() {
     let later = spill_line("1201 of 1200 commands match; click one", 488.0);
     assert_eq!(now, later);
     assert_eq!(spill_line("Load", 340.0), "\"Load\" ends at 340");
+}
+
+#[test]
+fn a_newcomer_reads_the_shortcuts_dialog_without_spills_at_320_points() -> Result<(), String> {
+    let (ctx, mut app) = practice();
+    app.shortcuts_open = true;
+    let spills = spill_at("Shortcuts dialog", &ctx, &mut app);
+    assert!(
+        spills.is_empty(),
+        "keyboard shortcut help should wrap inside the dialog: {spills:?}"
+    );
+    Ok(())
 }
 
 #[test]
