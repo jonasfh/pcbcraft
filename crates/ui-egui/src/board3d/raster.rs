@@ -332,6 +332,8 @@ pub(super) struct ViewOutline<'a> {
 
 /// Outward rim width for the view-only gold edge, in board millimetres.
 const EDGE_RIM_MM: f64 = 0.35;
+/// Cap miter extension so sharp corners and carved mouths cannot throw vertices far off the board.
+const EDGE_BAND_MITER_LIMIT: f64 = 3.0;
 
 fn push_band_quad(part: &mut MeshPart, corners: [[f64; 3]; 4], outward_up: bool) {
     let base = part.positions.len() as u32;
@@ -386,11 +388,12 @@ fn offset_vertices_outward(ring: &[Point], distance: f64) -> Vec<[f64; 2]> {
             (mx / ml, my / ml)
         };
         let dot = nx * n1x + ny * n1y;
-        let scale = if dot.abs() < 1e-9 {
+        let raw = if dot.abs() < 1e-9 {
             distance
         } else {
             distance / dot
         };
+        let scale = raw.min(distance * EDGE_BAND_MITER_LIMIT);
         out.push([curr.x + nx * scale, curr.y + ny * scale]);
     }
     out
@@ -740,7 +743,6 @@ pub(super) fn render(
                 && pid == id0
                 && pfl == flags[first]
                 && shadow[y * w + x] == 0
-                && board_shadow[y * w + x] == 0
             {
                 out.push(px);
                 continue;
@@ -828,7 +830,6 @@ pub(super) fn render(
             if (uniform || ss == 1)
                 && id0 != 0
                 && shadow[y * w + x] == 0
-                && board_shadow[y * w + x] == 0
             {
                 let at = slot[id0 as usize - 1] as usize;
                 if at > 0 && !lit[at - 1].shiny {
@@ -1373,6 +1374,81 @@ mod mark_tests {
             outer_edges * 3,
             "only the rectangular outer rim gets the gold band, not hole rims"
         );
+        Ok(())
+    }
+
+    /// Furthest in-plane distance from a band vertex to the outline ring it wraps.
+    fn max_in_plane_band_offset(ring: &[Point], band: &MeshPart) -> f64 {
+        let mut worst = 0.0f64;
+        for pos in &band.positions {
+            let (px, py) = (pos[0], pos[1]);
+            let mut best = f64::INFINITY;
+            let n = ring.len();
+            for i in 0..n {
+                let a = ring[i];
+                let b = ring[(i + 1) % n];
+                best = best.min(((px - a.x).powi(2) + (py - a.y).powi(2)).sqrt());
+                let dx = b.x - a.x;
+                let dy = b.y - a.y;
+                let len2 = dx * dx + dy * dy;
+                if len2 < 1e-18 {
+                    continue;
+                }
+                let t = ((px - a.x) * dx + (py - a.y) * dy) / len2;
+                let t = t.clamp(0.0, 1.0);
+                let qx = a.x + t * dx;
+                let qy = a.y + t * dy;
+                best = best.min(((px - qx).powi(2) + (py - qy).powi(2)).sqrt());
+            }
+            worst = worst.max(best);
+        }
+        worst
+    }
+
+    #[test]
+    fn the_edge_band_offset_stays_near_sharp_corners_and_carved_mouths() -> Result<(), String> {
+        use pcbcraft_doc::{Cutout, Project};
+        use pcbcraft_geom::Point;
+        use pcbcraft_io::board_carved_outline_rings;
+
+        let acute = {
+            let mut project = Project::default();
+            project.board.outline = Some(vec![
+                Point::new(0.0, 0.0),
+                Point::new(50.0, 0.0),
+                Point::new(49.0, 3.0),
+                Point::new(25.0, 28.0),
+                Point::new(1.0, 3.0),
+            ]);
+            let ring = pcbcraft_io::board_outer_ring(&project).ok_or("acute outline")?;
+            let band = outline_edge_band_from_ring(&ring, project.board.thickness);
+            (ring, band)
+        };
+        let carved = {
+            let mut project = Project::default();
+            project.board.width = 40.0;
+            project.board.height = 20.0;
+            project.board.cutouts.push(Cutout {
+                id: 1,
+                center: Point::new(20.0, 2.99),
+                radius: 3.0,
+            });
+            let rings = board_carved_outline_rings(&project)?;
+            let ring = rings
+                .first()
+                .ok_or("carved outer ring")?
+                .clone();
+            let band = outline_edge_band_from_ring(&ring, project.board.thickness);
+            (ring, band)
+        };
+        let cap = EDGE_RIM_MM * EDGE_BAND_MITER_LIMIT + 0.05;
+        for (label, (ring, band)) in [("acute tip", acute), ("carved mouth", carved)] {
+            let spread = max_in_plane_band_offset(&ring, &band);
+            assert!(
+                spread <= cap,
+                "the {label} band should stay within {cap:.2} mm of the ring, got {spread:.2} mm"
+            );
+        }
         Ok(())
     }
 
