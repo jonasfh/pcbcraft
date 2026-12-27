@@ -14,12 +14,14 @@
 //! # Do not
 //! - Guess ratings or assume a pinout without an explicit choice.
 
+#[cfg(test)]
+use crate::Graphic;
 use crate::footprint_generate::{
     LandPatternDensity, LandPatternParams, align_pin1_silk_mark, generate_footprint,
 };
 use crate::online_import::generic_symbol_for;
 use crate::pin_pad_map::{PinPadMap, auto_fill, footprint_pad_labels, validate_pin_pad_map};
-use crate::{FootprintDefinition, Graphic, SymbolDefinition};
+use crate::{FootprintDefinition, SymbolDefinition};
 
 /// Through-hole strip the board holds (pins) or mates with a header (socket).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,14 +253,11 @@ fn header_land_pad_and_drill(pitch_mm: f64) -> (f64, f64) {
 fn rating_name_token(text: &str) -> String {
     let mut out = String::new();
     for ch in text.trim().chars() {
-        if ch.is_ascii_alphanumeric() {
+        if ch.is_ascii_alphanumeric() || ch == '.' || ch == '-' {
             out.push(ch);
-        } else if ch == '.' || ch == '-' {
-            out.push(ch);
-        } else if ch.is_ascii_whitespace() || ch == '/' {
-            if !out.ends_with('-') && !out.is_empty() {
-                out.push('-');
-            }
+        } else if (ch.is_ascii_whitespace() || ch == '/') && !out.ends_with('-') && !out.is_empty()
+        {
+            out.push('-');
         }
     }
     while out.ends_with('-') {
@@ -320,6 +319,7 @@ fn part_name(
     name
 }
 
+#[cfg(test)]
 fn pin1_silk_near_pad_one(fp: &FootprintDefinition) -> bool {
     let Some(pad1) = fp.pads.iter().find(|p| p.number.trim() == "1") else {
         return false;
