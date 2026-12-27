@@ -44,9 +44,9 @@ fn a_blocked_fetch_shows_a_message_with_the_link() -> Result<(), String> {
         "the reader should open to explain the blocked fetch"
     );
     assert!(
-        app.datasheet.error.contains(url),
+        app.datasheet.error_text().contains(url),
         "the message should carry the datasheet link, got: {}",
-        app.datasheet.error
+        app.datasheet.error_text()
     );
     clear_test_page_store();
     Ok(())

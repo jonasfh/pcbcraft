@@ -74,6 +74,12 @@ impl Default for State {
 }
 
 impl State {
+    /// The message shown when a datasheet did not open.
+    #[cfg(test)]
+    pub(crate) fn error_text(&self) -> &str {
+        &self.error
+    }
+
     pub fn open_source(&mut self, ctx: &Context, source: String) {
         self.open = true;
         self.source = source.clone();
