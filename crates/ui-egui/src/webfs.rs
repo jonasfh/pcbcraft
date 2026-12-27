@@ -111,7 +111,7 @@ impl App {
             if std::mem::take(&mut self.webfs.library) {
                 self.library_load_text(&name, &bytes);
             } else {
-                self.webfs_queue_design_open(&name, bytes, ctx);
+                self.webfs_open_bytes(&name, &bytes, ctx);
             }
         } else {
             self.webfs_tick_design_open(ctx);
@@ -194,11 +194,8 @@ impl App {
                     }
                 }
                 None => {
-                    self.message = t!(
-                        "webfs.open_failed",
-                        name = name,
-                        reason = "missing parsed design"
-                    );
+                    let reason = t!("webfs.missing_parsed_design");
+                    self.message = t!("webfs.open_failed", name = name, reason = reason);
                     failed = true;
                 }
             },
@@ -212,11 +209,8 @@ impl App {
                 finished = true;
             }
             _ => {
-                self.message = t!(
-                    "webfs.open_failed",
-                    name = name,
-                    reason = "unexpected open step"
-                );
+                let reason = t!("webfs.unexpected_open_step");
+                self.message = t!("webfs.open_failed", name = name, reason = reason);
                 failed = true;
             }
         }
