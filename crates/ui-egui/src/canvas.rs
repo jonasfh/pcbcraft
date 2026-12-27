@@ -3086,14 +3086,20 @@ impl App {
             }
         }
         let label_gap = board_labels::edge_gap_px(camera.zoom);
-        let footprint_pad_rects: Vec<(Id, Vec<Rect>)> = p
+        let footprint_pad_rects: Vec<(Id, Layer, Vec<Rect>)> = p
             .board
             .footprints
             .iter()
             .filter(|f| self.part_pads_shown(f))
-            .map(|f| (f.id, footprint_pad_screen_rects(f, camera, rect)))
+            .map(|f| {
+                (
+                    f.id,
+                    self.mount_layer(f),
+                    footprint_pad_screen_rects(f, camera, rect),
+                )
+            })
             .collect();
-        let mut label_work: Vec<(Id, board_labels::PartLabelDraft)> = Vec::new();
+        let mut label_work: Vec<board_labels::PartLabelDraft> = Vec::new();
         for f in p
             .board
             .footprints
@@ -3106,34 +3112,22 @@ impl App {
             let boxes = Self::footprint_boxes(f, rect, camera);
             let (ref_natural, val_natural) =
                 board_part_label_anchors(f, p, boxes.as_ref(), camera, rect, label_gap);
-            let pad_obstacles = footprint_pad_rects
-                .iter()
-                .filter(|(id, _)| *id != f.id)
-                .flat_map(|(_, rects)| rects.iter().copied())
-                .collect();
-            label_work.push((
-                f.id,
-                board_labels::PartLabelDraft {
-                    reference: c.reference.clone(),
-                    value: c.value.clone(),
-                    ref_natural,
-                    val_natural,
-                    pad_obstacles,
-                },
-            ));
+            label_work.push(board_labels::PartLabelDraft {
+                footprint_id: f.id,
+                mount_side: self.mount_layer(f),
+                reference: c.reference.clone(),
+                value: c.value.clone(),
+                ref_natural,
+                val_natural,
+            });
         }
-        label_work.sort_by_key(|(id, _)| *id);
-        let label_plans = board_labels::layout_part_labels(
-            &label_work
-                .iter()
-                .map(|(_, draft)| draft.clone())
-                .collect::<Vec<_>>(),
-            camera.zoom,
-        );
+        label_work.sort_by_key(|draft| draft.footprint_id);
+        let label_plans =
+            board_labels::layout_part_labels(&label_work, &footprint_pad_rects, camera.zoom);
         let label_plan: std::collections::HashMap<Id, board_labels::PartLabelPlan> = label_work
             .into_iter()
             .zip(label_plans)
-            .map(|((id, _), plan)| (id, plan))
+            .map(|(draft, plan)| (draft.footprint_id, plan))
             .collect();
         for f in stack.far_to_near(
             p.board.footprints.iter().filter(|f| self.part_shown(f)),

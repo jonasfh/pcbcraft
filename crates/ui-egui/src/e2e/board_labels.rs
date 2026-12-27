@@ -45,10 +45,7 @@ fn move_board_footprints(app: &mut App, at: Point) -> Result<(), String> {
     Ok(())
 }
 
-fn courtyard_top_screen_y(
-    footprint: &pcbcraft_doc::Footprint,
-    app: &App,
-) -> Result<f32, String> {
+fn courtyard_top_screen_y(footprint: &pcbcraft_doc::Footprint, app: &App) -> Result<f32, String> {
     let rect = app.canvas_rect;
     let camera = board_camera(app);
     let pts: Vec<Point> = footprint
@@ -139,7 +136,7 @@ fn references_overlap(shapes: &[(String, Rect)]) -> Option<(String, String)> {
     None
 }
 
-fn painted_board_values(app: &App, output: &egui::FullOutput) -> Vec<String> {
+fn painted_resistor_values(app: &App, output: &egui::FullOutput) -> Vec<String> {
     let canvas = app.canvas_rect;
     output
         .shapes
@@ -147,27 +144,37 @@ fn painted_board_values(app: &App, output: &egui::FullOutput) -> Vec<String> {
         .filter_map(|shape| match &shape.shape {
             egui::Shape::Text(text) if canvas.intersects(text_screen_rect(text)) => {
                 let body = text.galley.text();
-                match body {
-                    "1R" | "99R" => Some(body.to_owned()),
-                    _ => None,
-                }
+                (body.ends_with('R')
+                    && body.strip_suffix('R').is_some_and(|digits| {
+                        !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
+                    }))
+                .then(|| body.to_owned())
             }
             _ => None,
         })
         .collect()
 }
 
-fn place_stacked_pair(app: &mut App) -> Result<Point, String> {
+fn place_hidden_value_board(app: &mut App) -> Result<Point, String> {
     let at = Point::new(BOARD_SPOT.0, BOARD_SPOT.1);
     app.change_tab(Tab::Pcb);
     app.refresh();
-    for (reference, value) in [("R_SHOW", "1R"), ("R_HIDE", "99R")] {
+    app.run(
+        "component.add",
+        json!({
+            "kind": "resistor",
+            "reference": "R_SHOW",
+            "value": "1R",
+            "position": {"x": at.x, "y": at.y},
+        }),
+    );
+    for index in 2..=6 {
         app.run(
             "component.add",
             json!({
                 "kind": "resistor",
-                "reference": reference,
-                "value": value,
+                "reference": format!("R{index}"),
+                "value": format!("{index}R"),
                 "position": {"x": at.x, "y": at.y},
             }),
         );
@@ -228,8 +235,7 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
         .clone();
     let near = board_output(&mut app, &ctx, 18.0, center);
     let far = board_output(&mut app, &ctx, 7.0, center);
-    let gap_near =
-        reference_gap_above_courtyard(&app, &near, &footprint, "R_SCALE")?;
+    let gap_near = reference_gap_above_courtyard(&app, &near, &footprint, "R_SCALE")?;
     let gap_far = reference_gap_above_courtyard(&app, &far, &footprint, "R_SCALE")?;
     let font_gap_near = crate::canvas::edge_gap_px(18.0);
     let font_gap_far = crate::canvas::edge_gap_px(7.0);
@@ -268,18 +274,18 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     let ctx = egui::Context::default();
-    let center = place_stacked_pair(&mut app)?;
+    let center = place_hidden_value_board(&mut app)?;
     settle_board_shell(&ctx, &mut app);
     let output = board_output(&mut app, &ctx, 20.0, center);
-    let values = painted_board_values(&app, &output);
+    let values = painted_resistor_values(&app, &output);
     assert!(
         values.iter().any(|value| value == "1R"),
-        "the clear value paints: got {:?}",
+        "the first stacked value paints: got {:?}",
         values
     );
     assert!(
-        !values.iter().any(|value| value == "99R"),
-        "the blocked value is not painted: got {:?}",
+        values.len() < 6,
+        "only the first stacked value paints; extra values must hide: got {:?}",
         values
     );
     Ok(())

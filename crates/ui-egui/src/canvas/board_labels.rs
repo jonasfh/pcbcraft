@@ -9,12 +9,14 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/canvas/text_style.rs
+//! - crates/doc/src/lib.rs (`Id`, `Layer`)
 //!
 //! # Do not
 //! - Paint text here; callers use `LabelSlot` with the board painters.
 use egui::{Align2, Pos2, Rect, Vec2};
+use pcbcraft_doc::{Id, Layer};
 
-use super::text_style::{TextRole, role_font};
+use super::text_style::{role_font, TextRole};
 
 /// Board label gap scales with the reference font size but stays within a readable band.
 const GAP_TO_FONT_SIZE: f32 = 0.35;
@@ -52,12 +54,12 @@ pub(crate) struct PartLabelPlan {
 /// Natural anchor points before collision handling.
 #[derive(Clone, Debug)]
 pub(crate) struct PartLabelDraft {
+    pub footprint_id: Id,
+    pub mount_side: Layer,
     pub reference: String,
     pub value: String,
     pub ref_natural: Pos2,
     pub val_natural: Pos2,
-    /// Pads painted on other footprints; this part's spacing comes from its anchors.
-    pub pad_obstacles: Vec<Rect>,
 }
 
 fn label_rect(text: &str, slot: LabelSlot, role: TextRole, zoom: f32) -> Rect {
@@ -69,8 +71,43 @@ fn label_rect(text: &str, slot: LabelSlot, role: TextRole, zoom: f32) -> Rect {
         .expand(LABEL_CLEARANCE_PAD_PX)
 }
 
-fn overlaps(blocked: &[Rect], candidate: Rect) -> bool {
-    blocked.iter().any(|r| r.intersects(candidate))
+fn overlaps_same_side(blocked: &[(Layer, Rect)], side: Layer, candidate: Rect) -> bool {
+    blocked
+        .iter()
+        .any(|(layer, rect)| *layer == side && rect.intersects(candidate))
+}
+
+fn overlaps_other_pads(
+    footprint_pads: &[(Id, Layer, Vec<Rect>)],
+    self_id: Id,
+    side: Layer,
+    candidate: Rect,
+) -> bool {
+    footprint_pads.iter().any(|(fid, layer, rects)| {
+        *fid != self_id && *layer == side && rects.iter().any(|r| r.intersects(candidate))
+    })
+}
+
+fn overlaps_own_pads(
+    footprint_pads: &[(Id, Layer, Vec<Rect>)],
+    self_id: Id,
+    candidate: Rect,
+) -> bool {
+    footprint_pads
+        .iter()
+        .any(|(fid, _, rects)| *fid == self_id && rects.iter().any(|r| r.intersects(candidate)))
+}
+
+fn slot_clear(
+    draft: &PartLabelDraft,
+    footprint_pads: &[(Id, Layer, Vec<Rect>)],
+    blocked: &[(Layer, Rect)],
+    rect: Rect,
+    natural: bool,
+) -> bool {
+    !overlaps_same_side(blocked, draft.mount_side, rect)
+        && !overlaps_other_pads(footprint_pads, draft.footprint_id, draft.mount_side, rect)
+        && (natural || !overlaps_own_pads(footprint_pads, draft.footprint_id, rect))
 }
 
 fn ref_slot(natural: Pos2) -> LabelSlot {
@@ -127,33 +164,28 @@ fn value_candidates(draft: &PartLabelDraft, zoom: f32) -> Vec<Pos2> {
 }
 
 /// Lay out reference and value labels for every part in `drafts`.
-pub(crate) fn layout_part_labels(drafts: &[PartLabelDraft], zoom: f32) -> Vec<PartLabelPlan> {
-    let mut blocked: Vec<Rect> = Vec::new();
+pub(crate) fn layout_part_labels(
+    drafts: &[PartLabelDraft],
+    footprint_pads: &[(Id, Layer, Vec<Rect>)],
+    zoom: f32,
+) -> Vec<PartLabelPlan> {
+    let mut blocked: Vec<(Layer, Rect)> = Vec::new();
     let mut references: Vec<LabelSlot> = Vec::with_capacity(drafts.len());
 
     for draft in drafts {
         let mut reference = ref_slot(draft.ref_natural);
-        let mut ref_rect = label_rect(
-            &draft.reference,
-            reference,
-            TextRole::BoardReference,
-            zoom,
-        );
-        for at in reference_candidates(draft, zoom) {
+        let mut ref_rect = label_rect(&draft.reference, reference, TextRole::BoardReference, zoom);
+        for (i, at) in reference_candidates(draft, zoom).into_iter().enumerate() {
             let slot = ref_slot(at);
-            let rect = label_rect(
-                &draft.reference,
-                slot,
-                TextRole::BoardReference,
-                zoom,
-            );
-            if !overlaps(&blocked, rect) && !overlaps(&draft.pad_obstacles, rect) {
+            let rect = label_rect(&draft.reference, slot, TextRole::BoardReference, zoom);
+            let natural = i == 0;
+            if slot_clear(draft, footprint_pads, &blocked, rect, natural) {
                 reference = slot;
                 ref_rect = rect;
                 break;
             }
         }
-        blocked.push(ref_rect);
+        blocked.push((draft.mount_side, ref_rect));
         references.push(reference);
     }
 
@@ -161,12 +193,13 @@ pub(crate) fn layout_part_labels(drafts: &[PartLabelDraft], zoom: f32) -> Vec<Pa
     for (draft, reference) in drafts.iter().zip(references) {
         let mut value = None;
         if !draft.value.is_empty() {
-            for at in value_candidates(draft, zoom) {
+            for (i, at) in value_candidates(draft, zoom).into_iter().enumerate() {
                 let slot = val_slot(at);
                 let rect = label_rect(&draft.value, slot, TextRole::BoardValue, zoom);
-                if !overlaps(&blocked, rect) && !overlaps(&draft.pad_obstacles, rect) {
+                let natural = i == 0;
+                if slot_clear(draft, footprint_pads, &blocked, rect, natural) {
                     value = Some(slot);
-                    blocked.push(rect);
+                    blocked.push((draft.mount_side, rect));
                     break;
                 }
             }
@@ -180,19 +213,23 @@ pub(crate) fn layout_part_labels(drafts: &[PartLabelDraft], zoom: f32) -> Vec<Pa
 mod tests {
     use super::*;
 
-    fn draft(
-        reference: &str,
-        value: &str,
-        x: f32,
-        gap: f32,
-        pad_obstacles: Vec<Rect>,
-    ) -> PartLabelDraft {
+    const SIDE: Layer = Layer::Front;
+
+    fn pads(entries: &[(Id, Vec<Rect>)]) -> Vec<(Id, Layer, Vec<Rect>)> {
+        entries
+            .iter()
+            .map(|(id, rects)| (*id, SIDE, rects.clone()))
+            .collect()
+    }
+
+    fn draft(footprint_id: Id, reference: &str, value: &str, x: f32, gap: f32) -> PartLabelDraft {
         PartLabelDraft {
+            footprint_id,
+            mount_side: SIDE,
             reference: reference.into(),
             value: value.into(),
             ref_natural: Pos2::new(x, 100.0 - gap),
             val_natural: Pos2::new(x, 100.0 + gap),
-            pad_obstacles,
         }
     }
 
@@ -206,8 +243,15 @@ mod tests {
     #[test]
     fn isolated_part_keeps_natural_label_anchors() {
         let gap = edge_gap_px(10.0);
-        let drafts = vec![draft("R1", "1k", 50.0, gap, Vec::new())];
-        let plans = layout_part_labels(&drafts, 10.0);
+        let drafts = vec![draft(1, "R1", "1k", 50.0, gap)];
+        let footprint_pads = pads(&[(
+            1,
+            vec![Rect::from_center_size(
+                Pos2::new(50.0, 100.0),
+                Vec2::new(18.0, 8.0),
+            )],
+        )]);
+        let plans = layout_part_labels(&drafts, &footprint_pads, 10.0);
         assert_eq!(
             plans[0].reference.at, drafts[0].ref_natural,
             "an isolated reference stays on its anchor"
@@ -225,10 +269,11 @@ mod tests {
     fn dense_references_shift_apart_without_overlap() {
         let gap = edge_gap_px(10.0);
         let drafts = vec![
-            draft("R1", "1k", 45.0, gap, Vec::new()),
-            draft("R2", "2k", 55.0, gap, Vec::new()),
+            draft(1, "R1", "1k", 45.0, gap),
+            draft(2, "R2", "2k", 55.0, gap),
         ];
-        let plans = layout_part_labels(&drafts, 10.0);
+        let footprint_pads = pads(&[(1, vec![]), (2, vec![])]);
+        let plans = layout_part_labels(&drafts, &footprint_pads, 10.0);
         let mut rects = Vec::new();
         for (draft, plan) in drafts.iter().zip(&plans) {
             rects.push(label_rect(
@@ -256,10 +301,11 @@ mod tests {
         let pad_a = Rect::from_center_size(Pos2::new(45.0, 100.0), Vec2::new(20.0, 10.0));
         let pad_b = Rect::from_center_size(Pos2::new(55.0, 100.0), Vec2::new(20.0, 10.0));
         let drafts = vec![
-            draft("R1", "1k", 45.0, gap, vec![pad_b]),
-            draft("R2", "2k", 55.0, gap, vec![pad_a]),
+            draft(1, "R1", "1k", 45.0, gap),
+            draft(2, "R2", "2k", 55.0, gap),
         ];
-        let plans = layout_part_labels(&drafts, 10.0);
+        let footprint_pads = pads(&[(1, vec![pad_a]), (2, vec![pad_b])]);
+        let plans = layout_part_labels(&drafts, &footprint_pads, 10.0);
         let all_pads = [pad_a, pad_b];
         for (draft, plan) in drafts.iter().zip(&plans) {
             let rect = label_rect(
@@ -283,13 +329,13 @@ mod tests {
     #[test]
     fn stacked_references_separate_at_high_zoom() {
         let gap = edge_gap_px(30.0);
-        let neighbour_pad =
-            Rect::from_center_size(Pos2::new(80.0, 120.0), Vec2::new(24.0, 12.0));
+        let neighbour_pad = Rect::from_center_size(Pos2::new(80.0, 120.0), Vec2::new(24.0, 12.0));
         let drafts = vec![
-            draft("R1", "1k", 80.0, gap, vec![neighbour_pad]),
-            draft("R2", "2k", 80.0, gap, vec![neighbour_pad]),
+            draft(1, "R1", "1k", 80.0, gap),
+            draft(2, "R2", "2k", 80.0, gap),
         ];
-        let plans = layout_part_labels(&drafts, 30.0);
+        let footprint_pads = pads(&[(1, vec![]), (2, vec![neighbour_pad])]);
+        let plans = layout_part_labels(&drafts, &footprint_pads, 30.0);
         let a = label_rect(
             &drafts[0].reference,
             plans[0].reference,
@@ -312,15 +358,17 @@ mod tests {
 
     #[test]
     fn a_colliding_value_is_left_out() {
-        let pad_block = Rect::from_min_max(Pos2::new(10.0, 95.0), Pos2::new(90.0, 145.0));
+        let pad_block = Rect::from_min_max(Pos2::new(10.0, 95.0), Pos2::new(90.0, 220.0));
         let tight = vec![PartLabelDraft {
+            footprint_id: 9,
+            mount_side: SIDE,
             reference: "R9".into(),
             value: "long_value".into(),
             ref_natural: Pos2::new(50.0, 40.0),
             val_natural: Pos2::new(50.0, 120.0),
-            pad_obstacles: vec![pad_block],
         }];
-        let plans = layout_part_labels(&tight, 10.0);
+        let footprint_pads = pads(&[(9, vec![pad_block])]);
+        let plans = layout_part_labels(&tight, &footprint_pads, 10.0);
         assert!(
             plans[0].value.is_none(),
             "value hides when every candidate hits a pad: {:?}",
@@ -329,35 +377,61 @@ mod tests {
     }
 
     #[test]
+    fn nudged_reference_stays_off_own_pads() {
+        let gap = edge_gap_px(10.0);
+        let own_pad = Rect::from_center_size(Pos2::new(50.0, 100.0), Vec2::new(22.0, 10.0));
+        let drafts = vec![
+            draft(1, "R1", "1k", 45.0, gap),
+            draft(2, "R2", "2k", 50.0, gap),
+        ];
+        let footprint_pads = pads(&[(1, vec![]), (2, vec![own_pad])]);
+        let plans = layout_part_labels(&drafts, &footprint_pads, 10.0);
+        let rect = label_rect(
+            &drafts[1].reference,
+            plans[1].reference,
+            TextRole::BoardReference,
+            10.0,
+        );
+        assert!(
+            !rect.intersects(own_pad),
+            "a nudged reference must not land on its own pads: {:?} on {:?}",
+            rect,
+            own_pad
+        );
+    }
+
+    #[test]
     fn later_reference_wins_over_earlier_value() {
         let gap = edge_gap_px(10.0);
         let drafts = vec![
-            draft("R1", "fills", 50.0, gap, Vec::new()),
-            draft("R2", "2k", 50.0, gap, Vec::new()),
+            draft(1, "R1", "widefill", 48.0, gap),
+            draft(2, "R2", "2k", 54.0, gap),
         ];
-        let plans = layout_part_labels(&drafts, 10.0);
+        let footprint_pads = pads(&[(1, vec![]), (2, vec![])]);
+        let plans = layout_part_labels(&drafts, &footprint_pads, 10.0);
+        assert_eq!(
+            plans[1].reference.at, drafts[1].ref_natural,
+            "references place before values so the second reference keeps its anchor"
+        );
+        let first_val = label_rect(
+            &drafts[0].value,
+            plans[0]
+                .value
+                .expect("the first value paints beside the staggered references"),
+            TextRole::BoardValue,
+            10.0,
+        );
         let second_ref = label_rect(
             &drafts[1].reference,
             plans[1].reference,
             TextRole::BoardReference,
             10.0,
         );
-        let first_val = label_rect(
-            &drafts[0].value,
-            plans[0]
-                .value
-                .expect("the first value paints under the stacked references"),
-            TextRole::BoardValue,
-            10.0,
-        );
         assert!(
             !second_ref.intersects(first_val),
-            "references place before values so the second reference is not blocked by {:?}",
+            "the second reference must not sit on the first value: {:?} vs {:?}",
+            second_ref,
             first_val
-        );
-        assert_ne!(
-            plans[1].reference.at, drafts[1].ref_natural,
-            "the second reference nudges off the shared anchor"
         );
     }
 }
