@@ -71,6 +71,7 @@ mod validation;
 pub mod wall_clock;
 pub use component_kind::infer_component_kind;
 pub use drop_in_check::{DropInFinding, DropInPart, DropInPin, DropInReport, drop_in_check};
+/// Cited built-in parts loaded from embedded datasheet TOML.
 pub mod cited_part;
 pub mod connector_catalog;
 pub mod datasheet;
