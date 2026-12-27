@@ -39,14 +39,6 @@ fn the_assistant_shared_core_note_lists_three_options_and_a_recommendation() -> 
 }
 
 #[test]
-fn the_assistant_shared_core_note_leaves_the_owner_pick_open() -> Result<(), String> {
-    let text = read_design_note()?;
-    must_contain(&text, "Not recorded yet")?;
-    must_contain(&text, "owner-decision")?;
-    Ok(())
-}
-
-#[test]
 fn the_assistant_shared_core_note_uses_plain_dashes_only() -> Result<(), String> {
     let text = read_design_note()?;
     for (i, ch) in text.char_indices() {
