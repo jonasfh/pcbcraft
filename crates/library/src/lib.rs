@@ -935,6 +935,7 @@ mod pin_graphical_tests {
         assert!(!pin.decoration_paths().is_empty());
     }
 }
+/// Generic pin header and socket strip generators.
 pub mod header_generator;
 pub mod passive_generator;
 pub mod passive_series;

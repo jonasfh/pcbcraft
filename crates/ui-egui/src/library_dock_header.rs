@@ -218,8 +218,8 @@ impl App {
                         name = pinout.label(),
                         order = pinout.numbering_sentence(state.rows, state.positions)
                     );
-                    if chip(ui, &text, &tip, state.pinout == pinout) {
-                        state.set_pinout(pinout);
+                    if chip(ui, &text, &tip, state.pinout == *pinout) {
+                        state.set_pinout(*pinout);
                     }
                 }
             });

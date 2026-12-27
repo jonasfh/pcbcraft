@@ -22,14 +22,17 @@ use crate::{FootprintDefinition, SymbolDefinition};
 /// Through-hole strip the board holds (pins) or mates with a header (socket).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeaderConnectorKind {
+    /// Pins soldered through the board; mates with a socket.
     PinHeader,
+    /// Receptacle that accepts a pin header.
     Socket,
 }
 
 /// Named pin numbering for a generated header or socket.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HeaderPinout {
     /// One row: pin 1 is the leftmost pad, increasing to the right.
+    #[default]
     Linear,
     /// One row: pin 1 is the rightmost pad, increasing to the left.
     LinearReverse,
@@ -89,8 +92,9 @@ impl HeaderPinout {
     }
 }
 
-/// Smallest and largest positions per row the generator accepts.
+/// Smallest positions per row the generator accepts.
 pub const POSITIONS_PER_ROW_MIN: u32 = 1;
+/// Largest positions per row the generator accepts.
 pub const POSITIONS_PER_ROW_MAX: u32 = 40;
 
 /// Pitches in millimetres offered in the library form.
@@ -101,28 +105,46 @@ pub const PITCHES_MM: [f64; 3] = [1.27, 2.0, 2.54];
 pub struct GeneratedHeader {
     /// Project-library symbol name; not a manufacturer part number.
     pub name: String,
+    /// Land pattern pads numbered for the chosen pinout.
     pub footprint: FootprintDefinition,
+    /// Schematic symbol with one pin per connector position.
     pub symbol: SymbolDefinition,
+    /// Pin numbering scheme used for pads and symbol pins.
     pub pinout: HeaderPinout,
+    /// Pin header or socket strip.
     pub kind: HeaderConnectorKind,
+    /// Centre-to-centre pad pitch in millimetres.
     pub pitch_mm: f64,
+    /// Number of pad rows (1 or 2).
     pub rows: u32,
+    /// Pads along one row before the next row starts.
     pub positions_per_row: u32,
+    /// Optional voltage rating text from the form.
     pub voltage_rating: Option<String>,
+    /// Optional current rating text from the form.
     pub current_rating: Option<String>,
+    /// Symbol pin numbers tied to footprint pad labels.
     pub pin_pad_map: PinPadMap,
 }
 
 /// Inputs to build one header or socket.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeaderGeneratorInput {
+    /// Pin header or socket strip.
     pub kind: HeaderConnectorKind,
+    /// Centre-to-centre pad pitch in millimetres.
     pub pitch_mm: f64,
+    /// Number of pad rows (1 or 2).
     pub rows: u32,
+    /// Pads along one row before the next row starts.
     pub positions_per_row: u32,
+    /// Pin numbering scheme for pads and symbol pins.
     pub pinout: HeaderPinout,
+    /// Optional voltage rating text; blank means unknown.
     pub voltage_rating: Option<String>,
+    /// Optional current rating text; blank means unknown.
     pub current_rating: Option<String>,
+    /// When set, pad numbers follow this map instead of the default pinout fill.
     pub pin_pad_map: Option<PinPadMap>,
 }
 
@@ -150,9 +172,8 @@ fn pin_for_slot(pinout: HeaderPinout, positions: u32, slot: usize) -> u32 {
 }
 
 fn apply_pinout_numbers(footprint: &mut FootprintDefinition, pinout: HeaderPinout, positions: u32) {
-    let total = footprint.pads.len();
-    for slot in 0..total {
-        footprint.pads[slot].number = pin_for_slot(pinout, positions, slot).to_string();
+    for (slot, pad) in footprint.pads.iter_mut().enumerate() {
+        pad.number = pin_for_slot(pinout, positions, slot).to_string();
     }
 }
 
@@ -189,7 +210,7 @@ fn validate_counts(rows: u32, positions: u32) -> Result<(), String> {
     if rows != 1 && rows != 2 {
         return Err("rows must be 1 or 2".into());
     }
-    if positions < POSITIONS_PER_ROW_MIN || positions > POSITIONS_PER_ROW_MAX {
+    if !(POSITIONS_PER_ROW_MIN..=POSITIONS_PER_ROW_MAX).contains(&positions) {
         return Err(format!(
             "positions per row must be {} to {}",
             POSITIONS_PER_ROW_MIN, POSITIONS_PER_ROW_MAX
@@ -301,7 +322,7 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
     );
     footprint.validate().map_err(|e| e.to_string())?;
     let mut symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
-    let mut pin_pad_map = input
+    let pin_pad_map = input
         .pin_pad_map
         .clone()
         .unwrap_or_else(|| auto_fill(&symbol, &footprint));
