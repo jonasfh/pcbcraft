@@ -1658,13 +1658,20 @@ pub struct App {
     recovery_dir: Option<std::path::PathBuf>,
     /// Roster row for everyone else in a collaborative room.
     presence_bar: craft_ui::presence::PresenceBar,
+    /// Cloud account, browse tree and in-flight Open and Save jobs.
     pub cloud: cloud::CloudFiles,
+    /// Revisions saved to cloud per design uid, until Save completes.
     pub(crate) cloud_sent: cloud::Sent,
+    /// Share link and permission UI for the active cloud design.
     pub share: craft_ui::share::ShareDialog,
+    /// True while the cloud Save As window should stay open.
     pub cloud_save_window: bool,
+    /// True while the home screen shows the cloud file browser.
     pub cloud_browse: bool,
+    /// Stable id for the design open in this window for cloud encode and close.
     pub design_uid: u64,
-    pub(crate) cloud_open_url: Option<Box<dyn Fn(&str)>>,
+    /// Browser hook that opens sign-in and provider URLs; unset on desktop.
+    pub(crate) cloud_open_url: Option<cloud::CloudOpenUrl>,
     /// The browser build reloaded a design from page storage; show the top banner.
     browser_recovery_banner: bool,
     /// Remove `recovery` from page storage on the next `save` call.

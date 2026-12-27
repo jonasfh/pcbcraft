@@ -17,7 +17,6 @@ use std::collections::HashMap;
 
 use egui::{Color32, Painter, Rect, Stroke, StrokeKind, pos2};
 use pcbcraft_io::{OpenKind, open_document, save_bytes};
-use serde_json::json;
 
 use crate::App;
 use pcbcraft_text::t;
@@ -25,6 +24,10 @@ use pcbcraft_text::t;
 const OPENS: [&str; 2] = ["pcbcraft", "json"];
 const MIMES: [&str; 2] = ["application/x-pcbcraft", "application/json"];
 
+/// Opens a URL in the user browser for cloud sign-in and provider linking.
+pub(crate) type CloudOpenUrl = Box<dyn Fn(&str)>;
+
+/// How PCBCraft names and recognises design files in cloud Open and Save.
 pub const DESIGN: DocumentKind = DocumentKind {
     extensions: &OPENS,
     mimes: &MIMES,
@@ -32,20 +35,25 @@ pub const DESIGN: DocumentKind = DocumentKind {
     default_extension: "pcbcraft",
 };
 
+/// Last saved revision per open design uid, until cloud Save confirms it.
 pub type Sent = HashMap<u64, u64>;
 
+/// True when this cloud entry is a design file PCBCraft can open.
 pub fn opens(entry: &Entry) -> bool {
     craft_ui::cloud::opens(entry, DESIGN)
 }
 
+/// Default filename for a design the user typed without an extension.
 pub fn design_name(typed: &str) -> String {
     craft_ui::cloud::document_name(typed, DESIGN)
 }
 
+/// JSON snapshot of cloud connection state for diagnostics and assistant tools.
 pub fn status(app: &App) -> serde_json::Value {
     craft_ui::cloud::report(app)
 }
 
+/// Export formats offered when copying a cloud design to another destination.
 pub fn copies() -> Vec<CopyFormat> {
     Vec::new()
 }
@@ -74,6 +82,7 @@ fn service_host() -> String {
     }
 }
 
+/// Shows the cloud Save As window when `App::cloud_save_window` is set.
 pub fn save_window(app: &mut App, ctx: &egui::Context) {
     if !app.cloud_save_window {
         return;
@@ -243,6 +252,7 @@ impl CloudApp for App {
 mod tests {
     use super::*;
     use craft_ui::cloud::{CloudBackend, Event, Job, Post};
+    use serde_json::json;
 
     struct Recorder(std::sync::Arc<std::sync::Mutex<Vec<Job>>>);
 

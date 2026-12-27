@@ -58,7 +58,7 @@ impl App {
     }
 
     /// Open a URL in the user browser, for cloud sign-in and provider linking.
-    pub fn with_cloud_open_url(mut self, open: Box<dyn Fn(&str)>) -> Self {
+    pub fn with_cloud_open_url(mut self, open: crate::cloud::CloudOpenUrl) -> Self {
         self.cloud_open_url = Some(open);
         self
     }
