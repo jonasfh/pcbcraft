@@ -107,6 +107,7 @@ mod showcase_schematic_layout;
 mod silk_visibility;
 mod sourcing;
 mod symbol_body;
+mod test_point_cards;
 mod toolbar;
 mod tours;
 mod tours_progress;

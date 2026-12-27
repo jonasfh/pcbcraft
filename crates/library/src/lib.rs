@@ -937,6 +937,10 @@ mod pin_graphical_tests {
 }
 pub mod passive_generator;
 pub mod passive_series;
+pub mod test_point_generator;
 #[cfg(feature = "vendor-integrations")]
 pub mod vendor_integrations;
 pub use passive_generator::{GeneratedPassive, generate_passive};
+pub use test_point_generator::{
+    GeneratedTestPoint, TestPointPinout, TestPointStyle, generate_test_point, pin_pad_map_for,
+};
