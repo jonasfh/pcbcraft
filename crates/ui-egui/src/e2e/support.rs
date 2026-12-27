@@ -372,6 +372,80 @@ pub(crate) fn accesskit_nodes(
     a11y::audit::nodes(output)
 }
 
+/// Fail when any interactive AccessKit node in this frame has an empty name.
+pub(crate) fn assert_named_accesskit_nodes(output: &egui::FullOutput) -> Result<(), String> {
+    let mut unnamed = Vec::new();
+    for (id, role, name) in accesskit_nodes(output) {
+        if name.is_empty() {
+            unnamed.push(format!("{id} | {role:?}"));
+        }
+    }
+    if unnamed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "a control has no accessible name; name it with a11y::name_combo or label it: {unnamed:?}"
+        ))
+    }
+}
+
+/// Select a via on the board so inspector combo boxes are on screen.
+pub(crate) fn select_first_via(app: &mut App) -> Result<(), String> {
+    if app.project.board.vias.is_empty() {
+        let net = app
+            .project
+            .nets
+            .first()
+            .map(|n| n.id)
+            .ok_or_else(|| "the board has no net for a via".to_owned())?;
+        app.run(
+            "via.place",
+            serde_json::json!({
+                "net": net,
+                "position": {"x": 10.0, "y": 10.0},
+                "diameter": 0.6,
+                "drill": 0.3
+            }),
+        );
+        app.refresh();
+    }
+    let id = app
+        .project
+        .board
+        .vias
+        .first()
+        .ok_or_else(|| "could not place a via to inspect".to_owned())?
+        .id;
+    app.select(Some(id));
+    Ok(())
+}
+
+/// Two saved assistant connections so the connection picker is on screen.
+pub(crate) fn seed_assistant_connection_picker(app: &mut App) {
+    use pcbcraft_assistant::{Connection, Protocol};
+    app.preferences.assistant_connections = vec![
+        Connection {
+            id: "conn-a".into(),
+            name: "First server".into(),
+            protocol: Protocol::OpenAi,
+            base_url: "http://localhost:11434/v1".into(),
+            model: "m".into(),
+            has_key: false,
+            images: false,
+        },
+        Connection {
+            id: "conn-b".into(),
+            name: "Second server".into(),
+            protocol: Protocol::OpenAi,
+            base_url: "http://localhost:8080/v1".into(),
+            model: "m".into(),
+            has_key: false,
+            images: false,
+        },
+    ];
+    app.preferences.assistant_default = "conn-a".into();
+}
+
 /// Every interactive control the last frame published to assistive
 /// technology, as `(Role label, screen rectangle)`.
 ///
