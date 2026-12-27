@@ -104,8 +104,6 @@ async fn start() -> Result<(), wasm_bindgen::JsValue> {
                 {
                     app.cloud
                         .connect(crate::cloud::Service::new(cc.egui_ctx.clone()));
-                    pcbcraft_ui_egui::cloud::start(&mut app);
-                    app.cloud_browse = true;
                 }
                 Ok(Box::new(WithFonts::new(app)))
             }),

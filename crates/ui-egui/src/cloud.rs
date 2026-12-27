@@ -5,17 +5,17 @@
 
 pub use craft_cloud::{Capability, Entry, EntryKind};
 pub use craft_ui::cloud::{
-    available, browse, can_converse, conflict_modal, destination_name, has_target, link,
-    load_shared, open_entry, open_page, origin, parent_of, prefers_cloud, progress, pump,
-    reload_active, save, save_as, save_page, share_button, shares, sign_in, sign_out, start, who,
-    work_together, Account, Busy, CloudApp, CloudBackend, CloudFiles, Conflict, CopyFormat,
-    Destination, DocumentKind, Event, Fault, Folder, Job, Link, Origin, Post, Source, UNAVAILABLE,
+    Account, Busy, CloudApp, CloudBackend, CloudFiles, Conflict, CopyFormat, Destination,
+    DocumentKind, Event, Fault, Folder, Job, Link, Origin, Post, Source, UNAVAILABLE, available,
+    browse, can_converse, conflict_modal, destination_name, has_target, link, load_shared,
+    open_entry, open_page, origin, parent_of, prefers_cloud, progress, pump, reload_active, save,
+    save_as, save_page, share_button, shares, sign_in, sign_out, start, who, work_together,
 };
 
 use std::collections::HashMap;
 
-use egui::{pos2, Color32, Painter, Rect, Stroke, StrokeKind};
-use pcbcraft_io::{open_document, save_bytes, OpenKind};
+use egui::{Color32, Painter, Rect, Stroke, StrokeKind, pos2};
+use pcbcraft_io::{OpenKind, open_document, save_bytes};
 use serde_json::json;
 
 use crate::App;
@@ -229,7 +229,7 @@ impl CloudApp for App {
 
     fn tr(&self, text: &str) -> String {
         if text.starts_with("cloud.") {
-            return t!(text).to_string();
+            return pcbcraft_text::lookup(text, &[]);
         }
         text.to_owned()
     }
@@ -252,15 +252,16 @@ mod tests {
 
     impl CloudBackend for Recorder {
         fn submit(&self, job: Job, post: Post) {
-            if matches!(&job, Job::Account) {
-                self.0.lock().unwrap().push(job);
+            let account = matches!(&job, Job::Account);
+            if let Ok(mut jobs) = self.0.lock() {
+                jobs.push(job);
+            }
+            if account {
                 post.send(Event::Account(Ok(Account {
                     display: "Test".into(),
                     capabilities: vec![Capability::Files, Capability::Etags],
                     provider_linked: true,
                 })));
-            } else {
-                self.0.lock().unwrap().push(job);
             }
         }
     }
@@ -278,23 +279,24 @@ mod tests {
     }
 
     #[test]
-    fn a_cookie_auth_backend_answers_account_without_device_flow() {
+    fn a_cookie_auth_backend_answers_account_without_device_flow() -> Result<(), String> {
         let (mut app, jobs) = wired();
         start(&mut app);
         let ctx = egui::Context::default();
         pump(&mut app, &ctx);
+        let jobs = jobs.lock().map_err(|_| "job recorder lock".to_string())?;
         assert!(
-            jobs.lock()
-                .unwrap()
-                .iter()
-                .any(|j| matches!(j, Job::Account)),
+            jobs.iter().any(|j| matches!(j, Job::Account)),
             "account job submitted"
         );
-        assert!(app
-            .cloud
-            .account
-            .as_ref()
-            .is_some_and(|a| a.provider_linked));
+        drop(jobs);
+        assert!(
+            app.cloud
+                .account
+                .as_ref()
+                .is_some_and(|a| a.provider_linked)
+        );
+        Ok(())
     }
 
     #[test]
@@ -313,7 +315,8 @@ mod tests {
         let bytes = CloudApp::encode(&mut app, uid, Destination::new("round.pcbcraft"))?;
         CloudApp::mark_saved(&mut app, uid);
         assert_eq!(app.saved_revision, Some(app.revision));
-        let opened = CloudApp::open_bytes(&mut app, "round.pcbcraft", bytes)?.unwrap();
+        let opened = CloudApp::open_bytes(&mut app, "round.pcbcraft", bytes)?
+            .ok_or_else(|| "open_bytes should return a new design uid".to_string())?;
         assert_ne!(opened, uid);
         Ok(())
     }

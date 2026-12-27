@@ -45,9 +45,6 @@ impl Service {
                     capabilities: me.capabilities,
                     provider_linked: me.provider_linked,
                 });
-                if matches!(&answer, Err(Fault::Unauthenticated)) {
-                    offer_login();
-                }
                 post(Event::Account(answer));
             }
             Job::LinkStart => match self.client.link_start().await.map_err(fault) {
@@ -133,19 +130,6 @@ fn fault(e: Error) -> Fault {
             Fault::Refused(format!("PCBCraft could not build that request: {detail}"))
         }
     }
-}
-
-fn offer_login() {
-    let Some(window) = web_sys::window() else {
-        return;
-    };
-    let Ok(path) = window.location().pathname() else {
-        return;
-    };
-    if path.starts_with("/auth/") {
-        return;
-    }
-    let _ = window.location().set_href("/auth/login");
 }
 
 async fn fetch_logout() -> Result<(), String> {

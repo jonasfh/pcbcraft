@@ -1,8 +1,8 @@
 ---
 type: feature
+area: ui-egui
+issues: [143]
 user_visible: true
-issues:
-  - 143
+docs: n/a: cloud wiring lives in cloud.rs and the string catalog; no design-system row yet
+summary: The browser build with cloud-web can open and save designs on CollabCraft with cookie sign-in from the start screen.
 ---
-
-CollabCraft browser build: cookie cloud Open/Save when the `cloud-web` feature is enabled, plus a Cloud section on the web start screen.
