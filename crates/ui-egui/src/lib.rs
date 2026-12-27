@@ -10706,8 +10706,16 @@ mod tests {
             .footprint(10)
             .map(|f| f.position)
             .ok_or("footprint 10 should exist")?;
-        app.tree.has_focus = true;
+        app.region().left_tab = "layers".to_owned();
+        app.tree.focus_row("side:top");
         let ctx = egui::Context::default();
+        for _ in 0..4 {
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        }
+        assert!(
+            app.tree.keyboard_focused(),
+            "the Layers tree should hold keyboard focus before arrows are tested"
+        );
         frame(
             &ctx,
             &mut app,

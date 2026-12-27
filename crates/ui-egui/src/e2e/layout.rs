@@ -750,7 +750,8 @@ fn a_newcomer_nudges_a_part_after_clicking_the_board_with_two_arrows() -> Result
         .ok_or("footprint 10 should exist")?;
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    tap_at(&ctx, &mut app, app.canvas_rect.center())?;
+    let board_center = app.canvas_rect.center();
+    tap_at(&ctx, &mut app, board_center)?;
     layout_key(&ctx, &mut app, egui::Key::ArrowRight);
     layout_key(&ctx, &mut app, egui::Key::ArrowRight);
     let after = app
