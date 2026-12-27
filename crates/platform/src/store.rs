@@ -40,9 +40,7 @@ pub trait FileStore: Send + Sync {
 /// Reject oversize content before a write.
 pub(crate) fn check_file_bytes(bytes: &[u8]) -> Result<(), StoreError> {
     if bytes.len() > MAX_FILE_BYTES {
-        return Err(StoreError::Failed(
-            "the file is too large to store".into(),
-        ));
+        return Err(StoreError::Failed("the file is too large to store".into()));
     }
     Ok(())
 }

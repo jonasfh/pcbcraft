@@ -27,7 +27,7 @@ pub use http::{HttpClient, HttpError, HttpRequest, HttpResponse};
 pub use memfs::MemFs;
 pub use path::{MAX_FILE_BYTES, MAX_LOGICAL_PATH_BYTES, check_logical_path};
 pub use picker::{FilePicker, PickedPath, PickerError};
-pub use secret::{SecretError, SecretStore, MAX_SECRET_NAME_BYTES, MAX_SECRET_VALUE_BYTES};
+pub use secret::{MAX_SECRET_NAME_BYTES, MAX_SECRET_VALUE_BYTES, SecretError, SecretStore};
 pub use store::{FileMetadata, FileStore, StoreError};
 
 use std::sync::Arc;

@@ -2,9 +2,7 @@
 
 use crate::clock::Clock;
 use crate::path::check_logical_path;
-use crate::store::{
-    FileMetadata, FileStore, StoreError, check_file_bytes, with_logical_path,
-};
+use crate::store::{FileMetadata, FileStore, StoreError, check_file_bytes, with_logical_path};
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
 
@@ -146,10 +144,7 @@ mod tests {
     impl FixedClock {
         fn at(secs: u64) -> (Self, Self) {
             let shared = Arc::new(Mutex::new(secs));
-            (
-                Self(shared.clone()),
-                Self(shared),
-            )
+            (Self(shared.clone()), Self(shared))
         }
     }
 
