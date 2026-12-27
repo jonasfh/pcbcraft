@@ -37,6 +37,7 @@ mod browser;
 pub mod browser_recovery;
 mod bus_entry_tool;
 mod canvas;
+pub mod cloud;
 mod contrast;
 mod datasheet;
 mod datasheet_reader;
@@ -149,7 +150,7 @@ use targets::TapButton;
 
 /// Guidance shown when a panel section has no content yet: what belongs
 /// there and the command that fills it, so a first-run user is never left
-/// staring at a blank list. Each constant is a catalog key (en.txt), read
+/// staring at a blank list. Each constant is a catalog key (en.json), read
 /// through `empty_state`.
 #[cfg(test)]
 const EMPTY_SYMBOLS: &str = "empty.symbols";
@@ -1346,6 +1347,10 @@ impl Camera {
         let (x, y) = self.turn(p.x - self.center.x, p.y - self.center.y);
         rect.center() + Vec2::new(x as f32 * self.zoom, y as f32 * self.zoom)
     }
+    /// Maps a canvas pixel back to world coordinates; inverse of [`Camera::screen`].
+    ///
+    /// # Rules
+    /// - Uses the same pan, zoom, mirror and quarter turns as painting and picking.
     fn world(self, p: egui::Pos2, rect: Rect) -> Point {
         let z = self.zoom as f64;
         let (x, y) = self.unturn(
@@ -1665,6 +1670,20 @@ pub struct App {
     recovery_dir: Option<std::path::PathBuf>,
     /// Roster row for everyone else in a collaborative room.
     presence_bar: craft_ui::presence::PresenceBar,
+    /// Cloud account, browse tree and in-flight Open and Save jobs.
+    pub cloud: cloud::CloudFiles,
+    /// Revisions saved to cloud per design uid, until Save completes.
+    pub(crate) cloud_sent: cloud::Sent,
+    /// Share link and permission UI for the active cloud design.
+    pub share: craft_ui::share::ShareDialog,
+    /// True while the cloud Save As window should stay open.
+    pub cloud_save_window: bool,
+    /// True while the home screen shows the cloud file browser.
+    pub cloud_browse: bool,
+    /// Stable id for the design open in this window for cloud encode and close.
+    pub design_uid: u64,
+    /// Browser hook that opens sign-in and provider URLs; unset on desktop.
+    pub(crate) cloud_open_url: Option<cloud::CloudOpenUrl>,
     /// The browser build reloaded a design from page storage; show the top banner.
     browser_recovery_banner: bool,
     /// Remove `recovery` from page storage on the next `save` call.
@@ -1677,6 +1696,9 @@ pub struct App {
 /// Plain-language facts about a selected board or schematic object that is not
 /// a component, so the properties panel can describe tracks, vias, zones,
 /// labels, wires and graphics instead of showing a bare id.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
     let net = |id: Id| project.net_name(id).to_string();
     let layer = |value: &pcbcraft_doc::Layer| project.layer_name(*value);
@@ -2044,7 +2066,16 @@ impl App {
         self.recovery_open = !self.recovery_offer.is_empty();
     }
 
-    /// Sets the open project path, records the saved revision, and loads assistant state for that path.
+    /// Builder: set the open path, record the saved revision, reload assistant state.
+    ///
+    /// # Rules
+    /// - Assistant chat loads only when `path` is `Some`.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/assistant/mod.rs
+    ///
+    /// # Do not
+    /// - Read the project from disk here; the session already holds it.
     pub fn with_project_path(mut self, path: Option<String>) -> Self {
         if let Some(path) = path {
             self.path = path;
@@ -2257,13 +2288,19 @@ impl App {
     pub(crate) fn user_config(&self) -> pcbcraft_engine::user_config::UserConfig {
         self.session.config().clone()
     }
+    /// Builds app state from the shared session, preferences and capture options.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/library.rs
+    /// - crates/ui-egui/src/authoring.rs
     fn create(
         session: SharedSession,
         preferences: Preferences,
         capture: Option<String>,
         tab: Option<&str>,
     ) -> Self {
-        Self::create_with_recovery(session, preferences, capture, tab, recovery_dir())
+        let recovery = pcbcraft_engine::recovery::folder(session.config()).ok();
+        Self::create_with_recovery(session, preferences, capture, tab, recovery)
     }
 
     pub(crate) fn create_with_recovery(
@@ -2560,6 +2597,13 @@ impl App {
             recovery_offer,
             recovery_dir: recovery,
             presence_bar: presence_bar::new_presence_bar(),
+            cloud: cloud::CloudFiles::new(),
+            cloud_sent: HashMap::new(),
+            share: craft_ui::share::ShareDialog::new(),
+            cloud_save_window: false,
+            cloud_browse: false,
+            design_uid: 1,
+            cloud_open_url: None,
             browser_recovery_banner: false,
             browser_recovery_forget: false,
             sheet_text_position: None,
@@ -2656,6 +2700,14 @@ impl App {
             );
         }
     }
+    /// Pulls project, revision and checks from the session when they changed.
+    ///
+    /// # Rules
+    /// - Clears selection when the object id no longer exists.
+    /// - Autosave ticks only on a revision change.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/lib.rs
     fn refresh(&mut self) {
         self.library.refuse_installed_roots = self.browser;
         self.poll_board_check();
@@ -2760,6 +2812,7 @@ impl App {
             self.refresh();
         }
     }
+    /// Parses the command palette JSON draft and sends it through `run`.
     fn execute_palette_params(&mut self) {
         match serde_json::from_str(&self.params.clone()) {
             Ok(v) => {
@@ -2770,8 +2823,16 @@ impl App {
         }
     }
 
-    /// A list entry dragged from the library tab onto the canvas: the entry's
-    /// own path and name place a real symbol where the pointer let go.
+    /// Library drag onto the schematic: places a symbol and opens the Schematic tab.
+    ///
+    /// # Rules
+    /// - Only payloads with `kind: symbol` are accepted.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/canvas.rs
+    ///
+    /// # Do not
+    /// - Place symbols without `component.place_library`.
     fn place_dropped_library(&mut self, payload: &Value, position: Point) -> bool {
         if payload
             .get("kind")
@@ -2793,6 +2854,16 @@ impl App {
         true
     }
 
+    /// Sends one engine command from the UI and shows the outcome in the status line.
+    ///
+    /// # Rules
+    /// - Every edit goes through `Session::execute` with the app's current revision as `expected`, so a stale view is refused, not applied.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/lib.rs
+    ///
+    /// # Do not
+    /// - Change the project directly; the same command ids run from the CLI and MCP.
     fn run(&mut self, command: &str, params: Value) {
         if command == board_side::VIEW_FROM_BELOW {
             self.toggle_view_from_below();
@@ -2851,8 +2922,14 @@ impl App {
         // part new to the board follows the active layer after every command.
         self.adopt_active_layer(&known);
     }
-    /// Run a command and hand back its result object, for commands whose
-    /// answer is worth reading (a dry run, a plan, a count).
+    /// Runs one engine command, sets the status line, and returns `/result`, or null on error.
+    ///
+    /// # Rules
+    /// - Uses the same stale revision guard as `run`.
+    /// - Does not call `refresh`; callers that need an updated local copy must do that separately.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/lib.rs
     fn run_and_keep(&mut self, command: &str, params: Value) -> Value {
         let outcome = self
             .session
@@ -2873,6 +2950,16 @@ impl App {
             }
         }
     }
+    /// Runs an MCP tool by name and refreshes local project state on success.
+    ///
+    /// # Rules
+    /// - The browser build refuses tools that need disk when `browser.rs` says so.
+    ///
+    /// # Dependencies
+    /// - crates/mcp/src/lib.rs
+    ///
+    /// # Do not
+    /// - Call engine handlers directly; tools wrap the same session as the CLI.
     fn tool_call(&mut self, name: &str, args: Value) -> bool {
         if self.browser && browser::needs_desktop(name) {
             self.message = browser::refusal();
@@ -2916,18 +3003,29 @@ impl App {
     pub(crate) fn colours(&self) -> palette::ThemeColours {
         palette::palette(self.preferences.dark, self.preferences.accent)
     }
+    /// Accent colour from the active light or dark palette.
     fn accent(&self) -> Color32 {
         self.colours().accent
     }
+    /// Panel fill colour from the active theme.
     fn surface(&self) -> Color32 {
         self.colours().surface
     }
+    /// Secondary label colour from the active theme.
     fn muted(&self) -> Color32 {
         self.colours().muted
     }
+    /// Primary text colour from the active theme.
     fn ink(&self) -> Color32 {
         self.colours().ink
     }
+    /// Sets the legacy selection id and reloads property fields for it.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/selection.rs
+    ///
+    /// # Do not
+    /// - Prefer `select_subject` when the tree row must move too.
     fn select(&mut self, id: Option<Id>) {
         self.selected = id;
         self.edit.extra.clear();
@@ -2983,6 +3081,7 @@ impl App {
             self.subject_seen = now;
         }
     }
+    /// Copies position and value fields from the selected component or footprint.
     fn load_properties(&mut self) {
         if let Some(id) = self.selected {
             if let Some(c) = self.project.component(id) {
@@ -3005,6 +3104,10 @@ impl App {
             }
         }
     }
+    /// Switches the main tab, normalizes selection across schematic and board, resets the tool.
+    ///
+    /// # Rules
+    /// - `Tab::Checks` opens the bottom sheet instead of changing `tab`.
     fn change_tab(&mut self, tab: Tab) {
         if tab == Tab::Checks {
             // Checks live in the bottom sheet, not on a page of their own.
@@ -3048,6 +3151,10 @@ impl App {
     fn page_row_shown(&self, page: Id, row: &str) -> bool {
         self.layer_shown(&layers_tree::page_row_name(page, row))
     }
+    /// True when the layer name is not in the stored hidden set.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/layer_visibility.rs
     fn layer_shown(&self, name: &str) -> bool {
         !layer_visibility::hidden_contains_legacy(&self.preferences.hidden_layers, name)
     }
@@ -3069,6 +3176,16 @@ impl App {
         );
         self.board_sub_effective(&side, sub)
     }
+    /// Settings tab: stack presets, layer records, finish, thickness and substrate.
+    ///
+    /// # Rules
+    /// - Stack edits go through `run` and `tool_call` engine commands.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/lib.rs
+    ///
+    /// # Do not
+    /// - Write stackup fields on `project` without an engine command.
     fn stackup_section(&mut self, ui: &mut egui::Ui) {
         ui.label(
             egui::RichText::new(t!("board.stackup_section.board_stackup"))
@@ -3391,6 +3508,10 @@ impl App {
             self.run("board.set_machining", json!({"edge_plating": plated}));
         }
     }
+    /// Properties panel: lists mounting holes, tunes diameter, deletes through `run`.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/properties.rs
     fn holes_section(&mut self, ui: &mut egui::Ui) {
         ui.label(
             egui::RichText::new(t!("board.holes_section.mounting_holes"))
@@ -3480,6 +3601,10 @@ impl App {
         }
     }
 
+    /// Properties panel: lists fiducials, tunes size and layer, removes through `run`.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/properties.rs
     fn fiducials_section(&mut self, ui: &mut egui::Ui) {
         ui.label(
             egui::RichText::new(t!("board.fiducials_section.assembly_marks"))
@@ -3586,6 +3711,10 @@ impl App {
         }
     }
 
+    /// Rotates the selected component unit or board footprint by 90 degrees.
+    ///
+    /// # Do not
+    /// - Rotate geometry without `component.rotate` or `footprint.rotate`.
     fn rotate(&mut self) {
         if let Some(id) = self.selected {
             if let Some(c) = self.project.component(id) {
@@ -3774,6 +3903,13 @@ impl App {
         }
     }
 
+    /// Frame hook: resolves keymap chords and single-key tool arms when focus allows.
+    ///
+    /// # Rules
+    /// - Skips while a context menu, text field or preferences sheet owns the keyboard.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/keymap.rs
     fn shortcuts(&mut self, ctx: &egui::Context) {
         // An open context menu owns the keys: its arrows, letters and Esc are not app shortcuts.
         if ui_kit::menu::any_open(ctx) {
@@ -3883,6 +4019,11 @@ impl App {
         self.preferences.single_key_shortcuts
     }
 
+    /// Applies theme tokens and installs fonts on the first frame of a context.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/theme.rs
+    /// - crates/ui-egui/src/fonts.rs
     fn style(&self, ctx: &egui::Context) -> bool {
         let fonts_key = egui::Id::new("design-fonts-installed");
         let fresh = !ctx.data(|d| d.get_temp::<bool>(fonts_key).unwrap_or(false));
@@ -3898,6 +4039,7 @@ impl App {
         });
         fresh
     }
+    /// Shared side or top panel frame for the app bar and dock chrome.
     fn dock_frame(style: &egui::Style) -> egui::Frame {
         egui::Frame::side_top_panel(style).inner_margin(egui::Margin::symmetric(16, 12))
     }
@@ -3909,6 +4051,7 @@ impl App {
     /// The type scale: page title, section title, body, caption.
     const BODY: f32 = 14.0;
     const CAPTION: f32 = 12.0;
+    /// Top app bar: brand control, File, Edit, View and Help menus, optional presence.
     fn header(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("app-bar")
             .exact_size(Self::APP_BAR_HEIGHT)
@@ -4211,6 +4354,24 @@ impl App {
                                     t!("dialogs.start_home.type_a_path_or_pick.tip")
                                 },
                             );
+                            if cloud::available(self) {
+                                ui.add_space(18.0);
+                                ui.label(
+                                    egui::RichText::new(t!("cloud.section_title"))
+                                        .size(14.0)
+                                        .strong(),
+                                );
+                                if self.cloud_browse {
+                                    cloud::open_page(self, ui);
+                                } else if ui
+                                    .button(t!("cloud.browse"))
+                                    .on_hover_text(t!("cloud.browse.tip"))
+                                    .clicked()
+                                {
+                                    self.cloud_browse = true;
+                                    cloud::start(self);
+                                }
+                            }
                             if !self.browser && !self.recent_designs.is_empty() {
                                 ui.add_space(18.0);
                                 ui.label(
@@ -8548,6 +8709,9 @@ impl App {
             return;
         }
         self.webfs_frame(&ctx);
+        cloud::pump(self, &ctx);
+        cloud::conflict_modal(self, &ctx);
+        cloud::save_window(self, &ctx);
         self.file_shortcuts(&ctx);
         self.shortcuts(&ctx);
         if self.compare_open {
@@ -8664,21 +8828,6 @@ impl Drop for App {
             Err(_) => slot.discard(),
         }
     }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn recovery_dir() -> Option<std::path::PathBuf> {
-    let pointed = pcbcraft_engine::recovery::override_dir();
-    if cfg!(test) {
-        pointed
-    } else {
-        pointed.or_else(|| pcbcraft_engine::recovery::default_dir().ok())
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn recovery_dir() -> Option<std::path::PathBuf> {
-    None
 }
 
 fn recovery_slots(
