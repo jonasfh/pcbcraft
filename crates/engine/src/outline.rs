@@ -22,7 +22,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
     vec![
         CommandSpec {
             id: "board.set_shape",
-            description: "Replace the board outline with a preset shape: rectangle, rounded_rectangle, circle, ellipse, polygon, l_shape or chamfered_rectangle, sized in millimetres; the lower-left of the shape sits at the origin and cut-outs and holes stay where they are",
+            description: "Replace the board outline with a preset shape: rectangle, rounded_rectangle, circle, ellipse, polygon, l_shape or chamfered_rectangle, sized in millimetres; with no outline yet the lower-left sits at the origin, and when one exists the preset replaces it at the prior outline lower-left; cut-outs and holes stay where they are",
             input_schema: schema(
                 json!({"kind":{"type":"string","enum":["rectangle","rounded_rectangle","circle","ellipse","polygon","l_shape","chamfered_rectangle"]},"width":{"type":"number","exclusiveMinimum":0,"maximum":2000},"height":{"type":"number","exclusiveMinimum":0,"maximum":2000},"diameter":{"type":"number","exclusiveMinimum":0,"maximum":2000,"description":"circle diameter, or the corner-to-corner width of a polygon"},"radius":{"type":"number","exclusiveMinimum":0,"maximum":2000,"description":"corner radius of a rounded rectangle"},"sides":{"type":"integer","minimum":3,"maximum":60},"notch_width":{"type":"number","exclusiveMinimum":0,"maximum":2000},"notch_height":{"type":"number","exclusiveMinimum":0,"maximum":2000},"chamfer":{"type":"number","exclusiveMinimum":0,"maximum":2000,"description":"corner cut length of a chamfered rectangle"}}),
                 &["kind"],
@@ -233,6 +233,8 @@ fn segment_index(points: &[Point], segment: usize) -> Result<usize, Error> {
 /// - The ring is checked and written by `commit`, so a refused shape leaves the
 ///   design untouched.
 /// - A plain rectangle is stored as a four vertex outline like any other shape.
+/// - With no outline yet the shape sits at the origin; otherwise vertices are
+///   offset by the existing outline extent lower-left.
 fn set_shape(p: &mut Project, params: &Value) -> Result<Value, Error> {
     let a: SetShape = parse(params)?;
     let sizes = shapes::Sizes {
