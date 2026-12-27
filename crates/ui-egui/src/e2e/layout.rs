@@ -819,7 +819,7 @@ fn decoupling_placement_session() -> Result<(pcbcraft_engine::Session, u64, u64)
     let gnd = id(&s
         .execute("net.create", json!({"name":"GND"}), None)
         .map_err(|e| e.to_string())?)?;
-    for (net, a, ap, b, bp) in [(vcc, u1, "1", c1, "1"), (gnd, c1, "2", u1, "1")] {
+    for (net, a, ap, b, bp) in [(vcc, u1, "1", c1, "1"), (gnd, c1, "2", u1, "2")] {
         s.execute(
             "wire.connect",
             json!({"net":net,"from":{"component":a,"pin":ap},"to":{"component":b,"pin":bp}}),
@@ -883,25 +883,25 @@ fn a_newcomer_lets_the_app_place_a_decoupling_capacitor_next_to_its_pin() -> Res
     tap_properties(&ctx, &mut app, "button:Place by rule")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.refresh();
-    let u1_pos = app
+    let u1_pad = app
         .project
         .board
         .footprints
         .iter()
         .find(|f| f.component == u1)
-        .map(|f| f.position)
-        .ok_or("U1 is missing on the board")?;
-    let c1_pos = app
+        .and_then(|f| f.pad_position("1"))
+        .ok_or("U1 has no power pad")?;
+    let c1_pad = app
         .project
         .board
         .footprints
         .iter()
         .find(|f| f.id == c1_fp)
-        .map(|f| f.position)
-        .ok_or("C1 is missing on the board")?;
-    let dist = u1_pos.distance(c1_pos);
+        .and_then(|f| f.pad_position("1"))
+        .ok_or("C1 has no supply pad")?;
+    let dist = u1_pad.distance(c1_pad);
     assert!(
-        dist <= 3.5,
+        dist <= app.project.decoupling.max_distance_mm + 1e-3,
         "the capacitor should sit beside the power pin, not at {dist} mm: {}",
         app.message
     );

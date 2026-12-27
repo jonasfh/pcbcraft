@@ -2,7 +2,9 @@
 //! `layout.rules_for`.
 //!
 //! # Rules
-//! - Candidates stay within each rule's distance limit and on the board.
+//! - Candidates keep the satellite pad within the rule distance of the anchor pad,
+//!   stay on the board and add no design rule error.
+//! - Edge placement goes to the nearest edge of the real board outline.
 //! - Scores use `wirelength::hpwl` on the relevant net when it has two or more pads.
 //! - When no candidate passes, the command is refused with a plain reason.
 //!
@@ -17,9 +19,9 @@ use super::Error;
 use crate::wirelength;
 use pcbcraft_doc::{Component, Footprint, Id, Project};
 use pcbcraft_geom::Point;
-use pcbcraft_rules::is_tvs;
+use pcbcraft_rules::{is_ground_name, is_tvs};
 use serde_json::{Value, json};
-use std::cmp::Ordering;
+use std::collections::BTreeMap;
 
 fn round_mm(x: f64) -> f64 {
     let v = (x * 10_000.0).round() / 10_000.0;
@@ -32,6 +34,17 @@ use super::MAX_CANDIDATES;
 pub const CRYSTAL_MAX_DISTANCE_MM: f64 = 5.0;
 
 const ANGLES: [f64; 8] = [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0];
+
+/// Pad distances tried, as fractions of the rule limit: one ring at the limit
+/// alone misses every closer free spot.
+const RADII: [f64; 4] = [0.4, 0.6, 0.8, 1.0];
+
+/// Most candidates checked against the design rules and returned; each check
+/// reads the whole board.
+const CHECKED_CANDIDATES: usize = 8;
+
+/// Chord error used to turn an arced outline into edges, in millimetres.
+const OUTLINE_CHORD_ERROR_MM: f64 = 0.01;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlacementRule {
@@ -98,6 +111,13 @@ fn shared_nets(a: &Component, b: &Component) -> Vec<Id> {
     out
 }
 
+/// Shared nets that are not a return path.
+fn signal_nets(p: &Project, a: &Component, b: &Component) -> Vec<Id> {
+    let mut nets = shared_nets(a, b);
+    nets.retain(|n| !is_ground_name(&p.net_name(*n)));
+    nets
+}
+
 fn anchor_pin_on_net(anchor: &Component, net: Id) -> Result<&pcbcraft_doc::Pin, Error> {
     anchor
         .pins
@@ -151,63 +171,56 @@ struct AnchorPin {
     net: Option<Id>,
 }
 
-fn decoupling_anchor_id(p: &Project, satellite: Id) -> Result<Id, Error> {
-    let sat = p
-        .component(satellite)
-        .ok_or_else(|| Error::Invalid(format!("no component with id {satellite}")))?;
-    for other in &p.components {
-        if other.id == satellite {
-            continue;
-        }
-        if !other
-            .pins
-            .iter()
-            .any(|pin| pin.electrical_type == "power_in")
-        {
-            continue;
-        }
-        if shared_nets(sat, other).is_empty() {
-            continue;
-        }
-        return Ok(other.id);
-    }
-    Err(Error::Invalid(format!(
-        "no integrated circuit power pin shares a net with {}",
-        sat.reference
-    )))
+/// The first power input of `anchor` that sits on one of the satellite's supply nets.
+fn supply_pin<'a>(
+    p: &Project,
+    satellite: &Component,
+    anchor: &'a Component,
+) -> Option<&'a pcbcraft_doc::Pin> {
+    let nets = signal_nets(p, satellite, anchor);
+    anchor
+        .pins
+        .iter()
+        .find(|pin| pin.electrical_type == "power_in" && pin.net.is_some_and(|n| nets.contains(&n)))
 }
 
 fn decoupling_anchor(p: &Project, satellite: Id, anchor: Option<Id>) -> Result<AnchorPin, Error> {
-    let anchor_id = match anchor {
-        Some(id) => id,
-        None => decoupling_anchor_id(p, satellite)?,
+    let sat = p
+        .component(satellite)
+        .ok_or_else(|| Error::Invalid(format!("no component with id {satellite}")))?;
+    let anchor_component = match anchor {
+        Some(id) => p
+            .component(id)
+            .ok_or_else(|| Error::Invalid(format!("no component with id {id}")))?,
+        None => p
+            .components
+            .iter()
+            .find(|c| c.id != satellite && supply_pin(p, sat, c).is_some())
+            .ok_or_else(|| {
+                Error::Invalid(format!(
+                    "no integrated circuit power pin is on the supply net of {}",
+                    sat.reference
+                ))
+            })?,
     };
-    let anchor_component = p
-        .component(anchor_id)
-        .ok_or_else(|| Error::Invalid(format!("no component with id {anchor_id}")))?;
-    let anchor_fp = component_footprint(p, anchor_id)?;
-    let power_pin = anchor_component
-        .pins
-        .iter()
-        .find(|pin| pin.electrical_type == "power_in")
-        .ok_or_else(|| {
-            Error::Invalid(format!(
-                "component {} has no power_in pin for decoupling placement",
-                anchor_component.reference
-            ))
-        })?;
+    let anchor_fp = component_footprint(p, anchor_component.id)?;
+    let power_pin = supply_pin(p, sat, anchor_component).ok_or_else(|| {
+        Error::Invalid(format!(
+            "component {} has no power_in pin on the supply net of {}",
+            anchor_component.reference, sat.reference
+        ))
+    })?;
     let pin_point = anchor_fp.pad_position(&power_pin.number).ok_or_else(|| {
         Error::Invalid(format!(
             "pin {} of {} is not placed",
             power_pin.number, anchor_component.reference
         ))
     })?;
-    let net = power_pin.net;
     Ok(AnchorPin {
-        component: anchor_id,
+        component: anchor_component.id,
         pin_number: power_pin.number.clone(),
         point: pin_point,
-        net,
+        net: power_pin.net,
     })
 }
 
@@ -221,7 +234,7 @@ fn infer_ic_anchor(p: &Project, satellite: &Component) -> Result<AnchorPin, Erro
         if !ic {
             continue;
         }
-        if let Some(net) = shared_nets(satellite, other).into_iter().next() {
+        if let Some(net) = signal_nets(p, satellite, other).into_iter().next() {
             let fp = component_footprint(p, other.id)?;
             let pin = anchor_pin_on_net(other, net)?;
             let pt = fp.pad_position(&pin.number).ok_or_else(|| {
@@ -267,7 +280,7 @@ fn esd_anchor(p: &Project, satellite: &Component, anchor: Option<Id>) -> Result<
                 connector.reference
             )));
         }
-        let nets = shared_nets(satellite, connector);
+        let nets = signal_nets(p, satellite, connector);
         let net = *nets.first().ok_or_else(|| {
             Error::Invalid(format!(
                 "{} and {} share no net for ESD placement",
@@ -290,7 +303,7 @@ fn esd_anchor(p: &Project, satellite: &Component, anchor: Option<Id>) -> Result<
         });
     }
     for connector in p.components.iter().filter(|c| c.kind == "connector") {
-        let nets = shared_nets(satellite, connector);
+        let nets = signal_nets(p, satellite, connector);
         let Some(net) = nets.first() else {
             continue;
         };
@@ -332,7 +345,7 @@ fn crystal_anchor(
         let anchor_component = p
             .component(anchor_id)
             .ok_or_else(|| Error::Invalid(format!("no component with id {anchor_id}")))?;
-        let nets = shared_nets(satellite, anchor_component);
+        let nets = signal_nets(p, satellite, anchor_component);
         let net = *nets.first().ok_or_else(|| {
             Error::Invalid(format!(
                 "{} and {} share no net for crystal placement",
@@ -357,64 +370,196 @@ fn crystal_anchor(
     infer_ic_anchor(p, satellite)
 }
 
+/// Error findings per check code. Moving a part changes which objects a
+/// finding names, so candidates are judged by how many of each code there are.
+fn error_counts(p: &Project) -> BTreeMap<&'static str, usize> {
+    let mut counts = BTreeMap::new();
+    for f in pcbcraft_rules::drc(p)
+        .iter()
+        .filter(|f| f.severity == "error")
+    {
+        *counts.entry(f.code).or_insert(0) += 1;
+    }
+    counts
+}
+
+/// The errors of the board without the satellite, the most a candidate may show.
+fn errors_without(p: &Project, satellite: Id) -> BTreeMap<&'static str, usize> {
+    let mut bare = p.clone();
+    bare.board.footprints.retain(|f| f.component != satellite);
+    error_counts(&bare)
+}
+
+/// True when the satellite at `centre` adds no error outside `ignored`.
+fn clear_at(
+    p: &Project,
+    satellite: Id,
+    centre: Point,
+    allowed: &BTreeMap<&'static str, usize>,
+    ignored: Option<&str>,
+) -> bool {
+    let mut trial = p.clone();
+    for f in &mut trial.board.footprints {
+        if f.component == satellite {
+            f.position = centre;
+        }
+    }
+    error_counts(&trial)
+        .iter()
+        .all(|(code, n)| Some(*code) == ignored || *n <= allowed.get(code).copied().unwrap_or(0))
+}
+
 fn candidates_around(
     p: &Project,
     satellite: Id,
     anchor: &AnchorPin,
     max_dist: f64,
-    score_net: Option<Id>,
 ) -> Result<Vec<Value>, Error> {
+    let fp = component_footprint(p, satellite)?;
+    let pad = fp
+        .pads
+        .iter()
+        .find(|pad| pad.net.is_some() && pad.net == anchor.net)
+        .ok_or_else(|| {
+            Error::Invalid("the part has no pad on the net it shares with the anchor".into())
+        })?;
+    let at_pad = fp.pad_world_position(pad);
+    let offset = Point::new(at_pad.x - fp.position.x, at_pad.y - fp.position.y);
     let mut raw = Vec::new();
-    for angle in ANGLES {
-        let rad = angle.to_radians();
-        let dx = max_dist * rad.cos();
-        let dy = max_dist * rad.sin();
-        let centre = Point::new(anchor.point.x + dx, anchor.point.y + dy);
-        if !satellite_on_board_at(p, satellite, centre) {
-            continue;
+    for part in RADII {
+        let dist = max_dist * part;
+        for angle in ANGLES {
+            let rad = angle.to_radians();
+            let centre = Point::new(
+                round_mm(anchor.point.x + dist * rad.cos() - offset.x),
+                round_mm(anchor.point.y + dist * rad.sin() - offset.y),
+            );
+            if !satellite_on_board_at(p, satellite, centre) {
+                continue;
+            }
+            let landed = Point::new(centre.x + offset.x, centre.y + offset.y);
+            let hpwl = anchor
+                .net
+                .map(|n| net_hpwl_with_satellite_at(p, n, satellite, centre));
+            raw.push((centre, landed.distance(anchor.point), hpwl));
         }
-        let dist = centre.distance(anchor.point);
-        if dist > max_dist + 1e-6 {
-            continue;
-        }
-        let hpwl = score_net.map(|n| net_hpwl_with_satellite_at(p, n, satellite, centre));
-        raw.push((centre, dist, hpwl));
-    }
-    if raw.is_empty() {
-        return Err(Error::Invalid(
-            "No position meets the rule distance and keeps the part on the board.".into(),
-        ));
     }
     let min_hpwl = raw
         .iter()
         .filter_map(|(_, _, h)| *h)
         .fold(f64::INFINITY, f64::min);
-    let mut candidates: Vec<Value> = raw
+    let mut scored: Vec<(f64, f64, Point)> = raw
         .into_iter()
         .map(|(centre, dist, hpwl)| {
-            let score = if let Some(h) = hpwl {
-                if min_hpwl.is_finite() && min_hpwl > 0.0 {
-                    round_mm(h / min_hpwl)
-                } else {
-                    0.0
-                }
-            } else {
-                round_mm(dist / max_dist)
+            let score = match hpwl {
+                Some(h) if min_hpwl.is_finite() && min_hpwl > 0.0 => round_mm(h / min_hpwl),
+                Some(_) => 0.0,
+                None => round_mm(dist / max_dist),
             };
+            (score, dist, centre)
+        })
+        .collect();
+    scored.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let allowed = errors_without(p, satellite);
+    let candidates: Vec<Value> = scored
+        .into_iter()
+        .filter(|(_, _, centre)| clear_at(p, satellite, *centre, &allowed, None))
+        .take(CHECKED_CANDIDATES.min(MAX_CANDIDATES))
+        .map(|(score, dist, centre)| {
             json!({
-                "position": {"x": round_mm(centre.x), "y": round_mm(centre.y)},
+                "position": {"x": centre.x, "y": centre.y},
                 "score": score,
                 "distance_mm": round_mm(dist),
             })
         })
         .collect();
-    candidates.sort_by(|a, b| {
-        let sa = a["score"].as_f64().unwrap_or(f64::INFINITY);
-        let sb = b["score"].as_f64().unwrap_or(f64::INFINITY);
-        sa.partial_cmp(&sb).unwrap_or(Ordering::Equal)
-    });
-    candidates.truncate(MAX_CANDIDATES);
+    if candidates.is_empty() {
+        return Err(Error::Invalid(
+            "No position meets the rule distance, stays on the board and clears other parts and copper."
+                .into(),
+        ));
+    }
     Ok(candidates)
+}
+
+/// The board outline as a ring of corners.
+fn outline_ring(p: &Project) -> Vec<Point> {
+    let ring = p.board.edge_ring(OUTLINE_CHORD_ERROR_MM);
+    if ring.len() >= 3 {
+        return ring;
+    }
+    let (w, h) = (p.board.width, p.board.height);
+    vec![
+        Point::new(0.0, 0.0),
+        Point::new(w, 0.0),
+        Point::new(w, h),
+        Point::new(0.0, h),
+    ]
+}
+
+fn edge_name(normal: Point) -> &'static str {
+    const ALONG: f64 = 0.999;
+    if normal.x < -ALONG {
+        "left"
+    } else if normal.x > ALONG {
+        "right"
+    } else if normal.y < -ALONG {
+        "bottom"
+    } else if normal.y > ALONG {
+        "top"
+    } else {
+        "edge"
+    }
+}
+
+/// Moves that put the connector's copper on an outline edge, nearest first.
+fn edge_moves(p: &Project, fp: &Footprint) -> Vec<(f64, Point, &'static str)> {
+    let pads: Vec<(Point, f64)> = fp
+        .pads
+        .iter()
+        .map(|pad| (fp.pad_world_position(pad), pad.bounding_radius()))
+        .collect();
+    let ring = outline_ring(p);
+    let next = || ring.iter().cycle().skip(1);
+    let area: f64 = ring
+        .iter()
+        .zip(next())
+        .map(|(a, b)| a.x * b.y - b.x * a.y)
+        .sum();
+    let turn = if area >= 0.0 { 1.0 } else { -1.0 };
+    let mut moves = Vec::new();
+    for (a, b) in ring.iter().zip(next()) {
+        let length = a.distance(*b);
+        if length < 1e-9 {
+            continue;
+        }
+        let along = Point::new((b.x - a.x) / length, (b.y - a.y) / length);
+        let out = Point::new(along.y * turn, -along.x * turn);
+        // The pad reaching furthest towards this edge is the one that touches it.
+        let Some((reach, foot)) = pads
+            .iter()
+            .map(|(c, radius)| {
+                let (dx, dy) = (c.x - a.x, c.y - a.y);
+                (
+                    dx * out.x + dy * out.y + radius,
+                    dx * along.x + dy * along.y,
+                )
+            })
+            .max_by(|x, y| x.0.total_cmp(&y.0))
+        else {
+            continue;
+        };
+        if foot < 0.0 || foot > length {
+            continue;
+        }
+        let centre = Point::new(
+            round_mm(fp.position.x - reach * out.x),
+            round_mm(fp.position.y - reach * out.y),
+        );
+        moves.push((reach.abs(), centre, edge_name(out)));
+    }
+    moves.sort_by(|a, b| a.0.total_cmp(&b.0));
+    moves
 }
 
 fn edge_candidates(p: &Project, satellite: Id) -> Result<Vec<Value>, Error> {
@@ -428,59 +573,41 @@ fn edge_candidates(p: &Project, satellite: Id) -> Result<Vec<Value>, Error> {
         )));
     }
     let fp = component_footprint(p, satellite)?;
-    let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::MAX, f64::MAX, 0.0_f64, 0.0_f64);
-    for pad in &fp.pads {
-        let Some(center) = fp.pad_position(&pad.number) else {
-            continue;
-        };
-        let radius = pad.bounding_radius();
-        min_x = min_x.min(center.x - radius);
-        min_y = min_y.min(center.y - radius);
-        max_x = max_x.max(center.x + radius);
-        max_y = max_y.max(center.y + radius);
-    }
-    if min_x > max_x {
+    if fp.pads.is_empty() {
         return Err(Error::Invalid(
             "that connector has no copper to place against a board edge".into(),
         ));
     }
-    let edges = [
-        ("left", 0.0 - min_x, 0.0_f64),
-        ("right", p.board.width - max_x, 0.0),
-        ("bottom", 0.0, 0.0 - min_y),
-        ("top", 0.0, p.board.height - max_y),
-    ];
-    let mut candidates = Vec::new();
-    for (name, sx, sy) in edges {
-        if sx.abs() < 1e-9 && sy.abs() < 1e-9 {
-            continue;
-        }
-        let centre = Point::new(fp.position.x + sx, fp.position.y + sy);
-        if !satellite_on_board_at(p, satellite, centre) {
-            continue;
-        }
-        candidates.push(json!({
-            "position": {"x": round_mm(centre.x), "y": round_mm(centre.y)},
-            "score": round_mm(0.0),
-            "distance_mm": round_mm(0.0),
-            "edge": name,
-        }));
-    }
-    if candidates.is_empty() {
+    let moves = edge_moves(p, fp);
+    // Round-off of the stored position, in millimetres.
+    if moves.first().is_some_and(|(shift, ..)| *shift < 1e-3) {
         return Err(Error::Invalid(
-            "This connector is already flush on every board edge, so nothing moved.".into(),
+            "This connector is already on its nearest board edge, so nothing moved.".into(),
         ));
     }
-    candidates.sort_by(|a, b| {
-        a["edge"].as_str().cmp(&b["edge"].as_str()).then_with(|| {
-            a["position"]["x"]
-                .as_f64()
-                .unwrap_or(0.0)
-                .partial_cmp(&b["position"]["x"].as_f64().unwrap_or(0.0))
-                .unwrap_or(Ordering::Equal)
+    let allowed = errors_without(p, satellite);
+    let candidates: Vec<Value> = moves
+        .into_iter()
+        .filter(|(_, centre, _)| {
+            // Copper on the edge is the point of this rule, so that check is left out.
+            satellite_on_board_at(p, satellite, *centre)
+                && clear_at(p, satellite, *centre, &allowed, Some("board_edge"))
         })
-    });
-    candidates.truncate(MAX_CANDIDATES);
+        .take(CHECKED_CANDIDATES.min(MAX_CANDIDATES))
+        .map(|(shift, centre, name)| {
+            json!({
+                "position": {"x": centre.x, "y": centre.y},
+                "score": round_mm(shift),
+                "distance_mm": round_mm(shift),
+                "edge": name,
+            })
+        })
+        .collect();
+    if candidates.is_empty() {
+        return Err(Error::Invalid(
+            "No board edge has room for this connector clear of other parts and copper.".into(),
+        ));
+    }
     Ok(candidates)
 }
 
@@ -527,33 +654,19 @@ pub(super) fn rules_for(p: &Project, params: &Value) -> Result<Value, Error> {
         .ok_or_else(|| Error::Invalid(format!("no component with id {}", a.component)))?;
     match rule {
         PlacementRule::Decoupling => {
-            for other in &p.components {
-                if other.id == a.component {
-                    continue;
-                }
-                if !other
-                    .pins
-                    .iter()
-                    .any(|pin| pin.electrical_type == "power_in")
-                {
-                    continue;
-                }
-                if shared_nets(sat, other).is_empty() {
-                    continue;
-                }
-                return Ok(json!({
-                    "component": a.component,
-                    "reference": sat.reference,
-                    "rule": rule.name(),
-                    "anchor": other.id,
-                    "anchor_reference": other.reference,
-                    "max_distance_mm": max_mm,
-                }));
-            }
-            Err(Error::Invalid(format!(
-                "no integrated circuit power pin shares a net with {}",
-                sat.reference
-            )))
+            let anchor_pin = decoupling_anchor(p, a.component, None)?;
+            let anchor_ref = p
+                .component(anchor_pin.component)
+                .map(|c| c.reference.clone())
+                .unwrap_or_default();
+            Ok(json!({
+                "component": a.component,
+                "reference": sat.reference,
+                "rule": rule.name(),
+                "anchor": anchor_pin.component,
+                "anchor_reference": anchor_ref,
+                "max_distance_mm": max_mm,
+            }))
         }
         PlacementRule::Crystal => {
             let anchor_pin = crystal_anchor(p, sat, None)?;
@@ -616,7 +729,7 @@ pub(super) fn suggest(p: &Project, params: &Value) -> Result<Value, Error> {
         PlacementRule::Decoupling => {
             let anchor = decoupling_anchor(p, a.satellite, a.anchor)?;
             let max_dist = p.decoupling.max_distance_mm;
-            let candidates = candidates_around(p, a.satellite, &anchor, max_dist, anchor.net)?;
+            let candidates = candidates_around(p, a.satellite, &anchor, max_dist)?;
             let anchor_ref = p
                 .component(anchor.component)
                 .map(|c| c.reference.clone())
@@ -631,8 +744,7 @@ pub(super) fn suggest(p: &Project, params: &Value) -> Result<Value, Error> {
         }
         PlacementRule::Crystal => {
             let anchor = crystal_anchor(p, sat_component, a.anchor)?;
-            let candidates =
-                candidates_around(p, a.satellite, &anchor, CRYSTAL_MAX_DISTANCE_MM, anchor.net)?;
+            let candidates = candidates_around(p, a.satellite, &anchor, CRYSTAL_MAX_DISTANCE_MM)?;
             let anchor_ref = p
                 .component(anchor.component)
                 .map(|c| c.reference.clone())
@@ -648,7 +760,7 @@ pub(super) fn suggest(p: &Project, params: &Value) -> Result<Value, Error> {
         PlacementRule::Esd => {
             let anchor = esd_anchor(p, sat_component, a.anchor)?;
             let max_dist = p.esd_max_distance_mm;
-            let candidates = candidates_around(p, a.satellite, &anchor, max_dist, anchor.net)?;
+            let candidates = candidates_around(p, a.satellite, &anchor, max_dist)?;
             let anchor_ref = p
                 .component(anchor.component)
                 .map(|c| c.reference.clone())

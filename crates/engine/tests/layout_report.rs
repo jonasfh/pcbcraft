@@ -708,6 +708,174 @@ fn decoupling_capacitor_lands_within_rule_distance() -> Result<(), Error> {
             .ok_or(Error::Invalid("no distance".into()))?;
         assert!(dist <= 5.0001, "candidate too far: {dist}");
     }
+    let best = candidates[0]["position"].clone();
+    let errors = |s: &Session| {
+        pcbcraft_rules::drc(&s.project)
+            .iter()
+            .filter(|f| f.severity == "error")
+            .count()
+    };
+    let before = errors(&s);
+    s.execute(
+        "layout.place_apply",
+        json!({"component": c1, "position": best}),
+        None,
+    )?;
+    let pad = pad_distance(&s, u1, c1)?;
+    assert!(pad <= 5.0001, "the applied pads are {pad} mm apart");
+    assert!(
+        errors(&s) <= before,
+        "applying the candidate added an error"
+    );
+    Ok(())
+}
+
+/// Distance between pad 1 of two placed parts.
+fn pad_distance(s: &Session, a: u64, b: u64) -> Result<f64, Error> {
+    let pad = |component: u64| {
+        s.project
+            .board
+            .footprints
+            .iter()
+            .find(|f| f.component == component)
+            .and_then(|f| f.pad_position("1"))
+            .ok_or_else(|| Error::Invalid("no pad 1".into()))
+    };
+    Ok(pad(a)?.distance(pad(b)?))
+}
+
+#[test]
+fn a_capacitor_is_anchored_on_its_supply_net_and_not_on_ground() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, c1, 20.0, 10.0)?;
+    // U1's only power input moves to ground, which the capacitor also touches.
+    let gnd = s
+        .project
+        .nets
+        .iter()
+        .find(|n| n.name == "GND")
+        .map(|n| n.id)
+        .ok_or(Error::Invalid("no ground".into()))?;
+    for c in &mut s.project.components {
+        if c.id == u1 {
+            for p in &mut c.pins {
+                if p.number == "1" {
+                    p.net = Some(gnd);
+                }
+            }
+        }
+    }
+    let result = s.execute("layout.rules_for", json!({"component": c1}), None);
+    assert!(
+        result.is_err(),
+        "a shared ground is not a supply to decouple"
+    );
+    Ok(())
+}
+
+/// A connector on its own, placed at the given point of a 100 by 80 board.
+fn lone_connector(x: f64, y: f64) -> Result<(Session, u64), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    let j1 = s
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "J1")
+        .map(|c| c.id)
+        .ok_or(Error::Invalid("no connector".into()))?;
+    s.project.board.width = 100.0;
+    s.project.board.height = 80.0;
+    place(&mut s, u1, 40.0, 40.0)?;
+    place(&mut s, c1, 60.0, 40.0)?;
+    place(&mut s, j1, x, y)?;
+    Ok((s, j1))
+}
+
+#[test]
+fn edge_placement_takes_the_nearest_edge() -> Result<(), Error> {
+    for (x, y, edge) in [
+        (8.0, 40.0, "left"),
+        (92.0, 40.0, "right"),
+        (50.0, 8.0, "bottom"),
+        (50.0, 72.0, "top"),
+    ] {
+        let (mut s, j1) = lone_connector(x, y)?;
+        let r = s.execute(
+            "layout.place_suggest",
+            json!({"satellite": j1, "rule": "edge"}),
+            None,
+        )?["result"]
+            .clone();
+        assert_eq!(r["candidates"][0]["edge"], json!(edge), "from {x}, {y}");
+    }
+    Ok(())
+}
+
+#[test]
+fn edge_placement_follows_an_outline_that_is_not_a_rectangle() -> Result<(), Error> {
+    let (mut s, j1) = lone_connector(70.0, 45.0)?;
+    // A slanted right hand side, nearer to the connector than any square edge.
+    s.project.board.outline = Some(vec![
+        pcbcraft_geom::Point::new(0.0, 0.0),
+        pcbcraft_geom::Point::new(100.0, 0.0),
+        pcbcraft_geom::Point::new(60.0, 80.0),
+        pcbcraft_geom::Point::new(0.0, 80.0),
+    ]);
+    let r = s.execute(
+        "layout.place_suggest",
+        json!({"satellite": j1, "rule": "edge"}),
+        None,
+    )?["result"]
+        .clone();
+    let best = &r["candidates"][0];
+    assert_eq!(best["edge"], json!("edge"), "the slanted side: {r}");
+    let x = best["position"]["x"]
+        .as_f64()
+        .ok_or(Error::Invalid("no x".into()))?;
+    let y = best["position"]["y"]
+        .as_f64()
+        .ok_or(Error::Invalid("no y".into()))?;
+    // Signed distance inside the line from (100, 0) to (60, 80).
+    let inside = (200.0 - 2.0 * x - y) / 5.0_f64.sqrt();
+    assert!(
+        inside > 0.0 && inside < 5.0,
+        "the connector sits against the slanted side: {inside}"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_esd_part_is_placed_beside_its_connector_pin() -> Result<(), Error> {
+    let (mut s, j1) = lone_connector(20.0, 20.0)?;
+    let d1 = s
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "C1")
+        .map(|c| c.id)
+        .ok_or(Error::Invalid("no part".into()))?;
+    for c in &mut s.project.components {
+        if c.id == d1 {
+            c.kind = "tvs".into();
+        }
+    }
+    let r = s.execute(
+        "layout.place_suggest",
+        json!({"satellite": d1, "anchor": j1, "rule": "esd"}),
+        None,
+    )?["result"]
+        .clone();
+    let limit = r["max_distance_mm"]
+        .as_f64()
+        .ok_or(Error::Invalid("no limit".into()))?;
+    s.execute(
+        "layout.place_apply",
+        json!({"component": d1, "position": r["candidates"][0]["position"]}),
+        None,
+    )?;
+    let pad = pad_distance(&s, j1, d1)?;
+    assert!(pad <= limit + 1e-3, "the pads are {pad} mm apart");
     Ok(())
 }
 
