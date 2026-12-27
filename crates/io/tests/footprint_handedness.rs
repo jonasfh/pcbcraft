@@ -212,3 +212,23 @@ fn an_imported_board_keeps_its_handedness() -> T {
     }
     Ok(())
 }
+
+#[test]
+fn mechanical_body_rings_run_counter_clockwise_on_both_sides() -> Result<(), String> {
+    let mut s = Session::sample().map_err(|e| e.to_string())?;
+    if let Some(f) = s.project.board.footprints.first_mut() {
+        f.side = Some(pcbcraft_doc::Layer::Back);
+    }
+    let boxes = pcbcraft_io::part_boxes(&s.project);
+    assert!(boxes.len() > 1, "bodies on both sides");
+    for body in boxes {
+        let ring = &body.ring;
+        let area: f64 = ring
+            .iter()
+            .zip(ring.iter().cycle().skip(1))
+            .map(|(a, b)| a.x * b.y - b.x * a.y)
+            .sum();
+        assert!(area > 0.0, "{} runs clockwise", body.name);
+    }
+    Ok(())
+}

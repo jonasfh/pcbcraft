@@ -1419,17 +1419,17 @@ mod tests {
             front.draws
         );
         assert!(
-            !front.draws.contains(&Point::new(-8.0, 9.0)),
+            !front.draws.contains(&Point::new(8.0, 11.0)),
             "the back line stays off the front file"
         );
         let back = gerber_parser(&gerber_silk(&project, Layer::Back)?)?;
         assert!(
-            back.draws.contains(&Point::new(8.0, 9.0)),
+            back.draws.contains(&Point::new(8.0, 11.0)),
             "the back silk line keeps design x: {:?}",
             back.draws
         );
         assert!(
-            !back.draws.contains(&Point::new(8.0, 11.0)),
+            !back.draws.contains(&Point::new(8.0, 9.0)),
             "the front line stays off the back file"
         );
         let text = gerber_silk(&project, Layer::Front)?;

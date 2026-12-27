@@ -78,12 +78,13 @@ pub fn footprint_idf_names(project: &Project, fp: &Footprint) -> Result<(String,
 /// Counter-clockwise footprint-local outline ring for mechanical exports.
 pub fn footprint_local_outline(project: &Project, fp: &Footprint) -> Option<Vec<Point>> {
     let (lo, hi) = local_extent(project, fp)?;
+    // Footprint space counts y down; mechanical exports count it up.
     Some(vec![
-        Point::new(lo.x, lo.y),
-        Point::new(hi.x, lo.y),
-        Point::new(hi.x, hi.y),
-        Point::new(lo.x, hi.y),
-        Point::new(lo.x, lo.y),
+        Point::new(lo.x, -hi.y),
+        Point::new(hi.x, -hi.y),
+        Point::new(hi.x, -lo.y),
+        Point::new(lo.x, -lo.y),
+        Point::new(lo.x, -hi.y),
     ])
 }
 
@@ -144,8 +145,9 @@ pub fn part_boxes(project: &Project) -> Vec<PartBox> {
                 fp.place(local)
             })
             .collect();
-        if bottom {
-            // Mirroring flips the winding; keep the ring counter-clockwise.
+        if !bottom {
+            // Footprint space counts y down, which flips the winding; the x
+            // mirror of a bottom part flips it back.
             ring.reverse();
         }
         let (z0, z1) = if bottom {
