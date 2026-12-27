@@ -676,6 +676,14 @@ impl App {
             },
         );
         let rect = response.rect;
+        if self.tab == Tab::Pcb {
+            self.layout_board_key_id = Some(response.id);
+            if response.clicked() {
+                response.request_focus();
+            }
+        } else {
+            self.layout_board_key_id = None;
+        }
         self.canvas_rect = rect;
         let mut camera = if self.tab == Tab::Pcb {
             self.pcb

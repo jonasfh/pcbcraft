@@ -3,7 +3,9 @@
 //! # Rules
 //! - Enter calls `canvas_click` at the cursor so route tools reuse the pointer path.
 //! - Arrow keys nudge the selected footprint only when the keyboard cursor is off.
+//! - Keys act only while the board surface owns the keyboard (see `layout_board_owns_keyboard`).
 //! - Keys are ignored while a text field holds focus; the caller checks that first.
+//! - `K` and `L` follow the single-key shortcuts preference.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/canvas.rs (`snap`, `canvas_click`)
@@ -30,6 +32,9 @@ impl App {
             || self.prefs_ui.open
             || ui_kit::menu::any_open(ctx)
         {
+            return;
+        }
+        if !self.layout_board_owns_keyboard(ctx) {
             return;
         }
         let step = ctx.input(|i| self.keyboard_cursor_key_step(i));
@@ -76,15 +81,32 @@ impl App {
         }
     }
 
+    /// True when Layout-tab board keys may run (not the Layers tree or another control).
+    fn layout_board_owns_keyboard(&self, ctx: &egui::Context) -> bool {
+        if self.tree.has_focus {
+            return false;
+        }
+        let minimap = egui::Id::new("minimap-surface");
+        ctx.memory(|m| {
+            if m.has_focus(minimap) {
+                return false;
+            }
+            match m.focused() {
+                None => true,
+                Some(id) => self.layout_board_key_id.is_some_and(|board| board == id),
+            }
+        })
+    }
+
     fn keyboard_cursor_key_step(&self, i: &egui::InputState) -> Option<KeyStep> {
         if i.modifiers.ctrl || i.modifiers.alt || i.modifiers.command {
             return None;
         }
         let steps = if i.modifiers.shift { 10 } else { 1 };
-        if i.key_pressed(egui::Key::K) {
+        if self.single_key_shortcuts_enabled() && i.key_pressed(egui::Key::K) {
             return Some(KeyStep::Toggle);
         }
-        if i.key_pressed(egui::Key::L) {
+        if self.single_key_shortcuts_enabled() && i.key_pressed(egui::Key::L) {
             return Some(KeyStep::Layer);
         }
         if i.key_pressed(egui::Key::Enter) && self.key_cursor.is_some() {
@@ -110,7 +132,22 @@ impl App {
         if dx == 0 && dy == 0 {
             return None;
         }
-        Some(KeyStep::Move(dx, dy))
+        if self.key_cursor.is_some() {
+            return Some(KeyStep::Move(dx, dy));
+        }
+        if self.selected_footprint_for_nudge().is_some() {
+            return Some(KeyStep::Move(dx, dy));
+        }
+        None
+    }
+
+    fn selected_footprint_for_nudge(&self) -> Option<Id> {
+        let id = self.selected?;
+        let fp = self.project.footprint(id)?;
+        if fp.locked == Some(true) {
+            return None;
+        }
+        Some(id)
     }
 
     /// Turn the keyboard cursor on or off.
@@ -123,10 +160,10 @@ impl App {
     }
 
     fn keyboard_cursor_seed(&self) -> Point {
-        if let Some(id) = self.selected {
-            if let Some(fp) = self.project.footprint(id) {
-                return snap(fp.position);
-            }
+        if let Some(id) = self.selected
+            && let Some(fp) = self.project.footprint(id)
+        {
+            return snap(fp.position);
         }
         snap(self.pcb.center)
     }
@@ -148,15 +185,12 @@ impl App {
     }
 
     fn nudge_selected_footprint(&mut self, dx: f64, dy: f64) {
-        let Some(id) = self.selected else {
+        let Some(id) = self.selected_footprint_for_nudge() else {
             return;
         };
         let Some(fp) = self.project.footprint(id) else {
             return;
         };
-        if fp.locked == Some(true) {
-            return;
-        }
         let at = snap(Point::new(fp.position.x + dx, fp.position.y + dy));
         self.run(
             "footprint.move",
