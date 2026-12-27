@@ -17,7 +17,7 @@ Alignment holes (two sided boards), top copper, bottom copper, top and bottom fi
 
 ## Settings
 
-Only settings with a recorded source are written. Every other operation has power 0: run the test grid, then enter your values on the machine (Manufacture, Machines). The supplied marking and cleaning passes of the 60 W MOPA preset come from [the maker's article](https://blog.commarker.com/archives/49730) and are not verified on your unit. Mask sensitive areas with polyimide tape and inspect after each pass.
+Only settings with a recorded source are written. Every other operation has power 0: run the test grid, then enter your values on the machine (Manufacture, Machines). The marking and cleaning passes of the 60 W MOPA preset are confirmed in use on a 60 W unit with the 150 mm lens; they started from [the maker's article](https://blog.commarker.com/archives/49730). Copper removal, drilling, cutting and stencils need a test grid. A value you change is no longer marked as confirmed. Mask sensitive areas with polyimide tape and inspect after each pass.
 
 Drilling and cutting at this wavelength: glass epoxy tends to char and leave conductive edges, and gives off harmful fumes. Use extraction and check continuity across cut edges. Results depend on material and thickness.
 

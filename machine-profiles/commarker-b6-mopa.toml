@@ -5,7 +5,7 @@ name = "ComMarker B6 MOPA 60 W, 150 mm lens"
 kind = "laser_galvo"
 vendor = "ComMarker"
 model = "B6 MOPA"
-notes = "Galvo fiber laser with a 60 W MOPA source and the 150 mm lens. The marking and cleaning passes are supplied starting settings from https://blog.commarker.com/archives/49730 and are not verified on this unit. Every other operation needs a test grid first. Mask sensitive areas with polyimide tape. High frequency cleaning lifts oxidation without etching again. Inspect after each pass and adjust if traces become faint."
+notes = "Galvo fiber laser with a 60 W MOPA source and the 150 mm lens. The marking and cleaning passes are confirmed in use on a 60 W unit with the 150 mm lens; they started from https://blog.commarker.com/archives/49730. Every other operation needs a test grid first. Mask sensitive areas with polyimide tape. High frequency cleaning lifts oxidation without etching again. Inspect after each pass and adjust if traces become faint."
 
 [work_area]
 x = 150.0
@@ -108,7 +108,7 @@ pulse_width_ns = 200.0
 line_interval_mm = 0.05
 hatch_angle_deg = 0.0
 angle_increment_deg = 90.0
-verified = false
+verified = true
 source = "https://blog.commarker.com/archives/49730"
 
 [[laser.operation]]
@@ -133,5 +133,5 @@ pulse_width_ns = 200.0
 line_interval_mm = 0.01
 hatch_angle_deg = 0.0
 angle_increment_deg = 90.0
-verified = false
+verified = true
 source = "https://blog.commarker.com/archives/49730"

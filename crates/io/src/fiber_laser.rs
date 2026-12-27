@@ -698,10 +698,24 @@ fn test_grids(half_field: f64, machine: &MachineProfile, copper_oz: f64) -> Resu
     )
 }
 
+/// What the notes say of a row confirmed on a unit, naming the unit by the
+/// power and lens its profile records.
+fn in_use(machine: &MachineProfile) -> String {
+    match (
+        machine.laser.source_watts,
+        machine.laser.lens_options_mm.first(),
+    ) {
+        (Some(watts), Some(lens)) => {
+            format!("confirmed in use on a {watts} W unit with the {lens} mm lens, started from")
+        }
+        _ => "confirmed in use, started from".to_string(),
+    }
+}
+
 fn settings_line(machine: &MachineProfile, setting: &str) -> String {
     match sourced(machine, setting) {
         Some(r) => format!(
-            "power {}%, {} mm/s, {} kHz, {} ns, {} passes{}; starting settings from {}",
+            "power {}%, {} mm/s, {} kHz, {} ns, {} passes{}; {} {}",
             r.power_percent,
             r.speed_mm_s,
             r.frequency_khz,
@@ -709,6 +723,11 @@ fn settings_line(machine: &MachineProfile, setting: &str) -> String {
             r.passes,
             r.line_interval_mm
                 .map_or(String::new(), |v| format!(", line spacing {v} mm")),
+            if r.verified {
+                in_use(machine)
+            } else {
+                "starting settings from".to_string()
+            },
             r.source
         ),
         None => "needs a test grid; power is 0 until you set it".to_string(),
@@ -1221,6 +1240,20 @@ mod tests {
         assert_eq!(cleaning["num_passes"], 2);
         assert_eq!(cleaning["qpulse"], 200.0);
         assert_eq!(cleaning["interval"], 0.01);
+        let notes = file(&package, "laser-notes.txt")?;
+        let mut confirmed = 0;
+        for line in notes.lines() {
+            let pass = line.starts_with("  marking:") || line.starts_with("  cleaning:");
+            assert_eq!(
+                line.contains("confirmed in use on a 60 W unit with the 150 mm lens"),
+                pass,
+                "{line}"
+            );
+            confirmed += usize::from(pass);
+        }
+        // At least the cleaning pass of each face.
+        assert!(confirmed >= 2);
+        assert!(notes.contains("drill-cut: needs a test grid"));
         Ok(())
     }
 

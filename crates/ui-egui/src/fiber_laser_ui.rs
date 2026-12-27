@@ -454,5 +454,7 @@ fn operation_rows(ui: &mut egui::Ui, op: &mut LaserOperation) {
     } != before;
     if values_changed {
         op.source = ENTERED.to_owned();
+        // What was confirmed in use was the old values.
+        op.verified = false;
     }
 }

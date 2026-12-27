@@ -247,7 +247,7 @@ mod tests {
         }
         for o in &m.laser.operation {
             let supplied = o.name == "legend" || o.name == "cleaning";
-            if o.source.is_empty() == supplied || o.verified {
+            if o.source.is_empty() == supplied || o.verified != supplied {
                 return Err(format!("{} states the wrong source", o.name));
             }
         }
