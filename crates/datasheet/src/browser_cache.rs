@@ -14,6 +14,7 @@ pub const CACHE_CAP_BYTES: u64 = gate::BROWSER_PAGE_STORAGE_CAP_BYTES;
 ///
 /// # Implementations
 /// - crates/ui-egui/src/browser/datasheet_browser_store.rs
+/// - crates/datasheet/src/browser_cache.rs (`MapStore`, tests)
 pub trait StringStore {
     /// Read a value or report why the read failed.
     fn get(&self, key: &str) -> Result<Option<String>, String>;
@@ -161,6 +162,7 @@ mod tests {
 
     struct MapStore(BTreeMap<String, String>);
 
+    /// Contract: crates/datasheet/src/browser_cache.rs
     impl StringStore for MapStore {
         fn get(&self, key: &str) -> Result<Option<String>, String> {
             Ok(self.0.get(key).cloned())

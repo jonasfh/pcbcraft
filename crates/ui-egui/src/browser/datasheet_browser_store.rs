@@ -19,6 +19,7 @@ fn with_wasm_store<T>(f: impl FnOnce(&web_sys::Storage) -> Result<T, String>) ->
     f(&storage)
 }
 
+/// Contract: crates/datasheet/src/browser_cache.rs
 impl StringStore for ActiveStore {
     fn get(&self, key: &str) -> Result<Option<String>, String> {
         #[cfg(target_arch = "wasm32")]
