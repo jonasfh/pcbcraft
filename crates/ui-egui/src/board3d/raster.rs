@@ -315,41 +315,66 @@ fn make_tri(mesh: &BoardMesh, part: usize, nf: F3, look: &Look, mats: &Mats, rig
     }
 }
 
-/// Worker count for native depth bands and row shading; `band_threads` wins, else `PCBCRAFT_3D_THREADS`.
-fn raster_threads(band_threads: Option<usize>) -> usize {
+/// Explicit worker cap from `band_threads` or `PCBCRAFT_3D_THREADS`, when set.
+fn raster_thread_cap(band_threads: Option<usize>) -> Option<usize> {
     if let Some(n) = band_threads {
-        return n.max(1);
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        1
+        return Some(n.max(1));
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
         if let Ok(raw) = std::env::var("PCBCRAFT_3D_THREADS")
             && let Ok(n) = raw.parse::<usize>()
         {
-            return n.max(1);
+            return Some(n.max(1));
         }
-        rayon::current_num_threads().max(1)
     }
+    None
 }
 
-/// Run `work` on a rayon pool sized to `threads`, or serially when `threads` is one.
-fn install_raster_threads<R: Send>(threads: usize, work: impl FnOnce() -> R + Send) -> R {
+/// Worker count for native depth bands and row shading.
+fn raster_threads(band_threads: Option<usize>) -> usize {
+    raster_thread_cap(band_threads).unwrap_or_else(|| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            1
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            rayon::current_num_threads().max(1)
+        }
+    })
+}
+
+/// Run `work` in parallel: the global rayon pool by default, or a cached pool when capped.
+#[cfg(not(target_arch = "wasm32"))]
+fn run_raster_parallel<R: Send>(band_threads: Option<usize>, work: impl FnOnce() -> R + Send) -> R {
+    let threads = raster_threads(band_threads);
     if threads <= 1 {
         return work();
     }
-    #[cfg(target_arch = "wasm32")]
-    {
+    let Some(cap) = raster_thread_cap(band_threads) else {
         return work();
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let Ok(pool) = rayon::ThreadPoolBuilder::new().num_threads(threads).build() else {
+    };
+    use std::sync::{Arc, Mutex, OnceLock};
+    static CAP_POOL: OnceLock<Mutex<(usize, Option<Arc<rayon::ThreadPool>>)>> = OnceLock::new();
+    let pool = {
+        let Ok(mut slot) = CAP_POOL.get_or_init(|| Mutex::new((0, None))).lock() else {
             return work();
         };
+        if slot.0 != cap {
+            slot.0 = cap;
+            slot.1 = rayon::ThreadPoolBuilder::new()
+                .num_threads(cap)
+                .build()
+                .ok()
+                .map(Arc::new);
+        }
+        slot.1.clone()
+    };
+    if let Some(pool) = pool {
         pool.install(work)
+    } else {
+        work()
     }
 }
 
@@ -540,7 +565,6 @@ fn collect_depth_tris(
     cx: f64,
     cy: f64,
     ss: usize,
-    cull_solid_backfaces: bool,
     table: &mut Vec<(u32, F3)>,
 ) -> Vec<DepthTri> {
     let mut planned = Vec::new();
@@ -620,7 +644,7 @@ fn collect_depth_tris(
             let facing = dot(n, sub(basis.eye, a.3));
             if solid_outward {
                 // Closed solids wound outward before the mirror: the far side is never seen.
-                if cull_solid_backfaces && facing >= 0.0 {
+                if facing >= 0.0 {
                     continue;
                 }
                 if facing < 0.0 {
@@ -653,36 +677,6 @@ fn collect_depth_tris(
         }
     }
     planned
-}
-
-fn build_depth_tris(
-    scene: &Scene<'_>,
-    mesh: &BoardMesh,
-    basis: &Basis,
-    sw: usize,
-    sh: usize,
-    focal: f64,
-    cx: f64,
-    cy: f64,
-    ss: usize,
-    table: &mut Vec<(u32, F3)>,
-) -> Vec<DepthTri> {
-    collect_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, true, table)
-}
-
-fn plan_depth_tris(
-    scene: &Scene<'_>,
-    mesh: &BoardMesh,
-    basis: &Basis,
-    sw: usize,
-    sh: usize,
-    focal: f64,
-    cx: f64,
-    cy: f64,
-    ss: usize,
-    table: &mut Vec<(u32, F3)>,
-) -> Vec<DepthTri> {
-    build_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, table)
 }
 
 fn raster_depth_tris(
@@ -774,7 +768,7 @@ fn raster_depth(
     flags: &mut [u8],
     table: &mut Vec<(u32, F3)>,
 ) {
-    let planned = plan_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, table);
+    let planned = collect_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, table);
     let threads = raster_threads(band_threads);
     if threads <= 1 || sh == 0 || sw == 0 {
         raster_depth_tris(&planned, sw, depth, ids, flags, 0, sh);
@@ -789,8 +783,12 @@ fn raster_depth(
         use rayon::prelude::*;
         let band_h = sh.div_ceil(threads);
         let band_px = band_h * sw;
+        if band_px == 0 {
+            raster_depth_tris(&planned, sw, depth, ids, flags, 0, sh);
+            return;
+        }
         let planned = planned;
-        install_raster_threads(threads, || {
+        run_raster_parallel(band_threads, || {
             depth
                 .par_chunks_mut(band_px)
                 .zip(ids.par_chunks_mut(band_px))
@@ -813,7 +811,6 @@ fn raster_depth(
                         y1,
                     );
                 });
-            ()
         });
     }
 }
@@ -973,7 +970,7 @@ pub(super) fn render(
         #[cfg(not(target_arch = "wasm32"))]
         {
             use rayon::prelude::*;
-            install_raster_threads(threads, || {
+            run_raster_parallel(band_threads, || {
                 (0..h)
                     .into_par_iter()
                     .map(|y| {
@@ -1163,13 +1160,6 @@ mod mark_tests {
     #[test]
     fn backface_culling_skips_outward_faces_aimed_at_the_camera() -> Result<(), String> {
         let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
-        let board_tris = mesh
-            .parts
-            .iter()
-            .filter(|p| p.kind == PartKind::Board)
-            .map(|p| p.indices.len() / 3)
-            .sum::<usize>();
-        assert!(board_tris > 0, "the default board has solid geometry");
         let view = View3d {
             pitch: -1.45,
             dist: 80.0,
@@ -1180,6 +1170,7 @@ mod mark_tests {
             dot(basis.right, basis.right) > 0.25,
             "the camera basis stays usable below the clamped quarter turn"
         );
+        let toward_eye = unit([-basis.fwd[0], -basis.fwd[1], -basis.fwd[2]]);
         let (sw, sh) = (128usize, 128usize);
         let ss = 1usize;
         let focal = sh as f64 / 2.0 / FOV_TAN;
@@ -1205,26 +1196,55 @@ mod mark_tests {
             &mut flags,
             &mut table,
         );
-        let culled = table.len();
-        let expected = {
-            let mut alt = Vec::new();
-            build_depth_tris(&scene, &mesh, &basis, sw, sh, focal, cx, cy, ss, &mut alt).len()
-        };
-        assert_eq!(
-            culled, expected,
-            "raster_depth must plan the same triangles as build_depth_tris"
-        );
-        let uncull = {
-            let mut alt = Vec::new();
-            collect_depth_tris(
-                &scene, &mesh, &basis, sw, sh, focal, cx, cy, ss, false, &mut alt,
-            )
-            .len()
-        };
-        assert!(culled > 0, "some board solids still face the camera");
+        let mut culled_board = 0usize;
+        let mut faces_camera = 0usize;
+        for &(pi, nf) in &table {
+            let part = &mesh.parts[pi as usize];
+            if part.kind != PartKind::Board {
+                continue;
+            }
+            culled_board += 1;
+            assert!(
+                dot(nf, toward_eye) > 0.05,
+                "board solid normals left in the depth plan face the camera"
+            );
+        }
+        assert!(culled_board > 0, "some board solids still face the camera");
+        for draw in &scene.drawables {
+            let Drawable::Tris { part, slice } = *draw else {
+                continue;
+            };
+            if part.kind != PartKind::Board {
+                continue;
+            }
+            let cam: Vec<Option<V>> = slice
+                .positions
+                .iter()
+                .map(|p| {
+                    let world = flip(*p);
+                    let rel = sub(world, basis.eye);
+                    let z = dot(rel, basis.fwd);
+                    (z > NEAR).then(|| world)
+                })
+                .collect();
+            for tri in slice.indices.as_chunks::<3>().0.iter() {
+                let (Some(a), Some(b), Some(c)) = (
+                    cam[tri[0] as usize],
+                    cam[tri[1] as usize],
+                    cam[tri[2] as usize],
+                ) else {
+                    continue;
+                };
+                let n = unit(cross(sub(b, a), sub(c, a)));
+                let facing = dot(n, sub(basis.eye, a));
+                if facing >= 0.0 {
+                    faces_camera += 1;
+                }
+            }
+        }
         assert!(
-            uncull > culled,
-            "solid back faces aimed at the camera drop from the depth plan ({culled} vs {uncull} triangles)"
+            faces_camera > 0,
+            "the view still sees back faces on the board slab that culling must drop"
         );
         Ok(())
     }
