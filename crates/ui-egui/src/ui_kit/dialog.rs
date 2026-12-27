@@ -369,7 +369,7 @@ mod tests {
             primary: ("Done", "Close"),
         };
         let mut outcome = Outcome::Open;
-        ctx.run_ui(
+        let _ = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -386,7 +386,7 @@ mod tests {
         );
         assert_eq!(outcome, Outcome::Open);
         outcome = Outcome::Open;
-        ctx.run_ui(
+        let _ = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
