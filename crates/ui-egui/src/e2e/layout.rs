@@ -734,3 +734,35 @@ fn a_newcomer_nudges_a_part_with_the_arrow_keys() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_nudges_a_part_after_clicking_the_board_with_two_arrows() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Pcb);
+    app.select(Some(10));
+    let before = app
+        .project
+        .footprint(10)
+        .map(|f| f.position)
+        .ok_or("footprint 10 should exist")?;
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_at(&ctx, &mut app, app.canvas_rect.center())?;
+    layout_key(&ctx, &mut app, egui::Key::ArrowRight);
+    layout_key(&ctx, &mut app, egui::Key::ArrowRight);
+    let after = app
+        .project
+        .footprint(10)
+        .map(|f| f.position)
+        .ok_or("footprint 10 should exist")?;
+    assert!(
+        (after.x - before.x - 1.0).abs() < 0.01,
+        "two ArrowRight presses after focusing the board should move two grid steps: {:?} -> {:?}",
+        before,
+        after
+    );
+    Ok(())
+}

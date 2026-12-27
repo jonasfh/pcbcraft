@@ -681,6 +681,19 @@ impl App {
             if response.clicked() {
                 response.request_focus();
             }
+            if response.has_focus() {
+                ui.memory_mut(|m| {
+                    m.set_focus_lock_filter(
+                        response.id,
+                        egui::EventFilter {
+                            horizontal_arrows: true,
+                            vertical_arrows: true,
+                            escape: true,
+                            ..Default::default()
+                        },
+                    );
+                });
+            }
         } else {
             self.layout_board_key_id = None;
         }
