@@ -10,7 +10,7 @@ use pcbcraft_doc::{Component, Project};
 use pcbcraft_engine::Session;
 use pcbcraft_geom::Point;
 use pcbcraft_io::{
-    COPPER_THICKNESS, MeshLayers, MeshPart, PartKind, board_mesh, parts_table_csv, part_boxes,
+    COPPER_THICKNESS, MeshLayers, MeshPart, PartKind, board_mesh, part_boxes, parts_table_csv,
 };
 use serde_json::{Value, json};
 

@@ -500,15 +500,16 @@ impl App {
                     {
                         self.duplicate_selection();
                     }
-                    if !bare && secondary_button(
-                        ui,
-                        None,
-                        &t!("board.inspector.assign_footprint_in_libraries"),
-                        &t!("board.inspector.assign_footprint_in_libraries.tip"),
-                        Size::Normal,
-                        true,
-                    )
-                    .clicked()
+                    if !bare
+                        && secondary_button(
+                            ui,
+                            None,
+                            &t!("board.inspector.assign_footprint_in_libraries"),
+                            &t!("board.inspector.assign_footprint_in_libraries.tip"),
+                            Size::Normal,
+                            true,
+                        )
+                        .clicked()
                     {
                         self.open_library_collections();
                         self.library.kind = true;

@@ -1762,15 +1762,14 @@ pub(crate) fn reveal_path(env: &Env, id: Id) -> Option<(Vec<String>, String)> {
                 format!("edge/cut:{id}")
             } else if board.holes.iter().any(|h| h.id == id) {
                 format!("drills/hole:{id}")
-            } else if let Some(f) = board.footprints.iter().find(|f| f.id == id) {
+            } else {
+                let f = board.footprints.iter().find(|f| f.id == id)?;
                 if is_bare_pad(project, f.component) {
                     // A bare pad is listed under the pads of its side, not under Parts.
                     format!("{}/components/fp:{id}", side_key(f.board_side()))
                 } else {
                     format!("components/fp:{id}")
                 }
-            } else {
-                return None;
             }
         }
         TreeTab::Schematic => {
