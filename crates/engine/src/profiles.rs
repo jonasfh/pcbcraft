@@ -384,14 +384,19 @@ pub fn profile_read(p: &Project, params: &Value) -> Result<Value, String> {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProfileApplyLimits {
+    /// Target differential or single-ended impedance in ohms for the profile bus.
     #[serde(default)]
     pub impedance_ohm: Option<f64>,
+    /// Allowed pair skew budget in picoseconds when the profile defines a diff pair.
     #[serde(default)]
     pub skew_budget_ps: Option<f64>,
+    /// Maximum via stub length in millimetres written on matched net classes.
     #[serde(default)]
     pub max_stub_mm: Option<f64>,
+    /// Maximum via count per net when the profile sets a class limit.
     #[serde(default)]
     pub max_vias: Option<u32>,
+    /// Reference plane requirement: `required`, `recommended`, or `optional`.
     #[serde(default)]
     pub reference_plane: Option<String>,
 }

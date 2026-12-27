@@ -323,7 +323,7 @@ impl App {
             .cloned()
             .unwrap_or_default();
         let id = self.active_profile_id();
-        let doc = match profile_toml(id).and_then(|text| interface_profile_from_toml(text)) {
+        let doc = match profile_toml(id).and_then(interface_profile_from_toml) {
             Ok(d) => d,
             Err(_) => return,
         };
