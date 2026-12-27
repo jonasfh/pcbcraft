@@ -8,6 +8,9 @@
 //!   page of the pin or wire it was drawn from.
 //! - Deletes in a row are settled together, so a part and its wire can be
 //!   deleted in one batch.
+//! - `wire.set_point`, `wire.add_point` and `wire.split` cut back a netted end
+//!   that would sit in empty space.
+//! - `net.connect` and netlist import label any pin left without a visible join.
 //!
 //! # Dependencies
 //! - crates/doc/src/wire_follow.rs (`Project::follow_moved_pins`)
@@ -38,11 +41,16 @@ fn moves_parts(command: &str) -> bool {
 /// How the wiring is repaired after `command`, when it needs to be.
 fn repair_of(command: &str, before: &Project, after: &Project) -> Option<WiringRepair> {
     match command {
-        "object.delete" | "wire.remove_point" => Some(WiringRepair::Deleted),
-        "selection.paste"
+        "object.delete" | "wire.remove_point" | "wire.set_point" | "wire.add_point"
+        | "wire.split" => Some(WiringRepair::Deleted),
+        "net.connect"
+        | "netlist.import"
+        | "netlist.import_session"
+        | "selection.paste"
         | "object.duplicate"
         | "schematic.import_sheet"
         | "schematic.import_design_block" => Some(WiringRepair::Added),
+        "net.disconnect" => Some(WiringRepair::Deleted),
         _ => after
             .components
             .iter()
@@ -647,6 +655,129 @@ mod tests {
         s.undo()?;
         assert!(net_on(&s, r, "1").is_some());
         assert_eq!(breaks(&s), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn moving_a_wire_end_into_empty_space_leaves_nothing_loose() -> Result<(), Error> {
+        let mut s = Session::default();
+        let (r, wire, _) = wired(&mut s)?;
+        let last = points(&s, wire)?.len() - 1;
+        run(
+            &mut s,
+            "wire.set_point",
+            json!({"id":wire,"index":last,"position":{"x":99.0,"y":99.0}}),
+        )?;
+        assert_eq!(breaks(&s), 0);
+        assert!(s.project.drawn_wires.is_empty());
+        assert_eq!(net_on(&s, r, "1"), None);
+        Ok(())
+    }
+
+    #[test]
+    fn adding_a_wire_vertex_in_empty_space_is_cut_back() -> Result<(), Error> {
+        let mut s = Session::default();
+        let (_, wire, _) = wired(&mut s)?;
+        let len = points(&s, wire)?.len();
+        run(
+            &mut s,
+            "wire.add_point",
+            json!({"id":wire,"index":len,"position":{"x":99.0,"y":99.0}}),
+        )?;
+        assert_eq!(breaks(&s), 0);
+        assert_eq!(s.project.drawn_wires.len(), 1);
+        assert_eq!(points(&s, wire)?.len(), len);
+        Ok(())
+    }
+
+    #[test]
+    fn splitting_a_sound_wire_stays_sound() -> Result<(), Error> {
+        let mut s = Session::default();
+        let (_, wire, _) = wired(&mut s)?;
+        let bend = points(&s, wire)?[1];
+        run(&mut s, "wire.split", json!({"id":wire,"at":bend}))?;
+        assert_eq!(breaks(&s), 0);
+        assert_eq!(s.project.drawn_wires.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn net_connect_without_drawing_adds_a_visible_join() -> Result<(), Error> {
+        let mut s = Session::default();
+        let r = part(&mut s, 20.0, 20.0, 0)?;
+        let net = id_of(&run(&mut s, "net.create", json!({"name":"SIG"}))?)?;
+        run(
+            &mut s,
+            "net.connect",
+            json!({"net":net,"pins":[pin_of(r, "2")]}),
+        )?;
+        assert_eq!(breaks(&s), 0);
+        assert_eq!(net_on(&s, r, "2"), Some(net));
+        Ok(())
+    }
+
+    #[test]
+    fn symbol_refresh_keeps_attached_wiring_sound() -> Result<(), Error> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        fn fixture(name: &str) -> String {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../library/tests/fixtures")
+                .join(name)
+                .to_string_lossy()
+                .into_owned()
+        }
+        let folder = std::env::temp_dir().join(format!(
+            "pcbcraft-follow-refresh-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&folder).map_err(|e| Error::Invalid(e.to_string()))?;
+        let file = folder.join("amps.kicad_sym");
+        std::fs::copy(fixture("lm358.kicad_sym"), &file)
+            .map_err(|e| Error::Invalid(e.to_string()))?;
+        let mut s = Session::default();
+        let lib = "amps";
+        let lib_path = folder.to_string_lossy().to_string();
+        run(&mut s, "library.link", json!({"name":lib,"path":lib_path}))?;
+        let sym_path = format!("{lib}/amps.kicad_sym");
+        let chip = id_of(&run(
+            &mut s,
+            "component.place_library",
+            json!({"path":sym_path.clone(),"symbol":"LM358","position":{"x":20.0,"y":40.0}}),
+        )?)?;
+        let pin = pin_at(&s, chip, "1")?;
+        let at = Point::new(pin.x - 10.0, pin.y);
+        let (_, net) = port(&mut s, "3V3", at)?;
+        run(
+            &mut s,
+            "net.connect",
+            json!({"net":net,"pins":[pin_of(chip, "1")]}),
+        )?;
+        run(
+            &mut s,
+            "wire.place",
+            json!({"points":[pin, at],"pins":[pin_of(chip, "1")],"net":net}),
+        )?;
+        assert_eq!(breaks(&s), 0);
+        let text = std::fs::read_to_string(&file).map_err(|e| Error::Invalid(e.to_string()))?;
+        std::fs::write(&file, text.replace("(xy 5.08 0)", "(xy 6.08 0)"))
+            .map_err(|e| Error::Invalid(e.to_string()))?;
+        run(
+            &mut s,
+            "symbol.refresh",
+            json!({"path":sym_path,"symbol":"LM358"}),
+        )?;
+        assert_eq!(breaks(&s), 0);
+        let pin_after = pin_at(&s, chip, "1")?;
+        assert!(s.project.drawn_wires.iter().any(|w| {
+            w.net == Some(net)
+                && [w.points.first(), w.points.last()]
+                    .into_iter()
+                    .flatten()
+                    .any(|q| q.distance(pin_after) < 0.05)
+        }));
+        let _ = std::fs::remove_dir_all(&folder);
         Ok(())
     }
 }

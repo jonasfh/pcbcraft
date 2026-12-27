@@ -226,3 +226,61 @@ fn a_newcomer_opens_a_broken_drawing_and_reads_why() -> Result<(), String> {
     assert_eq!(wiring_findings(&app).len(), 3, "two loose ends and a pin");
     Ok(())
 }
+
+#[test]
+fn a_newcomer_shows_the_wire_a_wiring_finding_names() -> Result<(), String> {
+    let mut session = pcbcraft_engine::Session::default();
+    let mut run = |id: &str, params: serde_json::Value| {
+        session
+            .execute(id, params, None)
+            .map(|v| v["result"].clone())
+            .map_err(|e| e.to_string())
+    };
+    let r = run(
+        "component.add",
+        json!({"kind":"resistor","position":{"x":26.5,"y":1.0}}),
+    )?["id"]
+        .clone();
+    let net = run("net.create", json!({"name":"3V3"}))?["id"].clone();
+    run(
+        "net.connect",
+        json!({"net":net,"pins":[{"component":r,"pin":"1"}]}),
+    )?;
+    run(
+        "wire.draw",
+        json!({"net":net,"points":[{"x":22.0,"y":0.5},{"x":5.0,"y":4.5}]}),
+    )?;
+    let wire_id = session
+        .project
+        .drawn_wires
+        .first()
+        .map(|w| w.id)
+        .ok_or("the loose wire should exist")?;
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let path = dir.path().join("loose.pcbcraft");
+    pcbcraft_io::save(&session.project, &path)?;
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let file = path.to_str().ok_or("the path is text")?;
+    assert!(app.tool_call("open", json!({ "path": file })), "it opens");
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    authoring::tests::open_page(&ctx, &mut app, "Checks")?;
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    let message = wiring_findings(&app)
+        .into_iter()
+        .find(|m| m.contains("wire ends"))
+        .ok_or("a loose wire finding should be listed")?;
+    app.selected = None;
+    app.change_tab(Tab::Checks);
+    tap_id(&ctx, &mut app, &format!("button:{message}"))?;
+    assert_eq!(app.tab, Tab::Schematic, "Show opens the schematic");
+    assert_eq!(
+        app.selected,
+        Some(wire_id),
+        "Show selects the wire the finding names"
+    );
+    Ok(())
+}
