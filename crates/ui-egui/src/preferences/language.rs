@@ -136,6 +136,7 @@ impl App {
                             SegmentedStyle {
                                 full_width: false,
                                 group_name: Some(&name),
+                                ..Default::default()
                             },
                         );
                     },
@@ -219,6 +220,7 @@ impl App {
                         SegmentedStyle {
                             full_width: false,
                             group_name: Some(&name),
+                            ..Default::default()
                         },
                     );
                 });

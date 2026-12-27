@@ -58,7 +58,9 @@ impl<'a> Segment<'a> {
     }
 }
 
-/// Layout and accessibility options for [`segmented`].
+/// Layout and accessibility options for [`segmented_styled`].
+///
+/// Why: one control supports full-width filters, named radio groups, and no default selection.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SegmentedStyle<'a> {
     /// Stretch the track to the full width of the parent.
@@ -218,7 +220,7 @@ pub fn segmented_styled(
         return ui.allocate_response(Vec2::ZERO, Sense::hover());
     }
     let none = style.none_selected.unwrap_or(count);
-    let mut highlighting = *selected < count;
+    let highlighting = *selected < count;
     if highlighting {
         *selected = (*selected).min(count - 1);
         if items[*selected].disabled.is_some()
@@ -282,7 +284,7 @@ pub fn segmented_styled(
             if highlighting {
                 format!("{group_label}, {} of {}", *selected + 1, count)
             } else {
-                group_label
+                group_label.clone()
             },
         )
     });
@@ -339,7 +341,6 @@ pub fn segmented_styled(
                 let same = highlighting && i == *selected;
                 if !same || style.reselectable {
                     *selected = i;
-                    highlighting = true;
                     outer.mark_changed();
                 }
                 break;

@@ -921,6 +921,7 @@ impl App {
             SegmentedStyle {
                 full_width: true,
                 group_name: Some(group),
+                ..Default::default()
             },
         )
         .changed();

@@ -140,6 +140,7 @@ impl App {
                         SegmentedStyle {
                             full_width: false,
                             group_name: Some(&group),
+                            ..Default::default()
                         },
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

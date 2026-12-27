@@ -1093,7 +1093,8 @@ mod mark_tests {
 
     #[test]
     fn the_view_outline_band_runs_only_along_the_outer_ring() -> Result<(), String> {
-        use pcbcraft_doc::{Cutout, Point, Project};
+        use pcbcraft_doc::{Cutout, Project};
+        use pcbcraft_geom::Point;
         use pcbcraft_io::{MeshLayers, board_mesh};
         let mut project = Project::default();
         project.board.width = 40.0;

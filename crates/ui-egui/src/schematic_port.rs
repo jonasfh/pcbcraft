@@ -325,6 +325,7 @@ impl App {
                         SegmentedStyle {
                             full_width: true,
                             group_name: Some("schematic.port.direction"),
+                            ..Default::default()
                         },
                     );
                 });
