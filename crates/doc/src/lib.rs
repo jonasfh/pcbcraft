@@ -1967,7 +1967,7 @@ pub struct Layer(u8);
 
 /// The design file format version this build writes. The migration chain in
 /// the io crate reads older ones up to this.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// Maximum copper layers the document model supports.
 pub const MAX_COPPER_LAYERS: u8 = 32;
@@ -4802,6 +4802,10 @@ pub struct Project {
     /// sorted types; values are `"ok"`, `"warning"` or `"error"`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pin_matrix: BTreeMap<String, String>,
+    /// References of parts whose pads moved when an older design was brought to
+    /// format 3, so their routes need another look.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reroute_parts: Vec<String>,
     /// Free-form project metadata such as title, revision, company or notes,
     /// keyed by lower-case name and carried with the saved design.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -5269,6 +5273,7 @@ impl Default for Project {
             board: Board::default(),
             auto_sync: true,
             board_only: false,
+            reroute_parts: vec![],
             collab_seq: None,
         }
     }

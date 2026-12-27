@@ -40,6 +40,7 @@ mod mesh_material;
 mod migrate;
 mod model_preview;
 mod model_vendor_zip;
+mod orientation;
 mod parametric_body;
 mod placement_flavour;
 #[cfg(feature = "plugin-firmware-target")]
@@ -402,10 +403,9 @@ pub fn load_for_open(path: &Path) -> Result<Project, String> {
 /// # Do not
 /// - Touch the file system here; this runs in the browser build.
 pub fn load_text_for_open(text: &str) -> Result<Project, String> {
-    let root: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     // The document model reads copper layer names against the stackup itself
     // (legacy files without the naming marker keep their index-derived names).
-    let mut project: Project = serde_json::from_value(root).map_err(|e| e.to_string())?;
+    let mut project = migrate::parse_project(text)?;
     migrate_loaded_project(&mut project)?;
     Ok(project)
 }
@@ -554,7 +554,7 @@ pub fn open_document(bytes: &[u8], filename_hint: &str) -> Result<OpenKind, Stri
             file.library.validate()?;
             return Ok(OpenKind::Library(Box::new(file.library)));
         }
-        if let Ok(mut project) = serde_json::from_str::<Project>(text)
+        if let Ok(mut project) = migrate::parse_project(text)
             && migrate_loaded_project(&mut project).is_ok()
             && project.validate().is_ok()
         {
@@ -810,8 +810,8 @@ pub fn archive_project(bytes: &[u8]) -> Result<Project, String> {
     }
     let design = design.ok_or_else(|| "archive holds no design.json".to_string())?;
     let text = std::str::from_utf8(design).map_err(|_| "design.json is not UTF-8".to_string())?;
-    let project: Project =
-        serde_json::from_str(text).map_err(|e| format!("design.json is invalid: {e}"))?;
+    let project =
+        migrate::parse_project(text).map_err(|e| format!("design.json is invalid: {e}"))?;
     project
         .validate()
         .map_err(|e| format!("archived design is invalid: {e}"))?;

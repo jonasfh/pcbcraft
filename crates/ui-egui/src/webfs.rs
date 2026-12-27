@@ -150,6 +150,7 @@ impl App {
         self.change_tab(Tab::Schematic);
         self.home_open = false;
         self.message = t!("webfs.opened", name = name);
+        self.note_reroute();
     }
 
     /// Hand the design to the host as a download; false when the host saves through paths.
