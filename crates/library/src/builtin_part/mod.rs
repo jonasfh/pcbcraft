@@ -20,5 +20,5 @@ mod validate;
 pub use catalog::{BuiltinPartCatalog, BuiltinPartRow};
 pub use data::{builtin_part_ids, load_builtin_part};
 pub use generate::{GeneratedBuiltinPart, generate_builtin_part};
-pub use parse::{parse_builtin_part, BuiltinPartDocument};
+pub use parse::{BuiltinPartDocument, parse_builtin_part};
 pub use validate::validate_builtin_part;

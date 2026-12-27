@@ -1,6 +1,5 @@
 //! Catalog of embedded cited parts for listings and the Library dock.
 use super::data::load_builtin_part;
-use super::parse::BuiltinPartDocument;
 use crate::listing::{Category, Lifecycle, ListingSource, PartListing};
 use serde::Deserialize;
 use std::sync::OnceLock;

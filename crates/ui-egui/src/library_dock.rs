@@ -17,8 +17,8 @@
 use super::*;
 use crate::library_builtin;
 use crate::library_dock_series::SeriesRow;
-use pcbcraft_library::BuiltinPartRow;
 use crate::library_workspace::Active;
+use pcbcraft_library::BuiltinPartRow;
 use pcbcraft_library::passive_series::PassiveKind;
 use pcbcraft_library::sources::PartResult;
 use pcbcraft_library::{FootprintDefinition, SymbolDefinition};

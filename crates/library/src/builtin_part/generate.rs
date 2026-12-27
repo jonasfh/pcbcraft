@@ -33,7 +33,12 @@ pub fn generate_builtin_part(
         LandPatternDensity::Nominal,
         &params,
     )?;
-    let symbol = symbol_for(&doc.part.mpn, &footprint_name, &doc.part.reference_prefix, pkg)?;
+    let symbol = symbol_for(
+        &doc.part.mpn,
+        &footprint_name,
+        &doc.part.reference_prefix,
+        pkg,
+    )?;
     let map = auto_fill(&symbol, &footprint);
     let findings = validate_pin_pad_map(&symbol, &footprint, &map);
     if !findings.is_empty() {
@@ -60,7 +65,10 @@ fn footprint_name_for(mpn: &str, pkg: &BuiltinPackageRecord) -> String {
     format!("{mpn}_{slug}")
 }
 
-fn land_pattern_params(name: &str, pkg: &BuiltinPackageRecord) -> Result<LandPatternParams, String> {
+fn land_pattern_params(
+    name: &str,
+    pkg: &BuiltinPackageRecord,
+) -> Result<LandPatternParams, String> {
     Ok(LandPatternParams {
         name: name.to_owned(),
         description: String::new(),
@@ -92,7 +100,12 @@ fn symbol_for(
     let rows = left.max(1);
     let mut pins = Vec::with_capacity(count);
     for (i, record) in pkg.pin.iter().take(left).enumerate() {
-        pins.push(symbol_pin(record, -(HALF_WIDTH + GRID), i as f64 * GRID, 0.0));
+        pins.push(symbol_pin(
+            record,
+            -(HALF_WIDTH + GRID),
+            i as f64 * GRID,
+            0.0,
+        ));
     }
     for (i, record) in pkg.pin.iter().skip(left).take(right).enumerate() {
         pins.push(symbol_pin(
@@ -118,7 +131,7 @@ fn symbol_for(
             layer: String::new(),
         },
     }];
-  Ok(SymbolDefinition {
+    Ok(SymbolDefinition {
         name: mpn.to_owned(),
         reference: prefix.to_owned(),
         value: mpn.to_owned(),

@@ -1,8 +1,8 @@
 //! Pin tables and pad layouts of the built-in AVR parts, typed from the cited datasheet figures.
 use pcbcraft_library::{
-    FootprintPad, GeneratedBuiltinPart, LandPatternDensity, LandPatternParams,
-    auto_fill, generate_builtin_part, generate_footprint, load_builtin_part,
-    parse_builtin_part, validate_builtin_part, validate_pin_pad_map,
+    FootprintPad, GeneratedBuiltinPart, LandPatternDensity, LandPatternParams, auto_fill,
+    generate_builtin_part, generate_footprint, load_builtin_part, parse_builtin_part,
+    validate_builtin_part, validate_pin_pad_map,
 };
 
 fn make(id: &str, package: &str) -> Result<GeneratedBuiltinPart, String> {
@@ -64,9 +64,7 @@ fn check_all_packages(id: &str) -> Result<(), String> {
 }
 
 // 2586Q-AVR-08/2013, figure 1-1, page 2.
-const ATTINY85: [&str; 8] = [
-    "PB5", "PB3", "PB4", "GND", "PB0", "PB1", "PB2", "VCC",
-];
+const ATTINY85: [&str; 8] = ["PB5", "PB3", "PB4", "GND", "PB0", "PB1", "PB2", "VCC"];
 
 // DS40002061B, figure 1-1, 28 SPDIP, page 12.
 const ATMEGA328P_DIP: [&str; 28] = [

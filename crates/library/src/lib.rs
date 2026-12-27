@@ -98,6 +98,11 @@ pub mod service_api;
 pub mod service_client;
 pub mod starter_models;
 pub mod vendor_fields;
+pub use builtin_part::{
+    BuiltinPartCatalog, BuiltinPartDocument, BuiltinPartRow, GeneratedBuiltinPart,
+    builtin_part_ids, generate_builtin_part, load_builtin_part, parse_builtin_part,
+    validate_builtin_part,
+};
 pub use connector_parametric::{
     ConnectorParametricSpec, PARAMETRIC_MODEL_PATH, body_fits_courtyard, housing_length_mm,
 };
@@ -105,11 +110,6 @@ pub use connector_series_data::{ConnectorSeriesSpec, series_spec};
 pub use connector_series_generate::{
     ConnectorFieldError, ConnectorSeriesOptions, GeneratedConnectorPart, generate_connector_part,
     pin1_position,
-};
-pub use builtin_part::{
-    BuiltinPartCatalog, BuiltinPartDocument, BuiltinPartRow, GeneratedBuiltinPart,
-    builtin_part_ids, generate_builtin_part, load_builtin_part, parse_builtin_part,
-    validate_builtin_part,
 };
 pub use datasheet::{
     DEFAULT_CACHE_CAP_BYTES, DatasheetCache, DatasheetError, DatasheetTransport, FetchAnswer,

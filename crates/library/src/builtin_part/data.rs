@@ -1,5 +1,5 @@
 //! Embedded cited part TOML shipped with the library crate.
-use super::parse::{parse_builtin_part, BuiltinPartDocument};
+use super::parse::{BuiltinPartDocument, parse_builtin_part};
 use super::validate::validate_builtin_part;
 
 struct BuiltinPartEntry {

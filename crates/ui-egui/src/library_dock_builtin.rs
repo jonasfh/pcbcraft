@@ -12,9 +12,7 @@
 //! - Offer a package the part file does not list.
 use crate::ui_kit::button::{self, Size};
 use crate::{App, Tab, fonts, t};
-use pcbcraft_library::{
-    BuiltinPartCatalog, generate_builtin_part, load_builtin_part,
-};
+use pcbcraft_library::{BuiltinPartCatalog, generate_builtin_part, load_builtin_part};
 use serde_json::json;
 
 /// What the person chose for the open cited part.
@@ -60,7 +58,10 @@ impl BuiltinPartState {
 
 impl App {
     /// Cited microcontroller rows matching the search.
-    pub(crate) fn dock_builtin_parts_wanted(&self, query: &str) -> Vec<pcbcraft_library::BuiltinPartRow> {
+    pub(crate) fn dock_builtin_parts_wanted(
+        &self,
+        query: &str,
+    ) -> Vec<pcbcraft_library::BuiltinPartRow> {
         if self.dock.tag.is_some() {
             return Vec::new();
         }
