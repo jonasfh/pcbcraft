@@ -97,7 +97,7 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
         LandStyle::Quad => {
             let thermal = land.thermal_size_mm;
             let perimeter = if thermal > 0.0 {
-                if count < 5 || (count - 1) % 4 != 0 {
+                if count < 5 || !(count - 1).is_multiple_of(4) {
                     return wrong_count();
                 }
                 count - 1
