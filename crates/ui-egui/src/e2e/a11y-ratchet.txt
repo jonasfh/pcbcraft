@@ -11,7 +11,6 @@ colour-only | Pcb | 0 | #88 decorative toolbar icons are hidden from the tree
 focus-order | Pcb | 35 | #922 first measured count, lower it as controls are fixed
 duplicate-name | Board3d | 15 | #920 same twin layer list
 focus-order | Board3d | 31 | #922 first measured count, lower it as controls are fixed
-focus-order | Rules | 5 | #922 first measured count, lower it as controls are fixed
 colour-only | Checks | 0 | #88 decorative toolbar icons are hidden from the tree
 focus-order | Checks | 28 | #922 first measured count, lower it as controls are fixed
 focus-order | Settings | 5 | #922 first measured count, lower it as controls are fixed
