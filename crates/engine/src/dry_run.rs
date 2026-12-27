@@ -2,14 +2,14 @@
 //!
 //! Context: the assistant gate shows what a batch would change before the user allows it, and
 //! squashes everything one message changed into a single undo step. Both live beside `batch()`
-//! in `lib.rs` and use the same `run()`.
+//! in `lib.rs` and use the same `apply_edits()`.
 //! Rules: a dry run never touches the session (revision, project, undo, redo and `next_id` stay);
 //! lists are bounded at `LIST_LIMIT` entries with the overflow counted in `more`.
 //! The summary also carries what the review card shows: counts per kind, new net names, new
 //! track length, untouched objects and the saved size before and after.
 //! Do not: turn `squash_undo_since` into a tool; outside agents must not rewrite history.
 
-use super::{Command, Error, Session, run};
+use super::{Command, Error, Session, apply_edits};
 use pcbcraft_doc::Project;
 use serde::Serialize;
 use serde_json::Value;
