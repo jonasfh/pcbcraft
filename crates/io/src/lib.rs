@@ -10821,8 +10821,8 @@ mod tests {
         );
         assert_eq!(
             export.text.matches("MANIFOLD_SOLID_BREP(").count(),
-            8,
-            "board solid, pad solids, R1 box, and the vendor solid for R2"
+            7,
+            "board solid, four pad solids, the R1 box, and the vendor solid embedded for R2"
         );
         let matrix = model_matrix(
             &model,
