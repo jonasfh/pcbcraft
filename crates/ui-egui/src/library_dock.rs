@@ -1531,7 +1531,7 @@ impl App {
                     meta = format!("{meta} \u{b7} {extra}");
                 }
                 let licence_name = credit.split(". ").next().unwrap_or_default();
-                let imported = from_open && self.online_part_imported(&p.sku, &p.mpn, def.as_ref());
+                let imported = from_open && self.online_part_imported(&p.sku, &p.mpn, def);
                 CardFacts {
                     name: p.mpn.clone(),
                     what: own.unwrap_or_else(|| {
