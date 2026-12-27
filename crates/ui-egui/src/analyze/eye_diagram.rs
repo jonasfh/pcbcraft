@@ -88,6 +88,15 @@ impl EyeState {
     }
 }
 
+/// The verdict in the reader's language.
+fn verdict(passed: bool) -> String {
+    if passed {
+        t!("analyze.eye.pass").to_string()
+    } else {
+        t!("analyze.eye.fail").to_string()
+    }
+}
+
 fn prbs_labels() -> [String; 4] {
     PRBS_ORDERS.map(|o| format!("PRBS{o}"))
 }
@@ -216,7 +225,7 @@ impl App {
                     ui.horizontal(|ui| {
                         let status = t!(
                             "analyze.eye.status",
-                            label = out.status_label,
+                            label = verdict(out.passed),
                             height = format!("{:.3}", out.eye_height_v),
                             width = format!("{:.0}", out.eye_width_ui * 100.0)
                         );
@@ -336,16 +345,16 @@ impl App {
                 Some(result_tip.as_str()),
                 None,
                 |ui| {
-                    ui.label(fonts::strong(out.status_label).color(tokens.text));
+                    ui.label(fonts::strong(&verdict(out.passed)).color(tokens.text));
                 },
             );
             ui.add_space(theme::SPACE[1]);
             ui.label(fonts::section_caption(t!("analyze.eye.props.estimate")).color(tokens.muted));
-            ui.label(fonts::caption(out.method_text).color(tokens.text));
+            ui.label(fonts::caption(t!("analyze.eye.method")).color(tokens.text));
             ui.add_space(4.0);
-            ui.label(fonts::caption(out.uncertainty_text).color(tokens.muted));
+            ui.label(fonts::caption(t!("analyze.eye.uncertainty")).color(tokens.muted));
             ui.add_space(4.0);
-            ui.label(fonts::caption(out.mask.method).color(tokens.muted));
+            ui.label(fonts::caption(t!("analyze.eye.mask_source")).color(tokens.muted));
         } else if let Some(err) = &self.analyze.eye.error {
             ui.label(fonts::caption(err).color(tokens.gold));
         } else {

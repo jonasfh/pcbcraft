@@ -245,7 +245,8 @@ pub fn eye_estimate(input: &EyeEstimateInput) -> Result<EyeEstimateOutput, Error
         waveform: wave.clone(),
         samples_per_ui: spu,
     })?;
-    let mask = usb_high_speed_teaching_mask(swing * loss_scale)?;
+    // Sized from the transmitted swing: a limit must not shrink with the signal.
+    let mask = usb_high_speed_teaching_mask(swing)?;
     let passed = fold.eye_height >= mask.height_min_v && fold.eye_width_ui >= mask.width_min_ui;
     let status_label = if passed { "Pass" } else { "Fail" };
     let density = fold_density(&wave, spu, spu, 48)?;
@@ -301,13 +302,16 @@ mod tests {
     #[test]
     fn eye_pass_fail_with_uncertainty_text() -> Result<(), Error> {
         let short = eye_estimate(&usb_input(30.0))?;
-        let long = eye_estimate(&usb_input(800.0))?;
+        let mut lossy = usb_input(2000.0);
+        lossy.bit_rate_hz = 10.0e9;
+        let long = eye_estimate(&lossy)?;
         assert!(!short.uncertainty_text.is_empty());
-        assert!(short.eye_height_v >= long.eye_height_v);
-        if short.passed && !long.passed {
-            assert_eq!(short.status_label, "Pass");
-            assert_eq!(long.status_label, "Fail");
-        }
+        assert!(short.eye_height_v > long.eye_height_v);
+        assert_eq!(short.mask.height_min_v, long.mask.height_min_v);
+        assert!(short.passed, "height {}", short.eye_height_v);
+        assert!(!long.passed, "height {}", long.eye_height_v);
+        assert_eq!(short.status_label, "Pass");
+        assert_eq!(long.status_label, "Fail");
         Ok(())
     }
 
