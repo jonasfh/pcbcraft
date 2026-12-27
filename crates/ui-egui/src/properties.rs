@@ -676,7 +676,10 @@ mod kind_name_tests {
     fn every_part_kind_has_a_readable_name() {
         for kind in pcbcraft_doc::COMPONENT_KIND_SLUGS {
             let name = kind_name(kind);
-            assert!(!name.contains('_') && !name.contains("kind."), "{kind}: {name}");
+            assert!(
+                !name.contains('_') && !name.contains("kind."),
+                "{kind}: {name}"
+            );
             assert!(
                 name.chars().next().is_some_and(char::is_uppercase),
                 "{kind}: {name}"
