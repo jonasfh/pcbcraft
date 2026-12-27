@@ -217,7 +217,7 @@ fn mask_openings(p: &Project, side: Layer) -> Result<Region, String> {
             if !gerber::pad_on_side(fp, pad, side) {
                 continue;
             }
-            let shape = vec![vec![pad_ring(fp, pad)]];
+            let shape = [vec![pad_ring(fp, pad)]];
             let grown = poly::offset(&shape, margin)
                 .ok_or_else(|| "a mask opening is out of range".to_string())?;
             pieces.extend(grown);
@@ -256,7 +256,7 @@ fn paste(p: &Project, side: Layer, reduction_pct: f64) -> Result<Vec<Ring>, Stri
             if !gerber::pad_on_side(fp, pad, side) || !gerber::pad_is_smd(pad) {
                 continue;
             }
-            let shape = vec![vec![pad_ring(fp, pad)]];
+            let shape = [vec![pad_ring(fp, pad)]];
             let grown = poly::offset(&shape, margin)
                 .ok_or_else(|| "a paste opening is out of range".to_string())?;
             let centre = fp.pad_world_position(pad);
@@ -420,7 +420,7 @@ fn rivet_checks(p: &Project, rivet: &Rivet<'_>, clearance_mm: f64) -> Vec<String
                 via.diameter
             ));
         }
-        let footprint = vec![poly::circle(via.position, extent / 2.0)];
+        let footprint = [poly::circle(via.position, extent / 2.0)];
         if !poly::intersect(&footprint, &surface).is_empty() {
             out.push(format!(
                 "{name}: the via is in a surface pad, where a rivet does not work. Move the via off the pad."
@@ -880,7 +880,7 @@ pub fn fiber_laser_package(
         .iter()
         .map(|c| poly::circle(c.center, c.radius))
         .collect();
-    let board = poly::difference(&vec![vec![outline]], &cutouts);
+    let board = poly::difference(&[vec![outline]], &cutouts);
     let top = Frame {
         centre: Point::new((low.x + high.x) / 2.0, (low.y + high.y) / 2.0),
         half_field: field / 2.0,
