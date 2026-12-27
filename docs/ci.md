@@ -48,7 +48,7 @@ A skipped job does not fail it.
 | Stage | Job | Command | What it enforces |
 | --- | --- | --- | --- |
 | 0 | Changes | a shell step | Decides which of the other jobs run |
-| 1 | Lint | `cargo xtask lint` (add `--json` for a per-step result array), then on pull requests `cargo xtask changeset require` | No committed conflict markers, every workflow file parses and every `needs:` names a job, the CI/CD pipeline contract (`ci-contract`, issue #41), rustfmt, workspace lint policy, crate dependency layers, the documentation standard (`docs check`), the text catalog (`strings check`). Then the change file rule (see below) |
+| 1 | Lint | `cargo xtask lint` (add `--json` for a per-step result array), then on pull requests `cargo xtask changeset require` | No committed conflict markers, every workflow file parses and every `needs:` names a job, the CI/CD pipeline contract (`ci-contract`, issue #41), rustfmt, workspace lint policy, crate dependency layers, the documentation standard (`docs check`), the English user guide (`guide-check`), the text catalog (`strings check`). Then the change file rule (see below) |
 | 1 | Clippy | `cargo xtask clippy` | Clippy with `-D warnings` on all targets |
 | 1 | Licenses and advisories | `cargo xtask deny` | `deny.toml`: licence allow list, RustSec advisories, yanked crates, unknown sources. On pull requests only when dependencies, the policy or `ci.yml` change |
 | 2 | Unit tests | `cargo xtask test` | Workspace tests with cargo-nextest (profile `ci`, JUnit report uploaded), doctests, and the standalone `examples/datasheet-spike` harness (issue #368) |
@@ -232,6 +232,7 @@ matches by prefix). The current list is the first run's backlog, tracked in
 - **Fonts.** Text that sits on the drawing asks `role_font` in `crates/ui-egui/src/canvas/text_style.rs` for its font, or `font_mm` when the designer sized it. No painter picks a fixed point size for drawing text.
 - **Strings.** User facing text lives in `crates/text/strings/en.txt`. `cargo xtask strings check` runs in the Lint job. It rejects duplicate keys and a translation that changes a placeholder or has no English key.
 - **Docs check.** `cargo xtask docs check` runs in the Lint job (rules in [doc-standard.md](doc-standard.md)). A `# Dependencies` list in a module header names repo-root paths that exist. A module with no dependencies has no such section.
+- **Guide check.** `cargo xtask guide-check` runs in the Lint job after docs check. It reads `docs/guide/en/` (directives, shots, prose, links) and enforces the `[guide_coverage]` ratchet in `xtask/doc-ratchet.toml`.
 
 ## Status data (`cargo xtask status-data`)
 

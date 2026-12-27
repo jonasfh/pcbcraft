@@ -408,6 +408,11 @@ impl Ratchet {
                         pending.insert(key);
                     }
                 }
+                "guide_coverage" => {
+                    value
+                        .parse::<u64>()
+                        .map_err(|_| format!("{RATCHET_FILE}:{}: not a number: {value}", i + 1))?;
+                }
                 _ => return Err(format!("{RATCHET_FILE}:{}: unknown section", i + 1)),
             }
         }

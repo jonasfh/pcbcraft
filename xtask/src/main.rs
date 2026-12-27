@@ -7,6 +7,7 @@
 //! - xtask/src/ci_contract.rs
 //! - xtask/src/coverage.rs
 //! - xtask/src/doc_check.rs
+//! - xtask/src/guide_check.rs
 //! - xtask/src/tooltips.rs
 //! - xtask/src/status_data.rs
 //! - xtask/src/status_git.rs
@@ -21,6 +22,7 @@ mod compliance_lists;
 mod coverage;
 mod doc_check;
 mod doc_issue_refs;
+mod guide_check;
 mod e2e;
 mod i18n;
 mod lint;
@@ -55,6 +57,7 @@ const USAGE: &str = "usage: cargo xtask <command>
   tooltips     [--strict] check tooltip text against docs/tooltips.md
   docs         rustdoc with warnings denied
   docs check   documentation standard: paths, trait implementation lists, AGENTS.md, missing-docs ratchet
+  guide-check  user guide: ui directives, shots, prose, links, coverage ratchet
   deny         cargo-deny licenses, advisories, bans and sources
   msrv         check the workspace with the declared rust-version toolchain
   bless-parity regenerate the reference-project parity goldens
@@ -69,6 +72,7 @@ const USAGE: &str = "usage: cargo xtask <command>
 tooltips     [--strict] check tooltip text against docs/tooltips.md
   docs         rustdoc with warnings denied
   docs check   documentation standard: paths, trait implementation lists, AGENTS.md, missing-docs ratchet
+  guide-check  user guide: ui directives, shots, prose, links, coverage ratchet
   deny         cargo-deny licenses, advisories, bans and sources
   msrv         check the workspace with the declared rust-version toolchain
   bless-parity regenerate the reference-project parity goldens
@@ -944,6 +948,7 @@ fn lint_stage(args: &[String]) -> Result<(), String> {
         lint::timed("packaging-id", || packaging_id::run(&root)),
         lint::timed("layers", layers),
         lint::timed("docs-check", || doc_check::run(&[])),
+        lint::timed("guide-check", || guide_check::run(&[])),
         lint::timed("strings-check", || strings(Some("check"))),
     ];
     if args.iter().any(|a| a == "--json") {
@@ -975,6 +980,7 @@ fn run() -> Result<(), String> {
             wasm(&[])?;
             docs()?;
             doc_check::run(&[])?;
+            guide_check::run(&[])?;
             registry_check::run(&root()?, false)?;
         }
         "policy" => {
@@ -1003,6 +1009,7 @@ fn run() -> Result<(), String> {
             doc_check::run(args.get(2..).unwrap_or(&[]))?;
         }
         "docs" => docs()?,
+        "guide-check" => guide_check::run(args.get(1..).unwrap_or(&[]))?,
         "tooltips" => tooltips::run(args.get(1..).unwrap_or(&[]))?,
         "deny" => deny()?,
         "msrv" => msrv()?,
