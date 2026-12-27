@@ -473,6 +473,7 @@ impl App {
         let project = self.project.clone();
         let make_dir = self.make_directory();
         let browser = self.host.takes_bytes();
+        let window_w = (ctx.content_rect().width() - 16.0).clamp(260.0, 780.0);
         egui::Window::new(d.mode.title())
             .id(egui::Id::new("file-dialog"))
             .open(&mut open)
@@ -480,12 +481,15 @@ impl App {
             .resizable(false)
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .default_width(780.0)
+            .default_width(window_w)
             .show(ctx, |ui| {
                 ui.add_space(6.0);
+                let inner = ui.available_width();
+                let list_w = inner.min(220.0);
+                let detail_w = (inner - list_w - 25.0).max(0.0);
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
-                        ui.set_width(220.0);
+                        ui.set_width(list_w);
                         egui::ScrollArea::vertical()
                             .id_salt("file-dialog-formats")
                             .max_height((ctx.content_rect().height() - 170.0).max(240.0))
@@ -495,7 +499,7 @@ impl App {
                     ui.separator();
                     ui.add_space(12.0);
                     ui.vertical(|ui| {
-                        ui.set_width(520.0);
+                        ui.set_width(detail_w);
                         match spec(&d.format) {
                             None => {
                                 if !d.package_pick.is_empty() {
@@ -503,7 +507,12 @@ impl App {
                                     let pkg = pkgs.iter().find(|p| p.id == d.package_pick);
                                     if let Some(p) = pkg {
                                         ui.label(crate::fonts::title(&p.label));
-                                        ui.label(egui::RichText::new(&p.tip).color(muted));
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(&p.tip).color(muted),
+                                            )
+                                            .wrap(),
+                                        );
                                         if !browser {
                                             ui.add_space(8.0);
                                             previous_package_row(ui, &mut d, muted);
@@ -1140,7 +1149,9 @@ fn detail(
     go: &mut bool,
 ) {
     ui.label(crate::fonts::title(f.label));
-    ui.label(egui::RichText::new(f.tip).color(muted));
+    ui.add(
+        egui::Label::new(egui::RichText::new(f.tip).color(muted)).wrap(),
+    );
     ui.add_space(8.0);
     for o in f.options {
         option_row(ui, d, f, o, project);
@@ -1162,7 +1173,11 @@ fn detail(
                 } else {
                     "Save to"
                 });
-                ui.add(crate::targets::text_field(&mut d.path).desired_width(340.0))
+                ui.add(
+                    crate::targets::text_field(&mut d.path).desired_width(
+                        (ui.available_width() - 8.0).clamp(120.0, 340.0),
+                    ),
+                )
                     .on_hover_text(match d.mode {
                         Mode::Import => format!(
                             "The file to bring in. Accepts {}.",
