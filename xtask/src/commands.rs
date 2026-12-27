@@ -9,6 +9,7 @@
 //!
 //! # Do not
 //! - List a name in `USAGE` that is missing from `DISPATCHED`.
+//! - Let `DISPATCHED` drift from the `match action` arms in `run`.
 
 /// First-argument names handled by `run` in `main.rs`.
 pub const DISPATCHED: &[&str] = &[
@@ -140,36 +141,148 @@ pub fn verify_workflow_xtask(text: &str, path: &str) -> Result<(), String> {
     }
 }
 
+/// Collects quoted first-argument names from one `match action` arm line in `run`.
+fn command_names_from_match_arm(line: &str) -> Vec<String> {
+    let Some(before_action) = line.split("=>").next() else {
+        return Vec::new();
+    };
+    let Some(pattern) = before_action.split(" if ").next() else {
+        return Vec::new();
+    };
+    if !pattern.trim_start().starts_with('"') {
+        return Vec::new();
+    }
+    let mut names = Vec::new();
+    for part in pattern.split('|') {
+        let token = part.trim();
+        let Some(inner) = token
+            .strip_prefix('"')
+            .and_then(|rest| rest.strip_suffix('"'))
+        else {
+            continue;
+        };
+        names.push(inner.to_string());
+    }
+    names
+}
+
+/// Reads the `match action` block inside `run` and returns each dispatched name.
+pub fn dispatched_from_main_rs(source: &str) -> Result<Vec<String>, String> {
+    let run_idx = source
+        .find("fn run() -> Result<(), String>")
+        .ok_or_else(|| "xtask/src/main.rs: missing fn run".to_string())?;
+    let match_needle = "match action {";
+    let match_rel = source[run_idx..]
+        .find(match_needle)
+        .ok_or_else(|| "xtask/src/main.rs: missing match action in run".to_string())?;
+    let brace_idx = run_idx + match_rel + match_needle.len() - 1;
+    let body = source[brace_idx..].chars();
+    let mut depth = 0usize;
+    let mut end = 0usize;
+    for (offset, ch) in body.enumerate() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = offset;
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    if end == 0 {
+        return Err("xtask/src/main.rs: unclosed match action in run".to_string());
+    }
+    let block = &source[brace_idx + 1..brace_idx + end];
+    let mut names = Vec::new();
+    for line in block.lines() {
+        for name in command_names_from_match_arm(line) {
+            if name == "_" {
+                continue;
+            }
+            if !names.iter().any(|existing| existing == &name) {
+                names.push(name);
+            }
+        }
+    }
+    if names.is_empty() {
+        return Err("xtask/src/main.rs: no dispatch arms in run".to_string());
+    }
+    Ok(names)
+}
+
+/// Errors when `DISPATCHED` and the `run` match arms name different sets.
+pub fn verify_dispatched_matches_main(source: &str) -> Result<(), String> {
+    let from_run: std::collections::BTreeSet<String> =
+        dispatched_from_main_rs(source)?.into_iter().collect();
+    let from_list: std::collections::BTreeSet<&str> = DISPATCHED.iter().copied().collect();
+    let mut errors = Vec::new();
+    for name in &from_list {
+        if !from_run.contains(*name) {
+            errors.push(format!(
+                "DISPATCHED lists `{name}` but run has no matching arm"
+            ));
+        }
+    }
+    for name in &from_run {
+        if !from_list.contains(name.as_str()) {
+            errors.push(format!("run handles `{name}` but DISPATCHED omits it"));
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("\n"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::Path;
 
     #[test]
-    fn docs_check_is_one_command_in_help() {
+    fn docs_check_is_one_command_in_help() -> Result<(), String> {
         let line = "  docs check   paths and ratchet";
-        assert_eq!(command_from_usage_line(line).as_deref(), Some("docs"));
+        let got = command_from_usage_line(line).as_deref();
+        if got != Some("docs") {
+            return Err(format!("expected Some(\"docs\"), got {got:?}"));
+        }
+        Ok(())
     }
 
     #[test]
-    fn help_and_dispatch_agree_on_the_repo_usage_text() {
-        verify_usage(crate::USAGE).unwrap_or_else(|e| panic!("{e}"));
+    fn help_and_dispatch_agree_on_the_repo_usage_text() -> Result<(), String> {
+        verify_usage(crate::USAGE)?;
+        Ok(())
     }
 
     #[test]
-    fn nightly_workflow_test_standards_is_dispatched() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    fn dispatched_matches_run_in_main_rs() -> Result<(), String> {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let main_rs =
+            std::fs::read_to_string(manifest.join("src/main.rs")).map_err(|e| e.to_string())?;
+        verify_dispatched_matches_main(&main_rs)?;
+        Ok(())
+    }
+
+    #[test]
+    fn nightly_workflow_test_standards_is_dispatched() -> Result<(), String> {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = manifest
             .parent()
-            .expect("xtask crate directory");
+            .ok_or_else(|| "xtask manifest directory has no parent".to_string())?;
         let nightly = std::fs::read_to_string(root.join(".github/workflows/nightly.yml"))
-            .unwrap_or_else(|e| panic!("{e}"));
-        verify_workflow_xtask(&nightly, ".github/workflows/nightly.yml")
-            .unwrap_or_else(|e| panic!("{e}"));
-        assert!(
-            xtask_commands(&nightly)
-                .iter()
-                .any(|c| c == "test-standards"),
-            "nightly must run the test standards gate"
-        );
+            .map_err(|e| e.to_string())?;
+        verify_workflow_xtask(&nightly, ".github/workflows/nightly.yml")?;
+        if !xtask_commands(&nightly)
+            .iter()
+            .any(|c| c == "test-standards")
+        {
+            return Err("nightly must run the test standards gate".into());
+        }
+        Ok(())
     }
 }
