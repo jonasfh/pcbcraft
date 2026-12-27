@@ -774,7 +774,10 @@ impl App {
                     t!("board.board3d.show_mask.tip"),
                 ),
             ] {
-                checkbox(ui, field, &label, &tip);
+                ui.horizontal(|ui| {
+                    checkbox(ui, field, &label, &tip);
+                    ui.label(label);
+                });
             }
             let marking_tip = t!("board.board3d.part_marking.tip");
             if crate::icons::icon_button_named(

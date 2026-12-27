@@ -1131,11 +1131,26 @@ fn a_newcomer_zooms_the_3d_view_from_the_corner_fab() -> Result<(), String> {
 #[test]
 fn a_newcomer_toggles_silk_copper_and_mask_in_3d() -> Result<(), String> {
     let (ctx, mut app, _) = open_3d()?;
-    for label in ["Silk", "Copper", "Mask"] {
+    let labels = ["Silk", "Copper", "Mask"];
+    for (i, label) in labels.iter().enumerate() {
+        let before = [
+            app.view3d.show_silk,
+            app.view3d.show_copper,
+            app.view3d.show_mask,
+        ][i];
         tap_id(&ctx, &mut app, &format!("checkbox:{label}"))?;
         for _ in 0..3 {
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         }
+        let after = [
+            app.view3d.show_silk,
+            app.view3d.show_copper,
+            app.view3d.show_mask,
+        ][i];
+        assert_ne!(
+            before, after,
+            "tapping {label} toggles whether that layer is shown"
+        );
     }
     Ok(())
 }
