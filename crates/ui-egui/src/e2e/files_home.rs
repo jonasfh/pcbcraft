@@ -154,7 +154,7 @@ fn tap_recent_row_open(
                     let center = t.pos + t.galley.size() / 2.0;
                     if shape.clip_rect.contains(center)
                         && center.y >= TOOL_BAR_BOTTOM
-                        && (center.y - row_y).abs() <= RECENT_ROW_HEIGHT
+                        && (center.y - row_y).abs() <= RECENT_ROW_HEIGHT / 2.0
                     {
                         return Some(center);
                     }
@@ -933,9 +933,9 @@ fn a_newcomer_runs_a_command_from_the_files_page_and_gets_the_menu_result() -> R
     let recents = IsolatedRecents::new()?;
     let (ctx, mut app, files) = files_tab(&recents)?;
     app.path = files[1].clone();
-    app.message.clear();
     type_into(&ctx, &mut app, "textinput:Project name", "From toolbar")?;
     let revision_before_toolbar_save = app.revision;
+    app.message.clear();
     tap_strip(&ctx, &mut app, "button:Save")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
@@ -1014,6 +1014,11 @@ fn a_newcomer_clicks_the_checks_card_and_the_findings_sheet_opens() -> Result<()
     assert!(
         app.region().bottom_open,
         "the Checks card opens the Findings sheet"
+    );
+    assert_eq!(
+        app.region().bottom_tab,
+        "findings",
+        "the Checks card selects the Findings tab, not Output or Console"
     );
     Ok(())
 }
