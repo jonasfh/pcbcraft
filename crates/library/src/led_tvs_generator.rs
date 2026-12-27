@@ -30,14 +30,18 @@ const GENERIC_KEYWORD: &str = "generic generated";
 /// Which generator card is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LedTvsKind {
+    /// Chip LED generator card.
     Led,
+    /// TVS diode generator card.
     Tvs,
 }
 
 /// TVS conduction topology.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TvsTopology {
+    /// Clamps in one direction.
     OneWay,
+    /// Clamps in both directions.
     TwoWay,
 }
 
@@ -50,9 +54,13 @@ pub const TVS_PACKAGES: [&str; 3] = ["SOD-123", "SOD-323", "SMA"];
 /// A named pin to pad assignment for two terminal polar parts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolarPinout {
+    /// Stable id used in forms and saved parameters.
     pub id: &'static str,
+    /// Symbol name for pin 1.
     pub pin1_name: &'static str,
+    /// Symbol name for pin 2.
     pub pin2_name: &'static str,
+    /// Footprint pad number for the cathode, or empty when symmetric.
     pub cathode_pad: &'static str,
 }
 
@@ -83,11 +91,17 @@ pub const SYMMETRIC_PINOUT: PolarPinout = PolarPinout {
 /// One generated LED or TVS with symbol and footprint.
 #[derive(Clone, Debug)]
 pub struct GeneratedLedTvs {
+    /// Generic part name such as GEN-LED-0603-green.
     pub generic_name: String,
+    /// Land pattern for the chosen package.
     pub footprint: FootprintDefinition,
+    /// Schematic symbol with pins aligned to the footprint.
     pub symbol: SymbolDefinition,
+    /// Value field text such as a colour or standoff voltage.
     pub value: String,
+    /// Extra fields stored on the placed part.
     pub parameters: BTreeMap<String, String>,
+    /// Id of the pinout used to build the part.
     pub pinout_id: &'static str,
 }
 

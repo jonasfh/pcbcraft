@@ -21,8 +21,13 @@ use crate::ui_kit::button::{self, Size};
 use crate::{App, Tab, fonts, t};
 use pcbcraft_library::{
     GeneratedLedTvs, LED_PACKAGES, LedTvsKind, POLAR_PINOUTS, PolarPinout, SYMMETRIC_PINOUT,
-    TVS_PACKAGES, TvsTopology, generate_led, generate_tvs, offered_pinouts,
+    TVS_PACKAGES, TvsTopology, generate_led, generate_tvs, offered_pinouts, pinout_by_id,
 };
+
+const LED_TVS_SEARCH: [(LedTvsKind, &[&str]); 2] = [
+    (LedTvsKind::Led, &["led", "light"]),
+    (LedTvsKind::Tvs, &["tvs", "esd", "transil", "suppressor"]),
+];
 
 const LED_COLOURS: [&str; 5] = ["Red", "Green", "Blue", "Amber", "White"];
 const TVS_VOLTAGES: [f64; 8] = [3.3, 5.0, 12.0, 15.0, 24.0, 33.0, 48.0, 54.0];
@@ -58,10 +63,7 @@ impl Default for LedTvsState {
 pub(crate) fn led_tvs_cards(query: &str) -> Vec<LedTvsKind> {
     let q = query.trim().to_lowercase();
     let mut out = Vec::new();
-    for (kind, words) in [
-        (LedTvsKind::Led, &["led", "light"]),
-        (LedTvsKind::Tvs, &["tvs", "esd", "transil", "suppressor"]),
-    ] {
+    for (kind, words) in LED_TVS_SEARCH {
         if q.is_empty() || words.iter().any(|w| q.contains(w)) {
             out.push(kind);
         }
@@ -113,11 +115,7 @@ impl LedTvsState {
             LedTvsKind::Tvs if topology == TvsTopology::TwoWay => SYMMETRIC_PINOUT.id,
             LedTvsKind::Tvs => self.pinout_tvs,
         };
-        offered_pinouts(kind, topology)
-            .into_iter()
-            .find(|p| p.id == id)
-            .copied()
-            .unwrap_or(&POLAR_PINOUTS[0])
+        pinout_by_id(kind, topology, id).unwrap_or(&POLAR_PINOUTS[0])
     }
 
     pub(crate) fn make(&self, kind: LedTvsKind) -> Result<GeneratedLedTvs, String> {
