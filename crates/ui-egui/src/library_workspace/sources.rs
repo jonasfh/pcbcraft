@@ -401,7 +401,7 @@ impl App {
             t!("libws.sources.col.contents"),
             t!("libws.sources.col.state"),
         ];
-        // Narrow widths drop the Kind column; Preferences still shows the kind under each name.
+        // Narrow widths drop the Kind column; Preferences shows the kind before the location under each name.
         let total = ui.available_width();
         let wide = total >= 820.0;
         let state_w = if wide { 120.0 } else { 80.0 };
@@ -469,7 +469,7 @@ impl App {
                                         .truncate(),
                                 );
                                 let detail = if in_preferences && !wide {
-                                    format!("{} · {}", row.location, row.kind)
+                                    format!("{} · {}", row.kind, row.location)
                                 } else {
                                     row.location.clone()
                                 };
