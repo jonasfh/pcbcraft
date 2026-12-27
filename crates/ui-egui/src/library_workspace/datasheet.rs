@@ -646,10 +646,7 @@ impl App {
         }
         let reader_open = self.libws.datasheet.viewer(&key).is_open();
         let reader_error = self.libws.datasheet.viewer(&key).error.clone();
-        let local_pdf = f.datasheet.as_deref().is_some_and(|url| {
-            let lower = url.to_ascii_lowercase();
-            lower.starts_with("file://") && lower.ends_with(".pdf")
-        });
+        let local_pdf = f.datasheet.as_deref().is_some_and(is_local_pdf);
         let mut read_here = false;
         card(
             ui,
@@ -800,15 +797,11 @@ impl App {
                     Some((part_key.clone(), facts.datasheet))
                 })
                 .collect();
+            // A reader left open on an address the part no longer has is closed.
             for (part_key, url) in &datasheet_urls {
                 let viewer = self.libws.datasheet.viewer(part_key);
-                if let Some(url) = url.as_deref() {
-                    let lower = url.to_ascii_lowercase();
-                    if lower.starts_with("file://") && lower.ends_with(".pdf") && {
-                        !viewer.is_open() || viewer.owner.as_str() != url
-                    } {
-                        viewer.read_local(url);
-                    }
+                if viewer.is_open() && url.as_deref().is_some_and(|u| viewer.owner != u) {
+                    viewer.close();
                 }
             }
             ui.columns(split, |cols| {
@@ -823,6 +816,11 @@ impl App {
                             (None, Some(_)) => t!("libws.ds.source_unavailable"),
                             (None, None) => t!("libws.ds.no_link"),
                         };
+                        // The part in focus already has Read here above the columns.
+                        let local = url
+                            .as_deref()
+                            .filter(|u| *part_key != key && is_local_pdf(u));
+                        let mut read = false;
                         card(
                             col,
                             title,
@@ -830,8 +828,22 @@ impl App {
                             |_| {},
                             |ui| {
                                 ui.label(fonts::text(fonts::Role::Body, why).color(t.muted));
+                                if local.is_some() {
+                                    read = secondary_button(
+                                        ui,
+                                        None,
+                                        &t!("libws.ds.read"),
+                                        &t!("libws.ds.read.tip"),
+                                        Size::Normal,
+                                        true,
+                                    )
+                                    .clicked();
+                                }
                             },
                         );
+                        if read && let Some(url) = local {
+                            self.libws.datasheet.viewer(part_key).read_local(url);
+                        }
                         continue;
                     }
                     let close = self
@@ -953,6 +965,12 @@ impl App {
             );
         });
     }
+}
+
+/// True for an address Read here can open: a PDF on this computer.
+fn is_local_pdf(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.starts_with("file://") && lower.ends_with(".pdf")
 }
 
 impl App {

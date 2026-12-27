@@ -345,11 +345,52 @@ fn split_view_shows_three_parts_side_by_side() -> Result<(), String> {
         3,
         "three parts should stay open as tabs"
     );
+    assert_eq!(app.libws.datasheet.split, 3, "three columns are chosen");
     assert!(
         paints_text_tall(&ctx, &mut app, "Datasheet: Resistor")?
             && paints_text_tall(&ctx, &mut app, "Datasheet: LED")?
             && paints_text_tall(&ctx, &mut app, "Datasheet: Protection diode")?,
         "split view titles each reader column"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_split_column_reads_its_file_only_when_asked() -> Result<(), String> {
+    let (ctx, mut app, _dir) = reading("text-one-page.pdf")?;
+    let url = app.libws.datasheet.single()?.owner.clone();
+    let led = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.kind == "led")
+        .map(|c| c.id)
+        .ok_or("the practice design carries an LED")?;
+    app.tool_call(
+        "component.field",
+        json!({"id": led, "key": "Datasheet", "value": url}),
+    );
+    tap_id(&ctx, &mut app, LED_CARD)?;
+    tap_id(&ctx, &mut app, DIODE_CARD)?;
+    tap_id(&ctx, &mut app, "tab:Datasheet")?;
+    tap_segment(&ctx, &mut app, "One", 0.0, f32::INFINITY, 1, 3)?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let key = app
+        .libws
+        .parts
+        .get(1)
+        .map(|p| p.card.key())
+        .ok_or("the LED is the second tab")?;
+    assert!(
+        !app.libws.datasheet.viewer(&key).is_open(),
+        "showing a column reads no file"
+    );
+    tap_id(&ctx, &mut app, "button:Read here")?;
+    assert!(
+        app.libws.datasheet.viewer(&key).is_open(),
+        "Read here opens the PDF in that column"
     );
     Ok(())
 }

@@ -278,7 +278,13 @@ fn a_newcomer_compares_two_parts_and_sees_their_differences() -> Result<(), Stri
         painted(&ctx, &mut app)
     );
     tap_id(&ctx, &mut app, "tab:Compare")?;
-    for text in ["Compare parts", "PARAMETER", "Differs", "Not listed"] {
+    for text in [
+        "Compare parts",
+        "Footprint and 3D previews",
+        "PARAMETER",
+        "Differs",
+        "Not listed",
+    ] {
         assert!(
             paints_text(&ctx, &mut app, text)?,
             "the compare table shows {text}: {}",
