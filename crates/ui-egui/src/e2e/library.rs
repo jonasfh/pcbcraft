@@ -679,7 +679,7 @@ fn a_newcomer_draws_a_two_pin_symbol_with_the_mouse() -> Result<(), String> {
         .ok_or("rectangle body missing")?;
     assert_eq!(rect.0, Point::new(-1.0, -1.0));
     assert_eq!(rect.1, Point::new(1.0, 1.0));
-    authoring::tests::tap(&ctx, &mut app, "Save symbol to project library")?;
+    authoring::tests::tap(&ctx, &mut app, "Save")?;
     let session = shared.lock().map_err(|_| "session unavailable")?;
     assert_eq!(session.project.library.symbols.len(), 1);
     assert_eq!(session.project.library.symbols[0].pins.len(), 2);
@@ -831,6 +831,43 @@ fn a_newcomer_makes_a_qfn_from_its_datasheet_numbers() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_makes_an_msop_from_its_datasheet_numbers() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(
+        shared.clone(),
+        Preferences::default(),
+        None,
+        Some("footprint-editor"),
+    );
+    app.refresh();
+    let ctx = egui::Context::default();
+    authoring::tests::tap(&ctx, &mut app, "Generate footprint")?;
+    app.library.editor.wizard.family = "msop";
+    app.library.editor.wizard.name = "MSOP10_3X3".into();
+    app.library.editor.wizard.pitch = 0.5;
+    app.library.editor.wizard.pin_count = 10;
+    app.library.editor.wizard.body_length = 3.0;
+    app.library.editor.wizard.body_width = 3.0;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "10 pads")?,
+        "the preview counts the MSOP pads"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Create footprint")?;
+    authoring::tests::tap(&ctx, &mut app, "Save footprint to project library")?;
+    let session = shared.lock().map_err(|_| "session unavailable")?;
+    let saved = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "MSOP10_3X3")
+        .ok_or("the library does not hold the new MSOP footprint")?;
+    assert_eq!(saved.pads.len(), 10, "MSOP has one pad per pin");
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_sees_why_impossible_numbers_cannot_make_a_footprint() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(
@@ -916,6 +953,25 @@ fn symbol_draft(app: &App) -> Result<pcbcraft_library::SymbolDefinition, String>
 }
 
 #[test]
+fn a_newcomer_reads_short_labels_in_the_symbol_editor() -> Result<(), String> {
+    let (mut app, ctx) = editor_app("symbol-editor");
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    for label in ["Save", "Duplicate"] {
+        assert!(
+            paints_text(&ctx, &mut app, label)?,
+            "the symbol editor shows the short label {label}"
+        );
+    }
+    for old in ["Save symbol to project library", "Duplicate preview unit"] {
+        assert!(
+            !paints_text(&ctx, &mut app, old)?,
+            "the old long label {old:?} should not appear"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_describes_a_new_symbol_in_every_box() -> Result<(), String> {
     let (mut app, ctx) = editor_app("symbol-editor");
     type_into(&ctx, &mut app, "textinput:Name", "Amplifier")?;
@@ -971,7 +1027,7 @@ fn a_newcomer_adds_pins_and_shapes_to_a_symbol_and_makes_a_second_unit() -> Resu
     // Opening a pin or a shape shows its own fields.
     tap_id(&ctx, &mut app, "button:Pin # · unit #")?;
     tap_id(&ctx, &mut app, "button:Graphic # · unit #")?;
-    tap_id(&ctx, &mut app, "button:Duplicate preview unit")?;
+    tap_id(&ctx, &mut app, "button:Duplicate")?;
     assert!(
         symbol_draft(&app)?.pins.iter().any(|pin| pin.unit == 2),
         "the copy lives in a second unit"
@@ -1078,7 +1134,7 @@ fn a_newcomer_marks_a_pin_as_a_clock() -> Result<(), String> {
     authoring::tests::tap(&ctx, &mut app, "Pin 3 · unit 1")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     pick_pin_style(&ctx, &mut app, "clock")?;
-    authoring::tests::tap(&ctx, &mut app, "Save symbol to project library")?;
+    authoring::tests::tap(&ctx, &mut app, "Save")?;
     let pin = {
         let session = shared.lock().map_err(|_| "session unavailable")?;
         let saved = session
@@ -1280,7 +1336,7 @@ fn a_newcomer_exports_their_edited_part_to_a_file() -> Result<(), String> {
     authoring::tests::clear_symbol_draft(&mut app);
     type_into(&ctx, &mut app, "textinput:Name", "EditedExportSymbol")?;
     type_into(&ctx, &mut app, "textinput:Default value", "CustomValue")?;
-    authoring::tests::tap(&ctx, &mut app, "Save symbol to project library")?;
+    authoring::tests::tap(&ctx, &mut app, "Save")?;
     {
         let session = shared.lock().map_err(|_| "session unavailable")?;
         assert_eq!(session.project.library.symbols.len(), 1);
@@ -1598,7 +1654,7 @@ fn a_newcomer_saves_a_collection_file_and_loads_it_back() -> Result<(), String> 
     );
     app.refresh();
     let ctx = egui::Context::default();
-    authoring::tests::tap(&ctx, &mut app, "Save symbol to project library")?;
+    authoring::tests::tap(&ctx, &mut app, "Save")?;
     tap_id(&ctx, &mut app, "tab:Collections")?;
     waits_for_collections(&ctx, &mut app)?;
     tap_id(&ctx, &mut app, "button:Save library")?;

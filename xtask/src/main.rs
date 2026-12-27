@@ -22,6 +22,7 @@ mod changeset;
 mod compliance_lists;
 mod coverage;
 mod doc_check;
+mod doc_issue_refs;
 mod e2e;
 mod i18n;
 mod lint;
@@ -460,7 +461,7 @@ fn wasm_check() -> Result<(), String> {
     for package in WASM_PACKAGES {
         clippy_args.extend(["-p", package]);
     }
-    clippy_args.extend(["--lib", "--", "-D", "warnings"]);
+    clippy_args.extend(["--lib", "--bins", "--", "-D", "warnings"]);
     run_env(
         "cargo",
         &clippy_args,
@@ -937,6 +938,7 @@ fn lint_stage(args: &[String]) -> Result<(), String> {
     let results = vec![
         lint::timed("conflict-markers", || lint::conflict_markers(&root)),
         lint::timed("workflows", || lint::workflows(&root)),
+        lint::timed("releasing-guide", || lint::releasing_guide(&root)),
         lint::timed("fmt", fmt),
         lint::timed("policy", lint_policy),
         lint::timed("layers", layers),
