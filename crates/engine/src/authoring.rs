@@ -2330,7 +2330,7 @@ pub(super) fn run(
                 }
                 let rad = a.degrees.unwrap_or(0.0).to_radians();
                 pad.position = rot(pad.position, rad.cos(), rad.sin())?;
-                pad.rotation = turn(pad.rotation, rad.sin())?;
+                pad.rotation = turn(pad.rotation, rad.sin(), rad.cos())?;
                 if let Some(drill) = &mut pad.drill {
                     drill.offset = rot(drill.offset, rad.cos(), rad.sin())?;
                 }
@@ -2641,7 +2641,7 @@ pub(super) fn run(
                 }
                 let rad = a.degrees.unwrap_or(0.0).to_radians();
                 pin.position = rot(pin.position, rad.cos(), rad.sin())?;
-                pin.angle = turn(pin.angle, rad.sin())?;
+                pin.angle = turn(pin.angle, rad.sin(), rad.cos())?;
             } else {
                 if a.axis.as_deref() != Some("y") {
                     return Err(Error::Invalid("mirror needs axis \"y\"".into()));
@@ -4205,10 +4205,9 @@ fn rot(p: Point, cos: f64, sin: f64) -> Result<Point, Error> {
     }
 }
 
-/// Add the angle whose sine is `sin` to `angle`, in degrees.
-/// The arcsine only covers turns from -90 to 90 degrees.
-fn turn(angle: f64, sin: f64) -> Result<f64, Error> {
-    let turned = angle + sin.clamp(-1.0, 1.0).asin().to_degrees();
+/// Add the turn whose sine is `sin` and cosine is `cos` to `angle`, in degrees.
+fn turn(angle: f64, sin: f64, cos: f64) -> Result<f64, Error> {
+    let turned = angle + sin.atan2(cos).to_degrees();
     if turned.is_finite() {
         Ok(turned)
     } else {
@@ -4265,7 +4264,7 @@ fn rotate_graphic(g: &mut Graphic, cos: f64, sin: f64) -> Result<(), Error> {
             position, angle, ..
         } => {
             *position = rot(*position, cos, sin)?;
-            *angle = turn(*angle, sin)?;
+            *angle = turn(*angle, sin, cos)?;
         }
     }
     Ok(())
@@ -4316,7 +4315,7 @@ fn rotate_symbol(symbol: &mut SymbolDefinition, degrees: f64) -> Result<(usize, 
     let (cos, sin) = (rad.cos(), rad.sin());
     for pin in symbol.pins.iter_mut() {
         pin.position = rot(pin.position, cos, sin)?;
-        pin.angle = turn(pin.angle, sin)?;
+        pin.angle = turn(pin.angle, sin, cos)?;
     }
     let mut count = 0;
     for art in symbol.graphics.iter_mut() {
@@ -4349,7 +4348,7 @@ fn rotate_footprint(
     let (cos, sin) = (rad.cos(), rad.sin());
     for pad in footprint.pads.iter_mut() {
         pad.position = rot(pad.position, cos, sin)?;
-        pad.rotation = turn(pad.rotation, sin)?;
+        pad.rotation = turn(pad.rotation, sin, cos)?;
         if let Some(drill) = &mut pad.drill {
             drill.offset = rot(drill.offset, cos, sin)?;
         }
