@@ -284,15 +284,13 @@ fn map_name_suffix(default: &PinPadMap, actual: &PinPadMap) -> Option<String> {
 }
 
 fn part_name(
-    kind: HeaderConnectorKind,
-    pitch: f64,
-    rows: u32,
-    positions: u32,
-    pinout: HeaderPinout,
+    input: &HeaderGeneratorInput,
     voltage: &Option<String>,
     current: &Option<String>,
     map_suffix: Option<String>,
 ) -> String {
+    let (kind, pitch, pinout) = (input.kind, input.pitch_mm, input.pinout);
+    let (rows, positions) = (input.rows, input.positions_per_row);
     let prefix = match kind {
         HeaderConnectorKind::PinHeader => "GEN-HDR",
         HeaderConnectorKind::Socket => "GEN-SKT",
@@ -382,16 +380,7 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
     let current_rating = input.current_rating.as_ref().and_then(|s| trim_rating(s));
     let pin_count = input.positions_per_row * input.rows;
     let (lead_width, lead_diameter) = header_land_pad_and_drill(input.pitch_mm);
-    let provisional_name = part_name(
-        input.kind,
-        input.pitch_mm,
-        input.rows,
-        input.positions_per_row,
-        input.pinout,
-        &voltage_rating,
-        &current_rating,
-        None,
-    );
+    let provisional_name = part_name(input, &voltage_rating, &current_rating, None);
     let family = if input.rows <= 1 {
         "header_single"
     } else {
@@ -446,11 +435,7 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
             .unwrap_or_else(|| "pin to pad map is not valid".into()));
     }
     let name = part_name(
-        input.kind,
-        input.pitch_mm,
-        input.rows,
-        input.positions_per_row,
-        input.pinout,
+        input,
         &voltage_rating,
         &current_rating,
         map_name_suffix(&default_map, &pin_pad_map),
