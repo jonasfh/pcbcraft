@@ -200,8 +200,8 @@ impl Cutout {
     ///
     /// # Rules
     /// - Every part of it stays strictly inside the extent.
-    /// - A shape has 3 to 64 distinct corners, some area, and does not cross
-    ///   itself.
+    /// - A shape has 3 to 64 distinct corners, or 2 when arcs close the loop,
+    ///   some area, and does not cross itself.
     pub fn check(&self, width: f64, height: f64) -> Result<(), String> {
         match &self.shape {
             CutoutShape::Circle { center, radius } => {
@@ -210,8 +210,9 @@ impl Cutout {
                 }
             }
             CutoutShape::Path { points, arcs } => {
-                if !(3..=MAX_CUTOUT_POINTS).contains(&points.len()) {
-                    return Err("a cutout shape needs 3 to 64 corners".into());
+                let min_corners = if arcs.is_empty() { 3 } else { 2 };
+                if !(min_corners..=MAX_CUTOUT_POINTS).contains(&points.len()) {
+                    return Err("a cutout shape needs 3 to 64 corners, or 2 when arcs close the loop".into());
                 }
                 if !points.iter().all(|p| p.valid()) {
                     return Err("a cutout corner is out of range".into());
@@ -298,5 +299,15 @@ mod tests {
         assert!(bow.check(40.0, 30.0).is_err());
         assert!(ell().check(40.0, 30.0).is_ok());
         assert!(ell().check(18.0, 30.0).is_err());
+    }
+
+    #[test]
+    fn a_line_and_arc_loop_may_have_two_corners() {
+        let cut = Cutout::path(
+            2,
+            vec![Point::new(20.0, 10.0), Point::new(30.0, 10.0)],
+            vec![None, Some(Point::new(25.0, 18.0))],
+        );
+        assert!(cut.check(60.0, 40.0).is_ok());
     }
 }

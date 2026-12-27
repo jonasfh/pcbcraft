@@ -41,12 +41,16 @@ fn only_extent(app: &App) -> Result<(Point, Point), String> {
 
 fn spans(app: &App, lo: (f64, f64), hi: (f64, f64)) -> Result<(), String> {
     let (a, b) = only_extent(app)?;
-    let gap = a.distance(Point::new(lo.0, lo.1)) + b.distance(Point::new(hi.0, hi.1));
-    if gap < 0.6 {
+    let gap = (a.x - lo.0).abs()
+        + (a.y - lo.1).abs()
+        + (b.x - hi.0).abs()
+        + (b.y - hi.1).abs();
+    if gap < 0.02 {
         Ok(())
     } else {
         Err(format!(
-            "the cut spans {a:?} to {b:?}, not {lo:?} to {hi:?}"
+            "the cut spans ({}, {}) to ({}, {}), not ({}, {}) to ({}, {})",
+            a.x, a.y, b.x, b.y, lo.0, lo.1, hi.0, hi.1
         ))
     }
 }

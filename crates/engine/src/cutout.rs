@@ -693,4 +693,22 @@ mod tests {
         assert_eq!(s.project.board.cutouts.len(), 1);
         Ok(())
     }
+
+    #[test]
+    fn nudging_a_path_cutout_past_the_board_edge_is_refused() -> Result<(), Error> {
+        let mut s = board()?;
+        let id = id_of(&s.execute(
+            "board.cutout.add",
+            json!({"kind":"rectangle","width":10.0,"height":6.0,"at":{"x":8.0,"y":20.0}}),
+            None,
+        )?);
+        let before = find(&s.project, id)?;
+        assert!(
+            s.execute("object.nudge", json!({"id":id,"dx":-5.0,"dy":0.0}), None)
+                .is_err(),
+            "a nudge that crosses the board edge"
+        );
+        assert_eq!(find(&s.project, id)?, before);
+        Ok(())
+    }
 }

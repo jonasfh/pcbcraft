@@ -4643,6 +4643,7 @@ struct BoardClearanceParams {
 /// # Rules
 /// - A locked object (`Project::is_locked`) is refused, never skipped.
 /// - A result outside the valid coordinate range is refused.
+/// - A board cut-out must still pass `Cutout::check` after the move.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs#is_locked
@@ -4721,10 +4722,12 @@ fn translate_object(p: &mut Project, id: Id, dx: f64, dy: f64) -> Result<(), Err
         return Ok(());
     }
     if let Some(c) = p.board.cutouts.iter_mut().find(|c| c.id == id) {
-        if !shift(c.center()).valid() {
-            return Err(Error::Invalid("nudged position is out of range".into()));
-        }
-        c.translate(dx, dy);
+        let mut moved = c.clone();
+        moved.translate(dx, dy);
+        moved
+            .check(p.board.width, p.board.height)
+            .map_err(Error::Invalid)?;
+        *c = moved;
         return Ok(());
     }
     if let Some(d) = p.board.datums.iter_mut().find(|d| d.id == id) {

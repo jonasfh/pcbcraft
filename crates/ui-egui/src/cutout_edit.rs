@@ -137,7 +137,7 @@ fn preset(kind: CutoutKind, sides: usize, from: Point, to: Point) -> Value {
 impl App {
     /// The one selected cut-out, while its handles can be used.
     pub(crate) fn edited_cutout(&self) -> Option<&Cutout> {
-        if self.tab != Tab::Pcb || !matches!(self.tool, Tool::Select) || !self.board_edge_shown() {
+        if self.tab != Tab::Pcb || !matches!(self.tool, Tool::Select) {
             return None;
         }
         let id = self.selected?;
