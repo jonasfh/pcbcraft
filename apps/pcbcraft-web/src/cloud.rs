@@ -4,7 +4,7 @@
 //! file. Compiled only when the `cloud-web` feature is enabled.
 
 use craft_cloud_client::{Client, Error};
-use pcbcraft_ui_egui::cloud::{Account, CloudBackend, Event, Fault, Job, Post};
+use pcbcraft_ui_egui::cloud::{Account, CloudBackend, Event, Fault, GitView, Job, Post};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 
@@ -44,6 +44,10 @@ impl Service {
                     display: me.display,
                     capabilities: me.capabilities,
                     provider_linked: me.provider_linked,
+                    git: me.git.map(|g| GitView {
+                        branch: g.branch,
+                        remote: g.remote,
+                    }),
                 });
                 post(Event::Account(answer));
             }
