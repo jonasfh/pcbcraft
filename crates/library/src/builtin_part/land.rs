@@ -21,6 +21,15 @@ use pcbcraft_geom::Point;
 const CORNER: f64 = 0.25;
 const MARK_GAP: f64 = 0.45;
 
+/// Swap axes so two rows that were along x sit on the left and right, as in maker drawings.
+fn upright(mut pads: Vec<FootprintPad>) -> Vec<FootprintPad> {
+    for pad in &mut pads {
+        pad.position = Point::new(pad.position.y, pad.position.x);
+        pad.size = Point::new(pad.size.y, pad.size.x);
+    }
+    pads
+}
+
 /// Build the footprint for one package.
 pub(crate) fn footprint_for_package(
     name: &str,
@@ -86,9 +95,13 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                 return wrong_count();
             }
             let row = count / 2;
-            for i in 0..row {
-                let x = at(i, row);
-                let y = -off;
+            for i in 0..count {
+                let column = at(i % row, row);
+                let (x, y) = if i < row {
+                    (column, -off)
+                } else {
+                    (-column, off)
+                };
                 let number = (i + 1).to_string();
                 pads.push(if through {
                     th_pad(&number, x, y, wide, land.drill_mm)
@@ -96,16 +109,7 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                     smd(i + 1, x, y, wide, long)
                 });
             }
-            for i in 0..row {
-                let x = -at(i, row);
-                let y = off;
-                let number = (row + i + 1).to_string();
-                pads.push(if through {
-                    th_pad(&number, x, y, wide, land.drill_mm)
-                } else {
-                    smd(row + i + 1, x, y, wide, long)
-                });
-            }
+            pads = upright(pads);
         }
         LandStyle::Quad => {
             if !count.is_multiple_of(4) {
@@ -130,6 +134,7 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                 pads.push(smd(i + 1, at(i, 3), -off, wide, long));
             }
             pads.push(smd(4, 0.0, off, land.tab_width_mm, land.tab_length_mm));
+            pads = upright(pads);
         }
         LandStyle::Sot25 => {
             if count != 5 {
@@ -140,6 +145,7 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
             }
             pads.push(smd(4, pitch, off, wide, long));
             pads.push(smd(5, -pitch, off, wide, long));
+            pads = upright(pads);
         }
     }
     Ok(pads)
