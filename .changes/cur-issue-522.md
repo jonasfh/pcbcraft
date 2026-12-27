@@ -3,6 +3,6 @@ type: docs
 area: scope
 issues: [522]
 user_visible: false
-docs: [docs/page-layouts.md]
-summary: Page layouts record the Scope page on Analyze, what the Simulation bottom sheet shows today, and issue #522 planned compact strip.
+docs: [docs/page-layouts.md, site/scripts/code-block-focus.mjs]
+summary: Page layouts record Scope on Analyze and the Simulation sheet today; doc tables that scroll are keyboard focusable for Site axe.
 ---
