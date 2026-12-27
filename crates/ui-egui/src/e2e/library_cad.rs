@@ -73,12 +73,7 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
         "Button Open in the CAD app",
         egui::Modifiers::NONE,
     )?;
-    tap_named_holding(
-        &ctx,
-        &mut app,
-        "Button Reimport",
-        egui::Modifiers::NONE,
-    )?;
+    tap_named_holding(&ctx, &mut app, "Button Reimport", egui::Modifiers::NONE)?;
     app.libws.model_rev += 1;
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);

@@ -235,8 +235,11 @@ mod tests {
             .load_or_convert_part(path, &stub, None)
             .map_err(|e| e.0)?;
         let step_path = dir.path().join("pkg.step");
-        std::fs::write(&step_path, include_bytes!("../tests/fixtures/offset_box.step"))
-            .map_err(|e| e.to_string())?;
+        std::fs::write(
+            &step_path,
+            include_bytes!("../tests/fixtures/offset_box.step"),
+        )
+        .map_err(|e| e.to_string())?;
         let second_digest = {
             let key = model_cache_key_solidcraft_path(path, &stub, None);
             source_digest(key.content_digest.unwrap_or_default().as_bytes())

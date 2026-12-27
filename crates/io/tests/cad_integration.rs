@@ -269,8 +269,11 @@ fn a_newcomer_disk_cache_sees_a_changed_step_sidecar() -> Check {
         .load_or_convert_part(path, &stub, None)
         .map_err(|e| e.0)?;
     let step_path = dir.path().join("pkg.step");
-    std::fs::write(&step_path, include_bytes!("../tests/fixtures/offset_box.step"))
-        .map_err(|e| e.to_string())?;
+    std::fs::write(
+        &step_path,
+        include_bytes!("../tests/fixtures/offset_box.step"),
+    )
+    .map_err(|e| e.to_string())?;
     let after = model_cache_key_solidcraft_path(path, &stub, None);
     assert_ne!(
         before.content_digest, after.content_digest,

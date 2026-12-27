@@ -325,9 +325,10 @@ pub fn write_footprint_body(
                     .map_err(|_| "The STEP sidecar could not be read.".to_string())?;
                 let old_step_hash = content_sha256_hex(&old_step);
                 if old_step_hash != new_step_hash
-                    && stub.step_sha256.as_ref().is_some_and(|stored| {
-                        old_step_hash != *stored
-                    })
+                    && stub
+                        .step_sha256
+                        .as_ref()
+                        .is_some_and(|stored| old_step_hash != *stored)
                 {
                     return Err(
                         "This folder already has a companion CAD project with an edited STEP sidecar. \
