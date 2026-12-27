@@ -324,7 +324,13 @@ fn soic(
     let body_w = require_finite_positive(params.body_width, "body width")?;
     let span = (per_side as f64 - 1.0) * pitch;
     let pad_l = optional_lead_width(params, pitch * 0.55)?;
-    let pad_w = pitch * 0.35;
+    // When `body_length` is smaller than `body_width`, treat it as pad extent along the lead
+    // (mini gull-wing parts such as TO-269AA bridges); otherwise keep the pitch-derived default.
+    let pad_w = if params.body_length > 0.0 && params.body_length < body_w {
+        require_finite_positive(params.body_length, "body length")?
+    } else {
+        pitch * 0.35
+    };
     let row_y = body_w / 2.0 + pad_w / 2.0;
     let mut pads = Vec::new();
     for i in 0..per_side {

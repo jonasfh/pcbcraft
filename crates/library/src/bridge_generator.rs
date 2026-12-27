@@ -19,8 +19,10 @@ pub const BRIDGE_DIP4_PITCH_MM: f64 = 5.1;
 pub const BRIDGE_DIP4_ROW_SPACING_MM: f64 = 7.62;
 /// Gull-wing pitch for four-lead mini SMD bridge land patterns (2.5 mm; TO-269AA class).
 pub const BRIDGE_SOIC4_PITCH_MM: f64 = 2.5;
-/// Pad length for four-lead mini SMD bridge land patterns (1.5 mm; TO-269AA nominal land).
+/// Pad length along the lead for four-lead mini SMD bridge land patterns (1.5 mm; TO-269AA nominal land).
 pub const BRIDGE_SOIC4_PAD_LENGTH_MM: f64 = 1.5;
+/// Pad width across the lead for four-lead mini SMD bridge land patterns (1.0 mm; TO-269AA nominal land).
+pub const BRIDGE_SOIC4_PAD_WIDTH_MM: f64 = 1.0;
 /// Centre-to-centre spacing between opposite pad rows (6.0 mm; TO-269AA nominal land).
 pub const BRIDGE_SOIC4_ROW_CENTER_SPACING_MM: f64 = 6.0;
 
@@ -68,9 +70,8 @@ fn validate_ratings(r: &BridgeRatings) -> Result<(), String> {
     Ok(())
 }
 
-fn soic4_body_width_for_row_centers(row_center_mm: f64, pitch_mm: f64) -> f64 {
-    let pad_w = pitch_mm * 0.35;
-    row_center_mm - pad_w
+fn soic4_body_width_for_row_centers(row_center_mm: f64, pad_extent_mm: f64) -> f64 {
+    row_center_mm - pad_extent_mm
 }
 
 fn footprint_params(package: BridgePackage, name: &str) -> LandPatternParams {
@@ -90,11 +91,12 @@ fn footprint_params(package: BridgePackage, name: &str) -> LandPatternParams {
             keywords: "generic bridge rectifier soic".into(),
             pitch: BRIDGE_SOIC4_PITCH_MM,
             pin_count: 4,
+            body_length: BRIDGE_SOIC4_PAD_LENGTH_MM,
             body_width: soic4_body_width_for_row_centers(
                 BRIDGE_SOIC4_ROW_CENTER_SPACING_MM,
-                BRIDGE_SOIC4_PITCH_MM,
+                BRIDGE_SOIC4_PAD_LENGTH_MM,
             ),
-            lead_width: BRIDGE_SOIC4_PAD_LENGTH_MM,
+            lead_width: BRIDGE_SOIC4_PAD_WIDTH_MM,
             ..LandPatternParams::default()
         },
     }
@@ -258,8 +260,8 @@ mod tests {
             BRIDGE_SOIC4_ROW_CENTER_SPACING_MM,
             "SOIC row centre spacing",
         )?;
-        approx_mm(s1.size.x, BRIDGE_SOIC4_PAD_LENGTH_MM, "SOIC pad length")?;
-        approx_mm(s1.size.y, BRIDGE_SOIC4_PITCH_MM * 0.35, "SOIC pad width")?;
+        approx_mm(s1.size.x, BRIDGE_SOIC4_PAD_WIDTH_MM, "SOIC pad width")?;
+        approx_mm(s1.size.y, BRIDGE_SOIC4_PAD_LENGTH_MM, "SOIC pad length")?;
         Ok(())
     }
 
