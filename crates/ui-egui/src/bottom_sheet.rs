@@ -191,7 +191,7 @@ impl App {
             .map(|t| tour::anchor::region_tab_id(ws, t.id))
             .collect();
         let region_refs: Vec<&str> = region_ids.iter().map(String::as_str).collect();
-        let paint_tabs = |ui: &mut egui::Ui| {
+        let mut paint_tabs = |ui: &mut egui::Ui| {
             ui.allocate_ui(egui::vec2(bar_w, TabSize::Sheet.height()), |ui| {
                 tab_bar(
                     ui,
