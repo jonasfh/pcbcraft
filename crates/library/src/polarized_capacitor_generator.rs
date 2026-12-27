@@ -32,16 +32,22 @@ const GENERIC_KEYWORD: &str = "generic generated";
 /// Which polarized capacitor generator card is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolarCapKind {
+    /// Radial electrolytic capacitor generator.
     Electrolytic,
+    /// Chip tantalum capacitor generator.
     Tantalum,
 }
 
 /// Named pin to pad assignment for polar two terminal capacitors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolarCapPinout {
+    /// Stable id used in forms and part names.
     pub id: &'static str,
+    /// Symbol pin name for pad number 1.
     pub pin1_name: &'static str,
+    /// Symbol pin name for pad number 2.
     pub pin2_name: &'static str,
+    /// Footprint pad number that gets the polarity mark.
     pub positive_pad: &'static str,
 }
 
@@ -70,14 +76,19 @@ pub const TANTALUM_CASES: [&str; 4] = ["A", "B", "C", "D"];
 /// One generated polarized capacitor with symbol and footprint.
 #[derive(Clone, Debug)]
 pub struct GeneratedPolarCap {
+    /// Generic part name including package, value, voltage and pinout.
     pub generic_name: String,
+    /// Land pattern with polarity marking on the positive pad.
     pub footprint: FootprintDefinition,
+    /// Two-pin symbol with pin numbers matching the footprint pads.
     pub symbol: SymbolDefinition,
     /// Capacitance in farads.
     pub value: f64,
     /// Voltage rating as entered.
     pub voltage_rating: String,
+    /// Generator inputs stored on the library entry.
     pub parameters: BTreeMap<String, String>,
+    /// Pinout id embedded in the part name.
     pub pinout_id: &'static str,
 }
 
