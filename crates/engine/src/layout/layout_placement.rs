@@ -114,7 +114,7 @@ fn shared_nets(a: &Component, b: &Component) -> Vec<Id> {
 /// Shared nets that are not a return path.
 fn signal_nets(p: &Project, a: &Component, b: &Component) -> Vec<Id> {
     let mut nets = shared_nets(a, b);
-    nets.retain(|n| !is_ground_name(&p.net_name(*n)));
+    nets.retain(|n| !is_ground_name(p.net_name(*n)));
     nets
 }
 
