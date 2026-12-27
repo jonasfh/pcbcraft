@@ -60,23 +60,23 @@ impl Browser {
             if name == "library.sources" {
                 self.sources = Some(json!({"sources": []}));
             }
-            return;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let (tx, rx) = std::sync::mpsc::channel();
-            let ctx = ctx.clone();
-            let name = name.to_owned();
-            let config = self.config.clone();
-            match std::thread::Builder::new()
-                .name("pcbcraft-library".into())
-                .spawn(move || {
-                    let result = pcbcraft_engine::library::read_tool(&config, &name, &args);
-                    let _ = tx.send((name, result));
-                    ctx.request_repaint();
-                }) {
-                Ok(_) => self.pending = Some(rx),
-                Err(e) => self.error = e.to_string(),
+        } else {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let ctx = ctx.clone();
+                let name = name.to_owned();
+                let config = self.config.clone();
+                match std::thread::Builder::new()
+                    .name("pcbcraft-library".into())
+                    .spawn(move || {
+                        let result = pcbcraft_engine::library::read_tool(&config, &name, &args);
+                        let _ = tx.send((name, result));
+                        ctx.request_repaint();
+                    }) {
+                    Ok(_) => self.pending = Some(rx),
+                    Err(e) => self.error = e.to_string(),
+                }
             }
         }
     }
