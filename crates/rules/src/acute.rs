@@ -3,7 +3,7 @@
 //! Context: called once from `drc` in `lib.rs` after stub length. Flags joints
 //! where two track segments on the same net and layer meet with an internal
 //! angle below ninety degrees, which can trap etchant. Rectangular pad joins
-//! use the same angle limit where a track meets the pad edge.
+//! flag entries more than one degree off perpendicular to the struck edge.
 //!
 //! Local rules:
 //! - Only straight `Track` segments; arc tracks are skipped until arc tangents
@@ -26,9 +26,6 @@ const MIN_INTERNAL_ANGLE_DEG: f64 = 90.0;
 const NEAR_PERP_PAD_SLACK_DEG: f64 = 1.0;
 /// Points within this distance of a pad outline edge count as on the pad.
 const PAD_EDGE_TOUCH_MM: f64 = 1e-3;
-/// Segment parameter slack when the track end sits on the outline edge.
-const PAD_ENTRY_T_SLACK: f64 = 1e-6;
-
 struct Node {
     at: Point,
     /// Indices into the layer track slice.
@@ -65,8 +62,8 @@ fn angle_between_deg(ax: f64, ay: f64, bx: f64, by: f64) -> Option<f64> {
     Some(between)
 }
 
-fn internal_angle_deg(ax: f64, ay: f64, bx: f64, by: f64) -> Option<f64> {
-    angle_between_deg(ax, ay, bx, by)
+fn on_outline_vertex(point: Point, outline: &[Point], tol: f64) -> bool {
+    outline.iter().any(|v| point.distance(*v) <= tol)
 }
 
 /// Interior corner where a track meets a sharp rectangular pad edge, in degrees.
@@ -105,7 +102,14 @@ fn in_or_on_pad(point: Point, outline: &[Point]) -> bool {
     inside(point, outline) || on_outline_boundary(point, outline, PAD_EDGE_TOUCH_MM)
 }
 
-fn segment_cross_t(a: Point, b: Point, c: Point, d: Point, pad_end_on_edge: bool) -> Option<f64> {
+fn segment_cross_t(
+    a: Point,
+    b: Point,
+    c: Point,
+    d: Point,
+    pad_end_on_edge: bool,
+    track_len: f64,
+) -> Option<f64> {
     let rx = b.x - a.x;
     let ry = b.y - a.y;
     let sx = d.x - c.x;
@@ -117,7 +121,7 @@ fn segment_cross_t(a: Point, b: Point, c: Point, d: Point, pad_end_on_edge: bool
     let t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / denom;
     let u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / denom;
     let t_max = if pad_end_on_edge {
-        1.0 + PAD_ENTRY_T_SLACK
+        1.0 + PAD_EDGE_TOUCH_MM / track_len.max(NODE_MERGE_MM)
     } else {
         1.0
     };
@@ -136,18 +140,20 @@ fn entry_on_rect_pad(
     if outline.len() < 2 || inside(from_outside, outline) {
         return None;
     }
-    let pad_end_on_edge = on_outline_boundary(pad_end, outline, PAD_EDGE_TOUCH_MM);
-    if !in_or_on_pad(pad_end, outline) && pad_end.distance(from_outside) <= NODE_MERGE_MM {
+    if !in_or_on_pad(pad_end, outline) {
         return None;
     }
-    if !in_or_on_pad(pad_end, outline) {
+    let pad_end_on_edge = on_outline_boundary(pad_end, outline, PAD_EDGE_TOUCH_MM);
+    let track_len = pad_end.distance(from_outside);
+    if track_len <= NODE_MERGE_MM {
         return None;
     }
     let mut best: Option<(f64, Point, usize)> = None;
     for i in 0..outline.len().saturating_sub(1) {
         let c = outline[i];
         let d = outline[i + 1];
-        let Some(t) = segment_cross_t(from_outside, pad_end, c, d, pad_end_on_edge) else {
+        let Some(t) = segment_cross_t(from_outside, pad_end, c, d, pad_end_on_edge, track_len)
+        else {
             continue;
         };
         if t <= NODE_MERGE_MM {
@@ -205,6 +211,9 @@ fn acute_rect_pad_findings(
                         let Some((hit, edge)) = entry_on_rect_pad(other, end, &outline) else {
                             continue;
                         };
+                        if on_outline_vertex(hit, &outline, PAD_EDGE_TOUCH_MM) {
+                            continue;
+                        }
                         let v0 = outline[edge];
                         let v1 = outline[edge + 1];
                         let Some((ex, ey)) = edge_unit_tangent(v0, v1) else {
@@ -234,7 +243,7 @@ fn acute_rect_pad_findings(
                                 hit.x,
                                 hit.y,
                                 angle,
-                                MIN_INTERNAL_ANGLE_DEG,
+                                limit,
                             ),
                             objects: vec![track.id, footprint.id],
                             hint: None,
@@ -293,7 +302,7 @@ pub(crate) fn acute_angle_findings(project: &Project) -> Vec<Finding> {
                     for b in a + 1..dirs.len() {
                         let (ia, ax, ay) = dirs[a];
                         let (ib, bx, by) = dirs[b];
-                        let Some(angle) = internal_angle_deg(ax, ay, bx, by) else {
+                        let Some(angle) = angle_between_deg(ax, ay, bx, by) else {
                             continue;
                         };
                         if angle + 1e-6 >= MIN_INTERNAL_ANGLE_DEG {
@@ -423,13 +432,8 @@ mod tests {
         pads: &[(String, Point, FootprintPad)],
     ) -> Result<(), String> {
         let comp_id = fp_id - 10;
-        let mut component = component_template(
-            "resistor",
-            comp_id,
-            format!("U{fp_id}"),
-            at,
-        )
-        .ok_or("component template")?;
+        let mut component = component_template("resistor", comp_id, format!("U{fp_id}"), at)
+            .ok_or("component template")?;
         component.pins.truncate(pads.len());
         for (i, pin) in component.pins.iter_mut().enumerate() {
             pin.net = Some(1);
@@ -474,6 +478,21 @@ mod tests {
             .into_iter()
             .filter(|f| f.code == "acute_angle")
             .collect()
+    }
+
+    #[test]
+    fn ninety_degree_corner_does_not_report_acute_angle() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        track(&mut p, 10, Point::new(0.0, 0.0), Point::new(10.0, 0.0));
+        track(&mut p, 11, Point::new(10.0, 0.0), Point::new(10.0, 10.0));
+        p.validate()?;
+        assert!(acute(&p).is_empty());
+        Ok(())
     }
 
     #[test]
@@ -731,17 +750,15 @@ mod tests {
                 ("2".into(), Point::new(3.0, 0.0), g2),
             ],
         )?;
-        track(&mut p, 80, Point::new(-6.0, 4.0), Point::new(6.0, 0.0));
+        track(&mut p, 80, Point::new(-8.0, 2.0), Point::new(-4.0, 0.0));
+        track(&mut p, 81, Point::new(8.0, 2.0), Point::new(4.0, 0.0));
         p.validate()?;
         let found = acute(&p);
         assert_eq!(
             found.len(),
             2,
             "each pad on the same footprint keeps its own finding: {:?}",
-            found
-                .iter()
-                .map(|f| f.message.as_str())
-                .collect::<Vec<_>>()
+            found.iter().map(|f| f.message.as_str()).collect::<Vec<_>>()
         );
         Ok(())
     }
@@ -754,7 +771,7 @@ mod tests {
             name: "sig".into(),
             ..Default::default()
         });
-        let roundrect = rect_pad_geom("1", "rect", Some(0.25));
+        let roundrect = rect_pad_geom("1", "roundrect", Some(0.25));
         let circle = rect_pad_geom("2", "circle", None);
         rect_pad_with_options(
             &mut p,
@@ -799,7 +816,88 @@ mod tests {
             &["F.Cu"],
             &[("1".into(), Point::default(), g)],
         )?;
-        track(&mut p, 92, Point::new(0.0, 0.0), Point::new(5.0, 5.0));
+        track(&mut p, 92, Point::new(-2.0, 9.0), Point::new(5.0, 5.0));
+        p.validate()?;
+        assert_eq!(acute(&p).len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn perpendicular_rect_pad_join_on_rotated_footprint_passes() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        let g = rect_pad_geom("1", "rect", None);
+        rect_pad_with_options(
+            &mut p,
+            40,
+            Point::new(5.0, 5.0),
+            45.0,
+            None,
+            &["F.Cu"],
+            &[("1".into(), Point::default(), g)],
+        )?;
+        track(&mut p, 95, Point::new(0.0, 0.0), Point::new(5.0, 5.0));
+        p.validate()?;
+        assert!(acute(&p).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn diagonal_exit_through_pad_corner_is_not_reported() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        rect_pad_at(&mut p, 40, Point::default())?;
+        track(&mut p, 96, Point::new(0.0, 0.0), Point::new(8.0, 8.0));
+        p.validate()?;
+        assert!(acute(&p).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn forty_five_degree_rect_pad_entry_is_reported() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        rect_pad_at(&mut p, 40, Point::default())?;
+        track(&mut p, 97, Point::new(-10.0, -9.0), Point::new(-1.0, 0.0));
+        p.validate()?;
+        let found = acute(&p);
+        assert_eq!(found.len(), 1);
+        assert!(
+            found[0].message.contains("45.0°") || found[0].message.contains("45.0"),
+            "ordinary 45° pad entries are flagged today: {}",
+            found[0].message
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn pad_end_just_outside_outline_edge_still_reports_shallow_join() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        rect_pad_at(&mut p, 40, Point::default())?;
+        let outside = 5e-4;
+        track(
+            &mut p,
+            98,
+            Point::new(-10.0, 0.0),
+            Point::new(-1.0 - outside, 2.0),
+        );
         p.validate()?;
         assert_eq!(acute(&p).len(), 1);
         Ok(())
