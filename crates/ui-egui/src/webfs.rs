@@ -27,6 +27,16 @@ use serde_json::json;
 /// How long a requested file picker is waited on before polling stops, in seconds.
 const PICK_WAIT_SECONDS: f64 = 120.0;
 
+/// What a picked file is for.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Want {
+    #[default]
+    Design,
+    Library,
+    Import,
+    RuleProfile,
+}
+
 /// What the app remembers about a picker it asked the host to show.
 #[derive(Default)]
 pub(crate) struct State {
@@ -34,8 +44,8 @@ pub(crate) struct State {
     requested: bool,
     /// Frame time after which the app stops polling for the picked file.
     until: Option<f64>,
-    /// The file being waited on is a library collection, not a design.
-    library: bool,
+    /// What the file being waited on is for.
+    want: Want,
 }
 
 impl App {
@@ -73,6 +83,7 @@ impl App {
         }
         self.host.request_open();
         self.webfs.requested = true;
+        self.webfs.want = Want::Design;
         self.message = t!("webfs.pick_waiting");
         true
     }
@@ -87,8 +98,22 @@ impl App {
         }
         self.host.request_open();
         self.webfs.requested = true;
-        self.webfs.library = true;
+        self.webfs.want = Want::Library;
         true
+    }
+
+    /// Ask the host for a file the Import window brings in; it arrives in that window.
+    pub(crate) fn webfs_pick_import(&mut self, accept: &str) {
+        self.host.request_open_types(accept);
+        self.webfs.requested = true;
+        self.webfs.want = Want::Import;
+    }
+
+    /// Ask the host for a rule profile file; it is previewed when it arrives.
+    pub(crate) fn webfs_pick_profile(&mut self) {
+        self.host.request_open_types(".toml");
+        self.webfs.requested = true;
+        self.webfs.want = Want::RuleProfile;
     }
 
     /// Per frame: collect a picked or dropped file from the host and open it.
@@ -99,10 +124,21 @@ impl App {
         }
         if let Some((name, bytes)) = self.host.pick_open() {
             self.webfs.until = None;
-            if std::mem::take(&mut self.webfs.library) {
-                self.library_load_text(&name, &bytes);
-            } else {
-                self.webfs_open_bytes(&name, &bytes, ctx);
+            // An open Import window takes every file, picked or dropped on the page.
+            if self.import_window_open() {
+                self.webfs.want = Want::Design;
+                self.import_take(name, bytes);
+                return;
+            }
+            match std::mem::take(&mut self.webfs.want) {
+                Want::Design => self.webfs_open_bytes(&name, &bytes, ctx),
+                Want::Library => self.library_load_text(&name, &bytes),
+                Want::RuleProfile => match String::from_utf8(bytes) {
+                    Ok(text) => self.preview_profile(json!({ "text": text })),
+                    Err(_) => self.message = t!("import.not_text", name = name),
+                },
+                // The window was closed before the file arrived.
+                Want::Import => {}
             }
         }
         if self.webfs.until.is_some_and(|until| now < until) {

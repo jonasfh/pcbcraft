@@ -21,6 +21,10 @@ pub trait ProjectHost {
     }
     /// Ask the user to pick a file; the bytes arrive later through `pick_open`.
     fn request_open(&mut self) {}
+    /// As `request_open`, offering only the named endings, such as `.svg,.dxf`.
+    fn request_open_types(&mut self, _accept: &str) {
+        self.request_open();
+    }
     /// Return the next user-picked file, if one is ready.
     fn pick_open(&mut self) -> Option<(String, Vec<u8>)>;
     /// Download one file in the browser, or write through native paths when unset.

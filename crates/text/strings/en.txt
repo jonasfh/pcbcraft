@@ -6,12 +6,24 @@
 # mandatory and is the fallback; add exactly the categories your language uses.
 # Values may hold {name} placeholders. A control's tooltip uses the same key
 # with a `.tip` suffix. Translators copy this file and change only the values.
+chooser.empty.import = No file of this kind in this folder.
+chooser.title.import = Choose a file to import
+import.choose = Choose file…
+import.choose.tip = Pick the file to bring in. Accepts {types}.
+import.choose_first = Choose a file first.
+import.done = Imported {name}.
+import.drop_hint = You can also drop a file on this window.
+import.file = File
+import.not_text = {name} is not a text file, so it was not read.
+import.path.tip = The file to bring in. Accepts {types}.
 language.name = English
 # ltr or rtl: the way this language runs. Default ltr.
 language.direction = ltr
 
 app.name = PCBCraft
 app.brand.tip = Back to the start screen, where you open or begin a design.
+settings.settings_tab.choose_drawing = Import a drawing…
+settings.settings_tab.choose_drawing.tip = Choose a drawing file to bring in as board graphics or as the board edge.
 shell.presence.with_one = Editing with {name}
 shell.presence.with_many = Editing with {count} others
 shell.presence.and_more = {count} more

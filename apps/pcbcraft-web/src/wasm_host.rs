@@ -94,6 +94,12 @@ impl ProjectHost for WasmHost {
     }
 
     fn request_open(&mut self) {
+        self.input.set_accept(OPEN_ACCEPT);
+        self.trigger_open();
+    }
+
+    fn request_open_types(&mut self, accept: &str) {
+        self.input.set_accept(accept);
         self.trigger_open();
     }
 
