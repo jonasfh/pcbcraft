@@ -695,43 +695,65 @@ fn a_newcomer_keeps_preferences_open_while_the_folder_chooser_handles_keys() -> 
     Ok(())
 }
 
-#[test]
-fn a_newcomer_on_the_web_does_not_change_the_project_from_preferences_libraries()
--> Result<(), String> {
-    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let mut app = App::create(shared, Preferences::default(), None, None)
-        .with_project_host(Box::new(pcbcraft_mcp::MemHost::default()));
-    app.browser = true;
-    app.refresh();
-    let ctx = egui::Context::default();
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    open_tab(&ctx, &mut app, "Libraries")?;
-    let ready = waits_until(&ctx, &mut app, |app| {
+/// Shared checks for Preferences > Libraries when add-folder and load must stay off.
+fn assert_preferences_libraries_readonly(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
+    assert!(
+        paints_text_tall(ctx, app, "Built in parts")?,
+        "the library sources table is drawn"
+    );
+    assert!(
+        paints_text_tall(ctx, app, "Sources page")?,
+        "Preferences tells where to load a collection file"
+    );
+    assert!(
+        !paints_text_tall(ctx, app, "Load collection file")?,
+        "Preferences does not load a collection into the project"
+    );
+    assert!(
+        !paints_text_tall(ctx, app, "Add source")?,
+        "Preferences does not open the folder chooser from its toolbar"
+    );
+    Ok(())
+}
+
+/// Opens Preferences > Libraries and waits for the sources list.
+fn preferences_libraries_ready(app: &mut App, ctx: &egui::Context) -> Result<(), String> {
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    open_tab(ctx, app, "Libraries")?;
+    let ready = waits_until(ctx, app, |app| {
         app.library.sources.is_some() && app.library.pending.is_none()
     });
     if !ready {
         return Err("the sources list never arrived".into());
     }
     for _ in 0..2 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
     }
-    assert!(
-        paints_text_tall(&ctx, &mut app, "Built in parts")?,
-        "the library sources table is drawn in the browser"
-    );
-    assert!(
-        paints_text_tall(&ctx, &mut app, "Sources page")?,
-        "Preferences tells where to add sources in the browser"
-    );
-    assert!(
-        !paints_text_tall(&ctx, &mut app, "Load collection file")?,
-        "Preferences does not load a collection into the project in the browser"
-    );
-    assert!(
-        !paints_text_tall(&ctx, &mut app, "Add source")?,
-        "Preferences does not open the folder chooser from its toolbar in the browser"
-    );
     Ok(())
+}
+
+#[test]
+fn a_newcomer_on_the_web_does_not_change_the_project_from_preferences_libraries()
+-> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.browser = true;
+    app.refresh();
+    let ctx = egui::Context::default();
+    preferences_libraries_ready(&mut app, &ctx)?;
+    assert_preferences_libraries_readonly(&ctx, &mut app)
+}
+
+#[test]
+fn a_newcomer_with_a_byte_host_does_not_change_the_project_from_preferences_libraries()
+-> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None)
+        .with_project_host(Box::new(pcbcraft_mcp::MemHost::default()));
+    app.refresh();
+    let ctx = egui::Context::default();
+    preferences_libraries_ready(&mut app, &ctx)?;
+    assert_preferences_libraries_readonly(&ctx, &mut app)
 }
 
 #[test]
