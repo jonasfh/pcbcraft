@@ -1594,13 +1594,42 @@ impl App {
         let Some((sym, fp_opt)) = packed else {
             return false;
         };
-        if !self.project.library.symbols.iter().any(|s| s == &sym) {
+        if !self
+            .project
+            .library
+            .symbols
+            .iter()
+            .any(|s| Self::symbol_same_content(s, &sym))
+        {
             return false;
         }
         match fp_opt {
             None => true,
-            Some(fp) => self.project.library.footprints.iter().any(|f| f == &fp),
+            Some(fp) => self
+                .project
+                .library
+                .footprints
+                .iter()
+                .any(|f| Self::footprint_same_content(f, &fp)),
         }
+    }
+
+    /// Same symbol geometry and metadata as `other`, ignoring library names.
+    fn symbol_same_content(a: &SymbolDefinition, b: &SymbolDefinition) -> bool {
+        let mut a = a.clone();
+        let mut b = b.clone();
+        a.name.clear();
+        b.name.clear();
+        a == b
+    }
+
+    /// Same footprint geometry and metadata as `other`, ignoring library names.
+    fn footprint_same_content(a: &FootprintDefinition, b: &FootprintDefinition) -> bool {
+        let mut a = a.clone();
+        let mut b = b.clone();
+        a.name.clear();
+        b.name.clear();
+        a == b
     }
 
     /// The footprint picture of a card as a texture, drawing and caching it

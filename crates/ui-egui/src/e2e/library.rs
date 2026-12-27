@@ -2220,6 +2220,12 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
         count,
         "re-import does not add another symbol"
     );
+    app.part_search = "resistor".into();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "Imported")?,
+        "after keep both the online card shows Imported, not Not in project"
+    );
     let _ = shared;
     Ok(())
 }
