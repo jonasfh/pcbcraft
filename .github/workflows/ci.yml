@@ -534,7 +534,7 @@ jobs:
         run: |
           mkdir -p "$PW_DIR"
           (cd "$PW_DIR" && npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@1.50.1 axe-core@4.13.0)
-          (cd "$PW_DIR" && npx --yes playwright@1.50.1 install chromium)
+          (cd "$PW_DIR" && node node_modules/playwright-core/cli.js install chromium)
           node scripts/check-a11y.mjs
       - name: Job summary
         if: ${{ always() }}
