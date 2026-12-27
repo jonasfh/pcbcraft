@@ -78,12 +78,14 @@ pub(crate) fn paint_step_overlay(
     let shown_hole = animated_hole(ctx, layout.hole, &meta.id, index);
     paint_dim(ctx, screen, shown_hole, accent);
     let shown = Shown { tour, step, index };
-    let spotlight_step = layout.hole.is_some();
     let modal_layer = paint_card(ctx, ctrl, progress, &shown, &layout, muted, accent);
     handle_keyboard(ctx, ctrl, progress, &step.target);
-    if !spotlight_step
+    // Set modal only while a full-screen step is still the one we painted this frame.
+    // Skipping after Back or Esc avoids leaving the shell modal until the next end_pass.
+    if let Some((_, active_index)) = ctrl.active()
+        && active_index as usize == index
+        && layout.hole.is_none()
         && let Some(layer) = modal_layer
-        && ctrl.active().is_some()
     {
         ctx.memory_mut(|m| m.set_modal_layer(layer));
     }

@@ -294,6 +294,8 @@ fn tab_and_esc_work_on_a_full_screen_tour_step() -> Result<(), String> {
         paints_text(&ctx, &mut app, "Step 2 of 3")?,
         "step two has no target"
     );
+    let allowed = ["Back", "Skip", "Next"];
+    let mut seen = Vec::new();
     for _ in 0..6 {
         let out = frame(
             &ctx,
@@ -308,12 +310,17 @@ fn tab_and_esc_work_on_a_full_screen_tour_step() -> Result<(), String> {
             egui::Modifiers::NONE,
         );
         if let Some(name) = a11y::audit::focused_name(&ctx, &out) {
+            seen.push(name.clone());
             assert!(
-                ["Back", "Skip", "Next"].contains(&name.as_str()),
-                "Tab should stay on the tour card buttons, saw {name}"
+                allowed.contains(&name.as_str()),
+                "Tab should stay on the tour card buttons, saw {name} in {seen:?}"
             );
         }
     }
+    assert!(
+        seen.len() >= 2,
+        "Tab should report focus on at least two card buttons on a full screen step, saw {seen:?}"
+    );
     key(&ctx, &mut app, egui::Key::Escape);
     assert!(
         !paints_text(&ctx, &mut app, "Step 2 of 3")?,
@@ -515,6 +522,15 @@ fn a_newcomer_steps_through_a_tour_by_keyboard_only() -> Result<(), String> {
         .get("keyboard_probe")
         .ok_or("tour progress record should exist")?;
     assert_eq!(record.state, tour::state::PersistedState::Done);
+    let layout_tab =
+        anchor::lookup(&ctx, "shell.tab.layout").ok_or("the Layout tab is an anchor")?;
+    tap_at(&ctx, &mut app, layout_tab.center())?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.tab,
+        Tab::Pcb,
+        "after keyboard completion on a modal step the shell is clickable again"
+    );
     Ok(())
 }
 
@@ -549,6 +565,10 @@ fn tab_focus_stays_inside_card_and_esc_closes() -> Result<(), String> {
             );
         }
     }
+    assert!(
+        seen.len() >= 2,
+        "Tab should report focus on at least two card buttons on a spotlight step, saw {seen:?}"
+    );
     key(&ctx, &mut app, egui::Key::Escape);
     assert!(
         !paints_text(&ctx, &mut app, "Step 1 of 3")?,
