@@ -158,10 +158,11 @@ pub fn shot_ids_from_catalog(text: &str) -> BTreeSet<String> {
             if !id.is_empty() {
                 ids.insert(id.to_string());
             }
-        } else if t.starts_with("[shot.") && t.ends_with(']') {
-            if let Some(id) = t.strip_prefix("[shot.").and_then(|s| s.strip_suffix(']')) {
-                ids.insert(id.to_string());
-            }
+        } else if t.starts_with("[shot.")
+            && t.ends_with(']')
+            && let Some(id) = t.strip_prefix("[shot.").and_then(|s| s.strip_suffix(']'))
+        {
+            ids.insert(id.to_string());
         }
     }
     ids
@@ -197,14 +198,14 @@ fn ui_directives(body: &str) -> Vec<(usize, String)> {
     let bytes = body.as_bytes();
     let mut i = 0;
     while i + 6 < bytes.len() {
-        if &body[i..i + 6] == "{{ui:" {
-            if let Some(close) = body[i + 6..].find("}}") {
-                let key = &body[i + 6..i + 6 + close];
-                let line = body[..i].lines().count();
-                out.push((line + 1, key.to_string()));
-                i += 6 + close + 2;
-                continue;
-            }
+        if &body[i..i + 6] == "{{ui:"
+            && let Some(close) = body[i + 6..].find("}}")
+        {
+            let key = &body[i + 6..i + 6 + close];
+            let line = body[..i].lines().count();
+            out.push((line + 1, key.to_string()));
+            i += 6 + close + 2;
+            continue;
         }
         i += 1;
     }
@@ -403,15 +404,14 @@ fn link_errors(
                 page.rel, line
             ));
         }
-        if let Some(anchor) = anchor {
-            if let Some(text) = read_text(&resolved) {
-                if !text.contains(&format!("## {anchor}")) {
-                    errors.push(format!(
-                        "{}:{}: anchor `{anchor}` missing in `{resolved}`",
-                        page.rel, line
-                    ));
-                }
-            }
+        if let Some(anchor) = anchor
+            && let Some(text) = read_text(&resolved)
+            && !text.contains(&format!("## {anchor}"))
+        {
+            errors.push(format!(
+                "{}:{}: anchor `{anchor}` missing in `{resolved}`",
+                page.rel, line
+            ));
         }
     }
     errors
@@ -451,12 +451,12 @@ pub fn problems(input: &CheckInput<'_>) -> Vec<String> {
         errors.extend(link_errors(page, input.exists, input.read_text));
     }
     let count = unmentioned_coverage_count(input.pages, input.catalog_keys);
-    if let Some(limit) = input.coverage_limit {
-        if count > limit {
-            errors.push(format!(
-                "{RATCHET_FILE}: {COVERAGE_KEY} is {count}, the ratchet allows {limit}"
-            ));
-        }
+    if let Some(limit) = input.coverage_limit
+        && count > limit
+    {
+        errors.push(format!(
+            "{RATCHET_FILE}: {COVERAGE_KEY} is {count}, the ratchet allows {limit}"
+        ));
     }
     errors
 }
@@ -572,12 +572,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
     };
     let errors = problems(&input);
     let count = unmentioned_coverage_count(&pages, &catalog_keys);
-    if let Some(limit) = coverage_limit {
-        if count < limit && !args.iter().any(|a| a == "--write-ratchet") {
-            println!(
-                "guide-check: {COVERAGE_KEY} is down to {count}, lower the ratchet in {RATCHET_FILE}"
-            );
-        }
+    if let Some(limit) = coverage_limit
+        && count < limit
+        && !args.iter().any(|a| a == "--write-ratchet")
+    {
+        println!(
+            "guide-check: {COVERAGE_KEY} is down to {count}, lower the ratchet in {RATCHET_FILE}"
+        );
     }
     if args.iter().any(|a| a == "--write-ratchet") {
         let updated = write_coverage_limit(&ratchet_text, count)?;
