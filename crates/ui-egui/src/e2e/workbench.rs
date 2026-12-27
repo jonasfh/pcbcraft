@@ -505,11 +505,7 @@ fn a_newcomer_turns_the_3d_view_from_the_layout_toolbar() -> Result<(), String> 
     app.change_tab(Tab::Board3d);
     settled(&ctx, &mut app);
     let before = app.view3d.yaw;
-    super::support::tap_id(
-        &ctx,
-        &mut app,
-        "button:Turn",
-    )?;
+    super::support::tap_id(&ctx, &mut app, "button:Turn")?;
     assert!(
         (app.view3d.yaw - before).abs() > 1e-9,
         "Turn rotates the view"
