@@ -37296,8 +37296,7 @@ mod tests {
     fn two_custom_bipolar_mappings_keep_distinct_library_symbols() -> Result<(), Error> {
         use pcbcraft_library::{
             BipolarPackage, BipolarPolarity, BipolarRatings, BjtPinout,
-            bipolar_generator::generate_bipolar,
-            bjt_pinout::symbol_matches_pinout,
+            bipolar_generator::generate_bipolar, bjt_pinout::symbol_matches_pinout,
         };
         let mut s = Session::default();
         let ratings = BipolarRatings {
