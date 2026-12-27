@@ -685,7 +685,7 @@ fn locked_and_hidden_items_are_counted_like_other_items() -> Result<(), Error> {
 }
 
 #[test]
-fn place_suggest_returns_candidates_for_decoupling() -> Result<(), Error> {
+fn decoupling_capacitor_lands_within_rule_distance() -> Result<(), Error> {
     let (mut s, u1, c1, _) = board()?;
     place(&mut s, u1, 10.0, 10.0)?;
     place(&mut s, c1, 20.0, 10.0)?;
@@ -773,35 +773,124 @@ fn place_apply_fails_for_locked_footprint() -> Result<(), Error> {
 }
 
 #[test]
-fn a_newcomer_lets_the_app_place_a_decoupling_capacitor_next_to_its_pin() -> Result<(), Error> {
+fn place_suggest_is_deterministic() -> Result<(), Error> {
     let (mut s, u1, c1, _) = board()?;
     place(&mut s, u1, 10.0, 10.0)?;
     place(&mut s, c1, 20.0, 10.0)?;
+    let params = json!({"satellite": c1, "anchor": u1, "rule": "decoupling"});
+    let a = s.execute("layout.place_suggest", params.clone(), None)?["result"].clone();
+    let b = s.execute("layout.place_suggest", params, None)?["result"].clone();
+    assert_eq!(a, b, "the same input must give the same candidates");
+    Ok(())
+}
+
+#[test]
+fn place_refuses_when_rule_cannot_be_met() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, c1, 20.0, 10.0)?;
+    for c in &mut s.project.components {
+        if c.id == u1 {
+            for p in &mut c.pins {
+                if p.electrical_type == "power_in" {
+                    p.electrical_type = "passive".into();
+                }
+            }
+        }
+    }
     let result = s.execute(
         "layout.place_suggest",
         json!({"satellite": c1, "anchor": u1, "rule": "decoupling"}),
         None,
-    )?;
-    let r = result["result"].clone();
-    assert_eq!(r["rule"], json!("decoupling"));
-    let candidates = r["candidates"]
-        .as_array()
-        .ok_or(Error::Invalid("no candidates".into()))?;
-    assert!(!candidates.is_empty(), "should have at least one candidate");
-    let best = &candidates[0];
-    let pos = best["position"].clone();
-    let apply_result = s.execute(
-        "layout.place_apply",
-        json!({"component": c1, "position": pos}),
+    );
+    assert!(
+        result.is_err(),
+        "decoupling placement must refuse when the anchor has no power pin"
+    );
+    Ok(())
+}
+
+#[test]
+fn place_apply_refuses_when_revision_changed() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, c1, 20.0, 10.0)?;
+    let rev = s.revision;
+    let pos = json!({"x": 12.0, "y": 10.0});
+    s.execute(
+        "net.create",
+        json!({"name":"SPARE"}),
         None,
     )?;
-    assert_eq!(apply_result["result"]["component"], json!(c1));
-    let fp = fp_of(&s, c1)?;
-    let fp_data = s
-        .project
-        .footprint(fp)
-        .ok_or(Error::Invalid("no footprint".into()))?;
-    let dist = ((fp_data.position.x - 10.0).powi(2) + (fp_data.position.y - 10.0).powi(2)).sqrt();
-    assert!(dist <= 3.001, "capacitor must be within 3mm of power pin");
+    let result = s.execute(
+        "layout.place_apply",
+        json!({"component": c1, "position": pos}),
+        Some(rev),
+    );
+    assert!(
+        result.is_err(),
+        "apply must refuse when the project revision changed"
+    );
+    Ok(())
+}
+
+#[test]
+fn layout_rules_for_names_decoupling_anchor() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, c1, 20.0, 10.0)?;
+    let r = s
+        .execute("layout.rules_for", json!({"component": c1}), None)?["result"]
+        .clone();
+    assert_eq!(r["rule"], json!("decoupling"));
+    assert_eq!(r["anchor"], json!(u1));
+    Ok(())
+}
+
+#[test]
+fn crystal_placement_returns_candidates_within_limit() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.project.auto_sync = false;
+    let u1 = id(&s.execute(
+        "component.add",
+        json!({"kind":"resistor","reference":"U1","value":"MCU","position":{"x":10,"y":10}}),
+        None,
+    )?)?;
+    let y1 = id(&s.execute(
+        "component.add",
+        json!({"kind":"resistor","reference":"Y1","value":"16 MHz","position":{"x":40,"y":10}}),
+        None,
+    )?)?;
+    let clk = id(&s.execute("net.create", json!({"name":"CLK"}), None)?)?;
+    for c in &mut s.project.components {
+        if c.id == u1 {
+            c.kind = "mcu".into();
+        }
+        if c.id == y1 {
+            c.kind = "crystal".into();
+        }
+    }
+    s.execute(
+        "wire.connect",
+        json!({"net":clk,"from":{"component":u1,"pin":"1"},"to":{"component":y1,"pin":"1"}}),
+        None,
+    )?;
+    s.execute("board.sync", json!({}), None)?;
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, y1, 40.0, 10.0)?;
+    let r = s.execute(
+        "layout.place_suggest",
+        json!({"satellite": y1, "anchor": u1, "rule": "crystal"}),
+        None,
+    )?["result"]
+        .clone();
+    assert_eq!(r["rule"], json!("crystal"));
+    let limit = r["max_distance_mm"].as_f64().ok_or(Error::Invalid("no limit".into()))?;
+    for cand in r["candidates"].as_array().ok_or(Error::Invalid("no list".into()))? {
+        let dist = cand["distance_mm"]
+            .as_f64()
+            .ok_or(Error::Invalid("no distance".into()))?;
+        assert!(dist <= limit + 1e-6, "crystal candidate too far");
+    }
     Ok(())
 }

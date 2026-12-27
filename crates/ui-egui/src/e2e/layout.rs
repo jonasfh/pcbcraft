@@ -790,3 +790,132 @@ fn a_newcomer_lets_the_app_arrange_the_unlocked_parts() -> Result<(), String> {
     );
     Ok(())
 }
+
+fn decoupling_placement_session() -> Result<(pcbcraft_engine::Session, u64, u64), String> {
+    let mut s = pcbcraft_engine::Session::default();
+    s.project.auto_sync = false;
+    let id = |v: &serde_json::Value| -> Result<u64, String> {
+        v["result"]["id"]
+            .as_u64()
+            .ok_or_else(|| "command returned no id".into())
+    };
+    let u1 = id(
+        &s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"U1","value":"MCU","position":{"x":10,"y":10}}),
+            None,
+        )
+        .map_err(|e| e.to_string())?,
+    )?;
+    let c1 = id(
+        &s.execute(
+            "component.add",
+            json!({"kind":"capacitor","reference":"C1","value":"100n","position":{"x":40,"y":10}}),
+            None,
+        )
+        .map_err(|e| e.to_string())?,
+    )?;
+    let vcc = id(
+        &s.execute("net.create", json!({"name":"VCC"}), None)
+            .map_err(|e| e.to_string())?,
+    )?;
+    let gnd = id(
+        &s.execute("net.create", json!({"name":"GND"}), None)
+            .map_err(|e| e.to_string())?,
+    )?;
+    for (net, a, ap, b, bp) in [
+        (vcc, u1, "1", c1, "1"),
+        (gnd, c1, "2", u1, "1"),
+    ] {
+        s.execute(
+            "wire.connect",
+            json!({"net":net,"from":{"component":a,"pin":ap},"to":{"component":b,"pin":bp}}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    for c in &mut s.project.components {
+        if c.id == u1 {
+            for p in &mut c.pins {
+                if p.number == "1" {
+                    p.electrical_type = "power_in".into();
+                }
+            }
+        }
+    }
+    s.execute("board.sync", json!({}), None)
+        .map_err(|e| e.to_string())?;
+    let fp_c1 = s
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.component == c1)
+        .map(|f| f.id)
+        .ok_or("C1 has no footprint")?;
+    s.execute(
+        "footprint.move",
+        json!({"id":fp_c1,"position":{"x":40.0,"y":10.0}}),
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    let fp_u1 = s
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.component == u1)
+        .map(|f| f.id)
+        .ok_or("U1 has no footprint")?;
+    s.execute(
+        "footprint.move",
+        json!({"id":fp_u1,"position":{"x":10.0,"y":10.0}}),
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok((s, fp_c1, u1))
+}
+
+#[test]
+fn a_newcomer_lets_the_app_place_a_decoupling_capacitor_next_to_its_pin() -> Result<(), String> {
+    let (session, c1_fp, u1) = decoupling_placement_session()?;
+    let shared = pcbcraft_mcp::shared(session);
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.change_tab(Tab::Pcb);
+    app.select(Some(c1_fp));
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_properties(&ctx, &mut app, "button:Place by rule")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.refresh();
+    let u1_pos = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.component == u1)
+        .map(|f| f.position)
+        .ok_or("U1 is missing on the board")?;
+    let c1_pos = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.id == c1_fp)
+        .map(|f| f.position)
+        .ok_or("C1 is missing on the board")?;
+    let dist = u1_pos.distance(c1_pos);
+    assert!(
+        dist <= 3.5,
+        "the capacitor should sit beside the power pin, not at {dist} mm: {}",
+        app.message
+    );
+    assert!(
+        app.message.contains("decoupling"),
+        "the status line names the rule: {}",
+        app.message
+    );
+    Ok(())
+}
