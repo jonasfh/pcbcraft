@@ -133,7 +133,7 @@ impl App {
         }
     }
 
-    fn impedance_fields(&mut self, ui: &mut egui::Ui, track: Id, net: Id, si_layout: bool) {
+    fn impedance_fields(&mut self, ui: &mut egui::Ui, _track: Id, net: Id, si_layout: bool) {
         if !si_layout {
             ui.horizontal(|ui| {
                 ui.label("Target");
