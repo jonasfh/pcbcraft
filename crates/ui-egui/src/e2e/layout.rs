@@ -790,3 +790,46 @@ fn a_newcomer_lets_the_app_arrange_the_unlocked_parts() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String> {
+    let (session, ids) = arrange_session()?;
+    let shared = pcbcraft_mcp::shared(session);
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.change_tab(Tab::Pcb);
+    let ctx = egui::Context::default();
+    let places = |app: &App| -> Vec<(u64, f64, f64, f64)> {
+        app.project
+            .board
+            .footprints
+            .iter()
+            .map(|f| (f.id, f.position.x, f.position.y, f.rotation))
+            .collect()
+    };
+    let errors = |app: &App| -> usize {
+        pcbcraft_rules::drc(&app.project)
+            .iter()
+            .filter(|f| f.severity == "error")
+            .count()
+    };
+    let at = |list: &[(u64, f64, f64, f64)], id: u64| list.iter().copied().find(|p| p.0 == id);
+    let (before, errors_before) = (places(&app), errors(&app));
+    tap_strip(&ctx, &mut app, "icon:tool-arrange")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.refresh();
+    let after = places(&app);
+    assert!(
+        errors(&app) <= errors_before,
+        "polishing must not add a new error: {} -> {}",
+        errors_before,
+        errors(&app)
+    );
+    assert_eq!(
+        at(&before, ids[2]),
+        at(&after, ids[2]),
+        "the locked connector stayed put: {}",
+        app.message
+    );
+    Ok(())
+}
