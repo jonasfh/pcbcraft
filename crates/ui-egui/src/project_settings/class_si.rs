@@ -213,17 +213,15 @@ mod tests {
     use super::{rise_time_nanoseconds_to_seconds, rise_time_seconds_to_nanoseconds};
 
     #[test]
-    fn rise_time_round_trip_conversion() -> Result<(), String> {
+    fn rise_time_round_trip_conversion() {
         for seconds in [1e-12, 1e-9, 2.5e-9, 1e-6] {
             let ns = rise_time_seconds_to_nanoseconds(seconds);
             let back = rise_time_nanoseconds_to_seconds(ns);
             let tol = 1e-15 * seconds.abs().max(1.0);
-            if (back - seconds).abs() > tol {
-                return Err(format!(
-                    "round trip failed for {seconds}: got {back} after {ns} ns"
-                ));
-            }
+            assert!(
+                (back - seconds).abs() <= tol,
+                "round trip failed for {seconds}: got {back} after {ns} ns"
+            );
         }
-        Ok(())
     }
 }
