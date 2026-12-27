@@ -1,6 +1,12 @@
 //! Model files written by us in the style part makers publish, read by the engine's netlist
 //! reader. Two use dialect forms it refuses; their rewritten forms are what a translator
 //! must produce (#1130).
+//!
+//! # Rules
+//! - Expected values come from the reference simulator, release 47, run once with tight
+//!   settings. The rewritten files gave the same values there as the originals.
+//! - A node voltage may differ by 50 uV plus ten parts in a million: the two programs use
+//!   physical constants of different dates. A tolerance is never widened to make a run pass.
 
 use dune_core::{Circuit, Options};
 use dune_netlist::deck::IncludeLoader;
@@ -39,11 +45,22 @@ fn load(deck: &str, files: &mut Memory) -> Result<Circuit, String> {
     Ok(circuit)
 }
 
+/// Settings tight enough that the solver's own error is far below the tolerance.
+fn tight() -> Options {
+    Options {
+        reltol: 1e-6,
+        vntol: 1e-9,
+        abstol: 1e-15,
+        chgtol: 1e-17,
+        ..Options::default()
+    }
+}
+
 /// The operating point of `body`, as a lookup of net voltages.
 fn solve(body: &str) -> Result<impl Fn(&str) -> Result<f64, String> + use<>, String> {
     let deck = format!("models\n{body}\n.end\n");
     let solved = load(&deck, &mut Memory("", ""))?
-        .op(&Options::default())
+        .op(&tight())
         .map_err(|e| e.to_string())?;
     Ok(move |net: &str| {
         solved
@@ -54,21 +71,19 @@ fn solve(body: &str) -> Result<impl Fn(&str) -> Result<f64, String> + use<>, Str
     })
 }
 
-fn between(what: &str, got: f64, low: f64, high: f64) -> Result<(), String> {
-    if got >= low && got <= high {
+/// A node voltage against its reference value.
+fn near(what: &str, got: f64, want: f64) -> Result<(), String> {
+    if (got - want).abs() <= 50e-6 + 1e-5 * want.abs() {
         Ok(())
     } else {
-        Err(format!("{what} is {got}, wanted {low} to {high}"))
+        Err(format!("{what} is {got}, wanted {want}"))
     }
 }
 
 #[test]
-fn diode_model_matches_the_diode_equation() -> Result<(), String> {
-    let v = solve(&format!("{DIODE}\n{DIODE_USE}"))?("a")?;
-    // Shockley with series resistance at 27 C.
-    let amps = (5.0 - v) / 1000.0;
-    let by_hand = 1.906 * 0.025_864_9 * (amps / 4.35e-9 + 1.0).ln() + amps * 0.6458;
-    between("forward voltage", v, by_hand - 2e-3, by_hand + 2e-3)
+fn diode_model_matches_the_reference() -> Result<(), String> {
+    let v = solve(&format!("{DIODE}\n{DIODE_USE}"))?;
+    near("anode", v("a")?, 0.683_491_0)
 }
 
 #[test]
@@ -76,52 +91,58 @@ fn transistor_model_and_subcircuit_bias() -> Result<(), String> {
     let v = solve(&format!(
         "{BJT}\nV1 vcc 0 10\nRB vcc b 1MEG\nRC vcc c 1k\nQ1 c b 0 QXT3904"
     ))?;
-    between("base", v("b")?, 0.55, 0.75)?;
-    between("collector", v("c")?, 4.0, 9.0)?;
+    near("base", v("b")?, 0.672_390_3)?;
+    near("collector", v("c")?, 8.586_098)?;
     let v = solve(&format!(
         "{MOSFET}\nV1 vcc 0 5\nVG g 0 5\nVOFF goff 0 0\nR1 vcc d 100\nR2 vcc doff 100\nX1 d g 0 MXT7000\nX2 doff goff 0 MXT7000"
     ))?;
-    between("on drain", v("d")?, 0.0, 1.5)?;
-    between("off drain", v("doff")?, 4.99, 5.001)
+    near("on drain", v("d")?, 0.093_196_5)?;
+    near("off drain", v("doff")?, 5.0)
 }
 
 /// Gain ten of 0.1 V.
 #[test]
 fn rewritten_op_amp_has_its_gain() -> Result<(), String> {
     let v = solve(&format!("{OPAMP_PLAIN}\n{OPAMP_USE}"))?;
-    between("out", v("out")?, 0.99, 1.01)
+    near("out", v("out")?, 1.000_078_412)
 }
 
 #[test]
 fn rewritten_regulator_regulates_and_drops_out() -> Result<(), String> {
     let v = solve(&format!("{REGULATOR_PLAIN}\n{REGULATOR_USE}"))?;
-    between("out", v("out")?, 4.95, 5.01)?;
-    between("sag", v("sag")?, 3.95, 4.01)
+    near("out", v("out")?, 4.997_501_249)?;
+    near("sag", v("sag")?, 3.998_001)
 }
 
-/// When translation lands these two load and this test changes with it.
+/// When translation lands these two load and this test changes with it. The refusal must
+/// come from reading the file: a circuit that loads and then fails to solve has been misread.
 #[test]
 fn dialect_forms_are_refused_and_never_dropped() -> Result<(), String> {
     for (form, body) in [
         ("POLY", format!("{OPAMP}\n{OPAMP_USE}")),
         ("VALUE=", format!("{REGULATOR}\n{REGULATOR_USE}")),
     ] {
-        if solve(&body).is_ok() {
+        let deck = format!("models\n{body}\n.end\n");
+        if load(&deck, &mut Memory("", "")).is_ok() {
             return Err(format!("{form} loaded; check what was read"));
         }
     }
     Ok(())
 }
 
-/// Minimal cards: on pulls the drain down, off leaves it at the rail.
+/// A gate at half the supply. The on transistor has a reference value. The off transistor
+/// has none, so it is held to within 1 mV of the rail.
 #[test]
-fn modern_transistor_levels_switch() -> Result<(), String> {
-    for (level, version) in [(8, "3.3.0"), (14, "4.8.3")] {
+fn modern_transistor_levels_match_the_reference() -> Result<(), String> {
+    for (level, version, drain) in [(8, "3.3.0", 1.545_438), (14, "4.8.3", 0.036_500_3)] {
         let v = solve(&format!(
-            "V1 vcc 0 1.8\nVG g 0 1.8\nR1 vcc d 10k\nR2 vcc off 10k\nM1 d g 0 0 NM W=10u L=0.2u\nM2 off 0 0 0 NM W=10u L=0.2u\n.model NM NMOS(LEVEL={level} VERSION={version} VTH0=0.5)"
+            "V1 vcc 0 1.8\nVG g 0 0.9\nR1 vcc d 10k\nR2 vcc off 10k\nM1 d g 0 0 NM W=10u L=0.2u\nM2 off 0 0 0 NM W=10u L=0.2u\n.model NM NMOS(LEVEL={level} VERSION={version} VTH0=0.5)"
         ))?;
-        between("on", v("d")?, -0.01, 0.5)?;
-        between("off", v("off")?, 1.7, 1.81)?;
+        near(&format!("level {level} drain"), v("d")?, drain)?;
+        let off = v("off")?;
+        if !(1.799..=1.800_001).contains(&off) {
+            return Err(format!("level {level} off drain is {off}"));
+        }
     }
     Ok(())
 }
@@ -129,5 +150,12 @@ fn modern_transistor_levels_switch() -> Result<(), String> {
 #[test]
 fn an_include_is_read_from_memory() -> Result<(), String> {
     let deck = format!("inc\n.include diode.lib\n{DIODE_USE}.end\n");
-    load(&deck, &mut Memory("diode.lib", DIODE)).map(|_| ())
+    let solved = load(&deck, &mut Memory("diode.lib", DIODE))?
+        .op(&tight())
+        .map_err(|e| e.to_string())?;
+    let anode = solved
+        .solution
+        .column("v(a)")
+        .and_then(|c| c.first().copied());
+    near("anode", anode.ok_or("no net a")?, 0.683_491_0)
 }
