@@ -93,7 +93,7 @@ fn account(me: craft_cloud_client::Me) -> Account {
     }
 }
 
-struct DesktopCloud {
+pub struct DesktopCloud {
     base: String,
     config: UserConfig,
 }
