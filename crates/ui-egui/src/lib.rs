@@ -1520,8 +1520,6 @@ pub struct App {
     defer_checks: bool,
     /// The window's context, to wake it when a worker is done.
     repaint: Option<egui::Context>,
-    /// Optional workspace tabs the user closed; the + menu reopens them.
-    closed_tabs: Vec<Tab>,
     /// Open workbench documents in the central dock.
     documents: egui_dock::DockState<workbench_dock::Doc>,
     notes_thick: f64,
@@ -2446,7 +2444,6 @@ impl App {
             board_check: None,
             defer_checks: false,
             repaint: None,
-            closed_tabs: Vec::new(),
             documents: workbench_dock::initial_dock_state(initial_tab),
             notes_thick: 1.6,
             notes_er: 4.4,
@@ -3132,7 +3129,6 @@ impl App {
         {
             self.selected = Some(f.component);
         }
-        self.closed_tabs.retain(|t| *t != tab);
         // Rules, Checks and Settings are pages, not canvases: going to one or
         // coming back from one keeps the user's zoom and pan.
         let page = |t: Tab| matches!(t, Tab::Rules | Tab::Checks | Tab::Settings);
@@ -4647,6 +4643,7 @@ impl App {
                     ui.close();
                 }
             }
+            self.reopen_document_buttons(ui);
             if ui
                 .button(t!("menu.view.library_sources"))
                 .on_hover_text(t!("menu.view.library_sources.tip"))

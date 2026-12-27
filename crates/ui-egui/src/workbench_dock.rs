@@ -160,28 +160,31 @@ impl TabViewer for Viewer<'_> {
         response.clone().on_hover_text(doc_tip(*tab));
         crate::tour::anchor::anchor_response(&response.ctx, stable_doc_id(*tab), response);
     }
-
-    fn on_close(&mut self, tab: &mut Self::Tab) -> OnCloseResponse {
-        let tab = Tab::from(*tab);
-        self.app.close_document_tab(tab, false);
-        OnCloseResponse::Close
-    }
 }
 
 impl App {
-    /// Records a closed document tab and optionally removes it from the dock state.
-    pub(crate) fn close_document_tab(&mut self, tab: Tab, remove_from_dock_state: bool) {
-        if !self.closed_tabs.contains(&tab) {
-            self.closed_tabs.push(tab);
+    /// View menu entries that bring back a main document the user closed.
+    pub(crate) fn reopen_document_buttons(&mut self, ui: &mut Ui) {
+        for tab in [
+            Tab::Files,
+            Tab::Schematic,
+            Tab::Pcb,
+            Tab::PlotFiles,
+            Tab::Library,
+        ] {
+            let doc = Doc::from(tab);
+            if self.documents.find_tab(&doc).is_some() {
+                continue;
+            }
+            if ui
+                .button(doc_title(doc))
+                .on_hover_text(t!("docks.workbench_tabs.open_this_view_again.tip"))
+                .clicked()
+            {
+                self.change_tab(tab);
+                ui.close();
+            }
         }
-        if !remove_from_dock_state {
-            return;
-        }
-        let doc = Doc::from(tab);
-        if let Some(path) = self.documents.find_tab(&doc) {
-            self.documents.remove_tab(path);
-        }
-        self.absorb_active_document_tab();
     }
 
     /// Paints the central dock and syncs `tab` with the focused document.

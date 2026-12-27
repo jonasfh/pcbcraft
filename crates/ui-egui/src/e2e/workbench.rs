@@ -107,11 +107,11 @@ fn a_newcomer_documents_open_as_dock_tabs() -> Result<(), String> {
     settled(&ctx, &mut app);
     for label in ["Schematic", "Layout", "Rules"] {
         assert!(
-            paints_text(&ctx, &mut app, label)?,
+            tab_bar_text(&ctx, &mut app, label)?,
             "the dock shows the {label} document tab"
         );
     }
-    app.close_document_tab(Tab::Rules, true);
+    close_tab(&ctx, &mut app, "shell.tab.rules")?;
     settled(&ctx, &mut app);
     assert!(
         !tab_bar_text(&ctx, &mut app, "Rules")?,
@@ -123,6 +123,60 @@ fn a_newcomer_documents_open_as_dock_tabs() -> Result<(), String> {
     assert!(
         tab_bar_text(&ctx, &mut app, "Rules")?,
         "Rules opens again from the View menu"
+    );
+    Ok(())
+}
+
+/// Right-clicks the dock tab published under `anchor` and picks Close.
+fn close_tab(ctx: &egui::Context, app: &mut App, anchor: &str) -> Result<(), String> {
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let pos = crate::tour::anchor::lookup(ctx, anchor)
+        .ok_or_else(|| format!("the {anchor} document tab is not on the screen"))?
+        .center();
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::PointerMoved(pos)],
+        egui::Modifiers::NONE,
+    );
+    for pressed in [true, false] {
+        let event = egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(ctx, app, vec![event], egui::Modifiers::NONE);
+    }
+    authoring::tests::tap(ctx, app, "Close")
+}
+
+#[test]
+fn a_newcomer_reopens_a_closed_document_from_the_view_menu() -> Result<(), String> {
+    let mut app = fresh();
+    app.tool_call("sample_design", json!({}));
+    app.refresh();
+    let ctx = egui::Context::default();
+    app.change_tab(Tab::Schematic);
+    settled(&ctx, &mut app);
+    close_tab(&ctx, &mut app, "shell.tab.schematic")?;
+    settled(&ctx, &mut app);
+    assert!(
+        app.documents
+            .find_tab(&workbench_dock::Doc::Schematic)
+            .is_none(),
+        "Close removes the Schematic document from the dock"
+    );
+    assert_ne!(app.tab, Tab::Schematic, "another document takes its place");
+    authoring::tests::tap(&ctx, &mut app, "View")?;
+    authoring::tests::tap(&ctx, &mut app, "Schematic")?;
+    settled(&ctx, &mut app);
+    assert_eq!(app.tab, Tab::Schematic, "View brings the Schematic back");
+    assert!(
+        app.documents
+            .find_tab(&workbench_dock::Doc::Schematic)
+            .is_some(),
+        "the Schematic document is in the dock again"
     );
     Ok(())
 }
