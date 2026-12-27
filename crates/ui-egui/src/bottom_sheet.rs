@@ -159,11 +159,14 @@ impl App {
             .iter()
             .map(|t| (SheetTab::from_id(t.id), (t.label)(), (t.tip)()))
             .collect();
+        let findings_header = open && current == SheetTab::Findings;
+        // At 320 points the run and filter controls move to a second row so the tab labels fit.
+        let narrow = findings_header && ui.available_width() < 480.0;
         let items: Vec<TabItem<'_>> = labels
             .iter()
             .map(|(tab, label, tip)| {
                 let mut item = TabItem::new(label, tip);
-                if *tab == SheetTab::Findings && count.total() > 0 {
+                if *tab == SheetTab::Findings && count.total() > 0 && !narrow {
                     let kind = if count.errors > 0 {
                         BadgeKind::Error
                     } else {
@@ -175,9 +178,6 @@ impl App {
             })
             .collect();
         let mut index = labels.iter().position(|(t, ..)| *t == current).unwrap_or(0);
-        let findings_header = open && current == SheetTab::Findings;
-        // At 320 points the run and filter controls move to a second row so the tab labels fit.
-        let narrow = findings_header && ui.available_width() < 480.0;
         // The tab bar takes the width left after the buttons at the right.
         let right_w = if findings_header && !narrow {
             300.0
