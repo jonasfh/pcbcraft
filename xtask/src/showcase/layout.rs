@@ -96,7 +96,7 @@ fn scale() -> f64 {
     729.0 / WIDTH
 }
 
-/// Label and body rectangles of every footprint, as the canvas draws them.
+/// Label and body rectangles at fitted-board scale; runtime nudging is not modelled here.
 pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
     let s = scale();
     let p = project;

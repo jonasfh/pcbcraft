@@ -27,6 +27,8 @@ pub(crate) const LABEL_CLEARANCE_PAD_PX: f32 = 1.0;
 
 const MIN_HORIZONTAL_NUDGE_PX: f32 = 8.0;
 const MIN_VERTICAL_NUDGE_PX: f32 = 6.0;
+/// Extra space so a one-step nudge clears a same-sized label box.
+const NUDGE_STEP_GAP_PX: f32 = 1.0;
 
 /// Gap between courtyard and label anchor, in screen points, scaled with zoom.
 pub(crate) fn edge_gap_px(zoom: f32) -> f32 {
@@ -170,8 +172,8 @@ fn reference_candidates<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
 ) -> Vec<Pos2> {
     let n = draft.ref_natural;
     let rect = measure(&draft.reference, ref_slot(n), TextRole::BoardReference);
-    let dx = rect.width().max(MIN_HORIZONTAL_NUDGE_PX);
-    let dy = rect.height().max(MIN_VERTICAL_NUDGE_PX);
+    let dx = rect.width().max(MIN_HORIZONTAL_NUDGE_PX) + NUDGE_STEP_GAP_PX;
+    let dy = rect.height().max(MIN_VERTICAL_NUDGE_PX) + NUDGE_STEP_GAP_PX;
     vec![
         n,
         n - Vec2::new(0.0, dy),
@@ -179,9 +181,9 @@ fn reference_candidates<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
         n - Vec2::new(dx, 0.0),
         n + Vec2::new(dx, 0.0),
         n - Vec2::new(dx, dy),
-        n + Vec2::new(dx, dy),
+        n + Vec2::new(dx, -dy),
         n - Vec2::new(dx, dy * 2.0),
-        n + Vec2::new(dx, dy * 2.0),
+        n + Vec2::new(dx, -dy * 2.0),
     ]
 }
 
@@ -191,8 +193,8 @@ fn value_candidates<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
 ) -> Vec<Pos2> {
     let n = draft.val_natural;
     let rect = measure(&draft.value, val_slot(n), TextRole::BoardValue);
-    let dx = rect.width().max(MIN_HORIZONTAL_NUDGE_PX);
-    let dy = rect.height().max(MIN_VERTICAL_NUDGE_PX);
+    let dx = rect.width().max(MIN_HORIZONTAL_NUDGE_PX) + NUDGE_STEP_GAP_PX;
+    let dy = rect.height().max(MIN_VERTICAL_NUDGE_PX) + NUDGE_STEP_GAP_PX;
     vec![
         n,
         n - Vec2::new(dx, 0.0),
@@ -359,7 +361,7 @@ mod tests {
             1,
             vec![pad_rect(Rect::from_center_size(
                 Pos2::new(50.0, 100.0),
-                Vec2::new(4.0, 2.0),
+                Vec2::new(2.0, 1.0),
             ))],
         )]);
         let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
@@ -417,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn references_stay_off_neighbour_pads() {
+    fn references_stay_off_neighbour_pads() -> Result<(), String> {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
         let neighbour_pad = Rect::from_center_size(Pos2::new(55.0, 100.0), Vec2::new(20.0, 10.0));
@@ -427,9 +429,9 @@ mod tests {
         ];
         let footprint_pads = pads(&[(1, vec![pad_rect(neighbour_pad)]), (2, vec![])]);
         let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
-        let Some(r2_ref) = plans[1].reference else {
-            panic!("R2 reference paints after leaving the neighbour pad");
-        };
+        let r2_ref = plans[1]
+            .reference
+            .ok_or_else(|| "R2 reference paints after leaving the neighbour pad".to_owned())?;
         let r2 = label_rect(
             &ctx,
             &drafts[1].reference,
@@ -447,16 +449,17 @@ mod tests {
             r2_ref.at, drafts[1].ref_natural,
             "R2 cannot keep a natural anchor on the neighbour pad"
         );
+        Ok(())
     }
 
     #[test]
-    fn references_stay_outside_neighbour_courtyard() {
+    fn references_stay_outside_neighbour_courtyard() -> Result<(), String> {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
         let body = Rect::from_center_size(Pos2::new(55.0, 100.0), Vec2::new(28.0, 18.0));
         let r2_body = Rect::from_center_size(Pos2::new(55.0, 100.0), Vec2::new(10.0, 8.0));
         let drafts = vec![
-            draft(1, "R1", "1k", 22.0, gap, Rect::NOTHING),
+            draft(1, "", "", 8.0, gap, Rect::NOTHING),
             draft(2, "R2", "2k", 55.0, gap, r2_body),
         ];
         let bodies = vec![
@@ -473,9 +476,9 @@ mod tests {
         ];
         let footprint_pads = pads(&[(1, vec![]), (2, vec![])]);
         let plans = layout(&ctx, &drafts, &footprint_pads, &bodies, 10.0);
-        let Some(r2_ref) = plans[1].reference else {
-            panic!("R2 reference paints outside the neighbour courtyard");
-        };
+        let r2_ref = plans[1]
+            .reference
+            .ok_or_else(|| "R2 reference paints outside the neighbour courtyard".to_owned())?;
         let r2 = label_rect(
             &ctx,
             &drafts[1].reference,
@@ -483,16 +486,28 @@ mod tests {
             TextRole::BoardReference,
             10.0,
         );
+        let natural = label_rect(
+            &ctx,
+            &drafts[1].reference,
+            ref_slot(drafts[1].ref_natural),
+            TextRole::BoardReference,
+            10.0,
+        );
+        assert!(
+            natural.intersects(body),
+            "the natural anchor must start inside the neighbour courtyard"
+        );
         assert!(
             !r2.intersects(body),
             "R2 must not sit inside R1 courtyard: {:?} on {:?}",
             r2,
             body
         );
+        Ok(())
     }
 
     #[test]
-    fn stacked_references_separate_at_high_zoom() {
+    fn stacked_references_separate_at_high_zoom() -> Result<(), String> {
         let ctx = test_fonts();
         let gap = edge_gap_px(30.0);
         let neighbour_pad = Rect::from_center_size(Pos2::new(80.0, 120.0), Vec2::new(24.0, 12.0));
@@ -502,12 +517,12 @@ mod tests {
         ];
         let footprint_pads = pads(&[(1, vec![]), (2, vec![pad_rect(neighbour_pad)])]);
         let plans = layout(&ctx, &drafts, &footprint_pads, &[], 30.0);
-        let Some(r1) = plans[0].reference else {
-            panic!("the first stacked reference paints at high zoom");
-        };
-        let Some(r2) = plans[1].reference else {
-            panic!("the second stacked reference paints at high zoom");
-        };
+        let r1 = plans[0]
+            .reference
+            .ok_or_else(|| "the first stacked reference paints at high zoom".to_owned())?;
+        let r2 = plans[1]
+            .reference
+            .ok_or_else(|| "the second stacked reference paints at high zoom".to_owned())?;
         let a = label_rect(
             &ctx,
             &drafts[0].reference,
@@ -528,6 +543,7 @@ mod tests {
             a,
             b
         );
+        Ok(())
     }
 
     #[test]
@@ -558,7 +574,7 @@ mod tests {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
         let own_body = Rect::from_center_size(Pos2::new(50.0, 100.0), Vec2::new(12.0, 8.0));
-        let own_pad = Rect::from_min_max(Pos2::new(30.0, 86.0), Pos2::new(70.0, 98.0));
+        let own_pad = Rect::from_min_max(Pos2::new(30.0, 88.0), Pos2::new(70.0, 98.0));
         let drafts = vec![draft(2, "R2", "", 50.0, gap, own_body)];
         let footprint_pads = pads(&[(2, vec![pad_rect(own_pad)])]);
         let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
@@ -642,9 +658,27 @@ mod tests {
     fn later_reference_wins_over_earlier_value() -> Result<(), String> {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
+        let line = 100.0_f32;
+        let shared = line + gap;
         let drafts = vec![
-            draft(1, "R1", "MMMMMMMMMMMM", 25.0, gap, Rect::NOTHING),
-            draft(2, "R2", "2k", 50.0, gap, Rect::NOTHING),
+            PartLabelDraft {
+                footprint_id: 1,
+                mount_side: SIDE,
+                reference: "R1".into(),
+                value: "VAL".into(),
+                ref_natural: Pos2::new(50.0, line - gap),
+                val_natural: Pos2::new(50.0, shared),
+                own_body: Rect::NOTHING,
+            },
+            PartLabelDraft {
+                footprint_id: 2,
+                mount_side: SIDE,
+                reference: "R2".into(),
+                value: "2k".into(),
+                ref_natural: Pos2::new(50.0, shared),
+                val_natural: Pos2::new(50.0, line + gap * 3.0),
+                own_body: Rect::NOTHING,
+            },
         ];
         let footprint_pads = pads(&[(1, vec![]), (2, vec![])]);
         let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
@@ -662,27 +696,12 @@ mod tests {
             second_ref_slot.at, drafts[1].ref_natural,
             "references place before values so the second reference keeps its anchor"
         );
-        let first_val = label_rect(
-            &ctx,
-            &drafts[0].value,
-            plans[0]
-                .value
-                .ok_or_else(|| "the wide first value paints after both references".to_owned())?,
-            TextRole::BoardValue,
-            10.0,
-        );
         let second_ref_natural = label_rect(
             &ctx,
             &drafts[1].reference,
             ref_slot(drafts[1].ref_natural),
             TextRole::BoardReference,
             10.0,
-        );
-        assert!(
-            !second_ref_natural.intersects(first_val),
-            "the second reference must not sit on the first value: {:?} vs {:?}",
-            second_ref_natural,
-            first_val
         );
         let natural_val = label_rect(
             &ctx,
@@ -695,14 +714,34 @@ mod tests {
             natural_val.intersects(second_ref_natural),
             "the natural value slot would overlap the second reference without reference-first ordering"
         );
+        let placed_val = label_rect(
+            &ctx,
+            &drafts[0].value,
+            plans[0]
+                .value
+                .ok_or_else(|| "the first value paints after the second reference".to_owned())?,
+            TextRole::BoardValue,
+            10.0,
+        );
+        assert!(
+            !placed_val.intersects(second_ref_natural),
+            "the placed value must leave the second reference clear: {:?} vs {:?}",
+            placed_val,
+            second_ref_natural
+        );
+        assert_ne!(
+            plans[0].value.map(|slot| slot.at),
+            Some(drafts[0].val_natural),
+            "the first value must nudge away from the second reference"
+        );
         Ok(())
     }
 
     #[test]
-    fn blocked_reference_hides_instead_of_overlapping() {
+    fn blocked_reference_hides_instead_of_overlapping() -> Result<(), String> {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
-        let pad = Rect::from_min_max(Pos2::new(-500.0, 50.0), Pos2::new(500.0, 200.0));
+        let pad = Rect::from_min_max(Pos2::new(-500.0, 95.0), Pos2::new(500.0, 200.0));
         let drafts = vec![
             draft(1, "R1", "", 50.0, gap, Rect::NOTHING),
             draft(2, "R2", "", 50.0, gap, Rect::NOTHING),
@@ -718,5 +757,6 @@ mod tests {
             "the second reference hides when every candidate is blocked: {:?}",
             plans[1]
         );
+        Ok(())
     }
 }
