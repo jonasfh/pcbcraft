@@ -24,6 +24,7 @@ mod ci_contract;
 mod compliance_lists;
 mod coverage;
 mod doc_check;
+mod doc_hitl_serial_usb;
 mod doc_issue_refs;
 mod e2e;
 mod i18n;
