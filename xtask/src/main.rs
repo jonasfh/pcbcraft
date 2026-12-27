@@ -244,7 +244,7 @@ fn fmt() -> Result<(), String> {
     cargo(&["fmt", "--all", "--", "--check"])
 }
 
-/// Six-hundred-part 3D software render gate (issue 721).
+/// Six-hundred-part 3D software render gate (issue 367).
 fn board3d_bench() -> Result<(), String> {
     run_env(
         "cargo",

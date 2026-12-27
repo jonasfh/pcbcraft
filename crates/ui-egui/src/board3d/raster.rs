@@ -315,7 +315,7 @@ fn make_tri(mesh: &BoardMesh, part: usize, nf: F3, look: &Look, mats: &Mats, rig
     }
 }
 
-/// Thread count for native band parallelism; `band_threads` wins, else `PCBCRAFT_3D_THREADS`.
+/// Worker count for native depth bands and row shading; `band_threads` wins, else `PCBCRAFT_3D_THREADS`.
 fn raster_threads(band_threads: Option<usize>) -> usize {
     if let Some(n) = band_threads {
         return n.max(1);
@@ -332,6 +332,24 @@ fn raster_threads(band_threads: Option<usize>) -> usize {
             return n.max(1);
         }
         rayon::current_num_threads().max(1)
+    }
+}
+
+/// Run `work` on a rayon pool sized to `threads`, or serially when `threads` is one.
+fn install_raster_threads<R: Send>(threads: usize, work: impl FnOnce() -> R + Send) -> R {
+    if threads <= 1 {
+        return work();
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        return work();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let Ok(pool) = rayon::ThreadPoolBuilder::new().num_threads(threads).build() else {
+            return work();
+        };
+        pool.install(work)
     }
 }
 
@@ -389,6 +407,7 @@ impl ShadeBand<'_> {
         let y = self.y;
         for x in 0..self.w {
             let mut sum = [0.0f32; 3];
+            // Inside a face every sample of the pixel is the same triangle: shade once.
             let first = (y * self.ss) * self.sw + x * self.ss;
             let uniform = self.ss > 1
                 && (0..self.ss).all(|dy| {
@@ -397,6 +416,7 @@ impl ShadeBand<'_> {
                         self.ids[at] == self.ids[first] && self.flags[at] == self.flags[first]
                     })
                 });
+            // A flat, shadow-free run of one triangle repeats its last pixel.
             let id0 = self.ids[first];
             if (uniform || self.ss == 1)
                 && id0 != 0
@@ -464,6 +484,7 @@ impl ShadeBand<'_> {
                     sum = add3(sum, scale3(c, weight));
                 }
             }
+            // Ordered dither so the near-black backdrop does not band.
             let dither = (((x * 7 + y * 13) % 16) as f32 / 16.0 - 0.5) / 255.0;
             let px = [
                 display(sum[0] * self.inv) + dither,
@@ -505,8 +526,11 @@ struct DepthTri {
     y1: usize,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn plan_depth_tris(
+#[expect(
+    clippy::too_many_arguments,
+    reason = "depth planning shares scene, camera, supersample size, and id table"
+)]
+fn build_depth_tris(
     scene: &Scene<'_>,
     mesh: &BoardMesh,
     basis: &Basis,
@@ -523,6 +547,7 @@ fn plan_depth_tris(
     let part_size = std::mem::size_of::<MeshPart>().max(1);
     let parts_at = mesh.parts.as_ptr() as usize;
     for draw in &scene.drawables {
+        // Instanced bodies and level-of-detail boxes become world-space triangles here.
         let owned_positions: Vec<[f64; 3]>;
         let owned_indices: Vec<u32>;
         let (part, positions, indices): (&MeshPart, &[[f64; 3]], &[u32]) = match *draw {
@@ -587,12 +612,14 @@ fn plan_depth_tris(
             if x0 > x1 || y0 > y1 {
                 continue;
             }
+            // While the camera moves, specks under a pixel are not worth the time.
             if ss == 1 && x1 - x0 <= 1 && y1 - y0 <= 1 {
                 continue;
             }
             let mut n = unit(cross(sub(b.3, a.3), sub(c.3, a.3)));
             let facing = dot(n, sub(basis.eye, a.3));
             if solid_outward {
+                // Closed solids wound outward before the mirror: the far side is never seen.
                 if cull_solid_backfaces && facing >= 0.0 {
                     continue;
                 }
@@ -605,6 +632,7 @@ fn plan_depth_tris(
             let nf = v3(n);
             let id = table.len() as u32 + 1;
             table.push((pi as u32, nf));
+            // Depth is linear in screen space once taken as 1/z: a plane.
             let dx = ((b.2 - a.2) * (c.1 - a.1) - (c.2 - a.2) * (b.1 - a.1)) / area;
             let dy = ((c.2 - a.2) * (b.0 - a.0) - (b.2 - a.2) * (c.0 - a.0)) / area;
             planned.push(DepthTri {
@@ -627,7 +655,21 @@ fn plan_depth_tris(
     planned
 }
 
-#[allow(clippy::too_many_arguments)]
+fn plan_depth_tris(
+    scene: &Scene<'_>,
+    mesh: &BoardMesh,
+    basis: &Basis,
+    sw: usize,
+    sh: usize,
+    focal: f64,
+    cx: f64,
+    cy: f64,
+    ss: usize,
+    table: &mut Vec<(u32, F3)>,
+) -> Vec<DepthTri> {
+    build_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, true, table)
+}
+
 fn raster_depth_tris(
     tris: &[DepthTri],
     sw: usize,
@@ -673,9 +715,11 @@ fn raster_depth_tris(
                 let at = row + px;
                 if iz > depth[at] {
                     let old = flags[at];
+                    // Ink never lies over an exposed pad: the mask opening clips it.
                     if tri.is_silk && old & F_COPPER != 0 {
                         continue;
                     }
+                    // Copper no deeper than the mask is thick shows through it.
                     let covers = tri.is_mask
                         && old & F_COPPER != 0
                         && depth[at] > 0.0
@@ -715,9 +759,9 @@ fn raster_depth(
     flags: &mut [u8],
     table: &mut Vec<(u32, F3)>,
 ) {
-    let planned = plan_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, true, table);
+    let planned = plan_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, table);
     let threads = raster_threads(band_threads);
-    if threads <= 1 || sh == 0 {
+    if threads <= 1 || sh == 0 || sw == 0 {
         raster_depth_tris(&planned, sw, depth, ids, flags, 0, sh);
         return;
     }
@@ -730,28 +774,32 @@ fn raster_depth(
         use rayon::prelude::*;
         let band_h = sh.div_ceil(threads);
         let band_px = band_h * sw;
-        depth
-            .par_chunks_mut(band_px)
-            .zip(ids.par_chunks_mut(band_px))
-            .zip(flags.par_chunks_mut(band_px))
-            .enumerate()
-            .for_each(|(bi, ((depth_band, ids_band), flags_band))| {
-                let y0 = bi * band_h;
-                if y0 >= sh {
-                    return;
-                }
-                let y1 = (y0 + band_h).min(sh);
-                let len = (y1 - y0) * sw;
-                raster_depth_tris(
-                    &planned,
-                    sw,
-                    &mut depth_band[..len],
-                    &mut ids_band[..len],
-                    &mut flags_band[..len],
-                    y0,
-                    y1,
-                );
-            });
+        let planned = planned;
+        install_raster_threads(threads, || {
+            depth
+                .par_chunks_mut(band_px)
+                .zip(ids.par_chunks_mut(band_px))
+                .zip(flags.par_chunks_mut(band_px))
+                .enumerate()
+                .for_each(|(bi, ((depth_band, ids_band), flags_band))| {
+                    let y0 = bi * band_h;
+                    if y0 >= sh {
+                        return;
+                    }
+                    let y1 = (y0 + band_h).min(sh);
+                    let len = (y1 - y0) * sw;
+                    raster_depth_tris(
+                        &planned,
+                        sw,
+                        &mut depth_band[..len],
+                        &mut ids_band[..len],
+                        &mut flags_band[..len],
+                        y0,
+                        y1,
+                    );
+                });
+            ()
+        });
     }
 }
 
@@ -841,6 +889,7 @@ pub(super) fn render(
         &mut table,
     );
 
+    // Lit triangles are made on first use: most of the table is never visible.
     let mut slot = vec![0u32; table.len()];
     let mut lit: Vec<Tri> = Vec::new();
     warm_lit_cache(mesh, &ids, &table, look, &mats, &rig, &mut slot, &mut lit);
@@ -850,6 +899,7 @@ pub(super) fn render(
     let inv = 1.0 / (ss * ss) as f32;
     let (fw, fh) = (w as f32, h as f32);
     let threads = raster_threads(band_threads);
+    // Shade: one pass over the samples, averaged into pixels in linear light.
     let rows: Vec<Vec<egui::Color32>> = if threads <= 1 {
         (0..h)
             .map(|y| {
@@ -908,32 +958,34 @@ pub(super) fn render(
         #[cfg(not(target_arch = "wasm32"))]
         {
             use rayon::prelude::*;
-            (0..h)
-                .into_par_iter()
-                .map(|y| {
-                    ShadeBand {
-                        w,
-                        y,
-                        ss,
-                        sw,
-                        sh,
-                        fw,
-                        fh,
-                        inv,
-                        tan,
-                        right,
-                        up,
-                        fwd,
-                        ids: &ids,
-                        flags: &flags,
-                        shadow: &shadow,
-                        rig: &rig,
-                        slot: &slot,
-                        lit: &lit,
-                    }
-                    .row()
-                })
-                .collect()
+            install_raster_threads(threads, || {
+                (0..h)
+                    .into_par_iter()
+                    .map(|y| {
+                        ShadeBand {
+                            w,
+                            y,
+                            ss,
+                            sw,
+                            sh,
+                            fw,
+                            fh,
+                            inv,
+                            tan,
+                            right,
+                            up,
+                            fwd,
+                            ids: &ids,
+                            flags: &flags,
+                            shadow: &shadow,
+                            rig: &rig,
+                            slot: &slot,
+                            lit: &lit,
+                        }
+                        .row()
+                    })
+                    .collect()
+            })
         }
     };
     let out: Vec<egui::Color32> = rows.into_iter().flatten().collect();
@@ -1118,25 +1170,34 @@ mod mark_tests {
         let focal = sh as f64 / 2.0 / FOV_TAN;
         let (cx, cy) = (sw as f64 / 2.0, sh as f64 / 2.0);
         let scene = prepare(&mesh, &basis, sw, sh, focal, cx, cy, ss);
-        let planned_len = |cull_solid_backfaces: bool| {
-            let mut table = Vec::new();
-            plan_depth_tris(
-                &scene,
-                &mesh,
-                &basis,
-                sw,
-                sh,
-                focal,
-                cx,
-                cy,
-                ss,
-                cull_solid_backfaces,
-                &mut table,
+        let mut depth = vec![0.0f32; sw * sh];
+        let mut ids = vec![0u32; sw * sh];
+        let mut flags = vec![0u8; sw * sh];
+        let mut table = Vec::new();
+        raster_depth(
+            &scene,
+            &mesh,
+            &basis,
+            sw,
+            sh,
+            focal,
+            cx,
+            cy,
+            ss,
+            Some(1),
+            &mut depth,
+            &mut ids,
+            &mut flags,
+            &mut table,
+        );
+        let culled = table.len();
+        let uncull = {
+            let mut alt = Vec::new();
+            build_depth_tris(
+                &scene, &mesh, &basis, sw, sh, focal, cx, cy, ss, false, &mut alt,
             )
             .len()
         };
-        let culled = planned_len(true);
-        let uncull = planned_len(false);
         assert!(culled > 0, "some board solids still face the camera");
         assert!(
             uncull > culled,

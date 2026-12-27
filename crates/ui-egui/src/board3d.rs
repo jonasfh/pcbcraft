@@ -182,7 +182,7 @@ impl BenchBasis {
 
 /// Headless render entry for performance tests.
 ///
-/// `band_threads` fixes native band count; zero uses rayon defaults (and optional env).
+/// `band_threads` fixes native worker count for depth bands and row shading; zero uses rayon defaults (and optional env).
 pub fn bench_render(
     mesh: &BoardMesh,
     basis: &BenchBasis,

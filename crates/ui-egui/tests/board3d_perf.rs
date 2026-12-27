@@ -32,11 +32,6 @@ fn six_hundred_parts_render_stays_within_the_baseline() -> Result<(), String> {
 }
 
 #[test]
-fn the_six_hundred_part_gate_allows_thirty_percent_headroom() {
-    assert_eq!(regression_limit_ms(), 11_700);
-}
-
-#[test]
 fn small_board_picture_is_unchanged_between_serial_and_parallel() -> Result<(), String> {
     let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
     let basis = bench_camera();

@@ -309,13 +309,26 @@ mod tests {
             .iter()
             .filter(|p| p.kind == PartKind::Body)
             .count();
-        let scene = prepare(&mesh, &basis, 800, 600, 400.0, -600.0, 300.0, 2);
-        let drawn = scene
+        let centred = prepare(&mesh, &basis, 800, 600, 400.0, 400.0, 300.0, 2);
+        let on_screen = centred
             .drawables
             .iter()
             .filter(|d| matches!(d, Drawable::Box { .. } | Drawable::Instanced { .. }))
             .count();
-        assert!(drawn < bodies, "parts outside the frame are culled");
+        assert!(
+            on_screen > 0 && on_screen <= bodies,
+            "a centred frame still draws board bodies"
+        );
+        let off_frame = prepare(&mesh, &basis, 800, 600, 400.0, -600.0, 300.0, 2);
+        let drawn = off_frame
+            .drawables
+            .iter()
+            .filter(|d| matches!(d, Drawable::Box { .. } | Drawable::Instanced { .. }))
+            .count();
+        assert!(
+            drawn < on_screen,
+            "shifting the projection culls parts that stay visible when centred"
+        );
         Ok(())
     }
 }
