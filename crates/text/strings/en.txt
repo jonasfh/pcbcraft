@@ -5348,6 +5348,7 @@ library.drop.not_library = {file} is not a library file. Drop a symbol file or a
 library.drop.unreadable = Could not read {file}: {why}
 cloud.open.heading = Open from cloud
 cloud.open.not_a_design = {name} is not a PCBCraft design.
+cloud.save.title = Save to cloud
 cloud.save.note = Saved as a PCBCraft design (.pcbcraft) in the folder above.
 cloud.save.invalid = This design cannot be uploaded until it passes validation
 cloud.save.finish_typing = Finish the name you are editing before saving

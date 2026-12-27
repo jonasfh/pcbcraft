@@ -1659,12 +1659,12 @@ pub struct App {
     /// Roster row for everyone else in a collaborative room.
     presence_bar: craft_ui::presence::PresenceBar,
     /// Open, save and share state from craft-ui cloud pages.
-    cloud_files: craft_ui::cloud::CloudFiles,
-    share_dialog: craft_ui::share::ShareDialog,
+    cloud: cloud::CloudFiles,
+    pub(crate) share: craft_ui::share::ShareDialog,
+    pub(crate) cloud_sent: cloud::Sent,
+    pub(crate) cloud_save_window: bool,
     /// Process-local id for the document in this window until the next open.
-    document_uid: u64,
-    /// Revision encoded for an in-flight cloud save, if any.
-    cloud_encode_revision: Option<u64>,
+    design_uid: u64,
     /// Host name shown in the cloud account menu.
     cloud_service_host: String,
     /// The browser build reloaded a design from page storage; show the top banner.
@@ -2575,10 +2575,11 @@ impl App {
             recovery_offer,
             recovery_dir: recovery,
             presence_bar: presence_bar::new_presence_bar(),
-            cloud_files: craft_ui::cloud::CloudFiles::new(),
-            share_dialog: craft_ui::share::ShareDialog::new().with_labels(cloud::share_labels()),
-            document_uid: 0,
-            cloud_encode_revision: None,
+            cloud: cloud::CloudFiles::new(),
+            share: craft_ui::share::ShareDialog::new().with_labels(cloud::share_labels()),
+            cloud_sent: HashMap::new(),
+            cloud_save_window: false,
+            design_uid: 1,
             cloud_service_host: String::new(),
             browser_recovery_banner: false,
             browser_recovery_forget: false,
@@ -4291,7 +4292,7 @@ impl App {
                 self.save_or_ask();
                 ui.close();
             }
-            if self.share_dialog.available()
+            if self.share.available()
                 && ui
                     .button(t!("menu.file.share"))
                     .on_hover_text(t!("menu.file.share.tip"))

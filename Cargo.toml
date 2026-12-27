@@ -43,7 +43,7 @@ eframe = { version = "0.36", default-features = false, features = ["default_font
 craft-cloud = { git = "https://github.com/wdunn001/craft-libs", rev = "0e9d4a61affd665b2e00d5e107cfe4a88ad15df5" }
 craft-ui = { git = "https://github.com/wdunn001/craft-libs", rev = "0e9d4a61affd665b2e00d5e107cfe4a88ad15df5", features = ["cloud"] }
 craft-cloud-client = { git = "https://github.com/wdunn001/collab-craft", rev = "d8cd69cbf9e4ee1950ba1b2dc5d0002eee639e32" }
-craft-share-backend = { git = "https://github.com/wdunn001/collab-craft", rev = "d8cd69cbf9e4ee1950ba1b2dc5d0002eee639e32" }
+collabcraft-share = { git = "https://github.com/wdunn001/collab-craft", rev = "d8cd69cbf9e4ee1950ba1b2dc5d0002eee639e32", package = "collabcraft-share" }
 image = { version = "0.25", default-features = false, features = ["png", "bmp"] }
 png = "0.18.1"
 base64 = "0.22"

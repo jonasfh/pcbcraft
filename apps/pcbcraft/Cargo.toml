@@ -22,7 +22,7 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
 rfd = "0.15"
 craft-cloud-client.workspace = true
-craft-share-backend.workspace = true
+collabcraft-share.workspace = true
 craft-ui.workspace = true
 
 [build-dependencies]

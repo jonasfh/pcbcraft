@@ -2,13 +2,13 @@
 //!
 //! # Dependencies
 //! - craft_cloud_client::Client
-//! - craft_share_backend::CollabCraft
+//! - collabcraft_share::CollabCraft
 //!
 //! # Do not
 //! - Log session tokens or device codes.
 
+use collabcraft_share::CollabCraft;
 use craft_cloud_client::{Client, Error};
-use craft_share_backend::CollabCraft;
 use craft_ui::cloud::{Account, CloudBackend, Event, Fault, Job, Post};
 use craft_ui::share::ShareBackend;
 use pcbcraft_engine::user_config::UserConfig;
@@ -42,14 +42,13 @@ fn read_token(config: &UserConfig) -> Option<String> {
     let path = config.file(TOKEN_FILE).ok()?;
     let text = std::fs::read_to_string(path).ok()?;
     let token = text.trim().to_owned();
-    if token.is_empty() {
-        None
-    } else {
-        Some(token)
-    }
+    if token.is_empty() { None } else { Some(token) }
 }
 
-#[expect(dead_code, reason = "wired when device sign-in stores a session in #139 follow-up")]
+#[expect(
+    dead_code,
+    reason = "wired when device sign-in stores a session in #139 follow-up"
+)]
 fn write_token(config: &UserConfig, token: &str) -> Result<(), String> {
     let path = config.file(TOKEN_FILE)?;
     if let Some(parent) = path.parent() {
@@ -125,44 +124,50 @@ impl CloudBackend for DesktopCloud {
 fn run_job(config: &UserConfig, base: &str, job: Job) -> Result<Vec<Event>, Event> {
     let mut client = client_for(config, base);
     match job {
-        Job::Account => account_job(config, base, &mut client),
+        Job::Account => account_job(&mut client),
         Job::SignOut => {
             clear_token(config);
             Ok(vec![Event::Account(Err(Fault::Unauthenticated))])
         }
-        Job::LinkStart => {
-            let start = client.link_start().map_err(fault)?;
-            Ok(vec![Event::Browser {
+        Job::LinkStart => match client.link_start() {
+            Ok(start) => Ok(vec![Event::Browser {
                 url: start.login_url,
                 handle: Some(start.handle),
-            }])
-        }
-        Job::LinkPoll(handle) => {
-            let linked = client.link_poll(&handle).map_err(fault)?;
-            Ok(vec![Event::Linked(Ok(linked))])
-        }
-        Job::List(path) => {
-            let entries = client.list(&path).map_err(fault)?;
-            Ok(vec![Event::Listed {
+            }]),
+            Err(err) => Err(Event::Account(Err(fault(err)))),
+        },
+        Job::LinkPoll(handle) => match client.link_poll(&handle) {
+            Ok(linked) => Ok(vec![Event::Linked(Ok(linked))]),
+            Err(err) => Err(Event::Linked(Err(fault(err)))),
+        },
+        Job::List(path) => match client.list(&path) {
+            Ok(entries) => Ok(vec![Event::Listed {
                 path,
                 entries: Ok(entries),
-            }])
-        }
-        Job::SharedWithMe => {
-            let entries = client.shared_with_me().map_err(fault)?;
-            Ok(vec![Event::Shared(Ok(entries))])
-        }
-        Job::Read { entry, into } => {
-            let bytes = client.read(&entry.id).map_err(fault)?;
-            Ok(vec![Event::Read {
+            }]),
+            Err(err) => Err(Event::Listed {
+                path,
+                entries: Err(fault(err)),
+            }),
+        },
+        Job::SharedWithMe => match client.shared_with_me() {
+            Ok(entries) => Ok(vec![Event::Shared(Ok(entries))]),
+            Err(err) => Err(Event::Shared(Err(fault(err)))),
+        },
+        Job::Read { entry, into } => match client.read(&entry.id) {
+            Ok(bytes) => Ok(vec![Event::Read {
                 entry,
                 into,
                 bytes: Ok(bytes),
-            }])
-        }
+            }]),
+            Err(err) => Err(Event::Read {
+                entry,
+                into,
+                bytes: Err(fault(err)),
+            }),
+        },
         Job::Write { uid, entry, bytes } => {
-            let tag = entry.etag.as_deref();
-            match client.write(&entry.id, &bytes, tag) {
+            match client.write(&entry.id, &bytes, entry.etag.as_deref()) {
                 Ok(stored) => Ok(vec![Event::Saved {
                     uid,
                     entry: Ok(stored),
@@ -188,18 +193,14 @@ fn run_job(config: &UserConfig, base: &str, job: Job) -> Result<Vec<Event>, Even
                 entry: Err(fault(err)),
             }]),
         },
-        Job::Conversation(id) => {
-            let conversation = client.conversation(&id).map_err(fault)?;
-            Ok(vec![Event::Conversation(Ok(conversation))])
-        }
+        Job::Conversation(id) => match client.conversation(&id) {
+            Ok(conversation) => Ok(vec![Event::Conversation(Ok(conversation))]),
+            Err(err) => Err(Event::Conversation(Err(fault(err)))),
+        },
     }
 }
 
-fn account_job(
-    _config: &UserConfig,
-    _base: &str,
-    client: &mut Client,
-) -> Result<Vec<Event>, Event> {
+fn account_job(client: &mut Client) -> Result<Vec<Event>, Event> {
     match client.me() {
         Ok(me) => Ok(vec![Event::Account(Ok(account(me)))]),
         Err(err) => Err(Event::Account(Err(fault(err)))),
@@ -207,14 +208,7 @@ fn account_job(
 }
 
 /// Cloud and share backends when a service URL is configured.
-pub fn backends(
-    config: &UserConfig,
-    base: &str,
-) -> Option<(
-    Box<dyn CloudBackend + Send + Sync>,
-    CollabCraft,
-    String,
-)> {
+pub fn backends(config: &UserConfig, base: &str) -> Option<(DesktopCloud, CollabCraft, String)> {
     let host = service_host(base);
     let config = config.clone();
     let base_owned = base.to_owned();
@@ -222,11 +216,9 @@ pub fn backends(
         base: base_owned.clone(),
         config: config.clone(),
     };
-    let share = CollabCraft::from_fn(move || {
-        Some(client_for(&config, &base_owned))
-    })
-    .for_app("PCBCraft");
-    Some((Box::new(cloud), share, host))
+    let share =
+        CollabCraft::from_fn(move || Some(client_for(&config, &base_owned))).for_app("PCBCraft");
+    Some((cloud, share, host))
 }
 
 #[cfg(test)]

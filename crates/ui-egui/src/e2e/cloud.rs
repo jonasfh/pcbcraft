@@ -1,7 +1,7 @@
 //! Stories for cloud open, share invites and read-only saves.
 
 use super::super::{App, Preferences};
-use super::support::{TallScope, frame, interactive_rects};
+use super::support::{TallScope, frame, tap_named_holding, type_into};
 use craft_cloud::{Capability, Entry, EntryKind, Permission, Share, ShareTarget};
 use craft_ui::cloud::{
     Account, CloudBackend, Event, Fault, Job, Post, load_shared, open_entry, pump, save,
@@ -97,26 +97,32 @@ impl ShareBackend for ShareLog {
                 linked: true,
             }),
             Request::Access { .. } => {
-                let list = self.access.lock().map(|a| a.clone()).unwrap_or_default();
+                let list = self
+                    .access
+                    .lock()
+                    .map(|guard| guard.clone())
+                    .unwrap_or_default();
                 reply.answer(Answer::Access(list));
             }
+            Request::Lookup { .. } => reply.answer(Answer::Lookup(vec![])),
             Request::Grant(grant) => {
-                let mut access = self.access.lock().map_err(|_| ()).ok();
-                if let Some(list) = access.as_mut() {
-                    list.push(Share {
-                        id: "share-1".into(),
-                        target: grant.target.clone(),
-                        display: None,
-                        permission: grant.permission,
-                        url: None,
-                        note: None,
-                        created: None,
-                    });
-                }
                 reply.answer(Answer::Granted {
                     shared: vec![],
                     failed: vec![],
                 });
+                if let Ok(mut list) = self.access.lock() {
+                    for target in grant.targets {
+                        list.push(Share {
+                            id: format!("share-{}", list.len() + 1),
+                            target: target.clone(),
+                            display: None,
+                            permission: grant.permission,
+                            url: None,
+                            note: grant.note.clone(),
+                            created: None,
+                        });
+                    }
+                }
             }
             _ => {}
         }
@@ -125,7 +131,8 @@ impl ShareBackend for ShareLog {
 
 fn app_with_cloud() -> Result<(App, egui::Context, ShareLog), String> {
     let _tall = TallScope::enter();
-    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?);
+    let shared =
+        pcbcraft_mcp::shared(pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?);
     let mut app = App::create(
         shared,
         Preferences {
@@ -139,6 +146,7 @@ fn app_with_cloud() -> Result<(App, egui::Context, ShareLog), String> {
     app.connect_cloud_for_test(CloudLog::default(), share.clone());
     app.cloud_start();
     let ctx = egui::Context::default();
+    ctx.enable_accesskit();
     crate::fonts::install(&ctx);
     Ok((app, ctx, share))
 }
@@ -147,26 +155,49 @@ fn pumped(app: &mut App, ctx: &egui::Context) {
     frame(ctx, app, vec![], egui::Modifiers::NONE);
 }
 
+fn share_recipient_field() -> &'static str {
+    "textinput:Share with"
+}
+
 #[test]
 fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), String> {
     let (mut app, ctx, share) = app_with_cloud()?;
-    open_entry(
+    let mine = entry("/mine/design.pcbcraft", true, None);
+    open_entry(&mut app, mine, None);
+    for _ in 0..4 {
+        pumped(&mut app, &ctx);
+    }
+    app.share.open("/mine/design.pcbcraft", "Sample");
+    for _ in 0..4 {
+        pumped(&mut app, &ctx);
+    }
+    type_into(
+        &ctx,
         &mut app,
-        entry("/mine/design.pcbcraft", true, None),
-        None,
-    );
-    pumped(&mut app, &ctx);
-    share.access.lock().map_err(|_| "share access unavailable")?.push(Share {
-        id: "share-1".into(),
-        target: ShareTarget::User("friend".into()),
-        display: Some("Friend".into()),
-        permission: Permission::View,
-        url: None,
-        note: None,
-        created: None,
+        share_recipient_field(),
+        "friend@example.com",
+    )?;
+    for _ in 0..3 {
+        pumped(&mut app, &ctx);
+    }
+    tap_named_holding(&ctx, &mut app, "Button Share", egui::Modifiers::NONE)?;
+    for _ in 0..4 {
+        pumped(&mut app, &ctx);
+    }
+    let requests = share
+        .seen
+        .lock()
+        .map_err(|_| "share log unavailable".to_string())?;
+    let granted = requests.iter().any(|request| {
+        matches!(
+            request,
+            Request::Grant(grant) if grant.targets.iter().any(|target| matches!(target, ShareTarget::Email(addr) if addr.contains("friend")))
+        )
     });
-    app.share_dialog.open("/mine/design.pcbcraft", "Sample");
-    pumped(&mut app, &ctx);
+    if !granted {
+        return Err("sharing should send a Grant request for the recipient".into());
+    }
+    drop(requests);
     load_shared(&mut app);
     pumped(&mut app, &ctx);
     let shared = app.cloud_report()["shared"]
@@ -181,21 +212,14 @@ fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), Stri
     if !name.contains("design") {
         return Err(format!("expected a shared design row, got {name}"));
     }
-    let invites = share
-        .access
-        .lock()
-        .map_err(|_| "share access unavailable")?;
-    if invites.is_empty() {
-        return Err("the owner should see the invite listed after sharing".into());
-    }
     Ok(())
 }
 
 #[test]
 fn a_read_only_shared_design_saves_as_a_copy() -> Result<(), String> {
     let (mut app, ctx, _share) = app_with_cloud()?;
-    let mut theirs = entry("/shared/team.pcbcraft", false, Some("Owner"));
-    open_entry(&mut app, theirs.clone(), None);
+    let theirs = entry("/shared/team.pcbcraft", false, Some("Owner"));
+    open_entry(&mut app, theirs, None);
     pumped(&mut app, &ctx);
     if craft_ui::cloud::has_target(&app) {
         return Err("Save should not target a read-only share".into());
@@ -204,17 +228,13 @@ fn a_read_only_shared_design_saves_as_a_copy() -> Result<(), String> {
     if refused.is_ok() {
         return Err("a read-only shared design must not save in place".into());
     }
-    let message = refused.unwrap_err();
+    let message = match refused {
+        Err(message) => message,
+        Ok(_) => return Err("a read-only shared design must not save in place".into()),
+    };
     if !message.contains("reading only") {
         return Err(format!("the refusal should name save as a copy: {message}"));
     }
-    let rects = interactive_rects(&ctx, &mut app);
-    if rects.iter().any(|(name, _)| name.contains("menu.file.save") && !name.contains("copy")) {
-        // Menu gating is optional; the cloud save API refusal is the contract.
-    }
-    theirs.writable = false;
-    open_entry(&mut app, theirs, None);
-    pumped(&mut app, &ctx);
     Ok(())
 }
 
