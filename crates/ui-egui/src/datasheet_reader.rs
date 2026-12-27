@@ -100,46 +100,47 @@ impl State {
             let doc = HayroRenderer.open(&bytes).map_err(|e| e.to_string())?;
             Ok(Arc::new(doc))
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let (tx, rx) = channel();
-            self.load_rx = Some(rx);
-            let ctx = ctx.clone();
-            let _ = std::thread::Builder::new()
-                .name("pcbcraft-datasheet-load".into())
-                .spawn(move || {
-                    let result = load();
-                    let _ = tx.send(result);
-                    ctx.request_repaint();
-                });
+        if !self.browser {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let (tx, rx) = channel();
+                self.load_rx = Some(rx);
+                let ctx = ctx.clone();
+                let _ = std::thread::Builder::new()
+                    .name("pcbcraft-datasheet-load".into())
+                    .spawn(move || {
+                        let result = load();
+                        let _ = tx.send(result);
+                        ctx.request_repaint();
+                    });
+            }
+            return;
         }
-        if self.browser {
-            let is_remote = source.starts_with("http://") || source.starts_with("https://");
-            if is_remote {
-                self.open = true;
-                self.status.clear();
-                match crate::browser::load_by_url(&source) {
-                    Ok(Some(bytes)) => match HayroRenderer.open(&bytes) {
-                        Ok(doc) => {
-                            self.document = Some(Arc::new(doc));
-                            self.status = t!("library.datasheet_reader.ready");
-                            self.error.clear();
-                        }
-                        Err(e) => self.error = e.to_string(),
-                    },
-                    Ok(None) => {
-                        self.error = t!("library.datasheet_reader.link_out", url = source);
-                    }
-                    Err(e) => self.error = e,
-                }
-            } else {
-                match load() {
+        let is_remote = source.starts_with("http://") || source.starts_with("https://");
+        if is_remote {
+            self.open = true;
+            self.status.clear();
+            match crate::browser::load_by_url(&source) {
+                Ok(Some(bytes)) => match HayroRenderer.open(&bytes) {
                     Ok(doc) => {
-                        self.document = Some(doc);
+                        self.document = Some(Arc::new(doc));
                         self.status = t!("library.datasheet_reader.ready");
+                        self.error.clear();
                     }
-                    Err(e) => self.error = e,
+                    Err(e) => self.error = e.to_string(),
+                },
+                Ok(None) => {
+                    self.error = t!("library.datasheet_reader.link_out", url = source);
                 }
+                Err(e) => self.error = e,
+            }
+        } else {
+            match load() {
+                Ok(doc) => {
+                    self.document = Some(doc);
+                    self.status = t!("library.datasheet_reader.ready");
+                }
+                Err(e) => self.error = e,
             }
         }
     }

@@ -599,7 +599,7 @@ fn count_missing_docs(root: &Path) -> Result<BTreeMap<String, u64>, String> {
         let json_errors = format_cargo_json_errors(&stdout);
         let mut message = format!("cargo check failed:\n{stderr}");
         if !json_errors.is_empty() {
-            message.push_str("\n");
+            message.push('\n');
             message.push_str(&json_errors);
         }
         return Err(message);
