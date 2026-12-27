@@ -28,8 +28,13 @@ fn settle(ctx: &egui::Context, app: &mut App) {
 fn open_card(ctx: &egui::Context, app: &mut App, card: &str) -> Result<(), String> {
     let chip = format!("button:{}", super::audit::fold_label(PASSIVE_CHIP));
     tap_id(ctx, app, &chip)?;
+    let steady = waits_until(ctx, app, |app| {
+        app.dock.requests_sent > 0 && app.dock.applied == app.dock.requests_sent
+    });
+    assert!(steady, "the dock finished reading passive parts");
     settle(ctx, app);
     tap_id(ctx, app, &format!("button:{card}"))?;
+    waits_for_control(ctx, app, "Button E12")?;
     settle(ctx, app);
     Ok(())
 }
