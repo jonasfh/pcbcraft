@@ -10,7 +10,9 @@
 //! - crates/ui-egui/src/e2e/support.rs
 use super::super::*;
 use super::support::*;
-use crate::file_dialogs::Mode;
+use crate::file_dialogs::{
+    FileDialogLayoutProbe, Mode, FILE_DIALOG_MIN_DETAIL_WIDTH, file_dialog_probe_key,
+};
 use crate::preferences;
 use crate::project_settings;
 
@@ -463,6 +465,43 @@ fn a_newcomer_keeps_the_reflow_baseline_when_commands_are_added() {
     let later = spill_line("1201 of 1200 commands match; click one", 488.0);
     assert_eq!(now, later);
     assert_eq!(spill_line("Load", 340.0), "\"Load\" ends at 340");
+}
+
+/// At 320 points wide the format list must sit above the detail so both columns
+/// stay wide enough for wrapped tips, the save path and the Save button.
+#[test]
+fn a_newcomer_uses_save_as_in_a_three_hundred_twenty_point_window() -> Result<(), String> {
+    let (ctx, mut app) = practice();
+    app.open_dialog(Mode::SaveAs, None, None, vec![]);
+    settled_at(&ctx, &mut app);
+    let screen = ctx.content_rect();
+    let probe: FileDialogLayoutProbe = ctx
+        .data(|d| d.get_temp(file_dialog_probe_key()))
+        .unwrap_or_default();
+    assert!(
+        probe.stacked,
+        "the format list stacks above the detail at 320 points wide"
+    );
+    assert!(
+        probe.detail_width + 0.5 >= FILE_DIALOG_MIN_DETAIL_WIDTH,
+        "the detail column is {:?} points wide; need at least {FILE_DIALOG_MIN_DETAIL_WIDTH}",
+        probe.detail_width
+    );
+    let path = probe
+        .path
+        .ok_or("the Save to path row is not on screen")?;
+    let save = probe
+        .primary
+        .ok_or("the Save button is not on screen")?;
+    assert!(
+        screen.contains_rect(path),
+        "the path field stays inside the window: {path:?} vs {screen:?}"
+    );
+    assert!(
+        screen.contains_rect(save),
+        "Save stays inside the window: {save:?} vs {screen:?}"
+    );
+    Ok(())
 }
 
 #[test]

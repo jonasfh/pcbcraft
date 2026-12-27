@@ -32,6 +32,58 @@ type Pick = (Option<String>, Option<Values>);
 pub(crate) const RECENT_MAX: usize = 5;
 /// Rows the preview shows inside the dialog.
 const PREVIEW_ROWS: usize = 8;
+/// Width of the format list when it sits beside the detail column.
+const FILE_DIALOG_LIST_WIDTH: f32 = 220.0;
+/// Space between the list and detail columns, including the separator.
+const FILE_DIALOG_COLUMN_GAP: f32 = 25.0;
+/// Narrowest detail column that still fits the path field and wrapped tips.
+pub(crate) const FILE_DIALOG_MIN_DETAIL_WIDTH: f32 = 160.0;
+
+/// Layout facts the e2e walk reads after painting the file dialog.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct FileDialogLayoutProbe {
+    pub stacked: bool,
+    pub detail_width: f32,
+    pub path: Option<egui::Rect>,
+    pub primary: Option<egui::Rect>,
+}
+
+/// Key for [`FileDialogLayoutProbe`] in egui temp data.
+pub(crate) fn file_dialog_probe_key() -> egui::Id {
+    egui::Id::new("file-dialog-layout-probe")
+}
+
+fn file_dialog_stack_panels(inner: f32) -> bool {
+    inner < FILE_DIALOG_LIST_WIDTH + FILE_DIALOG_COLUMN_GAP + FILE_DIALOG_MIN_DETAIL_WIDTH
+}
+
+fn note_file_dialog_layout(ctx: &egui::Context, stacked: bool, detail_width: f32) {
+    ctx.data_mut(|d| {
+        let mut probe: FileDialogLayoutProbe =
+            d.get_temp(file_dialog_probe_key()).unwrap_or_default();
+        probe.stacked = stacked;
+        probe.detail_width = detail_width;
+        d.insert_temp(file_dialog_probe_key(), probe);
+    });
+}
+
+fn note_file_dialog_control(
+    ctx: &egui::Context,
+    path: Option<egui::Rect>,
+    primary: Option<egui::Rect>,
+) {
+    ctx.data_mut(|d| {
+        let mut probe: FileDialogLayoutProbe =
+            d.get_temp(file_dialog_probe_key()).unwrap_or_default();
+        if let Some(rect) = path {
+            probe.path = Some(rect);
+        }
+        if let Some(rect) = primary {
+            probe.primary = Some(rect);
+        }
+        d.insert_temp(file_dialog_probe_key(), probe);
+    });
+}
 
 /// Which dialog is open.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -484,131 +536,56 @@ impl App {
             .default_width(window_w)
             .show(ctx, |ui| {
                 ui.add_space(6.0);
+                ui.ctx()
+                    .data_mut(|d| d.remove_temp::<FileDialogLayoutProbe>(file_dialog_probe_key()));
                 let inner = ui.available_width();
-                let list_w = inner.min(220.0);
-                let detail_w = (inner - list_w - 25.0).max(0.0);
-                ui.horizontal_top(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(list_w);
-                        egui::ScrollArea::vertical()
-                            .id_salt("file-dialog-formats")
-                            .max_height((ctx.content_rect().height() - 170.0).max(240.0))
-                            .show(ui, |ui| format_list(ui, &mut d, &project, muted));
-                    });
-                    ui.add_space(12.0);
+                let stacked = file_dialog_stack_panels(inner);
+                let list_w = if stacked {
+                    inner
+                } else {
+                    inner.min(FILE_DIALOG_LIST_WIDTH)
+                };
+                let detail_w = if stacked {
+                    inner
+                } else {
+                    (inner - list_w - FILE_DIALOG_COLUMN_GAP).max(0.0)
+                };
+                let scroll_h = (ctx.content_rect().height() - 170.0).max(240.0);
+                let paint_formats = |ui: &mut egui::Ui| {
+                    ui.set_width(list_w);
+                    egui::ScrollArea::vertical()
+                        .id_salt("file-dialog-formats")
+                        .max_height(scroll_h)
+                        .show(ui, |ui| format_list(ui, &mut d, &project, muted));
+                };
+                let paint_detail = |ui: &mut egui::Ui| {
+                    note_file_dialog_layout(ui.ctx(), stacked, detail_w);
+                    ui.set_width(detail_w);
+                    file_dialog_detail_panel(
+                        ui,
+                        &mut d,
+                        &project,
+                        &make_dir,
+                        muted,
+                        browser,
+                        &mut go,
+                    );
+                };
+                if stacked {
+                    ui.vertical(paint_formats);
+                    ui.add_space(8.0);
                     ui.separator();
-                    ui.add_space(12.0);
-                    ui.vertical(|ui| {
-                        ui.set_width(detail_w);
-                        match spec(&d.format) {
-                            None => {
-                                if !d.package_pick.is_empty() {
-                                    let pkgs = packages(&project);
-                                    let pkg = pkgs.iter().find(|p| p.id == d.package_pick);
-                                    if let Some(p) = pkg {
-                                        ui.label(crate::fonts::title(&p.label));
-                                        ui.add(
-                                            egui::Label::new(
-                                                egui::RichText::new(&p.tip).color(muted),
-                                            )
-                                            .wrap(),
-                                        );
-                                        if !browser {
-                                            ui.add_space(8.0);
-                                            previous_package_row(ui, &mut d, muted);
-                                        }
-                                        ui.add_space(8.0);
-                                        ui.label(
-                                            crate::fonts::caption(t!("export.package.files"))
-                                                .color(muted),
-                                        )
-                                        .on_hover_text(t!("export.package.files.tip"));
-                                        if let Some(def) =
-                                            pcbcraft_io::find_package(&project, &p.id)
-                                        {
-                                            match pcbcraft_io::preview_package_files(
-                                                &project, &def, None,
-                                            ) {
-                                                Ok(names) => {
-                                                    for name in names {
-                                                        ui.label(name);
-                                                    }
-                                                }
-                                                Err(e) => {
-                                                    ui.label(
-                                                        egui::RichText::new(e)
-                                                            .color(ui.visuals().error_fg_color),
-                                                    );
-                                                }
-                                            }
-                                            let opt_lines = package_option_lines(&def);
-                                            if !opt_lines.is_empty() {
-                                                ui.add_space(8.0);
-                                                ui.label(
-                                                    crate::fonts::caption(t!(
-                                                        "export.package.options"
-                                                    ))
-                                                    .color(muted),
-                                                )
-                                                .on_hover_text(t!("export.package.option.tip"));
-                                                for pair in &opt_lines {
-                                                    ui.label(pair.0.clone())
-                                                        .on_hover_text(pair.1.clone());
-                                                }
-                                            }
-                                        }
-                                        ui.add_space(8.0);
-                                        ui.horizontal(|ui| {
-                                            let tip = t!("export.package.name.tip");
-                                            ui.label(t!("export.package.name"))
-                                                .on_hover_text(tip.as_str());
-                                            ui.add(crate::targets::text_field(&mut d.package_name))
-                                                .on_hover_text(tip.as_str());
-                                            if ui
-                                                .button(t!("export.package.duplicate"))
-                                                .on_hover_text(t!("export.package.duplicate.tip"))
-                                                .clicked()
-                                            {
-                                                let name = d.package_name.trim().to_owned();
-                                                let slug = name
-                                                    .to_lowercase()
-                                                    .chars()
-                                                    .filter(|c| c.is_alphanumeric())
-                                                    .collect::<String>();
-                                                let id = if slug.is_empty() {
-                                                    "my_".to_owned()
-                                                } else {
-                                                    slug
-                                                };
-                                                d.duplicate =
-                                                    Some((d.package_pick.clone(), id, name));
-                                            }
-                                        });
-                                        ui.add_space(4.0);
-                                        if ui
-                                            .button(t!("export.package.go"))
-                                            .on_hover_text(t!("export.package.go.tip"))
-                                            .clicked()
-                                        {
-                                            d.package = d.package_pick.clone();
-                                        }
-                                    }
-                                } else {
-                                    ui.label(
-                                        egui::RichText::new(match d.mode {
-                                            Mode::Import => "Pick what you want to bring in.",
-                                            _ => "Pick a format on the left.",
-                                        })
-                                        .color(muted),
-                                    );
-                                }
-                            }
-                            Some(f) => {
-                                detail(ui, &mut d, f, &project, &make_dir, muted, browser, &mut go)
-                            }
-                        }
+                    ui.add_space(8.0);
+                    ui.vertical(paint_detail);
+                } else {
+                    ui.horizontal_top(|ui| {
+                        ui.vertical(paint_formats);
+                        ui.add_space(12.0);
+                        ui.separator();
+                        ui.add_space(12.0);
+                        ui.vertical(paint_detail);
                     });
-                });
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui
@@ -1019,6 +996,105 @@ fn preview_grid(ui: &mut egui::Ui, table: &bom_export::Table, limit: usize, id: 
         });
 }
 
+/// The detail column under or beside the format list.
+#[allow(clippy::too_many_arguments)]
+fn file_dialog_detail_panel(
+    ui: &mut egui::Ui,
+    d: &mut DialogState,
+    project: &Project,
+    make_dir: &str,
+    muted: egui::Color32,
+    browser: bool,
+    go: &mut bool,
+) {
+    match spec(&d.format) {
+        None => {
+            if !d.package_pick.is_empty() {
+                let pkgs = packages(project);
+                let pkg = pkgs.iter().find(|p| p.id == d.package_pick);
+                if let Some(p) = pkg {
+                    ui.label(crate::fonts::title(&p.label));
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(&p.tip).color(muted)).wrap(),
+                    );
+                    if !browser {
+                        ui.add_space(8.0);
+                        previous_package_row(ui, d, muted);
+                    }
+                    ui.add_space(8.0);
+                    ui.label(crate::fonts::caption(t!("export.package.files")).color(muted))
+                        .on_hover_text(t!("export.package.files.tip"));
+                    if let Some(def) = pcbcraft_io::find_package(project, &p.id) {
+                        match pcbcraft_io::preview_package_files(project, &def, None) {
+                            Ok(names) => {
+                                for name in names {
+                                    ui.label(name);
+                                }
+                            }
+                            Err(e) => {
+                                ui.label(egui::RichText::new(e).color(ui.visuals().error_fg_color));
+                            }
+                        }
+                        let opt_lines = package_option_lines(&def);
+                        if !opt_lines.is_empty() {
+                            ui.add_space(8.0);
+                            ui.label(crate::fonts::caption(t!("export.package.options")).color(muted))
+                                .on_hover_text(t!("export.package.option.tip"));
+                            for pair in &opt_lines {
+                                ui.label(pair.0.clone())
+                                    .on_hover_text(pair.1.clone());
+                            }
+                        }
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        let tip = t!("export.package.name.tip");
+                        ui.label(t!("export.package.name"))
+                            .on_hover_text(tip.as_str());
+                        ui.add(crate::targets::text_field(&mut d.package_name))
+                            .on_hover_text(tip.as_str());
+                        if ui
+                            .button(t!("export.package.duplicate"))
+                            .on_hover_text(t!("export.package.duplicate.tip"))
+                            .clicked()
+                        {
+                            let name = d.package_name.trim().to_owned();
+                            let slug = name
+                                .to_lowercase()
+                                .chars()
+                                .filter(|c| c.is_alphanumeric())
+                                .collect::<String>();
+                            let id = if slug.is_empty() {
+                                "my_".to_owned()
+                            } else {
+                                slug
+                            };
+                            d.duplicate = Some((d.package_pick.clone(), id, name));
+                        }
+                    });
+                    ui.add_space(4.0);
+                    if ui
+                        .button(t!("export.package.go"))
+                        .on_hover_text(t!("export.package.go.tip"))
+                        .clicked()
+                    {
+                        d.package = d.package_pick.clone();
+                    }
+                }
+            } else {
+                ui.label(
+                    egui::RichText::new(match d.mode {
+                        Mode::Import => "Pick what you want to bring in.",
+                        _ => "Pick a format on the left.",
+                    })
+                    .color(muted),
+                );
+            }
+        }
+        Some(f) => detail(ui, d, f, project, make_dir, muted, browser, go),
+    }
+}
+
 /// The left column: formats grouped under headings, then Packages for Export.
 fn format_list(ui: &mut egui::Ui, d: &mut DialogState, project: &Project, muted: egui::Color32) {
     let groups: Vec<(String, Vec<&'static FormatSpec>)> = if d.mode == Mode::SaveAs {
@@ -1165,15 +1241,16 @@ fn detail(
         }
         Mode::SaveAs | Mode::Import => {
             let before = d.path.clone();
-            ui.horizontal(|ui| {
+            let path_rect = ui.horizontal(|ui| {
                 ui.label(if d.mode == Mode::Import {
                     "File"
                 } else {
                     "Save to"
                 });
                 ui.add(
-                    crate::targets::text_field(&mut d.path)
-                        .desired_width((ui.available_width() - 8.0).clamp(120.0, 340.0)),
+                    crate::targets::text_field(&mut d.path).desired_width(
+                        (ui.available_width() - 8.0).max(0.0).min(340.0),
+                    ),
                 )
                 .on_hover_text(match d.mode {
                     Mode::Import => format!(
@@ -1182,7 +1259,11 @@ fn detail(
                     ),
                     _ => "Where to write the whole project.".to_owned(),
                 });
+                ui.min_rect()
             });
+            if d.mode == Mode::SaveAs {
+                note_file_dialog_control(ui.ctx(), Some(path_rect.inner), None);
+            }
             if d.mode == Mode::Import
                 && d.path != before
                 && let Some(found) = formats::for_path(&d.path, Direction::Import)
@@ -1222,7 +1303,11 @@ fn detail(
         ),
         Mode::SaveAs => ("Save", "Write the whole project to this file."),
     };
-    if ui.button(label).on_hover_text(tip).clicked() {
+    let primary = ui.button(label).on_hover_text(tip);
+    if d.mode == Mode::SaveAs {
+        note_file_dialog_control(ui.ctx(), None, Some(primary.rect));
+    }
+    if primary.clicked() {
         *go = true;
     }
 }
