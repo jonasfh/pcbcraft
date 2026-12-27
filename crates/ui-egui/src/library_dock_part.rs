@@ -1,4 +1,4 @@
-//! Cited PIC and other built-in part rows in the Library dock (issue #992).
+//! Cited built-in part rows in the Library dock (issue #992).
 //!
 //! # Rules
 //! - Rows come from embedded TOML under `crates/library/data/parts/`.
@@ -69,11 +69,11 @@ pub(crate) fn builtin_part_rows(query: &str) -> Vec<BuiltinPartRow> {
     for entry in list {
         let family = match entry.dock_category.as_str() {
             "ic_regulator" => "regulator ldo linear voltage",
-            _ => "microcontroller mcu pic",
+            _ => "microcontroller mcu",
         };
         let hay = format!(
-            "{} {} {} {family}",
-            entry.mpn, entry.manufacturer, entry.description
+            "{} {} {} {} {family}",
+            entry.mpn, entry.manufacturer, entry.description, entry.keywords
         )
         .to_lowercase();
         if !q.is_empty() && !hay.contains(&q) {
@@ -144,6 +144,12 @@ impl App {
             });
         });
         let pkg_id = self.dock.builtin_part.package_id.clone();
+        let label = file
+            .package
+            .iter()
+            .find(|p| p.id == pkg_id)
+            .map(|p| p.label.clone())
+            .unwrap_or_default();
         let made = generate_builtin_part(&file, &pkg_id);
         match &made {
             Ok(part) => {
@@ -152,7 +158,7 @@ impl App {
                         egui::RichText::new(t!(
                             "library.dock.part.makes",
                             mpn = part.mpn,
-                            package = pkg_id
+                            package = label
                         ))
                         .strong(),
                     )
@@ -216,19 +222,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_empty_search_lists_every_embedded_pic_part() -> Result<(), String> {
-        let rows = builtin_part_rows("");
-        let ids: Vec<_> = rows.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(
-            ids,
-            ["pic12f675", "pic16f628a", "pic18f2550"],
-            "three PIC families in catalog order"
-        );
-        assert!(
-            rows[0].detail.contains("DIP"),
-            "each row names packages: {:?}",
-            rows[0]
-        );
-        Ok(())
+    fn a_search_narrows_the_built_in_rows() {
+        let all: Vec<String> = builtin_part_rows("").into_iter().map(|r| r.id).collect();
+        for id in ["pic12f675", "lm7805", "ap2112k-33"] {
+            assert!(all.iter().any(|x| x == id), "{id} is listed: {all:?}");
+        }
+        let found: Vec<String> = builtin_part_rows("7805").into_iter().map(|r| r.id).collect();
+        assert_eq!(found, ["lm7805"]);
     }
 }

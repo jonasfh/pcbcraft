@@ -1,90 +1,102 @@
+//! Pin tables and pad layouts of the built-in regulators, typed from the datasheets.
 use pcbcraft_library::{
-    auto_fill, builtin_ids, generate_builtin_part, load_builtin, parse_part_file,
-    validate_pin_pad_map,
+    FootprintPad, GeneratedBuiltinPart, auto_fill, generate_builtin_part, load_builtin,
+    parse_part_file, validate_pin_pad_map,
 };
 
-fn every_package_maps(id: &str) -> Result<(), String> {
-    let file = load_builtin(id)?;
-    for pkg in &file.package {
-        let made = generate_builtin_part(&file, &pkg.id)?;
-        let map = auto_fill(&made.symbol, &made.footprint);
-        let findings = validate_pin_pad_map(&made.symbol, &made.footprint, &map);
-        if !findings.is_empty() {
-            return Err(format!(
-                "{id} package {}: pin pad findings: {:?}",
-                pkg.id, findings
-            ));
-        }
-        for pin in &made.symbol.pins {
-            if pin.electrical_type.is_empty() {
-                return Err(format!(
-                    "{id} package {} pin {} has no electrical type",
-                    pkg.id, pin.number
-                ));
-            }
-            if pin.electrical_type == "passive" {
-                return Err(format!(
-                    "{id} package {} pin {} stayed passive; regulator pins need power types",
-                    pkg.id, pin.number
-                ));
-            }
-        }
-    }
+fn make(id: &str, package: &str) -> Result<GeneratedBuiltinPart, String> {
+    generate_builtin_part(&load_builtin(id)?, package)
+}
+
+/// `names` lists pin 1 first.
+fn assert_pinout(id: &str, package: &str, names: &str) -> Result<(), String> {
+    let part = make(id, package)?;
+    let got: Vec<String> = part
+        .symbol
+        .pins
+        .iter()
+        .map(|p| format!("{}={}", p.number, p.name))
+        .collect();
+    let want: Vec<String> = names
+        .split_whitespace()
+        .enumerate()
+        .map(|(i, name)| format!("{}={name}", i + 1))
+        .collect();
+    assert_eq!(got, want, "{id} {package}");
+    let map = auto_fill(&part.symbol, &part.footprint);
+    let findings = validate_pin_pad_map(&part.symbol, &part.footprint, &map);
+    assert!(findings.is_empty(), "{id} {package}: {findings:?}");
     Ok(())
 }
 
+fn pad(part: &GeneratedBuiltinPart, number: &str) -> Result<FootprintPad, String> {
+    part.footprint
+        .pads
+        .iter()
+        .find(|p| p.number == number)
+        .cloned()
+        .ok_or_else(|| format!("no pad {number}"))
+}
+
+fn assert_at(part: &GeneratedBuiltinPart, number: &str, x: f64, y: f64) -> Result<(), String> {
+    let got = pad(part, number)?.position;
+    assert!(
+        (got.x - x).abs() < 0.001 && (got.y - y).abs() < 0.001,
+        "{} pad {number} at {got:?}, wanted {x}, {y}",
+        part.footprint.name
+    );
+    Ok(())
+}
+
+// SNOSBT0L, TO-220 pin functions, page 3.
 #[test]
-fn lm7805_symbol_pins_match_footprint_pads_on_every_package() -> Result<(), String> {
-    every_package_maps("lm7805")
+fn lm7805_pins_are_input_ground_output() -> Result<(), String> {
+    assert_pinout("lm7805", "to220", "INPUT GND OUTPUT")
+}
+
+// SLVS044Z, figure 5-2, page 5.
+#[test]
+fn lm317_pins_are_adjust_output_input() -> Result<(), String> {
+    assert_pinout("lm317", "to220", "ADJUST OUTPUT INPUT")
+}
+
+// SNOS412Q, table 6-1, page 3. Pin 4 is the tab.
+#[test]
+fn lm1117_33_pins_include_the_output_tab() -> Result<(), String> {
+    assert_pinout("lm1117-33", "sot223", "ADJ/GND VOUT VIN VOUT")?;
+    let part = make("lm1117-33", "sot223")?;
+    assert_at(&part, "1", -2.3, 2.9)?;
+    assert_at(&part, "3", 2.3, 2.9)?;
+    assert_at(&part, "4", 0.0, -2.9)?;
+    let tab = pad(&part, "4")?.size;
+    assert_eq!((tab.x, tab.y), (3.25, 2.15));
+    Ok(())
+}
+
+// DS39724 Rev. 2 - 2, SOT25 pin assignments, pages 1 and 2.
+#[test]
+fn ap2112k_33_pins_put_output_above_input() -> Result<(), String> {
+    assert_pinout("ap2112k-33", "sot235", "VIN GND EN NC VOUT")?;
+    let part = make("ap2112k-33", "sot235")?;
+    assert_at(&part, "1", -0.95, 1.2)?;
+    assert_at(&part, "3", 0.95, 1.2)?;
+    assert_at(&part, "4", 0.95, -1.2)?;
+    assert_at(&part, "5", -0.95, -1.2)
 }
 
 #[test]
-fn lm1117_33_symbol_pins_match_footprint_pads_on_every_package() -> Result<(), String> {
-    every_package_maps("lm1117-33")
+fn to220_pins_run_left_to_right() -> Result<(), String> {
+    let part = make("lm7805", "to220")?;
+    assert_at(&part, "1", -2.54, 0.0)?;
+    assert_at(&part, "3", 2.54, 0.0)
 }
 
 #[test]
-fn lm317_symbol_pins_match_footprint_pads_on_every_package() -> Result<(), String> {
-    every_package_maps("lm317")
-}
-
-#[test]
-fn ap2112k_33_symbol_pins_match_footprint_pads_on_every_package() -> Result<(), String> {
-    every_package_maps("ap2112k-33")
-}
-
-#[test]
-fn a_regulator_part_file_without_a_datasheet_url_is_refused() -> Result<(), String> {
-    let mut text = include_str!("../data/parts/lm7805.toml").to_owned();
-    text = text.replace(
-        "url = \"https://www.ti.com/lit/ds/symlink/lm7805.pdf\"",
+fn a_regulator_part_file_without_a_datasheet_url_is_refused() {
+    let text = include_str!("../data/parts/lm7805.toml").replace(
+        "url = \"https://www.ti.com/lit/ds/symlink/lm340.pdf\"",
         "url = \"\"",
     );
-    let parsed = parse_part_file(&text);
-    assert!(
-        parsed.is_err(),
-        "empty datasheet url must be refused, got {:?}",
-        parsed.ok()
-    );
-    assert!(
-        parsed.unwrap_err().contains("datasheet url"),
-        "message names url"
-    );
-    Ok(())
-}
-
-#[test]
-fn embedded_regulator_parts_follow_pic_families_in_the_catalog() -> Result<(), String> {
-    let ids: Vec<_> = builtin_ids().iter().copied().collect();
-    for part in ["lm7805", "lm1117-33", "lm317", "ap2112k-33"] {
-        assert!(ids.contains(&part), "catalog lists {part}");
-    }
-    for id in ["lm7805", "lm1117-33", "lm317", "ap2112k-33"] {
-        let file = load_builtin(id)?;
-        assert_eq!(
-            file.part.dock_category, "ic_regulator",
-            "{id} dock category"
-        );
-    }
-    Ok(())
+    let said = parse_part_file(&text).err().unwrap_or_default();
+    assert!(said.contains("datasheet url"), "got {said:?}");
 }

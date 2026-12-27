@@ -71,20 +71,68 @@ pub struct PartLimitsToml {
 pub struct PackageVariant {
     pub id: String,
     pub label: String,
-    pub land_pattern_family: String,
-    pub pitch_mm: f64,
     pub pin_count: u32,
-    #[serde(default)]
-    pub row_spacing_mm: f64,
-    #[serde(default)]
+    /// Body size along x, the direction a pin row runs.
     pub body_length_mm: f64,
-    #[serde(default)]
+    /// Body size along y.
     pub body_width_mm: f64,
-    #[serde(default)]
-    pub lead_width_mm: f64,
-    #[serde(default)]
-    pub lead_diameter_mm: f64,
+    /// Datasheet figure or table and page the pin list was read from.
+    pub pinout: String,
+    /// Datasheet package drawing and page the dimensions were read from.
+    pub drawing: String,
+    pub land: LandPattern,
     pub pin: Vec<PackagePin>,
+}
+
+/// Pad arrangement, seen from the top of the board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LandStyle {
+    /// Through-hole, two rows, numbered counterclockwise from bottom left.
+    Dip,
+    /// Surface mount, two rows, numbered counterclockwise from bottom left.
+    Dual,
+    /// Surface mount, four sides, pin 1 at the top of the left side.
+    Quad,
+    /// Through-hole, one row, numbered left to right.
+    Single,
+    /// Three leads below and the tab (pad 4) above.
+    Sot223,
+    /// Three leads below, two above; pin 4 sits above pin 3.
+    Sot25,
+}
+
+/// Where the pad sizes come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LandBasis {
+    /// The maker's recommended land pattern.
+    Maker,
+    /// Computed from the maker's lead dimensions; the datasheet gives no land pattern.
+    Derived,
+}
+
+/// Pad sizes and spacing in millimetres.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LandPattern {
+    pub style: LandStyle,
+    pub pitch_mm: f64,
+    /// Centre to centre distance of opposite pad rows; zero for one row.
+    #[serde(default)]
+    pub span_mm: f64,
+    /// Pad size along the pin row (the pad diameter for through-hole).
+    pub pad_width_mm: f64,
+    /// Pad size away from the body; surface mount only.
+    #[serde(default)]
+    pub pad_length_mm: f64,
+    #[serde(default)]
+    pub drill_mm: f64,
+    #[serde(default)]
+    pub tab_width_mm: f64,
+    #[serde(default)]
+    pub tab_length_mm: f64,
+    pub basis: LandBasis,
 }
 
 /// One pin on a package variant.
@@ -94,8 +142,6 @@ pub struct PackagePin {
     pub number: String,
     pub name: String,
     pub kind: PinKind,
-    #[serde(default)]
-    pub datasheet_page: String,
 }
 
 fn bad(message: impl Into<String>) -> String {
@@ -129,6 +175,12 @@ pub fn validate_part_file(file: &PartFile) -> Result<(), String> {
     for pkg in &file.package {
         if pkg.id.is_empty() || pkg.label.is_empty() {
             return Err(bad("package needs id and label"));
+        }
+        if pkg.pinout.trim().is_empty() || pkg.drawing.trim().is_empty() {
+            return Err(bad(format!(
+                "package {} needs its pinout and drawing citations",
+                pkg.id
+            )));
         }
         if pkg.pin.len() != pkg.pin_count as usize {
             return Err(bad(format!(

@@ -1091,7 +1091,7 @@ fn gullwing_pads(
     pads
 }
 
-fn base_footprint(
+pub(crate) fn base_footprint(
     density: LandPatternDensity,
     pads: Vec<FootprintPad>,
     body_l: f64,
@@ -1196,7 +1196,7 @@ fn max_pad_reach(pads: &[FootprintPad]) -> f64 {
     reach
 }
 
-fn bounds_from_pads(pads: &[FootprintPad], excess: f64) -> (f64, f64) {
+pub(crate) fn bounds_from_pads(pads: &[FootprintPad], excess: f64) -> (f64, f64) {
     let mut min_x = f64::MAX;
     let mut min_y = f64::MAX;
     let mut max_x = f64::MIN;
@@ -1224,7 +1224,7 @@ fn bounds_from_pads(pads: &[FootprintPad], excess: f64) -> (f64, f64) {
     )
 }
 
-fn smd_roundrect(number: &str, x: f64, y: f64, w: f64, h: f64, ratio: f64) -> FootprintPad {
+pub(crate) fn smd_roundrect(number: &str, x: f64, y: f64, w: f64, h: f64, ratio: f64) -> FootprintPad {
     FootprintPad {
         number: number.to_owned(),
         pad_type: "smd".into(),
@@ -1275,7 +1275,7 @@ fn smd_circle(number: &str, x: f64, y: f64, diameter: f64) -> FootprintPad {
     }
 }
 
-fn th_pad(number: &str, x: f64, y: f64, size: f64, drill: f64) -> FootprintPad {
+pub(crate) fn th_pad(number: &str, x: f64, y: f64, size: f64, drill: f64) -> FootprintPad {
     FootprintPad {
         number: number.to_owned(),
         pad_type: "thru_hole".into(),
