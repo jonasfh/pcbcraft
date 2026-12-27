@@ -391,16 +391,21 @@ mod stencil_tests {
     use pcbcraft_doc::{Footprint, Project};
 
     fn back_smd_fixture() -> Result<Project, String> {
+        smd_fixture_at(Point::default())
+    }
+
+    /// One 1.2 by 0.8 pad, `offset` from the origin of its part.
+    fn smd_fixture_at(offset: Point) -> Result<Project, String> {
         let mut p = Project::default();
         let pad = pcbcraft_doc::Pad {
             number: "1".into(),
             diameter: 0.8,
-            offset: Point::default(),
+            offset,
             geometry: Some(pcbcraft_library::FootprintPad {
                 number: "1".into(),
                 pad_type: "smd".into(),
                 shape: "rect".into(),
-                position: Point::default(),
+                position: offset,
                 rotation: 0.0,
                 size: Point::new(1.2, 0.8),
                 layers: vec!["F.Cu".into(), "F.Paste".into(), "F.Mask".into()],
@@ -458,13 +463,10 @@ mod stencil_tests {
     /// a 1.2 by 0.8 pad, 2 mm right of a part turned a quarter.
     #[test]
     fn a_turned_part_gets_its_opening_on_the_pad() -> Result<(), String> {
-        let mut p = back_smd_fixture()?;
+        let mut p = smd_fixture_at(Point::new(2.0, 0.0))?;
         let fp = p.board.footprints.first_mut().ok_or("no footprint")?;
         fp.side = None;
         fp.rotation = 90.0;
-        for pad in &mut fp.pads {
-            pad.offset = Point::new(2.0, 0.0);
-        }
         let svg = stencil_cut_svg(&p, &StencilOptions::default())?;
         assert!(svg.contains("viewBox=\"29.6 17.4 0.8 1.2\""), "{svg}");
         let kerfed = StencilOptions {

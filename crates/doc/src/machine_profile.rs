@@ -742,6 +742,8 @@ impl crate::Project {
             + laser
                 .rivet_clearance_mm
                 .unwrap_or(DEFAULT_RIVET_CLEARANCE_MM);
+        // 0.9 + 0.05 is not 0.95 in binary; a drill size is a round number.
+        let drill = (drill * 10_000.0).round() / 10_000.0;
         let diameter = rivet.pad_mm.unwrap_or(rivet.barrel_mm * 2.0);
         Some((diameter.max(drill + 0.1), drill))
     }

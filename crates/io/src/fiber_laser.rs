@@ -1060,9 +1060,13 @@ pub fn fiber_laser_package(
     setups.retain(|s| !s.operations.is_empty());
     let setups = ordered(setups, &options.order);
 
+    let rivet_clearance_mm = machine
+        .laser
+        .rivet_clearance_mm
+        .unwrap_or(DEFAULT_RIVET_CLEARANCE_MM);
     let checks = rivet
         .as_ref()
-        .map_or_else(Vec::new, |r| rivet_checks(p, r, options.isolation_width_mm));
+        .map_or_else(Vec::new, |r| rivet_checks(p, r, rivet_clearance_mm));
     let not_done = limits(p, &holes, dropped_text);
     let pages = setups
         .iter()
@@ -1285,6 +1289,23 @@ mod tests {
             .ok_or_else(|| format!("no layer {starts}"))
     }
 
+    fn min_layer_x(page: &Value, layer_prefix: &str) -> Result<f64, String> {
+        let index = layer(page, layer_prefix)?["index"].clone();
+        let low = page["doc"]["shapes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| s["cut_index"] == index)
+            .filter_map(|s| s["geometry"]["Polyline"]["points"].as_array())
+            .flatten()
+            .filter_map(|p| p["x"].as_f64())
+            .fold(f64::MAX, f64::min);
+        if low == f64::MAX {
+            return Err(format!("no geometry on layer {layer_prefix}"));
+        }
+        Ok(low)
+    }
+
     #[test]
     fn the_job_runs_alignment_copper_drills_then_the_outline() -> Result<(), String> {
         let options = FiberLaserOptions::default();
@@ -1319,9 +1340,20 @@ mod tests {
         for page in &pages {
             for l in page["doc"]["layers"].as_array().into_iter().flatten() {
                 let name = l["name"].as_str().unwrap_or_default();
+                let power = l["power_max"]
+                    .as_f64()
+                    .ok_or_else(|| format!("layer {name} has no power_max"))?;
                 let supplied = name == "marking" || name == "cleaning";
-                if (l["power_max"].as_f64() == Some(0.0)) == supplied {
-                    return Err(format!("{name} has the wrong power"));
+                if supplied {
+                    if power == 0.0 {
+                        return Err(format!(
+                            "{name} is sourced on the preset and must not be at power 0"
+                        ));
+                    }
+                } else if power != 0.0 {
+                    return Err(format!(
+                        "{name} is not supplied and must stay at power 0, not {power}"
+                    ));
                 }
             }
         }
@@ -1333,7 +1365,8 @@ mod tests {
         assert_eq!(cleaning["interval"], 0.01);
         let notes = file(&package, "laser-notes.txt")?;
         let mut confirmed = 0;
-        for line in notes.lines() {
+        // The indented lines are the settings of each layer.
+        for line in notes.lines().filter(|l| l.starts_with("  ")) {
             let pass = line.starts_with("  marking:") || line.starts_with("  cleaning:");
             assert_eq!(
                 line.contains("confirmed in use on a 60 W unit with the 150 mm lens"),
@@ -1495,23 +1528,29 @@ mod tests {
 
     #[test]
     fn bottom_copper_is_mirrored_about_the_board_centre() -> Result<(), String> {
-        let package =
-            fiber_laser_package(&two_sided(), &machine()?, &FiberLaserOptions::default())?;
+        let machine = machine()?;
+        let package = fiber_laser_package(&two_sided(), &machine, &FiberLaserOptions::default())?;
         let pages = pages(&package)?;
-        let page = pages.get(4).ok_or("no bottom finish page")?;
-        let index = layer(page, "cleaning")?["index"].clone();
-        // The back copper lies left of x = 10 on a 20 mm board centred at 75.
-        let low = page["doc"]["shapes"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|s| s["cut_index"] == index)
-            .filter_map(|s| s["geometry"]["Polyline"]["points"].as_array())
-            .flatten()
-            .filter_map(|p| p["x"].as_f64())
-            .fold(f64::MAX, f64::min);
-        if !(75.0..200.0).contains(&low) {
-            return Err(format!("bottom copper is not mirrored, lowest x {low}"));
+        let top_copper = pages.get(1).ok_or("no top copper page")?;
+        let bottom_copper = pages.get(2).ok_or("no bottom copper page")?;
+        let top_min = min_layer_x(top_copper, "isolation-cut")?;
+        let bottom_min = min_layer_x(bottom_copper, "isolation-cut")?;
+        let half = machine.laser.field_x_mm.ok_or("no field")? / 2.0;
+        const BOARD_CENTRE_X: f64 = 10.0;
+        // Front pad at board x = 5; back track starts at board x = 3 on a 20 mm wide board.
+        const EPS: f64 = 0.05;
+        let expect_top = half + (5.0 - BOARD_CENTRE_X);
+        let expect_bottom = half - (3.0 - BOARD_CENTRE_X);
+        if (top_min - expect_top).abs() > EPS {
+            return Err(format!(
+                "top isolation min x {top_min}, expected {expect_top}"
+            ));
+        }
+        if (bottom_min - expect_bottom).abs() > EPS {
+            return Err(format!(
+                "bottom isolation min x {bottom_min}, expected mirrored {expect_bottom} (unmirrored would be {})",
+                half + (3.0 - BOARD_CENTRE_X)
+            ));
         }
         Ok(())
     }
@@ -1523,8 +1562,32 @@ mod tests {
         let plain = fiber_laser_package(&two_sided(), &unpicked, &FiberLaserOptions::default())?;
         assert!(plain.checks.is_empty());
         assert!(file(&plain, "laser-notes.txt")?.contains("no rivet is picked"));
-        let package =
-            fiber_laser_package(&two_sided(), &riveting()?, &FiberLaserOptions::default())?;
+        // Give the pad under the second via surface mount geometry: a pad with
+        // none is read as through hole, where a rivet does no harm.
+        let mut mounted = two_sided();
+        if let Some(pad) = mounted
+            .board
+            .footprints
+            .first_mut()
+            .and_then(|fp| fp.pads.first_mut())
+        {
+            pad.geometry = Some(pcbcraft_library::FootprintPad {
+                number: pad.number.clone(),
+                pad_type: "smd".into(),
+                shape: "circle".into(),
+                position: pad.offset,
+                rotation: 0.0,
+                size: Point::new(1.6, 1.6),
+                layers: vec!["F.Cu".into(), "F.Paste".into()],
+                drill: None,
+                roundrect_ratio: None,
+                chamfer: None,
+                polygon: vec![],
+                raw_source: String::new(),
+            });
+        }
+        crate::test_support::embed_pad_geometry(&mut mounted);
+        let package = fiber_laser_package(&mounted, &riveting()?, &FiberLaserOptions::default())?;
         let notes = file(&package, "laser-notes.txt")?;
         assert!(notes.contains("rivet M0.9x2.5, hole 0.95 mm"));
         assert!(notes.contains("1. (3, 3), pad 1.2 mm"));
@@ -1588,13 +1651,9 @@ mod tests {
             .collect();
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/fiber_laser_two_sided.golden");
-        if pcbcraft_testkit::blessing() {
-            return std::fs::write(&path, &actual).map_err(|e| e.to_string());
-        }
-        let golden = std::fs::read_to_string(&path).unwrap_or_default();
-        if golden != actual {
+        if let Err(err) = pcbcraft_testkit::check_golden(&path, &actual) {
             return Err(format!(
-                "laser package differs from the golden file, actual follows\n<<<GOLDEN\n{actual}GOLDEN>>>"
+                "{err}\nactual output for review\n<<<GOLDEN\n{actual}GOLDEN>>>"
             ));
         }
         Ok(())
