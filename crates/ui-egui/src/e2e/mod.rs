@@ -48,6 +48,7 @@ mod glyphs;
 mod hide_board;
 mod hide_layer;
 mod i18n;
+mod import_dialog;
 mod images;
 mod impedance_target;
 mod keymap;
