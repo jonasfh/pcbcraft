@@ -106,14 +106,18 @@ impl FileStore for MemFs {
         check_logical_path(from)?;
         check_logical_path(to)?;
         let mut map = self.lock()?;
-        let entry = map
-            .remove(from)
-            .ok_or_else(|| StoreError::NotFound(from.to_string()))?;
+        if !map.contains_key(from) {
+            return Err(StoreError::NotFound(from.to_string()));
+        }
+        // Refuse before anything is removed, so a refused rename loses nothing.
         if map.contains_key(to) {
             return Err(StoreError::Failed(
                 "the destination file already exists".into(),
             ));
         }
+        let entry = map
+            .remove(from)
+            .ok_or_else(|| StoreError::NotFound(from.to_string()))?;
         map.insert(to.to_string(), entry);
         Ok(())
     }
@@ -190,6 +194,19 @@ mod tests {
         assert_eq!(fs.read("new/name.txt")?, b"x");
         fs.remove("new/name.txt")?;
         assert!(!fs.exists("new/name.txt")?);
+        Ok(())
+    }
+
+    #[test]
+    fn a_refused_rename_keeps_both_files() -> Result<(), StoreError> {
+        let (clock, _) = FixedClock::at(1);
+        let fs = MemFs::new(Box::new(clock));
+        fs.write_atomic("source.txt", b"keep")?;
+        fs.write_atomic("taken.txt", b"other")?;
+        assert!(fs.rename("source.txt", "taken.txt").is_err());
+        assert!(fs.rename("source.txt", "source.txt").is_err());
+        assert_eq!(fs.read("source.txt")?, b"keep");
+        assert_eq!(fs.read("taken.txt")?, b"other");
         Ok(())
     }
 

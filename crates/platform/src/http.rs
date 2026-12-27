@@ -5,23 +5,31 @@ use std::collections::BTreeMap;
 /// One outbound call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HttpRequest {
+    /// HTTP method name.
     pub method: String,
+    /// Full request URL.
     pub url: String,
+    /// Header names and values to send.
     pub headers: BTreeMap<String, String>,
+    /// Request body bytes, empty for none.
     pub body: Vec<u8>,
 }
 
 /// Answer from the transport.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HttpResponse {
+    /// HTTP status code.
     pub status: u16,
+    /// Response header names and values.
     pub headers: BTreeMap<String, String>,
+    /// Response body bytes.
     pub body: Vec<u8>,
 }
 
 /// Why a call did not return a response body.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum HttpError {
+    /// The call did not complete, with a plain reason.
     #[error("{0}")]
     Failed(String),
 }
@@ -39,6 +47,7 @@ pub enum HttpError {
 /// # Do not
 /// - Add a method without a default unless every listed implementation is updated.
 pub trait HttpClient: Send + Sync {
+    /// Sends one request and returns the response.
     fn call(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError>;
 
     /// Whether this route can reach `host` at all.

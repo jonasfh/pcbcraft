@@ -15,5 +15,6 @@ pub use pcbcraft_clock::{Instant, SystemTime, instant_now, system_now, unix_nano
 /// # Do not
 /// - Call `std::time` from shared crates; use re-exports in this module instead.
 pub trait Clock: Send + Sync {
+    /// The current time in whole seconds.
     fn now_secs(&self) -> u64;
 }

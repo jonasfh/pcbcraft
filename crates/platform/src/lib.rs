@@ -35,10 +35,15 @@ use std::sync::Arc;
 /// Handles the shell injects for I/O outside pure logic crates.
 #[derive(Clone)]
 pub struct Providers {
+    /// Project file storage.
     pub files: Arc<dyn FileStore>,
+    /// Outbound HTTP.
     pub http: Arc<dyn HttpClient>,
+    /// Named secrets.
     pub secrets: Arc<dyn SecretStore>,
+    /// Open and save dialogs.
     pub picker: Arc<dyn FilePicker>,
+    /// Whole-second time source.
     pub clock: Arc<dyn Clock>,
 }
 
