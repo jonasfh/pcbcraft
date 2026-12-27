@@ -5062,6 +5062,7 @@ prefs.tab.language.tip = La langue de l'app, et les unités et grilles avec lesq
 prefs.tab.libraries = Bibliothèques
 prefs.tab.libraries.tip = Où sont cherchés symboles, empreintes et composants, et quelles sources en ligne sont actives.
 prefs.libraries.note = Ces réglages appartiennent à l'app, pas à un projet. Un interrupteur s'applique tout de suite et est enregistré avec vos autres préférences.
+prefs.libraries.web_add = Pour ajouter un dossier ou charger un fichier de collection, ouvrez l'onglet Bibliothèque sur sa page Sources. Ces actions ne sont pas disponibles ici dans l'application web.
 prefs.tab.keys = Touches
 prefs.tab.keys.tip = Raccourcis clavier, jeux de touches enregistrés, et touches qui changent le comportement d'un outil.
 prefs.tab.assistant = Assistant

@@ -712,11 +712,19 @@ fn a_newcomer_on_the_web_does_not_change_the_project_from_preferences_libraries(
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert!(
-        !paints_text(&ctx, &mut app, "Load collection file")?,
+        paints_text_tall(&ctx, &mut app, "Built in parts")?,
+        "the library sources table is drawn in the browser"
+    );
+    assert!(
+        paints_text_tall(&ctx, &mut app, "Sources page")?,
+        "Preferences tells where to add sources in the browser"
+    );
+    assert!(
+        !paints_text_tall(&ctx, &mut app, "Load collection file")?,
         "Preferences does not load a collection into the project in the browser"
     );
     assert!(
-        !paints_text(&ctx, &mut app, "Add source")?,
+        !paints_text_tall(&ctx, &mut app, "Add source")?,
         "Preferences does not open the folder chooser from its toolbar in the browser"
     );
     Ok(())

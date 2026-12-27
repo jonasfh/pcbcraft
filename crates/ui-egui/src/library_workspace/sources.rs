@@ -328,13 +328,14 @@ impl App {
     /// The tool bar of the Sources page: Add source and Update all.
     ///
     /// # Rules
-    /// - Add source is off on Edit > Preferences in the browser build; that dialog does not write the project.
+    /// - Add source is off on Edit > Preferences in the browser build and when the host loads bytes; that dialog does not write the project.
     pub(crate) fn library_sources_toolbar(
         &mut self,
         ui: &mut egui::Ui,
         surface: LibrarySourcesSurface,
     ) {
-        let hide_add = surface == LibrarySourcesSurface::Preferences && self.browser;
+        let hide_add = surface == LibrarySourcesSurface::Preferences
+            && (self.browser || self.host.takes_bytes());
         if !hide_add
             && primary_button(
                 ui,
@@ -574,7 +575,13 @@ impl App {
                 },
             );
         }
-        self.library_sources_add_card(ui, surface);
+        let prefs_readonly = in_preferences && (self.browser || self.host.takes_bytes());
+        if prefs_readonly {
+            ui.label(fonts::caption(t!("prefs.libraries.web_add")).color(t.muted));
+            self.library_sources_feedback_lines(ui, &t);
+        } else {
+            self.library_sources_add_card(ui, surface);
+        }
         ui.add_space(theme::SPACE[3]);
         card(
             ui,
@@ -616,17 +623,22 @@ impl App {
         }
     }
 
+    /// Notice and error lines from the last library sources action.
+    fn library_sources_feedback_lines(&self, ui: &mut egui::Ui, t: &theme::Tokens) {
+        if !self.library.notice.is_empty() {
+            ui.label(fonts::caption(&self.library.notice).color(t.muted));
+        }
+        if !self.library.error.is_empty() {
+            ui.label(fonts::caption(&self.library.error).color(t.red));
+        }
+    }
+
     /// The Add a source card: a folder on this computer.
     ///
     /// # Rules
     /// - Add folder is off in the browser build, which has no folder paths, and says why.
-    /// - The Preferences tab never loads a collection into the open project or opens the chooser in the browser build.
-    fn library_sources_add_card(&mut self, ui: &mut egui::Ui, surface: LibrarySourcesSurface) {
-        if surface == LibrarySourcesSurface::Preferences
-            && (self.browser || self.host.takes_bytes())
-        {
-            return;
-        }
+    /// - The Preferences tab draws a short web note instead of this card when the host cannot add folders safely.
+    fn library_sources_add_card(&mut self, ui: &mut egui::Ui, _surface: LibrarySourcesSurface) {
         let t = theme::tokens(ui.ctx());
         let web = self.host.takes_bytes();
         card(
@@ -665,12 +677,7 @@ impl App {
                         self.open_chooser(crate::path_chooser::Purpose::AddSource);
                     }
                 });
-                if !self.library.notice.is_empty() {
-                    ui.label(fonts::caption(&self.library.notice).color(t.muted));
-                }
-                if !self.library.error.is_empty() {
-                    ui.label(fonts::caption(&self.library.error).color(t.red));
-                }
+                self.library_sources_feedback_lines(ui, &t);
             },
         );
     }
