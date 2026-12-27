@@ -29,8 +29,6 @@ const MIN_HORIZONTAL_NUDGE_PX: f32 = 8.0;
 const MIN_VERTICAL_NUDGE_PX: f32 = 6.0;
 /// Extra space so a one-step nudge clears a same-sized label box.
 const NUDGE_STEP_GAP_PX: f32 = 1.0;
-/// Pad and courtyard checks stay local to this margin around each part's anchors.
-const DRAFT_OBSTACLE_REGION_MARGIN_PX: f32 = 220.0;
 
 /// Gap between courtyard and label anchor, in screen points, scaled with zoom.
 pub(crate) fn edge_gap_px(zoom: f32) -> f32 {
@@ -92,29 +90,16 @@ fn pad_blocks(
     if !pad.rect.intersects(candidate) {
         return false;
     }
-    if owner == label_owner {
-        return true;
-    }
     pad.through || pad_mount == label_side
-}
-
-fn draft_obstacle_region(draft: &PartLabelDraft) -> Rect {
-    let mut region = Rect::from_center_size(draft.ref_natural, Vec2::ZERO);
-    region = region.union(Rect::from_center_size(draft.val_natural, Vec2::ZERO));
-    region.expand(DRAFT_OBSTACLE_REGION_MARGIN_PX)
 }
 
 fn overlaps_pads(
     footprint_pads: &[(Id, Layer, Vec<PadObstacle>)],
     draft: &PartLabelDraft,
     candidate: Rect,
-    region: Rect,
 ) -> bool {
     footprint_pads.iter().any(|(fid, mount, pads)| {
         pads.iter().any(|pad| {
-            if !region.intersects(pad.rect) {
-                return false;
-            }
             pad_blocks(
                 *fid,
                 *mount,
@@ -131,11 +116,9 @@ fn overlaps_neighbour_bodies(
     bodies: &[NeighbourBody],
     draft: &PartLabelDraft,
     candidate: Rect,
-    region: Rect,
 ) -> bool {
     bodies.iter().any(|body| {
-        region.intersects(body.rect)
-            && body.footprint_id != draft.footprint_id
+        body.footprint_id != draft.footprint_id
             && body.mount_side == draft.mount_side
             && body.rect.intersects(candidate)
     })
@@ -159,11 +142,10 @@ fn slot_clear(
     neighbour_bodies: &[NeighbourBody],
     blocked: &[(Layer, Rect)],
     rect: Rect,
-    obstacle_region: Rect,
 ) -> bool {
     !overlaps_same_side(blocked, draft.mount_side, rect)
-        && !overlaps_pads(footprint_pads, draft, rect, obstacle_region)
-        && !overlaps_neighbour_bodies(neighbour_bodies, draft, rect, obstacle_region)
+        && !overlaps_pads(footprint_pads, draft, rect)
+        && !overlaps_neighbour_bodies(neighbour_bodies, draft, rect)
         && !overlaps_own_body(draft, rect)
 }
 
@@ -215,6 +197,7 @@ fn value_candidates<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
         n,
         n - Vec2::new(dx, 0.0),
         n + Vec2::new(dx, 0.0),
+        n + Vec2::new(0.0, dy),
         n - Vec2::new(dx, 0.0) + Vec2::new(0.0, dy),
         n + Vec2::new(dx, 0.0) + Vec2::new(0.0, dy),
     ]
@@ -231,19 +214,11 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
     let mut references: Vec<Option<LabelSlot>> = Vec::with_capacity(drafts.len());
 
     for draft in drafts {
-        let obstacle_region = draft_obstacle_region(draft);
         let mut reference = None;
         for at in reference_candidates(draft, measure) {
             let slot = ref_slot(at);
             let rect = measure(&draft.reference, slot, TextRole::BoardReference);
-            if slot_clear(
-                draft,
-                footprint_pads,
-                neighbour_bodies,
-                &blocked,
-                rect,
-                obstacle_region,
-            ) {
+            if slot_clear(draft, footprint_pads, neighbour_bodies, &blocked, rect) {
                 reference = Some(slot);
                 blocked.push((draft.mount_side, rect));
                 break;
@@ -254,20 +229,12 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
 
     let mut out = Vec::with_capacity(drafts.len());
     for (draft, reference) in drafts.iter().zip(references) {
-        let obstacle_region = draft_obstacle_region(draft);
         let mut value = None;
         if !draft.value.is_empty() {
             for at in value_candidates(draft, measure) {
                 let slot = val_slot(at);
                 let rect = measure(&draft.value, slot, TextRole::BoardValue);
-                if slot_clear(
-                    draft,
-                    footprint_pads,
-                    neighbour_bodies,
-                    &blocked,
-                    rect,
-                    obstacle_region,
-                ) {
+                if slot_clear(draft, footprint_pads, neighbour_bodies, &blocked, rect) {
                     value = Some(slot);
                     blocked.push((draft.mount_side, rect));
                     break;
@@ -814,6 +781,79 @@ mod tests {
     }
 
     #[test]
+    fn wide_value_nudges_to_avoid_a_distant_pad() -> Result<(), String> {
+        let ctx = test_fonts();
+        let gap = edge_gap_px(10.0);
+        let pad_far = Rect::from_center_size(Pos2::new(280.0, 115.0), Vec2::new(16.0, 16.0));
+        let long_value = "RESISTOR_VALUE_10K_1PCT";
+        let drafts = vec![PartLabelDraft {
+            footprint_id: 1,
+            mount_side: SIDE,
+            reference: "R1".into(),
+            value: long_value.into(),
+            ref_natural: Pos2::new(50.0, 100.0 - gap),
+            val_natural: Pos2::new(50.0, 100.0 + gap),
+            own_body: Rect::NOTHING,
+        }];
+        let footprint_pads = pads(&[(2, vec![pad_rect(pad_far)])]);
+        let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
+        let value = plans[0]
+            .value
+            .ok_or_else(|| "a wide value paints after nudging clear of a distant pad".to_owned())?;
+        let rect = label_rect(&ctx, long_value, value, TextRole::BoardValue, 10.0);
+        let natural = label_rect(
+            &ctx,
+            long_value,
+            val_slot(drafts[0].val_natural),
+            TextRole::BoardValue,
+            10.0,
+        );
+        assert!(
+            natural.intersects(pad_far),
+            "the natural wide value must start on the distant pad"
+        );
+        assert!(
+            !rect.intersects(pad_far),
+            "the nudged wide value must leave the distant pad: {:?} on {:?}",
+            rect,
+            pad_far
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn value_uses_straight_down_when_sides_are_blocked() -> Result<(), String> {
+        let ctx = test_fonts();
+        let gap = edge_gap_px(10.0);
+        let side_block = Rect::from_min_max(Pos2::new(-500.0, 95.0), Pos2::new(500.0, 200.0));
+        let drafts = vec![PartLabelDraft {
+            footprint_id: 1,
+            mount_side: SIDE,
+            reference: "R1".into(),
+            value: "10k".into(),
+            ref_natural: Pos2::new(50.0, 40.0),
+            val_natural: Pos2::new(50.0, 100.0 + gap),
+            own_body: Rect::NOTHING,
+        }];
+        let footprint_pads = pads(&[(1, vec![pad_rect(side_block)])]);
+        let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
+        let value = plans[0]
+            .value
+            .ok_or_else(|| "a value paints straight below when side slots hit a pad".to_owned())?;
+        let rect = label_rect(&ctx, &drafts[0].value, value, TextRole::BoardValue, 10.0);
+        assert!(
+            !rect.intersects(side_block),
+            "the value must leave the side-blocking pad: {:?}",
+            rect
+        );
+        assert!(
+            value.at.y > drafts[0].val_natural.y + 2.0,
+            "straight down should sit below the natural anchor when sides are blocked"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn many_parts_on_a_grid_keep_natural_anchors() -> Result<(), String> {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
@@ -835,7 +875,11 @@ mod tests {
             }
         }
         let plans = layout(&ctx, &drafts, &[], &[], 10.0);
-        assert_eq!(plans.len(), drafts.len(), "every footprint gets a label plan");
+        assert_eq!(
+            plans.len(),
+            drafts.len(),
+            "every footprint gets a label plan"
+        );
         for (draft, plan) in drafts.iter().zip(&plans) {
             let reference = plan
                 .reference

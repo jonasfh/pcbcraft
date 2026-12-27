@@ -293,6 +293,56 @@ fn a_newcomer_sees_no_label_collisions_on_dense_board() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    let ctx = egui::Context::default();
+    app.change_tab(Tab::Pcb);
+    app.refresh();
+    let main_at = Point::new(22.0, 20.0);
+    let far_at = Point::new(22.0, 48.0);
+    app.run(
+        "component.add",
+        json!({
+            "kind": "resistor",
+            "reference": "R_MAIN",
+            "value": "1R",
+            "position": {"x": main_at.x, "y": main_at.y},
+        }),
+    );
+    app.run(
+        "component.add",
+        json!({
+            "kind": "resistor",
+            "reference": "R_FAR",
+            "value": "2R",
+            "position": {"x": far_at.x, "y": far_at.y},
+        }),
+    );
+    app.run("board.sync", json!({}));
+    settle_board_shell(&ctx, &mut app);
+    let zoom = 16.0_f32;
+    let near_center = main_at;
+    let panned_center = Point::new(22.0, 28.0);
+    let near = board_output(&mut app, &ctx, zoom, near_center);
+    let panned = board_output(&mut app, &ctx, zoom, panned_center);
+    let near_rect = board_text_rect(&app, &near, "R_MAIN")
+        .ok_or("R_MAIN paints when the view centres on the main part")?;
+    let panned_rect =
+        board_text_rect(&app, &panned, "R_MAIN").ok_or("R_MAIN still paints after a small pan")?;
+    assert!(
+        (near_rect.min.x - panned_rect.min.x).abs() < 0.5
+            && (near_rect.min.y - panned_rect.min.y).abs() < 0.5
+            && (near_rect.max.x - panned_rect.max.x).abs() < 0.5
+            && (near_rect.max.y - panned_rect.max.y).abs() < 0.5,
+        "panning must not move a visible reference when distant pads stay in the layout: {:?} vs {:?}",
+        near_rect,
+        panned_rect
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);

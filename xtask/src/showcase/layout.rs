@@ -1,7 +1,7 @@
 //! Showcase part placement by block, plus a reference and value label audit.
 //! The audit flags overlap with another label, a part or the board edge without opening the app.
-//! Offsets here are fixed at the fitted-board scale only; zoom-scaled gaps, nudging, and hidden
-//! values live in `crates/ui-egui/src/canvas/board_labels.rs` and its e2e stories.
+//! Gaps and font sizes match the fitted-board canvas scale; courtyard margins follow pad outlines.
+//! Runtime nudging and hidden values are not modelled here; see `board_labels.rs` and its e2e stories.
 //!
 //! # Rules
 //! - Coordinates are millimetres from the top-left corner of the board.
@@ -96,19 +96,80 @@ fn scale() -> f64 {
     729.0 / WIDTH
 }
 
-/// Approximate reference font size in px at the fitted-board scale (matches board label layout).
-const FITTED_REFERENCE_FONT_PX: f64 = 16.0;
-/// Matches `edge_gap_px` at fitted zoom: `GAP_TO_FONT_SIZE * font size`, clamped.
-const FITTED_EDGE_GAP_PX: f64 = (FITTED_REFERENCE_FONT_PX * 0.35).clamp(3.0, 18.0);
+/// Board reference and value sizes in millimetres (`TextRole::BoardReference` / `BoardValue`).
+const BOARD_REFERENCE_MM: f64 = 1.6;
+const BOARD_VALUE_MM: f64 = 1.3;
+/// Courtyard margin around pad bounds, as `layout_art::footprint_boxes` draws it.
+const COURTYARD_PAD_MARGIN_MM: f64 = 0.9;
 
-/// Label and body rectangles at fitted-board scale; runtime nudging is not modelled here.
+fn footprint_courtyard_mm(
+    f: &pcbcraft_doc::Footprint,
+    p: &pcbcraft_doc::Project,
+) -> (f64, f64, f64, f64) {
+    if !f.pads.is_empty() {
+        let pts: Vec<Point> = f.pads.iter().flat_map(|pad| pad.outline_points()).collect();
+        let Some(first) = pts.first() else {
+            return drawing_outline_mm(f, p);
+        };
+        let (mut lo, mut hi) = (*first, *first);
+        for q in &pts {
+            lo = Point::new(lo.x.min(q.x), lo.y.min(q.y));
+            hi = Point::new(hi.x.max(q.x), hi.y.max(q.y));
+        }
+        let m = COURTYARD_PAD_MARGIN_MM;
+        let corners = [
+            Point::new(lo.x - m, lo.y - m),
+            Point::new(hi.x + m, lo.y - m),
+            Point::new(hi.x + m, hi.y + m),
+            Point::new(lo.x - m, hi.y + m),
+        ];
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for q in corners {
+            let board = f.position.offset(q.rotate(-f.rotation));
+            x0 = x0.min(board.x);
+            y0 = y0.min(board.y);
+            x1 = x1.max(board.x);
+            y1 = y1.max(board.y);
+        }
+        return (x0, y0, x1, y1);
+    }
+    drawing_outline_mm(f, p)
+}
+
+fn drawing_outline_mm(
+    f: &pcbcraft_doc::Footprint,
+    p: &pcbcraft_doc::Project,
+) -> (f64, f64, f64, f64) {
+    let pts: Vec<Point> = f
+        .drawing_points(p)
+        .into_iter()
+        .map(|q| q.rotate(-f.rotation))
+        .collect();
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for q in &pts {
+        x0 = x0.min(q.x);
+        y0 = y0.min(q.y);
+        x1 = x1.max(q.x);
+        y1 = y1.max(q.y);
+    }
+    (
+        f.position.x + x0,
+        f.position.y + y0,
+        f.position.x + x1,
+        f.position.y + y1,
+    )
+}
+
+/// Label and courtyard rectangles at fitted-board scale; runtime nudging is not modelled here.
 pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
     let s = scale();
-    let edge_gap_mm = FITTED_EDGE_GAP_PX / s;
-    let ref_height_mm = (FITTED_REFERENCE_FONT_PX * 1.15) / s;
-    let val_height_mm = (12.0_f64 * 1.15) / s;
-    let ref_char_mm = (FITTED_REFERENCE_FONT_PX * 0.62) / s;
-    let val_char_mm = (12.0_f64 * 0.62) / s;
+    let ref_font_px = BOARD_REFERENCE_MM * s;
+    let val_font_px = BOARD_VALUE_MM * s;
+    let edge_gap_mm = ((ref_font_px * 0.35).clamp(3.0, 18.0)) / s;
+    let ref_height_mm = BOARD_REFERENCE_MM * 1.15;
+    let val_height_mm = BOARD_VALUE_MM * 1.15;
+    let ref_char_mm = BOARD_REFERENCE_MM * 0.62;
+    let val_char_mm = BOARD_VALUE_MM * 0.62;
     let p = project;
     let mut bodies: Vec<(String, Rect)> = Vec::new();
     let mut labels: Vec<(String, Rect)> = Vec::new();
@@ -116,44 +177,27 @@ pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
         let Some(c) = p.component(f.component) else {
             continue;
         };
-        let pts: Vec<Point> = f
-            .drawing_points(p)
-            .into_iter()
-            .map(|q| q.rotate(-f.rotation))
-            .collect();
-        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        for q in &pts {
-            x0 = x0.min(q.x);
-            y0 = y0.min(q.y);
-            x1 = x1.max(q.x);
-            y1 = y1.max(q.y);
-        }
-        let body = (
-            f.position.x + x0,
-            f.position.y + y0,
-            f.position.x + x1,
-            f.position.y + y1,
-        );
-        bodies.push((c.reference.clone(), body));
-        let cx = f.position.x + (x0 + x1) / 2.0;
+        let courtyard = footprint_courtyard_mm(f, p);
+        bodies.push((c.reference.clone(), courtyard));
+        let cx = (courtyard.0 + courtyard.2) / 2.0;
         let rw = c.reference.chars().count() as f64 * ref_char_mm;
         let vw = c.value.chars().count() as f64 * val_char_mm;
         labels.push((
             format!("{} label", c.reference),
             (
                 cx - rw / 2.0,
-                body.1 - edge_gap_mm - ref_height_mm,
+                courtyard.1 - edge_gap_mm - ref_height_mm,
                 cx + rw / 2.0,
-                body.1 - edge_gap_mm,
+                courtyard.1 - edge_gap_mm,
             ),
         ));
         labels.push((
             format!("{} value", c.reference),
             (
                 cx - vw / 2.0,
-                body.3 + edge_gap_mm,
+                courtyard.3 + edge_gap_mm,
                 cx + vw / 2.0,
-                body.3 + edge_gap_mm + val_height_mm,
+                courtyard.3 + edge_gap_mm + val_height_mm,
             ),
         ));
     }

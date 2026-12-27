@@ -159,8 +159,6 @@ mod layout_art;
 /// Side of the ruler strips at the canvas top and left, shared with the floating
 /// view controls so they sit inside the margin the rulers leave.
 pub(crate) const RULER_SIZE: f32 = 22.0;
-/// Pads and courtyards outside this margin around the view still block on-screen labels.
-pub(crate) const LABEL_LAYOUT_VIEW_MARGIN_PX: f32 = 160.0;
 mod board_labels;
 pub(crate) use board_labels::edge_gap_px;
 pub(crate) mod sheet;
@@ -3100,7 +3098,6 @@ impl App {
             }
         }
         let label_gap = edge_gap_px(camera.zoom);
-        let pad_obstacle_view = rect.expand(LABEL_LAYOUT_VIEW_MARGIN_PX);
         let mut label_work: Vec<board_labels::PartLabelDraft> = Vec::new();
         for f in p
             .board
@@ -3133,16 +3130,12 @@ impl App {
             .footprints
             .iter()
             .filter(|f| self.part_pads_shown(f))
-            .filter_map(|f| {
-                let obstacles = footprint_pad_obstacles(f, camera, rect);
-                if obstacles
-                    .iter()
-                    .any(|pad| pad_obstacle_view.intersects(pad.rect))
-                {
-                    Some((f.id, self.mount_layer(f), obstacles))
-                } else {
-                    None
-                }
+            .map(|f| {
+                (
+                    f.id,
+                    self.mount_layer(f),
+                    footprint_pad_obstacles(f, camera, rect),
+                )
             })
             .collect();
         let neighbour_bodies: Vec<board_labels::NeighbourBody> = p
@@ -3153,13 +3146,11 @@ impl App {
             .filter_map(|f| {
                 let boxes = Self::footprint_boxes(f, rect, camera)?;
                 let courtyard = courtyard_screen_bounds(&boxes);
-                pad_obstacle_view
-                    .intersects(courtyard)
-                    .then_some(board_labels::NeighbourBody {
-                        footprint_id: f.id,
-                        mount_side: self.mount_layer(f),
-                        rect: courtyard,
-                    })
+                Some(board_labels::NeighbourBody {
+                    footprint_id: f.id,
+                    mount_side: self.mount_layer(f),
+                    rect: courtyard,
+                })
             })
             .collect();
         label_work.sort_by_key(|draft| draft.footprint_id);
