@@ -28,7 +28,18 @@ use pcbcraft_doc::Id;
 use serde_json::json;
 
 /// Column weights of the table including the remove cell.
-const WEIGHTS: [f32; 7] = [2.2, 1.3, 1.3, 1.3, 2.0, 0.9, 0.8];
+const WEIGHTS: [f32; 7] = [2.2, 1.2, 1.2, 1.2, 1.8, 0.8, 1.4];
+
+/// The smallest `Class {n}` index that is not already a class name.
+fn next_default_net_class_index(project: &pcbcraft_doc::Project) -> u64 {
+    for n in 1..=64 {
+        let name = t!("settings.project.classes.default_name", n = n);
+        if !project.net_classes.iter().any(|c| c.name == name) {
+            return n;
+        }
+    }
+    64
+}
 
 /// A millimetre value for a cell, or the not-set words.
 fn mm(value: Option<f64>) -> String {
@@ -41,6 +52,14 @@ fn mm(value: Option<f64>) -> String {
 impl App {
     /// The table of classes with add and remove, or an empty state when there are none.
     pub(super) fn analyze_classes_center(&mut self, ui: &mut egui::Ui) {
+        if self
+            .analyze
+            .class_notice_revision
+            .is_some_and(|at| at != self.revision)
+        {
+            self.analyze.class_notice = None;
+            self.analyze.class_notice_revision = None;
+        }
         let tokens = theme::tokens(ui.ctx());
         let classes = self.project.net_classes.clone();
         self.analyze.class = self.analyze.class.min(classes.len().saturating_sub(1));
@@ -165,9 +184,10 @@ impl App {
         );
         if add {
             self.analyze.class_notice = None;
+            self.analyze.class_notice_revision = None;
             let name = t!(
                 "settings.project.classes.default_name",
-                n = self.project.net_classes.len() + 1
+                n = next_default_net_class_index(&self.project)
             );
             let clearance = self.project.board.clearance;
             self.run(
@@ -177,10 +197,11 @@ impl App {
         }
         if let Some(id) = remove {
             self.analyze.class_notice = None;
+            self.analyze.class_notice_revision = None;
             self.run("netclass.remove", json!({"class": id}));
             if remove_nets > 0 {
-                self.analyze.class_notice =
-                    Some(t!("analyze.classes.nets_fallback", n = remove_nets));
+                self.analyze.class_notice = Some(t!("analyze.classes.nets_fallback"));
+                self.analyze.class_notice_revision = Some(self.revision);
             }
         }
         if open {

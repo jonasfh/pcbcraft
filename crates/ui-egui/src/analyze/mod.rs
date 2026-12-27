@@ -252,6 +252,8 @@ pub(crate) struct State {
     pub(crate) class: usize,
     /// Plain sentence after a remove when nets went back to the project rules.
     pub(crate) class_notice: Option<String>,
+    /// Revision when `class_notice` was set; cleared when the revision moves.
+    pub(crate) class_notice_revision: Option<u64>,
 }
 
 impl Default for State {
@@ -263,6 +265,7 @@ impl Default for State {
             shown: None,
             class: 0,
             class_notice: None,
+            class_notice_revision: None,
         }
     }
 }

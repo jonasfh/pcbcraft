@@ -493,14 +493,20 @@ fn a_newcomer_adds_and_removes_a_net_class() -> Result<(), String> {
     let (ctx, mut app) = analyze_open();
     press(&ctx, &mut app, "Net classes")?;
     press(&ctx, &mut app, "New class")?;
+    press(&ctx, &mut app, "New class")?;
     assert_eq!(
         app.project.net_classes.len(),
-        1,
-        "the new class was added: {}",
+        2,
+        "two default classes were added: {}",
         app.message
     );
-    let class_id = app.project.net_classes[0].id;
-    let class_name = app.project.net_classes[0].name.clone();
+    let class_one = app
+        .project
+        .net_classes
+        .iter()
+        .find(|c| c.name == "Class 1")
+        .ok_or("Class 1 should exist")?;
+    let class_id = class_one.id;
     let net = app
         .project
         .nets
@@ -512,15 +518,25 @@ fn a_newcomer_adds_and_removes_a_net_class() -> Result<(), String> {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert_eq!(
-        app.project.net_classes[0].nets.len(),
+        app.project
+            .net_classes
+            .iter()
+            .find(|c| c.id == class_id)
+            .map(|c| c.nets.len())
+            .unwrap_or(0),
         1,
-        "one net joined the class"
+        "one net joined Class 1"
     );
-    press(&ctx, &mut app, &format!("Remove {class_name}"))?;
-    assert!(
-        app.project.net_classes.is_empty(),
-        "the class is gone: {}",
+    press(&ctx, &mut app, "Remove Class 1")?;
+    assert_eq!(
+        app.project.net_classes.len(),
+        1,
+        "Class 1 is gone: {}",
         app.message
+    );
+    assert!(
+        app.project.net_classes[0].name == "Class 2",
+        "Class 2 should remain"
     );
     assert!(
         paints_text(&ctx, &mut app, "follow the project rules")?,
@@ -540,13 +556,41 @@ fn a_newcomer_adds_and_removes_a_net_class() -> Result<(), String> {
     }
     assert_eq!(
         app.project.net_classes.len(),
-        1,
-        "one Undo brings the class back"
+        2,
+        "one Undo brings Class 1 back"
     );
     assert_eq!(
-        app.project.net_classes[0].nets.len(),
+        app.project
+            .net_classes
+            .iter()
+            .find(|c| c.name == "Class 1")
+            .map(|c| c.nets.len())
+            .unwrap_or(0),
         1,
-        "one Undo puts the net back in the class"
+        "one Undo puts the net back in Class 1"
+    );
+    assert!(
+        !paints_text(&ctx, &mut app, "follow the project rules")?,
+        "the remove note clears when the revision changes: {}",
+        painted(&ctx, &mut app)
+    );
+    press(&ctx, &mut app, "Remove Class 1")?;
+    assert_eq!(
+        app.project.net_classes.len(),
+        1,
+        "Class 1 is gone again: {}",
+        app.message
+    );
+    press(&ctx, &mut app, "New class")?;
+    assert_eq!(
+        app.project.net_classes.len(),
+        2,
+        "Add works after a removal: {}",
+        app.message
+    );
+    assert!(
+        app.project.net_classes.iter().any(|c| c.name == "Class 1"),
+        "the next class reuses the first free number Class 1"
     );
     Ok(())
 }
