@@ -72,7 +72,7 @@ fn status_item_inner(
     let size = Vec2::new(galley.size().x + icon_w + 20.0, STATUS_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let name = accessible_name.unwrap_or(text);
-    let response = response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
     let hovered = response.hovered();
     if hovered {
         ui.painter()
