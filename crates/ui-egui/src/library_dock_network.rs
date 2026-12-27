@@ -42,7 +42,7 @@ pub(crate) struct ResistorNetworkState {
     bussed_preset: Option<&'static str>,
     isolated_pads: [u32; 8],
     bussed: BussedPinout,
-    resistance_ohms: f64,
+    pub(crate) resistance_ohms: f64,
     tolerance_pct: u8,
     power_w: f64,
 }

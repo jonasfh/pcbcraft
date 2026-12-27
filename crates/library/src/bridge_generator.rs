@@ -13,6 +13,15 @@
 //! # Do not
 //! - Add packages beyond DIP-4 and SOIC-4 without a matching land pattern family.
 
+/// Through-hole pitch for four-lead bridge outlines (2.54 mm; IPC nominal 100 mil).
+pub const BRIDGE_DIP4_PITCH_MM: f64 = 2.54;
+/// Row spacing for four-lead through-hole bridge outlines (~5.1 mm; common DB-style body).
+pub const BRIDGE_DIP4_ROW_SPACING_MM: f64 = 5.1;
+/// Gull-wing pitch for four-lead mini SMD bridge land patterns (2.5 mm).
+pub const BRIDGE_SOIC4_PITCH_MM: f64 = 2.5;
+/// Pad-row span for four-lead mini SMD bridge land patterns (6.7 mm; mini-bridge package drawing).
+pub const BRIDGE_SOIC4_LEAD_SPAN_MM: f64 = 6.7;
+
 use crate::bridge_pinout::{BridgePackage, BridgePinout, apply_terminal_names};
 use crate::footprint_generate::{LandPatternDensity, LandPatternParams, generate_footprint};
 use crate::online_import::generic_symbol_for;
@@ -57,25 +66,32 @@ fn validate_ratings(r: &BridgeRatings) -> Result<(), String> {
     Ok(())
 }
 
+fn soic4_body_width_for_lead_span(span_mm: f64, pitch_mm: f64) -> f64 {
+    let pad_w = pitch_mm * 0.35;
+    span_mm - pad_w
+}
+
 fn footprint_params(package: BridgePackage, name: &str) -> LandPatternParams {
     match package {
         BridgePackage::Dip4 => LandPatternParams {
             name: name.into(),
             description: "generic DIP-4 bridge rectifier".into(),
             keywords: "generic bridge rectifier dip".into(),
-            pitch: 2.54,
+            pitch: BRIDGE_DIP4_PITCH_MM,
             pin_count: 4,
-            body_width: 7.62,
+            row_spacing: BRIDGE_DIP4_ROW_SPACING_MM,
             ..LandPatternParams::default()
         },
         BridgePackage::Soic4 => LandPatternParams {
             name: name.into(),
             description: "generic SOIC-4 bridge rectifier".into(),
             keywords: "generic bridge rectifier soic".into(),
-            pitch: 1.27,
+            pitch: BRIDGE_SOIC4_PITCH_MM,
             pin_count: 4,
-            body_length: 4.0,
-            body_width: 3.5,
+            body_width: soic4_body_width_for_lead_span(
+                BRIDGE_SOIC4_LEAD_SPAN_MM,
+                BRIDGE_SOIC4_PITCH_MM,
+            ),
             ..LandPatternParams::default()
         },
     }
@@ -88,11 +104,13 @@ fn land_family(package: BridgePackage) -> &'static str {
     }
 }
 
-fn catalog_name(package: BridgePackage, pinout: BridgePinout) -> String {
+fn catalog_name(package: BridgePackage, pinout: BridgePinout, ratings: &BridgeRatings) -> String {
     format!(
-        "GEN-BRIDGE-{}-{}",
+        "GEN-BRIDGE-{}-{}-V{}V-I{}A",
         package.token().replace('-', ""),
-        pinout.id
+        pinout.id,
+        trim_num(ratings.vrrm_v),
+        trim_num(ratings.if_a)
     )
 }
 
@@ -131,7 +149,7 @@ pub fn generate_bridge(
     if !pinout.is_valid() {
         return Err("each terminal must use a different pad among 1 to 4".into());
     }
-    let name = catalog_name(package, pinout);
+    let name = catalog_name(package, pinout, ratings);
     let params = footprint_params(package, &name);
     let family = land_family(package);
     let footprint = generate_footprint(family, LandPatternDensity::Nominal, &params)?;
@@ -166,6 +184,7 @@ pub fn generate_bridge(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::FootprintPad;
     use crate::bridge_pinout::{bridge_pinouts, validate_bridge_geometry};
 
     #[test]
@@ -180,6 +199,63 @@ mod tests {
             Err(err) => Err(format!("unexpected error: {err}")),
             Ok(_) => Err("expected zero volts to be refused".into()),
         }
+    }
+
+    fn pad_by_number<'a>(
+        footprint: &'a FootprintDefinition,
+        number: &str,
+    ) -> Result<&'a FootprintPad, String> {
+        footprint
+            .pads
+            .iter()
+            .find(|p| p.number == number)
+            .ok_or_else(|| format!("missing pad {number}"))
+    }
+
+    fn approx_mm(a: f64, b: f64, label: &str) -> Result<(), String> {
+        if (a - b).abs() > 0.05 {
+            return Err(format!("{label}: expected {b:.3} mm, got {a:.3} mm"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn bridge_dip_and_soic_land_pitch_match_rectifier_packages() -> Result<(), String> {
+        let ratings = BridgeRatings {
+            vrrm_v: 400.0,
+            if_a: 1.0,
+        };
+        let pinout = bridge_pinouts()[0];
+        let dip = generate_bridge(BridgePackage::Dip4, pinout, &ratings)?;
+        let p1 = pad_by_number(&dip.footprint, "1")?;
+        let p2 = pad_by_number(&dip.footprint, "2")?;
+        let p3 = pad_by_number(&dip.footprint, "3")?;
+        approx_mm(
+            (p3.position.x - p1.position.x).abs(),
+            BRIDGE_DIP4_PITCH_MM,
+            "DIP pitch",
+        )?;
+        approx_mm(
+            (p2.position.y - p1.position.y).abs(),
+            BRIDGE_DIP4_ROW_SPACING_MM,
+            "DIP row spacing",
+        )?;
+
+        let soic = generate_bridge(BridgePackage::Soic4, pinout, &ratings)?;
+        let s1 = pad_by_number(&soic.footprint, "1")?;
+        let s2 = pad_by_number(&soic.footprint, "2")?;
+        let s3 = pad_by_number(&soic.footprint, "3")?;
+        approx_mm(
+            (s2.position.x - s1.position.x).abs(),
+            BRIDGE_SOIC4_PITCH_MM,
+            "SOIC pitch",
+        )?;
+        approx_mm(
+            (s3.position.y - s1.position.y).abs(),
+            BRIDGE_SOIC4_LEAD_SPAN_MM,
+            "SOIC lead span",
+        )?;
+        Ok(())
     }
 
     #[test]

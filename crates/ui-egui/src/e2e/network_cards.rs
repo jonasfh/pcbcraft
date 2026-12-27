@@ -60,3 +60,40 @@ fn a_newcomer_makes_a_resistor_network_from_its_card_and_places_it_on_the_schema
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_places_two_resistor_network_values_as_two_library_symbols() -> Result<(), String> {
+    let (ctx, mut app) = dock();
+    let chip = format!("button:{}", super::audit::fold_label(PASSIVE_CHIP));
+    tap_id(&ctx, &mut app, &chip)?;
+    settle(&ctx, &mut app);
+    tap_id(&ctx, &mut app, "button:Resistor network generator")?;
+    settle(&ctx, &mut app);
+    let before_symbols = app.project.library.symbols.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    app.dock.network.resistor.resistance_ohms = 1_000.0;
+    settle(&ctx, &mut app);
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    let names: Vec<String> = app
+        .project
+        .library
+        .symbols
+        .iter()
+        .map(|s| s.name.clone())
+        .collect();
+    assert_eq!(
+        app.project.library.symbols.len(),
+        before_symbols + 2,
+        "each rating should add its own symbol: {:?}",
+        names
+    );
+    assert_ne!(
+        names[names.len() - 2],
+        names[names.len() - 1],
+        "the two symbols must differ: {:?}",
+        names
+    );
+    Ok(())
+}

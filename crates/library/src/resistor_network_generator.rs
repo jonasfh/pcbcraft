@@ -89,12 +89,17 @@ fn footprint_params(package: NetworkPackage, name: &str) -> LandPatternParams {
     }
 }
 
-fn catalog_name(style: NetworkStyle, pinout_id: &str) -> String {
+fn catalog_name(style: NetworkStyle, pinout_id: &str, ratings: &NetworkRatings) -> String {
     let style_token = match style {
         NetworkStyle::Isolated => "ISO",
         NetworkStyle::CommonPin => "BUS",
     };
-    format!("GEN-RNET-{style_token}-{pinout_id}")
+    format!(
+        "GEN-RNET-{style_token}-{pinout_id}-R{}R-{}P-{}W",
+        trim_num(ratings.resistance_ohms),
+        ratings.tolerance_pct,
+        trim_num(ratings.power_w)
+    )
 }
 
 fn parameters_map(ratings: &NetworkRatings) -> BTreeMap<String, String> {
@@ -181,7 +186,7 @@ pub fn generate_resistor_network(
     }
     let package = package_for_style(style);
     let id = pinout_id(choice);
-    let name = catalog_name(style, id);
+    let name = catalog_name(style, id, ratings);
     let params = footprint_params(package, &name);
     let footprint = generate_footprint("header_single", LandPatternDensity::Nominal, &params)?;
     let mut symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
@@ -237,4 +242,30 @@ pub fn generate_bussed_network(
         NetworkPinoutChoice::Bussed(pinout),
         ratings,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::resistor_network_pinout::isolated_pinouts;
+
+    #[test]
+    fn different_resistance_values_get_distinct_catalog_names() -> Result<(), String> {
+        let pinout = isolated_pinouts()[0];
+        let base = NetworkRatings {
+            resistance_ohms: 10_000.0,
+            tolerance_pct: 5,
+            power_w: 0.125,
+        };
+        let other = NetworkRatings {
+            resistance_ohms: 1_000.0,
+            ..base
+        };
+        let ten_k = generate_isolated_network(pinout, &base)?;
+        let one_k = generate_isolated_network(pinout, &other)?;
+        if ten_k.catalog_name == one_k.catalog_name {
+            return Err("10 k and 1 k networks must not share a library name".into());
+        }
+        Ok(())
+    }
 }
