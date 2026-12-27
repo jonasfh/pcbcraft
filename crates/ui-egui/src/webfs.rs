@@ -57,6 +57,12 @@ impl App {
         self
     }
 
+    /// Open a URL in the user browser, for cloud sign-in and provider linking.
+    pub fn with_cloud_open_url(mut self, open: crate::cloud::CloudOpenUrl) -> Self {
+        self.cloud_open_url = Some(open);
+        self
+    }
+
     /// Ask the host for a file to open; false when the host leaves open to the Files page.
     ///
     /// # Rules
@@ -138,6 +144,7 @@ impl App {
         self.select(None);
         self.path = name.to_owned();
         self.saved_revision = Some(self.revision);
+        self.cloud_document_replaced();
         self.assistant_design_opened("open");
         self.needs_fit = true;
         self.files_home.error.clear();
@@ -148,6 +155,13 @@ impl App {
 
     /// Hand the design to the host as a download; false when the host saves through paths.
     pub(crate) fn webfs_save(&mut self) -> bool {
+        if crate::cloud::available(self) && crate::cloud::has_target(self) {
+            // A refused cloud save is reported; it never turns into a local write.
+            if let Err(why) = crate::cloud::save(self) {
+                self.message = why;
+            }
+            return true;
+        }
         if !self.host.takes_bytes() {
             return false;
         }

@@ -3721,6 +3721,7 @@ dependencies = [
  "tempfile",
  "toml 0.8.23",
  "wasm-bindgen-futures",
+ "web-sys",
  "web-time",
 ]
 
@@ -3728,7 +3729,9 @@ dependencies = [
 name = "pcbcraft-web"
 version = "0.1.0"
 dependencies = [
+ "craft-cloud-client",
  "eframe",
+ "egui",
  "js-sys",
  "pcbcraft-assistant",
  "pcbcraft-doc",

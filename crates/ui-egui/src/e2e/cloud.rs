@@ -2,10 +2,10 @@
 
 use super::super::{App, Preferences};
 use super::support::{TallScope, frame, tap_named_holding, type_into};
-use craft_cloud::{Capability, Entry, EntryKind, Share, ShareTarget};
-use craft_ui::cloud::{
-    Account, CloudBackend, Event, Fault, Job, Post, load_shared, open_entry, save,
+use crate::cloud::{
+    Account, CloudBackend, Event, Fault, Job, Post, load_shared, open_entry, save, start, status,
 };
+use craft_cloud::{Capability, Entry, EntryKind, Share, ShareTarget};
 use craft_ui::share::{Answer, Replier, Request, ShareBackend};
 use pcbcraft_io::save_bytes;
 use std::sync::{Arc, Mutex};
@@ -18,8 +18,9 @@ fn sample_bytes() -> Result<Vec<u8>, String> {
     )
 }
 
+/// The fake service: what was asked of it, and the grants the share side stored.
 #[derive(Clone, Default)]
-struct CloudLog(Arc<Mutex<Vec<Job>>>);
+struct CloudLog(Arc<Mutex<Vec<Job>>>, Arc<Mutex<Vec<Share>>>);
 
 impl CloudBackend for CloudLog {
     fn submit(&self, job: Job, post: Post) {
@@ -40,11 +41,14 @@ impl CloudBackend for CloudLog {
                 path: String::new(),
                 entries: Ok(vec![entry("/mine/design.pcbcraft", true, None)]),
             }),
-            Job::SharedWithMe => Some(Event::Shared(Ok(vec![entry(
-                "/shared/design.pcbcraft",
-                false,
-                Some("Owner"),
-            )]))),
+            // Nothing is shared until a grant is stored.
+            Job::SharedWithMe => Some(Event::Shared(Ok(
+                if self.1.lock().is_ok_and(|grants| !grants.is_empty()) {
+                    vec![entry("/shared/design.pcbcraft", false, Some("Owner"))]
+                } else {
+                    Vec::new()
+                },
+            ))),
             Job::Read { entry, into } => Some(Event::Read {
                 entry: entry.clone(),
                 into: *into,
@@ -145,8 +149,10 @@ fn app_with_cloud() -> Result<(App, egui::Context, ShareLog), String> {
         None,
     );
     let share = ShareLog::default();
-    app.connect_cloud_for_test(CloudLog::default(), share.clone());
-    app.cloud_start();
+    app.cloud
+        .connect(CloudLog(Arc::default(), share.access.clone()));
+    app.share.connect(share.clone());
+    start(&mut app);
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     crate::fonts::install(&ctx);
@@ -169,7 +175,8 @@ fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), Stri
     for _ in 0..4 {
         pumped(&mut app, &ctx);
     }
-    app.share.open("/mine/design.pcbcraft", "Sample");
+    crate::authoring::tests::tap(&ctx, &mut app, "File")?;
+    crate::authoring::tests::tap(&ctx, &mut app, "Share…")?;
     for _ in 0..4 {
         pumped(&mut app, &ctx);
     }
@@ -202,7 +209,7 @@ fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), Stri
     drop(requests);
     load_shared(&mut app);
     pumped(&mut app, &ctx);
-    let report = app.cloud_report();
+    let report = status(&app);
     let shared = report["shared"].as_array().ok_or("shared list missing")?;
     if shared.is_empty() {
         return Err("the invited person should see the design under Shared with me".into());
@@ -236,6 +243,17 @@ fn a_read_only_shared_design_saves_as_a_copy() -> Result<(), String> {
     if !message.contains("reading only") {
         return Err(format!("the refusal should name save as a copy: {message}"));
     }
+    app.save_or_ask();
+    if !app.cloud_save_window {
+        return Err(format!(
+            "Save on a read-only share should ask where to keep a copy: {}",
+            app.message
+        ));
+    }
+    app.tool_call("new_design", serde_json::json!({}));
+    if craft_ui::cloud::origin(&app).is_some() {
+        return Err("a new design must not keep the old cloud entry".into());
+    }
     Ok(())
 }
 
@@ -243,8 +261,11 @@ fn a_read_only_shared_design_saves_as_a_copy() -> Result<(), String> {
 fn without_a_service_url_no_share_control_appears() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let app = App::create(shared, Preferences::default(), None, None);
-    if app.cloud_report()["available"].as_bool() == Some(true) {
+    if status(&app)["available"].as_bool() == Some(true) {
         return Err("cloud should stay unavailable until a backend is wired".into());
+    }
+    if app.share.available() {
+        return Err("File > Share is drawn only when sharing is available".into());
     }
     Ok(())
 }

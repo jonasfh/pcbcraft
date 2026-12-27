@@ -8,32 +8,16 @@
 
 use collabcraft_share::CollabCraft;
 use craft_cloud_client::{Client, Error};
-use craft_ui::cloud::{Account, CloudBackend, Event, Fault, GitView, Job, Post};
 use pcbcraft_engine::user_config::UserConfig;
+use pcbcraft_ui_egui::cloud::{
+    Account, CloudBackend, Event, Fault, GitView, Job, Post, service_url_from,
+};
 
 const TOKEN_FILE: &str = "collabcraft_session";
 
 /// Service base URL from the process environment, if any.
 pub fn service_url_from_env() -> Option<String> {
-    for key in ["COLLABCRAFT_URL", "PCBCRAFT_CLOUD_URL", "CRAFT_CLOUD_URL"] {
-        if let Ok(value) = std::env::var(key) {
-            let trimmed = value.trim().to_owned();
-            if !trimmed.is_empty() {
-                return Some(trimmed);
-            }
-        }
-    }
-    None
-}
-
-/// Host label for the account menu from a service URL.
-pub fn service_host(url: &str) -> String {
-    url.trim_start_matches("https://")
-        .trim_start_matches("http://")
-        .split('/')
-        .next()
-        .unwrap_or(url)
-        .to_owned()
+    service_url_from(|key| std::env::var(key).ok())
 }
 
 fn read_token(config: &UserConfig) -> Option<String> {
@@ -107,6 +91,7 @@ impl CloudBackend for DesktopCloud {
         let base = self.base.clone();
         let config = self.config.clone();
         let spare = post.dup();
+        let unstarted = failed(&job, "no thread to run cloud work");
         let started = std::thread::Builder::new()
             .name("pcbcraft-cloud".to_owned())
             .spawn(move || match run_job(&config, &base, job) {
@@ -118,10 +103,33 @@ impl CloudBackend for DesktopCloud {
                 Err(event) => post.send(*event),
             });
         if let Err(e) = started {
-            spare.send(Event::Account(Err(Fault::Refused(format!(
-                "no thread to run cloud work: {e}"
-            )))));
+            eprintln!("cloud worker did not start: {e}");
+            spare.send(unstarted);
         }
+    }
+}
+
+/// The answer a job gets when it never ran, so the page waiting on it stops waiting.
+fn failed(job: &Job, why: &str) -> Event {
+    let fault = Fault::Refused(why.to_owned());
+    match job {
+        Job::Account | Job::SignOut => Event::Account(Err(fault)),
+        Job::LinkStart | Job::LinkPoll(_) => Event::Linked(Err(fault)),
+        Job::List(path) => Event::Listed {
+            path: path.clone(),
+            entries: Err(fault),
+        },
+        Job::SharedWithMe => Event::Shared(Err(fault)),
+        Job::Read { entry, into } => Event::Read {
+            entry: entry.clone(),
+            into: *into,
+            bytes: Err(fault),
+        },
+        Job::Write { uid, .. } | Job::Create { uid, .. } => Event::Saved {
+            uid: *uid,
+            entry: Err(fault),
+        },
+        Job::Conversation(_) => Event::Conversation(Err(fault)),
     }
 }
 
@@ -138,7 +146,7 @@ fn run_job(config: &UserConfig, base: &str, job: Job) -> Result<Vec<Event>, Box<
                 url: start.login_url,
                 handle: Some(start.handle),
             }]),
-            Err(err) => Err(Box::new(Event::Account(Err(fault(err))))),
+            Err(err) => Err(Box::new(Event::Linked(Err(fault(err))))),
         },
         Job::LinkPoll(handle) => match client.link_poll(&handle) {
             Ok(linked) => Ok(vec![Event::Linked(Ok(linked))]),
@@ -211,29 +219,13 @@ fn account_job(client: &mut Client) -> Result<Vec<Event>, Box<Event>> {
     }
 }
 
-/// Cloud and share backends when a service URL is configured.
-pub fn backends(config: &UserConfig, base: &str) -> Option<(DesktopCloud, CollabCraft, String)> {
-    let host = service_host(base);
-    let config = config.clone();
-    let base_owned = base.to_owned();
+/// Cloud and share backends for the service at `base`.
+pub fn backends(config: &UserConfig, base: &str) -> (DesktopCloud, CollabCraft) {
     let cloud = DesktopCloud {
-        base: base_owned.clone(),
+        base: base.to_owned(),
         config: config.clone(),
     };
-    let share =
-        CollabCraft::from_fn(move || Some(client_for(&config, &base_owned))).for_app("PCBCraft");
-    Some((cloud, share, host))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn service_host_reads_the_hostname() {
-        assert_eq!(
-            service_host("https://cloud.example.com/api"),
-            "cloud.example.com"
-        );
-    }
+    let (config, base) = (config.clone(), base.to_owned());
+    let share = CollabCraft::from_fn(move || Some(client_for(&config, &base))).for_app("PCBCraft");
+    (cloud, share)
 }

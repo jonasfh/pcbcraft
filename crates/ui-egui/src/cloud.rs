@@ -1,41 +1,112 @@
-//! CollabCraft open, save and share wired through craft-ui cloud pages.
+//! PCBCraft Open and Save against cloud storage through CollabCraft.
 //!
-//! # Dependencies
-//! - Cargo.toml (`craft-ui` workspace pin, cloud feature)
-//! - crates/mcp/src/project_host.rs (`replace_session_from_open`)
-//!
-//! # Do not
-//! - Open sockets here; the desktop app supplies `CloudBackend` and `ShareBackend`.
+//! The pages are `craft_ui::cloud` and the share dialog is `craft_ui::share`.
+//! This file holds what only PCBCraft can answer: document bytes, dirty state
+//! and shell hooks.
+
+pub use craft_cloud::{Capability, Entry, EntryKind};
+pub use craft_ui::cloud::{
+    Account, Busy, CloudApp, CloudBackend, CloudFiles, Conflict, CopyFormat, Destination,
+    DocumentKind, Event, Fault, Folder, GitView, Job, Link, Origin, Post, Source, UNAVAILABLE,
+    available, browse, can_converse, conflict_modal, destination_name, has_target, link,
+    load_shared, open_entry, open_page, origin, parent_of, prefers_cloud, progress, pump,
+    reload_active, save, save_as, save_page, share_button, shares, sign_in, sign_out, start, who,
+    work_together,
+};
 
 use std::collections::HashMap;
 
-use craft_cloud::EntryKind;
-
-pub use craft_ui::cloud::{
-    CloudApp, CloudBackend, CloudFiles, CloudStyle, Destination, DocumentKind, conflict_modal,
-    has_target, open_page, pump, save, save_page, start, who,
-};
-
 use craft_ui::share::{ShareBackend, ShareDialog, ShareLabels};
-use egui::{Color32, Painter, Rect, Ui};
-use pcbcraft_io::OpenKind;
-use pcbcraft_mcp::replace_session_from_open;
-use pcbcraft_text::t;
+use egui::{Color32, Painter, Rect, Stroke, StrokeKind, pos2};
+use pcbcraft_io::{OpenKind, open_document, save_bytes};
 
 use crate::App;
+use pcbcraft_text::t;
 
-/// How PCBCraft names designs in cloud file lists.
-pub const DESIGN_KIND: DocumentKind = DocumentKind {
-    extensions: &["pcbcraft", "json"],
-    mimes: &["application/x-pcbcraft", "application/json"],
+const OPENS: [&str; 2] = ["pcbcraft", "json"];
+const MIMES: [&str; 2] = ["application/x-pcbcraft", "application/json"];
+
+/// Opens a URL in the user browser for cloud sign-in and provider linking.
+pub(crate) type CloudOpenUrl = Box<dyn Fn(&str)>;
+
+/// How PCBCraft names and recognises design files in cloud Open and Save.
+pub const DESIGN: DocumentKind = DocumentKind {
+    extensions: &OPENS,
+    mimes: &MIMES,
     noun: "design",
     default_extension: "pcbcraft",
 };
 
-/// Revisions encoded for in-flight cloud saves, keyed by document id.
+/// Last saved revision per open design uid, until cloud Save confirms it.
 pub type Sent = HashMap<u64, u64>;
 
-/// Labels for the share dialog. English defaults are filled from the catalog where present.
+/// True when this cloud entry is a design file PCBCraft can open.
+pub fn opens(entry: &Entry) -> bool {
+    craft_ui::cloud::opens(entry, DESIGN)
+}
+
+/// Default filename for a design the user typed without an extension.
+pub fn design_name(typed: &str) -> String {
+    craft_ui::cloud::document_name(typed, DESIGN)
+}
+
+/// JSON snapshot of cloud connection state for diagnostics and assistant tools.
+pub fn status(app: &App) -> serde_json::Value {
+    craft_ui::cloud::report(app)
+}
+
+/// Export formats offered when copying a cloud design to another destination.
+pub fn copies() -> Vec<CopyFormat> {
+    Vec::new()
+}
+
+/// The service base URL: the first non-blank cloud variable, in one order for every caller.
+pub fn service_url_from(read: impl Fn(&str) -> Option<String>) -> Option<String> {
+    ["COLLABCRAFT_URL", "PCBCRAFT_CLOUD_URL", "CRAFT_CLOUD_URL"]
+        .into_iter()
+        .filter_map(read)
+        .map(|value| value.trim().to_owned())
+        .find(|value| !value.is_empty())
+}
+
+fn service_host() -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window()
+            .and_then(|w| w.location().host().ok())
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        service_url_from(|key| std::env::var(key).ok())
+            .map(|value| {
+                value
+                    .trim_end_matches('/')
+                    .trim_start_matches("https://")
+                    .trim_start_matches("http://")
+                    .to_owned()
+            })
+            .unwrap_or_default()
+    }
+}
+
+/// Shows the cloud Save As window when `App::cloud_save_window` is set.
+pub fn save_window(app: &mut App, ctx: &egui::Context) {
+    if !app.cloud_save_window {
+        return;
+    }
+    let mut open = app.cloud_save_window;
+    egui::Window::new(t!("cloud.save_title"))
+        .open(&mut open)
+        .show(ctx, |ui| {
+            if save_page(app, ui) {
+                app.cloud_save_window = false;
+            }
+        });
+    app.cloud_save_window = open;
+}
+
+/// The share dialog's words from the catalog.
 pub(crate) fn share_labels() -> ShareLabels {
     ShareLabels {
         title: t!("cloud.share.title"),
@@ -49,14 +120,17 @@ pub(crate) fn share_labels() -> ShareLabels {
 }
 
 impl App {
-    /// Attach cloud and share backends. Until this runs, no cloud control is shown.
-    pub fn connect_collab_backends(
-        &mut self,
+    /// Attach the cloud and share services and look up the account. Until this
+    /// runs, no cloud control is shown.
+    pub fn with_cloud_service(
+        mut self,
         cloud: impl CloudBackend + 'static,
         share: impl ShareBackend + 'static,
-    ) {
+    ) -> Self {
         self.cloud.connect(cloud);
         self.share.connect(share);
+        start(&mut self);
+        self
     }
 
     /// Wire fake backends for headless stories.
@@ -65,48 +139,28 @@ impl App {
         &mut self,
         cloud: impl CloudBackend + 'static,
         share: impl ShareBackend + 'static,
-    ) {
-        self.connect_collab_backends(cloud, share);
+    ) -> Self {
+        self.with_cloud_service(cloud, share)
     }
 
-    /// Cloud state snapshot for e2e assertions.
-    #[cfg(test)]
-    pub(crate) fn cloud_report(&self) -> serde_json::Value {
-        craft_ui::cloud::report(self)
-    }
-
-    fn next_document_uid(&mut self) -> u64 {
+    /// The open design was replaced by one from elsewhere. A new uid leaves the
+    /// old cloud entry behind, so Save can never write this design over it.
+    pub(crate) fn cloud_document_replaced(&mut self) {
         self.design_uid = self.design_uid.saturating_add(1).max(1);
-        self.design_uid
     }
 
-    /// Open the share dialog on the active cloud document when sharing works.
+    /// Open the share dialog on the open cloud document.
     pub(crate) fn open_share_dialog(&mut self) {
-        if !self.share.available() {
-            return;
-        }
-        let Some(uid) = self.active() else {
-            self.message = t!("cloud.share.no_design");
-            return;
-        };
-        let title = self.title(uid);
         let id = self
             .cloud
             .origins
-            .get(&uid)
-            .map(|o| o.entry.id.as_str())
-            .unwrap_or("");
-        self.share.open(id, &title);
+            .get(&self.design_uid)
+            .map_or("", |o| o.entry.id.as_str());
+        self.share.open(id, &self.project.name);
     }
 
-    /// Pump cloud events, conflicts, save window and the share dialog once per frame.
-    pub(crate) fn cloud_frame(&mut self, ctx: &egui::Context) {
-        if !self.cloud.available() {
-            return;
-        }
-        pump(self, ctx);
-        conflict_modal(self, ctx);
-        save_window(self, ctx);
+    /// Draw the share dialog, with its recipient field named for screen readers.
+    pub(crate) fn share_frame(&mut self, ctx: &egui::Context) {
         self.share.show(ctx);
         if self.share.is_open() {
             ctx.accesskit_node_builder(ShareDialog::query_field_id(), |node| {
@@ -115,53 +169,14 @@ impl App {
         }
     }
 
-    /// Start cloud account lookup when a service is wired.
-    pub(crate) fn cloud_start(&mut self) {
-        if self.cloud.available() {
-            start(self);
-        }
-    }
-
-    /// Draw cloud open on the start screen when configured.
-    pub(crate) fn cloud_start_open_section(&mut self, ui: &mut Ui) {
-        if !self.cloud.available() {
-            return;
-        }
-        let style = CloudApp::style(self, ui);
-        ui.add_space(12.0);
-        ui.label(
-            egui::RichText::new(t!("cloud.open.heading"))
-                .font(egui::FontId::new(15.0, style.bold.clone()))
-                .color(style.text),
-        );
-        ui.add_space(6.0);
-        open_page(self, ui);
-    }
-
-    /// Account badge and presence when cloud is configured.
-    pub(crate) fn cloud_title_bar(&mut self, ui: &mut Ui) {
+    /// Account badge when a service is wired, else whoever shares the room.
+    pub(crate) fn cloud_title_bar(&mut self, ui: &mut egui::Ui) {
         if self.cloud.available() {
             who(self, ui);
         } else if self.presence_bar.shared() {
             crate::presence_bar::show_presence(ui, &mut self.presence_bar);
         }
     }
-}
-
-/// The cloud Save As window, separate from the local file dialog.
-pub(crate) fn save_window(app: &mut App, ctx: &egui::Context) {
-    if !app.cloud_save_window {
-        return;
-    }
-    let mut open = app.cloud_save_window;
-    egui::Window::new(t!("cloud.save.title"))
-        .open(&mut open)
-        .show(ctx, |ui| {
-            if save_page(app, ui) {
-                app.cloud_save_window = false;
-            }
-        });
-    app.cloud_save_window = open;
 }
 
 impl CloudApp for App {
@@ -174,7 +189,7 @@ impl CloudApp for App {
     }
 
     fn kind(&self) -> DocumentKind {
-        DESIGN_KIND
+        DESIGN
     }
 
     fn active(&self) -> Option<u64> {
@@ -182,46 +197,59 @@ impl CloudApp for App {
     }
 
     fn title(&self, _uid: u64) -> String {
-        pcbcraft_engine::design_document::display_title(&self.project.name, &self.path)
+        self.project.name.clone()
     }
 
     fn open_bytes(&mut self, name: &str, bytes: Vec<u8>) -> Result<Option<u64>, String> {
-        let kind = pcbcraft_io::open_document(&bytes, name)?;
-        match kind {
-            OpenKind::Project(project) => {
-                replace_session_from_open(&self.session, OpenKind::Project(project))?;
-                self.refresh();
-                self.select(None);
-                self.path = name.to_owned();
-                self.saved_revision = Some(self.revision);
-                self.home_open = false;
-                self.needs_fit = true;
-                self.files_home.error.clear();
-                self.change_tab(crate::Tab::Schematic);
-                let uid = self.next_document_uid();
-                Ok(Some(uid))
-            }
-            _ => Err(t!("cloud.open.not_a_design", name = name)),
+        let kind = open_document(&bytes, name)?;
+        let OpenKind::Project(mut project) = kind else {
+            return Err(t!("webfs.not_a_design", name = name));
+        };
+        let stem = std::path::Path::new(name)
+            .file_stem()
+            .map(|s| s.to_string_lossy().trim().to_owned())
+            .unwrap_or_default();
+        if project.name.trim().is_empty() && !stem.is_empty() {
+            project.name = stem;
         }
+        {
+            let mut session = self
+                .session
+                .lock()
+                .map_err(|_| "session unavailable".to_string())?;
+            session.replace(*project).map_err(|e| e.to_string())?;
+        }
+        self.refresh();
+        self.select(None);
+        self.path = name.to_owned();
+        self.saved_revision = Some(self.revision);
+        self.design_uid = self.design_uid.saturating_add(1).max(1);
+        self.assistant_design_opened("open");
+        self.needs_fit = true;
+        self.files_home.error.clear();
+        self.change_tab(crate::Tab::Schematic);
+        self.home_open = false;
+        Ok(Some(self.design_uid))
     }
 
     fn encode(&mut self, uid: u64, _into: Destination<'_>) -> Result<Vec<u8>, String> {
-        if self.edit.rename.is_some() {
-            return Err(t!("cloud.save.finish_typing"));
-        }
+        let project = self
+            .session
+            .lock()
+            .map_err(|_| "session unavailable".to_string())?
+            .project
+            .clone();
+        project.validate().map_err(|e| e.to_string())?;
+        let bytes = save_bytes(&project)?;
         self.cloud_sent.insert(uid, self.revision);
-        let in_room = self.presence_bar.shared();
-        pcbcraft_io::save_bytes_for_cloud(&self.project, in_room)
-            .map_err(|e| format!("{} ({})", t!("cloud.save.invalid"), e))
+        Ok(bytes)
     }
 
-    fn close(&mut self, uid: u64) {
-        self.cloud_sent.remove(&uid);
-    }
+    fn close(&mut self, _uid: u64) {}
 
     fn mark_saved(&mut self, uid: u64) {
-        if let Some(rev) = self.cloud_sent.remove(&uid) {
-            self.saved_revision = Some(rev);
+        if let Some(revision) = self.cloud_sent.remove(&uid) {
+            self.saved_revision = Some(revision);
         }
     }
 
@@ -229,11 +257,15 @@ impl CloudApp for App {
         self.cloud_sent.remove(&uid);
     }
 
-    fn ready_to_save(&mut self) -> bool {
-        self.edit.rename.is_none()
+    fn go_to_save_as(&mut self) {
+        self.cloud_save_window = true;
     }
 
-    fn sharing(&mut self) -> &mut ShareDialog {
+    fn ready_to_save(&mut self) -> bool {
+        true
+    }
+
+    fn sharing(&mut self) -> &mut craft_ui::share::ShareDialog {
         &mut self.share
     }
 
@@ -242,20 +274,30 @@ impl CloudApp for App {
     }
 
     fn paint_icon(&self, painter: &Painter, rect: Rect, kind: EntryKind, colour: Color32) {
-        let stroke = egui::Stroke::new(1.2, colour);
-        match kind {
-            EntryKind::Folder => {
-                painter.rect_stroke(rect.shrink(2.0), 3.0, stroke, egui::StrokeKind::Inside);
-            }
-            EntryKind::File => {
-                painter.rect_stroke(rect.shrink(3.0), 2.0, stroke, egui::StrokeKind::Inside);
+        let r = rect.shrink(rect.width() * 0.16);
+        if kind == EntryKind::Folder {
+            let tab = Rect::from_min_max(
+                r.min,
+                pos2(r.min.x + r.width() * 0.45, r.min.y + r.height() * 0.3),
+            );
+            painter.rect_filled(tab, 1.0, colour);
+            let body = Rect::from_min_max(pos2(r.min.x, r.min.y + r.height() * 0.2), r.max);
+            painter.rect_filled(body, 2.0, colour);
+        } else {
+            painter.rect_stroke(r, 2.0, Stroke::new(1.3, colour), StrokeKind::Inside);
+            for i in 1..=2 {
+                let y = r.min.y + r.height() * (i as f32 / 3.0);
+                painter.line_segment(
+                    [pos2(r.min.x + 3.0, y), pos2(r.max.x - 3.0, y)],
+                    Stroke::new(1.0, colour),
+                );
             }
         }
     }
 
     fn open_url(&self, url: &str) {
-        if let Some(ctx) = &self.repaint {
-            ctx.open_url(egui::OpenUrl::new_tab(url));
+        if let Some(open) = &self.cloud_open_url {
+            open(url);
         }
     }
 
@@ -264,13 +306,7 @@ impl CloudApp for App {
     }
 
     fn toast(&mut self, text: String) {
-        if self.message.is_empty() {
-            self.message = text;
-        }
-    }
-
-    fn go_to_save_as(&mut self) {
-        self.cloud_save_window = true;
+        self.message = text;
     }
 
     fn app_name(&self) -> &str {
@@ -285,24 +321,103 @@ impl CloudApp for App {
     }
 
     fn service(&self) -> String {
-        self.cloud_service_host.clone()
+        service_host()
     }
 
     fn save_note(&self) -> Option<String> {
-        Some(t!("cloud.save.note"))
+        Some(CloudApp::tr(self, "cloud.save_note"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use craft_ui::cloud::{CloudBackend, Event, Job, Post};
+    use serde_json::json;
+
+    struct Recorder(std::sync::Arc<std::sync::Mutex<Vec<Job>>>);
+
+    impl CloudBackend for Recorder {
+        fn submit(&self, job: Job, post: Post) {
+            let account = matches!(&job, Job::Account);
+            if let Ok(mut jobs) = self.0.lock() {
+                jobs.push(job);
+            }
+            if account {
+                post.send(Event::Account(Ok(Account {
+                    display: "Test".into(),
+                    capabilities: vec![Capability::Files, Capability::Etags],
+                    provider_linked: true,
+                    git: None,
+                })));
+            }
+        }
     }
 
-    fn style(&self, _ui: &Ui) -> CloudStyle {
-        let palette = self.colours();
-        CloudStyle {
-            surface: palette.surface,
-            border: palette.muted,
-            text: palette.ink,
-            dim: palette.muted,
-            hover: palette.surface,
-            soft: palette.surface,
-            family: egui::FontFamily::Proportional,
-            bold: egui::FontFamily::Proportional,
-        }
+    fn wired() -> (App, std::sync::Arc<std::sync::Mutex<Vec<Job>>>) {
+        let jobs = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut app = crate::App::create(
+            pcbcraft_mcp::shared(pcbcraft_engine::Session::default()),
+            crate::Preferences::default(),
+            None,
+            None,
+        );
+        app.cloud.connect(Recorder(jobs.clone()));
+        (app, jobs)
+    }
+
+    #[test]
+    fn a_cookie_auth_backend_answers_account_without_device_flow() -> Result<(), String> {
+        let (mut app, jobs) = wired();
+        start(&mut app);
+        let ctx = egui::Context::default();
+        pump(&mut app, &ctx);
+        let jobs = jobs.lock().map_err(|_| "job recorder lock".to_string())?;
+        assert!(
+            jobs.iter().any(|j| matches!(j, Job::Account)),
+            "account job submitted"
+        );
+        drop(jobs);
+        assert!(
+            app.cloud
+                .account
+                .as_ref()
+                .is_some_and(|a| a.provider_linked)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_first_set_cloud_variable_wins() {
+        let set = [("PCBCRAFT_CLOUD_URL", "b"), ("COLLABCRAFT_URL", " a ")];
+        let read = |key: &str| {
+            set.iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| (*v).to_owned())
+        };
+        assert_eq!(service_url_from(read), Some("a".to_owned()));
+        assert_eq!(service_url_from(|_| Some("  ".to_owned())), None);
+    }
+
+    #[test]
+    fn cloud_bytes_round_trip_marks_saved_revision() -> Result<(), String> {
+        let mut app = crate::App::create(
+            pcbcraft_mcp::shared(pcbcraft_engine::Session::default()),
+            crate::Preferences::default(),
+            None,
+            None,
+        );
+        app.tool_call(
+            "component.add",
+            json!({"kind":"resistor","position":{"x":1.0,"y":2.0}}),
+        );
+        let uid = app.design_uid;
+        let bytes = CloudApp::encode(&mut app, uid, Destination::new("round.pcbcraft"))?;
+        CloudApp::mark_saved(&mut app, uid);
+        assert_eq!(app.saved_revision, Some(app.revision));
+        let opened = CloudApp::open_bytes(&mut app, "round.pcbcraft", bytes)?
+            .ok_or_else(|| "open_bytes should return a new design uid".to_string())?;
+        assert_ne!(opened, uid);
+        Ok(())
     }
 }

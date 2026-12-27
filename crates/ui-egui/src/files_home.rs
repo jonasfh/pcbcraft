@@ -257,6 +257,16 @@ impl App {
     /// # Do not
     /// - Write a file named `design.pcbcraft` in the working folder without asking.
     pub(crate) fn save_or_ask(&mut self) {
+        // A design shared for reading is kept as a copy, wherever Save was pressed.
+        if crate::cloud::available(self)
+            && crate::cloud::origin(self).is_some_and(|o| !o.entry.writable)
+        {
+            if let Err(why) = crate::cloud::save(self) {
+                self.message = why;
+            }
+            self.cloud_save_window = true;
+            return;
+        }
         if self.webfs_save() {
             return;
         }
