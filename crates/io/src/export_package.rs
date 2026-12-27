@@ -693,7 +693,11 @@ pub fn build_package_with_previous(
         let mut names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
         names.push(n.clone());
         names.sort();
-        entries.push(text_entry(n, &c.kind, crate::fab_readme_text(p, &names)?));
+        entries.push(text_entry(
+            n,
+            &c.kind,
+            crate::fab_readme_text(p, &names, variant)?,
+        ));
     }
     for c in def.files.iter().filter(|c| c.format == "revision_notes") {
         let n = expand(&c.name, &t, None, Some("NOTES"), Some("txt"))?;
@@ -838,6 +842,25 @@ mod tests {
             c.include_in_placement = false;
         }
         assert!(!lists(&p)?, "R1 is left out once unticked");
+        Ok(())
+    }
+
+    #[test]
+    fn prototype_fab_package_carries_revision_notes() -> Result<(), String> {
+        let def = bundled_packages()
+            .iter()
+            .find(|d| d.id == "fab_prototype")
+            .cloned()
+            .ok_or("missing")?;
+        let p = Project {
+            name: "TestBoard".into(),
+            ..Project::default()
+        };
+        let out = build_package(&p, &def, None)?;
+        assert!(
+            out.entries.iter().any(|e| e.contains("-revision-notes-")),
+            "the prototype fab package lists revision notes"
+        );
         Ok(())
     }
 
