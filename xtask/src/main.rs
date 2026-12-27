@@ -13,7 +13,7 @@
 //! - xtask/src/i18n.rs
 //! - xtask/src/a11y.rs
 //! - xtask/src/commands.rs
-//! - xtask/src/partition.rs
+//! - xtask/src/test_partition.rs
 //!
 //! # Do not
 //! - Add a CI step with no matching `cargo xtask` subcommand.
@@ -30,13 +30,13 @@ mod e2e;
 mod i18n;
 mod lint;
 mod packaging_id;
-mod partition;
 mod registry_check;
 mod release_signing;
 mod showcase;
 mod status_data;
 mod status_git;
 mod status_schema;
+mod test_partition;
 mod test_standards;
 mod tooltips;
 
@@ -304,7 +304,7 @@ fn test(without_stories: bool) -> Result<(), String> {
     // standard reproducible-build setting, makes every test run see one time.
     let pinned = [SOURCE_DATE];
     if has_cargo_subcommand("nextest") {
-        let filter = partition::unit_filter();
+        let filter = test_partition::unit_filter();
         let mut args = vec![
             "nextest",
             "run",
@@ -357,7 +357,7 @@ fn record_tests(name: &str) -> Result<(), String> {
         .join("nextest")
         .join(&profile)
         .join("junit.xml");
-    partition::record_ran(&junit, &root()?.join("target").join("partition"), name)
+    test_partition::record_ran(&junit, &root()?.join("target").join("partition"), name)
 }
 
 /// Writes the list of every test in the workspace to `target/partition/all.txt`.
@@ -378,7 +378,7 @@ fn record_all_tests() -> Result<(), String> {
         return Err("cargo nextest list failed".into());
     }
     let json = String::from_utf8(output.stdout).map_err(|e| e.to_string())?;
-    partition::record_all(&json, &root()?.join("target").join("partition"))
+    test_partition::record_all(&json, &root()?.join("target").join("partition"))
 }
 
 fn run_in_dir(bin: &str, args: &[&str], dir: &Path) -> Result<(), String> {
@@ -429,7 +429,7 @@ fn e2e() -> Result<(), String> {
                 "--locked",
                 "--no-fail-fast",
                 "-E",
-                partition::STORY_TESTS,
+                test_partition::STORY_TESTS,
             ],
             &envs,
         );
