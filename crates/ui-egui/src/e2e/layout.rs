@@ -542,8 +542,7 @@ fn a_newcomer_keeps_save_as_dialog_width_stable_on_a_wide_window() -> Result<(),
 
 /// At 320 by 256 the stacked Export body scrolls so Export stays reachable.
 #[test]
-fn a_newcomer_reaches_export_in_a_short_three_hundred_twenty_point_window() -> Result<(), String>
-{
+fn a_newcomer_reaches_export_in_a_short_three_hundred_twenty_point_window() -> Result<(), String> {
     let (ctx, mut app) = practice_at(SHORT_REFLOW_SIZE);
     app.open_dialog(Mode::Export, None, None, vec![]);
     settled_at_size(&ctx, &mut app, SHORT_REFLOW_SIZE);
