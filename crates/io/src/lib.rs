@@ -94,11 +94,13 @@ mod registry;
 mod schematic_import;
 mod schematic_sim;
 mod si_export;
+mod spice_netlist;
 mod step_merge;
 mod step_read;
 pub use part_bodies::part_boxes;
 mod uv_print;
 mod vrml_read;
+mod wave_csv;
 pub use bitmap_trace::{
     MAX_IMAGE_SIDE, MAX_TRACE_CONTOURS, MAX_TRACE_VERTICES, TraceOptions, bitmap_trace_polygons,
     decode_embedded_png, decode_png, embedded_bytes, read_png_base64,
@@ -340,6 +342,7 @@ pub use solidcraft_format::{
     read_solidcraft, read_solidcraft_container, read_solidcraft_json, write_solidcraft_container,
     write_solidcraft_json,
 };
+pub use spice_netlist::{TranCard, spice_number, write_spice_netlist};
 pub use starter_models::{cache_subdir, materialize, resolve_path};
 pub use stencil::{
     AreaRatioWarning, StencilManifest, StencilOptions, area_ratio_warnings, paste_gerber_files,
@@ -358,6 +361,7 @@ pub use uv_print::{
     UvPrintArtwork, UvPrintExperiment, UvPrintOptions, UvPrintSide, UvPrintWhiteLayer,
     eufymake_e1_profile, uv_print_artwork, write_uv_print_job_files,
 };
+pub use wave_csv::{read_wave_csv, write_wave_csv};
 
 /// Maximum size in bytes for project files, 8 MiB.
 pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
@@ -16856,6 +16860,30 @@ mod tests {
     }
 
     #[test]
+    fn gerber_files_every_plot_opens_with_file_function_attribute() -> Result<(), String> {
+        let project = Project::default();
+        project.validate()?;
+        let files = gerber_files(&project)?;
+        let mut checked = 0usize;
+        for (name, text) in &files {
+            if !name.ends_with(".gbr") {
+                continue;
+            }
+            let header: String = text.lines().take(24).collect::<Vec<_>>().join("\n");
+            assert!(
+                header.contains("%TF.FileFunction,"),
+                "{name} should open with its file function attribute"
+            );
+            checked += 1;
+        }
+        assert!(
+            checked >= 10,
+            "copper, mask, paste, silk, edge, drill map and assembly layers were checked"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn gerber_files_plated_and_unplated_drill_files_list_only_their_tools() -> Result<(), String> {
         let mut project = Project::default();
         project.nets.push(pcbcraft_doc::Net {
@@ -16976,18 +17004,54 @@ mod tests {
         Ok(())
     }
 
+    const PANEL_MOUSE_BITE_DIAMETER_MM: f64 = 0.6;
+    const PANEL_TOOLING_DIAMETER_MM: f64 = 3.0;
+
+    fn excellon_hit_count(text: &str) -> Result<usize, String> {
+        let (_, hits) = parse_excellon_drill(text)?;
+        Ok(hits.len())
+    }
+
+    fn classify_npth_hits(text: &str) -> Result<(usize, usize, usize), String> {
+        let (tools, hits) = parse_excellon_drill(text)?;
+        let diameter_mm = |tool: u32| -> Option<f64> {
+            tools
+                .iter()
+                .find(|t| t.number == tool)
+                .map(|t| t.diameter_mm)
+        };
+        let mut board_hits = 0usize;
+        let mut breakout_hits = 0usize;
+        let mut tooling_hits = 0usize;
+        for hit in &hits {
+            let Some(d) = diameter_mm(hit.tool) else {
+                continue;
+            };
+            if (d - PANEL_MOUSE_BITE_DIAMETER_MM).abs() < 0.05 {
+                breakout_hits += 1;
+            } else if (d - PANEL_TOOLING_DIAMETER_MM).abs() < 0.05 {
+                tooling_hits += 1;
+            } else {
+                board_hits += 1;
+            }
+        }
+        Ok((board_hits, breakout_hits, tooling_hits))
+    }
+
     #[test]
     fn panel_two_by_two_sample_board_drill_and_placement() -> Result<(), String> {
         let p = sample_board_with_two_by_two_panel()?;
-        let hit_count = |files: &BTreeMap<String, String>| -> usize {
-            ["pcb-Plated.drl", "pcb-NPTH.drl"]
-                .iter()
-                .filter_map(|name| files.get(*name))
-                .flat_map(|text| text.lines())
-                .filter(|line| line.starts_with('X'))
-                .count()
-        };
-        let single_hits = hit_count(&gerber_files(&p)?);
+        let single = gerber_files(&p)?;
+        let single_plated = excellon_hit_count(
+            single
+                .get("pcb-Plated.drl")
+                .ok_or("single board plated drill missing")?,
+        )?;
+        let single_npth = excellon_hit_count(
+            single
+                .get("pcb-NPTH.drl")
+                .ok_or("single board unplated drill missing")?,
+        )?;
         let files = panel_fabrication_files(&p)?;
         assert!(
             !files.contains_key("pcb-Drill.drl"),
@@ -17004,17 +17068,36 @@ mod tests {
             drill.contains("MechanicalDrill,Tooling"),
             "tooling holes must carry the tooling aperture function"
         );
-        let panel_hits = hit_count(&files);
+        let panel_plated = excellon_hit_count(
+            files
+                .get("pcb-Plated.drl")
+                .ok_or("panel plated drill missing")?,
+        )?;
+        assert_eq!(
+            panel_plated,
+            single_plated * 4,
+            "panel plated hits are four copies of the board drills"
+        );
+        let (panel_board_npth, breakout_hits, tooling_hits) = classify_npth_hits(drill)?;
+        assert_eq!(
+            panel_board_npth,
+            single_npth * 4,
+            "panel repeats each board unplated hit on every copy"
+        );
         assert!(
-            panel_hits > single_hits * 4,
-            "panel drill must repeat every board hit on each copy plus mechanical holes"
+            breakout_hits > 0 && tooling_hits > 0,
+            "breakaway and tooling holes sit outside the four board copies"
         );
         let placement = panel_placement_text(&p)?;
-        for reference in ["J1_1", "R1_2", "D1_3", "J1_4"] {
-            assert!(
-                placement.contains(reference),
-                "placement must suffix {reference}"
-            );
+        for reference in ["J1", "R1", "D1"] {
+            for suffix in 1u8..=4 {
+                let line_ref = format!("{reference}_{suffix}");
+                let count = placement.matches(&line_ref).count();
+                assert_eq!(
+                    count, 1,
+                    "placement lists {line_ref} exactly once among four copies"
+                );
+            }
         }
         assert!(
             !placement.contains("FID"),
