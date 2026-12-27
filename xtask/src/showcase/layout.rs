@@ -102,38 +102,46 @@ const BOARD_VALUE_MM: f64 = 1.3;
 /// Courtyard margin around pad bounds, as `layout_art::footprint_boxes` draws it.
 const COURTYARD_PAD_MARGIN_MM: f64 = 0.9;
 
+fn pad_courtyard_mm(f: &pcbcraft_doc::Footprint) -> Option<(f64, f64, f64, f64)> {
+    let pts: Vec<Point> = f.pads.iter().flat_map(|pad| pad.outline_points()).collect();
+    let first = pts.first()?;
+    let (mut lo, mut hi) = (*first, *first);
+    for q in &pts {
+        lo = Point::new(lo.x.min(q.x), lo.y.min(q.y));
+        hi = Point::new(hi.x.max(q.x), hi.y.max(q.y));
+    }
+    let m = COURTYARD_PAD_MARGIN_MM;
+    let corners = [
+        Point::new(lo.x - m, lo.y - m),
+        Point::new(hi.x + m, lo.y - m),
+        Point::new(hi.x + m, hi.y + m),
+        Point::new(lo.x - m, hi.y + m),
+    ];
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for q in corners {
+        let board = f.position.offset(q.rotate(-f.rotation));
+        x0 = x0.min(board.x);
+        y0 = y0.min(board.y);
+        x1 = x1.max(board.x);
+        y1 = y1.max(board.y);
+    }
+    Some((x0, y0, x1, y1))
+}
+
 fn footprint_courtyard_mm(
     f: &pcbcraft_doc::Footprint,
     p: &pcbcraft_doc::Project,
 ) -> (f64, f64, f64, f64) {
-    if !f.pads.is_empty() {
-        let pts: Vec<Point> = f.pads.iter().flat_map(|pad| pad.outline_points()).collect();
-        let Some(first) = pts.first() else {
-            return drawing_outline_mm(f, p);
-        };
-        let (mut lo, mut hi) = (*first, *first);
-        for q in &pts {
-            lo = Point::new(lo.x.min(q.x), lo.y.min(q.y));
-            hi = Point::new(hi.x.max(q.x), hi.y.max(q.y));
-        }
-        let m = COURTYARD_PAD_MARGIN_MM;
-        let corners = [
-            Point::new(lo.x - m, lo.y - m),
-            Point::new(hi.x + m, lo.y - m),
-            Point::new(hi.x + m, hi.y + m),
-            Point::new(lo.x - m, hi.y + m),
-        ];
-        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        for q in corners {
-            let board = f.position.offset(q.rotate(-f.rotation));
-            x0 = x0.min(board.x);
-            y0 = y0.min(board.y);
-            x1 = x1.max(board.x);
-            y1 = y1.max(board.y);
-        }
-        return (x0, y0, x1, y1);
-    }
-    drawing_outline_mm(f, p)
+    let art = drawing_outline_mm(f, p);
+    let Some((px0, py0, px1, py1)) = pad_courtyard_mm(f) else {
+        return art;
+    };
+    (
+        art.0.min(px0),
+        art.1.min(py0),
+        art.2.max(px1),
+        art.3.max(py1),
+    )
 }
 
 fn drawing_outline_mm(

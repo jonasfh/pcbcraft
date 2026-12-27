@@ -77,6 +77,42 @@ fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
     text.visual_bounding_rect()
 }
 
+fn footprint_screen_center(app: &App, footprint: &pcbcraft_doc::Footprint) -> Pos2 {
+    board_camera(app).screen(footprint.position, app.canvas_rect)
+}
+
+fn reference_offset_from_footprint(
+    app: &App,
+    output: &egui::FullOutput,
+    footprint: &pcbcraft_doc::Footprint,
+    reference: &str,
+) -> Result<egui::Vec2, String> {
+    let rect = board_text_rect(app, output, reference)
+        .ok_or_else(|| format!("the reference {reference} is not painted"))?;
+    Ok(rect.center() - footprint_screen_center(app, footprint))
+}
+
+fn move_one_footprint(app: &mut App, reference: &str, at: Point) -> Result<(), String> {
+    let id = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find_map(|f| {
+            app.project
+                .component(f.component)
+                .filter(|c| c.reference == reference)
+                .map(|_| f.id)
+        })
+        .ok_or_else(|| format!("no footprint with reference {reference}"))?;
+    app.run(
+        "footprint.move",
+        json!({"id": id, "position": {"x": at.x, "y": at.y}}),
+    );
+    app.refresh();
+    Ok(())
+}
+
 fn board_text_rect(app: &App, output: &egui::FullOutput, label: &str) -> Option<Rect> {
     let canvas = app.canvas_rect;
     output.shapes.iter().find_map(|shape| {
@@ -320,24 +356,34 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
         }),
     );
     app.run("board.sync", json!({}));
+    move_one_footprint(&mut app, "R_MAIN", main_at)?;
+    move_one_footprint(&mut app, "R_FAR", far_at)?;
     settle_board_shell(&ctx, &mut app);
+    let main_fp = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| {
+            app.project
+                .component(f.component)
+                .is_some_and(|c| c.reference == "R_MAIN")
+        })
+        .ok_or("R_MAIN footprint exists on the board")?
+        .clone();
     let zoom = 16.0_f32;
     let near_center = main_at;
     let panned_center = Point::new(22.0, 28.0);
     let near = board_output(&mut app, &ctx, zoom, near_center);
     let panned = board_output(&mut app, &ctx, zoom, panned_center);
-    let near_rect = board_text_rect(&app, &near, "R_MAIN")
-        .ok_or("R_MAIN paints when the view centres on the main part")?;
-    let panned_rect =
-        board_text_rect(&app, &panned, "R_MAIN").ok_or("R_MAIN still paints after a small pan")?;
+    let near_offset = reference_offset_from_footprint(&app, &near, &main_fp, "R_MAIN")?;
+    let panned_offset = reference_offset_from_footprint(&app, &panned, &main_fp, "R_MAIN")?;
     assert!(
-        (near_rect.min.x - panned_rect.min.x).abs() < 0.5
-            && (near_rect.min.y - panned_rect.min.y).abs() < 0.5
-            && (near_rect.max.x - panned_rect.max.x).abs() < 0.5
-            && (near_rect.max.y - panned_rect.max.y).abs() < 0.5,
-        "panning must not move a visible reference when distant pads stay in the layout: {:?} vs {:?}",
-        near_rect,
-        panned_rect
+        (near_offset.x - panned_offset.x).abs() < 0.5
+            && (near_offset.y - panned_offset.y).abs() < 0.5,
+        "panning must not change how R_MAIN sits on its footprint: {:?} vs {:?}",
+        near_offset,
+        panned_offset
     );
     Ok(())
 }

@@ -13,6 +13,9 @@
 //!
 //! # Do not
 //! - Paint text here; callers use `LabelSlot` with the board painters.
+//!
+//! # Limits
+//! - Neighbour avoidance uses pad courtyards and measured labels, not library silk or board text.
 use egui::{Align2, Pos2, Rect, Vec2};
 use pcbcraft_doc::{Id, Layer};
 
@@ -79,14 +82,7 @@ pub(crate) struct NeighbourBody {
     pub rect: Rect,
 }
 
-fn pad_blocks(
-    owner: Id,
-    pad_mount: Layer,
-    pad: PadObstacle,
-    label_owner: Id,
-    label_side: Layer,
-    candidate: Rect,
-) -> bool {
+fn pad_blocks(pad_mount: Layer, pad: PadObstacle, label_side: Layer, candidate: Rect) -> bool {
     if !pad.rect.intersects(candidate) {
         return false;
     }
@@ -99,16 +95,8 @@ fn overlaps_pads(
     candidate: Rect,
 ) -> bool {
     footprint_pads.iter().any(|(fid, mount, pads)| {
-        pads.iter().any(|pad| {
-            pad_blocks(
-                *fid,
-                *mount,
-                *pad,
-                draft.footprint_id,
-                draft.mount_side,
-                candidate,
-            )
-        })
+        pads.iter()
+            .any(|pad| pad_blocks(*mount, *pad, draft.mount_side, candidate))
     })
 }
 
@@ -433,8 +421,8 @@ mod tests {
         let gap = edge_gap_px(10.0);
         let neighbour_pad = Rect::from_center_size(Pos2::new(55.0, 100.0), Vec2::new(20.0, 10.0));
         let drafts = vec![
-            draft(1, "R1", "1k", 45.0, gap, Rect::NOTHING),
-            draft(2, "R2", "2k", 55.0, gap, Rect::NOTHING),
+            draft(1, "R1", "", 8.0, gap, Rect::NOTHING),
+            draft(2, "R2", "", 55.0, gap, Rect::NOTHING),
         ];
         let footprint_pads = pads(&[(1, vec![pad_rect(neighbour_pad)]), (2, vec![])]);
         let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
@@ -825,7 +813,7 @@ mod tests {
     fn value_uses_straight_down_when_sides_are_blocked() -> Result<(), String> {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
-        let side_block = Rect::from_min_max(Pos2::new(-500.0, 95.0), Pos2::new(500.0, 200.0));
+        let side_block = Rect::from_min_max(Pos2::new(-500.0, 88.0), Pos2::new(500.0, 118.0));
         let drafts = vec![PartLabelDraft {
             footprint_id: 1,
             mount_side: SIDE,
