@@ -448,6 +448,9 @@ pub struct ProfileApplyLimits {
     /// Reference plane requirement: `required`, `recommended`, or `optional`.
     #[serde(default)]
     pub reference_plane: Option<String>,
+    /// Bus edge-rate band written into an embedded project profile copy.
+    #[serde(default)]
+    pub edge_rate_band: Option<String>,
 }
 
 /// JSON parameters for `profile_apply`.
@@ -791,9 +794,17 @@ fn apply_limits_override(
             }
         }
     }
-    if let Some(plane) = lim.reference_plane.as_deref() {
-        if !matches!(plane, "required" | "recommended" | "optional") {
+    let embed_toml = lim.reference_plane.is_some() || lim.edge_rate_band.is_some();
+    if embed_toml {
+        if let Some(plane) = lim.reference_plane.as_deref()
+            && !matches!(plane, "required" | "recommended" | "optional")
+        {
             return Err("reference_plane must be required, recommended or optional".into());
+        }
+        if let Some(band) = lim.edge_rate_band.as_deref()
+            && !(1..=64).contains(&band.len())
+        {
+            return Err("edge_rate_band must be 1 to 64 bytes".into());
         }
         let mut doc = interface_profile_from_toml(base_toml)?;
         let bus = doc.bus.get_or_insert_with(|| pcbcraft_doc::BusTemplate {
@@ -802,7 +813,12 @@ fn apply_limits_override(
             limits: None,
         });
         let limits = bus.limits.get_or_insert_with(Default::default);
-        limits.reference_plane = Some(plane.to_owned());
+        if let Some(plane) = lim.reference_plane.as_deref() {
+            limits.reference_plane = Some(plane.to_owned());
+        }
+        if let Some(band) = lim.edge_rate_band.as_deref() {
+            limits.edge_rate_band = Some(band.to_owned());
+        }
         let text = interface_profile_to_toml(&doc)?;
         if let Some(entry) = p
             .library

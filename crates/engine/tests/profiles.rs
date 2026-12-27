@@ -361,6 +361,44 @@ fn profile_apply_with_override_skips_pair_when_one_leg_missing() -> Result<(), E
 }
 
 #[test]
+fn profile_apply_limits_can_clear_stub_and_embed_edge_rate_band() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.execute("net.create", json!({"name":"USB_D+"}), None)?;
+    s.execute("net.create", json!({"name":"USB_D-"}), None)?;
+    s.batch(
+        &[Command {
+            command: "rules.profile_apply".into(),
+            params: json!({
+                "id":"usb2",
+                "limits":{"max_stub_mm":3.0,"edge_rate_band":"full_speed"}
+            }),
+        }],
+        None,
+    )?;
+    assert_eq!(s.project.net_classes[0].max_stub, Some(3.0));
+    s.batch(
+        &[Command {
+            command: "rules.profile_apply".into(),
+            params: json!({
+                "id":"usb2",
+                "limits":{"max_stub_mm":0.0}
+            }),
+        }],
+        None,
+    )?;
+    assert_eq!(s.project.net_classes[0].max_stub, None);
+    let embedded = s
+        .project
+        .library
+        .interface_profiles
+        .iter()
+        .find(|e| e.id == "usb2")
+        .ok_or_else(missing)?;
+    assert!(embedded.toml.contains("edge_rate_band = \"full_speed\""));
+    Ok(())
+}
+
+#[test]
 fn can_profile_applies_bus_impedance_to_the_class() -> Result<(), Error> {
     let mut s = Session::default();
     s.execute("net.create", json!({"name":"CAN_H"}), None)?;

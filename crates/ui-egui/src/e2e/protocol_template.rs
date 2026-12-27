@@ -51,6 +51,8 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
     usb_connections(&ctx, &mut app);
     open_dialog(&ctx, &mut app)?;
     assert!(app.protocol_template.open, "the menu opened the dialog");
+    authoring::tests::tap(&ctx, &mut app, "USB 2.0 HS")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     for words in [
         "USB 2.0 HS",
         "Differential impedance",
@@ -70,12 +72,11 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
     authoring::tests::tap(&ctx, &mut app, "Skip")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        paints_text(&ctx, &mut app, "Skip")?,
-        "the skipped companion row shows Skip"
-    );
-    assert!(
-        paints_text(&ctx, &mut app, "Missing")?,
-        "other missing companions stay visible"
+        paints_text(&ctx, &mut app, "Series resistor")?
+            && paints_text(&ctx, &mut app, "Skip")?
+            && paints_text(&ctx, &mut app, "ESD protection")?
+            && paints_text(&ctx, &mut app, "Missing")?,
+        "skip marks only the series resistor row; ESD stays missing"
     );
     authoring::tests::tap(&ctx, &mut app, "Apply template")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);

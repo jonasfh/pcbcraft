@@ -295,7 +295,20 @@ fn companion_part_value(role: &str, spec: Option<&pcbcraft_doc::CompanionSpec>) 
     }
 }
 
-fn limits_apply_json(current: &LimitsDraft, base: &LimitsDraft) -> Option<Value> {
+fn usb_template_edge_rate_band(template_index: usize) -> Option<&'static str> {
+    match template_index {
+        0 => Some("high_speed"),
+        1 => Some("full_speed"),
+        _ => None,
+    }
+}
+
+fn limits_apply_json(
+    current: &LimitsDraft,
+    base: &LimitsDraft,
+    profile_id: &str,
+    template_index: usize,
+) -> Option<Value> {
     let plane = PLANE_KEYS
         .get(current.reference_plane)
         .map(|key| match *key {
@@ -330,6 +343,11 @@ fn limits_apply_json(current: &LimitsDraft, base: &LimitsDraft) -> Option<Value>
         if let Some(plane) = plane {
             lim.insert("reference_plane".into(), json!(plane));
         }
+    }
+    if profile_id == "usb2"
+        && let Some(band) = usb_template_edge_rate_band(template_index)
+    {
+        lim.insert("edge_rate_band".into(), json!(band));
     }
     if lim.is_empty() {
         None
@@ -384,6 +402,7 @@ impl App {
         self.protocol_template.placed_companion_keys.clear();
         self.protocol_template.limits_baseline = None;
         self.sync_protocol_template_nets();
+        self.load_protocol_template_limits();
         self.refresh_protocol_template_preview();
     }
 
@@ -403,17 +422,22 @@ impl App {
         TEMPLATES[index].profile_id
     }
 
+    fn load_protocol_template_limits(&mut self) {
+        let id = self.active_profile_id();
+        match pcbcraft_engine::profiles::profile_toml_for_project(&self.project, id) {
+            Ok(text) => match load_limits_from_toml(&text) {
+                Ok(limits) => {
+                    self.protocol_template.limits_baseline = Some(limits.clone());
+                    self.protocol_template.limits = Some(limits);
+                }
+                Err(reason) => self.protocol_template.error = Some(reason),
+            },
+            Err(reason) => self.protocol_template.error = Some(reason),
+        }
+    }
+
     fn refresh_protocol_template_preview(&mut self) {
         let id = self.active_profile_id().to_owned();
-        let toml = pcbcraft_engine::profiles::profile_toml_for_project(&self.project, &id);
-        if let Ok(text) = &toml {
-            if let Ok(limits) = load_limits_from_toml(text)
-                && self.protocol_template.limits_baseline.is_none()
-            {
-                self.protocol_template.limits_baseline = Some(limits.clone());
-                self.protocol_template.limits = Some(limits);
-            }
-        }
         self.sync_protocol_template_nets();
         let params = json!({"id": id, "nets_override": self.protocol_template.nets});
         let read = self
@@ -441,7 +465,7 @@ impl App {
         if let (Some(limits), Some(base)) = (
             &self.protocol_template.limits,
             &self.protocol_template.limits_baseline,
-        ) && let Some(lim) = limits_apply_json(limits, base)
+        ) && let Some(lim) = limits_apply_json(limits, base, id, self.protocol_template.template)
         {
             params["limits"] = lim;
         }
@@ -463,11 +487,12 @@ impl App {
             .cloned()
             .unwrap_or_default();
         let id = self.active_profile_id();
-        let doc = match pcbcraft_engine::profiles::profile_toml_for_project(&self.project, id)
-            .and_then(|text| interface_profile_from_toml(&text))
-        {
-            Ok(d) => d,
-            Err(_) => return,
+        let Ok(text) = pcbcraft_engine::profiles::profile_toml_for_project(&self.project, id)
+        else {
+            return;
+        };
+        let Ok(doc) = interface_profile_from_toml(&text) else {
+            return;
         };
         let mut added = 0u32;
         let mut x = 30.0;
@@ -614,9 +639,9 @@ impl App {
             &segments,
         );
         if pick.changed() {
-            self.protocol_template.limits_baseline = None;
             self.protocol_template.skipped.clear();
             self.protocol_template.placed_companion_keys.clear();
+            self.load_protocol_template_limits();
             self.refresh_protocol_template_preview();
         }
         ui.add_space(8.0);
@@ -766,8 +791,8 @@ fn profile_toml_for_dialog(
     id: &str,
     project: &pcbcraft_doc::Project,
 ) -> Result<pcbcraft_doc::InterfaceProfileDocument, String> {
-    pcbcraft_engine::profiles::profile_toml_for_project(project, id)
-        .and_then(|text| interface_profile_from_toml(&text))
+    let text = pcbcraft_engine::profiles::profile_toml_for_project(project, id)?;
+    interface_profile_from_toml(&text)
 }
 
 #[cfg(test)]
