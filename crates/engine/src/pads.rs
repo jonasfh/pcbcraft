@@ -326,9 +326,8 @@ fn finish_of(
     if !rotation.is_finite() || !(-360.0..=360.0).contains(&rotation) {
         return Err(invalid("rotation is -360 to 360 degrees"));
     }
-    let corner = corner.or_else(|| {
-        old.and_then(|o| o.chamfer.map(|c| c.ratio).or(o.roundrect_ratio))
-    });
+    let corner =
+        corner.or_else(|| old.and_then(|o| o.chamfer.map(|c| c.ratio).or(o.roundrect_ratio)));
     if corner.is_some_and(|c| !c.is_finite() || !(0.0..=0.5).contains(&c)) {
         return Err(invalid("corner_ratio is 0.01 to 0.5"));
     }
@@ -453,8 +452,7 @@ fn build_pad(
             size: Point::new(d, finish.drill_height.unwrap_or(d)),
             offset: Point::new(0.0, 0.0),
         }),
-        roundrect_ratio: (shape == "roundrect")
-            .then(|| finish.corner.unwrap_or(ROUNDRECT_RATIO)),
+        roundrect_ratio: (shape == "roundrect").then(|| finish.corner.unwrap_or(ROUNDRECT_RATIO)),
         chamfer: (shape == "chamfered").then(|| PadChamfer {
             ratio: finish.corner.filter(|c| *c > 0.0).unwrap_or(CHAMFER_RATIO),
             corners: finish.corners.unwrap_or(ChamferCorners::ALL),
@@ -1258,8 +1256,12 @@ mod tests {
         let hole = g.drill.as_ref().ok_or_else(missing)?;
         assert_eq!((hole.size.x, hole.size.y), (0.8, 0.8));
         assert!(
-            s.execute("pad.edit", json!({"id":id,"pad":"1","drill_height":9.0}), None)
-                .is_err(),
+            s.execute(
+                "pad.edit",
+                json!({"id":id,"pad":"1","drill_height":9.0}),
+                None
+            )
+            .is_err(),
             "a slot longer than the copper is refused"
         );
         Ok(())
