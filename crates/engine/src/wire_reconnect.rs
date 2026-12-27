@@ -589,7 +589,7 @@ mod tests {
     }
 
     #[test]
-    fn reconnecting_a_wire_end_away_keeps_the_pin_when_a_junction_still_ties_it()
+    fn reconnecting_a_wire_end_away_is_refused_when_a_junction_sits_on_that_vertex()
     -> Result<(), Error> {
         let mut s = Session::default();
         build(&mut s)?;
@@ -616,11 +616,15 @@ mod tests {
             json!({"kind":"junction","net":net,"position":{"x":at_pin.x,"y":at_pin.y}}),
             None,
         )?;
-        s.execute(
+        let result = s.execute(
             "wire.reconnect_end",
             json!({"id":wire_id,"end":"end","pin":{"component":u2,"pin":"2"}}),
             None,
-        )?;
+        );
+        assert!(
+            result.is_err(),
+            "a junction on the end vertex must be moved before the wire end can leave"
+        );
         let u2_pin1 = s
             .project
             .pin(&u2_pin1_ref)
@@ -628,7 +632,7 @@ mod tests {
         assert_eq!(
             u2_pin1.net,
             Some(net),
-            "a junction on the pin still shows it on the net after the wire end moves away"
+            "the refused reconnect must not change the pin net"
         );
         Ok(())
     }
