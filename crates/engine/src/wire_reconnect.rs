@@ -224,33 +224,25 @@ fn pin_has_own_schematic_tie(p: &Project, net: Id, pin: &PinRef, pos: Point) -> 
     {
         return true;
     }
-    if p.drawn_wires
-        .iter()
-        .any(|w| w.net == Some(net) && drawn_wire_touches_point(w, pos))
-    {
+    if p.drawn_wires.iter().any(|w| {
+        w.net == Some(net) && drawn_wire_has_endpoint_at(w, pos)
+    }) {
         return true;
     }
     p.labels.iter().any(|label| {
         label.net == net
             && matches!(
                 label.kind.as_str(),
-                "label" | "global" | "hierarchical" | "power"
+                "label" | "global" | "hierarchical" | "power" | "junction"
             )
             && label.position.distance(pos) <= WIRE_ENDPOINT_SNAP
     })
 }
 
-fn drawn_wire_touches_point(wire: &DrawnWire, pos: Point) -> bool {
-    if wire
-        .points
+fn drawn_wire_has_endpoint_at(wire: &DrawnWire, pos: Point) -> bool {
+    wire.points
         .iter()
         .any(|pt| pt.distance(pos) <= WIRE_ENDPOINT_SNAP)
-    {
-        return true;
-    }
-    wire.points
-        .windows(2)
-        .any(|seg| pcbcraft_geom::point_segment(pos, seg[0], seg[1]) <= 1e-4)
 }
 
 fn clear_pin_assignment(p: &mut Project, pin: &PinRef) {
@@ -591,6 +583,51 @@ mod tests {
             u2_pin1.net,
             Some(net),
             "a label on the pin still shows it on the net after the wire end moves away"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reconnecting_a_wire_end_away_keeps_the_pin_when_a_junction_still_ties_it() -> Result<(), Error>
+    {
+        let mut s = Session::default();
+        build(&mut s)?;
+        let u1 = s.project.components[0].id;
+        let u2 = s.project.components[1].id;
+        let wire_id = draw_between(&mut s, u1, u2)?;
+        let u2_pin1_ref = PinRef {
+            component: u2,
+            pin: "1".to_string(),
+            unit: None,
+        };
+        let net = s
+            .project
+            .pin(&u2_pin1_ref)
+            .ok_or_else(|| Error::Invalid("no pin".into()))?
+            .net
+            .ok_or_else(|| Error::Invalid("pin should be on a net".into()))?;
+        let at_pin = s
+            .project
+            .pin_position(&u2_pin1_ref)
+            .ok_or_else(|| Error::Invalid("pin has no position".into()))?;
+        s.execute(
+            "label.place",
+            json!({"kind":"junction","net":net,"position":{"x":at_pin.x,"y":at_pin.y}}),
+            None,
+        )?;
+        s.execute(
+            "wire.reconnect_end",
+            json!({"id":wire_id,"end":"end","pin":{"component":u2,"pin":"2"}}),
+            None,
+        )?;
+        let u2_pin1 = s
+            .project
+            .pin(&u2_pin1_ref)
+            .ok_or_else(|| Error::Invalid("no pin".into()))?;
+        assert_eq!(
+            u2_pin1.net,
+            Some(net),
+            "a junction on the pin still shows it on the net after the wire end moves away"
         );
         Ok(())
     }
