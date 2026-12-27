@@ -3186,7 +3186,7 @@ fn row_item(
 ///
 /// # Dependencies
 /// - crates/ui-egui/src/ui_kit/menu.rs (`Menu`, `Item`).
-/// - crates/text/strings/en.txt (`tree.menu.*`).
+/// - crates/text/strings/en.json (`tree.menu.*`).
 ///
 /// # Do not
 /// - Call an action from here; return the row and let `run_row_act` do it.
@@ -3810,7 +3810,7 @@ fn toggle(view: &mut TreeView, key: &str) {
 ///   `every_row_kind_explains_itself` walks a full tree to prove there is none.
 ///
 /// # Dependencies
-/// - `crates/text/strings/en.txt` holds the `tree.explain.*` strings.
+/// - `crates/text/strings/en.json` holds the `tree.explain.*` strings.
 ///
 /// # Do not
 /// - Describe the click action here; the action hints live on the controls.
