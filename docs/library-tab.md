@@ -100,7 +100,8 @@ closed, so the part list stays in view; click a card title to open it.
 ## Searching distributors
 
 With a key stored, the part search in the dock also asks that distributor. Its cards are listed first
-and name it as their source, with stock and the first price break.
+and name it as their source, with stock and the first price break. Every part in an answer has its
+own card.
 
 - With no key stored the dock builds no distributor source and shows no error.
 - Answers are kept on disk in the app's own cache folder, each with the date it was taken, and the
@@ -186,8 +187,8 @@ A Reflow oven records its soldering area (the work area), rated power, top tempe
 In Manufacture, the Pick and place file row has a Machine dropdown fed by the library. Write job file is available when the machine's declared output dialect has a writer; it does not depend on a machine name. The commands behind all of this are `machine.library_list`, `machine.add`, `machine.install`, `machine.duplicate`, `machine.update_from_library`, `machine.library_save`, `machine.library_hide` and `machine.library_remove`; the job file command is `placement_job.export` (`placement_yy1.export` still works for one release).
 
 
-## Add a downloaded file
+## Add downloaded file
 
-Some sites do not allow apps to fetch their files. Download the symbol or footprint file yourself, open the Library tab of the left aside, and drop the file there. The file joins the project library with the licence note shown under "Add a downloaded file" (change it before dropping if you wish), and one undo removes it. PCBCraft contacts no provider.
+Some sites do not allow apps to fetch their files. Download the symbol or footprint file yourself, open the Library tab of the left aside, and drop the file there. The file joins the project library with the licence note shown under "Add downloaded file" (change it before dropping if you wish), and one undo removes it. PCBCraft contacts no provider.
 
 From a command, `library.import_symbol_file` and `library.import_footprint_file` take `path` or `text` (the file contents, at most 8 MiB) and an optional `notice`.
