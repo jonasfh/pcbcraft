@@ -388,10 +388,10 @@ fn operation_rows(ui: &mut egui::Ui, op: &mut LaserOperation) {
             .num_columns(2)
             .spacing([8.0, 4.0])
             .show(ui, |ui| {
-                let mut row = |ui: &mut egui::Ui,
-                               key: &str,
-                               value: &mut f64,
-                               range: (&str, f64, f64, f64, usize)| {
+                let row = |ui: &mut egui::Ui,
+                           key: &str,
+                           value: &mut f64,
+                           range: (&str, f64, f64, f64, usize)| {
                     let name = pcbcraft_text::lookup(&format!("laser.field.{key}"), &[]);
                     ui.label(&name);
                     let salt = ("laser-field", before.name.clone(), key.to_owned());
