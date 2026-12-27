@@ -90,6 +90,7 @@ mod parts_table_variant;
 mod path_chooser;
 mod placement_machine_ui;
 mod plot_viewer;
+mod plugins_panel;
 mod pour_panel;
 mod preferences;
 pub mod presence_bar;
@@ -1019,6 +1020,9 @@ struct Preferences {
     /// `installed`, `online`).
     #[serde(default)]
     library_sources_off: Vec<String>,
+    /// Local folder scanned for data-only plugin manifests (one subfolder per plugin).
+    #[serde(default)]
+    plugin_root: String,
     /// Show vendor and marketplace features; off hides every such control.
     #[serde(default)]
     vendor_integrations_enabled: bool,
@@ -1102,6 +1106,7 @@ impl Default for Preferences {
             board_grid_mm: default_board_grid_mm(),
             number_format: 0,
             library_sources_off: Vec::new(),
+            plugin_root: String::new(),
             vendor_integrations_enabled: false,
         }
     }
@@ -1426,6 +1431,7 @@ pub struct App {
     /// Tree path of the layer row that is picked and lit on the canvas; the rest dims.
     layer_lit: Option<String>,
     make_dir: String,
+    plugins_ui: plugins_panel::State,
     rule_draft: Option<(pcbcraft_doc::Id, f64, f64)>,
     class_pick: Option<String>,
     build_note: Option<(String, String)>,
@@ -2323,6 +2329,7 @@ impl App {
             focus_layer: None,
             layer_lit: None,
             make_dir: String::new(),
+            plugins_ui: plugins_panel::State::default(),
             rule_draft: None,
             class_pick: None,
             build_note: None,
@@ -2649,6 +2656,7 @@ impl App {
         }
     }
     fn refresh(&mut self) {
+        self.library.refuse_installed_roots = self.browser;
         self.poll_board_check();
         let mut autosave = self.autosave.take();
         let saved = self.saved_revision;
@@ -3663,7 +3671,6 @@ impl App {
                 self.shortcuts_open = false;
                 self.binding_capture = None;
                 self.canvas_menu = None;
-                self.edit.measure = None;
                 self.edit.box_from = None;
                 self.edit.box_to = None;
             }
@@ -8034,8 +8041,11 @@ impl App {
         brand::about_window(ui, &mut self.about_open, about_muted);
         self.array_window(ui.ctx());
         self.file_dialog_window(ui.ctx());
+        let chooser_was_open = self.chooser_open();
         if let Some(pick) = self.chooser_window(ui.ctx()) {
             self.chooser_done(ui.ctx(), pick);
+        } else if chooser_was_open && !self.chooser_open() {
+            self.library_export_cancel();
         }
         self.project_settings_window(ui.ctx());
         self.preferences_window(ui.ctx());
@@ -8591,6 +8601,7 @@ impl App {
             muted,
             accent,
         );
+        self.dismiss_unused_measures();
         self.capture(&ctx);
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
     }
@@ -8809,9 +8820,9 @@ mod tests {
         }
         Ok(false)
     }
-    /// The visible loop a newcomer follows: type a folder, press Add folder,
-    /// watch its collections appear, select one, press Remove source, and
-    /// watch both the list and the remembered config forget it.
+    /// The visible loop a newcomer follows: choose a folder, watch its collections
+    /// appear, select one, press Remove source, and watch both the list and the
+    /// remembered config forget it.
     fn source_round_trip(config: &pcbcraft_engine::user_config::UserConfig) -> Result<(), String> {
         let file = config.file("library-sources.json")?;
         let shared = e2e::support::session_with(config);
@@ -8829,20 +8840,12 @@ mod tests {
         .map_err(|e| format!("fixture shelf missing: {e}"))?
         .to_string_lossy()
         .into_owned();
-        type_into(
-            &ctx,
-            &mut app,
-            "textinput:Folder to add as a library source",
-            &shelf,
-        )?;
-        let mut added = false;
-        for _ in 0..12 {
-            authoring::tests::tap(&ctx, &mut app, "Add folder")?;
-            if waits_until(&ctx, &mut app, |app| app.library.notice.contains("Added")) {
-                added = true;
-                break;
-            }
-        }
+        e2e::support::tap_id(&ctx, &mut app, "button:Choose folder")?;
+        e2e::support::type_into(&ctx, &mut app, "textinput:Folder path", &shelf)?;
+        e2e::support::tap_id(&ctx, &mut app, "button:Go")?;
+        e2e::support::tap_id(&ctx, &mut app, "button:Add this folder")?;
+        let added =
+            e2e::support::waits_until(&ctx, &mut app, |app| app.library.notice.contains("Added"));
         assert!(
             added,
             "adding the folder reports back: {}",
