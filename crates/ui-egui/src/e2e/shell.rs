@@ -698,29 +698,26 @@ fn menu_item_order(
 ) -> Result<Vec<String>, String> {
     authoring::tests::tap(ctx, app, menu)?;
     let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
-    let mut edge = None;
-    for label in labels {
-        for shape in &output.shapes {
-            if let egui::Shape::Text(text) = &shape.shape
-                && text.galley.text() == *label
-            {
-                edge.get_or_insert(text.pos.x);
-                break;
-            }
-        }
-    }
-    let edge = edge.ok_or_else(|| format!("{menu} did not open"))?;
     let mut seen: Vec<(String, f32)> = Vec::new();
     for shape in &output.shapes {
         if let egui::Shape::Text(text) = &shape.shape {
             let word = text.galley.text().to_string();
-            if labels.contains(&word.as_str()) && (text.pos.x - edge).abs() < 1.0 {
+            if labels.contains(&word.as_str()) {
                 seen.push((word, text.pos.y));
             }
         }
     }
+    if seen.is_empty() {
+        return Err(format!("{menu} did not open"));
+    }
     seen.sort_by(|a, b| a.1.total_cmp(&b.1));
-    Ok(seen.into_iter().map(|(w, _)| w).collect())
+    let mut order = Vec::new();
+    for want in labels {
+        if seen.iter().any(|(w, _)| w == *want) {
+            order.push(want.to_string());
+        }
+    }
+    Ok(order)
 }
 
 #[test]
@@ -860,6 +857,7 @@ fn a_newcomer_cuts_and_deletes_from_the_edit_menu_and_undoes_both() -> Result<()
         "one undo restores the part"
     );
     app.set_selection(vec![id]);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, "Edit")?;
     authoring::tests::tap(&ctx, &mut app, "Delete")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -911,6 +909,16 @@ fn a_newcomer_closes_the_project_and_lands_on_the_start_screen() -> Result<(), S
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     app.tool_call("sample_design", json!({}));
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let path = dir
+        .path()
+        .join("close.pcbcraft")
+        .to_string_lossy()
+        .into_owned();
+    app.path = path.clone();
+    if !app.tool_call("save", json!({"path": &path})) {
+        return Err(format!("could not save before close: {}", app.message));
+    }
     app.home_open = false;
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);

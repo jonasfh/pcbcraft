@@ -416,10 +416,14 @@ impl App {
                 if !enabled {
                     ui.disable();
                 }
+                let row_w = ui.available_width();
                 let button = ui.add(
                     egui::Button::new(label)
                         .frame(false)
-                        .min_size(egui::vec2(0.0, row_h)),
+                        .min_size(egui::vec2(
+                            row_w.max(crate::targets::MIN_TARGET),
+                            row_h,
+                        )),
                 );
                 row = Some(
                     button
@@ -429,11 +433,7 @@ impl App {
                 if !shortcut.is_empty() {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_space(crate::ui_kit::menu::PAD);
-                        ui.label(
-                            egui::RichText::new(shortcut)
-                                .font(egui::FontId::monospace(11.0))
-                                .color(muted),
-                        );
+                        ui.label(crate::fonts::mono(shortcut).color(muted));
                     });
                 }
             },
