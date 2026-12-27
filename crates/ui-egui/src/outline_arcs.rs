@@ -214,6 +214,7 @@ impl App {
         painter: &egui::Painter,
         rect: Rect,
         camera: Camera,
+        cursor: Option<Point>,
     ) {
         // The handles are board geometry. The sheet shares this canvas, so they must not show there.
         if self.tab != Tab::Pcb || !self.board_edge_shown() {
@@ -227,12 +228,16 @@ impl App {
         let n = points.len();
         let accent = self.accent();
         let stroke = Stroke::new(1.5, accent);
-        for i in 0..n {
-            let selected = self.outline_ui.segment == Some(i);
-            if selected {
-                let edge = edge_screen_points(points, arcs, i, camera, rect);
-                painter.add(egui::Shape::line(edge, Stroke::new(2.5, accent)));
-            }
+        let hovered = cursor.and_then(|at| {
+            pick_at(points, arcs, at, camera.zoom).and_then(|hit| match hit {
+                OutlineHit::Segment(i) => Some(i),
+                _ => None,
+            })
+        });
+        let lit = [hovered, self.outline_ui.side()];
+        for side in lit.into_iter().flatten() {
+            let edge = edge_screen_points(points, arcs, side, camera, rect);
+            painter.add(egui::Shape::line(edge, Stroke::new(3.0, accent)));
         }
         // Corners are squares; curve markers are round, filled once curved.
         #[allow(clippy::needless_range_loop)]

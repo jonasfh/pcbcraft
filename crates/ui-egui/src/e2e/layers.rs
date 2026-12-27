@@ -348,7 +348,7 @@ fn outline_handle_circles(app: &App) -> usize {
             egui::CentralPanel::default().show(root_ui, |ui| {
                 let rect = ui.max_rect();
                 let painter = ui.painter().clone();
-                app.paint_outline_handles(&painter, rect, app.pcb);
+                app.paint_outline_handles(&painter, rect, app.pcb, None);
             });
         },
     );

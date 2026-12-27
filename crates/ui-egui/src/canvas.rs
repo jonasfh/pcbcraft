@@ -1216,7 +1216,7 @@ impl App {
         self.paint_route_drag(ui, &painter, rect, camera, cursor);
         self.paint_canvas_refusal(&painter, rect, camera, cursor);
         self.paint_layer_shapes(&painter, rect, camera, &self.project);
-        self.paint_outline_handles(&painter, rect, camera);
+        self.paint_outline_handles(&painter, rect, camera, cursor);
         self.paint_cutout_overlay(&painter, rect, camera, cursor);
         self.shape_hover(&response, cursor, camera.zoom);
         self.shape_keys(ui.ctx());

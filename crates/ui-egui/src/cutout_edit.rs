@@ -29,6 +29,15 @@ pub(crate) enum CutoutKind {
     Freehand,
 }
 
+/// User-visible text for a failed `remove_corner` from the doc layer.
+pub(crate) fn corner_remove_message(err: &str) -> String {
+    match err {
+        "a shape needs at least three corners" => t!("shape.corner.too_few"),
+        "that would make the shape cross itself" => t!("shape.side.crosses"),
+        other => other.to_owned(),
+    }
+}
+
 /// The part of a selected shape under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CutoutHandle {
@@ -275,7 +284,7 @@ impl App {
                     self.cutout_ui.picked = None;
                     self.store_shape(&shape, &points, &arcs);
                 }
-                Err(_) => self.message = t!("shape.corner.too_few"),
+                Err(err) => self.message = corner_remove_message(&err),
             }
             return true;
         }
