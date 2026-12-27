@@ -370,6 +370,12 @@ mod tests {
         }
     }
 
+    fn part_save_result_target(out: &Value) -> Option<&str> {
+        out.get("result")
+            .and_then(|v| v.get("target"))
+            .and_then(|v| v.as_str())
+    }
+
     fn sample_symbol() -> SymbolDefinition {
         SymbolDefinition {
             name: "SaveMe".into(),
@@ -467,12 +473,9 @@ mod tests {
         let path = sidecar_path
             .to_str()
             .ok_or_else(|| Error::Invalid("path".into()))?;
-        let reloaded = crate::library::read_tool(
-            &config,
-            "library.read_part_sidecar",
-            &json!({"path": path}),
-        )
-        .map_err(Error::Invalid)?;
+        let reloaded =
+            crate::library::read_tool(&config, "library.read_part_sidecar", &json!({"path": path}))
+                .map_err(Error::Invalid)?;
         let loaded: PartSidecar = serde_json::from_value(
             reloaded
                 .get("sidecar")
@@ -548,9 +551,7 @@ mod tests {
         }
         let config = UserConfig::in_folder(_dir.path.join("config"));
         for (path, role) in [(&personal, "personal"), (&shared, "shared")] {
-            let path_str = path
-                .to_str()
-                .ok_or_else(|| Error::Invalid("path".into()))?;
+            let path_str = path.to_str().ok_or_else(|| Error::Invalid("path".into()))?;
             add_folder(&config, path_str, None).map_err(Error::Invalid)?;
             set_source_role(&config, path_str, Some(role)).map_err(Error::Invalid)?;
         }
@@ -585,25 +586,12 @@ mod tests {
             None,
         )?;
 
-        let target_field = |out: &Value| {
-            out.get("result")
-                .and_then(|v| v.get("target"))
-                .and_then(|v| v.as_str())
-        };
         let project = s.execute("part.save", json!({"id": id, "target": "project"}), None)?;
-        assert_eq!(target_field(&project), Some("project"));
-        let personal_out = s.execute(
-            "part.save",
-            json!({"id": id, "target": "personal"}),
-            None,
-        )?;
-        assert_eq!(target_field(&personal_out), Some("personal"));
-        let shared_out = s.execute(
-            "part.save",
-            json!({"id": id, "target": "shared"}),
-            None,
-        )?;
-        assert_eq!(target_field(&shared_out), Some("shared"));
+        assert_eq!(part_save_result_target(&project), Some("project"));
+        let personal_out = s.execute("part.save", json!({"id": id, "target": "personal"}), None)?;
+        assert_eq!(part_save_result_target(&personal_out), Some("personal"));
+        let shared_out = s.execute("part.save", json!({"id": id, "target": "shared"}), None)?;
+        assert_eq!(part_save_result_target(&shared_out), Some("shared"));
         Ok(())
     }
 
