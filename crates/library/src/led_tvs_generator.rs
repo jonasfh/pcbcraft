@@ -2,7 +2,7 @@
 //!
 //! # Rules
 //! - Chip LEDs use the same imperial sizes as chip passives: 0402, 0603, 0805, 1206.
-//! - TVS parts use SOD land patterns with fixed body sizes per package code.
+//! - TVS parts use the `sod_tvs` land pattern with explicit pad pitch per package code.
 //! - Pinouts are chosen by name; symbol pin numbers always match their footprint pads.
 //! - Ratings are stored as entered; nothing is guessed.
 //!
@@ -209,7 +209,7 @@ pub fn generate_tvs(
         row_spacing: land.pad_width,
         ..LandPatternParams::default()
     };
-    let mut footprint = generate_footprint("sod", LandPatternDensity::Nominal, &params)?;
+    let mut footprint = generate_footprint("sod_tvs", LandPatternDensity::Nominal, &params)?;
     footprint.name.clone_from(&generic_name);
     if topology == TvsTopology::OneWay {
         apply_cathode_mark(&mut footprint, pinout.cathode_pad)?;
@@ -627,10 +627,14 @@ mod tests {
 
     #[test]
     fn each_tvs_package_uses_its_named_land_pattern() -> Result<(), String> {
-        for package in TVS_PACKAGES {
-            let land = tvs_land(package)?;
+        // Nominal lands from package outline drawings (millimetres, pad centres on the x axis).
+        const EXPECTED: [(&str, f64, f64, f64); 3] = [
+            ("SOD-323", 1.05, 0.8, 0.7),
+            ("SOD-123", 1.4, 1.0, 0.65),
+            ("SMA", 2.3, 2.0, 2.2),
+        ];
+        for (package, half, pad_l, pad_w) in EXPECTED {
             let part = generate_tvs(5.0, TvsTopology::OneWay, package, POLAR_PINOUTS[0].id)?;
-            let half = land.pad_pitch / 2.0;
             for (number, expected_x) in [("1", -half), ("2", half)] {
                 let pad = part
                     .footprint
@@ -640,16 +644,14 @@ mod tests {
                     .ok_or("pad missing")?;
                 if (pad.position.x - expected_x).abs() > 1e-6 {
                     return Err(format!(
-                        "{} pad {number} at {} expected {expected_x}",
-                        package, pad.position.x
+                        "{package} pad {number} at {} expected {expected_x}",
+                        pad.position.x
                     ));
                 }
-                if (pad.size.x - land.pad_length).abs() > 1e-6
-                    || (pad.size.y - land.pad_width).abs() > 1e-6
-                {
+                if (pad.size.x - pad_l).abs() > 1e-6 || (pad.size.y - pad_w).abs() > 1e-6 {
                     return Err(format!(
-                        "{} pad {number} size {:?} expected {} x {}",
-                        package, pad.size, land.pad_length, land.pad_width
+                        "{package} pad {number} size {:?} expected {pad_l} x {pad_w}",
+                        pad.size
                     ));
                 }
             }
