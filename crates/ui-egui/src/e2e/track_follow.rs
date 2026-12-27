@@ -91,9 +91,7 @@ fn drawn(ctx: &egui::Context, app: &mut App, word: &str) -> Vec<egui::Pos2> {
         .shapes
         .iter()
         .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(text)
-                if text.galley.text() == word && canvas.contains(text.pos) =>
-            {
+            egui::Shape::Text(text) if text.galley.text() == word && canvas.contains(text.pos) => {
                 Some(text.pos)
             }
             _ => None,
@@ -159,10 +157,17 @@ fn a_newcomer_sees_every_picked_part_and_its_tracks_move_while_dragging() -> Res
     let before = drawn(&ctx, &mut app, "R1");
     assert!(!before.is_empty(), "R1 is drawn");
     let from = part_at(&app, 10)?;
-    hold_drag(&ctx, &mut app, from, Point::new(from.x + 8.0, from.y + 10.0));
+    hold_drag(
+        &ctx,
+        &mut app,
+        from,
+        Point::new(from.x + 8.0, from.y + 10.0),
+    );
     let during = drawn(&ctx, &mut app, "R1");
     assert!(
-        during.iter().all(|p| before.iter().all(|q| p.distance(*q) > 10.0)),
+        during
+            .iter()
+            .all(|p| before.iter().all(|q| p.distance(*q) > 10.0)),
         "the part that is not under the pointer moves too: {before:?} {during:?}"
     );
     let view = app.drag_view().ok_or("a drag is shown")?;
@@ -171,7 +176,9 @@ fn a_newcomer_sees_every_picked_part_and_its_tracks_move_while_dragging() -> Res
     key(&ctx, &mut app, egui::Key::Escape);
     let after = drawn(&ctx, &mut app, "R1");
     assert!(
-        after.iter().all(|p| before.iter().any(|q| p.distance(*q) < 1.0)),
+        after
+            .iter()
+            .all(|p| before.iter().any(|q| p.distance(*q) < 1.0)),
         "Escape puts them back: {before:?} {after:?}"
     );
     assert_eq!(app.project.board, was);
@@ -215,7 +222,9 @@ fn a_newcomer_sees_every_picked_symbol_and_its_wires_move_while_dragging() -> Re
     hold_drag(&ctx, &mut app, from, Point::new(from.x, from.y + 10.0));
     let during = drawn(&ctx, &mut app, "R1");
     assert!(
-        during.iter().all(|p| before.iter().all(|q| p.distance(*q) > 10.0)),
+        during
+            .iter()
+            .all(|p| before.iter().all(|q| p.distance(*q) > 10.0)),
         "the symbol that is not under the pointer moves too: {before:?} {during:?}"
     );
     let view = app.drag_view().ok_or("a drag is shown")?;
@@ -224,7 +233,9 @@ fn a_newcomer_sees_every_picked_symbol_and_its_wires_move_while_dragging() -> Re
     key(&ctx, &mut app, egui::Key::Escape);
     let after = drawn(&ctx, &mut app, "R1");
     assert!(
-        after.iter().all(|p| before.iter().any(|q| p.distance(*q) < 1.0)),
+        after
+            .iter()
+            .all(|p| before.iter().any(|q| p.distance(*q) < 1.0)),
         "Escape puts them back: {before:?} {after:?}"
     );
     assert_eq!(app.project.drawn_wires, wires);

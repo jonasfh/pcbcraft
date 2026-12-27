@@ -153,12 +153,10 @@ impl Motion {
 
     /// True when both motions carry every point to the same place.
     fn same(&self, other: &Self) -> bool {
-        [(0.0, 0.0), (10.0, 0.0), (0.0, 10.0)]
-            .iter()
-            .all(|(x, y)| {
-                let q = Point::new(*x, *y);
-                self.map(q).distance(other.map(q)) < 1e-6
-            })
+        [(0.0, 0.0), (10.0, 0.0), (0.0, 10.0)].iter().all(|(x, y)| {
+            let q = Point::new(*x, *y);
+            self.map(q).distance(other.map(q)) < 1e-6
+        })
     }
 }
 
@@ -450,9 +448,8 @@ impl Pass<'_> {
                             && layers.contains(&other.layer)
                             && ends(other).iter().any(|e| {
                                 e.distance(end) < JOIN
-                                    || via.is_some_and(|v| {
-                                        e.distance(v.position) <= v.diameter / 2.0
-                                    })
+                                    || via
+                                        .is_some_and(|v| e.distance(v.position) <= v.diameter / 2.0)
                             });
                         if !meets {
                             continue;
@@ -508,10 +505,7 @@ impl Pass<'_> {
 
     /// Move the vias that sit in a moved pad. Returns what has to follow them,
     /// and the stubs owed by locked vias, which stay.
-    fn move_vias(
-        &mut self,
-        untouched: &BTreeSet<Id>,
-    ) -> (Vec<Attachment>, Vec<(Attachment, f64)>) {
+    fn move_vias(&mut self, untouched: &BTreeSet<Id>) -> (Vec<Attachment>, Vec<(Attachment, f64)>) {
         let mut attachments = vec![];
         let mut stubs = vec![];
         let vias: Vec<Via> = self
@@ -598,9 +592,9 @@ impl Pass<'_> {
                 if pad.was.layers != pad.now.layers {
                     to = pad.now.center;
                 }
-                let known = out.iter().any(|a| {
-                    a.net == t.net && a.layer == t.layer && a.from.distance(end) < JOIN
-                });
+                let known = out
+                    .iter()
+                    .any(|a| a.net == t.net && a.layer == t.layer && a.from.distance(end) < JOIN);
                 if to.distance(end) >= JOIN && !known {
                     out.push(Attachment {
                         from: end,
@@ -867,14 +861,7 @@ impl Pass<'_> {
         }
     }
 
-    fn clean(
-        &self,
-        path: &[Point],
-        net: Id,
-        layer: Layer,
-        width: f64,
-        keep_clear: bool,
-    ) -> bool {
+    fn clean(&self, path: &[Point], net: Id, layer: Layer, width: f64, keep_clear: bool) -> bool {
         let (Some(&a), Some(&b)) = (path.first(), path.last()) else {
             return true;
         };
@@ -913,9 +900,8 @@ impl Pass<'_> {
                 continue;
             };
             for layer in &m.was.layers {
-                let on = |t: &&Track| {
-                    self.eligible.contains(&t.id) && t.net == net && t.layer == *layer
-                };
+                let on =
+                    |t: &&Track| self.eligible.contains(&t.id) && t.net == net && t.layer == *layer;
                 let through = self.p.board.tracks.iter().filter(on).find(|t| {
                     t.arc.is_none()
                         && ends(t).iter().all(|e| m.was.distance(*e) > t.width / 2.0)
@@ -926,8 +912,7 @@ impl Pass<'_> {
                     continue;
                 };
                 let (dx, dy) = (t.end.x - t.start.x, t.end.y - t.start.y);
-                let along = ((m.was.center.x - t.start.x) * dx
-                    + (m.was.center.y - t.start.y) * dy)
+                let along = ((m.was.center.x - t.start.x) * dx + (m.was.center.y - t.start.y) * dy)
                     / (dx * dx + dy * dy).max(1e-12);
                 let along = along.clamp(0.0, 1.0);
                 owed.push((
@@ -1238,7 +1223,11 @@ mod tests {
         move_j1(&mut s)?;
         assert!(was.iter().all(|t| s.project.board.tracks.contains(t)));
         let vcc = net(&s, "VCC")?;
-        assert!(!open_nets(&s).contains(&vcc), "{:?}", s.project.board.tracks);
+        assert!(
+            !open_nets(&s).contains(&vcc),
+            "{:?}",
+            s.project.board.tracks
+        );
         Ok(())
     }
 
@@ -1284,7 +1273,9 @@ mod tests {
         let result = move_j1(&mut s)?;
         assert_eq!(s.project.board.tracks, was);
         assert!(
-            result["unfollowed"].as_array().is_some_and(|a| !a.is_empty()),
+            result["unfollowed"]
+                .as_array()
+                .is_some_and(|a| !a.is_empty()),
             "{result}"
         );
         Ok(())
