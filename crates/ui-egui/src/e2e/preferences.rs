@@ -513,25 +513,32 @@ fn a_newcomer_adds_a_library_source_in_preferences() -> Result<(), String> {
     )
     .map(|p| p.to_string_lossy().into_owned())
     .map_err(|e| format!("fixture shelf missing: {e}"))?;
-    let (ctx, mut app) = board();
+    let (config, folder) = private_config("prefs-add-source")?;
+    let shared = session_with(&config);
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     open_tab(&ctx, &mut app, "Libraries")?;
     let ready = waits_until(&ctx, &mut app, |app| {
         app.library.sources.is_some() && app.library.pending.is_none()
     });
     if !ready {
+        let _ = std::fs::remove_dir_all(&folder);
         return Err("the sources list never arrived".into());
     }
-    type_into(
-        &ctx,
-        &mut app,
-        "textinput:Folder to add as a library source",
-        &shelf,
-    )?;
+    tap_id(&ctx, &mut app, "button:Choose folder")?;
+    type_into(&ctx, &mut app, "textinput:Folder path", &shelf)?;
+    tap_id(&ctx, &mut app, "button:Go")?;
+    tap_id(&ctx, &mut app, "button:Add this folder")?;
     let listed = waits_until(&ctx, &mut app, |app| {
-        app.library_source_rows()
-            .iter()
-            .any(|r| r.folder.as_deref().is_some_and(|f| f.starts_with(&shelf)))
+        app.library.pending.is_none()
+            && app
+                .library_source_rows()
+                .iter()
+                .any(|r| r.folder.as_deref().is_some_and(|f| f.starts_with(&shelf)))
     });
+    let _ = std::fs::remove_dir_all(folder);
     if listed {
         Ok(())
     } else {
