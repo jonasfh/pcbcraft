@@ -10649,12 +10649,12 @@ mod tests {
                 while end < bytes.len() && bytes[end].is_ascii_digit() {
                     end += 1;
                 }
-                if end > start {
-                    if let Ok(id) = body[start..end].parse::<u32>() {
-                        let next = bytes.get(end).copied();
-                        if matches!(next, Some(b',') | Some(b')')) {
-                            refs.push(id);
-                        }
+                if end > start
+                    && let Ok(id) = body[start..end].parse::<u32>()
+                {
+                    let next = bytes.get(end).copied();
+                    if matches!(next, Some(b',') | Some(b')')) {
+                        refs.push(id);
                     }
                 }
                 index = end;
