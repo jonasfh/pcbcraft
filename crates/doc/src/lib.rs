@@ -5609,7 +5609,7 @@ impl Project {
             local
                 .iter()
                 .map(|corner| {
-                    footprint.place(corner)
+                    footprint.place(*corner)
                 })
                 .collect(),
         )

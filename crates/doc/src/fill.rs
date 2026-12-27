@@ -941,7 +941,7 @@ fn rule_area_keepout_piece(project: &Project, area: &RuleArea) -> Option<Piece> 
         corners
             .iter()
             .map(|corner| {
-                footprint.place(corner)
+                footprint.place(*corner)
             })
             .collect()
     } else {
