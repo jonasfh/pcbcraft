@@ -10,9 +10,7 @@
 //! - crates/doc/src/outline.rs
 //! - crates/geom/src/lib.rs
 
-use crate::{
-    Id, flatten_outline, outline_area, outline_extent, validate_outline_arcs,
-};
+use crate::{Id, flatten_outline, outline_area, outline_extent, validate_outline_arcs};
 use pcbcraft_geom::{
     Point, point_in_polygon, point_segment, polygon_edges, polygon_is_simple, positive,
     segment_distance,
@@ -132,9 +130,7 @@ impl Cutout {
                 Point::new(center.x - radius, center.y - radius),
                 Point::new(center.x + radius, center.y + radius),
             ),
-            CutoutShape::Path { points, arcs } => {
-                outline_extent(points, arcs).unwrap_or_default()
-            }
+            CutoutShape::Path { points, arcs } => outline_extent(points, arcs).unwrap_or_default(),
         }
     }
 
@@ -194,11 +190,9 @@ impl Cutout {
     pub fn edge_distance(&self, point: Point) -> f64 {
         match self.shape {
             CutoutShape::Circle { center, radius } => (point.distance(center) - radius).abs(),
-            CutoutShape::Path { .. } => {
-                polygon_edges(&self.ring(CUTOUT_CHORD_ERROR))
-                    .map(|(a, b)| point_segment(point, a, b))
-                    .fold(f64::INFINITY, f64::min)
-            }
+            CutoutShape::Path { .. } => polygon_edges(&self.ring(CUTOUT_CHORD_ERROR))
+                .map(|(a, b)| point_segment(point, a, b))
+                .fold(f64::INFINITY, f64::min),
         }
     }
 

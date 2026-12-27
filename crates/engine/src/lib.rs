@@ -15,9 +15,9 @@ mod authoring;
 mod backdrill;
 mod bus_entry;
 mod calc;
-mod cutout;
 pub mod collab;
 pub mod compliance_lists;
+mod cutout;
 mod datasheet_annotations;
 mod datasheet_extract;
 pub mod design_document;
@@ -38695,7 +38695,10 @@ mod tests {
             json!({"id":hole,"radius":12.0}),
             None,
         )?;
-        assert_eq!(s.project.board.cutouts[0].as_circle().map(|c| c.1), Some(12.0));
+        assert_eq!(
+            s.project.board.cutouts[0].as_circle().map(|c| c.1),
+            Some(12.0)
+        );
         assert_eq!(tight(&s)?, 1, "a bigger hole reaches the copper again");
         assert!(s.project.validate().is_ok());
         let before = s.inspect();
@@ -38723,12 +38726,16 @@ mod tests {
             assert!(s.execute("board.cutout.resize", params, None).is_err());
         }
         assert_eq!(
-            s.project.board.cutouts[0].as_circle().map(|c| c.1), Some(12.0),
+            s.project.board.cutouts[0].as_circle().map(|c| c.1),
+            Some(12.0),
             "the corner cutout stays where it was"
         );
         assert_eq!(s.inspect(), before, "rejections change nothing");
         s.undo()?;
-        assert_eq!(s.project.board.cutouts[0].as_circle().map(|c| c.1), Some(1.6));
+        assert_eq!(
+            s.project.board.cutouts[0].as_circle().map(|c| c.1),
+            Some(1.6)
+        );
         Ok(())
     }
     #[test]

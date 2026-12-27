@@ -90,11 +90,7 @@ pub(crate) fn view_of(board: &Board) -> ShapeView {
     ShapeView {
         path,
         corners: count,
-        cutouts: board
-            .cutouts
-            .iter()
-            .map(|c| c.ring(ARC_ERROR_MM))
-            .collect(),
+        cutouts: board.cutouts.iter().map(|c| c.ring(ARC_ERROR_MM)).collect(),
         holes: board
             .holes
             .iter()
@@ -185,7 +181,12 @@ pub(crate) fn paint_shape(painter: &Painter, rect: Rect, view: &ShapeView, look:
 
 /// Fill a simple polygon that may be concave: `ring` in board units gives the
 /// triangles, `screen` the same corners on screen.
-pub(crate) fn fill_concave(painter: &egui::Painter, ring: &[Point], screen: &[Pos2], color: Color32) {
+pub(crate) fn fill_concave(
+    painter: &egui::Painter,
+    ring: &[Point],
+    screen: &[Pos2],
+    color: Color32,
+) {
     let mut mesh = egui::Mesh::default();
     for point in screen {
         mesh.colored_vertex(*point, color);

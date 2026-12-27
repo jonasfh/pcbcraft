@@ -98,7 +98,10 @@ fn fab_bundle_project() -> Result<Project, String> {
         pour: None,
         preserved: Default::default(),
     });
-    project.board.cutouts.push(pcbcraft_doc::Cutout::circle(6, Point::new(46.0, 20.0), 2.0));
+    project
+        .board
+        .cutouts
+        .push(pcbcraft_doc::Cutout::circle(6, Point::new(46.0, 20.0), 2.0));
     let through_pad = pcbcraft_doc::Pad {
         number: "1".into(),
         offset: Point::new(0.0, 0.0),
