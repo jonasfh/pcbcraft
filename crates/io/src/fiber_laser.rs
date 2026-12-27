@@ -1380,13 +1380,9 @@ mod tests {
             .collect();
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/fiber_laser_two_sided.golden");
-        if pcbcraft_testkit::blessing() {
-            return std::fs::write(&path, &actual).map_err(|e| e.to_string());
-        }
-        let golden = std::fs::read_to_string(&path).unwrap_or_default();
-        if golden != actual {
+        if let Err(err) = pcbcraft_testkit::check_golden(&path, &actual) {
             return Err(format!(
-                "laser package differs from the golden file, actual follows\n<<<GOLDEN\n{actual}GOLDEN>>>"
+                "{err}\nactual output for review\n<<<GOLDEN\n{actual}GOLDEN>>>"
             ));
         }
         Ok(())
