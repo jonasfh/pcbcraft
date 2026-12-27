@@ -32,14 +32,30 @@ fn write_temp_step() -> Result<(tempfile::TempDir, PathBuf), String> {
     Ok((dir, path))
 }
 
-fn upsert_blank_footprint(s: &mut Session, name: &str) -> Result<(), Error> {
+fn smd_pad(number: &str, x: f64) -> serde_json::Value {
+    json!({
+        "number": number,
+        "pad_type": "smd",
+        "shape": "rect",
+        "position": {"x": x, "y": 0.0},
+        "rotation": 0.0,
+        "size": {"x": 1.0, "y": 1.2},
+        "layers": ["F.Cu", "F.Mask", "F.Paste"],
+        "drill": null,
+        "roundrect_ratio": null,
+        "raw_source": ""
+    })
+}
+
+/// A two-pad footprint, so it can be assigned to a resistor.
+fn upsert_footprint(s: &mut Session, name: &str) -> Result<(), Error> {
     s.execute(
         "library.footprint.upsert",
         json!({"definition": {
             "name": name,
             "description": "",
             "keywords": "",
-            "pads": [],
+            "pads": [smd_pad("1", -1.0), smd_pad("2", 1.0)],
             "graphics": [],
             "raw_source": "",
             "unsupported": [],
@@ -68,7 +84,7 @@ fn a_shared_project_keeps_its_embedded_model() -> Result<(), String> {
     let path = model_path.to_string_lossy().into_owned();
 
     let mut s = Session::default();
-    upsert_blank_footprint(&mut s, FOOTPRINT).map_err(|e| e.to_string())?;
+    upsert_footprint(&mut s, FOOTPRINT).map_err(|e| e.to_string())?;
     s.execute(
         "library.footprint.set_model",
         json!({"name": FOOTPRINT, "path": path}),
@@ -175,7 +191,7 @@ fn a_shared_project_keeps_its_embedded_model() -> Result<(), String> {
 #[test]
 fn embed_model_refuses_a_missing_file() -> Result<(), String> {
     let mut s = Session::default();
-    upsert_blank_footprint(&mut s, FOOTPRINT).map_err(|e| e.to_string())?;
+    upsert_footprint(&mut s, FOOTPRINT).map_err(|e| e.to_string())?;
 
     let rev = s.revision;
     let err = s
