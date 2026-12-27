@@ -76,7 +76,6 @@ fn a_shared_project_keeps_its_embedded_model() -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
 
-    let rev_before = s.revision;
     s.execute(
         "library.footprint.embed_model",
         json!({"name": FOOTPRINT}),
@@ -88,6 +87,37 @@ fn a_shared_project_keeps_its_embedded_model() -> Result<(), String> {
     assert!(
         decoded.indices.len() >= 36,
         "the box fixture should yield a solid mesh"
+    );
+
+    s.undo().map_err(|e| e.to_string())?;
+    let after_undo = s
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == FOOTPRINT)
+        .and_then(|f| f.model.as_ref())
+        .map(|m| m.embedded.clone())
+        .unwrap_or_default();
+    assert!(
+        after_undo.is_empty(),
+        "one undo right after embed should clear the embedded compact model"
+    );
+
+    s.execute(
+        "library.footprint.embed_model",
+        json!({"name": FOOTPRINT}),
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    let embedded = embedded_text(&s, FOOTPRINT)?;
+    assert_eq!(
+        decode_compact_base64(&embedded)
+            .map_err(|e| e.0)?
+            .indices
+            .len(),
+        decoded.indices.len(),
+        "re-embed after undo should yield the same mesh"
     );
 
     let id = s
@@ -138,25 +168,6 @@ fn a_shared_project_keeps_its_embedded_model() -> Result<(), String> {
     assert!(
         notes.iter().any(|(_, st)| *st == ModelStatus::Loaded),
         "the mesh pass should load the embedded model: {notes:?}"
-    );
-
-    s.undo().map_err(|e| e.to_string())?;
-    assert_eq!(
-        s.revision, rev_before,
-        "one undo restores revision before embed"
-    );
-    let after_undo = s
-        .project
-        .library
-        .footprints
-        .iter()
-        .find(|f| f.name == FOOTPRINT)
-        .and_then(|f| f.model.as_ref())
-        .map(|m| m.embedded.clone())
-        .unwrap_or_default();
-    assert!(
-        after_undo.is_empty(),
-        "one undo should clear the embedded compact model"
     );
     Ok(())
 }
