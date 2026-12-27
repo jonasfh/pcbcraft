@@ -93,7 +93,17 @@ impl State {
         if !self.browser || !self.open {
             return None;
         }
+        if self.document.is_some() || !self.error.is_empty() {
+            return None;
+        }
         self.link_out_url.as_deref()
+    }
+
+    /// Clear a pending link-out attach when the library reader is not on screen.
+    pub(crate) fn suspend_link_out_attach(&mut self) {
+        if self.document.is_none() {
+            self.link_out_url = None;
+        }
     }
 
     /// True while a PDF document is loaded in the library reader.
@@ -156,7 +166,10 @@ impl State {
                         self.status = t!("library.datasheet_reader.ready");
                         self.error.clear();
                     }
-                    Err(e) => self.error = e.to_string(),
+                    Err(_) => {
+                        self.link_out_url = Some(source.clone());
+                        self.error.clear();
+                    }
                 },
                 Ok(None) => {
                     self.link_out_url = Some(source.clone());

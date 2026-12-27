@@ -9,9 +9,10 @@ pub const MAX_PDF_BYTES: usize = 25 * 1024 * 1024;
 /// Default total cache budget (500 MiB).
 pub const DEFAULT_CACHE_CAP_BYTES: u64 = 500 * 1024 * 1024;
 
-/// Page storage budget for browser-cached PDF blobs (3 MiB raw bytes).
+/// Page storage budget for base64-encoded browser cache blobs (3 MiB on disk).
 ///
-/// Site storage quotas are a few megabytes; base64 grows blobs by about four-thirds.
+/// Site storage quotas are a few megabytes; base64 grows blobs by about four-thirds,
+/// so the largest raw PDF that fits is about three-quarters of this value.
 pub const BROWSER_PAGE_STORAGE_CAP_BYTES: u64 = 3 * 1024 * 1024;
 
 /// True when `bytes` begin with the PDF magic header.

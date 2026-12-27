@@ -6,11 +6,13 @@ use super::super::browser::{
 use super::super::*;
 use super::support::waits_for_text;
 use pcbcraft_datasheet::gate;
+use pcbcraft_mcp::MemHost;
 use std::collections::BTreeMap;
 
 fn browser_app() -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let mut app = App::create(shared, Preferences::default(), None, None);
+    let mut app = App::create(shared, Preferences::default(), None, None)
+        .with_project_host(Box::new(MemHost::default()));
     app.browser = true;
     app.datasheet.browser = true;
     app.refresh();
@@ -33,9 +35,10 @@ fn a_newcomer_drops_a_pdf_and_sees_page_one() -> Result<(), String> {
         "the reader window should show page one of one"
     );
     let digest = gate::sha256_hex(&bytes);
-    let cached =
-        load_by_digest(&digest)?.ok_or("dropping a PDF should store its bytes in page storage")?;
-    assert_eq!(cached, bytes);
+    assert!(
+        load_by_digest(&digest)?.is_none(),
+        "a drop without a blocked link should not use page storage"
+    );
     clear_test_page_store();
     Ok(())
 }
@@ -80,15 +83,14 @@ fn a_newcomer_attaches_a_dropped_pdf_to_a_blocked_datasheet_link() -> Result<(),
     let cached =
         load_by_url(url)?.ok_or("the dropped PDF should be cached under the blocked link")?;
     assert_eq!(cached, bytes);
-    app.open_datasheet(&ctx, url.to_owned());
     assert_eq!(
         app.datasheet.link_out_url(),
         None,
-        "the library reader should load from cache instead of link-out"
+        "after attach the library reader should load from cache instead of link-out"
     );
     assert!(
         app.datasheet.has_document(),
-        "the library reader should show the cached PDF"
+        "the library reader should show the cached PDF without reopening the link"
     );
     assert!(
         waits_for_text(&ctx, &mut app, "of 1")?,

@@ -139,9 +139,9 @@ pub fn store_pdf(
     let sha256 = gate::sha256_hex(&bytes);
     let mut record = CacheRecord::new(sha256, url, None, bytes.len() as u64, now);
     if too_large_for_page_storage(record.byte_len) {
+        let raw_max = CACHE_CAP_BYTES.saturating_mul(3).div_ceil(4);
         return Err(format!(
-            "That PDF is too large to cache (limit {} bytes of PDF).",
-            CACHE_CAP_BYTES
+            "That PDF is too large to cache (limit about {raw_max} bytes of PDF)."
         ));
     }
     let key = record.sha256.clone();
@@ -167,16 +167,30 @@ pub fn store_pdf(
             "That PDF does not fit in the datasheet cache with the other saved files.".to_owned(),
         );
     }
-    for digest in url_orphans.into_iter().chain(dropped).collect::<Vec<_>>() {
+    let mut freed: Vec<(String, String)> = Vec::new();
+    for digest in dropped {
+        let blob_key = bytes_key(&digest);
+        if let Some(text) = store.get(&blob_key)? {
+            freed.push((blob_key.clone(), text));
+        }
+        store.remove(&blob_key)?;
+    }
+    if store.set(&bytes_key(&key), &encoded).is_err() {
+        for (blob_key, text) in freed {
+            let _ = store.set(&blob_key, &text);
+        }
+        return Err("Could not store the datasheet bytes.".into());
+    }
+    if let Err(e) = write_index(store, &index) {
+        let _ = store.remove(&bytes_key(&key));
+        for (blob_key, text) in freed {
+            let _ = store.set(&blob_key, &text);
+        }
+        return Err(format!("Could not update the datasheet index: {e}"));
+    }
+    for digest in url_orphans {
         remove_blob_if_orphaned(store, &index, &digest)?;
     }
-    store
-        .set(&bytes_key(&key), &encoded)
-        .map_err(|e| format!("Could not store the datasheet bytes: {e}"))?;
-    write_index(store, &index).map_err(|e| {
-        let _ = store.remove(&bytes_key(&key));
-        format!("Could not update the datasheet index: {e}")
-    })?;
     Ok(record)
 }
 
@@ -353,7 +367,7 @@ mod tests {
     fn a_pdf_between_raw_and_encoded_cap_is_rejected() -> Result<(), String> {
         let mut store = MapStore(BTreeMap::new());
         let border = (CACHE_CAP_BYTES * 3).div_ceil(4);
-        let bytes = crate::fixture_pdf::padded_one_page(border as usize);
+        let bytes = crate::fixture_pdf::padded_one_page(border as usize + 1);
         assert!(
             bytes.len() as u64 <= CACHE_CAP_BYTES,
             "fixture should be under the raw byte cap"
@@ -443,6 +457,7 @@ mod tests {
         Ok(())
     }
 
+    #[test]
     fn a_damaged_index_is_repaired_on_read() -> Result<(), String> {
         let mut store = MapStore(BTreeMap::new());
         store.set(INDEX_KEY, "not-json")?;

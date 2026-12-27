@@ -115,23 +115,25 @@ impl App {
     /// Open a design or PDF from bytes, the one path the picker and drag and drop share.
     pub(crate) fn webfs_open_bytes(&mut self, name: &str, bytes: &[u8], ctx: &egui::Context) {
         if name.to_ascii_lowercase().ends_with(".pdf") {
-            let mut pdf_message = None;
-            if self.host.takes_bytes() {
-                let attach = self.datasheet.http_source_for_cache_attach();
-                match crate::browser::store_pdf(bytes.to_vec(), attach) {
-                    Err(reason) => pdf_message = Some(reason),
-                    Ok(()) if attach.is_some() => {
-                        pdf_message = Some(t!("webfs.datasheet_attached"));
-                    }
-                    Ok(()) => {}
-                }
-            }
             let failure = self
                 .datasheet_pane
                 .open_bytes(name.to_owned(), bytes.to_vec(), ctx);
             if !failure.is_empty() {
                 self.message = t!("webfs.open_failed", name = name, reason = failure);
                 return;
+            }
+            let mut pdf_message = None;
+            if self.host.takes_bytes() {
+                if let Some(url) = self.datasheet.http_source_for_cache_attach() {
+                    let url = url.to_owned();
+                    match crate::browser::store_pdf(bytes.to_vec(), Some(url.as_str())) {
+                        Err(reason) => pdf_message = Some(reason),
+                        Ok(()) => {
+                            pdf_message = Some(t!("webfs.datasheet_attached"));
+                            self.open_datasheet(ctx, url);
+                        }
+                    }
+                }
             }
             self.message = pdf_message.unwrap_or_else(|| t!("webfs.pdf_opened", name = name));
             return;
