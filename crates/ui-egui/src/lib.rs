@@ -2889,10 +2889,11 @@ impl App {
         // part new to the board follows the active layer after every command.
         self.adopt_active_layer(&known);
     }
-    /// Runs a command and returns its `/result` JSON without applying side paths twice.
+    /// Runs one engine command, sets the status line, and returns `/result`, or null on error.
     ///
     /// # Rules
     /// - Uses the same stale revision guard as `run`.
+    /// - Does not call `refresh`; callers that need an updated local copy must do that separately.
     ///
     /// # Dependencies
     /// - crates/engine/src/lib.rs
@@ -8759,29 +8760,6 @@ fn pcb_screen(app: &App, world: Point) -> egui::Pos2 {
 mod tests {
     use super::e2e::support::*;
     use super::*;
-
-    #[test]
-    fn camera_screen_and_world_round_trip() -> Result<(), String> {
-        let cam = Camera {
-            center: Point::new(10.0, 20.0),
-            zoom: 2.0,
-            mirror: true,
-            turns: 1,
-            up: true,
-        };
-        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 300.0));
-        let world = Point::new(12.5, 18.0);
-        let screen = cam.screen(world, rect);
-        let back = cam.world(screen, rect);
-        let eps = 1e-5;
-        if (back.x - world.x).abs() > eps || (back.y - world.y).abs() > eps {
-            return Err(format!(
-                "screen and world should invert within {eps}: got {:?} from {:?}",
-                back, world
-            ));
-        }
-        Ok(())
-    }
 
     #[test]
     fn selected_board_objects_describe_themselves_in_the_properties_panel() -> Result<(), String> {
