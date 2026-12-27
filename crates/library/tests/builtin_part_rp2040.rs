@@ -6,10 +6,10 @@ fn near(a: f64, b: f64) -> bool {
     (a - b).abs() <= 0.01
 }
 
-fn pad(
-    def: &pcbcraft_library::FootprintDefinition,
+fn pad<'a>(
+    def: &'a pcbcraft_library::FootprintDefinition,
     num: &str,
-) -> Result<&pcbcraft_library::FootprintPad, String> {
+) -> Result<&'a pcbcraft_library::FootprintPad, String> {
     def.pads
         .iter()
         .find(|p| p.number == num)
