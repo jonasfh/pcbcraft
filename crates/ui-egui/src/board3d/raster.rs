@@ -367,31 +367,106 @@ fn depth_band_schedule(sh: usize, sw: usize, band_threads: Option<usize>) -> (us
     }
 }
 
+/// Per-render parallelism evidence for unit tests (not shared across renders).
 #[cfg(test)]
-static DEPTH_PARALLEL_BANDS: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
-
-#[cfg(test)]
-static RASTER_PARALLEL_STAGES: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
-
-#[cfg(test)]
-fn test_depth_parallel_band_count() -> usize {
-    use std::sync::atomic::Ordering;
-    DEPTH_PARALLEL_BANDS.load(Ordering::SeqCst)
+#[derive(Default)]
+struct ParallelRenderProbe {
+    thread_cap: usize,
+    depth_bands: usize,
+    depth_workers: Vec<(usize, std::thread::ThreadId)>,
+    shade_rows: usize,
+    shade_workers: Vec<(usize, std::thread::ThreadId)>,
+    capped_pool_stages: usize,
 }
 
 #[cfg(test)]
-fn test_raster_parallel_stage_count() -> usize {
-    use std::sync::atomic::Ordering;
-    RASTER_PARALLEL_STAGES.load(Ordering::SeqCst)
+impl ParallelRenderProbe {
+    fn record_depth_band(&mut self) {
+        self.depth_bands += 1;
+        self.depth_workers
+            .push((rayon::current_num_threads(), std::thread::current().id()));
+    }
+
+    fn record_shade_row(&mut self) {
+        self.shade_rows += 1;
+        self.shade_workers
+            .push((rayon::current_num_threads(), std::thread::current().id()));
+    }
+
+    fn record_capped_pool_stage(&mut self) {
+        self.capped_pool_stages += 1;
+    }
+
+    fn unique_threads(ids: &[(usize, std::thread::ThreadId)]) -> usize {
+        let mut seen = std::collections::HashSet::new();
+        for &(_, id) in ids {
+            seen.insert(id);
+        }
+        seen.len()
+    }
+
+    fn workers_match_cap(ids: &[(usize, std::thread::ThreadId)], cap: usize) -> bool {
+        !ids.is_empty() && ids.iter().all(|&(n, _)| n == cap)
+    }
 }
 
 #[cfg(test)]
-fn test_reset_parallel_render_hooks() {
-    use std::sync::atomic::Ordering;
-    DEPTH_PARALLEL_BANDS.store(0, Ordering::SeqCst);
-    RASTER_PARALLEL_STAGES.store(0, Ordering::SeqCst);
+static PARALLEL_RENDER_PROBE: std::sync::Mutex<Option<ParallelRenderProbe>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(test)]
+struct ParallelRenderProbeGuard;
+
+#[cfg(test)]
+impl Drop for ParallelRenderProbeGuard {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = PARALLEL_RENDER_PROBE.lock() {
+            *slot = None;
+        }
+    }
+}
+
+#[cfg(test)]
+fn parallel_render_probe_begin(thread_cap: usize) -> ParallelRenderProbeGuard {
+    if let Ok(mut slot) = PARALLEL_RENDER_PROBE.lock() {
+        *slot = Some(ParallelRenderProbe {
+            thread_cap,
+            ..ParallelRenderProbe::default()
+        });
+    }
+    ParallelRenderProbeGuard
+}
+
+#[cfg(test)]
+fn parallel_render_probe_snapshot() -> Option<ParallelRenderProbe> {
+    PARALLEL_RENDER_PROBE.lock().ok()?.take()
+}
+
+#[cfg(test)]
+fn parallel_render_probe_depth_band() {
+    if let Ok(mut slot) = PARALLEL_RENDER_PROBE.lock()
+        && let Some(probe) = slot.as_mut()
+    {
+        probe.record_depth_band();
+    }
+}
+
+#[cfg(test)]
+fn parallel_render_probe_shade_row() {
+    if let Ok(mut slot) = PARALLEL_RENDER_PROBE.lock()
+        && let Some(probe) = slot.as_mut()
+    {
+        probe.record_shade_row();
+    }
+}
+
+#[cfg(test)]
+fn parallel_render_probe_capped_pool_stage() {
+    if let Ok(mut slot) = PARALLEL_RENDER_PROBE.lock()
+        && let Some(probe) = slot.as_mut()
+    {
+        probe.record_capped_pool_stage();
+    }
 }
 
 /// Run `work` in parallel: the global rayon pool by default, or a cached pool when capped.
@@ -400,11 +475,6 @@ fn run_raster_parallel<R: Send>(band_threads: Option<usize>, work: impl FnOnce()
     let threads = raster_threads(band_threads);
     if threads <= 1 {
         return work();
-    }
-    #[cfg(test)]
-    {
-        use std::sync::atomic::Ordering;
-        RASTER_PARALLEL_STAGES.fetch_add(1, Ordering::Relaxed);
     }
     let Some(cap) = raster_thread_cap(band_threads) else {
         return work();
@@ -426,6 +496,8 @@ fn run_raster_parallel<R: Send>(band_threads: Option<usize>, work: impl FnOnce()
         slot.1.clone()
     };
     if let Some(pool) = pool {
+        #[cfg(test)]
+        parallel_render_probe_capped_pool_stage();
         pool.install(work)
     } else {
         work()
@@ -841,7 +913,6 @@ fn raster_depth_parallel_bands(
     flags: &mut [u8],
 ) {
     use rayon::prelude::*;
-    use std::sync::atomic::Ordering;
     let (band_h, _) = depth_band_schedule(sh, sw, band_threads);
     let band_px = band_h * sw;
     if band_px == 0 {
@@ -862,7 +933,7 @@ fn raster_depth_parallel_bands(
                 let y1 = (y0 + band_h).min(sh);
                 let len = (y1 - y0) * sw;
                 #[cfg(test)]
-                DEPTH_PARALLEL_BANDS.fetch_add(1, Ordering::Relaxed);
+                parallel_render_probe_depth_band();
                 raster_depth_tris(
                     planned,
                     sw,
@@ -1035,6 +1106,8 @@ pub(super) fn render(
                 (0..h)
                     .into_par_iter()
                     .map(|y| {
+                        #[cfg(test)]
+                        parallel_render_probe_shade_row();
                         ShadeBand {
                             w,
                             y,
@@ -1306,7 +1379,8 @@ mod mark_tests {
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
     fn capped_render_runs_parallel_depth_bands_and_shading() -> Result<(), String> {
-        test_reset_parallel_render_hooks();
+        let cap = 4usize;
+        let _probe = parallel_render_probe_begin(cap);
         let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
         let basis = View3d::default().basis();
         let look = Look {
@@ -1316,14 +1390,37 @@ mod mark_tests {
             mask: MASK_SRGB,
             silk: SILK_SRGB,
         };
-        let _ = render(&mesh, &basis, 200, 150, &look, Some(4));
+        let _ = render(&mesh, &basis, 200, 150, &look, Some(cap));
+        let Some(snap) = parallel_render_probe_snapshot() else {
+            return Err("parallel render probe was not active during the capped render".into());
+        };
         assert!(
-            test_depth_parallel_band_count() > 1,
-            "the capped depth pass must raster more than one band in parallel"
+            snap.depth_bands > 1,
+            "the capped depth pass must raster more than one screen band"
         );
         assert!(
-            test_raster_parallel_stage_count() >= 2,
-            "depth and row shading must both enter the parallel raster pool when capped"
+            ParallelRenderProbe::unique_threads(&snap.depth_workers) > 1,
+            "depth bands must run on more than one worker when par_chunks_mut is in use"
+        );
+        assert!(
+            ParallelRenderProbe::workers_match_cap(&snap.depth_workers, cap),
+            "each depth band must see the capped rayon pool size"
+        );
+        assert!(
+            snap.shade_rows > 1,
+            "row shading must process more than one row under the cap"
+        );
+        assert!(
+            ParallelRenderProbe::unique_threads(&snap.shade_workers) > 1,
+            "row shading must use more than one worker when into_par_iter is in use"
+        );
+        assert!(
+            ParallelRenderProbe::workers_match_cap(&snap.shade_workers, cap),
+            "each shaded row must see the capped rayon pool size"
+        );
+        assert!(
+            snap.capped_pool_stages >= 2,
+            "depth and row shading must both install the capped pool when threaded"
         );
         Ok(())
     }
