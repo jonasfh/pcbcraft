@@ -63,7 +63,8 @@ pub fn content_sha256_hex(bytes: &[u8]) -> String {
 
 /// Digest of a companion project file for `content_sha256`, ignoring that field.
 ///
-/// The writer stores compact JSON without `content_sha256`; verification must match it.
+/// The hash covers every other metadata field that is written, including `step_sha256`
+/// and `export_step_sha256`.
 pub fn companion_integrity_hash(project_bytes: &[u8]) -> Result<String, String> {
     let mut value: Value = serde_json::from_slice(project_bytes)
         .map_err(|_| "The companion project file is not valid JSON.".to_string())?;
@@ -353,8 +354,14 @@ pub fn write_footprint_body(
                     );
                 }
                 let stored_step = stub.step_sha256.as_deref();
-                if export_hash.is_none()
-                    && stored_step.is_some_and(|want| old_step_hash != want)
+                if export_hash.is_none() && stored_step.is_some_and(|want| old_step_hash != want) {
+                    return Err(
+                        "This folder already has a companion CAD project with an edited STEP sidecar. \
+                         Open it in the CAD app or remove those files before replacing."
+                            .into(),
+                    );
+                }
+                if export_hash.is_none() && stored_step.is_none() && old_step_hash != new_step_hash
                 {
                     return Err(
                         "This folder already has a companion CAD project with an edited STEP sidecar. \
@@ -373,39 +380,34 @@ pub fn write_footprint_body(
     }
     std::fs::write(&step_path, step_text.as_bytes())
         .map_err(|_| "The STEP sidecar could not be written.".to_string())?;
-    let meta = json!({
+    let stamped_meta = json!({
         "schema": COMPANION_SCHEMA,
         "kind": "footprint_body",
         "frame": "footprint_pad_plane",
         "body_id": body_id,
         "step_sidecar": step_name,
         "cad_part": base_name,
+        "step_sha256": new_step_hash,
+        "export_step_sha256": new_step_hash,
     });
     let body = json!({
         "format": COMPANION_FORMAT,
         "units": "mm",
-        "metadata": { COMPANION_METADATA_KEY: meta.clone() },
+        "metadata": { COMPANION_METADATA_KEY: stamped_meta },
     });
     let hash = companion_integrity_hash(
         &serde_json::to_vec(&body)
             .map_err(|_| "The companion project stub could not be encoded.".to_string())?,
     )?;
+    let mut meta_obj = body["metadata"][COMPANION_METADATA_KEY]
+        .as_object()
+        .cloned()
+        .ok_or_else(|| "The companion project metadata is missing.".to_string())?;
+    meta_obj.insert("content_sha256".into(), Value::String(hash));
     let doc = json!({
         "format": COMPANION_FORMAT,
         "units": "mm",
-        "metadata": {
-            COMPANION_METADATA_KEY: {
-                "schema": COMPANION_SCHEMA,
-                "kind": "footprint_body",
-                "frame": "footprint_pad_plane",
-                "body_id": body_id,
-                "step_sidecar": step_name,
-                "cad_part": base_name,
-                "content_sha256": hash,
-                "step_sha256": new_step_hash,
-                "export_step_sha256": new_step_hash,
-            },
-        },
+        "metadata": { COMPANION_METADATA_KEY: meta_obj },
     });
     let project_bytes = serde_json::to_vec_pretty(&doc)
         .map_err(|_| "The companion project stub could not be encoded.".to_string())?;
@@ -452,7 +454,12 @@ fn reimport_may_refresh_integrity(bytes: &[u8], disk_step_hash: &str) -> Result<
 /// Rewrite `content_sha256` and `step_sha256` from the on-disk stub and STEP sidecar.
 ///
 /// `export_step_sha256` is left unchanged so export guards still detect STEP edits in the CAD app.
-pub fn restamp_companion_integrity(project_path: &str) -> Result<(), String> {
+/// When that field is missing, `pcbcraft_export_step_hash` sets it from the last PCBCraft STEP
+/// export so a legacy stub can still refuse to overwrite CAD edits after reimport.
+pub fn restamp_companion_integrity(
+    project_path: &str,
+    pcbcraft_export_step_hash: Option<&str>,
+) -> Result<(), String> {
     let bytes = std::fs::read(project_path)
         .map_err(|_| "The companion project file could not be read.".to_string())?;
     if !is_companion_interop_stub(&bytes) {
@@ -479,6 +486,11 @@ pub fn restamp_companion_integrity(project_path: &str) -> Result<(), String> {
     meta.insert("step_sha256".into(), Value::String(step_hash));
     if let Some(export_stamp) = export_stamp {
         meta.insert("export_step_sha256".into(), Value::String(export_stamp));
+    } else if let Some(baseline) = pcbcraft_export_step_hash {
+        meta.insert(
+            "export_step_sha256".into(),
+            Value::String(baseline.to_string()),
+        );
     }
     meta.remove("content_sha256");
     let integrity = companion_integrity_hash(
@@ -590,6 +602,19 @@ mod tests {
 
     type Check = Result<(), String>;
 
+    fn rewrite_stub_integrity(value: &mut Value) -> Result<(), String> {
+        let meta = value
+            .get_mut("metadata")
+            .and_then(|m| m.get_mut(COMPANION_METADATA_KEY))
+            .and_then(Value::as_object_mut)
+            .ok_or("metadata missing")?;
+        meta.remove("content_sha256");
+        let hash =
+            companion_integrity_hash(&serde_json::to_vec(value).map_err(|e| e.to_string())?)?;
+        meta.insert("content_sha256".into(), Value::String(hash));
+        Ok(())
+    }
+
     #[test]
     fn stub_sidecar_loads_triangles_in_millimetres() -> Check {
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -640,9 +665,15 @@ mod tests {
         };
         def.validate().map_err(|e| e.to_string())?;
         write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let step_before = std::fs::read(dir.path().join("pkg.step")).map_err(|e| e.to_string())?;
         def.pads[0].position.x = 0.5;
         def.validate().map_err(|e| e.to_string())?;
         write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let step_after = std::fs::read(dir.path().join("pkg.step")).map_err(|e| e.to_string())?;
+        assert_ne!(
+            step_before, step_after,
+            "footprint geometry changes regenerate the STEP sidecar"
+        );
         Ok(())
     }
 
@@ -700,6 +731,7 @@ mod tests {
         };
         def.validate().map_err(|e| e.to_string())?;
         let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
         let mut value: Value =
             serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)
                 .map_err(|e| e.to_string())?;
@@ -741,6 +773,7 @@ mod tests {
         };
         def.validate().map_err(|e| e.to_string())?;
         let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
         let mut value: Value =
             serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)
                 .map_err(|e| e.to_string())?;
@@ -788,7 +821,7 @@ mod tests {
         std::fs::write(&step_path, &step).map_err(|e| e.to_string())?;
         let project = dir.path().join("pkg.solidcraft");
         let path = project.to_str().ok_or("path")?;
-        restamp_companion_integrity(path)?;
+        restamp_companion_integrity(path, None)?;
         match write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0) {
             Err(message) => {
                 assert!(
@@ -865,10 +898,11 @@ mod tests {
         {
             meta.remove("export_step_sha256");
         }
+        rewrite_stub_integrity(&mut value)?;
         let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
         std::fs::write(&project, &out).map_err(|e| e.to_string())?;
         let path = project.to_str().ok_or("path")?;
-        restamp_companion_integrity(path)?;
+        restamp_companion_integrity(path, None)?;
         let step_before = std::fs::read(dir.path().join("pkg.step")).map_err(|e| e.to_string())?;
         def.pads[0].position.x = 0.5;
         def.validate().map_err(|e| e.to_string())?;
@@ -911,6 +945,7 @@ mod tests {
             meta.remove("step_sha256");
             meta.remove("export_step_sha256");
         }
+        rewrite_stub_integrity(&mut value)?;
         let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
         std::fs::write(&project, &out).map_err(|e| e.to_string())?;
         let step_path = dir.path().join("pkg.step");
@@ -959,6 +994,7 @@ mod tests {
             meta.remove("step_sha256");
             meta.remove("export_step_sha256");
         }
+        rewrite_stub_integrity(&mut value)?;
         let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
         std::fs::write(&project, &out).map_err(|e| e.to_string())?;
         let step_path = dir.path().join("pkg.step");
@@ -966,7 +1002,12 @@ mod tests {
         step.push(b'\n');
         std::fs::write(&step_path, &step).map_err(|e| e.to_string())?;
         let path = project.to_str().ok_or("path")?;
-        restamp_companion_integrity(path)?;
+        let baseline = content_sha256_hex(
+            crate::step_footprint_package(&def, 1.0)
+                .map_err(|e| e.to_string())?
+                .as_bytes(),
+        );
+        restamp_companion_integrity(path, Some(&baseline))?;
         match write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0) {
             Err(message) => {
                 assert!(
@@ -998,6 +1039,8 @@ mod tests {
         };
         def.validate().map_err(|e| e.to_string())?;
         let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let path = project.to_str().ok_or("path")?;
+        restamp_companion_integrity(path, None)?;
         let mut value: Value =
             serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)
                 .map_err(|e| e.to_string())?;
@@ -1008,8 +1051,7 @@ mod tests {
             .map(|meta| meta.insert("cad_part".into(), Value::String("edited".into())));
         let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
         std::fs::write(&project, &out).map_err(|e| e.to_string())?;
-        let path = project.to_str().ok_or("path")?;
-        match restamp_companion_integrity(path) {
+        match restamp_companion_integrity(path, None) {
             Err(message) => {
                 assert!(
                     message.contains("edited in the CAD app"),

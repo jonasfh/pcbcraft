@@ -201,11 +201,14 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
     model.offset = [1.5, -0.5, 0.25];
     model.rotate = [0.0, 0.0, 90.0];
     let bytes = std::fs::read(&project).map_err(|e| e.to_string())?;
+    let before_edit = load_model_with_part(path, &bytes, Some("pkg")).map_err(|e| e.0)?;
     let key_a = companion_model_cache_key(path, &bytes, None);
     let step_path = dir.path().join("pkg.step");
-    let mut step = std::fs::read(&step_path).map_err(|e| e.to_string())?;
-    step.push(b' ');
-    std::fs::write(&step_path, &step).map_err(|e| e.to_string())?;
+    std::fs::write(
+        &step_path,
+        include_bytes!("../tests/fixtures/offset_box.step"),
+    )
+    .map_err(|e| e.to_string())?;
     let bytes_b = std::fs::read(&project).map_err(|e| e.to_string())?;
     let key_b = companion_model_cache_key(path, &bytes_b, None);
     assert_ne!(
@@ -271,8 +274,8 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
     let stub = pcbcraft_io::parse_stub(&bytes).map_err(|e| e.to_string())?;
     assert_eq!(stub.body_id.as_deref(), Some(body_id));
     let reloaded = load_model_with_part(path, &bytes_after, Some("pkg")).map_err(|e| e.0)?;
-    let stub_before_step_edit = pcbcraft_io::parse_stub(&bytes_after).map_err(|e| e.to_string())?;
-    let want_step = stub_before_step_edit
+    let stub_after_reimport = pcbcraft_io::parse_stub(&bytes_after).map_err(|e| e.to_string())?;
+    let want_step = stub_after_reimport
         .step_sha256
         .ok_or("step hash after restamp")?;
     let on_disk_step =
@@ -281,9 +284,58 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
         want_step, on_disk_step,
         "reimport records the edited STEP digest in the stub"
     );
-    assert!(
-        !reloaded.positions.is_empty(),
-        "reimport restamp lets the edited STEP load again"
+    assert_ne!(
+        before_edit.positions, reloaded.positions,
+        "reimport loads geometry from the edited STEP sidecar"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_model_cache_reloads_after_a_step_sidecar_change() -> Check {
+    use pcbcraft_io::ModelCache;
+    use pcbcraft_io::board_mesh::ModelLookup;
+
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let def = resistor_footprint();
+    def.validate().map_err(|e| e.to_string())?;
+    let (project, _) =
+        write_footprint_body(&def, dir.path(), "pkg", "body", 1.0).map_err(|e| e.to_string())?;
+    let path = project.to_str().ok_or("path")?;
+    let cache = ModelCache::default();
+    let mut first = None;
+    for _ in 0..500_000 {
+        match cache.lookup(path, Some("pkg")) {
+            ModelLookup::Ready(mesh) => {
+                first = Some(mesh);
+                break;
+            }
+            ModelLookup::Failed(reason) => return Err(reason),
+            ModelLookup::Loading => {}
+        }
+    }
+    let first = first.ok_or("the first model cache lookup should finish")?;
+    let step_path = dir.path().join("pkg.step");
+    std::fs::write(
+        &step_path,
+        include_bytes!("../tests/fixtures/offset_box.step"),
+    )
+    .map_err(|e| e.to_string())?;
+    let mut second = None;
+    for _ in 0..500_000 {
+        match cache.lookup(path, Some("pkg")) {
+            ModelLookup::Ready(mesh) => {
+                second = Some(mesh);
+                break;
+            }
+            ModelLookup::Failed(reason) => return Err(reason),
+            ModelLookup::Loading => {}
+        }
+    }
+    let second = second.ok_or("the second model cache lookup should finish")?;
+    assert_ne!(
+        first.positions, second.positions,
+        "the model cache returns fresh geometry after a STEP sidecar edit"
     );
     Ok(())
 }

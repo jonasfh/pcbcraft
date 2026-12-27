@@ -943,15 +943,15 @@ pub(super) fn build_model(a: &ModelParams) -> Result<pcbcraft_library::Model3D, 
     if a.path.is_empty() || a.path.len() > 1024 {
         return Err(Error::Invalid("model path must be 1 to 1024 bytes".into()));
     }
-    let sane = |v: &Option<[f64; 3]>, positive: bool| {
+    let sane = |v: &Option<[f64; 3]>, scale: bool| {
         v.is_none_or(|t| {
             t.iter()
-                .all(|x| x.is_finite() && x.abs() <= 100_000.0 && (!positive || *x > 0.0))
+                .all(|x| x.is_finite() && x.abs() <= 100_000.0 && (!scale || *x != 0.0))
         })
     };
     if !sane(&a.offset, false) || !sane(&a.rotate, false) || !sane(&a.scale, true) {
         return Err(Error::Invalid(
-            "model transforms must be finite, scales positive".into(),
+            "model transforms must be finite; scales must be non-zero".into(),
         ));
     }
     let offset = a.offset.unwrap_or([0.0; 3]);
@@ -1581,7 +1581,20 @@ pub(super) fn run(
                 Error::Invalid("the companion project file could not be read".into())
             })?;
             if pcbcraft_io::is_companion_interop_stub(&bytes) {
-                pcbcraft_io::restamp_companion_integrity(&path).map_err(Error::Invalid)?;
+                let def = p
+                    .library
+                    .footprints
+                    .iter()
+                    .find(|s| s.name == a.name)
+                    .ok_or_else(missing)?;
+                let step_text = pcbcraft_io::step_footprint_package(
+                    &def,
+                    pcbcraft_io::part_bodies::DEFAULT_BODY_HEIGHT_MM,
+                )
+                .map_err(Error::Invalid)?;
+                let baseline = pcbcraft_io::content_sha256_hex(step_text.as_bytes());
+                pcbcraft_io::restamp_companion_integrity(&path, Some(&baseline))
+                    .map_err(Error::Invalid)?;
             }
             Ok(json!({"name": a.name, "path": path, "reload": true}))
         }
