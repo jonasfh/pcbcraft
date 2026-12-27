@@ -377,6 +377,7 @@ impl App {
     #[cfg(test)]
     pub(crate) fn online_update_force_available(&mut self, symbol_name: &str, sku: &str) {
         self.sync_online_import_entries();
+        self.dock.online_update.rx = None;
         for (notice, outcome) in &mut self.dock.online_update.by_notice {
             if Self::notice_matches_symbol(notice, symbol_name) {
                 *outcome = UpdateOutcome::UpdateAvailable {

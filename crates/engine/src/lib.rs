@@ -44370,7 +44370,7 @@ mod tests {
                 "position": {"x": 30.0, "y": 30.0}
             }),
             None,
-        )?["result"]["component"]
+        )?["result"]["id"]
             .as_u64()
             .ok_or_else(missing)?;
         s.execute(

@@ -34,14 +34,13 @@ fn a_newcomer_sees_an_update_badge_and_keeps_placed_parts_until_confirming() -> 
         .as_ref()
         .map(|s| s.definition.description.clone())
         .unwrap_or_default();
-    app.online_update_force_available("R", "Device/R");
     assert!(
         waits_until(&ctx, &mut app, |app| app.online_update_settled()),
         "the online update check finishes before the badge story continues"
     );
-    frame(&ctx, &mut app, vec![], none);
+    app.online_update_force_available("R", "Device/R");
     assert!(
-        paints_text(&ctx, &mut app, "Update available")?,
+        waits_for_text(&ctx, &mut app, "Update available")?,
         "the project-library card shows the update badge"
     );
     app.start_online_part_update(&ctx, "R", Some("R_0805_2012Metric"));
@@ -88,9 +87,8 @@ fn a_newcomer_sees_one_offline_note_not_per_card() -> Result<(), String> {
     app.sync_online_import_entries();
     let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     app.part_sources_offline_for_test(flag);
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        paints_text(&ctx, &mut app, "Needs a connection to check")?,
+        waits_for_text(&ctx, &mut app, "Needs a connection to check")?,
         "offline mode shows one plain note about update checks"
     );
     Ok(())
