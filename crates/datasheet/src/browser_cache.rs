@@ -1,18 +1,19 @@
 //! Browser datasheet cache: index plus bytes in page storage.
 
 use crate::gate;
-use crate::ingest_pdf;
 use crate::record::CacheRecord;
-use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 
-/// Key for the JSON list of [`CacheRecord`] rows.
+/// Key for the JSON list of [`record::CacheRecord`] rows.
 pub const INDEX_KEY: &str = "pcbcraft.datasheet.index";
 
 /// Default cap on cached PDF bytes in page storage.
 pub const CACHE_CAP_BYTES: u64 = gate::BROWSER_PAGE_STORAGE_CAP_BYTES;
 
 /// Read and write UTF-8 strings in page storage.
+///
+/// # Implementations
+/// - crates/ui-egui/src/browser/datasheet_browser_store.rs
 pub trait StringStore {
     /// Read a value or report why the read failed.
     fn get(&self, key: &str) -> Result<Option<String>, String>;
@@ -50,12 +51,14 @@ fn write_index(store: &mut dyn StringStore, records: &[CacheRecord]) -> Result<(
 }
 
 fn encode_bytes(bytes: &[u8]) -> Result<String, String> {
-    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+    Ok(base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        bytes,
+    ))
 }
 
 fn decode_bytes(text: &str) -> Result<Vec<u8>, String> {
-    base64::engine::general_purpose::STANDARD
-        .decode(text.trim())
+    base64::Engine::decode(&base64::engine::general_purpose::STANDARD, text.trim())
         .map_err(|_| "Cached datasheet bytes are not valid.".to_string())
 }
 
@@ -93,7 +96,9 @@ pub fn store_pdf(
         .as_deref()
         .and_then(gate::http_url)
         .map(|u| u.to_owned());
-    let (mut record, bytes) = ingest_pdf(bytes, url, None, now)?;
+    gate::validate_pdf_bytes(&bytes)?;
+    let sha256 = gate::sha256_hex(&bytes);
+    let mut record = CacheRecord::new(sha256, url, None, bytes.len() as u64, now);
     if storage_weight(record.byte_len) > CACHE_CAP_BYTES {
         return Ok(record);
     }
