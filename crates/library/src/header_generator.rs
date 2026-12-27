@@ -240,6 +240,7 @@ fn trim_rating(text: &str) -> Option<String> {
 }
 
 /// Side length of the square pins the offered strip pitches usually mate with (millimetres).
+#[cfg(test)]
 fn header_square_pin_width_mm(pitch_mm: f64) -> f64 {
     if (pitch_mm - 1.27).abs() < 0.001 {
         0.40
