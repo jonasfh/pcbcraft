@@ -2442,8 +2442,9 @@ fn step_path_is_exchange(path: &str) -> bool {
     )
 }
 
-/// Export the board as an AP214 STEP file: one solid for the outline and
-/// pads, plus one box solid per placed part, in millimetres.
+/// Export the board as an AP214 STEP file: one solid for the board outline,
+/// pad prisms as faces on the same shape, plus one box solid per placed part,
+/// in millimetres.
 pub fn step_board(p: &Project) -> Result<String, String> {
     Ok(step_board_with_models(p, &|_| None)?.text)
 }
@@ -2485,8 +2486,12 @@ pub fn step_board_with_models(
     ))?;
     doc.add("SHAPE_DEFINITION_REPRESENTATION(#5,#6)")?;
     let mut items = vec![base];
-    let mut board_faces = Vec::new();
-    board_faces.extend(doc.prism(&outline, depth)?);
+    let outline_faces = doc.prism(&outline, depth)?;
+    if !outline_faces.is_empty() {
+        let listed: Vec<String> = outline_faces.iter().map(|f| format!("#{f}")).collect();
+        let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
+        items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('BOARD',#{shell})"))?);
+    }
     for footprint in &p.board.footprints {
         for pad in &footprint.pads {
             let ring: Vec<Point> = pad
@@ -2494,13 +2499,8 @@ pub fn step_board_with_models(
                 .into_iter()
                 .map(|pos| footprint.position.offset(pos.rotate(-footprint.rotation)))
                 .collect();
-            board_faces.extend(doc.prism(&ring, depth)?);
+            items.extend(doc.prism(&ring, depth)?);
         }
-    }
-    if !board_faces.is_empty() {
-        let listed: Vec<String> = board_faces.iter().map(|f| format!("#{f}")).collect();
-        let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
-        items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('BOARD',#{shell})"))?);
     }
     let mut notes = Vec::new();
     let refs: BTreeMap<u64, &pcbcraft_doc::Component> =
@@ -10576,11 +10576,13 @@ mod tests {
     }
 
     fn step_data_section(step: &str) -> Result<&str, String> {
-        step.split_once("DATA;\n")
-            .ok_or("data section missing")?
-            .1
+        let after_data = step
+            .split_once("DATA;\n")
+            .ok_or_else(|| "data section missing".to_string())?
+            .1;
+        after_data
             .split_once("ENDSEC;")
-            .ok_or("data section unterminated")
+            .ok_or_else(|| "data section unterminated".to_string())
             .map(|(body, _)| body)
     }
 
@@ -10619,13 +10621,8 @@ mod tests {
     }
 
     fn step_coords_triple(body: &str) -> Result<[f64; 3], String> {
-        let open = body
-            .rfind('(')
-            .ok_or("coordinates missing")?
-            + 1;
-        let close = body
-            .rfind(')')
-            .ok_or("coordinates missing")?;
+        let open = body.rfind('(').ok_or("coordinates missing")? + 1;
+        let close = body.rfind(')').ok_or("coordinates missing")?;
         let parts: Vec<f64> = body[open..close]
             .split(',')
             .map(|s| s.trim().parse().map_err(|_| "bad coordinate"))
@@ -10677,9 +10674,7 @@ mod tests {
             .ok_or("context reference missing")?
             .trim()
             .trim_start_matches('#');
-        let context: u32 = context_text
-            .parse()
-            .map_err(|_| "bad context reference")?;
+        let context: u32 = context_text.parse().map_err(|_| "bad context reference")?;
         let context_body = map.get(&context).ok_or("context entity missing")?;
         let transform_text = context_body
             .trim_end_matches(')')
@@ -10716,10 +10711,7 @@ mod tests {
     fn assert_close3(label: &str, got: [f64; 3], want: [f64; 3]) -> Result<(), String> {
         for index in 0..3 {
             if (got[index] - want[index]).abs() > 1e-3 {
-                return Err(format!(
-                    "{label}: got {:?} want {:?}",
-                    got, want
-                ));
+                return Err(format!("{label}: got {:?} want {:?}", got, want));
             }
         }
         Ok(())
