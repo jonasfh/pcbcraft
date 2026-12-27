@@ -3206,8 +3206,8 @@ pub struct Session {
 ///
 /// # Rules
 /// - `design` is the project with the parts the board checks never read cleared: the
-///   schematic page names and page settings, the title block entries and the pin type
-///   matrix (read by the electrical rules only).
+///   schematic page names and page settings, the wire and label page map, the title block
+///   entries and the pin type matrix (read by the electrical rules only).
 /// - The results are reused only when the project, so cleared, equals `design` exactly.
 ///
 /// # Do not
@@ -3539,6 +3539,7 @@ impl Session {
         design.root_sheet_name = None;
         design.meta.clear();
         design.pin_matrix.clear();
+        design.schematic_pages.clear();
         design
     }
     /// Run the board checks of `project` from scratch: the copper findings, the custom
