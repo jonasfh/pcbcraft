@@ -1499,7 +1499,6 @@ mod area_tests {
             ("lib.rs", "write_uv_print_files"),
             ("lib.rs", "write_job_file"),
             ("lib.rs", "capture"),
-            ("lib.rs", "copy_plot_to_clipboard"),
         ])
     }
 }

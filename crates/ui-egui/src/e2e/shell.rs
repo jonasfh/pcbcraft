@@ -382,7 +382,6 @@ fn dialogs_strings_are_all_catalog_keys() -> Result<(), String> {
         ("lib.rs", "write_uv_print_files"),
         ("lib.rs", "write_job_file"),
         ("lib.rs", "capture"),
-        ("lib.rs", "copy_plot_to_clipboard"),
     ] {
         assert!(
             listed.contains(&(file.to_string(), function.to_string())),

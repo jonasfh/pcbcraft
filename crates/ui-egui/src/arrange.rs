@@ -1,4 +1,4 @@
-//! Align, distribute and array placement. Menu items and a small dialog that
+//! Align, distribute and array placement. Canvas align rows, the array dialog and
 //! call the typed `align.distribute`, `footprint.array` and
 //! `components.reannotate` engine commands; nothing here moves an object by
 //! itself, so every action is one undo step (numbering is a second step).

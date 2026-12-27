@@ -8422,35 +8422,6 @@ impl App {
     }
 }
 impl App {
-    fn copy_plot_to_clipboard(&mut self, ctx: &egui::Context) {
-        let view = if matches!(self.tab, Tab::Schematic) {
-            "schematic"
-        } else {
-            "pcb"
-        };
-        let bytes = self
-            .session
-            .lock()
-            .ok()
-            .and_then(|session| pcbcraft_io::preview_png(&session.project, view).ok())
-            .and_then(|bytes| {
-                let mut reader = std::io::Cursor::new(bytes);
-                image::load(&mut reader, image::ImageFormat::Png)
-                    .map(|image| image.into_rgba8())
-                    .ok()
-            });
-        match bytes {
-            Some(image) => {
-                ctx.copy_image(egui::ColorImage::from_rgba_unmultiplied(
-                    [image.width() as usize, image.height() as usize],
-                    image.as_raw(),
-                ));
-                self.message = t!("status.copy_plot_to_clipboard.plot_copied_to_the_clipboard");
-            }
-            None => self.message = t!("status.copy_plot_to_clipboard.copy_failed_no_plot_to"),
-        }
-    }
-
     fn record_icon(&mut self, _id: &str, _rect: Rect) {
         #[cfg(test)]
         self.icon_rects.insert(_id.to_owned(), _rect);
@@ -10364,21 +10335,6 @@ mod tests {
             .board
             .width;
         assert!(width > 70.0, "the outline from the box sized the board");
-        Ok(())
-    }
-
-    #[test]
-    fn copy_plot_renders_the_current_view_for_the_clipboard() -> Result<(), String> {
-        let session =
-            pcbcraft_mcp::shared(pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?);
-        let mut app = App::create(session, Preferences::default(), None, None);
-        app.refresh();
-        let ctx = egui::Context::default();
-        app.copy_plot_to_clipboard(&ctx);
-        assert_eq!(app.message, "plot copied to the clipboard");
-        app.tab = Tab::Schematic;
-        app.copy_plot_to_clipboard(&ctx);
-        assert_eq!(app.message, "plot copied to the clipboard");
         Ok(())
     }
 

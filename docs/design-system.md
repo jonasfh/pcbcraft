@@ -231,6 +231,8 @@ Menu panel: `panel` fill, 1 px `edge` border, radius 4, items 28 high with 12 px
 
 **Edit menu:** Undo, Redo, Cut, Copy, Paste, Delete, Renumber parts, Rules and checks (Ctrl+Shift+R), Update layout from schematic, Preferences.
 
+**Layout tool bar More menu:** Clean up tracks, Array, Round corners, Clear wiring on the lit connection (when one is lit), Clear all wiring.
+
 ## 9. Companion app alignment
 
 PCBCraft pins the shared UI library of the companion CAD app. Anything that library already ships (theme tokens, dialog containers, slider, row helpers, icon ramp) is reused, not rebuilt; the tokens here are the PCBCraft values fed into that token structure. Where a number here differs from the shared library, the library wins. The Manufacture tab follows the companion app's Manufacture workspace model: outputs tree, machine profiles, preview, per-output properties. 3D models (board and component) import from and export to the companion app's projects.

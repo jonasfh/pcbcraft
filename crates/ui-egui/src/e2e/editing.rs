@@ -354,12 +354,12 @@ fn a_newcomer_aligns_two_parts_from_the_edit_menu() -> Result<(), String> {
     );
 
     // The newcomer wants to make a row of copies, so they select one part
-    // and open the array dialog from the menu.
+    // and open the array dialog from the Layout tool bar More menu.
     app.set_selection(vec![first]);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Edit")?;
+    tap_strip(&ctx, &mut app, "button:More")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Array...")?;
+    authoring::tests::tap(&ctx, &mut app, "Array…")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
 
     // The dialog is open; the newcomer clicks "Make array".
