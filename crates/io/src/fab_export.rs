@@ -1115,10 +1115,8 @@ pub fn gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
         }
         outline.select(edge_code);
         let Some((center, radius)) = c.as_circle() else {
-            let (draws, ops) = crate::board_edge::gerber_segments(
-                scale,
-                &crate::board_edge::cutout_segments(c),
-            )?;
+            let (draws, ops) =
+                crate::board_edge::gerber_segments(scale, &crate::board_edge::cutout_segments(c))?;
             outline.ops += ops;
             outline.body.push_str(&draws);
             continue;

@@ -9,11 +9,10 @@
 //! - crates/geom/src/lib.rs
 //!
 use pcbcraft_doc::{
-    CUTOUT_CHORD_ERROR, Cutout,
-    ArtKind, ArtShape, Board, Component, FabRules, Footprint, Id, Layer, PANEL_ASSEMBLER_MAX_MM,
-    PANEL_FIDUCIAL_COUNT, PANEL_SCORE_COMPONENT_MIN_MM, PANEL_SCORE_COPPER_MIN_MM,
-    PANEL_TAB_CHANNEL_MIN_MM, Pad, PanelSeparation, Project, VALIDATION_CHORD_ERROR, Via, ViaKind,
-    panel_layout, panel_score_lines,
+    ArtKind, ArtShape, Board, CUTOUT_CHORD_ERROR, Component, Cutout, FabRules, Footprint, Id,
+    Layer, PANEL_ASSEMBLER_MAX_MM, PANEL_FIDUCIAL_COUNT, PANEL_SCORE_COMPONENT_MIN_MM,
+    PANEL_SCORE_COPPER_MIN_MM, PANEL_TAB_CHANNEL_MIN_MM, Pad, PanelSeparation, Project,
+    VALIDATION_CHORD_ERROR, Via, ViaKind, panel_layout, panel_score_lines,
 };
 use pcbcraft_geom::{Point, hull, point_segment, polygon_is_simple, segment_distance};
 use serde::Serialize;
@@ -963,8 +962,7 @@ fn region_point_distance(outline: &[Point], holes: &[Vec<Point>], point: Point) 
 /// - Zero when copper lies in the opening or the two edges meet.
 fn region_opening_distance(outline: &[Point], holes: &[Vec<Point>], cut: &Cutout) -> f64 {
     let ring = cut.ring(CUTOUT_CHORD_ERROR);
-    let on_copper =
-        |p: Point| inside(p, outline) && !holes.iter().any(|hole| inside(p, hole));
+    let on_copper = |p: Point| inside(p, outline) && !holes.iter().any(|hole| inside(p, hole));
     if ring.iter().any(|p| on_copper(*p)) {
         return 0.0;
     }
@@ -2081,7 +2079,9 @@ fn copper_findings(
                 (Some(points), Some((center, radius))) => {
                     region_point_distance(points, &a.cutouts, center) - radius - a.outline_error
                 }
-                (Some(points), None) => region_opening_distance(points, &a.cutouts, cut) - a.outline_error,
+                (Some(points), None) => {
+                    region_opening_distance(points, &a.cutouts, cut) - a.outline_error
+                }
                 (None, _) => cut.segment_gap(a.start, a.end) - a.radius,
             };
             if clearance + 1e-6 < board.clearance {
@@ -6910,7 +6910,9 @@ mod pour_tests {
     #[test]
     fn a_pour_that_clears_a_cutout_has_no_cutout_finding() -> Result<(), String> {
         let mut p = board();
-        p.board.cutouts.push(Cutout::circle(100, Point::new(20.0, 20.0), 1.6));
+        p.board
+            .cutouts
+            .push(Cutout::circle(100, Point::new(20.0, 20.0), 1.6));
         p.validate()?;
         assert!(
             !drc(&p).iter().any(|f| f.code == "cutout_clearance"),
@@ -6925,7 +6927,9 @@ mod pour_tests {
         let center = Point::new(20.0, 20.0);
         let cut_radius = 1.6;
         let board_clearance = p.board.clearance;
-        p.board.cutouts.push(Cutout::circle(100, center, cut_radius));
+        p.board
+            .cutouts
+            .push(Cutout::circle(100, center, cut_radius));
         let hole_radius = cut_radius + board_clearance - 0.05;
         let hole = pcbcraft_geom::poly::circle(center, hole_radius)[0].clone();
         let outline = square(5.0, 5.0, 35.0, 35.0);
@@ -6958,7 +6962,9 @@ mod pour_tests {
         let mut p = board();
         let center = Point::new(20.0, 20.0);
         let cut_radius = 1.6;
-        p.board.cutouts.push(Cutout::circle(100, center, cut_radius));
+        p.board
+            .cutouts
+            .push(Cutout::circle(100, center, cut_radius));
         let outline = square(5.0, 5.0, 35.0, 35.0);
         let items = vec![solid_zone_copper(outline, vec![])];
         let finding = copper_findings(&p, &items, None)

@@ -228,7 +228,8 @@ fn add(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Error> {
         },
         (None, Some(points), None) => path(points, a.arcs),
         (Some(kind), None, None) => {
-            let at = a.at.ok_or_else(|| bad("a preset shape needs the point at its centre"))?;
+            let at =
+                a.at.ok_or_else(|| bad("a preset shape needs the point at its centre"))?;
             let sizes = outline::shapes::Sizes {
                 width: a.width,
                 height: a.height,
@@ -407,7 +408,9 @@ fn resize(p: &mut Project, params: &Value) -> Result<Value, Error> {
         }
         (None, Some(w), Some(h), _) => {
             if !in_range(w) || !in_range(h) {
-                return Err(bad("width and height must be between 0 and 2000 millimetres"));
+                return Err(bad(
+                    "width and height must be between 0 and 2000 millimetres",
+                ));
             }
             scale(&mut cut, w, h)?;
         }
@@ -582,7 +585,10 @@ mod tests {
             json!({"points":[{"x":10.0,"y":10.0},{"x":20.0,"y":10.0},{"x":15.0,"y":18.0}],"arcs":[{"x":15.0,"y":8.0},null,null]}),
             None,
         )?;
-        near(extent(&s, s.project.board.cutouts[0].id)?, (10.0, 8.0, 20.0, 18.0));
+        near(
+            extent(&s, s.project.board.cutouts[0].id)?,
+            (10.0, 8.0, 20.0, 18.0),
+        );
         Ok(())
     }
 
@@ -594,21 +600,50 @@ mod tests {
             json!({"kind":"rectangle","width":10.0,"height":6.0,"at":{"x":20.0,"y":20.0}}),
             None,
         )?);
-        s.execute("board.cutout.move", json!({"id":id,"center":{"x":30.0,"y":20.0}}), None)?;
+        s.execute(
+            "board.cutout.move",
+            json!({"id":id,"center":{"x":30.0,"y":20.0}}),
+            None,
+        )?;
         near(extent(&s, id)?, (25.0, 17.0, 35.0, 23.0));
-        s.execute("board.cutout.resize", json!({"id":id,"width":4.0,"height":8.0}), None)?;
+        s.execute(
+            "board.cutout.resize",
+            json!({"id":id,"width":4.0,"height":8.0}),
+            None,
+        )?;
         near(extent(&s, id)?, (28.0, 16.0, 32.0, 24.0));
-        s.execute("board.cutout.set_point", json!({"id":id,"index":0,"at":{"x":25.0,"y":15.0}}), None)?;
+        s.execute(
+            "board.cutout.set_point",
+            json!({"id":id,"index":0,"at":{"x":25.0,"y":15.0}}),
+            None,
+        )?;
         near(extent(&s, id)?, (25.0, 15.0, 32.0, 24.0));
-        s.execute("board.cutout.insert_point", json!({"id":id,"index":1,"at":{"x":30.0,"y":12.0}}), None)?;
+        s.execute(
+            "board.cutout.insert_point",
+            json!({"id":id,"index":1,"at":{"x":30.0,"y":12.0}}),
+            None,
+        )?;
         assert_eq!(find(&s.project, id)?.edges().0.len(), 5);
-        s.execute("board.cutout.remove_point", json!({"id":id,"index":1}), None)?;
+        s.execute(
+            "board.cutout.remove_point",
+            json!({"id":id,"index":1}),
+            None,
+        )?;
         assert_eq!(find(&s.project, id)?.edges().0.len(), 4);
         let before = s.project.board.cutouts.clone();
         for (command, params) in [
-            ("board.cutout.move", json!({"id":id,"center":{"x":1.0,"y":20.0}})),
-            ("board.cutout.set_point", json!({"id":id,"index":0,"at":{"x":70.0,"y":15.0}})),
-            ("board.cutout.set_point", json!({"id":id,"index":9,"at":{"x":9.0,"y":9.0}})),
+            (
+                "board.cutout.move",
+                json!({"id":id,"center":{"x":1.0,"y":20.0}}),
+            ),
+            (
+                "board.cutout.set_point",
+                json!({"id":id,"index":0,"at":{"x":70.0,"y":15.0}}),
+            ),
+            (
+                "board.cutout.set_point",
+                json!({"id":id,"index":9,"at":{"x":9.0,"y":9.0}}),
+            ),
         ] {
             assert!(s.execute(command, params, None).is_err(), "{command}");
         }
@@ -629,13 +664,28 @@ mod tests {
             )?;
             Ok(s.project.graphics.last().map(|g| g.id).unwrap_or_default())
         };
-        let rect = draw(&mut s, "rect", json!([{"x":5.0,"y":5.0},{"x":12.0,"y":9.0}]))?;
+        let rect = draw(
+            &mut s,
+            "rect",
+            json!([{"x":5.0,"y":5.0},{"x":12.0,"y":9.0}]),
+        )?;
         let out = s.execute("board.cutout.from_shape", json!({"ids":[rect]}), None)?;
         near(extent(&s, id_of(&out))?, (5.0, 5.0, 12.0, 9.0));
         assert!(s.project.graphics.is_empty());
-        let a = draw(&mut s, "line", json!([{"x":20.0,"y":10.0},{"x":30.0,"y":10.0}]))?;
-        let b = draw(&mut s, "arc", json!([{"x":30.0,"y":10.0},{"x":25.0,"y":18.0},{"x":20.0,"y":10.0}]))?;
-        assert!(s.execute("board.cutout.from_shape", json!({"ids":[a]}), None).is_err());
+        let a = draw(
+            &mut s,
+            "line",
+            json!([{"x":20.0,"y":10.0},{"x":30.0,"y":10.0}]),
+        )?;
+        let b = draw(
+            &mut s,
+            "arc",
+            json!([{"x":30.0,"y":10.0},{"x":25.0,"y":18.0},{"x":20.0,"y":10.0}]),
+        )?;
+        assert!(
+            s.execute("board.cutout.from_shape", json!({"ids":[a]}), None)
+                .is_err()
+        );
         let out = s.execute("board.cutout.from_shape", json!({"ids":[a,b]}), None)?;
         assert!(find(&s.project, id_of(&out))?.contains(Point::new(25.0, 14.0)));
         s.undo()?;
