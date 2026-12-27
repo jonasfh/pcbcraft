@@ -392,7 +392,7 @@ mod tests {
                     egui::Pos2::ZERO,
                     Vec2::new(800.0, 600.0),
                 )),
-                events: vec![key(Key::Enter)],
+                events: key(Key::Enter),
                 ..Default::default()
             },
             |ui| {
