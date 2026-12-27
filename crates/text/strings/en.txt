@@ -1235,7 +1235,8 @@ status.duplicate_selection.duplicated_count_parts = Duplicated {count} parts
 
 # editing.rs copy_selection
 status.copy_selection.select_something_first_then_copy = Select something first, then copy
-status.copy_selection.copied_len_objects = Copied {len} objects
+status.copy_selection.copied_objects.one = Copied {count} object
+status.copy_selection.copied_objects.other = Copied {count} objects
 
 # editing.rs paste_last_copy_at
 status.paste_last_copy_at.nothing_copied_yet = Nothing copied yet
@@ -2597,6 +2598,30 @@ props.page.main_note = The first page is where every design starts. You can rena
 props.general = General
 props.general.tip = The name, value and footprint of this part.
 props.reference = Reference
+kind.mcu = Microcontroller
+kind.ic = Integrated circuit
+kind.ldo = Linear regulator
+kind.buck = Switching regulator
+kind.crystal = Crystal
+kind.oscillator = Oscillator
+kind.mosfet = MOSFET
+kind.diode = Diode
+kind.tvs = Surge protection diode
+kind.inductor = Inductor
+kind.fuse = Fuse
+kind.relay = Relay
+kind.motor_driver = Motor driver
+kind.opamp = Operational amplifier
+kind.sensor = Sensor
+kind.antenna = Antenna
+kind.test_point = Test point
+kind.connector_power = Power connector
+kind.common_mode_choke = Common mode choke
+kind.resistor = Resistor
+kind.capacitor = Capacitor
+kind.led = LED
+kind.connector = Connector
+kind.power = Power symbol
 props.unit = Unit
 props.value = Value
 props.value.hint = A name or value, like R1 or 10k. Press Enter to apply.
