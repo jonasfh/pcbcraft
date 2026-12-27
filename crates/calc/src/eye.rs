@@ -69,7 +69,7 @@ pub struct EyeMask {
 }
 
 /// One cell of the folded density plot.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct EyeDensity {
     /// Phase bins across one UI.
     pub phases: usize,
@@ -138,7 +138,8 @@ fn nrz_waveform(levels: &[f64], spu: usize) -> Vec<f64> {
             continue;
         }
         let b = k * spu;
-        for (j, frac) in (1..=edge).map(|j| j as f64 / (edge as f64 + 1.0)) {
+        for j in 1..=edge {
+            let frac = j as f64 / (edge as f64 + 1.0);
             let idx = b - edge + j - 1;
             if idx < out.len() {
                 out[idx] = from + (to - from) * frac;
