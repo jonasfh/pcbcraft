@@ -85,7 +85,7 @@ impl Compare3dSlots {
             self.span_ratio.insert(part_key.clone(), span_ratio);
         }
         let rev = self.revisions.get(&part_key).copied().unwrap_or(1);
-        let fk = footprint_key.clone();
+        let fk = footprint_key.to_owned();
         let view = self.views.entry(part_key.clone()).or_insert_with(|| {
             let mut view = board3d::View3d::for_config(config);
             view.fit();
