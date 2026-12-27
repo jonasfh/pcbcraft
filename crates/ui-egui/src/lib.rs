@@ -7825,17 +7825,14 @@ impl App {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let zoom_text = t!("board.footer.zoom_pct", zoom_pct = zoom_pct);
                         let zoom_level = t!("board.footer.zoom_level");
-                        let zoom_resp = status_item(
+                        status_item::status_item_named(
                             ui,
                             None,
                             &zoom_text,
                             &t!("board.footer.zoom_pct.tip"),
                             true,
+                            &zoom_level,
                         );
-                        a11y::name_control(&zoom_resp, &zoom_level, None);
-                        zoom_resp.ctx.accesskit_node_builder(zoom_resp.id, |node| {
-                            node.set_label(zoom_level.as_str());
-                        });
                         if let Some(p) = self.cursor {
                             let text = t!(
                                 "board.footer.x_y_mm",

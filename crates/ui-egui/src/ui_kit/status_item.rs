@@ -32,6 +32,33 @@ use egui::{Rect, Response, Sense, Ui, Vec2, WidgetInfo, WidgetType, pos2};
 /// # Do not
 /// - Make it interactive without a tooltip that says what it opens.
 pub fn status_item(ui: &mut Ui, icon: Option<Icon>, text: &str, tip: &str, mono: bool) -> Response {
+    status_item_inner(ui, icon, text, tip, mono, None)
+}
+
+/// One status bar item whose accessible name differs from the visible readout.
+///
+/// # Rules
+/// - Use when the painted text is a value (for example a zoom percentage) but
+///   stories and the e2e gate need a stable control id.
+pub fn status_item_named(
+    ui: &mut Ui,
+    icon: Option<Icon>,
+    text: &str,
+    tip: &str,
+    mono: bool,
+    accessible_name: &str,
+) -> Response {
+    status_item_inner(ui, icon, text, tip, mono, Some(accessible_name))
+}
+
+fn status_item_inner(
+    ui: &mut Ui,
+    icon: Option<Icon>,
+    text: &str,
+    tip: &str,
+    mono: bool,
+    accessible_name: Option<&str>,
+) -> Response {
     let t = theme::tokens(ui.ctx());
     let font = if mono {
         Role::Mono.font()
@@ -44,7 +71,8 @@ pub fn status_item(ui: &mut Ui, icon: Option<Icon>, text: &str, tip: &str, mono:
     let icon_w = if icon.is_some() { ICON_SIZE + 4.0 } else { 0.0 };
     let size = Vec2::new(galley.size().x + icon_w + 20.0, STATUS_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, text));
+    let name = accessible_name.unwrap_or(text);
+    let response = response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
     let hovered = response.hovered();
     if hovered {
         ui.painter()
