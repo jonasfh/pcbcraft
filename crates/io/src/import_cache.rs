@@ -235,9 +235,8 @@ mod tests {
             .load_or_convert_part(path, &stub, None)
             .map_err(|e| e.0)?;
         let step_path = dir.path().join("pkg.step");
-        let mut step = std::fs::read(&step_path).map_err(|e| e.to_string())?;
-        step.push(b' ');
-        std::fs::write(&step_path, &step).map_err(|e| e.to_string())?;
+        std::fs::write(&step_path, include_bytes!("../tests/fixtures/offset_box.step"))
+            .map_err(|e| e.to_string())?;
         let second_digest = {
             let key = model_cache_key_solidcraft_path(path, &stub, None);
             source_digest(key.content_digest.unwrap_or_default().as_bytes())
@@ -251,7 +250,11 @@ mod tests {
             .map_err(|e| e.0)?;
         let direct = load_model_with_part(path, &stub, None).map_err(|e| e.0)?;
         assert_eq!(second, direct, "second load matches an uncached read");
-        assert_eq!(first, direct, "geometry is unchanged for this STEP edit");
+        assert_ne!(
+            first.indices.len(),
+            second.indices.len(),
+            "a different STEP sidecar changes parsed geometry"
+        );
         Ok(())
     }
 

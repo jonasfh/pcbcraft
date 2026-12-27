@@ -1577,6 +1577,7 @@ pub(super) fn run(
                 .ok_or_else(|| Error::Invalid("this footprint has no companion CAD model".into()))?
                 .path
                 .clone();
+            pcbcraft_io::restamp_companion_integrity(&path).map_err(Error::Invalid)?;
             Ok(json!({"name": a.name, "path": path, "reload": true}))
         }
         "library.companion.open_project" => {

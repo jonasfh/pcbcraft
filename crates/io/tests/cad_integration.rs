@@ -229,6 +229,15 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
         Some(true),
         "reimport asks the 3D view to reload geometry"
     );
+    let bytes_after = std::fs::read(&project).map_err(|e| e.to_string())?;
+    let integrity_after =
+        pcbcraft_io::companion_integrity_hash(&bytes_after).map_err(|e| e.to_string())?;
+    let stub_after = pcbcraft_io::parse_stub(&bytes_after).map_err(|e| e.to_string())?;
+    assert_eq!(
+        stub_after.content_sha256.as_deref(),
+        Some(integrity_after.as_str()),
+        "reimport restamps companion integrity after a STEP edit"
+    );
     let stored = session
         .project
         .library
@@ -256,13 +265,12 @@ fn a_newcomer_disk_cache_sees_a_changed_step_sidecar() -> Check {
     let stub = std::fs::read(&project).map_err(|e| e.to_string())?;
     let cache = ImportCache::open(dir.path().join("models"));
     let before = model_cache_key_solidcraft_path(path, &stub, None);
-    cache
+    let first_mesh = cache
         .load_or_convert_part(path, &stub, None)
         .map_err(|e| e.0)?;
     let step_path = dir.path().join("pkg.step");
-    let mut step = std::fs::read(&step_path).map_err(|e| e.to_string())?;
-    step.push(b' ');
-    std::fs::write(&step_path, &step).map_err(|e| e.to_string())?;
+    std::fs::write(&step_path, include_bytes!("../tests/fixtures/offset_box.step"))
+        .map_err(|e| e.to_string())?;
     let after = model_cache_key_solidcraft_path(path, &stub, None);
     assert_ne!(
         before.content_digest, after.content_digest,
@@ -271,6 +279,14 @@ fn a_newcomer_disk_cache_sees_a_changed_step_sidecar() -> Check {
     let digest_before = source_digest(before.content_digest.unwrap_or_default().as_bytes());
     let digest_after = source_digest(after.content_digest.unwrap_or_default().as_bytes());
     assert_ne!(digest_before, digest_after);
+    let second_mesh = cache
+        .load_or_convert_part(path, &stub, None)
+        .map_err(|e| e.0)?;
+    assert_ne!(
+        first_mesh.indices.len(),
+        second_mesh.indices.len(),
+        "the import cache returns fresh geometry after a STEP sidecar change"
+    );
     Ok(())
 }
 

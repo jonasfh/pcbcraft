@@ -34,6 +34,20 @@ pub fn is_companion_project_path(path: &str) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("solidcraft"))
 }
 
+/// True when `bytes` are the JSON interop stub, not a native SolidCraft design.
+pub fn is_companion_interop_stub(bytes: &[u8]) -> bool {
+    let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+        return false;
+    };
+    value
+        .get("metadata")
+        .and_then(|m| m.get(COMPANION_METADATA_KEY))
+        .and_then(Value::as_object)
+        .and_then(|meta| meta.get("schema"))
+        .and_then(Value::as_str)
+        .is_some_and(|s| s == COMPANION_SCHEMA)
+}
+
 /// Hex SHA-256 of `bytes`.
 pub fn content_sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
@@ -78,6 +92,7 @@ pub struct CompanionStub {
     pub body_id: Option<String>,
     pub cad_part: Option<String>,
     pub content_sha256: Option<String>,
+    pub step_sha256: Option<String>,
 }
 
 /// Read the sidecar hints from a companion project JSON stub.
@@ -93,6 +108,7 @@ pub fn parse_stub(bytes: &[u8]) -> Result<CompanionStub, String> {
             body_id: None,
             cad_part: None,
             content_sha256: None,
+            step_sha256: None,
         });
     };
     let text = |key: &str| meta.get(key).and_then(Value::as_str).map(str::to_owned);
@@ -101,6 +117,7 @@ pub fn parse_stub(bytes: &[u8]) -> Result<CompanionStub, String> {
         body_id: text("body_id"),
         cad_part: text("cad_part"),
         content_sha256: text("content_sha256"),
+        step_sha256: text("step_sha256"),
     })
 }
 
@@ -285,27 +302,39 @@ pub fn write_footprint_body(
     let step_path = directory.join(&step_name);
     let project_path = directory.join(&project_name);
     let step_text = crate::step_footprint_package(def, height_mm)?;
-    if project_path.is_file() && step_path.is_file() {
-        let new_bytes = step_text.as_bytes();
-        let changed = std::fs::read(&step_path)
-            .ok()
-            .is_some_and(|old| old.as_slice() != new_bytes);
-        if changed {
-            let existing = std::fs::read(&project_path)
-                .map_err(|_| "The companion project file could not be read.".to_string())?;
-            let hash = companion_integrity_hash(&existing).ok();
-            let stored = parse_stub(&existing).ok().and_then(|s| s.content_sha256);
-            if hash.is_some()
-                && stored
-                    .as_deref()
-                    .zip(hash.as_deref())
-                    .is_some_and(|(want, got)| want == got)
+    let new_step_hash = content_sha256_hex(step_text.as_bytes());
+    if project_path.is_file() {
+        let existing = std::fs::read(&project_path)
+            .map_err(|_| "The companion project file could not be read.".to_string())?;
+        if is_companion_interop_stub(&existing) {
+            let integrity = companion_integrity_hash(&existing)?;
+            let stub = parse_stub(&existing)?;
+            if stub
+                .content_sha256
+                .as_ref()
+                .is_some_and(|want| want != &integrity)
             {
                 return Err(
-                    "This folder already has a companion CAD project with an edited STEP sidecar. \
-                     Open it in the CAD app or remove those files before replacing."
+                    "This folder already has a companion CAD project that was edited in the CAD app. \
+                     Reimport or remove those files before replacing."
                         .into(),
                 );
+            }
+            if step_path.is_file() {
+                let old_step = std::fs::read(&step_path)
+                    .map_err(|_| "The STEP sidecar could not be read.".to_string())?;
+                let old_step_hash = content_sha256_hex(&old_step);
+                if old_step_hash != new_step_hash
+                    && stub.step_sha256.as_ref().is_some_and(|stored| {
+                        old_step_hash != *stored
+                    })
+                {
+                    return Err(
+                        "This folder already has a companion CAD project with an edited STEP sidecar. \
+                         Open it in the CAD app or remove those files before replacing."
+                            .into(),
+                    );
+                }
             }
         }
     }
@@ -340,6 +369,7 @@ pub fn write_footprint_body(
                 "step_sidecar": step_name,
                 "cad_part": base_name,
                 "content_sha256": hash,
+                "step_sha256": new_step_hash,
             },
         },
     });
@@ -348,6 +378,38 @@ pub fn write_footprint_body(
     std::fs::write(&project_path, &project_bytes)
         .map_err(|_| "The companion project file could not be written.".to_string())?;
     Ok((project_path, step_path))
+}
+
+/// Rewrite `content_sha256` and `step_sha256` from the on-disk stub and STEP sidecar.
+pub fn restamp_companion_integrity(project_path: &str) -> Result<(), String> {
+    let bytes = std::fs::read(project_path)
+        .map_err(|_| "The companion project file could not be read.".to_string())?;
+    if !is_companion_interop_stub(&bytes) {
+        return Err("The file is not a companion CAD project stub.".into());
+    }
+    let mut value: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| "The companion project file is not valid JSON.".to_string())?;
+    let stub = parse_stub(&bytes)?;
+    let integrity = companion_integrity_hash(&bytes)?;
+    let mut step_hash = stub.step_sha256.unwrap_or_else(|| "no-step".into());
+    let path = Path::new(project_path);
+    for candidate in sidecar_candidates(path, &stub) {
+        if let Ok(sidecar) = read_sidecar_bytes(&candidate) {
+            step_hash = content_sha256_hex(&sidecar);
+            break;
+        }
+    }
+    let meta = value
+        .get_mut("metadata")
+        .and_then(|m| m.get_mut(COMPANION_METADATA_KEY))
+        .and_then(Value::as_object_mut)
+        .ok_or("The companion project metadata is missing.".to_string())?;
+    meta.insert("content_sha256".into(), Value::String(integrity));
+    meta.insert("step_sha256".into(), Value::String(step_hash));
+    let out = serde_json::to_vec_pretty(&value)
+        .map_err(|_| "The companion project stub could not be encoded.".to_string())?;
+    std::fs::write(project_path, &out)
+        .map_err(|_| "The companion project file could not be written.".to_string())
 }
 
 /// Build a [`Model3D`] that points at a companion project and optional part name.
@@ -480,6 +542,31 @@ mod tests {
     }
 
     #[test]
+    fn export_regenerates_step_when_footprint_geometry_changes() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let mut def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        def.pads[0].position.x = 0.5;
+        def.validate().map_err(|e| e.to_string())?;
+        write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        Ok(())
+    }
+
+    #[test]
     fn export_refuses_to_overwrite_an_edited_companion_sidecar() -> Check {
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
         let def = pcbcraft_library::FootprintDefinition {
@@ -510,6 +597,40 @@ mod tests {
                 );
             }
             Ok(_) => return Err("expected overwrite refusal".into()),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn export_refuses_when_the_stub_was_edited_in_the_cad_app() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let mut text = std::fs::read_to_string(&project).map_err(|e| e.to_string())?;
+        text.push(' ');
+        std::fs::write(&project, text).map_err(|e| e.to_string())?;
+        match write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0) {
+            Err(message) => {
+                assert!(
+                    message.contains("edited in the CAD app"),
+                    "project edit guard fired: {message}"
+                );
+            }
+            Ok(_) => return Err("expected project edit refusal".into()),
         }
         Ok(())
     }

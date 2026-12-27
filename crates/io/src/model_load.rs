@@ -216,10 +216,12 @@ fn load_solidcraft_path(
     bytes: &[u8],
     cad_part: Option<&str>,
 ) -> Result<LoadedModel, ModelError> {
-    if crate::solidcraft_format::read_solidcraft(bytes).is_ok() {
-        crate::solidcraft_model::load_solidcraft_model(bytes, cad_part)
-    } else {
-        crate::companion_cad::load_companion_stub_model(path, bytes, cad_part, None)
+    if crate::companion_cad::is_companion_interop_stub(bytes) {
+        return crate::companion_cad::load_companion_stub_model(path, bytes, cad_part, None);
+    }
+    match crate::solidcraft_format::read_solidcraft(bytes) {
+        Ok(_) => crate::solidcraft_model::load_solidcraft_model(bytes, cad_part),
+        Err(message) => err(message),
     }
 }
 
@@ -229,10 +231,10 @@ pub fn model_cache_key_solidcraft_path(
     bytes: &[u8],
     cad_part: Option<&str>,
 ) -> ModelCacheKey {
-    if crate::solidcraft_format::read_solidcraft(bytes).is_ok() {
-        model_cache_key_solidcraft(path, bytes, cad_part)
-    } else {
+    if crate::companion_cad::is_companion_interop_stub(bytes) {
         companion_model_cache_key(path, bytes, cad_part)
+    } else {
+        model_cache_key_solidcraft(path, bytes, cad_part)
     }
 }
 

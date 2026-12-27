@@ -261,8 +261,13 @@ impl ModelCache {
             return fallback;
         }
         let key = crate::model_load::model_cache_key_solidcraft_path(path, &bytes, cad_part);
-        let step_path = crate::companion_cad::companion_step_sidecar_path(path, &bytes);
-        let step_hint = crate::companion_cad::companion_step_sidecar_file_stat(path, &bytes);
+        let interop = crate::companion_cad::is_companion_interop_stub(&bytes);
+        let step_path = interop
+            .then(|| crate::companion_cad::companion_step_sidecar_path(path, &bytes))
+            .flatten();
+        let step_hint = interop
+            .then(|| crate::companion_cad::companion_step_sidecar_file_stat(path, &bytes))
+            .flatten();
         if let Ok(mut hints) = self.shared.solidcraft_hints.lock() {
             hints.insert(
                 hint_key.to_string(),
