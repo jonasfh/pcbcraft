@@ -1198,6 +1198,23 @@ mod tests {
             .ok_or_else(|| format!("no layer {starts}"))
     }
 
+    fn min_layer_x(page: &Value, layer_prefix: &str) -> Result<f64, String> {
+        let index = layer(page, layer_prefix)?["index"].clone();
+        let low = page["doc"]["shapes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| s["cut_index"] == index)
+            .filter_map(|s| s["geometry"]["Polyline"]["points"].as_array())
+            .flatten()
+            .filter_map(|p| p["x"].as_f64())
+            .fold(f64::MAX, f64::min);
+        if low == f64::MAX {
+            return Err(format!("no geometry on layer {layer_prefix}"));
+        }
+        Ok(low)
+    }
+
     #[test]
     fn the_job_runs_alignment_copper_drills_then_the_outline() -> Result<(), String> {
         let options = FiberLaserOptions::default();
@@ -1276,23 +1293,29 @@ mod tests {
 
     #[test]
     fn bottom_copper_is_mirrored_about_the_board_centre() -> Result<(), String> {
-        let package =
-            fiber_laser_package(&two_sided(), &machine()?, &FiberLaserOptions::default())?;
+        let machine = machine()?;
+        let package = fiber_laser_package(&two_sided(), &machine, &FiberLaserOptions::default())?;
         let pages = pages(&package)?;
-        let page = pages.get(4).ok_or("no bottom finish page")?;
-        let index = layer(page, "cleaning")?["index"].clone();
-        // The back copper lies left of x = 10 on a 20 mm board centred at 75.
-        let low = page["doc"]["shapes"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|s| s["cut_index"] == index)
-            .filter_map(|s| s["geometry"]["Polyline"]["points"].as_array())
-            .flatten()
-            .filter_map(|p| p["x"].as_f64())
-            .fold(f64::MAX, f64::min);
-        if !(75.0..200.0).contains(&low) {
-            return Err(format!("bottom copper is not mirrored, lowest x {low}"));
+        let top_copper = pages.get(1).ok_or("no top copper page")?;
+        let bottom_copper = pages.get(2).ok_or("no bottom copper page")?;
+        let top_min = min_layer_x(top_copper, "isolation-cut")?;
+        let bottom_min = min_layer_x(bottom_copper, "isolation-cut")?;
+        let half = machine.laser.field_x_mm.ok_or("no field")? / 2.0;
+        const BOARD_CENTRE_X: f64 = 10.0;
+        // Front pad at board x = 5; back track starts at board x = 3 on a 20 mm wide board.
+        const EPS: f64 = 0.05;
+        let expect_top = half + (5.0 - BOARD_CENTRE_X);
+        let expect_bottom = half - (3.0 - BOARD_CENTRE_X);
+        if (top_min - expect_top).abs() > EPS {
+            return Err(format!(
+                "top isolation min x {top_min}, expected {expect_top}"
+            ));
+        }
+        if (bottom_min - expect_bottom).abs() > EPS {
+            return Err(format!(
+                "bottom isolation min x {bottom_min}, expected mirrored {expect_bottom} (unmirrored would be {})",
+                half + (3.0 - BOARD_CENTRE_X)
+            ));
         }
         Ok(())
     }
