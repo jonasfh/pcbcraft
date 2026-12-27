@@ -530,22 +530,39 @@ impl App {
                 // The window fits its content: no child may claim the whole height.
                 let screen = ctx.content_rect().size();
                 let tallest = (screen.y - 170.0).max(240.0);
-                let detail_width = (screen.x - 300.0).clamp(240.0, 520.0);
-                let mut divider = 0.0;
-                let row = ui.horizontal_top(|ui| {
+                // Too narrow for two columns: the list goes above the options.
+                let narrow = screen.x < 560.0;
+                let column = (screen.x - 32.0).max(200.0);
+                let list_width = if narrow { column } else { 220.0 };
+                let detail_width = if narrow {
+                    column
+                } else {
+                    (screen.x - 300.0).clamp(240.0, 520.0)
+                };
+                let list_height = if narrow { tallest * 0.4 } else { tallest };
+                let mut divider = None;
+                let columns = |ui: &mut egui::Ui| {
                     ui.vertical(|ui| {
-                        ui.set_width(220.0);
+                        ui.set_width(list_width);
                         egui::ScrollArea::vertical()
                             .id_salt("file-dialog-formats")
-                            .max_height(tallest)
+                            .max_height(list_height)
                             .show(ui, |ui| format_list(ui, &mut d, &project, muted));
                     });
-                    ui.add_space(12.0);
-                    divider = ui.cursor().left();
-                    ui.add_space(13.0);
+                    if narrow {
+                        ui.separator();
+                    } else {
+                        ui.add_space(12.0);
+                        divider = Some(ui.cursor().left());
+                        ui.add_space(13.0);
+                    }
                     ui.vertical(|ui| {
                         ui.set_width(detail_width);
-                        let options_h = (ctx.content_rect().height() - 170.0).max(240.0);
+                        let options_h = if narrow {
+                            (tallest - list_height).max(160.0)
+                        } else {
+                            tallest
+                        };
                         egui::ScrollArea::vertical()
                             .id_salt("file-dialog-options")
                             .max_height(options_h)
@@ -656,12 +673,19 @@ impl App {
                                 ),
                             });
                     });
-                });
-                ui.painter().vline(
-                    divider,
-                    row.response.rect.y_range(),
-                    ui.visuals().widgets.noninteractive.bg_stroke,
-                );
+                };
+                let row = if narrow {
+                    ui.vertical(columns).response.rect
+                } else {
+                    ui.horizontal_top(columns).response.rect
+                };
+                if let Some(x) = divider {
+                    ui.painter().vline(
+                        x,
+                        row.y_range(),
+                        ui.visuals().widgets.noninteractive.bg_stroke,
+                    );
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui
@@ -1272,7 +1296,8 @@ fn detail(
         Mode::SaveAs => {
             ui.horizontal(|ui| {
                 ui.label("Save to");
-                ui.add(crate::targets::text_field(&mut d.path).desired_width(340.0))
+                let width = ui.available_width().min(340.0);
+                ui.add(crate::targets::text_field(&mut d.path).desired_width(width))
                     .on_hover_text("Where to write the whole project.");
             });
         }
@@ -1356,7 +1381,8 @@ fn file_row(
         ui.label(t!("import.file"));
         if !browser {
             let before = d.path.clone();
-            ui.add(crate::targets::text_field(&mut d.path).desired_width(220.0))
+            let width = (ui.available_width() - 90.0).clamp(60.0, 220.0);
+            ui.add(crate::targets::text_field(&mut d.path).desired_width(width))
                 .named(&t!("import.file"))
                 .on_hover_text(t!("import.path.tip", types = accepted.clone()));
             if d.path != before {

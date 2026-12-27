@@ -67,16 +67,44 @@ fn settle_short(ctx: &egui::Context, app: &mut App) {
     }
 }
 
-fn export_button_visible(output: &egui::FullOutput) -> bool {
-    output.shapes.iter().any(|shape| {
-        if let egui::Shape::Text(text) = &shape.shape
-            && text.galley.text() == "Export"
-        {
-            let center = text.pos + text.galley.size() / 2.0;
-            return shape.clip_rect.contains(center);
-        }
-        false
+/// Where the Export button of the dialog shows. The window title reads "Export"
+/// too, so only a match below the title bar counts.
+fn export_button(ctx: &egui::Context, output: &egui::FullOutput) -> Option<egui::Pos2> {
+    let window = ctx.memory(|m| m.area_rect(egui::Id::new("file-dialog")))?;
+    output.shapes.iter().find_map(|shape| {
+        let egui::Shape::Text(text) = &shape.shape else {
+            return None;
+        };
+        let center = text.pos + text.galley.size() / 2.0;
+        (text.galley.text() == "Export"
+            && shape.clip_rect.contains(center)
+            && window.contains(center)
+            && center.y > window.top() + 48.0)
+            .then_some(center)
     })
+}
+
+/// Turn the wheel over the options column until the Export button shows.
+fn scroll_to_export_button(ctx: &egui::Context, app: &mut App) -> Option<egui::Pos2> {
+    for _ in 0..100 {
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        if let Some(at) = export_button(ctx, &output) {
+            return Some(at);
+        }
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -40.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(egui::pos2(640.0, 350.0)), wheel],
+            egui::Modifiers::NONE,
+        );
+    }
+    None
 }
 
 /// The export dialog window stays inside the screen at the given size.
@@ -1166,14 +1194,12 @@ fn a_newcomer_scrolls_bom_export_options_in_a_short_window() -> Result<(), Strin
         export_dialog_fits(&ctx, SHORT_VIEW.0, SHORT_VIEW.1)?;
         let before = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         assert!(
-            !export_button_visible(&before),
+            export_button(&ctx, &before).is_none(),
             "the export button starts below the fold in a short window"
         );
-        assert!(
-            in_options_column(&ctx, &mut app, "Export")?,
-            "the right column scrolls until the export button is reachable"
-        );
-        authoring::tests::tap(&ctx, &mut app, "Export")?;
+        let button = scroll_to_export_button(&ctx, &mut app)
+            .ok_or("the right column scrolls until the export button is reachable")?;
+        tap_at(&ctx, &mut app, button)?;
         settle_short(&ctx, &mut app);
         let text =
             std::fs::read_to_string(dir.path().join("bom.csv")).map_err(|e| e.to_string())?;
