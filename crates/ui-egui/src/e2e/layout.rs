@@ -11,7 +11,7 @@
 use super::super::*;
 use super::support::*;
 use crate::file_dialogs::{
-    FileDialogLayoutProbe, Mode, FILE_DIALOG_MIN_DETAIL_WIDTH, file_dialog_probe_key,
+    FILE_DIALOG_MIN_DETAIL_WIDTH, FileDialogLayoutProbe, Mode, file_dialog_probe_key,
 };
 use crate::preferences;
 use crate::project_settings;
@@ -487,12 +487,8 @@ fn a_newcomer_uses_save_as_in_a_three_hundred_twenty_point_window() -> Result<()
         "the detail column is {:?} points wide; need at least {FILE_DIALOG_MIN_DETAIL_WIDTH}",
         probe.detail_width
     );
-    let path = probe
-        .path
-        .ok_or("the Save to path row is not on screen")?;
-    let save = probe
-        .primary
-        .ok_or("the Save button is not on screen")?;
+    let path = probe.path.ok_or("the Save to path row is not on screen")?;
+    let save = probe.primary.ok_or("the Save button is not on screen")?;
     assert!(
         screen.contains_rect(path),
         "the path field stays inside the window: {path:?} vs {screen:?}"

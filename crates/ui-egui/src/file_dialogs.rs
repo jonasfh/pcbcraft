@@ -551,39 +551,43 @@ impl App {
                     (inner - list_w - FILE_DIALOG_COLUMN_GAP).max(0.0)
                 };
                 let scroll_h = (ctx.content_rect().height() - 170.0).max(240.0);
-                let paint_formats = |ui: &mut egui::Ui| {
-                    ui.set_width(list_w);
-                    egui::ScrollArea::vertical()
-                        .id_salt("file-dialog-formats")
-                        .max_height(scroll_h)
-                        .show(ui, |ui| format_list(ui, &mut d, &project, muted));
-                };
-                let paint_detail = |ui: &mut egui::Ui| {
-                    note_file_dialog_layout(ui.ctx(), stacked, detail_w);
-                    ui.set_width(detail_w);
-                    file_dialog_detail_panel(
-                        ui,
-                        &mut d,
-                        &project,
-                        &make_dir,
-                        muted,
-                        browser,
-                        &mut go,
-                    );
-                };
                 if stacked {
-                    ui.vertical(paint_formats);
+                    ui.vertical(|ui| {
+                        ui.set_width(list_w);
+                        egui::ScrollArea::vertical()
+                            .id_salt("file-dialog-formats")
+                            .max_height(scroll_h)
+                            .show(ui, |ui| format_list(ui, &mut d, &project, muted));
+                    });
                     ui.add_space(8.0);
                     ui.separator();
                     ui.add_space(8.0);
-                    ui.vertical(paint_detail);
+                    ui.vertical(|ui| {
+                        note_file_dialog_layout(ui.ctx(), stacked, detail_w);
+                        ui.set_width(detail_w);
+                        file_dialog_detail_panel(
+                            ui, &mut d, &project, &make_dir, muted, browser, &mut go,
+                        );
+                    });
                 } else {
                     ui.horizontal_top(|ui| {
-                        ui.vertical(paint_formats);
+                        ui.vertical(|ui| {
+                            ui.set_width(list_w);
+                            egui::ScrollArea::vertical()
+                                .id_salt("file-dialog-formats")
+                                .max_height(scroll_h)
+                                .show(ui, |ui| format_list(ui, &mut d, &project, muted));
+                        });
                         ui.add_space(12.0);
                         ui.separator();
                         ui.add_space(12.0);
-                        ui.vertical(paint_detail);
+                        ui.vertical(|ui| {
+                            note_file_dialog_layout(ui.ctx(), stacked, detail_w);
+                            ui.set_width(detail_w);
+                            file_dialog_detail_panel(
+                                ui, &mut d, &project, &make_dir, muted, browser, &mut go,
+                            );
+                        });
                     });
                 }
                 ui.add_space(8.0);
@@ -1014,9 +1018,7 @@ fn file_dialog_detail_panel(
                 let pkg = pkgs.iter().find(|p| p.id == d.package_pick);
                 if let Some(p) = pkg {
                     ui.label(crate::fonts::title(&p.label));
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(&p.tip).color(muted)).wrap(),
-                    );
+                    ui.add(egui::Label::new(egui::RichText::new(&p.tip).color(muted)).wrap());
                     if !browser {
                         ui.add_space(8.0);
                         previous_package_row(ui, d, muted);
@@ -1038,11 +1040,12 @@ fn file_dialog_detail_panel(
                         let opt_lines = package_option_lines(&def);
                         if !opt_lines.is_empty() {
                             ui.add_space(8.0);
-                            ui.label(crate::fonts::caption(t!("export.package.options")).color(muted))
-                                .on_hover_text(t!("export.package.option.tip"));
+                            ui.label(
+                                crate::fonts::caption(t!("export.package.options")).color(muted),
+                            )
+                            .on_hover_text(t!("export.package.option.tip"));
                             for pair in &opt_lines {
-                                ui.label(pair.0.clone())
-                                    .on_hover_text(pair.1.clone());
+                                ui.label(pair.0.clone()).on_hover_text(pair.1.clone());
                             }
                         }
                     }
@@ -1248,9 +1251,8 @@ fn detail(
                     "Save to"
                 });
                 ui.add(
-                    crate::targets::text_field(&mut d.path).desired_width(
-                        (ui.available_width() - 8.0).max(0.0).min(340.0),
-                    ),
+                    crate::targets::text_field(&mut d.path)
+                        .desired_width((ui.available_width() - 8.0).max(0.0).min(340.0)),
                 )
                 .on_hover_text(match d.mode {
                     Mode::Import => format!(
