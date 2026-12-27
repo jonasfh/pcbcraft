@@ -10637,18 +10637,32 @@ mod tests {
         map
     }
 
-    fn step_ref_after(hash: &str, body: &str) -> Result<u32, String> {
-        let start = body
-            .find(hash)
-            .ok_or_else(|| format!("reference {hash} missing"))?
-            + 1;
-        let digits: String = body[start..]
-            .chars()
-            .take_while(|c| c.is_ascii_digit())
-            .collect();
-        digits
-            .parse()
-            .map_err(|_| format!("bad reference after {hash}"))
+    /// Every `#id` in `body` where `id` ends at a comma or closing parenthesis.
+    fn step_entity_refs(body: &str) -> Vec<u32> {
+        let mut refs = Vec::new();
+        let bytes = body.as_bytes();
+        let mut index = 0usize;
+        while index < bytes.len() {
+            if bytes[index] == b'#' {
+                let start = index + 1;
+                let mut end = start;
+                while end < bytes.len() && bytes[end].is_ascii_digit() {
+                    end += 1;
+                }
+                if end > start {
+                    if let Ok(id) = body[start..end].parse::<u32>() {
+                        let next = bytes.get(end).copied();
+                        if matches!(next, Some(b',') | Some(b')')) {
+                            refs.push(id);
+                        }
+                    }
+                }
+                index = end;
+            } else {
+                index += 1;
+            }
+        }
+        refs
     }
 
     fn step_coords_triple(body: &str) -> Result<[f64; 3], String> {
@@ -10666,26 +10680,32 @@ mod tests {
 
     type StepAxis2Placement = ([f64; 3], [f64; 3], [f64; 3]);
 
+    fn step_axis_triple(map: &BTreeMap<u32, String>, id: u32) -> Result<[f64; 3], String> {
+        let body = map.get(&id).ok_or("axis entity missing")?;
+        if body.starts_with("VERTEX_POINT(") {
+            let point = step_entity_refs(body)
+                .into_iter()
+                .next()
+                .ok_or("vertex point reference missing")?;
+            return step_axis_triple(map, point);
+        }
+        step_coords_triple(body)
+    }
+
     fn step_axis2_placement(
         map: &BTreeMap<u32, String>,
         id: u32,
     ) -> Result<StepAxis2Placement, String> {
         let body = map.get(&id).ok_or("placement entity missing")?;
-        let point = step_ref_after("#", body)?;
-        let after_point = body
-            .split_once(&format!("#{point}"))
-            .ok_or("placement point missing")?
-            .1;
-        let z_axis = step_ref_after("#", after_point)?;
-        let after_z = after_point
-            .split_once(&format!("#{z_axis}"))
-            .ok_or("placement axis missing")?
-            .1;
-        let x_axis = step_ref_after("#", after_z)?;
+        let refs = step_entity_refs(body);
+        if refs.len() < 3 {
+            return Err("placement references missing".into());
+        }
+        let [point, z_axis, x_axis] = [refs[0], refs[1], refs[2]];
         Ok((
-            step_coords_triple(map.get(&point).ok_or("point missing")?)?,
-            step_coords_triple(map.get(&z_axis).ok_or("z axis missing")?)?,
-            step_coords_triple(map.get(&x_axis).ok_or("x axis missing")?)?,
+            step_axis_triple(map, point)?,
+            step_axis_triple(map, z_axis)?,
+            step_axis_triple(map, x_axis)?,
         ))
     }
 
@@ -10700,35 +10720,17 @@ mod tests {
             .values()
             .find(|body| body.starts_with(&marker))
             .ok_or("occurrence missing")?;
-        let context_text = occurrence
-            .trim_end_matches(')')
-            .rsplit(',')
-            .next()
-            .ok_or("context reference missing")?
-            .trim()
-            .trim_start_matches('#');
-        let context: u32 = context_text.parse().map_err(|_| "bad context reference")?;
+        let context = *step_entity_refs(occurrence)
+            .last()
+            .ok_or("context reference missing")?;
         let context_body = map.get(&context).ok_or("context entity missing")?;
-        let transform_text = context_body
-            .trim_end_matches(')')
-            .rsplit(',')
-            .next()
-            .ok_or("transform reference missing")?
-            .trim()
-            .trim_start_matches('#');
-        let transform: u32 = transform_text
-            .parse()
-            .map_err(|_| "bad transform reference")?;
+        let transform = *step_entity_refs(context_body)
+            .last()
+            .ok_or("transform reference missing")?;
         let transform_body = map.get(&transform).ok_or("transform entity missing")?;
-        let local_text = transform_body
-            .split(',')
-            .nth(1)
-            .ok_or("local placement missing")?
-            .trim()
-            .trim_start_matches('#');
-        let local: u32 = local_text
-            .parse()
-            .map_err(|_| "bad local placement reference")?;
+        let local = *step_entity_refs(transform_body)
+            .first()
+            .ok_or("local placement missing")?;
         step_axis2_placement(&map, local)
     }
 
