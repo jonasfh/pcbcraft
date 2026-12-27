@@ -10,6 +10,9 @@ pub const INDEX_KEY: &str = "pcbcraft.datasheet.index";
 /// Default cap on cached PDF bytes in page storage.
 pub const CACHE_CAP_BYTES: u64 = gate::BROWSER_PAGE_STORAGE_CAP_BYTES;
 
+/// Rough `localStorage` character budget shared with design recovery and preferences.
+pub const PAGE_STORAGE_SHARED_BUDGET_CHARS: usize = 4_500_000;
+
 /// Read and write UTF-8 strings in page storage.
 ///
 /// # Implementations
@@ -88,6 +91,44 @@ fn index_blob_total(records: &[CacheRecord]) -> u64 {
 fn clear_datasheet_blobs(store: &mut dyn StringStore) -> Result<(), String> {
     for key in store.keys_with_prefix("pcbcraft.datasheet.bytes.")? {
         store.remove(&key)?;
+    }
+    Ok(())
+}
+
+fn datasheet_prefix_keys(store: &dyn StringStore) -> Result<Vec<String>, String> {
+    store.keys_with_prefix("pcbcraft.datasheet.")
+}
+
+/// Total character weight of datasheet index and blob keys in page storage.
+pub fn datasheet_storage_weight(store: &dyn StringStore) -> Result<usize, String> {
+    let mut total = 0usize;
+    for key in datasheet_prefix_keys(store)? {
+        if let Some(value) = store.get(&key)? {
+            total = total.saturating_add(key.len()).saturating_add(value.len());
+        }
+    }
+    Ok(total)
+}
+
+/// Remove the datasheet index and every cached blob.
+pub fn clear_all(store: &mut dyn StringStore) -> Result<(), String> {
+    let _ = store.remove(INDEX_KEY);
+    clear_datasheet_blobs(store)
+}
+
+/// Drop the datasheet cache when recovery would not fit beside it in page storage.
+pub fn yield_for_recovery(
+    store: &mut dyn StringStore,
+    recovery_chars: usize,
+) -> Result<(), String> {
+    const SLACK: usize = 250_000;
+    let cache_chars = datasheet_storage_weight(store)?;
+    if recovery_chars
+        .saturating_add(cache_chars)
+        .saturating_add(SLACK)
+        > PAGE_STORAGE_SHARED_BUDGET_CHARS
+    {
+        clear_all(store)?;
     }
     Ok(())
 }
@@ -625,6 +666,35 @@ mod tests {
         let loaded = load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?
             .ok_or("cached bytes should be present")?;
         assert_eq!(loaded, bytes);
+        Ok(())
+    }
+
+    #[test]
+    fn yielding_for_recovery_clears_a_full_datasheet_cache() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let url = "https://example.com/part.pdf";
+        store_pdf(
+            &mut store,
+            sample_pdf(),
+            Some(url.to_owned()),
+            "2026-01-01T00:00:00Z",
+        )?;
+        assert!(
+            datasheet_storage_weight(&store)? > 0,
+            "the cache should use page storage before yield"
+        );
+        let recovery_chars = PAGE_STORAGE_SHARED_BUDGET_CHARS;
+        yield_for_recovery(&mut store, recovery_chars)?;
+        assert_eq!(
+            store.get(INDEX_KEY)?,
+            None,
+            "yield should remove the index when recovery needs the space"
+        );
+        assert_eq!(
+            datasheet_storage_weight(&store)?,
+            0,
+            "yield should remove datasheet blobs when recovery needs the space"
+        );
         Ok(())
     }
 }

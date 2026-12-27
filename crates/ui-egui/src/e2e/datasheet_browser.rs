@@ -4,7 +4,8 @@ use super::super::browser::{
     clear_test_page_store, load_by_digest, load_by_url, store_pdf, use_test_page_store,
 };
 use super::super::*;
-use super::support::waits_for_text;
+use super::support::{frame, waits_for_text};
+use super::workbench::centre_of;
 use pcbcraft_datasheet::gate;
 use pcbcraft_mcp::MemHost;
 use std::collections::BTreeMap;
@@ -62,6 +63,31 @@ fn a_blocked_fetch_shows_a_message_with_the_link() -> Result<(), String> {
         waits_for_text(&ctx, &mut app, "cannot be read here")?,
         "the library reader should paint the link-out message"
     );
+    let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let at = centre_of(&out, url, f32::MAX).ok_or("link-out URL should be visible")?;
+    let mut opened_new_tab = false;
+    for pressed in [true, false] {
+        let out = frame(
+            &ctx,
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(at),
+                egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            egui::Modifiers::NONE,
+        );
+        opened_new_tab |= out
+            .platform_output
+            .commands
+            .iter()
+            .any(|c| matches!(c, egui::OutputCommand::OpenUrl(u) if u.new_tab));
+    }
+    assert!(opened_new_tab, "the link-out URL should open in a new tab");
     clear_test_page_store();
     Ok(())
 }
@@ -107,12 +133,16 @@ fn a_newcomer_attaches_a_dropped_pdf_to_a_blocked_datasheet_link() -> Result<(),
         "after attach the library reader should load from cache instead of link-out"
     );
     assert!(
+        !app.datasheet_pane.has_document(),
+        "attach should load only the library reader, not the floating pane"
+    );
+    assert!(
         app.datasheet.has_document(),
         "the library reader should show the cached PDF without reopening the link"
     );
     assert!(
         waits_for_text(&ctx, &mut app, "of 1")?,
-        "after the drop the cached link should render page one"
+        "after the drop the cached link should render page one in the library reader"
     );
     clear_test_page_store();
     Ok(())

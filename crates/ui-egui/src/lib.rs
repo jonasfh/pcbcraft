@@ -8812,6 +8812,9 @@ pub(crate) fn store_recovery(storage: &mut dyn eframe::Storage, project: &pcbcra
     if let Ok(text) = serde_json::to_string(project)
         && text.len() <= pcbcraft_io_limit()
     {
+        if cfg!(target_arch = "wasm32") {
+            let _ = crate::browser::yield_storage_for_recovery(text.len());
+        }
         storage.set_string("recovery", text);
     }
 }

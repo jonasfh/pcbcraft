@@ -444,8 +444,18 @@ impl State {
         if let Some(url) = &self.link_out_url {
             ui.horizontal_wrapped(|ui| {
                 ui.label(t!("library.datasheet_reader.link_out.lead"));
-                ui.hyperlink_to(url, url)
-                    .on_hover_text(t!("library.datasheet_reader.link_out.tip"));
+                let link = ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(url)
+                            .underline()
+                            .color(ui.visuals().hyperlink_color),
+                    )
+                    .sense(egui::Sense::click()),
+                );
+                link.on_hover_text(t!("library.datasheet_reader.link_out.tip"));
+                if link.clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(url.clone()));
+                }
             });
         } else if !self.error.is_empty() {
             ui.colored_label(Color32::from_rgb(200, 80, 80), &self.error);

@@ -41,4 +41,4 @@ mod datasheet_browser_store;
 pub(crate) use datasheet_browser_store::{
     clear_test_page_store, load_by_digest, use_test_page_store,
 };
-pub(crate) use datasheet_browser_store::{load_by_url, store_pdf};
+pub(crate) use datasheet_browser_store::{load_by_url, store_pdf, yield_storage_for_recovery};

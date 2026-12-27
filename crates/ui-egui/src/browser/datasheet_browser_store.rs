@@ -179,3 +179,9 @@ pub(crate) fn load_by_digest(sha256: &str) -> Result<Option<Vec<u8>>, String> {
     let store = ActiveStore;
     browser_cache::load_by_digest(&store, sha256)
 }
+
+/// Make room in page storage before writing design recovery JSON.
+pub(crate) fn yield_storage_for_recovery(recovery_chars: usize) -> Result<(), String> {
+    let mut store = ActiveStore;
+    browser_cache::yield_for_recovery(&mut store, recovery_chars)
+}

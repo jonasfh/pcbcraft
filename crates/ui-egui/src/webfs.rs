@@ -116,6 +116,28 @@ impl App {
     /// Open a design or PDF from bytes, the one path the picker and drag and drop share.
     pub(crate) fn webfs_open_bytes(&mut self, name: &str, bytes: &[u8], ctx: &egui::Context) {
         if name.to_ascii_lowercase().ends_with(".pdf") {
+            let attach_url = if self.host.takes_bytes() && self.library_link_out_on_screen() {
+                self.datasheet
+                    .http_source_for_cache_attach()
+                    .map(str::to_owned)
+            } else {
+                None
+            };
+            if let Some(url) = attach_url {
+                match HayroRenderer.open(bytes) {
+                    Ok(()) => match crate::browser::store_pdf(bytes.to_vec(), Some(url.as_str())) {
+                        Err(reason) => self.message = reason,
+                        Ok(()) => {
+                            self.open_datasheet(ctx, url);
+                            self.message = t!("webfs.datasheet_attached");
+                        }
+                    },
+                    Err(e) => {
+                        self.message = t!("webfs.open_failed", name = name, reason = e.to_string());
+                    }
+                }
+                return;
+            }
             let failure = self
                 .datasheet_pane
                 .open_bytes(name.to_owned(), bytes.to_vec(), ctx);
@@ -123,22 +145,7 @@ impl App {
                 self.message = t!("webfs.open_failed", name = name, reason = failure);
                 return;
             }
-            let mut pdf_message = None;
-            if self.host.takes_bytes()
-                && self.library_link_out_on_screen()
-                && let Some(url) = self.datasheet.http_source_for_cache_attach()
-                && HayroRenderer.open(bytes).is_ok()
-            {
-                let url = url.to_owned();
-                match crate::browser::store_pdf(bytes.to_vec(), Some(url.as_str())) {
-                    Err(reason) => pdf_message = Some(reason),
-                    Ok(()) => {
-                        pdf_message = Some(t!("webfs.datasheet_attached"));
-                        self.open_datasheet(ctx, url);
-                    }
-                }
-            }
-            self.message = pdf_message.unwrap_or_else(|| t!("webfs.pdf_opened", name = name));
+            self.message = t!("webfs.pdf_opened", name = name);
             return;
         }
         let kind = match pcbcraft_io::open_document(bytes, name) {
