@@ -1,0 +1,228 @@
+//! Draw wiring with the real controls, move and delete parts, and read the
+//! drawing against the netlist (#1077, #1079).
+
+use super::super::*;
+use super::modifiers::{click, drag, sample, screen_of};
+use super::support::*;
+use egui::Modifiers;
+use pcbcraft_geom::Point;
+
+fn square(points: &[Point]) -> bool {
+    points
+        .windows(2)
+        .all(|s| (s[0].x - s[1].x).abs() < 1e-6 || (s[0].y - s[1].y).abs() < 1e-6)
+}
+
+fn joins(points: &[Point], a: Point, b: Point) -> bool {
+    let ends = [points.first().copied(), points.last().copied()];
+    [a, b].iter().all(|q| {
+        ends.iter()
+            .any(|e| e.is_some_and(|e| e.distance(*q) < 0.05))
+    })
+}
+
+fn tap_world(ctx: &egui::Context, app: &mut App, at: Point) {
+    let at = screen_of(app, at);
+    click(ctx, app, at, Modifiers::NONE);
+}
+
+/// A resistor on the page being shown, and where its pin 1 is.
+fn resistor(app: &mut App, dx: f64, dy: f64) -> Result<(Id, Point), String> {
+    let c = app.schematic.center;
+    let params = app.on_current_page(
+        json!({"kind":"resistor","position":canvas::snap(Point::new(c.x + dx, c.y + dy))}),
+    );
+    app.run("component.add", params);
+    let part = app
+        .project
+        .components
+        .last()
+        .ok_or("the resistor should be placed")?;
+    let pin = part.pin_position("1").ok_or("pin 1 should be placed")?;
+    Ok((part.id, pin))
+}
+
+/// Place a 3V3 symbol at `at` with the Power symbol tool.
+fn power_symbol(
+    ctx: &egui::Context,
+    app: &mut App,
+    at: Point,
+) -> Result<pcbcraft_doc::Label, String> {
+    tap_strip(ctx, app, "icon:tool-power")?;
+    tap_world(ctx, app, at);
+    app.project
+        .labels
+        .last()
+        .cloned()
+        .ok_or_else(|| format!("the symbol should be placed: {}", app.message))
+}
+
+fn pin_of(app: &App, part: Id) -> Result<Point, String> {
+    app.project
+        .component(part)
+        .and_then(|c| c.pin_position("1"))
+        .ok_or_else(|| "pin 1 should still exist".into())
+}
+
+fn wiring_findings(app: &App) -> Vec<String> {
+    pcbcraft_doc::schematic_wiring_breaks(&app.project)
+        .into_iter()
+        .map(|b| b.message)
+        .collect()
+}
+
+#[test]
+fn a_newcomer_wires_a_resistor_to_3v3_and_drags_the_resistor() -> Result<(), String> {
+    let (mut app, ctx) = sample(Tab::Schematic);
+    let (r, pin) = resistor(&mut app, 0.0, 18.0)?;
+    let port = power_symbol(&ctx, &mut app, Point::new(pin.x - 12.0, pin.y - 14.0))?;
+    tap_strip(&ctx, &mut app, "icon:tool-wire")?;
+    tap_world(&ctx, &mut app, pin);
+    tap_world(&ctx, &mut app, Point::new(port.position.x, pin.y));
+    tap_world(&ctx, &mut app, port.position);
+    let wire = app
+        .project
+        .drawn_wires
+        .last()
+        .ok_or_else(|| format!("a wire should exist: {}", app.message))?
+        .id;
+    let part = app.project.component(r).ok_or("part")?.position;
+    let from = screen_of(&app, part);
+    let to = screen_of(&app, Point::new(part.x + 22.0, part.y - 9.0));
+    drag(&ctx, &mut app, from, to, Modifiers::NONE);
+    let moved_pin = pin_of(&app, r)?;
+    assert!(moved_pin.distance(pin) > 1.0, "the resistor should move");
+    let points = app
+        .project
+        .drawn_wires
+        .iter()
+        .find(|w| w.id == wire)
+        .map(|w| w.points.clone())
+        .ok_or("the wire should remain")?;
+    assert!(
+        joins(&points, moved_pin, port.position),
+        "the wire should stay on pin 1 and the 3V3 symbol: {points:?}"
+    );
+    assert!(square(&points), "the wire should stay square: {points:?}");
+    let mid = points
+        .windows(2)
+        .next()
+        .map(|s| Point::new((s[0].x + s[1].x) / 2.0, (s[0].y + s[1].y) / 2.0))
+        .ok_or("the wire has a segment")?;
+    tap_world(&ctx, &mut app, mid);
+    assert_eq!(app.selected, Some(wire), "a click should select the wire");
+    assert_eq!(app.highlight_net, Some(port.net), "and light its net");
+    let part = app.project.component(r).ok_or("part")?.position;
+    tap_world(&ctx, &mut app, part);
+    assert_eq!(app.selected, Some(r), "a click should select the part");
+    assert_eq!(app.highlight_net, None, "leaving the wire puts out its net");
+    key(&ctx, &mut app, egui::Key::Delete);
+    assert!(app.project.component(r).is_none(), "{}", app.message);
+    assert!(
+        app.project.drawn_wires.is_empty(),
+        "no wire is left hanging from a deleted part"
+    );
+    assert_eq!(wiring_findings(&app), Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_starts_a_wire_on_a_power_symbol() -> Result<(), String> {
+    let (mut app, ctx) = sample(Tab::Schematic);
+    let (r, pin) = resistor(&mut app, 0.0, 18.0)?;
+    let port = power_symbol(&ctx, &mut app, Point::new(pin.x - 12.0, pin.y - 14.0))?;
+    tap_strip(&ctx, &mut app, "icon:tool-wire")?;
+    tap_world(&ctx, &mut app, port.position);
+    tap_world(&ctx, &mut app, Point::new(port.position.x, pin.y));
+    tap_world(&ctx, &mut app, pin);
+    let wire = app
+        .project
+        .drawn_wires
+        .last()
+        .ok_or_else(|| format!("a wire should exist: {}", app.message))?;
+    assert!(joins(&wire.points, pin, port.position), "{:?}", wire.points);
+    assert_eq!(wire.net, Some(port.net));
+    assert_eq!(
+        app.project.component(r).and_then(|c| c.pins.first()?.net),
+        Some(port.net),
+        "pin 1 joins 3V3"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_wires_on_a_second_page_and_it_stays_there() -> Result<(), String> {
+    let (mut app, ctx) = sample(Tab::Schematic);
+    app.run("schematic.new_sheet", json!({"name":"Two"}));
+    let page = app.project.sheets.last().ok_or("a second page")?.id;
+    app.show_page(page);
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    let (r, pin) = resistor(&mut app, 0.0, 0.0)?;
+    let port = power_symbol(&ctx, &mut app, Point::new(pin.x - 12.0, pin.y - 14.0))?;
+    tap_strip(&ctx, &mut app, "icon:tool-wire")?;
+    tap_world(&ctx, &mut app, pin);
+    tap_world(&ctx, &mut app, Point::new(port.position.x, pin.y));
+    tap_world(&ctx, &mut app, port.position);
+    let wire = app
+        .project
+        .drawn_wires
+        .last()
+        .ok_or_else(|| format!("a wire should exist: {}", app.message))?
+        .id;
+    let part = app.project.component(r).ok_or("part")?.position;
+    let from = screen_of(&app, part);
+    let to = screen_of(&app, Point::new(part.x + 20.0, part.y + 8.0));
+    drag(&ctx, &mut app, from, to, Modifiers::NONE);
+    for id in [wire, port.id] {
+        assert!(app.project.on_schematic_page(page, id), "object {id}");
+        assert!(!app.project.on_schematic_page(0, id), "object {id}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_opens_a_broken_drawing_and_reads_why() -> Result<(), String> {
+    // Parts carry their nets while the wires stop short of everything.
+    let mut session = pcbcraft_engine::Session::default();
+    let mut run = |id: &str, params: serde_json::Value| {
+        session
+            .execute(id, params, None)
+            .map(|v| v["result"].clone())
+            .map_err(|e| e.to_string())
+    };
+    let r = run(
+        "component.add",
+        json!({"kind":"resistor","position":{"x":26.5,"y":1.0}}),
+    )?["id"]
+        .clone();
+    let net = run("net.create", json!({"name":"3V3"}))?["id"].clone();
+    run(
+        "net.connect",
+        json!({"net":net,"pins":[{"component":r,"pin":"1"}]}),
+    )?;
+    run(
+        "wire.draw",
+        json!({"net":net,"points":[{"x":22.0,"y":0.5},{"x":-4.5,"y":4.5}]}),
+    )?;
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let path = dir.path().join("broken.pcbcraft");
+    pcbcraft_io::save(&session.project, &path)?;
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let file = path.to_str().ok_or("the path is text")?;
+    assert!(app.tool_call("open", json!({ "path": file })), "it opens");
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    authoring::tests::open_page(&ctx, &mut app, "Checks")?;
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    for message in wiring_findings(&app) {
+        assert!(
+            paints_text(&ctx, &mut app, &message)?,
+            "Findings should say: {message}"
+        );
+    }
+    assert_eq!(wiring_findings(&app).len(), 3, "two loose ends and a pin");
+    Ok(())
+}

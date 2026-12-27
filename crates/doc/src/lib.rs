@@ -31,7 +31,13 @@ mod material;
 mod net_members;
 mod net_merge;
 mod power_port;
+mod schematic_connections;
+mod schematic_wiring;
+mod wire_follow;
+mod wire_repair;
 pub use net_merge::NetMerge;
+pub use schematic_wiring::{SchematicWiringBreak, schematic_wiring_breaks};
+pub use wire_repair::WiringRepair;
 mod corner;
 mod net_properties;
 mod outline;
@@ -4706,6 +4712,10 @@ pub struct Project {
     /// Named hierarchy ports, ordered by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<Port>,
+    /// The page each drawn wire and label was drawn on, by object id. An
+    /// object with no entry shows on the page of the nearest pin of its net.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub schematic_pages: std::collections::BTreeMap<Id, Id>,
     /// Placed copies of template schematic pages, ordered by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sheet_instances: Vec<SheetInstance>,
@@ -5196,6 +5206,7 @@ impl Default for Project {
             root_sheet_name: None,
             page_settings: vec![],
             ports: vec![],
+            schematic_pages: Default::default(),
             sheet_instances: vec![],
             bom_fields: vec![],
             manufacturers: vec![],
@@ -6137,9 +6148,12 @@ impl Project {
         let to = self.component(wire.to.component)?.sheet;
         if from == to { Some(from) } else { None }
     }
-    /// The page a label shows on: the page of the nearest part pin or port on its net,
+    /// The page a label shows on: the recorded page, else the page of the nearest part pin or port on its net,
     /// the Main page when none is found.
     pub fn schematic_label_page(&self, label: &Label) -> Id {
+        if let Some(page) = self.recorded_page(label.id) {
+            return page;
+        }
         if label.kind == "junction" {
             for wire in &self.wires {
                 if wire.net != label.net {
@@ -6182,6 +6196,9 @@ impl Project {
     ///
     /// A wire with no net, or with no matching pin or port, reports page 0.
     pub fn schematic_drawn_wire_page(&self, wire: &DrawnWire) -> Id {
+        if let Some(page) = self.recorded_page(wire.id) {
+            return page;
+        }
         let Some(net) = wire.net else {
             return 0;
         };
