@@ -334,8 +334,9 @@ mod tests {
     }
 
     fn rect_pad_at(p: &mut Project, fp_id: Id, at: Point) -> Result<(), String> {
+        let comp_id = fp_id - 10;
         let mut component =
-            component_template("resistor", fp_id, "U1".into(), at).ok_or("component template")?;
+            component_template("resistor", comp_id, "U1".into(), at).ok_or("component template")?;
         component.pins.truncate(1);
         component.pins[0].net = Some(1);
         let geometry = FootprintPad {
@@ -364,7 +365,7 @@ mod tests {
         p.board.footprints.push(Footprint {
             preserved: pcbcraft_doc::PreservedSource::default(),
             id: fp_id,
-            component: fp_id,
+            component: comp_id,
             position: at,
             rotation: 0.0,
             locked: None,
