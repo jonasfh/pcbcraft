@@ -16,7 +16,7 @@
 //! - crates/ui-egui/src/workspace.rs (`Workspace`, `AnalyzeWorkspace`)
 //! - crates/ui-egui/src/finding_set.rs (`FindingSet`, `Row`, `Loudness`)
 //! - crates/ui-egui/src/analyze/checks.rs (the Checks page)
-//! - crates/ui-egui/src/analyze/net_classes.rs (the Net classes page)
+//! - crates/ui-egui/src/analyze/net_classes.rs (the Net classes page; add and remove)
 //! - crates/ui-egui/src/analyze/pending.rs (the pages with no data source yet)
 //! - crates/ui-egui/src/analyze/probes.rs (the Probes card of the Scope page)
 //! - crates/ui-egui/src/analyze/rules.rs (the Rule sets page and the board areas)
@@ -31,7 +31,7 @@ use crate::theme;
 use crate::ui_kit::button::{Size, ghost_button, primary_button, secondary_button};
 
 mod checks;
-mod net_classes;
+pub(crate) mod net_classes;
 mod pending;
 mod probes;
 mod rules;
@@ -254,6 +254,10 @@ pub(crate) struct State {
     pub(crate) shown: Option<finding_set::Row>,
     /// Index of the picked class on the Net classes page.
     pub(crate) class: usize,
+    /// Plain sentence after a remove when nets went back to the project rules.
+    pub(crate) class_notice: Option<String>,
+    /// Revision when `class_notice` was set; cleared when the revision moves.
+    pub(crate) class_notice_revision: Option<u64>,
 }
 
 impl Default for State {
@@ -264,6 +268,8 @@ impl Default for State {
             severity: 0,
             shown: None,
             class: 0,
+            class_notice: None,
+            class_notice_revision: None,
         }
     }
 }

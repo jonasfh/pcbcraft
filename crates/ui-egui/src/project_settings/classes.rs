@@ -118,7 +118,7 @@ impl App {
     pub(crate) fn add_net_class(&mut self) {
         let name = t!(
             "settings.project.classes.default_name",
-            n = self.project.net_classes.len() + 1
+            n = crate::analyze::net_classes::next_default_net_class_index(&self.project)
         );
         let clearance = self.project.board.clearance;
         self.settings_run(

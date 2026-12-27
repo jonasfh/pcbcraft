@@ -1,14 +1,16 @@
 //! The Net classes page of the Analyze tab: the classes, the gaps between them and board areas.
 //!
-//! Context: issues #1421 and #1089. The table lists `Project::net_classes`; Properties edits the
-//! picked one with the same editor as the Project settings tab, so both run the same commands and
-//! share one undo history. Below the table are the class to class gaps and the board areas and
-//! keepouts.
+//! Context: issues #1421, #662 and #1089. The table lists `Project::net_classes` with New class
+//! and a remove cell on each row; Properties edits the picked one with the same editor as the
+//! Project settings tab, so both run the same commands and share one undo history. Below the
+//! table are the class to class gaps and the board areas and keepouts.
 //!
 //! Local rules: a value a class does not set is shown as not set, never as a default of our own.
+//! After a remove, when the class held nets, the card says they follow the project rules again.
 //!
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`NetClass`)
+//! - crates/engine/src/lib.rs (`netclass.add`, `netclass.remove`)
 //! - crates/ui-egui/src/project_settings/classes.rs (`add_net_class`, `settings_one_class`)
 //! - crates/ui-egui/src/rules_fab.rs (`class_pair_section`)
 //! - crates/ui-egui/src/analyze/rules.rs (`board_areas_section`)
@@ -22,11 +24,25 @@ use crate::ui_kit::{
     card::card_flush,
     empty_state::empty_state,
     form_row::FormWidth,
+    icons,
     rows::{table_head, table_row},
 };
+use pcbcraft_doc::Id;
+use serde_json::json;
 
-/// Column weights of the table.
-const WEIGHTS: [f32; 6] = [2.4, 1.4, 1.4, 1.4, 2.2, 1.0];
+/// Column weights of the table including the remove cell.
+const WEIGHTS: [f32; 7] = [2.2, 1.2, 1.2, 1.2, 1.8, 0.8, 1.4];
+
+/// The smallest `Class {n}` index that is not already a class name.
+pub(crate) fn next_default_net_class_index(project: &pcbcraft_doc::Project) -> u64 {
+    for n in 1..=64 {
+        let name = t!("settings.project.classes.default_name", n = n);
+        if !project.net_classes.iter().any(|c| c.name == name) {
+            return n;
+        }
+    }
+    64
+}
 
 /// A millimetre value for a cell, or the not-set words.
 fn mm(value: Option<f64>) -> String {
@@ -37,19 +53,48 @@ fn mm(value: Option<f64>) -> String {
 }
 
 impl App {
-    /// The table of classes with New class, then the class gaps and the board areas.
+    /// The table of classes with add and remove, then the class gaps and the board areas.
     pub(super) fn analyze_classes_center(&mut self, ui: &mut egui::Ui) {
+        if self
+            .analyze
+            .class_notice_revision
+            .is_some_and(|at| at != self.revision)
+        {
+            self.analyze.class_notice = None;
+            self.analyze.class_notice_revision = None;
+        }
         let tokens = theme::tokens(ui.ctx());
         let classes = self.project.net_classes.clone();
         self.analyze.class = self.analyze.class.min(classes.len().saturating_sub(1));
         let caption = t!("analyze.classes.caption");
+        let can_add = self.project.net_classes.len() < 64;
         let mut add = false;
+        let mut remove: Option<Id> = None;
+        let mut remove_nets = 0usize;
         card_flush(
             ui,
             &t!("analyze.entry.net_classes"),
             Some(&caption),
-            |_| {},
             |ui| {
+                add = secondary_button(
+                    ui,
+                    Some(icons::PLUS),
+                    &t!("analyze.classes.new"),
+                    &t!("analyze.classes.new.tip"),
+                    Size::Small,
+                    can_add,
+                )
+                .clicked();
+            },
+            |ui| {
+                if let Some(note) = self.analyze.class_notice.clone() {
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.label(fonts::text(fonts::Role::Body, note).color(tokens.gold));
+                    });
+                    ui.add_space(4.0);
+                }
                 if classes.is_empty() {
                     ui.add_space(16.0);
                     add |= empty_state(
@@ -71,11 +116,17 @@ impl App {
                     t!("analyze.classes.col_via"),
                     t!("analyze.classes.col_impedance"),
                     t!("analyze.classes.col_nets"),
+                    String::new(),
                 ];
                 let names: Vec<&str> = heads.iter().map(String::as_str).collect();
                 table_head(ui, &WEIGHTS, &names);
                 for (index, class) in classes.iter().enumerate() {
                     let tip = t!("analyze.classes.row.tip");
+                    let class_id = class.id;
+                    let class_net_count = class.nets.len();
+                    let remove_label = t!("analyze.classes.remove_row", name = class.name.clone());
+                    let remove_tip =
+                        t!("analyze.classes.remove_row.tip", name = class.name.clone());
                     let response = table_row(
                         ui,
                         index == self.analyze.class,
@@ -83,6 +134,22 @@ impl App {
                         &tip,
                         &WEIGHTS,
                         |ui, column| {
+                            if column == 6 {
+                                if ghost_button(
+                                    ui,
+                                    None,
+                                    &remove_label,
+                                    &remove_tip,
+                                    Size::Small,
+                                    true,
+                                )
+                                .clicked()
+                                {
+                                    remove = Some(class_id);
+                                    remove_nets = class_net_count;
+                                }
+                                return;
+                            }
                             let text = match column {
                                 0 => fonts::strong(&class.name),
                                 1 => fonts::mono(mm(Some(class.width))),
@@ -101,25 +168,22 @@ impl App {
                         self.analyze.class = index;
                     }
                 }
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(12.0);
-                    add |= secondary_button(
-                        ui,
-                        Some(crate::ui_kit::icons::PLUS),
-                        &t!("settings.project.classes.new"),
-                        &t!("settings.project.classes.new.tip"),
-                        Size::Normal,
-                        classes.len() < 64,
-                    )
-                    .clicked();
-                });
-                ui.add_space(12.0);
             },
         );
         if add {
+            self.analyze.class_notice = None;
+            self.analyze.class_notice_revision = None;
             self.add_net_class();
             self.analyze.class = self.project.net_classes.len().saturating_sub(1);
+        }
+        if let Some(id) = remove {
+            self.analyze.class_notice = None;
+            self.analyze.class_notice_revision = None;
+            self.run("netclass.remove", json!({"class": id}));
+            if remove_nets > 0 {
+                self.analyze.class_notice = Some(t!("analyze.classes.nets_fallback"));
+                self.analyze.class_notice_revision = Some(self.revision);
+            }
         }
         ui.add_space(12.0);
         self.class_pair_section(ui);
