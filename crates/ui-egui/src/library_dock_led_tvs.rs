@@ -92,6 +92,7 @@ fn pin_map_text(pinout: &PolarPinout) -> String {
 }
 
 impl LedTvsState {
+    #[cfg(test)]
     pub(crate) fn open_for_test(&self) -> Option<LedTvsKind> {
         self.open
     }
