@@ -121,6 +121,10 @@ pub fn relocate_assignment(
         .iter()
         .filter(|a| a.function == function)
         .count();
+    if function_count > 1 {
+        design.assignment.remove(idx);
+        return Ok((design, None));
+    }
     let valid_on_pin = pin_supports_function(&ctx.mcu, from_pin, function);
     if !valid_on_pin {
         let used = used_pins(&design);
@@ -128,10 +132,6 @@ pub fn relocate_assignment(
         design.assignment[idx].pin.clone_from(&to_pin);
         remap_pin_refs(&mut design, from_pin, &to_pin);
         return Ok((design, Some(to_pin)));
-    }
-    if function_count > 1 {
-        design.assignment.remove(idx);
-        return Ok((design, None));
     }
     Err(format!("{function} on {from_pin} has nothing to fix"))
 }

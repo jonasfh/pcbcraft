@@ -12176,6 +12176,7 @@ fn run_command(
         | "plugins.export"
         | "pinmap.export"
         | "pinmap.check"
+        | "pinmap.assignment.relocate"
         | "board.layer_add"
         | "board.layer_rename"
         | "board.layer_kind_set"

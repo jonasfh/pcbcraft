@@ -309,6 +309,14 @@ mod tests {
     use super::*;
     use crate::Project;
 
+    const MINIMAL_BOARD: &str = r#"[board]
+name = "T"
+manufacturer_id = "TST"
+mcu = "U1"
+mcu_record = "stm32f405-fixture.mcu.toml"
+
+"#;
+
     #[test]
     fn design_and_mcu_load_from_embedded_files() -> Result<(), String> {
         let design_text = include_str!("../../library/tests/fixtures/firmware-design.toml");
@@ -353,7 +361,10 @@ mod tests {
 
     #[test]
     fn assignment_fix_keeps_leading_lines_when_removing_a_duplicate() -> Result<(), String> {
-        let original = "# board pin map\n\n[[assignment]]\npin = \"PA5\"\nfunction = \"USART1_TX\"\n\n[[assignment]]\npin = \"PA5\"\nfunction = \"USART1_TX\"\n";
+        let original = format!(
+            "# board pin map\n\n{MINIMAL_BOARD}[[assignment]]\npin = \"PA5\"\nfunction = \"USART1_TX\"\n\n[[assignment]]\npin = \"PA5\"\nfunction = \"USART1_TX\"\n"
+        );
+        let original = original.as_str();
         let patched = apply_assignment_fix_to_text(original, "PA5", "USART1_TX", None)?;
         assert!(
             patched.starts_with("# board pin map"),
@@ -369,7 +380,10 @@ mod tests {
 
     #[test]
     fn assignment_fix_rewrites_pin_without_reserialising_the_whole_file() -> Result<(), String> {
-        let original = "# keep me\nunmapped = [\"UNKNOWN_PART\"]\n\n[[assignment]]\npin = \"PA6\"\nfunction = \"USART1_TX\"\n\n[[serial]]\nport = 0\ntx = \"PA6\"\nrx = \"PA10\"\nfunction = \"USART1\"\n";
+        let original = format!(
+            "# keep me\nunmapped = [\"UNKNOWN_PART\"]\n\n{MINIMAL_BOARD}[[assignment]]\npin = \"PA6\"\nfunction = \"USART1_TX\"\n\n[[serial]]\nport = 0\ntx = \"PA6\"\nrx = \"PA10\"\nfunction = \"USART1\"\n"
+        );
+        let original = original.as_str();
         let patched = apply_assignment_fix_to_text(original, "PA6", "USART1_TX", Some("PA9"))?;
         assert!(patched.contains("# keep me"), "the comment should stay");
         assert!(
@@ -403,7 +417,10 @@ mod tests {
 
     #[test]
     fn assignment_fix_stops_at_table_header_with_trailing_comment() -> Result<(), String> {
-        let original = "[[assignment]]\npin = \"PB15\"\nfunction = \"SPI2_MOSI\"\n\n[[gyro]]\ndriver = \"BMI270\"\nspi = \"SPI1\"\n\n[[serial]] # debug port\nport = 0\ntx = \"PA9\"\nrx = \"PA10\"\n";
+        let original = format!(
+            "{MINIMAL_BOARD}[[assignment]]\npin = \"PB15\"\nfunction = \"SPI2_MOSI\"\n\n[[gyro]]\ndriver = \"BMI270\"\nspi = \"SPI1\"\ncs = \"PB2\"\n\n[[serial]] # debug port\nport = 0\ntx = \"PA9\"\nrx = \"PA10\"\nfunction = \"USART1\"\n"
+        );
+        let original = original.as_str();
         let serial_marker = "[[serial]] # debug port";
         let orig_tail = &original[original
             .find(serial_marker)
