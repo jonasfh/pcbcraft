@@ -194,20 +194,12 @@ impl App {
                         ui.label(fonts::caption(t!("library.dock.led_tvs.topology")).color(muted));
                         let one = t!("library.dock.led_tvs.topology.one_way");
                         let two = t!("library.dock.led_tvs.topology.two_way");
-                        if chip(
-                            ui,
-                            &one,
-                            t!("library.dock.led_tvs.topology.one_way.tip"),
-                            state.topology == TvsTopology::OneWay,
-                        ) {
+                        let one_tip = t!("library.dock.led_tvs.topology.one_way.tip");
+                        let two_tip = t!("library.dock.led_tvs.topology.two_way.tip");
+                        if chip(ui, &one, &one_tip, state.topology == TvsTopology::OneWay) {
                             state.topology = TvsTopology::OneWay;
                         }
-                        if chip(
-                            ui,
-                            &two,
-                            t!("library.dock.led_tvs.topology.two_way.tip"),
-                            state.topology == TvsTopology::TwoWay,
-                        ) {
+                        if chip(ui, &two, &two_tip, state.topology == TvsTopology::TwoWay) {
                             state.topology = TvsTopology::TwoWay;
                             state.pinout_tvs = SYMMETRIC_PINOUT.id;
                         }

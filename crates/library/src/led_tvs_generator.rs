@@ -448,19 +448,19 @@ pub fn pins_match_pads(part: &GeneratedLedTvs) -> bool {
         .all(|p| pads.contains(p.number.as_str()))
 }
 
-fn cathode_pad_marked(footprint: &FootprintDefinition, cathode_pad: &str) -> bool {
-    if cathode_pad.is_empty() {
-        return true;
-    }
-    footprint
-        .pads
-        .iter()
-        .any(|p| p.number == cathode_pad && p.chamfer.is_some())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cathode_pad_marked(footprint: &FootprintDefinition, cathode_pad: &str) -> bool {
+        if cathode_pad.is_empty() {
+            return true;
+        }
+        footprint
+            .pads
+            .iter()
+            .any(|p| p.number == cathode_pad && p.chamfer.is_some())
+    }
 
     const LED_COLOURS: [&str; 5] = ["Red", "Green", "Blue", "Amber", "White"];
 
