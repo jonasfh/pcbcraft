@@ -935,8 +935,17 @@ mod pin_graphical_tests {
         assert!(!pin.decoration_paths().is_empty());
     }
 }
+pub mod bipolar_generator;
+pub mod bjt_pinout;
 pub mod passive_generator;
 pub mod passive_series;
 #[cfg(feature = "vendor-integrations")]
 pub mod vendor_integrations;
+pub use bipolar_generator::{
+    BipolarRatings, GeneratedBipolar, bipolar_value_text, generate_bipolar,
+};
+pub use bjt_pinout::{
+    BipolarPackage, BipolarPolarity, BjtPinout, BjtTerminal, apply_terminal_names,
+    bjt_pinout_by_id, bjt_pinouts_for_package, symbol_matches_pinout, validate_bjt_geometry,
+};
 pub use passive_generator::{GeneratedPassive, generate_passive};

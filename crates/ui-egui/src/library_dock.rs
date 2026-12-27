@@ -18,6 +18,7 @@ use super::*;
 use crate::library_builtin;
 use crate::library_dock_series::SeriesRow;
 use crate::library_workspace::Active;
+use pcbcraft_library::bjt_pinout::BipolarPolarity;
 use pcbcraft_library::passive_series::PassiveKind;
 use pcbcraft_library::sources::PartResult;
 use pcbcraft_library::{FootprintDefinition, SymbolDefinition};
@@ -129,6 +130,8 @@ pub(crate) struct Dock {
     pub(crate) series: crate::library_dock_series::SeriesState,
     /// The resistor or capacitor generator being configured, if any.
     pub(crate) passive: crate::library_dock_passive::PassiveState,
+    /// The NPN or PNP generator being configured, if any.
+    pub(crate) bipolar: crate::library_dock_bipolar::BipolarState,
     /// Frames left in which the row whose form was just opened scrolls to the top.
     reveal: u8,
     /// The "Add a downloaded file" area.
@@ -220,6 +223,7 @@ impl Default for Dock {
             tag: None,
             series: Default::default(),
             passive: Default::default(),
+            bipolar: Default::default(),
             reveal: 0,
             drop: Default::default(),
             roots: None,
@@ -272,12 +276,19 @@ impl Card {
     }
 }
 
+/// A built-in generator row in the library list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DockGenerator {
+    Passive(PassiveKind),
+    Bipolar(BipolarPolarity),
+}
+
 /// One entry of the dock's list. A series or a generator has no part until its form is filled in.
 #[derive(Clone)]
 enum Entry {
     Part(Card),
     Series(SeriesRow),
-    Generator(PassiveKind),
+    Generator(DockGenerator),
 }
 
 impl Entry {
@@ -286,8 +297,18 @@ impl Entry {
         match self {
             Entry::Part(card) => card.key(),
             Entry::Series(row) => format!("series/{}", row.id),
-            Entry::Generator(PassiveKind::Resistor) => "generator/resistor".into(),
-            Entry::Generator(PassiveKind::Capacitor) => "generator/capacitor".into(),
+            Entry::Generator(DockGenerator::Passive(PassiveKind::Resistor)) => {
+                "generator/resistor".into()
+            }
+            Entry::Generator(DockGenerator::Passive(PassiveKind::Capacitor)) => {
+                "generator/capacitor".into()
+            }
+            Entry::Generator(DockGenerator::Bipolar(BipolarPolarity::Npn)) => {
+                "generator/npn".into()
+            }
+            Entry::Generator(DockGenerator::Bipolar(BipolarPolarity::Pnp)) => {
+                "generator/pnp".into()
+            }
         }
     }
 
@@ -324,8 +345,8 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
                 },
                 None,
             ),
-            Entry::Generator(kind) => {
-                let name = generator_words(*kind).0;
+            Entry::Generator(gen) => {
+                let name = generator_words(*gen).0;
                 found_for(
                     &CardFacts {
                         source: ListingSource::Generated,
@@ -502,20 +523,39 @@ fn star_button(ui: &mut egui::Ui, rect: Rect, starred: bool) -> bool {
 }
 
 /// A generator's name, tooltip, description and picture.
-fn generator_words(kind: PassiveKind) -> (String, String, String, &'static str) {
-    match kind {
-        PassiveKind::Resistor => (
+fn generator_words(gen: DockGenerator) -> (String, String, String, &'static str) {
+    match gen {
+        DockGenerator::Passive(PassiveKind::Resistor) => (
             t!("library.dock.passive.resistor.row"),
             t!("library.dock.passive.resistor.row.tip"),
             t!("library.dock.passive.resistor.summary"),
             "omega",
         ),
-        PassiveKind::Capacitor => (
+        DockGenerator::Passive(PassiveKind::Capacitor) => (
             t!("library.dock.passive.capacitor.row"),
             t!("library.dock.passive.capacitor.row.tip"),
             t!("library.dock.passive.capacitor.summary"),
             "omega",
         ),
+        DockGenerator::Bipolar(BipolarPolarity::Npn) => (
+            t!("library.dock.bipolar.npn.row"),
+            t!("library.dock.bipolar.npn.row.tip"),
+            t!("library.dock.bipolar.npn.summary"),
+            "omega",
+        ),
+        DockGenerator::Bipolar(BipolarPolarity::Pnp) => (
+            t!("library.dock.bipolar.pnp.row"),
+            t!("library.dock.bipolar.pnp.row.tip"),
+            t!("library.dock.bipolar.pnp.summary"),
+            "omega",
+        ),
+    }
+}
+
+fn generator_is_open(dock: &Dock, gen: DockGenerator) -> bool {
+    match gen {
+        DockGenerator::Passive(k) => dock.passive.is_open(k),
+        DockGenerator::Bipolar(p) => dock.bipolar.is_open(p),
     }
 }
 
@@ -690,7 +730,7 @@ impl App {
         // before and after it are laid out separately.
         let open = cards.iter().position(|e| match e {
             Entry::Series(row) => self.dock.series.is_open(&row.id),
-            Entry::Generator(kind) => self.dock.passive.is_open(*kind),
+            Entry::Generator(gen) => generator_is_open(&self.dock, *gen),
             Entry::Part(_) => false,
         });
         let split = open.map_or(cards.len(), |at| at + 1);
@@ -700,7 +740,12 @@ impl App {
             ui.spacing_mut().item_spacing.y = 4.0;
             match entry {
                 Entry::Series(row) => self.dock_series_panel(ui, &row.id),
-                Entry::Generator(kind) => self.dock_passive_panel(ui, *kind),
+                Entry::Generator(DockGenerator::Passive(kind)) => {
+                    self.dock_passive_panel(ui, *kind);
+                }
+                Entry::Generator(DockGenerator::Bipolar(polarity)) => {
+                    self.dock_bipolar_panel(ui, *polarity);
+                }
                 Entry::Part(_) => {}
             }
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -846,7 +891,12 @@ impl App {
             cards.extend(
                 self.dock_passive_wanted(query)
                     .into_iter()
-                    .map(Entry::Generator),
+                    .map(|k| Entry::Generator(DockGenerator::Passive(k))),
+            );
+            cards.extend(
+                self.dock_bipolar_wanted(query)
+                    .into_iter()
+                    .map(|p| Entry::Generator(DockGenerator::Bipolar(p))),
             );
         }
         if !self.dock.hide_installed && self.dock.tag.is_none() {
@@ -1301,8 +1351,8 @@ impl App {
                 "plug",
                 self.dock.series.is_open(&row.id),
             ),
-            Entry::Generator(kind) => {
-                let (name, tip, summary, icon) = generator_words(*kind);
+            Entry::Generator(gen) => {
+                let (name, tip, summary, icon) = generator_words(*gen);
                 (
                     name.clone(),
                     tip,
@@ -1311,7 +1361,7 @@ impl App {
                     t!("library.dock.note.built_in"),
                     String::new(),
                     icon,
-                    self.dock.passive.is_open(*kind),
+                    generator_is_open(&self.dock, *gen),
                 )
             }
             Entry::Part(_) => return,
@@ -1361,7 +1411,12 @@ impl App {
             self.dock.reveal = if open { 0 } else { REVEAL_FRAMES };
             match entry {
                 Entry::Series(row) => self.dock_series_toggle(&row.id),
-                Entry::Generator(kind) => self.dock_passive_toggle(*kind),
+                Entry::Generator(DockGenerator::Passive(kind)) => {
+                    self.dock_passive_toggle(*kind);
+                }
+                Entry::Generator(DockGenerator::Bipolar(polarity)) => {
+                    self.dock_bipolar_toggle(*polarity);
+                }
                 Entry::Part(_) => {}
             }
         }
