@@ -420,10 +420,7 @@ impl App {
                 let button = ui.add(
                     egui::Button::new(label)
                         .frame(false)
-                        .min_size(egui::vec2(
-                            row_w.max(crate::targets::MIN_TARGET),
-                            row_h,
-                        )),
+                        .min_size(egui::vec2(row_w.max(crate::targets::MIN_TARGET), row_h)),
                 );
                 row = Some(
                     button
