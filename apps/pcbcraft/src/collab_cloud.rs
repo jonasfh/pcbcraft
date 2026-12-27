@@ -9,7 +9,7 @@
 
 use collabcraft_share::CollabCraft;
 use craft_cloud_client::{Client, Error};
-use craft_ui::cloud::{Account, CloudBackend, Event, Fault, Job, Post};
+use craft_ui::cloud::{Account, CloudBackend, Event, Fault, GitView, Job, Post};
 use craft_ui::share::ShareBackend;
 use pcbcraft_engine::user_config::UserConfig;
 
@@ -90,6 +90,10 @@ fn account(me: craft_cloud_client::Me) -> Account {
         display: me.display,
         capabilities: me.capabilities,
         provider_linked: me.provider_linked,
+        git: me.git.map(|git| GitView {
+            branch: git.branch,
+            remote: git.remote,
+        }),
     }
 }
 

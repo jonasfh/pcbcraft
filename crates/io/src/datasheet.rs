@@ -38,24 +38,28 @@ impl HttpDatasheetTransport {
 
     /// A transport with the default 30 second timeout.
     pub fn new() -> Self {
-        let agent = ureq::AgentBuilder::new()
-            .redirects(0)
-            .timeout_connect(Duration::from_secs(10))
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .timeout_connect(Some(Duration::from_secs(10)))
             .user_agent(&format!(
-                "PCBCraft/{} (+https://github.com/tangency-labs/pcbcraft)",
+                "PCBCraft/{} (+https://github.com/wdunn001/pcbcraft)",
                 env!("CARGO_PKG_VERSION")
             ))
-            .build();
+            .build()
+            .into();
         Self {
             agent,
             timeout: FETCH_TIMEOUT,
         }
     }
 
-    fn read_capped(response: ureq::Response) -> Result<Vec<u8>, DatasheetError> {
+    fn read_capped(response: ureq::http::Response<ureq::Body>) -> Result<Vec<u8>, DatasheetError> {
         let too_big = || DatasheetError::Invalid("the file is larger than the size limit".into());
         if let Some(len) = response
-            .header("content-length")
+            .headers()
+            .get("content-length")
+            .and_then(|value| value.to_str().ok())
             .and_then(|v| v.trim().parse::<usize>().ok())
             && len > MAX_PDF_BYTES
         {
@@ -63,6 +67,7 @@ impl HttpDatasheetTransport {
         }
         let mut body = Vec::new();
         response
+            .into_body()
             .into_reader()
             .take(MAX_PDF_BYTES as u64 + 1)
             .read_to_end(&mut body)
@@ -97,28 +102,33 @@ impl DatasheetTransport for HttpDatasheetTransport {
         }
         let mut current = url.to_owned();
         for _ in 0..=MAX_REDIRECTS {
-            let mut request = self.agent.get(&current).timeout(self.timeout);
+            let mut request = self
+                .agent
+                .get(&current)
+                .config()
+                .timeout_global(Some(self.timeout))
+                .build();
             if let Some(tag) = etag.filter(|t| !t.is_empty()) {
-                request = request.set("If-None-Match", tag);
+                request = request.header("If-None-Match", tag);
             }
-            let response = match request.call() {
-                Ok(r) => r,
-                Err(ureq::Error::Status(404, _)) => return Err(DatasheetError::NotFound),
-                Err(ureq::Error::Status(_, r)) => r,
-                Err(e) => return Err(transport_error(&e)),
-            };
-            let status = response.status();
-            match status {
+            let response = request.call().map_err(|e| transport_error(&e))?;
+            match response.status().as_u16() {
                 200..=299 => {
                     let tag = response
-                        .header("etag")
+                        .headers()
+                        .get("etag")
+                        .and_then(|value| value.to_str().ok())
                         .map(|s| s.trim().trim_matches('"').to_owned())
                         .filter(|s| !s.is_empty());
                     let bytes = Self::read_capped(response)?;
                     return Ok(FetchAnswer::Fresh { bytes, etag: tag });
                 }
                 301 | 302 | 303 | 307 | 308 => {
-                    let Some(location) = response.header("location") else {
+                    let Some(location) = response
+                        .headers()
+                        .get("location")
+                        .and_then(|value| value.to_str().ok())
+                    else {
                         return Err(DatasheetError::Invalid(
                             "the host sent a bad redirect".into(),
                         ));
@@ -143,18 +153,16 @@ impl DatasheetTransport for HttpDatasheetTransport {
 
 fn transport_error(e: &ureq::Error) -> DatasheetError {
     match e {
-        ureq::Error::Transport(t) => match t.kind() {
-            ureq::ErrorKind::Io => {
-                DatasheetError::Unavailable("the host took too long to answer".into())
-            }
-            ureq::ErrorKind::Dns | ureq::ErrorKind::ConnectionFailed => {
-                DatasheetError::Offline("no connection to the host".into())
-            }
-            _ => DatasheetError::Unavailable("the request could not be sent".into()),
-        },
-        ureq::Error::Status(code, _) => {
+        ureq::Error::Io(_) => {
+            DatasheetError::Unavailable("the host took too long to answer".into())
+        }
+        ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => {
+            DatasheetError::Offline("no connection to the host".into())
+        }
+        ureq::Error::StatusCode(code) => {
             DatasheetError::Unavailable(format!("the host answered {code}"))
         }
+        _ => DatasheetError::Unavailable("the request could not be sent".into()),
     }
 }
 

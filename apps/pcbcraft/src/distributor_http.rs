@@ -22,6 +22,7 @@ use std::io::Read;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use ureq::{RequestExt, http};
 
 /// Hosts distributor sources may call.
 const ALLOWED_HOSTS: &[&str] = &[
@@ -48,13 +49,25 @@ impl DistributorHttp {
     /// A client that stops when `offline` is set.
     pub fn new(offline: Arc<AtomicBool>) -> Self {
         Self {
-            agent: ureq::AgentBuilder::new()
-                .redirects(0)
-                .timeout(TIMEOUT)
+            agent: ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .max_redirects(0)
+                .timeout_global(Some(TIMEOUT))
                 .user_agent(concat!("PCBCraft/", env!("CARGO_PKG_VERSION")))
-                .build(),
+                .build()
+                .into(),
             offline,
         }
+    }
+}
+
+fn transport_error(e: &ureq::Error) -> String {
+    match e {
+        ureq::Error::HostNotFound => "The address could not be found.".into(),
+        ureq::Error::ConnectionFailed => "The server did not answer.".into(),
+        ureq::Error::Io(_) => "The connection broke or timed out.".into(),
+        ureq::Error::StatusCode(code) => format!("The server answered {code}."),
+        _ => "The request could not be sent.".into(),
     }
 }
 
@@ -75,36 +88,47 @@ impl HttpClient for DistributorHttp {
         if !allowed {
             return Err(HttpError::Failed("That address is not allowed.".into()));
         }
-        let mut call = self.agent.request(&request.method, &request.url);
+        let method = http::Method::from_bytes(request.method.as_bytes())
+            .map_err(|_| HttpError::Failed("That request method is not allowed.".into()))?;
+        let mut builder = http::Request::builder().method(method).uri(&request.url);
         for (name, value) in &request.headers {
-            call = call.set(name, value);
+            builder = builder.header(name, value);
         }
         if request.method == "POST" && !request.headers.contains_key("Content-Type") {
-            call = call.set("Content-Type", "application/x-www-form-urlencoded");
+            builder = builder.header("Content-Type", "application/x-www-form-urlencoded");
         }
-        let reply = if request.body.is_empty() && request.method != "POST" {
-            call.call()
+        let response = if request.body.is_empty() && request.method != "POST" {
+            let req = builder
+                .body(())
+                .map_err(|e| HttpError::Failed(e.to_string()))?;
+            req.with_agent(&self.agent)
+                .configure()
+                .http_status_as_error(false)
+                .timeout_global(Some(TIMEOUT))
+                .run()
         } else {
-            call.send_bytes(&request.body)
-        };
-        let response = match reply {
-            Ok(r) => r,
-            Err(ureq::Error::Status(_, r)) => r,
-            Err(ureq::Error::Transport(t)) => {
-                return Err(HttpError::Failed(match t.kind() {
-                    ureq::ErrorKind::Dns => "The address could not be found.".into(),
-                    ureq::ErrorKind::ConnectionFailed => "The server did not answer.".into(),
-                    _ => "The connection broke or timed out.".into(),
-                }));
-            }
-        };
-        let status = response.status();
+            let req = builder
+                .body(request.body.as_slice())
+                .map_err(|e| HttpError::Failed(e.to_string()))?;
+            req.with_agent(&self.agent)
+                .configure()
+                .http_status_as_error(false)
+                .timeout_global(Some(TIMEOUT))
+                .run()
+        }
+        .map_err(|e| HttpError::Failed(transport_error(&e)))?;
+        let status = response.status().as_u16();
         let mut headers = BTreeMap::new();
-        if let Some(wait) = response.header("Retry-After") {
+        if let Some(wait) = response
+            .headers()
+            .get("retry-after")
+            .and_then(|value| value.to_str().ok())
+        {
             headers.insert("Retry-After".to_owned(), wait.to_owned());
         }
         let mut body = Vec::new();
         response
+            .into_body()
             .into_reader()
             .take(MAX_REPLY)
             .read_to_end(&mut body)

@@ -10,6 +10,7 @@ use pcbcraft_assistant::{HttpFn, HttpRequest, HttpResponse, KeptIn, Key, ModelKe
 use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
+use ureq::{RequestExt, http};
 
 /// Most bytes of a reply read.
 const MAX_REPLY: u64 = 16 * 1024 * 1024;
@@ -26,29 +27,44 @@ pub fn host() -> pcbcraft_ui_egui::Host {
 }
 
 fn http() -> HttpFn {
-    let agent = ureq::AgentBuilder::new().redirects(0).build();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .build()
+        .into();
     Arc::new(move |request: &HttpRequest| send(&agent, request))
 }
 
 fn send(agent: &ureq::Agent, request: &HttpRequest) -> Result<HttpResponse, String> {
-    let mut call = agent
-        .request(request.method, &request.url)
-        .timeout(Duration::from_secs(request.timeout_s.max(1)));
+    let method = http::Method::from_bytes(request.method.as_bytes())
+        .map_err(|_| "That request method is not allowed.".to_string())?;
+    let mut builder = http::Request::builder().method(method).uri(&request.url);
     for (name, value) in &request.headers {
-        call = call.set(name, value);
+        builder = builder.header(name, value);
     }
-    let reply = match &request.body {
-        Some(body) => call.send_bytes(body),
-        None => call.call(),
-    };
-    let response = match reply {
-        Ok(r) => r,
-        Err(ureq::Error::Status(_, r)) => r,
-        Err(e) => return Err(transport_error(&e)),
-    };
-    let status = response.status();
+    let timeout = Some(Duration::from_secs(request.timeout_s.max(1)));
+    let response = match &request.body {
+        Some(body) => {
+            let req = builder.body(body.as_slice()).map_err(|e| e.to_string())?;
+            req.with_agent(agent)
+                .configure()
+                .http_status_as_error(false)
+                .timeout_global(timeout)
+                .run()
+        }
+        None => {
+            let req = builder.body(()).map_err(|e| e.to_string())?;
+            req.with_agent(agent)
+                .configure()
+                .http_status_as_error(false)
+                .timeout_global(timeout)
+                .run()
+        }
+    }
+    .map_err(|e| transport_error(&e))?;
+    let status = response.status().as_u16();
     if let Some(out) = &request.stream_out {
-        let mut reader = response.into_reader().take(MAX_REPLY);
+        let mut reader = response.into_body().into_reader().take(MAX_REPLY);
         let mut buf = [0u8; 8192];
         loop {
             match reader.read(&mut buf) {
@@ -68,12 +84,13 @@ fn send(agent: &ureq::Agent, request: &HttpRequest) -> Result<HttpResponse, Stri
     }
     let mut headers = Vec::new();
     for name in ["content-type", "content-length", "mcp-session-id"] {
-        if let Some(value) = response.header(name) {
-            headers.push((name.to_string(), value.to_string()));
+        if let Some(value) = response_header(&response, name) {
+            headers.push((name.to_string(), value));
         }
     }
     let mut body = Vec::new();
     response
+        .into_body()
         .into_reader()
         .take(MAX_REPLY)
         .read_to_end(&mut body)
@@ -85,16 +102,22 @@ fn send(agent: &ureq::Agent, request: &HttpRequest) -> Result<HttpResponse, Stri
     })
 }
 
+fn response_header(response: &ureq::http::Response<ureq::Body>, name: &str) -> Option<String> {
+    response
+        .headers()
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.to_string())
+}
+
 /// A short sentence for a failure to reach the server.
 fn transport_error(e: &ureq::Error) -> String {
     match e {
-        ureq::Error::Transport(t) => match t.kind() {
-            ureq::ErrorKind::Dns => "The address could not be found.".into(),
-            ureq::ErrorKind::ConnectionFailed => "The server did not answer.".into(),
-            ureq::ErrorKind::Io => "The connection broke or timed out.".into(),
-            _ => "The request failed.".into(),
-        },
-        ureq::Error::Status(code, _) => format!("The server answered {code}."),
+        ureq::Error::HostNotFound => "The address could not be found.".into(),
+        ureq::Error::ConnectionFailed => "The server did not answer.".into(),
+        ureq::Error::Io(_) => "The connection broke or timed out.".into(),
+        ureq::Error::StatusCode(code) => format!("The server answered {code}."),
+        _ => "The request failed.".into(),
     }
 }
 

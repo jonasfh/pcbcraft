@@ -10,10 +10,11 @@
 
 use std::collections::HashMap;
 
-pub use craft_cloud::{Capability, Entry, EntryKind};
+use craft_cloud::EntryKind;
+
 pub use craft_ui::cloud::{
-    conflict_modal, has_target, load_shared, open_entry, open_page, pump, report, save, save_page,
-    start, who,
+    CloudApp, CloudBackend, CloudFiles, CloudStyle, Destination, DocumentKind, conflict_modal,
+    has_target, load_shared, open_entry, open_page, pump, report, save, save_page, start, who,
 };
 
 use craft_ui::share::{ShareBackend, ShareDialog, ShareLabels};

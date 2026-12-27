@@ -42,15 +42,16 @@ fn read_path(path: &str) -> Result<Vec<u8>, LoadError> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn fetch_url(url: &str) -> Result<Vec<u8>, LoadError> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout(std::time::Duration::from_secs(30))
-        .redirects(5)
-        .build();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .max_redirects(5)
+        .timeout_global(Some(std::time::Duration::from_secs(30)))
+        .build()
+        .into();
     let response = agent
         .get(url)
         .call()
         .map_err(|e| LoadError::Failed(e.to_string()))?;
-    let mut reader = response.into_reader();
+    let mut reader = response.into_body().into_reader();
     let mut bytes = Vec::new();
     let mut buf = [0u8; 8192];
     loop {
