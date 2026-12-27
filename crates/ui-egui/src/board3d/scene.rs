@@ -244,6 +244,19 @@ pub(super) fn box_indices() -> [[usize; 3]; 12] {
     ]
 }
 
+pub(super) fn box_corners(min: V, max: V) -> [V; 8] {
+    [
+        [min[0], min[1], min[2]],
+        [max[0], min[1], min[2]],
+        [max[0], max[1], min[2]],
+        [min[0], max[1], min[2]],
+        [min[0], min[1], max[2]],
+        [max[0], min[1], max[2]],
+        [max[0], max[1], max[2]],
+        [min[0], max[1], max[2]],
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,17 +318,4 @@ mod tests {
         assert!(drawn < bodies, "parts outside the frame are culled");
         Ok(())
     }
-}
-
-pub(super) fn box_corners(min: V, max: V) -> [V; 8] {
-    [
-        [min[0], min[1], min[2]],
-        [max[0], min[1], min[2]],
-        [max[0], max[1], min[2]],
-        [min[0], max[1], min[2]],
-        [min[0], min[1], max[2]],
-        [max[0], min[1], max[2]],
-        [max[0], max[1], max[2]],
-        [min[0], max[1], max[2]],
-    ]
 }
