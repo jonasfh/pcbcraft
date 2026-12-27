@@ -468,7 +468,10 @@ fn footer_zoom_readout_has_a_stable_name_on_board_tabs() -> Result<(), String> {
     for tab in [Tab::Pcb, Tab::Schematic] {
         let mut app = sample_app(None);
         app.tab = tab;
+        app.minimap.click_open = true;
+        TALL_SCREEN.with(|tall| tall.set(true));
         settle(&ctx, &mut app);
+        TALL_SCREEN.with(|tall| tall.set(false));
         let named = controls(&ctx, &app)
             .into_iter()
             .any(|c| c.id.as_deref() == Some(ZOOM_ID));
