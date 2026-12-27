@@ -121,6 +121,7 @@ pub const OSCILLATOR_PINOUTS: [OscillatorPinout; 2] =
     [OscillatorPinout::VddOnPin1, OscillatorPinout::VddOnPin4];
 
 impl OscillatorPinout {
+    /// Stable id for tests and UI keys.
     pub fn id(self) -> &'static str {
         match self {
             Self::VddOnPin1 => "vdd_on_pin_1",
@@ -128,6 +129,7 @@ impl OscillatorPinout {
         }
     }
 
+    /// Footprint pad number for a logical oscillator pin name.
     pub fn pad_for_logical(self, logical: &str) -> Option<&'static str> {
         match (self, logical) {
             (Self::VddOnPin1, "VDD") => Some("1"),
@@ -142,6 +144,7 @@ impl OscillatorPinout {
         }
     }
 
+    /// Role of each numbered pad for display before saving.
     pub fn pad_role(self, pad: &str) -> Option<PadRole> {
         let logical = match (self, pad) {
             (Self::VddOnPin1, "1") => "VDD",
@@ -169,10 +172,15 @@ impl OscillatorPinout {
 pub struct GeneratedTimingPart {
     /// Generic part number, not a manufacturer MPN.
     pub mpn: String,
+    /// Generated footprint matching the chosen package and pinout.
     pub footprint: FootprintDefinition,
+    /// Generated symbol with pin numbers aligned to footprint pads.
     pub symbol: SymbolDefinition,
+    /// Resonance or output frequency in hertz.
     pub frequency_hz: f64,
+    /// Chip or can package used for the part.
     pub package: TimingPackage,
+    /// Crystal resonator or packaged oscillator.
     pub kind: TimingKind,
     /// Load capacitance text for crystals.
     pub load_capacitance: String,
