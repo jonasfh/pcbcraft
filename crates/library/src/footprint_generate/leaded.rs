@@ -118,8 +118,15 @@ fn slot(i: u32, n: u32, pitch: f64) -> f64 {
 fn two_rows(per_side: u32, pitch: f64, centres: f64, width: f64, length: f64) -> Vec<FootprintPad> {
     let y = centres / 2.0;
     let bottom = (0..per_side).map(|i| smd(i + 1, slot(i, per_side, pitch), -y, width, length));
-    let top = (0..per_side)
-        .map(|i| smd(per_side + i + 1, -slot(i, per_side, pitch), y, width, length));
+    let top = (0..per_side).map(|i| {
+        smd(
+            per_side + i + 1,
+            -slot(i, per_side, pitch),
+            y,
+            width,
+            length,
+        )
+    });
     bottom.chain(top).collect()
 }
 
@@ -342,8 +349,15 @@ pub(super) fn dfn(
     let width = optional_lead_width(params, pitch * 0.5)?;
     let x = (body_l + DFN.shift) / 2.0;
     let left = (0..per_side).map(|i| smd(i + 1, -x, -slot(i, per_side, pitch), DFN.length, width));
-    let right = (0..per_side)
-        .map(|i| smd(per_side + i + 1, x, slot(i, per_side, pitch), DFN.length, width));
+    let right = (0..per_side).map(|i| {
+        smd(
+            per_side + i + 1,
+            x,
+            slot(i, per_side, pitch),
+            DFN.length,
+            width,
+        )
+    });
     let name = format!(
         "DFN{}X{}X{}-{count}{}",
         pitch_mils(pitch),

@@ -48,7 +48,9 @@ fn pad(
     if got.iter().zip(want).all(|(g, w)| (g - w).abs() <= TOL) {
         Ok(())
     } else {
-        Err(format!("pad {number} is {got:?}, the drawing says {want:?}"))
+        Err(format!(
+            "pad {number} is {got:?}, the drawing says {want:?}"
+        ))
     }
 }
 
