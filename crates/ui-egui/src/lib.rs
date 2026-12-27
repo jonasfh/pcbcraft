@@ -4446,6 +4446,7 @@ impl App {
                 ui.close();
             }
             if self.share.available()
+                && self.cloud_share_document_id().is_some()
                 && ui
                     .button(t!("menu.file.share"))
                     .on_hover_text(t!("menu.file.share.tip"))

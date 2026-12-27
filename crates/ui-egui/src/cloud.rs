@@ -9,9 +9,8 @@ pub use craft_ui::cloud::{
     Account, Busy, CloudApp, CloudBackend, CloudFiles, Conflict, CopyFormat, Destination,
     DocumentKind, Event, Fault, Folder, GitView, Job, Link, Origin, Post, Source, UNAVAILABLE,
     available, browse, can_converse, conflict_modal, destination_name, has_target, link,
-    load_shared, open_entry, open_page, origin, parent_of, prefers_cloud, progress, pump,
-    reload_active, save, save_as, save_page, share_button, shares, sign_in, sign_out, start, who,
-    work_together,
+    open_entry, open_page, origin, parent_of, prefers_cloud, progress, pump, reload_active, save,
+    save_as, save_page, share_button, shares, sign_in, sign_out, start, who, work_together,
 };
 
 use std::collections::HashMap;
@@ -133,14 +132,13 @@ impl App {
         self
     }
 
-    /// Wire fake backends for headless stories.
-    #[cfg(test)]
-    pub(crate) fn connect_cloud_for_test(
-        &mut self,
-        cloud: impl CloudBackend + 'static,
-        share: impl ShareBackend + 'static,
-    ) -> Self {
-        self.with_cloud_service(cloud, share)
+    /// Cloud entry id for the open design, when it is stored in the cloud.
+    pub(crate) fn cloud_share_document_id(&self) -> Option<&str> {
+        self.cloud
+            .origins
+            .get(&self.design_uid)
+            .filter(|origin| !origin.entry.id.is_empty())
+            .map(|origin| origin.entry.id.as_str())
     }
 
     /// The open design was replaced by one from elsewhere. A new uid leaves the
@@ -151,11 +149,9 @@ impl App {
 
     /// Open the share dialog on the open cloud document.
     pub(crate) fn open_share_dialog(&mut self) {
-        let id = self
-            .cloud
-            .origins
-            .get(&self.design_uid)
-            .map_or("", |o| o.entry.id.as_str());
+        let Some(id) = self.cloud_share_document_id() else {
+            return;
+        };
         self.share.open(id, &self.project.name);
     }
 

@@ -3,7 +3,7 @@
 use super::super::{App, Preferences};
 use super::support::{TallScope, frame, tap_named_holding, type_into};
 use crate::cloud::{
-    Account, CloudBackend, Event, Fault, Job, Post, load_shared, open_entry, save, start, status,
+    Account, CloudBackend, Event, Fault, Job, Post, open_entry, save, start, status,
 };
 use craft_cloud::{Capability, Entry, EntryKind, Share, ShareTarget};
 use craft_ui::share::{Answer, Replier, Request, ShareBackend};
@@ -29,6 +29,7 @@ impl CloudBackend for CloudLog {
                 display: "Owner".to_owned(),
                 capabilities: vec![
                     Capability::Files,
+                    Capability::SharedWithMe,
                     Capability::Etags,
                     Capability::Sharing,
                     Capability::Contacts,
@@ -39,7 +40,7 @@ impl CloudBackend for CloudLog {
             }))),
             Job::List(_) => Some(Event::Listed {
                 path: String::new(),
-                entries: Ok(vec![entry("/mine/design.pcbcraft", true, None)]),
+                entries: Ok(vec![entry("/mine/owned.pcbcraft", true, None)]),
             }),
             // Nothing is shared until a grant is stored.
             Job::SharedWithMe => Some(Event::Shared(Ok(
@@ -163,6 +164,27 @@ fn pumped(app: &mut App, ctx: &egui::Context) {
     frame(ctx, app, vec![], egui::Modifiers::NONE);
 }
 
+fn wait_for_shared_on_open(app: &mut App, ctx: &egui::Context) -> Result<(), String> {
+    app.show_files(crate::files_home::Page::Open);
+    app.cloud_browse = true;
+    for _ in 0..30 {
+        pumped(app, ctx);
+        let shared = status(app)["shared"]
+            .as_array()
+            .ok_or("shared list missing")?;
+        if shared.iter().any(|row| {
+            row["writable"].as_bool() == Some(false)
+                && row["sharedBy"].as_str() == Some("Owner")
+                && row["name"]
+                    .as_str()
+                    .is_some_and(|name| name.contains("design"))
+        }) {
+            return Ok(());
+        }
+    }
+    Err("the invited person should see the shared design on Open after sharing".into())
+}
+
 fn share_recipient_field() -> &'static str {
     "textinput:Share with"
 }
@@ -170,7 +192,7 @@ fn share_recipient_field() -> &'static str {
 #[test]
 fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), String> {
     let (mut app, ctx, share) = app_with_cloud()?;
-    let mine = entry("/mine/design.pcbcraft", true, None);
+    let mine = entry("/mine/owned.pcbcraft", true, None);
     open_entry(&mut app, mine, None);
     for _ in 0..4 {
         pumped(&mut app, &ctx);
@@ -207,24 +229,7 @@ fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), Stri
         return Err("sharing should send a Grant request for the recipient".into());
     }
     drop(requests);
-    load_shared(&mut app);
-    pumped(&mut app, &ctx);
-    let report = status(&app);
-    let shared = report["shared"].as_array().ok_or("shared list missing")?;
-    if shared.is_empty() {
-        return Err("the invited person should see the design under Shared with me".into());
-    }
-    let name = shared[0]["name"]
-        .as_str()
-        .ok_or("shared entry has no name")?;
-    if !name.contains("design") {
-        return Err(format!("expected a shared design row, got {name}"));
-    }
-    app.show_files(crate::files_home::Page::Open);
-    app.cloud_browse = true;
-    for _ in 0..6 {
-        pumped(&mut app, &ctx);
-    }
+    wait_for_shared_on_open(&mut app, &ctx)?;
     crate::authoring::tests::tap(&ctx, &mut app, "design.pcbcraft")?;
     Ok(())
 }
