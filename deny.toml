@@ -35,9 +35,10 @@ allow = [
 # licenses; the exception is limited to the one crate that carries them.
 exceptions = [
     { allow = ["OFL-1.1", "Ubuntu-font-1.0"], crate = "epaint_default_fonts" },
-    # The Mozilla root list shipped as data, used by the assistant's desktop HTTP client.
-    # CDLA-Permissive-2.0 is a permissive data license; limited to the crate that carries it.
+    # Mozilla root lists shipped as data for TLS (desktop HTTP client and cloud stack).
+    # CDLA-Permissive-2.0 is a permissive data license; limited to the crates that carry it.
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
 ]
 
 
