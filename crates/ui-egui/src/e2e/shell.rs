@@ -698,26 +698,25 @@ fn menu_item_order(
 ) -> Result<Vec<String>, String> {
     authoring::tests::tap(ctx, app, menu)?;
     let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
-    let mut seen: Vec<(String, f32)> = Vec::new();
+    let mut seen: Vec<(String, egui::Pos2)> = Vec::new();
     for shape in &output.shapes {
         if let egui::Shape::Text(text) = &shape.shape {
             let word = text.galley.text().to_string();
             if labels.contains(&word.as_str()) {
-                seen.push((word, text.pos.y));
+                seen.push((word, text.pos));
             }
         }
     }
-    if seen.is_empty() {
-        return Err(format!("{menu} did not open"));
-    }
-    seen.sort_by(|a, b| a.1.total_cmp(&b.1));
-    let mut order = Vec::new();
-    for want in labels {
-        if seen.iter().any(|(w, _)| w == *want) {
-            order.push(want.to_string());
-        }
-    }
-    Ok(order)
+    // The open menu is the left edge most of the wanted words share; the same
+    // words elsewhere in the window are not rows of it.
+    let column = seen
+        .iter()
+        .map(|(_, at)| at.x)
+        .max_by_key(|x| seen.iter().filter(|(_, o)| (o.x - x).abs() < 1.0).count())
+        .ok_or_else(|| format!("{menu} did not open"))?;
+    seen.retain(|(_, at)| (at.x - column).abs() < 1.0);
+    seen.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+    Ok(seen.into_iter().map(|(word, _)| word).collect())
 }
 
 #[test]

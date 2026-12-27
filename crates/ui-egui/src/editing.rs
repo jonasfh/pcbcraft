@@ -396,6 +396,8 @@ impl App {
     }
 
     /// One File or Edit menu row: label on the left, optional shortcut in Mono on the right.
+    ///
+    /// The shortcut belongs to the button, so a press on it presses the row.
     pub(super) fn menubar_row(
         ui: &mut egui::Ui,
         muted: egui::Color32,
@@ -405,37 +407,14 @@ impl App {
         enabled: bool,
         disabled_tip: &str,
     ) -> egui::Response {
-        let row_h = crate::ui_kit::menu::ROW_HEIGHT;
-        let tip_text = if enabled { tip } else { disabled_tip };
-        let mut row = None;
-        ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), row_h),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                if !enabled {
-                    ui.disable();
-                }
-                let row_w = ui.available_width();
-                let button = ui.add(
-                    egui::Button::new(label)
-                        .frame(false)
-                        .min_size(egui::vec2(row_w.max(crate::targets::MIN_TARGET), row_h)),
-                );
-                row = Some(
-                    button
-                        .on_hover_text(tip_text)
-                        .on_disabled_hover_text(disabled_tip),
-                );
-                if !shortcut.is_empty() {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add_space(crate::ui_kit::menu::PAD);
-                        ui.label(crate::fonts::mono(shortcut).color(muted));
-                    });
-                }
-            },
-        );
-        row.unwrap_or_else(|| ui.allocate_response(egui::vec2(0.0, row_h), egui::Sense::hover()))
+        let mut button = egui::Button::new(label)
+            .min_size(egui::vec2(0.0, crate::ui_kit::menu::ROW_HEIGHT));
+        if !shortcut.is_empty() {
+            button = button.shortcut_text(crate::fonts::mono(shortcut).color(muted));
+        }
+        ui.add_enabled(enabled, button)
+            .on_hover_text(tip)
+            .on_disabled_hover_text(disabled_tip)
     }
 
     fn project_has(&self, id: Id) -> bool {
