@@ -1268,7 +1268,7 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "label.place",
-            "Place a local, global, hierarchical or power symbol, or a junction. Name an existing net by id, or type a net name: the net of that name is used and created when missing, a net given beside a name is renamed to it or merged into the net already called that, so labels of one name always share one net. A power symbol takes a symbol style: ground, bar, arrow or negative",
+            "Place a local, global, hierarchical or power symbol, or a junction. Name an existing net by id, or type a net name: the net of that name is used and created when missing, a net given beside a name is renamed to it or merged into the net already called that, so labels of one name share one net. A private net is the exception: a typed name joins it only on its own page (sheet, 0 for Main), and a private net given beside a name is renamed, never merged. A power symbol takes a symbol style: ground, bar, arrow or negative",
             schema(
                 json!({"kind":{"type":"string","enum":["label","global","hierarchical","power","junction"]},"net":id_schema(),"name":{"type":"string","minLength":1,"maxLength":128},"position":point_schema(),"rotation":{"type":"number","minimum":-360000.0,"maximum":360000.0},"style":{"type":"string","enum":["ground","bar","arrow","negative"]},"sheet":{"type":"integer","minimum":0}}),
                 &["kind", "position"],
@@ -14272,13 +14272,6 @@ fn run_command_part_3(
                     .filter(|(_, l)| l.net == a.id)
                     .map(|(i, l)| (i, p.schematic_label_page(l)))
                     .collect();
-                let pin_wire_pages: Vec<(usize, Id)> = p
-                    .wires
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, w)| w.net == a.id)
-                    .filter_map(|(i, w)| Some((i, p.component(w.from.component)?.sheet)))
-                    .collect();
                 let mut page_to_net = std::collections::BTreeMap::new();
                 let mut split_ids = Vec::new();
                 for &page in &pages {
@@ -14351,11 +14344,29 @@ fn run_command_part_3(
                         p.labels[i].net = new_id;
                     }
                 }
-                for (i, page) in pin_wire_pages {
-                    if let Some(&new_id) = page_to_net.get(&page) {
-                        p.wires[i].net = new_id;
+                // A pin wire follows its pins; one that now spans two nets goes.
+                let wires_before = p.wires.len();
+                let components = &p.components;
+                let pin_net = |r: &PinRef| {
+                    components
+                        .iter()
+                        .find(|c| c.id == r.component)
+                        .and_then(|c| c.pins.iter().find(|pin| pin.number == r.pin))
+                        .and_then(|pin| pin.net)
+                };
+                p.wires.retain_mut(|w| {
+                    if w.net != a.id {
+                        return true;
                     }
-                }
+                    match (pin_net(&w.from), pin_net(&w.to)) {
+                        (Some(from), Some(to)) if from == to => {
+                            w.net = from;
+                            true
+                        }
+                        _ => false,
+                    }
+                });
+                let removed_wires = wires_before - p.wires.len();
                 let (removed_tracks, removed_vias, removed_zones) =
                     split_routed_copper(p, a.id, &pad_targets);
                 Ok(json!({
@@ -14363,6 +14374,7 @@ fn run_command_part_3(
                     "private": true,
                     "keep_page": keep_page,
                     "split": split_ids,
+                    "removed_wires": removed_wires,
                     "removed_tracks": removed_tracks,
                     "removed_vias": removed_vias,
                     "removed_zones": removed_zones

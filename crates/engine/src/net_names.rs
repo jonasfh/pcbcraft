@@ -892,4 +892,54 @@ mod tests {
         s.project.validate().map_err(Error::Invalid)?;
         Ok(())
     }
+
+    #[test]
+    fn split_retargets_pin_wires_and_removes_one_that_crosses_pages() -> Result<(), Error> {
+        let mut s = Session::default();
+        let sheet =
+            s.execute("schematic.new_sheet", json!({"name": "Page 1"}), None)?["result"]["id"]
+                .as_u64()
+                .ok_or_else(missing)?;
+        let mut parts = Vec::new();
+        for (reference, x) in [("R1", 10.0), ("R2", 30.0), ("R3", 50.0)] {
+            let id = s.execute(
+                "component.add",
+                json!({"kind":"resistor","reference":reference,"value":"1k","position":{"x":x,"y":10.0}}),
+                None,
+            )?["result"]["id"]
+                .as_u64()
+                .ok_or_else(missing)?;
+            parts.push(id);
+        }
+        for part in [parts[1], parts[2]] {
+            s.execute(
+                "schematic.move_component",
+                json!({"id": part, "sheet": sheet}),
+                None,
+            )?;
+        }
+        let net = s.execute("net.create", json!({"name":"SIG"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        for (from, to) in [(parts[0], parts[1]), (parts[1], parts[2])] {
+            s.execute(
+                "wire.connect",
+                json!({"from":{"component":from,"pin":"1"},"to":{"component":to,"pin":"1"},"net":net}),
+                None,
+            )?;
+        }
+
+        let out = s.execute(
+            "net.set_private",
+            json!({"id":net,"private":true,"keep_page":0}),
+            None,
+        )?;
+        assert_eq!(out["result"]["removed_wires"], json!(1));
+        let split = out["result"]["split"][0].as_u64().ok_or_else(missing)?;
+        assert_eq!(s.project.wires.len(), 1);
+        assert_eq!(s.project.wires[0].net, split);
+        assert_eq!(s.project.wires[0].from.component, parts[1]);
+        s.project.validate().map_err(Error::Invalid)?;
+        Ok(())
+    }
 }
