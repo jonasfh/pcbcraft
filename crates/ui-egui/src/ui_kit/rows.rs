@@ -509,7 +509,7 @@ pub fn finding_row(ui: &mut Ui, finding: &Finding<'_>) -> FindingResponse {
         Vec2::splat(ICON_SIZE),
     );
     (icon.0)(ui.painter(), icon_rect, colour);
-    let mut draw_actions = |actions_ui: &mut Ui| {
+    let draw_actions = |actions_ui: &mut Ui| {
         actions_ui.spacing_mut().item_spacing.x = 4.0;
         let mute = button::ghost_button(
             actions_ui,
