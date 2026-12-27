@@ -1451,12 +1451,7 @@ mod tests {
             for fp in &p.board.footprints {
                 for pad in &fp.pads {
                     if gerber::pad_on_side(fp, pad, side) {
-                        // Both pads are 1.6 mm round; the turned one is at (3, 7.5).
-                        let centre = if fp.rotation == 0.0 {
-                            fp.position
-                        } else {
-                            Point::new(3.0, 7.5)
-                        };
+                        let centre = fp.pad_world_position(pad);
                         for (dx, dy) in
                             [(0.0, 0.0), (0.7, 0.0), (-0.7, 0.0), (0.0, 0.7), (0.0, -0.7)]
                         {
@@ -1562,6 +1557,18 @@ mod tests {
         p.board.width = 160.0;
         let refused = fiber_laser_package(&p, &machine()?, &FiberLaserOptions::default());
         assert!(refused.is_err_and(|e| e.contains("lens field")));
+        Ok(())
+    }
+
+    #[test]
+    fn a_board_that_needs_a_larger_lens_field_is_accepted() -> Result<(), String> {
+        let mut p = two_sided();
+        p.board.width = 160.0;
+        p.board.height = 160.0;
+        let mut profile = machine()?;
+        profile.laser.field_x_mm = Some(300.0);
+        profile.laser.field_y_mm = Some(300.0);
+        fiber_laser_package(&p, &profile, &FiberLaserOptions::default())?;
         Ok(())
     }
 
