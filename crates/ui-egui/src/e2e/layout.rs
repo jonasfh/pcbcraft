@@ -578,7 +578,7 @@ fn a_newcomer_lets_the_app_arrange_the_unlocked_parts() -> Result<(), String> {
 #[test]
 fn a_latin_net_name_inside_a_pseudo_rtl_sentence_stays_in_order() -> Result<(), String> {
     use crate::mixed_line;
-    use pcbcraft_text::{activate, Catalog, FIXTURE_RTL_TAG};
+    use pcbcraft_text::{Catalog, FIXTURE_RTL_TAG, activate};
     use std::sync::Arc;
 
     let catalog = Arc::new(Catalog::for_language(FIXTURE_RTL_TAG));

@@ -63,6 +63,17 @@ pub fn segments(template: &str) -> Vec<Segment> {
 /// Under right to left the segment order is reversed, and each placeholder value is
 /// drawn in a left-to-right layout so names and numbers stay in reading order.
 pub fn show(ui: &mut Ui, catalog: &Catalog, key: &str, args: &[(&str, &str)]) {
+    show_styled(ui, catalog, key, args, |text| egui::RichText::new(text));
+}
+
+/// Like [`show`], but each segment is drawn through `rich` so callers can set size and colour.
+pub fn show_styled(
+    ui: &mut Ui,
+    catalog: &Catalog,
+    key: &str,
+    args: &[(&str, &str)],
+    mut rich: impl FnMut(&str) -> egui::RichText,
+) {
     let template = catalog.get(key);
     let mut parts = segments(&template);
     if catalog.direction() == Direction::Rtl {
@@ -72,7 +83,7 @@ pub fn show(ui: &mut Ui, catalog: &Catalog, key: &str, args: &[(&str, &str)]) {
         for part in parts {
             match part {
                 Segment::Text(text) => {
-                    ui.label(text);
+                    ui.label(rich(&text));
                 }
                 Segment::Placeholder(name) => {
                     let value = args
@@ -81,7 +92,7 @@ pub fn show(ui: &mut Ui, catalog: &Catalog, key: &str, args: &[(&str, &str)]) {
                         .map(|(_, v)| *v)
                         .unwrap_or("");
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.label(value);
+                        ui.label(rich(value));
                     });
                 }
             }
@@ -124,8 +135,8 @@ mod tests {
     }
 
     #[test]
-    fn under_rtl_the_segments_are_placed_right_to_left_and_each_value_stays_left_to_right(
-    ) -> Result<(), String> {
+    fn under_rtl_the_segments_are_placed_right_to_left_and_each_value_stays_left_to_right()
+    -> Result<(), String> {
         let catalog = Arc::new(Catalog::for_language(FIXTURE_RTL_TAG));
         assert_eq!(catalog.direction(), Direction::Rtl);
         let ctx = context(true);
@@ -160,7 +171,10 @@ mod tests {
             right.contains("ereh"),
             "the rightmost segment ends the RTL sentence: {right:?}"
         );
-        assert!(lines[2].0 > lines[0].0 + 4.0, "segments spread sideways: {lines:?}");
+        assert!(
+            lines[2].0 > lines[0].0 + 4.0,
+            "segments spread sideways: {lines:?}"
+        );
         Ok(())
     }
 }
