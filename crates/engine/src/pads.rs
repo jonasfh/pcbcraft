@@ -421,8 +421,13 @@ fn build_pad(
         let slot = finish.drill_height.unwrap_or(d);
         check_size(slot, "the slot length")?;
         let short = size.x.min(size.y);
-        if d >= short || slot >= size.y {
+        if d >= short {
             return Err(invalid("the drill must be smaller than the copper"));
+        }
+        if slot >= size.y {
+            return Err(invalid(
+                "the slot length must be smaller than the copper height",
+            ));
         }
         if let Some((ring, _)) = &style.custom
             && (!pcbcraft_geom::point_in_polygon(Point::new(0.0, 0.0), ring)
@@ -1240,7 +1245,11 @@ mod tests {
         let hole = g.drill.as_ref().ok_or_else(missing)?;
         assert_eq!((hole.size.x, hole.size.y), (0.8, 1.4));
         let outline = pad.outline_points();
-        assert_eq!(outline.len(), 8, "four cut corners");
+        assert_eq!(
+            outline.len(),
+            9,
+            "four cut corners and a closing point on the ring"
+        );
         let widest = outline.iter().map(|p| p.x.abs()).fold(0.0, f64::max);
         assert!((widest - 1.0).abs() < 1e-9, "turned a quarter: {widest}");
         s.execute(
@@ -1256,6 +1265,16 @@ mod tests {
         assert!(g.chamfer.is_none());
         let hole = g.drill.as_ref().ok_or_else(missing)?;
         assert_eq!((hole.size.x, hole.size.y), (0.8, 0.8));
+        s.execute("pad.edit", json!({"id":id,"pad":"1","width":3.4}), None)?;
+        let g = s.project.board.footprints[0].pads[0]
+            .geometry
+            .as_ref()
+            .ok_or_else(missing)?;
+        assert_eq!(
+            g.roundrect_ratio,
+            Some(0.4),
+            "a width-only edit keeps the corner size"
+        );
         assert!(
             s.execute(
                 "pad.edit",
