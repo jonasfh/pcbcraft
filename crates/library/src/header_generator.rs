@@ -14,7 +14,6 @@
 //! # Do not
 //! - Guess ratings or assume a pinout without an explicit choice.
 
-use crate::footprint_check::check_footprint;
 use crate::footprint_generate::{
     LandPatternDensity, LandPatternParams, align_pin1_silk_mark, generate_footprint,
 };
@@ -336,14 +335,11 @@ fn pin1_silk_near_pad_one(fp: &FootprintDefinition) -> bool {
         else {
             return false;
         };
-        layer == "F.SilkS"
-            && *radius > 0.05
-            && *radius < 2.0
-            && {
-                let dx = center.x - pad1.position.x;
-                let dy = center.y - pad1.position.y;
-                dx * dx + dy * dy <= reach * reach
-            }
+        layer == "F.SilkS" && *radius > 0.05 && *radius < 2.0 && {
+            let dx = center.x - pad1.position.x;
+            let dy = center.y - pad1.position.y;
+            dx * dx + dy * dy <= reach * reach
+        }
     })
 }
 
@@ -432,7 +428,10 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
     footprint.validate().map_err(|e| e.to_string())?;
     let mut symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
     let default_map = auto_fill(&symbol, &footprint);
-    let pin_pad_map = input.pin_pad_map.clone().unwrap_or_else(|| default_map.clone());
+    let pin_pad_map = input
+        .pin_pad_map
+        .clone()
+        .unwrap_or_else(|| default_map.clone());
     if input.pin_pad_map.is_some() {
         align_footprint_to_map(&mut footprint, &pin_pad_map)?;
         footprint.validate().map_err(|e| e.to_string())?;
@@ -504,6 +503,7 @@ pub fn pin_pad_preview_rows(symbol: &SymbolDefinition, map: &PinPadMap) -> Vec<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::footprint_check::check_footprint;
     fn base_input(
         kind: HeaderConnectorKind,
         rows: u32,

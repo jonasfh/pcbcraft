@@ -1,9 +1,7 @@
 //! Two generated header choices keep separate library entries when placed.
 
 use pcbcraft_engine::Session;
-use pcbcraft_library::{
-    HeaderConnectorKind, HeaderGeneratorInput, HeaderPinout, generate_header,
-};
+use pcbcraft_library::{HeaderConnectorKind, HeaderGeneratorInput, HeaderPinout, generate_header};
 use serde_json::json;
 
 fn header_part(pinout: HeaderPinout) -> Result<pcbcraft_library::GeneratedHeader, String> {
