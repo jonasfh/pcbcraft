@@ -293,7 +293,8 @@ fn a_newcomer_moves_more_than_a_batch_of_pads_and_undoes_once() -> Result<(), St
         app.session
             .lock()
             .map_err(|_| "session lock")?
-            .batch(chunk, Some(rev))?;
+            .batch(chunk, Some(rev))
+            .map_err(|e| e.to_string())?;
         app.refresh();
         batches += 1;
     }
