@@ -1988,6 +1988,16 @@ fn wait_online_worker(ctx: &egui::Context, app: &mut App) {
     waits_until(ctx, app, |app| !app.dock_worker_busy());
 }
 
+fn search_open_library(ctx: &egui::Context, app: &mut App, query: &str) -> Result<(), String> {
+    app.part_search = query.into();
+    assert!(
+        waits_until(ctx, app, |app| app.online_settled()),
+        "the open library search should finish: {}",
+        app.part_sources_state()
+    );
+    Ok(())
+}
+
 fn online_part(app: &App, mpn: &str) -> Result<pcbcraft_library::sources::PartResult, String> {
     let source = app
         .part_sources
@@ -2009,7 +2019,7 @@ fn a_newcomer_finds_a_resistor_online_and_places_it_on_the_layout() -> Result<()
     let none = egui::Modifiers::NONE;
     app.change_tab(Tab::Pcb);
     frame(&ctx, &mut app, vec![], none);
-    app.part_search = "resistor".into();
+    search_open_library(&ctx, &mut app, "resistor")?;
     assert!(
         waits_for_text(&ctx, &mut app, "R_Small")?,
         "online cards show source and licence: {}",
@@ -2048,7 +2058,7 @@ fn a_newcomer_finds_a_resistor_online_and_places_it_on_the_layout() -> Result<()
 #[test]
 fn a_newcomer_imports_a_part_and_sees_where_its_licence_is_recorded() -> Result<(), String> {
     let (shared, mut app, ctx) = open_online_library("import-licence")?;
-    app.part_search = "resistor".into();
+    search_open_library(&ctx, &mut app, "resistor")?;
     assert!(
         waits_for_text(&ctx, &mut app, "R_Small")?,
         "the online list answers: {}",
@@ -2087,7 +2097,7 @@ fn a_newcomer_imports_a_part_and_sees_where_its_licence_is_recorded() -> Result<
 #[test]
 fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> {
     let (shared, mut app, ctx) = open_online_library("offline-import")?;
-    app.part_search = "resistor".into();
+    search_open_library(&ctx, &mut app, "resistor")?;
     assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
     let part = online_part(&app, "R_Small")?;
     app.import_online_for_test(&ctx, &part);
@@ -2140,7 +2150,7 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
     other.name = "R".into();
     other.pins = vec![];
     app.run("library.symbol.upsert", json!({"definition": other}));
-    app.part_search = "resistor".into();
+    search_open_library(&ctx, &mut app, "resistor")?;
     assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
     assert!(
         !paints_text(&ctx, &mut app, "Imported")?,

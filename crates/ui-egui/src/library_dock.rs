@@ -154,7 +154,9 @@ pub(crate) struct Dock {
     dragged: Option<Card>,
     pending: Option<Pending>,
     /// Parameters for `library.import_online`, waiting on a name clash choice.
-    import_conflict: Option<Value>,
+    import_conflict: Option<(String, Value)>,
+    /// Last successful `library.import_online` parameters per open-library sku.
+    online_import_params: BTreeMap<String, Value>,
 }
 
 /// What the cards draw.
@@ -199,6 +201,7 @@ pub(crate) fn with_sheet(mut params: Value, sheet: Option<Id>) -> Value {
 struct Pending {
     intent: Intent,
     name: String,
+    sku: Option<String>,
     rx: Reply,
 }
 
@@ -243,6 +246,7 @@ impl Default for Dock {
             dragged: None,
             pending: None,
             import_conflict: None,
+            online_import_params: BTreeMap::new(),
         }
     }
 }
@@ -1240,7 +1244,7 @@ impl App {
         }
         if let Some(pending) = self.dock.pending.take() {
             match pending.rx.try_recv() {
-                Ok(result) => self.dock_finish(pending.intent, &pending.name, result),
+                Ok(result) => self.dock_finish(pending.intent, &pending.name, pending.sku, result),
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     ctx.request_repaint_after(std::time::Duration::from_millis(100));
                     self.dock.pending = Some(pending);
@@ -2617,6 +2621,7 @@ impl App {
         self.dock.pending = Some(Pending {
             intent,
             name: part.name.clone(),
+            sku: None,
             rx: reply,
         });
     }
@@ -2632,6 +2637,10 @@ impl App {
             return;
         };
         let sku = part.sku.clone();
+        if let Some(params) = self.dock.online_import_params.get(&sku) {
+            self.dock_run_import_online(&sku, params.clone());
+            return;
+        }
         let fetch_3d = self.preferences.fetch_open_library_3d;
         let reply = spawn_read(ctx, move || {
             library_online::import_open(&source, &sku, fetch_3d)
@@ -2639,22 +2648,27 @@ impl App {
         self.dock.pending = Some(Pending {
             intent: Intent::OnlineImport,
             name: part.mpn.clone(),
+            sku: Some(part.sku.clone()),
             rx: reply,
         });
     }
 
     /// Run `library.import_online`, or ask what to do when the name is taken.
-    fn dock_run_import_online(&mut self, params: Value) {
+    fn dock_run_import_online(&mut self, sku: &str, params: Value) {
         let name = Self::dock_import_name(&params).to_owned();
         let result = self.run_and_keep("library.import_online", params.clone());
         if result.is_null() {
             let err = self.message.clone();
             if err.contains("choose replace") || err.contains("keep_both") {
-                self.dock.import_conflict = Some(params);
+                self.dock.import_conflict = Some((sku.to_owned(), params));
                 self.message = t!("library.dock.import_conflict.hint", name = name);
             }
             return;
         }
+        self.refresh();
+        self.dock
+            .online_import_params
+            .insert(sku.to_owned(), params);
         if result.get("unchanged").and_then(Value::as_bool) == Some(true) {
             self.message = t!("library.dock.already_imported");
         } else {
@@ -2672,7 +2686,7 @@ impl App {
 
     /// The choice window when an import would overwrite another part with the same name.
     fn dock_import_conflict_window(&mut self, ctx: &egui::Context) {
-        let Some(params) = self.dock.import_conflict.clone() else {
+        let Some((sku, params)) = self.dock.import_conflict.clone() else {
             return;
         };
         let name = Self::dock_import_name(&params).to_owned();
@@ -2731,7 +2745,7 @@ impl App {
             let mut retry = params;
             retry["on_conflict"] = json!(mode);
             self.dock.import_conflict = None;
-            self.dock_run_import_online(retry);
+            self.dock_run_import_online(&sku, retry);
         }
     }
 
@@ -2769,6 +2783,7 @@ impl App {
                 sheet,
             },
             name: part.mpn.clone(),
+            sku: None,
             rx: reply,
         });
     }
@@ -2809,7 +2824,13 @@ impl App {
     }
 
     /// A worker read finished: import or place the part.
-    fn dock_finish(&mut self, intent: Intent, name: &str, result: Result<Value, String>) {
+    fn dock_finish(
+        &mut self,
+        intent: Intent,
+        name: &str,
+        sku: Option<String>,
+        result: Result<Value, String>,
+    ) {
         let value = match result {
             Ok(v) => v,
             Err(e) => {
@@ -2818,7 +2839,8 @@ impl App {
             }
         };
         if let Intent::OnlineImport = intent {
-            self.dock_run_import_online(value);
+            let sku = sku.unwrap_or_default();
+            self.dock_run_import_online(&sku, value);
             return;
         }
         if let Intent::Online { target, at, sheet } = intent {
