@@ -204,6 +204,40 @@ fn a_newcomer_straightens_a_bent_cutout_side_from_properties() -> Result<(), Str
 }
 
 #[test]
+fn a_newcomer_cannot_pick_a_cutout_while_the_cutouts_layer_is_hidden() -> Result<(), String> {
+    let (ctx, mut app) = bare_board()?;
+    authoring::tests::tap(&ctx, &mut app, "Rectangle")?;
+    click_board(&ctx, &mut app, 10.0, 10.0);
+    click_board(&ctx, &mut app, 30.0, 22.0);
+    let cutout = app.project.board.cutouts.first().ok_or("a cut")?.id;
+    let on_edge = Point::new(20.0, 10.0);
+    app.tool = Tool::Select;
+    assert_eq!(
+        app.pick_object(on_edge, 10.0),
+        Some(cutout),
+        "the cut-out edge is pickable while Cutouts is shown"
+    );
+    press_on(&ctx, &mut app, "edge", egui::Key::Space);
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    assert!(
+        !app.layer_shown("Cutouts"),
+        "Space on Board edge hides cut-outs from the drawing"
+    );
+    assert_ne!(
+        app.pick_object(on_edge, 10.0),
+        Some(cutout),
+        "a hidden cut-out is not picked"
+    );
+    app.select_at(on_edge, 10.0);
+    assert_ne!(
+        app.selected,
+        Some(cutout),
+        "a click on a hidden cut-out selects nothing"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_adds_and_removes_corners_from_the_properties_panel() -> Result<(), String> {
     let (ctx, mut app) = bare_board()?;
     authoring::tests::tap(&ctx, &mut app, "Rectangle")?;

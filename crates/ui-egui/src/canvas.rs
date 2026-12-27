@@ -1819,6 +1819,7 @@ impl App {
                 .board
                 .cutouts
                 .iter()
+                .filter(|_| self.board_edge_shown())
                 .find(|c| c.edge_distance(pos) * (zoom as f64) < 10.0)
             {
                 return Some(c.id);
