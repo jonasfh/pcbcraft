@@ -73,15 +73,15 @@ impl HeaderPinout {
     pub fn numbering_sentence(self, rows: u32, positions: u32) -> String {
         let n = positions * rows;
         match self {
-            HeaderPinout::Linear => format!(
-                "Pin 1 is the left pad; pins count up to {n} along the row."
-            ),
-            HeaderPinout::LinearReverse => format!(
-                "Pin 1 is the right pad; pins count up to {n} toward the left."
-            ),
-            HeaderPinout::DualInterleaved => format!(
-                "Pin 1 is the first pad on the top row; pins zigzag by column up to {n}."
-            ),
+            HeaderPinout::Linear => {
+                format!("Pin 1 is the left pad; pins count up to {n} along the row.")
+            }
+            HeaderPinout::LinearReverse => {
+                format!("Pin 1 is the right pad; pins count up to {n} toward the left.")
+            }
+            HeaderPinout::DualInterleaved => {
+                format!("Pin 1 is the first pad on the top row; pins zigzag by column up to {n}.")
+            }
             HeaderPinout::DualRowMajor => format!(
                 "Pin 1 is the first pad on the top row; the top row is 1 to {positions}, then the bottom row."
             ),
@@ -164,10 +164,7 @@ fn align_footprint_to_map(
     let mut pin_for_label = std::collections::BTreeMap::new();
     for row in &map.rows {
         for pad in &row.pads {
-            if pin_for_label
-                .insert(pad.clone(), row.pin.clone())
-                .is_some()
-            {
+            if pin_for_label.insert(pad.clone(), row.pin.clone()).is_some() {
                 return Err("each pad can connect to only one pin".into());
             }
         }
@@ -275,11 +272,7 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
     } else {
         "header_double"
     };
-    let row_spacing = if input.rows > 1 {
-        input.pitch_mm
-    } else {
-        0.0
-    };
+    let row_spacing = if input.rows > 1 { input.pitch_mm } else { 0.0 };
     let params = LandPatternParams {
         name: name.clone(),
         description: String::new(),
@@ -295,14 +288,9 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
         row_spacing,
         ..LandPatternParams::default()
     };
-    let mut footprint =
-        generate_footprint(family, LandPatternDensity::Nominal, &params)?;
+    let mut footprint = generate_footprint(family, LandPatternDensity::Nominal, &params)?;
     footprint.name.clone_from(&name);
-    apply_pinout_numbers(
-        &mut footprint,
-        input.pinout,
-        input.positions_per_row,
-    );
+    apply_pinout_numbers(&mut footprint, input.pinout, input.positions_per_row);
     footprint.description = build_description(
         input.kind,
         input.pinout,
@@ -311,9 +299,7 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
         &voltage_rating,
         &current_rating,
     );
-    footprint
-        .validate()
-        .map_err(|e| e.to_string())?;
+    footprint.validate().map_err(|e| e.to_string())?;
     let mut symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
     let mut pin_pad_map = input
         .pin_pad_map
@@ -321,9 +307,7 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
         .unwrap_or_else(|| auto_fill(&symbol, &footprint));
     if input.pin_pad_map.is_some() {
         align_footprint_to_map(&mut footprint, &pin_pad_map)?;
-        footprint
-            .validate()
-            .map_err(|e| e.to_string())?;
+        footprint.validate().map_err(|e| e.to_string())?;
         symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
     }
     let findings = validate_pin_pad_map(&symbol, &footprint, &pin_pad_map);
@@ -377,7 +361,11 @@ pub fn pin_pad_preview_rows(symbol: &SymbolDefinition, map: &PinPadMap) -> Vec<(
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn base_input(kind: HeaderConnectorKind, rows: u32, pinout: HeaderPinout) -> HeaderGeneratorInput {
+    fn base_input(
+        kind: HeaderConnectorKind,
+        rows: u32,
+        pinout: HeaderPinout,
+    ) -> HeaderGeneratorInput {
         HeaderGeneratorInput {
             kind,
             pitch_mm: 2.54,
@@ -449,8 +437,7 @@ mod tests {
         edited.pin_pad_map = Some(map);
         let other = generate_header(&edited)?;
         assert_ne!(
-            base.footprint.pads[0].number,
-            other.footprint.pads[0].number,
+            base.footprint.pads[0].number, other.footprint.pads[0].number,
             "the edited map should renumber pads"
         );
         assert!(

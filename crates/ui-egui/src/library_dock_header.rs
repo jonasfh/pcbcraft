@@ -258,8 +258,11 @@ impl App {
                     .strong(),
                 );
                 ui.label(
-                    fonts::caption(part.pinout.numbering_sentence(part.rows, part.positions_per_row))
-                        .color(muted),
+                    fonts::caption(
+                        part.pinout
+                            .numbering_sentence(part.rows, part.positions_per_row),
+                    )
+                    .color(muted),
                 );
                 if state.positions >= POSITIONS_PER_ROW_MAX {
                     ui.label(
@@ -301,12 +304,10 @@ impl App {
                                             .clicked()
                                         {
                                             state.pin_pad_map = Some({
-                                                let mut map = state
-                                                    .pin_pad_map
-                                                    .clone()
-                                                    .unwrap_or_else(|| {
-                                                        auto_fill(&part.symbol, &part.footprint)
-                                                    });
+                                                let mut map =
+                                                    state.pin_pad_map.clone().unwrap_or_else(
+                                                        || auto_fill(&part.symbol, &part.footprint),
+                                                    );
                                                 map.set_pin_pad(pin, label);
                                                 map
                                             });
@@ -347,7 +348,12 @@ impl App {
         ui.add_space(6.0);
     }
 
-    fn dock_header_place(&mut self, kind: HeaderConnectorKind, part: GeneratedHeader, target: &str) {
+    fn dock_header_place(
+        &mut self,
+        kind: HeaderConnectorKind,
+        part: GeneratedHeader,
+        target: &str,
+    ) {
         let at = crate::canvas::snap(if target == "board" {
             self.pcb.center
         } else {

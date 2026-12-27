@@ -1,10 +1,9 @@
 //! Stories for pin header and socket generator cards in the Library dock (issue #976).
 use super::super::*;
 use super::support::*;
-use pcbcraft_library::{HeaderConnectorKind, HeaderPinout, generate_header, HeaderGeneratorInput};
+use pcbcraft_library::{HeaderConnectorKind, HeaderGeneratorInput, HeaderPinout, generate_header};
 
-const CONNECTOR_CHIP: &str =
-    "Show only connectors and headers. Click again to clear.";
+const CONNECTOR_CHIP: &str = "Show only connectors and headers. Click again to clear.";
 
 fn dock() -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -53,7 +52,11 @@ fn a_newcomer_makes_a_dual_row_pin_header_from_its_card_and_places_it_on_the_sch
     let (ctx, mut app) = dock();
     open_card(&ctx, &mut app, "Pin header generator")?;
     assert!(
-        paints_text(&ctx, &mut app, "Makes GEN-HDR-254-1x10, pinout Linear 1 to N")?,
+        paints_text(
+            &ctx,
+            &mut app,
+            "Makes GEN-HDR-254-1x10, pinout Linear 1 to N"
+        )?,
         "the card opens on the common single-row choice"
     );
     press_named(&ctx, &mut app, "Button 2 row")?;

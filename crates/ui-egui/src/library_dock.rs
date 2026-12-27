@@ -293,9 +293,7 @@ impl Entry {
             Entry::Series(row) => format!("series/{}", row.id),
             Entry::PassiveGenerator(PassiveKind::Resistor) => "generator/resistor".into(),
             Entry::PassiveGenerator(PassiveKind::Capacitor) => "generator/capacitor".into(),
-            Entry::HeaderGenerator(HeaderConnectorKind::PinHeader) => {
-                "generator/pin_header".into()
-            }
+            Entry::HeaderGenerator(HeaderConnectorKind::PinHeader) => "generator/pin_header".into(),
             Entry::HeaderGenerator(HeaderConnectorKind::Socket) => "generator/socket".into(),
         }
     }
@@ -303,9 +301,7 @@ impl Entry {
     fn has_footprint(&self) -> bool {
         match self {
             Entry::Part(card) => card_has_footprint(card),
-            Entry::Series(_)
-            | Entry::PassiveGenerator(_)
-            | Entry::HeaderGenerator(_) => true,
+            Entry::Series(_) | Entry::PassiveGenerator(_) | Entry::HeaderGenerator(_) => true,
         }
     }
 }
@@ -1311,9 +1307,9 @@ impl App {
         for entry in &entries[first..last] {
             match entry {
                 Entry::Part(card) => self.dock_card(ui, card),
-                Entry::Series(_)
-                | Entry::PassiveGenerator(_)
-                | Entry::HeaderGenerator(_) => self.dock_form_card(ui, entry),
+                Entry::Series(_) | Entry::PassiveGenerator(_) | Entry::HeaderGenerator(_) => {
+                    self.dock_form_card(ui, entry)
+                }
             }
         }
         ui.add_space((entries.len() - last) as f32 * ROW_HEIGHT);
