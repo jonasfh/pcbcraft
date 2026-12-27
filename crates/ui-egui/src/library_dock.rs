@@ -1570,7 +1570,7 @@ impl App {
         _mpn: &str,
         def: Option<&(SymbolDefinition, Option<FootprintDefinition>)>,
     ) -> bool {
-        let packed = def.map(|(sym, fp)| (sym.clone(), fp.cloned())).or_else(|| {
+        let packed = def.map(|(sym, fp)| (sym.clone(), fp.clone())).or_else(|| {
             self.dock
                 .online
                 .get(sku)
