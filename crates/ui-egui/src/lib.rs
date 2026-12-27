@@ -7791,7 +7791,7 @@ impl App {
                         );
                         a11y::name_control(&zoom_resp, &zoom_level, None);
                         zoom_resp.ctx.accesskit_node_builder(zoom_resp.id, |node| {
-                            node.set_label(&zoom_level);
+                            node.set_label(zoom_level.as_str());
                         });
                         if let Some(p) = self.cursor {
                             let text = t!(
