@@ -166,17 +166,16 @@ fn visibly_joined(
     })
 }
 
-/// Millimetre coordinates of each end of a drawn wire, for tests.
-pub fn wire_endpoints(project: &Project, id: Id) -> Option<(Point, Point)> {
-    let wire = project.drawn_wires.iter().find(|w| w.id == id)?;
-    Some((*wire.points.first()?, *wire.points.last()?))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Component, DrawnWire, Label, Net, Pin};
     use pcbcraft_geom::Point;
+
+    fn wire_endpoints(project: &Project, id: Id) -> Option<(Point, Point)> {
+        let wire = project.drawn_wires.iter().find(|w| w.id == id)?;
+        Some((*wire.points.first()?, *wire.points.last()?))
+    }
 
     fn resistor(id: Id, reference: &str, x: f64, y: f64, nets: [Option<Id>; 2]) -> Component {
         Component {
