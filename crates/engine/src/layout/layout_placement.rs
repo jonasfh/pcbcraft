@@ -26,8 +26,7 @@ fn round_mm(x: f64) -> f64 {
     if v == 0.0 { 0.0 } else { v }
 }
 
-/// Most placement candidates returned by one suggestion.
-const MAX_CANDIDATES: usize = 16;
+use super::MAX_CANDIDATES;
 
 /// Default crystal-to-oscillator-pin distance when no project setting exists, in mm.
 pub const CRYSTAL_MAX_DISTANCE_MM: f64 = 5.0;
@@ -65,7 +64,7 @@ impl PlacementRule {
     }
 }
 
-fn component_footprint<'a>(p: &'a Project, component: Id) -> Result<&'a Footprint, Error> {
+fn component_footprint(p: &Project, component: Id) -> Result<&Footprint, Error> {
     let c = p
         .component(component)
         .ok_or_else(|| Error::Invalid(format!("no component with id {component}")))?;
@@ -99,7 +98,7 @@ fn shared_nets(a: &Component, b: &Component) -> Vec<Id> {
     out
 }
 
-fn anchor_pin_on_net<'a>(anchor: &'a Component, net: Id) -> Result<&'a pcbcraft_doc::Pin, Error> {
+fn anchor_pin_on_net(anchor: &Component, net: Id) -> Result<&pcbcraft_doc::Pin, Error> {
     anchor
         .pins
         .iter()
@@ -222,7 +221,7 @@ fn infer_ic_anchor(p: &Project, satellite: &Component) -> Result<AnchorPin, Erro
         if !ic {
             continue;
         }
-        for net in shared_nets(satellite, other) {
+        if let Some(net) = shared_nets(satellite, other).into_iter().next() {
             let fp = component_footprint(p, other.id)?;
             let pin = anchor_pin_on_net(other, net)?;
             let pt = fp.pad_position(&pin.number).ok_or_else(|| {
@@ -232,7 +231,6 @@ fn infer_ic_anchor(p: &Project, satellite: &Component) -> Result<AnchorPin, Erro
                 ))
             })?;
             best = Some((other.id, net, pin.number.clone(), pt));
-            break;
         }
         if best.is_some() {
             break;

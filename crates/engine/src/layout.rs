@@ -11,6 +11,7 @@
 //! # Dependencies
 //! - crates/engine/src/scope.rs
 //! - crates/engine/src/wirelength.rs
+//! - crates/engine/src/layout/layout_placement.rs
 //! - crates/rules/src/lib.rs
 //! - crates/doc/src/lib.rs
 mod layout_placement;
