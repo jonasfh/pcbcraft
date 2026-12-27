@@ -94,11 +94,13 @@ mod registry;
 mod schematic_import;
 mod schematic_sim;
 mod si_export;
+mod spice_netlist;
 mod step_merge;
 mod step_read;
 pub use part_bodies::part_boxes;
 mod uv_print;
 mod vrml_read;
+mod wave_csv;
 pub use bitmap_trace::{
     MAX_IMAGE_SIDE, MAX_TRACE_CONTOURS, MAX_TRACE_VERTICES, TraceOptions, bitmap_trace_polygons,
     decode_embedded_png, decode_png, embedded_bytes, read_png_base64,
@@ -312,7 +314,7 @@ pub use raster::{
     layer_raster, raster_bmp, raster_job_pngs, raster_png, raster_svg, rasterize_shapes,
 };
 pub use registry::{build_catalogue, generate_index_html, rebuild_site, verify_registry_manifest};
-pub use schematic_sim::{SchematicNetlist, build_schematic_netlist, spice_netlist};
+pub use schematic_sim::{SchematicNetlist, build_schematic_netlist, sim_pins, spice_netlist};
 pub use si_export::{impedance_table_csv, si_net_results_csv, touchstone_text};
 pub use snapmaker::{
     SnapmakerSettings, snapmaker_cnc_profile, snapmaker_files, snapmaker_finalize,
@@ -340,6 +342,7 @@ pub use solidcraft_format::{
     read_solidcraft, read_solidcraft_container, read_solidcraft_json, write_solidcraft_container,
     write_solidcraft_json,
 };
+pub use spice_netlist::{TranCard, spice_number, write_spice_netlist};
 pub use starter_models::{cache_subdir, materialize, resolve_path};
 pub use stencil::{
     AreaRatioWarning, StencilManifest, StencilOptions, area_ratio_warnings, paste_gerber_files,
@@ -358,6 +361,7 @@ pub use uv_print::{
     UvPrintArtwork, UvPrintExperiment, UvPrintOptions, UvPrintSide, UvPrintWhiteLayer,
     eufymake_e1_profile, uv_print_artwork, write_uv_print_job_files,
 };
+pub use wave_csv::{read_wave_csv, write_wave_csv};
 
 /// Maximum size in bytes for project files, 8 MiB.
 pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
@@ -465,9 +469,28 @@ pub fn save(project: &Project, path: &Path) -> Result<(), String> {
 
 /// Serialize a validated project to JSON bytes for upload and download round-trips.
 pub fn save_bytes(project: &Project) -> Result<Vec<u8>, String> {
+    save_bytes_with_cloud(project, false)
+}
+
+/// Serialize for cloud upload, keeping `collab_seq` only while inside a collaborative room.
+pub fn save_bytes_for_cloud(
+    project: &Project,
+    in_collaborative_room: bool,
+) -> Result<Vec<u8>, String> {
+    save_bytes_with_cloud(project, in_collaborative_room)
+}
+
+fn save_bytes_with_cloud(
+    project: &Project,
+    in_collaborative_room: bool,
+) -> Result<Vec<u8>, String> {
     project.validate()?;
+    let mut export = project.clone();
+    if !in_collaborative_room {
+        export.collab_seq = None;
+    }
     // The document model writes the stackup copper names and the naming marker.
-    let root = serde_json::to_value(project).map_err(|e| e.to_string())?;
+    let root = serde_json::to_value(&export).map_err(|e| e.to_string())?;
     let bytes = serde_json::to_vec_pretty(&root).map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err("project exceeds 8 MiB".into());
@@ -9421,6 +9444,25 @@ mod tests {
     }
 
     #[test]
+    fn collab_seq_is_written_only_for_cloud_saves_inside_a_room() -> Result<(), String> {
+        let project = Project {
+            collab_seq: Some(99),
+            ..Project::default()
+        };
+        let outside = save_bytes_for_cloud(&project, false)?;
+        let outside_text = String::from_utf8(outside).map_err(|e| e.to_string())?;
+        if outside_text.contains("collab_seq") {
+            return Err("collab_seq must be omitted outside a room".into());
+        }
+        let inside = save_bytes_for_cloud(&project, true)?;
+        let inside_text = String::from_utf8(inside).map_err(|e| e.to_string())?;
+        if !inside_text.contains("\"collab_seq\": 99") {
+            return Err("collab_seq must be kept for in-room cloud saves".into());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn save_bytes_matches_save_on_disk_for_sample_project() -> Result<(), String> {
         let project = Project::default();
         let bytes = save_bytes(&project)?;
@@ -16580,6 +16622,30 @@ mod tests {
         assert!(
             drawing.contains("8\npanel-silk\n"),
             "the board DXF carries the drawn silk layer"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn gerber_files_every_plot_opens_with_file_function_attribute() -> Result<(), String> {
+        let project = Project::default();
+        project.validate()?;
+        let files = gerber_files(&project)?;
+        let mut checked = 0usize;
+        for (name, text) in &files {
+            if !name.ends_with(".gbr") {
+                continue;
+            }
+            let header: String = text.lines().take(24).collect::<Vec<_>>().join("\n");
+            assert!(
+                header.contains("%TF.FileFunction,"),
+                "{name} should open with its file function attribute"
+            );
+            checked += 1;
+        }
+        assert!(
+            checked >= 10,
+            "copper, mask, paste, silk, edge, drill map and assembly layers were checked"
         );
         Ok(())
     }
