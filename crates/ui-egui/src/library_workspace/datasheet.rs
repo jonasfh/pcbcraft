@@ -812,7 +812,28 @@ impl App {
                 }
             }
             ui.columns(split, |cols| {
-                for ((col, part_key), title) in cols.iter_mut().zip(&keys).zip(&titles) {
+                for (((col, part_key), title), (_, url)) in
+                    cols.iter_mut().zip(&keys).zip(&titles).zip(&datasheet_urls)
+                {
+                    let viewer = self.libws.datasheet.viewer(part_key);
+                    if !viewer.is_open() {
+                        // A part without a readable PDF keeps its titled column.
+                        let why = match (&viewer.error, url) {
+                            (Some(reason), _) => t!("libws.ds.problem", reason = reason),
+                            (None, Some(_)) => t!("libws.ds.source_unavailable"),
+                            (None, None) => t!("libws.ds.no_link"),
+                        };
+                        card(
+                            col,
+                            title,
+                            None,
+                            |_| {},
+                            |ui| {
+                                ui.label(fonts::text(fonts::Role::Body, why).color(t.muted));
+                            },
+                        );
+                        continue;
+                    }
                     let close = self
                         .libws
                         .datasheet
