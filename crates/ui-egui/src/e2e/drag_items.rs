@@ -388,13 +388,21 @@ fn a_newcomer_drags_a_port_and_its_wire_follows() -> Result<(), String> {
         .last()
         .map(|w| w.id)
         .ok_or_else(|| format!("a wire should exist: {}", app.message))?;
-    dragged(&ctx, &mut app, port_at, |p| p.ports.first().map(|q| q.position))?;
+    let was_port = port.position;
+    move_by(&ctx, &mut app, port_at);
     let port_now = app
         .project
         .ports
         .first()
         .map(|p| p.position)
         .ok_or("the port should remain")?;
+    let want = pt(was_port.x + DX, was_port.y + DY);
+    assert!(
+        port_now.distance(want) < 0.8,
+        "the port should move with the drag: {:?} -> {:?}",
+        was_port,
+        port_now
+    );
     let points = app
         .project
         .drawn_wires
@@ -404,7 +412,13 @@ fn a_newcomer_drags_a_port_and_its_wire_follows() -> Result<(), String> {
         .ok_or("the wire should remain")?;
     assert!(
         joins(&points, anchor, port_now),
-        "the wire should stay on the anchor and the port: {points:?}"
+        "the wire should stay on the anchor and the port before undo: {points:?}"
+    );
+    undo(&mut app)?;
+    assert_eq!(
+        app.project.ports.first().map(|p| p.position),
+        Some(was_port),
+        "one undo puts the port back"
     );
     Ok(())
 }

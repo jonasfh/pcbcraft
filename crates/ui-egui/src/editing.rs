@@ -419,14 +419,7 @@ impl App {
 
     /// The commands that slide the selection by (dx, dy), and why any member
     /// was left out, such as a lock.
-    fn selection_moves(
-        &self,
-        dx: f64,
-        dy: f64,
-    ) -> (
-        Vec<pcbcraft_engine::Command>,
-        Option<String>,
-    ) {
+    fn selection_moves(&self, dx: f64, dy: f64) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
         let Ok(session) = self.session.lock() else {
             return (vec![], None);
         };
