@@ -1555,7 +1555,7 @@ impl App {
                         Some(credit.clone())
                     },
                     imported,
-                    outside: from_open && !imported,
+                    outside: !imported,
                     armed: false,
                     symbol: def.map(|_| format!("online/{}", p.sku)),
                 }
@@ -1563,31 +1563,29 @@ impl App {
         }
     }
 
-    /// True when the project library already holds the symbol this online card names.
+    /// True when the project library already holds this online part's definitions.
     fn online_part_imported(
         &self,
         sku: &str,
-        mpn: &str,
+        _mpn: &str,
         def: Option<&(SymbolDefinition, Option<FootprintDefinition>)>,
     ) -> bool {
-        let name = def.map(|(sym, _)| sym.name.as_str()).unwrap_or(mpn);
-        self.project
-            .library
-            .symbols
-            .iter()
-            .any(|sym| sym.name == name)
-            || self
-                .dock
+        let packed = def.map(|(sym, fp)| (sym.clone(), fp.cloned())).or_else(|| {
+            self.dock
                 .online
                 .get(sku)
-                .and_then(Option::as_ref)
-                .is_some_and(|(sym, _)| {
-                    self.project
-                        .library
-                        .symbols
-                        .iter()
-                        .any(|s| s.name == sym.name)
-                })
+                .and_then(|entry| entry.as_ref().map(|(sym, fp)| (sym.clone(), fp.clone())))
+        });
+        let Some((sym, fp_opt)) = packed else {
+            return false;
+        };
+        if !self.project.library.symbols.iter().any(|s| s == &sym) {
+            return false;
+        }
+        match fp_opt {
+            None => true,
+            Some(fp) => self.project.library.footprints.iter().any(|f| f == &fp),
+        }
     }
 
     /// The footprint picture of a card as a texture, drawing and caching it

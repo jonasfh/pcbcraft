@@ -490,7 +490,7 @@ impl App {
                 self.libws.page = Page::Edit;
                 self.library_load_footprint_draft(ui.ctx());
             }
-            let import_tip = match showing {
+            let import_tip = match showing.as_ref() {
                 Some(Card::Installed(_)) => t!("libws.import.tip"),
                 Some(Card::Online(p, _))
                     if p.source == pcbcraft_library::open_library::SOURCE_NAME =>
@@ -500,7 +500,7 @@ impl App {
                 _ => t!("libws.import.tip"),
             };
             let can_import = matches!(
-                showing,
+                showing.as_ref(),
                 Some(Card::Installed(_))
                     | Some(Card::Online(p, _))
                         if p.source == pcbcraft_library::open_library::SOURCE_NAME
@@ -821,7 +821,7 @@ impl App {
                     self.dock_import_card(ui.ctx(), &card);
                 }
                 if matches!(
-                    card,
+                    &card,
                     Card::Online(p, _)
                         if p.source == pcbcraft_library::open_library::SOURCE_NAME
                 ) && secondary_button(
@@ -991,7 +991,7 @@ impl App {
                             self.dock_import_card(ui.ctx(), &card);
                         }
                         if matches!(
-                            card,
+                            &card,
                             Card::Online(p, _)
                                 if p.source == pcbcraft_library::open_library::SOURCE_NAME
                         ) && secondary_button(

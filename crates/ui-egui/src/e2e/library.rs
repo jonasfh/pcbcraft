@@ -1797,18 +1797,17 @@ fn wait_online_worker(ctx: &egui::Context, app: &mut App) {
     waits_until(ctx, app, |app| !app.dock_worker_busy());
 }
 
-fn online_part<'a>(
-    app: &'a App,
-    mpn: &str,
-) -> Result<&'a pcbcraft_library::sources::PartResult, String> {
+fn online_part(app: &App, mpn: &str) -> Result<pcbcraft_library::sources::PartResult, String> {
     let source = app
         .part_sources
         .open()
         .ok_or("the open library should be on")?;
-    let found = pcbcraft_library::sources::PartSource::search(source.as_ref(), "resistor")
+    let query = app.part_search.trim();
+    let query = if query.is_empty() { mpn } else { query };
+    let found = pcbcraft_library::sources::PartSource::search(source.as_ref(), query)
         .map_err(|e| e.to_string())?;
     found
-        .iter()
+        .into_iter()
         .find(|p| p.mpn == mpn)
         .ok_or_else(|| format!("the library should list {mpn}"))
 }
@@ -1865,7 +1864,7 @@ fn a_newcomer_imports_a_part_and_sees_where_its_licence_is_recorded() -> Result<
         app.message
     );
     let part = online_part(&app, "R_Small")?;
-    app.import_online_for_test(&ctx, part);
+    app.import_online_for_test(&ctx, &part);
     wait_online_worker(&ctx, &mut app);
     assert!(
         app.project
@@ -1900,7 +1899,7 @@ fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> 
     app.part_search = "resistor".into();
     assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
     let part = online_part(&app, "R_Small")?;
-    app.import_online_for_test(&ctx, part);
+    app.import_online_for_test(&ctx, &part);
     wait_online_worker(&ctx, &mut app);
     let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let dir = std::env::temp_dir().join(format!(
@@ -1916,27 +1915,29 @@ fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> 
         "cached parts still list offline"
     );
     let cached = online_part(&app, "R_Small")?;
-    app.import_online_for_test(&ctx, cached);
+    app.import_online_for_test(&ctx, &cached);
     wait_online_worker(&ctx, &mut app);
     assert!(
-        !app.message.contains("no connection") || app.message.contains("already"),
-        "importing a cached part does not ask for a connection: {}",
+        app.message.contains("already"),
+        "re-importing a cached part says it is already in the library: {}",
         app.message
     );
     app.part_search = "zeppelin_nonexistent_xyz".into();
     waits_until(&ctx, &mut app, |app| app.online_settled());
     app.part_search = "STM32F103R8".into();
     waits_until(&ctx, &mut app, |app| app.online_settled());
-    if waits_for_text(&ctx, &mut app, "STM32F103R8Tx")? {
-        let chip = online_part(&app, "STM32F103R8Tx")?;
-        app.import_online_for_test(&ctx, chip);
-        wait_online_worker(&ctx, &mut app);
-        assert!(
-            app.message.contains("no connection") || app.message.contains("not saved"),
-            "an uncached part says it needs a connection: {}",
-            app.message
-        );
-    }
+    assert!(
+        waits_for_text(&ctx, &mut app, "STM32F103R8Tx")?,
+        "the offline cache should still list the STM32 part"
+    );
+    let chip = online_part(&app, "STM32F103R8Tx")?;
+    app.import_online_for_test(&ctx, &chip);
+    wait_online_worker(&ctx, &mut app);
+    assert!(
+        app.message.contains("no connection") || app.message.contains("not saved"),
+        "importing a part that is not cached offline says it needs a connection: {}",
+        app.message
+    );
     let _ = shared;
     Ok(())
 }
@@ -1950,8 +1951,12 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
     app.run("library.symbol.upsert", json!({"definition": other}));
     app.part_search = "resistor".into();
     assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
+    assert!(
+        !paints_text(&ctx, &mut app, "Imported")?,
+        "a different part with the same symbol name is not treated as imported"
+    );
     let part = online_part(&app, "R_Small")?;
-    app.import_online_for_test(&ctx, part);
+    app.import_online_for_test(&ctx, &part);
     wait_online_worker(&ctx, &mut app);
     assert!(
         app.dock_import_conflict_open(),
