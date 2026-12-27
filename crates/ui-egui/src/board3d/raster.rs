@@ -520,13 +520,17 @@ pub(super) fn render(
     }
     let mut scene = prepare(mesh, basis, sw, sh, focal, cx, cy, ss);
     if let Some(ref edge) = edge_part {
-        scene.drawables.push(Drawable::Tris {
-            part: edge,
-            slice: TriSlice {
-                positions: &edge.positions,
-                indices: &edge.indices,
+        // Before board solids so equal depth keeps the edge colour instead of FR4.
+        scene.drawables.insert(
+            0,
+            Drawable::Tris {
+                part: edge,
+                slice: TriSlice {
+                    positions: &edge.positions,
+                    indices: &edge.indices,
+                },
             },
-        });
+        );
     }
     for draw in &scene.drawables {
         // Instanced bodies and level-of-detail boxes become world-space triangles here.
@@ -878,21 +882,7 @@ fn board_drop_shadow(
             .iter()
             .map(|(x, y)| (x + shift_x, y + shift_y))
             .collect();
-        let root = shifted[0];
-        for i in 1..shifted.len().saturating_sub(1) {
-            fill_triangle(&mut map, w, h, root, shifted[i], shifted[i + 1], 72);
-        }
-        if shifted.len() > 2 {
-            fill_triangle(
-                &mut map,
-                w,
-                h,
-                root,
-                shifted[shifted.len() - 1],
-                shifted[0],
-                72,
-            );
-        }
+        fill_polygon(&mut map, w, h, &shifted, 72);
     }
     blur(&mut map, w, h);
     blur(&mut map, w, h);
@@ -976,6 +966,52 @@ fn contact_shadow(mesh: &BoardMesh, basis: &Basis, w: usize, h: usize) -> Vec<u8
     blur(&mut map, w, h);
     blur(&mut map, w, h);
     map
+}
+
+/// Write `value` under every pixel centre inside a simple polygon (even-odd).
+fn fill_polygon(map: &mut [u8], w: usize, h: usize, points: &[(f64, f64)], value: u8) {
+    if points.len() < 3 {
+        return;
+    }
+    let y0 = points
+        .iter()
+        .map(|p| p.1)
+        .fold(f64::INFINITY, f64::min)
+        .floor()
+        .max(0.0) as usize;
+    let y1 = (points
+        .iter()
+        .map(|p| p.1)
+        .fold(f64::NEG_INFINITY, f64::max)
+        .ceil()
+        .max(0.0) as usize)
+        .min(h.saturating_sub(1));
+    for py in y0..=y1 {
+        let fy = py as f64 + 0.5;
+        let mut xs: Vec<f64> = Vec::new();
+        let n = points.len();
+        for i in 0..n {
+            let a = points[i];
+            let b = points[(i + 1) % n];
+            if (a.1 <= fy) != (b.1 <= fy) {
+                let x = a.0 + (fy - a.1) / (b.1 - a.1) * (b.0 - a.0);
+                xs.push(x);
+            }
+        }
+        xs.sort_by(|left, right| left.total_cmp(right));
+        let mut i = 0;
+        while i + 1 < xs.len() {
+            let xl = xs[i];
+            let xr = xs[i + 1];
+            let first = (xl - 0.5).ceil().max(0.0) as usize;
+            let last = ((xr - 0.5).floor().max(-1.0) + 1.0).min(w as f64) as usize;
+            for px in first..last {
+                let at = py * w + px;
+                map[at] = map[at].max(value);
+            }
+            i += 2;
+        }
+    }
 }
 
 /// Write `value` into every pixel centre inside the triangle, keeping the larger.
@@ -1107,6 +1143,95 @@ mod mark_tests {
             );
         }
         Ok(())
+    }
+
+    #[test]
+    fn the_backdrop_soft_shadow_darkens_pixels_beside_the_board() -> Result<(), String> {
+        use pcbcraft_doc::Project;
+        use pcbcraft_io::{MeshLayers, board_carved_outline_rings, board_mesh};
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        let mesh = board_mesh(&project, MeshLayers::default())?;
+        let thickness = project.board.thickness;
+        let outline_rings = board_carved_outline_rings(&project)?;
+        let outline_band = merge_outline_bands(&outline_rings, thickness);
+        let mut view = crate::board3d::View3d {
+            mesh: Some((1, mesh)),
+            outline_band,
+            outline_rings: outline_rings.clone(),
+            ..crate::board3d::View3d::default()
+        };
+        view.fit();
+        let basis = view.basis();
+        let (_, mesh) = view.mesh.as_ref().ok_or("mesh")?;
+        let look = Look {
+            gold: false,
+            edge: [180, 150, 90],
+            selected: None,
+            ss: 1,
+            mask: MASK_SRGB,
+            silk: SILK_SRGB,
+        };
+        let full = render(
+            mesh,
+            &basis,
+            200,
+            160,
+            &look,
+            ViewOutline {
+                band: view.outline_band.as_ref(),
+                top_rings: &outline_rings,
+                thickness,
+            },
+        );
+        let none = render(
+            mesh,
+            &basis,
+            200,
+            160,
+            &look,
+            ViewOutline {
+                band: view.outline_band.as_ref(),
+                top_rings: &[],
+                thickness,
+            },
+        );
+        let probe_y = 140;
+        let probe_x = 100;
+        let at = probe_y * 200 + probe_x;
+        let with = full.pixels[at];
+        let without = none.pixels[at];
+        assert!(
+            with.r() < without.r() || with.g() < without.g() || with.b() < without.b(),
+            "a backdrop pixel beside the board should darken when the soft shadow is on"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_soft_shadow_does_not_fill_the_gap_of_a_concave_outline() {
+        let mut map = vec![0u8; 100 * 100];
+        let u = [
+            (10.0, 10.0),
+            (90.0, 10.0),
+            (90.0, 50.0),
+            (60.0, 50.0),
+            (60.0, 30.0),
+            (40.0, 30.0),
+            (40.0, 50.0),
+            (10.0, 50.0),
+        ];
+        fill_polygon(&mut map, 100, 100, &u, 100);
+        assert_eq!(
+            map[20 * 100 + 50],
+            0,
+            "a pixel in the mouth of a U outline should stay outside the shadow fill"
+        );
+        assert!(
+            map.iter().any(|value| *value > 0),
+            "the shadow fill should cover part of the backdrop"
+        );
     }
 
     #[test]
