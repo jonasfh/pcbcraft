@@ -115,16 +115,46 @@ fn quoted_value(line: &str) -> Option<&str> {
     Some(&after_eq[1..after_eq.len() - 1])
 }
 
-fn assignment_blocks(text: &str) -> Vec<(usize, usize)> {
-    let starts: Vec<usize> = text
-        .match_indices("[[assignment]]")
-        .map(|(index, _)| index)
-        .collect();
+fn line_byte_starts(text: &str) -> Vec<usize> {
+    let mut starts = vec![0];
+    for (index, ch) in text.char_indices() {
+        if ch == '\n' {
+            starts.push(index + ch.len_utf8());
+        }
+    }
     starts
-        .iter()
-        .enumerate()
-        .map(|(index, &start)| {
-            let end = starts.get(index + 1).copied().unwrap_or(text.len());
+}
+
+fn is_table_header_line(line: &str) -> bool {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || !trimmed.starts_with('[') {
+        return false;
+    }
+    trimmed.ends_with(']')
+        && trimmed
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || "[]_-".contains(ch))
+}
+
+fn table_header_starts(text: &str) -> Vec<usize> {
+    line_byte_starts(text)
+        .into_iter()
+        .filter(|&offset| {
+            let line = text[offset..].lines().next().unwrap_or("");
+            is_table_header_line(line)
+        })
+        .collect()
+}
+
+fn assignment_blocks(text: &str) -> Vec<(usize, usize)> {
+    let header_starts = table_header_starts(text);
+    text.match_indices("[[assignment]]")
+        .map(|(start, _)| {
+            let end = header_starts
+                .iter()
+                .copied()
+                .find(|&header_start| header_start > start)
+                .unwrap_or(text.len());
             (start, end)
         })
         .collect()
@@ -181,8 +211,10 @@ fn remap_pin_fields_in_file(text: &str, from_pin: &str, to_pin: &str) -> String 
 }
 
 fn rewrite_assignment_pin_line(block: &str, to_pin: &str) -> String {
+    let suffix = &block[block.trim_end().len()..];
+    let body = block.trim_end();
     let mut out = String::new();
-    for line in block.lines() {
+    for line in body.lines() {
         let trimmed = line.trim();
         let rewritten = if trimmed.starts_with("pin = ") {
             format!("pin = \"{to_pin}\"")
@@ -194,6 +226,7 @@ fn rewrite_assignment_pin_line(block: &str, to_pin: &str) -> String {
         }
         out.push_str(&rewritten);
     }
+    out.push_str(suffix);
     out
 }
 
@@ -344,6 +377,24 @@ mod tests {
         assert!(
             patched.contains("tx = \"PA9\""),
             "serial tx should follow the move"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn assignment_fix_on_last_assignment_leaves_following_tables_unchanged() -> Result<(), String> {
+        let original = include_str!("../../library/tests/fixtures/firmware-design.toml");
+        let gyro_marker = "[[gyro]]";
+        let orig_tail = &original[original
+            .find(gyro_marker)
+            .ok_or("fixture needs gyro table")?..];
+        let patched = apply_assignment_fix_to_text(original, "PB15", "SPI2_MOSI", Some("PA8"))?;
+        let patch_tail = &patched[patched
+            .find(gyro_marker)
+            .ok_or("patched design should keep gyro table")?..];
+        assert_eq!(
+            patch_tail, orig_tail,
+            "tables after the last assignment block should be byte-identical"
         );
         Ok(())
     }
