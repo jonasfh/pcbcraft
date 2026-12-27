@@ -351,7 +351,7 @@ fn outline_edge_band(board: &MeshPart) -> MeshPart {
         .fold(f64::NEG_INFINITY, f64::max);
     let edge_key = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
     let mut edge_use: std::collections::HashMap<(u32, u32), u32> = std::collections::HashMap::new();
-    for tri in board.indices.chunks_exact(3) {
+    for tri in board.indices.as_chunks::<3>().0 {
         let verts = [tri[0], tri[1], tri[2]];
         let pts = verts.map(|i| board.positions[i as usize]);
         if pts.iter().any(|p| p[2] < z_top - Z_EPS) {

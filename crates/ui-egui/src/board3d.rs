@@ -535,7 +535,7 @@ impl View3d {
 
     pub(crate) fn set_view_angle(&mut self, index: usize) {
         self.yaw = match index {
-            1 | 2 | 3 => VIEW_CARDINAL_YAW,
+            1..=3 => VIEW_CARDINAL_YAW,
             _ => FIT_YAW,
         };
         self.pitch = match index {
