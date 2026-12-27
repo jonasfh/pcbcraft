@@ -71,6 +71,7 @@ mod validation;
 pub mod wall_clock;
 pub use component_kind::infer_component_kind;
 pub use drop_in_check::{DropInFinding, DropInPart, DropInPin, DropInReport, drop_in_check};
+pub mod cited_part;
 pub mod connector_catalog;
 pub mod datasheet;
 pub mod datasheet_annotations;
@@ -97,6 +98,10 @@ pub mod service_api;
 pub mod service_client;
 pub mod starter_models;
 pub mod vendor_fields;
+pub use cited_part::{
+    CitedPartDocument, GeneratedCitedPart, cited_part_ids, cited_part_pin_pad_valid,
+    generate_cited_part, load_cited_part, parse_and_validate_cited_part,
+};
 pub use connector_parametric::{
     ConnectorParametricSpec, PARAMETRIC_MODEL_PATH, body_fits_courtyard, housing_length_mm,
 };

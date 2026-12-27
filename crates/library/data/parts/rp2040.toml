@@ -1,0 +1,367 @@
+schema = 1
+
+[datasheet]
+url = "https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf"
+edition = "RP2040 Datasheet"
+fetched = "2026-12-26"
+
+[part]
+id = "rp2040"
+manufacturer = "Raspberry Pi"
+mpn = "RP2040"
+
+[[package]]
+id = "qfn56"
+name = "QFN-56 7x7mm"
+land_pattern_family = "qfn"
+pitch_mm = 0.4
+body_length_mm = 7.0
+body_width_mm = 7.0
+pin_count = 56
+thermal_size_mm = 3.2
+datasheet_page = 607
+
+[limits]
+
+[[pin]]
+number = "1"
+name = "IOVDD"
+kind = "power_in"
+datasheet_page = 613
+
+[[pin]]
+number = "2"
+name = "GPIO0"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "3"
+name = "GPIO1"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "4"
+name = "GPIO2"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "5"
+name = "GPIO3"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "6"
+name = "GPIO4"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "7"
+name = "GPIO5"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "8"
+name = "GPIO6"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "9"
+name = "GPIO7"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "10"
+name = "IOVDD"
+kind = "power_in"
+datasheet_page = 613
+
+[[pin]]
+number = "11"
+name = "GPIO8"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "12"
+name = "GPIO9"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "13"
+name = "GPIO10"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "14"
+name = "GPIO11"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "15"
+name = "GPIO12"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "16"
+name = "GPIO13"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "17"
+name = "GPIO14"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "18"
+name = "GPIO15"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "19"
+name = "TESTEN"
+kind = "input"
+datasheet_page = 613
+
+[[pin]]
+number = "20"
+name = "XIN"
+kind = "passive"
+datasheet_page = 612
+
+[[pin]]
+number = "21"
+name = "XOUT"
+kind = "passive"
+datasheet_page = 612
+
+[[pin]]
+number = "22"
+name = "IOVDD"
+kind = "power_in"
+datasheet_page = 613
+
+[[pin]]
+number = "23"
+name = "DVDD"
+kind = "power_in"
+datasheet_page = 613
+
+[[pin]]
+number = "24"
+name = "SWCLK"
+kind = "input"
+datasheet_page = 613
+
+[[pin]]
+number = "25"
+name = "SWDIO"
+kind = "bidirectional"
+datasheet_page = 613
+
+[[pin]]
+number = "26"
+name = "RUN"
+kind = "input"
+datasheet_page = 613
+
+[[pin]]
+number = "27"
+name = "GPIO16"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "28"
+name = "GPIO17"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "29"
+name = "GPIO18"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "30"
+name = "GPIO19"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "31"
+name = "GPIO20"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "32"
+name = "GPIO21"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "33"
+name = "IOVDD"
+kind = "power_in"
+datasheet_page = 613
+
+[[pin]]
+number = "34"
+name = "GPIO22"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "35"
+name = "GPIO23"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "36"
+name = "GPIO24"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "37"
+name = "GPIO25"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "38"
+name = "GPIO26"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "39"
+name = "GPIO27"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "40"
+name = "GPIO28"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "41"
+name = "GPIO29"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "42"
+name = "IOVDD"
+kind = "power_in"
+datasheet_page = 613
+
+[[pin]]
+number = "43"
+name = "ADC_AVDD"
+kind = "power_in"
+datasheet_page = 613
+
+[[pin]]
+number = "44"
+name = "VREG_VIN"
+kind = "power_in"
+datasheet_page = 613
+
+[[pin]]
+number = "45"
+name = "VREG_VOUT"
+kind = "power_out"
+datasheet_page = 613
+
+[[pin]]
+number = "46"
+name = "USB_DM"
+kind = "bidirectional"
+datasheet_page = 614
+
+[[pin]]
+number = "47"
+name = "USB_DP"
+kind = "bidirectional"
+datasheet_page = 614
+
+[[pin]]
+number = "48"
+name = "USB_VDD"
+kind = "power_in"
+datasheet_page = 613
+
+[[pin]]
+number = "49"
+name = "IOVDD"
+kind = "power_in"
+datasheet_page = 613
+
+[[pin]]
+number = "50"
+name = "DVDD"
+kind = "power_in"
+datasheet_page = 613
+
+[[pin]]
+number = "51"
+name = "QSPI_SD3"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "52"
+name = "QSPI_SCLK"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "53"
+name = "QSPI_SD0"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "54"
+name = "QSPI_SD2"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "55"
+name = "QSPI_SD1"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "56"
+name = "QSPI_CSn"
+kind = "bidirectional"
+datasheet_page = 612
+
+[[pin]]
+number = "EP"
+name = "GND"
+kind = "thermal"
+datasheet_page = 614
+

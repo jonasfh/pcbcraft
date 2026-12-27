@@ -16,6 +16,7 @@
 
 use super::*;
 use crate::library_builtin;
+use crate::library_dock_cited::CitedRow;
 use crate::library_dock_series::SeriesRow;
 use crate::library_workspace::Active;
 use pcbcraft_library::passive_series::PassiveKind;
@@ -129,6 +130,8 @@ pub(crate) struct Dock {
     pub(crate) series: crate::library_dock_series::SeriesState,
     /// The resistor or capacitor generator being configured, if any.
     pub(crate) passive: crate::library_dock_passive::PassiveState,
+    /// The cited part being configured, if any.
+    pub(crate) cited: crate::library_dock_cited::CitedState,
     /// Frames left in which the row whose form was just opened scrolls to the top.
     reveal: u8,
     /// The "Add downloaded file" area.
@@ -278,6 +281,7 @@ enum Entry {
     Part(Card),
     Series(SeriesRow),
     Generator(PassiveKind),
+    Cited(CitedRow),
 }
 
 impl Entry {
@@ -288,13 +292,14 @@ impl Entry {
             Entry::Series(row) => format!("series/{}", row.id),
             Entry::Generator(PassiveKind::Resistor) => "generator/resistor".into(),
             Entry::Generator(PassiveKind::Capacitor) => "generator/capacitor".into(),
+            Entry::Cited(row) => format!("cited/{}", row.id),
         }
     }
 
     fn has_footprint(&self) -> bool {
         match self {
             Entry::Part(card) => card_has_footprint(card),
-            Entry::Series(_) | Entry::Generator(_) => true,
+            Entry::Series(_) | Entry::Generator(_) | Entry::Cited(_) => true,
         }
     }
 }
@@ -339,6 +344,18 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
                     None,
                 )
             }
+            Entry::Cited(row) => found_for(
+                &CardFacts {
+                    source: ListingSource::Generated,
+                    source_id: "cited",
+                    source_ref: &row.id,
+                    mpn: &row.mpn,
+                    manufacturer: &row.manufacturer,
+                    description: &row.summary,
+                    package: &row.detail,
+                },
+                None,
+            ),
             Entry::Part(Card::BuiltIn(kind, label)) => found_for(
                 &CardFacts {
                     source: ListingSource::Fixture,
@@ -691,6 +708,7 @@ impl App {
         let open = cards.iter().position(|e| match e {
             Entry::Series(row) => self.dock.series.is_open(&row.id),
             Entry::Generator(kind) => self.dock.passive.is_open(*kind),
+            Entry::Cited(row) => self.dock.cited.is_open(&row.id),
             Entry::Part(_) => false,
         });
         let split = open.map_or(cards.len(), |at| at + 1);
@@ -701,6 +719,7 @@ impl App {
             match entry {
                 Entry::Series(row) => self.dock_series_panel(ui, &row.id),
                 Entry::Generator(kind) => self.dock_passive_panel(ui, *kind),
+                Entry::Cited(row) => self.dock_cited_panel(ui, &row.id),
                 Entry::Part(_) => {}
             }
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -848,6 +867,7 @@ impl App {
                     .into_iter()
                     .map(Entry::Generator),
             );
+            cards.extend(self.dock_cited_wanted(query).into_iter().map(Entry::Cited));
         }
         if !self.dock.hide_installed && self.dock.tag.is_none() {
             for item in &self.dock.items {
@@ -1278,7 +1298,9 @@ impl App {
         for entry in &entries[first..last] {
             match entry {
                 Entry::Part(card) => self.dock_card(ui, card),
-                Entry::Series(_) | Entry::Generator(_) => self.dock_form_card(ui, entry),
+                Entry::Series(_) | Entry::Generator(_) | Entry::Cited(_) => {
+                    self.dock_form_card(ui, entry)
+                }
             }
         }
         ui.add_space((entries.len() - last) as f32 * ROW_HEIGHT);
@@ -1314,6 +1336,24 @@ impl App {
                     self.dock.passive.is_open(*kind),
                 )
             }
+            Entry::Cited(row) => (
+                t!(
+                    "library.dock.cited.row",
+                    mpn = row.mpn,
+                    maker = row.manufacturer
+                ),
+                t!(
+                    "library.dock.cited.row.tip",
+                    mpn = row.mpn,
+                    maker = row.manufacturer
+                ),
+                row.mpn.clone(),
+                row.summary.clone(),
+                row.manufacturer.clone(),
+                row.detail.clone(),
+                "cpu",
+                self.dock.cited.is_open(&row.id),
+            ),
             Entry::Part(_) => return,
         };
         let key = entry.key();
@@ -1362,6 +1402,7 @@ impl App {
             match entry {
                 Entry::Series(row) => self.dock_series_toggle(&row.id),
                 Entry::Generator(kind) => self.dock_passive_toggle(*kind),
+                Entry::Cited(row) => self.dock_cited_toggle(&row.id),
                 Entry::Part(_) => {}
             }
         }
