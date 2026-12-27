@@ -13,8 +13,8 @@
 //! # Do not
 //! - Pull in egui or the engine; UI lives in `pcbcraft-ui-egui`.
 
-pub mod browser_cache;
 mod bitmap;
+pub mod browser_cache;
 mod document;
 mod error;
 pub mod fixtures;

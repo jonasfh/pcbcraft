@@ -2,7 +2,7 @@
 
 use super::super::browser::{clear_test_page_store, store_pdf, use_test_page_store};
 use super::super::*;
-use super::support::{waits_for_text};
+use super::support::waits_for_text;
 use std::collections::BTreeMap;
 
 fn browser_app() -> (egui::Context, App) {

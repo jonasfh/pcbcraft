@@ -3327,6 +3327,7 @@ dependencies = [
 name = "pcbcraft-datasheet"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "hayro",
  "image",
  "pcbcraft-datasheet",
@@ -3568,6 +3569,7 @@ dependencies = [
  "tempfile",
  "toml 0.8.23",
  "wasm-bindgen-futures",
+ "web-sys",
  "web-time",
 ]
 

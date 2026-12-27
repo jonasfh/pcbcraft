@@ -9,6 +9,11 @@ pub const MAX_PDF_BYTES: usize = 25 * 1024 * 1024;
 /// Default total cache budget (500 MiB).
 pub const DEFAULT_CACHE_CAP_BYTES: u64 = 500 * 1024 * 1024;
 
+/// Page storage budget for browser-cached PDF blobs (3 MiB raw bytes).
+///
+/// Site storage quotas are a few megabytes; base64 grows blobs by about four-thirds.
+pub const BROWSER_PAGE_STORAGE_CAP_BYTES: u64 = 3 * 1024 * 1024;
+
 /// True when `bytes` begin with the PDF magic header.
 pub fn is_pdf(bytes: &[u8]) -> bool {
     bytes.len() >= 5 && &bytes[..5] == b"%PDF-"

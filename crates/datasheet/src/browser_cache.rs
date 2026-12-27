@@ -2,7 +2,6 @@
 
 use crate::gate;
 use crate::ingest_pdf;
-use crate::lru;
 use crate::record::CacheRecord;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -11,7 +10,7 @@ use serde::{Deserialize, Serialize};
 pub const INDEX_KEY: &str = "pcbcraft.datasheet.index";
 
 /// Default cap on cached PDF bytes in page storage.
-pub const CACHE_CAP_BYTES: u64 = gate::DEFAULT_CACHE_CAP_BYTES;
+pub const CACHE_CAP_BYTES: u64 = gate::BROWSER_PAGE_STORAGE_CAP_BYTES;
 
 /// Read and write UTF-8 strings in page storage.
 pub trait StringStore {
@@ -60,6 +59,29 @@ fn decode_bytes(text: &str) -> Result<Vec<u8>, String> {
         .map_err(|_| "Cached datasheet bytes are not valid.".to_string())
 }
 
+fn storage_weight(raw_pdf_bytes: u64) -> u64 {
+    raw_pdf_bytes.saturating_mul(4).div_ceil(3)
+}
+
+/// Drop least-recently-used records until encoded blobs fit the page storage cap.
+fn evict_for_page_storage(records: &mut Vec<CacheRecord>, cap_bytes: u64) -> Vec<String> {
+    let mut total: u64 = records.iter().map(|r| storage_weight(r.byte_len)).sum();
+    if total <= cap_bytes {
+        return Vec::new();
+    }
+    records.sort_by(|a, b| a.last_used_at.cmp(&b.last_used_at));
+    let mut removed = Vec::new();
+    while total > cap_bytes {
+        let Some(oldest) = records.first() else {
+            break;
+        };
+        total = total.saturating_sub(storage_weight(oldest.byte_len));
+        removed.push(oldest.sha256.clone());
+        records.remove(0);
+    }
+    removed
+}
+
 /// Store PDF bytes after validation, refresh the index and evict old entries.
 pub fn store_pdf(
     store: &mut dyn StringStore,
@@ -74,7 +96,6 @@ pub fn store_pdf(
     let (mut record, bytes) = ingest_pdf(bytes, url, None, now)?;
     let key = record.sha256.clone();
     let encoded = encode_bytes(&bytes)?;
-    store.set(&bytes_key(&key), &encoded)?;
 
     let mut index = read_index(store)?;
     if let Some(row) = index.iter_mut().find(|r| r.sha256 == key) {
@@ -86,21 +107,32 @@ pub fn store_pdf(
     } else {
         index.push(record.clone());
     }
-    let dropped = lru::evict_for_cap(&mut index, CACHE_CAP_BYTES);
+    let dropped = evict_for_page_storage(&mut index, CACHE_CAP_BYTES);
     for digest in dropped {
         let _ = store.remove(&bytes_key(&digest));
     }
+    if !index.iter().any(|r| r.sha256 == key) {
+        return Ok(record);
+    }
+    store.set(&bytes_key(&key), &encoded)?;
     write_index(store, &index)?;
     Ok(record)
 }
 
 /// Read cached bytes for a web address when the index lists them.
-pub fn load_by_url(store: &dyn StringStore, raw_url: &str, now: &str) -> Result<Option<Vec<u8>>, String> {
+pub fn load_by_url(
+    store: &dyn StringStore,
+    raw_url: &str,
+    now: &str,
+) -> Result<Option<Vec<u8>>, String> {
     let Some(url) = gate::http_url(Some(raw_url)) else {
         return Ok(None);
     };
     let mut index = read_index(store)?;
-    let Some(pos) = index.iter().position(|r| r.source_url.as_deref() == Some(url.as_str())) else {
+    let Some(pos) = index
+        .iter()
+        .position(|r| r.source_url.as_deref() == Some(url.as_str()))
+    else {
         return Ok(None);
     };
     index[pos].touch(now);
@@ -147,11 +179,15 @@ mod tests {
         let mut store = MapStore(BTreeMap::new());
         let url = "https://example.com/part.pdf";
         let bytes = sample_pdf();
-        store_pdf(&mut store, bytes.clone(), Some(url.to_owned()), "2026-01-01T00:00:00Z")?;
+        store_pdf(
+            &mut store,
+            bytes.clone(),
+            Some(url.to_owned()),
+            "2026-01-01T00:00:00Z",
+        )?;
         let loaded = load_by_url(&store, url, "2026-01-02T00:00:00Z")?
             .ok_or("cached bytes should be present")?;
         assert_eq!(loaded, bytes);
         Ok(())
     }
-
 }

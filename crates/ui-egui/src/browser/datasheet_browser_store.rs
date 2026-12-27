@@ -4,6 +4,7 @@ use pcbcraft_datasheet::browser_cache::{self, StringStore};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+#[cfg(not(target_arch = "wasm32"))]
 thread_local! {
     static TEST_PAGE_STORE: RefCell<Option<BTreeMap<String, String>>> = const { RefCell::new(None) };
 }
@@ -22,11 +23,11 @@ impl StringStore for ActiveStore {
     fn get(&self, key: &str) -> Result<Option<String>, String> {
         #[cfg(target_arch = "wasm32")]
         {
-            return with_wasm_store(|storage| {
+            with_wasm_store(|storage| {
                 storage
                     .get_item(key)
                     .map_err(|_| "Page storage would not read a value.".into())
-            });
+            })
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -40,11 +41,11 @@ impl StringStore for ActiveStore {
     fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
         #[cfg(target_arch = "wasm32")]
         {
-            return with_wasm_store(|storage| {
+            with_wasm_store(|storage| {
                 storage
                     .set_item(key, value)
                     .map_err(|_| "Page storage would not keep a value.".into())
-            });
+            })
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -61,11 +62,11 @@ impl StringStore for ActiveStore {
     fn remove(&mut self, key: &str) -> Result<(), String> {
         #[cfg(target_arch = "wasm32")]
         {
-            return with_wasm_store(|storage| {
+            with_wasm_store(|storage| {
                 storage
                     .remove_item(key)
                     .map_err(|_| "Page storage would not remove a value.".into())
-            });
+            })
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
