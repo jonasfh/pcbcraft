@@ -820,6 +820,11 @@ fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String
     app.refresh();
     let after = places(&app);
     assert!(
+        at(&before, ids[0]) != at(&after, ids[0]) || at(&before, ids[1]) != at(&after, ids[1]),
+        "Arrange moved at least one resistor: {}",
+        app.message
+    );
+    assert!(
         errors(&app) <= errors_before,
         "polishing must not add a new error: {} -> {}",
         errors_before,
@@ -831,5 +836,11 @@ fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String
         "the locked connector stayed put: {}",
         app.message
     );
+    assert!(
+        app.tool_call("undo", json!({})),
+        "one undo is available: {}",
+        app.message
+    );
+    assert_eq!(places(&app), before, "one undo puts every part back");
     Ok(())
 }
