@@ -34,11 +34,19 @@ fn open_card(ctx: &egui::Context, app: &mut App, card: &str) -> Result<(), Strin
     Ok(())
 }
 
+fn press(ctx: &egui::Context, app: &mut App, name: &str) -> Result<(), String> {
+    tap_named_holding(ctx, app, name, egui::Modifiers::NONE)?;
+    settle(ctx, app);
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_makes_a_ten_microfarad_electrolytic_from_its_card_and_places_it() -> Result<(), String>
 {
     let (ctx, mut app) = dock();
     open_card(&ctx, &mut app, "Electrolytic capacitor generator")?;
+    press(&ctx, &mut app, "Button 1 uF")?;
+    press(&ctx, &mut app, "Button 10 uF")?;
     let made = generate_electrolytic(10e-6, "16 V", "P2.5", "positive_pad_1")?;
     assert!(
         paints_text(
