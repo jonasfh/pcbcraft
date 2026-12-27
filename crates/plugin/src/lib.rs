@@ -24,6 +24,7 @@ pub mod registry;
 pub use export::{ExportTemplate, load_export_template, render_pin_map};
 pub use manifest::{
     ExportTemplateEntry, ImporterEntry, PluginManifest, load_manifest, parse_manifest,
+    referenced_files_content_hash,
 };
 pub use pin_map::{PinMapRow, pin_map_rows};
 pub use pin_map_check::{PinMapMismatch, check_pin_map_text};
