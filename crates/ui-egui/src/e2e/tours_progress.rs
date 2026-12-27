@@ -142,16 +142,18 @@ fn a_newcomer_sees_version_bump_chip_once() -> Result<(), String> {
     let mut catalog = tour::state::e2e_fixture_catalog();
     catalog[0].version = 2;
     catalog[0].trigger = tour::Trigger::FirstVisit;
-    let mut prefs = Preferences::default();
-    prefs.tour_first_launch_done = true;
-    prefs.tour_progress.insert(
-        "e2e_resume".into(),
-        tour::state::TourRecord {
-            version: 1,
-            state: tour::state::PersistedState::Done,
-            step: 3,
-        },
-    );
+    let prefs = Preferences {
+        tour_first_launch_done: true,
+        tour_progress: std::collections::BTreeMap::from([(
+            "e2e_resume".into(),
+            tour::state::TourRecord {
+                version: 1,
+                state: tour::state::PersistedState::Done,
+                step: 3,
+            },
+        )]),
+        ..Preferences::default()
+    };
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, prefs, None, None);
     app.tour = tour::Controller::new(catalog);

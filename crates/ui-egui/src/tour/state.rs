@@ -664,16 +664,18 @@ mod tests {
 
     #[test]
     fn tour_progress_survives_preferences_round_trip() -> Result<(), String> {
-        let mut prefs = crate::Preferences::default();
-        prefs.tour_progress.insert(
-            "e2e_resume".into(),
-            TourRecord {
-                version: 1,
-                state: PersistedState::InProgress,
-                step: 2,
-            },
-        );
-        prefs.offer_tours = false;
+        let prefs = crate::Preferences {
+            offer_tours: false,
+            tour_progress: std::collections::BTreeMap::from([(
+                "e2e_resume".into(),
+                TourRecord {
+                    version: 1,
+                    state: PersistedState::InProgress,
+                    step: 2,
+                },
+            )]),
+            ..crate::Preferences::default()
+        };
         let text = serde_json::to_string(&prefs).map_err(|e| e.to_string())?;
         let back: crate::Preferences = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         assert!(!back.offer_tours);
