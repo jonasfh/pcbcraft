@@ -99,7 +99,7 @@ fn segment_cross_t(a: Point, b: Point, c: Point, d: Point) -> Option<f64> {
     }
     let t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / denom;
     let u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / denom;
-    if t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0 {
+    if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
         Some(t)
     } else {
         None
