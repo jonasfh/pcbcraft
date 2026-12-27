@@ -1700,9 +1700,15 @@ impl App {
         false
     }
 
+    /// True while a library card drag payload is in flight.
+    pub(crate) fn dock_part_dnd_active(ctx: &egui::Context) -> bool {
+        egui::DragAndDrop::payload::<Value>(ctx)
+            .is_some_and(|p| p.get("kind").and_then(Value::as_str) == Some("dock_part"))
+    }
+
     /// Clears a card left over from a drag that did not land on the drawing.
     pub(crate) fn dock_drag_clear_stale(&mut self, ctx: &egui::Context) {
-        if self.dock.dragged.is_some() && !ctx.input(|i| i.pointer.primary_down()) {
+        if self.dock.dragged.is_some() && !Self::dock_part_dnd_active(ctx) {
             self.dock.dragged = None;
         }
     }
