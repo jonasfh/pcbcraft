@@ -7,6 +7,7 @@
 //! # Dependencies
 //! - .github/workflows/ci.yml
 //! - docs/ci.md
+//! - xtask/src/ci_contract.rs
 //! - xtask/src/coverage.rs
 //! - xtask/src/doc_check.rs
 //! - xtask/src/tooltips.rs
@@ -19,12 +20,15 @@
 //! - Add a CI step with no matching `cargo xtask` subcommand.
 mod a11y;
 mod changeset;
+mod ci_contract;
 mod compliance_lists;
 mod coverage;
 mod doc_check;
+mod doc_issue_refs;
 mod e2e;
 mod i18n;
 mod lint;
+mod packaging_id;
 mod registry_check;
 mod showcase;
 mod status_data;
@@ -40,7 +44,7 @@ use std::time::Duration;
 const USAGE: &str = "usage: cargo xtask <command>
 
   ci           policy, fmt, clippy, test, wasm and docs (run before committing)
-  lint         stage 1: conflict markers, workflow files, fmt, policy, layers, docs check, strings check [--json]
+  lint         stage 1: conflict markers, workflow files, ci-contract, fmt, policy, layers, docs check, strings check [--json]
   policy       dependency layers and lint configuration
   layers       dependency layers only
   fmt          rustfmt check
@@ -460,7 +464,7 @@ fn wasm_check() -> Result<(), String> {
     for package in WASM_PACKAGES {
         clippy_args.extend(["-p", package]);
     }
-    clippy_args.extend(["--lib", "--", "-D", "warnings"]);
+    clippy_args.extend(["--lib", "--bins", "--", "-D", "warnings"]);
     run_env(
         "cargo",
         &clippy_args,
@@ -937,8 +941,11 @@ fn lint_stage(args: &[String]) -> Result<(), String> {
     let results = vec![
         lint::timed("conflict-markers", || lint::conflict_markers(&root)),
         lint::timed("workflows", || lint::workflows(&root)),
+        lint::timed("ci-contract", || ci_contract::check(&root)),
+        lint::timed("releasing-guide", || lint::releasing_guide(&root)),
         lint::timed("fmt", fmt),
         lint::timed("policy", lint_policy),
+        lint::timed("packaging-id", || packaging_id::run(&root)),
         lint::timed("layers", layers),
         lint::timed("docs-check", || doc_check::run(&[])),
         lint::timed("strings-check", || strings(Some("check"))),

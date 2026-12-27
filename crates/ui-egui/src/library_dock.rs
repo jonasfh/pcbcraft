@@ -131,7 +131,7 @@ pub(crate) struct Dock {
     pub(crate) passive: crate::library_dock_passive::PassiveState,
     /// Frames left in which the row whose form was just opened scrolls to the top.
     reveal: u8,
-    /// The "Add a downloaded file" area.
+    /// The "Add downloaded file" area.
     pub(crate) drop: crate::library_drop::DropState,
     /// Folders to read instead of the user's installed ones (tests).
     pub(crate) roots: Option<Vec<std::path::PathBuf>>,
@@ -377,6 +377,13 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
             ),
             Entry::Part(Card::Online(p, _)) => {
                 let open = p.source == pcbcraft_library::open_library::SOURCE_NAME;
+                // A distributor answer may carry no stock number, so its maker and part
+                // number tell its cards apart.
+                let source_ref = if open {
+                    p.sku.clone()
+                } else {
+                    format!("{}/{}/{}", p.sku, p.manufacturer, p.mpn)
+                };
                 found_for(
                     &CardFacts {
                         source: if open {
@@ -385,7 +392,7 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
                             ListingSource::Distributor
                         },
                         source_id: &p.source,
-                        source_ref: &p.sku,
+                        source_ref: &source_ref,
                         mpn: &p.mpn,
                         manufacturer: &p.manufacturer,
                         description: &p.description,
@@ -1881,7 +1888,9 @@ impl App {
                 }
             }
         }
+        // Only an open library part has a drawing to read; a shop's answer is complete.
         if let Card::Online(p, _) = card
+            && p.source == pcbcraft_library::open_library::SOURCE_NAME
             && !self.dock.online.contains_key(&p.sku)
         {
             let spot = Rect::from_center_size(
