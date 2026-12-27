@@ -527,7 +527,38 @@ fn a_newcomer_resets_a_page_to_its_defaults() -> Result<(), String> {
 
 #[test]
 fn a_newcomer_resets_library_sources_in_preferences() -> Result<(), String> {
+    let shelf = std::fs::canonicalize(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../library/tests/fixtures"),
+    )
+    .map(|p| p.to_string_lossy().into_owned())
+    .map_err(|e| format!("fixture shelf missing: {e}"))?;
     let (folder, mut app, ctx) = libraries_open("prefs-reset")?;
+    tap_id(&ctx, &mut app, "button:Choose folder")?;
+    type_into(&ctx, &mut app, "textinput:Folder path", &shelf)?;
+    tap_id(&ctx, &mut app, "button:Go")?;
+    tap_id(&ctx, &mut app, "button:Add this folder")?;
+    let linked = waits_until(&ctx, &mut app, |app| {
+        app.library.pending.is_none()
+            && app
+                .library_source_rows()
+                .iter()
+                .any(|r| r.folder.as_deref().is_some_and(|f| f.starts_with(&shelf)))
+    });
+    if !linked {
+        let _ = std::fs::remove_dir_all(&folder);
+        return Err("the folder never joined the table".into());
+    }
+    let folder_row = app
+        .library_source_rows()
+        .into_iter()
+        .find(|r| r.folder.is_some())
+        .ok_or_else(|| "no linked folder row".to_string())?;
+    let folder_switch = format!("checkbox:{} on", folder_row.name);
+    tap_id(&ctx, &mut app, &folder_switch)?;
+    assert!(
+        app.library_source_is_off(&folder_row.key),
+        "the linked folder is off"
+    );
     tap_id(&ctx, &mut app, "checkbox:Installed libraries on")?;
     assert!(app.dock.hide_installed, "Installed libraries is off");
     tap_id(&ctx, &mut app, "checkbox:Fetch #D models")?;
@@ -543,6 +574,16 @@ fn a_newcomer_resets_library_sources_in_preferences() -> Result<(), String> {
     assert!(
         !app.preferences.fetch_open_library_3d,
         "Fetch 3D models is off again after reset"
+    );
+    assert!(
+        !app.library_source_is_off(&folder_row.key),
+        "the linked folder is on again after reset"
+    );
+    assert!(
+        app.library_source_rows()
+            .iter()
+            .any(|r| r.folder.as_deref().is_some_and(|f| f.starts_with(&shelf))),
+        "reset leaves the linked folder in the table"
     );
     let _ = std::fs::remove_dir_all(folder);
     Ok(())
@@ -640,7 +681,7 @@ fn a_newcomer_adds_a_library_source_in_preferences() -> Result<(), String> {
     );
     assert!(
         app.preferences.fetch_open_library_3d,
-        "Reset to defaults did not run through Preferences while the chooser is on top"
+        "Reset to defaults is disabled while the folder chooser is open"
     );
     tap_id(&ctx, &mut app, "button:Add this folder")?;
     let listed = waits_until(&ctx, &mut app, |app| {
@@ -708,6 +749,10 @@ fn assert_preferences_libraries_readonly(ctx: &egui::Context, app: &mut App) -> 
     assert!(
         !paints_text_tall(ctx, app, "Add source")?,
         "Preferences does not open the folder chooser from its toolbar"
+    );
+    assert!(
+        !paints_text_tall(ctx, app, "Choose folder")?,
+        "Preferences does not offer add folder on this host"
     );
     Ok(())
 }

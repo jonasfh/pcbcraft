@@ -230,7 +230,7 @@ pub fn show_with_extra(
                     label,
                     tip,
                     Size::Normal,
-                    true,
+                    !suppress_shortcuts,
                 )
                 .clicked();
             }
@@ -403,6 +403,49 @@ mod tests {
             },
         );
         assert_eq!(outcome, Outcome::Open);
+    }
+
+    /// Reset to defaults stays off while another overlay owns the keyboard.
+    #[test]
+    fn reset_stays_off_while_shortcuts_are_suppressed() {
+        let ctx = context(true);
+        let mut tab = 0;
+        let tabs = [TabItem::new("Board", "Board and stackup")];
+        let spec = Dialog {
+            id: "overlay-reset",
+            title: "Settings",
+            width: 560.0,
+            tabs: &tabs,
+            note: None,
+            cancel: None,
+            primary: ("Done", "Close"),
+        };
+        let mut reset_pressed = false;
+        let _ = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(800.0, 600.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                (_, reset_pressed) = show_with_extra(
+                    ui.ctx(),
+                    &spec,
+                    &mut tab,
+                    Some(("Reset to defaults", "Reset the tab")),
+                    true,
+                    |ui| {
+                        ui.label("Body");
+                    },
+                );
+            },
+        );
+        assert!(
+            !reset_pressed,
+            "Reset does not run while shortcuts are suppressed"
+        );
     }
 
     /// Close, Cancel, Save and both tabs are named controls inside the dialog.
