@@ -81,12 +81,11 @@ pub(crate) fn paint_step_overlay(
     let spotlight_step = layout.hole.is_some();
     let modal_layer = paint_card(ctx, ctrl, progress, &shown, &layout, muted, accent);
     handle_keyboard(ctx, ctrl, progress, &step.target);
-    if !spotlight_step {
-        if let Some(layer) = modal_layer {
-            if ctrl.active().is_some() {
-                ctx.memory_mut(|m| m.set_modal_layer(layer));
-            }
-        }
+    if !spotlight_step
+        && let Some(layer) = modal_layer
+        && ctrl.active().is_some()
+    {
+        ctx.memory_mut(|m| m.set_modal_layer(layer));
     }
     true
 }
