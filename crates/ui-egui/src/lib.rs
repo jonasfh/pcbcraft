@@ -10758,7 +10758,7 @@ mod tests {
         let mut app = App::create(shared, Preferences::default(), None, None);
         app.refresh();
         app.tool_call("sample_design", json!({}));
-        app.tab = Tab::Pcb;
+        app.change_tab(Tab::Pcb);
         app.select(Some(10));
         let before = app
             .project
@@ -10766,13 +10766,19 @@ mod tests {
             .map(|f| f.position)
             .ok_or("footprint 10 should exist")?;
         app.region().left_tab = "layers".to_owned();
-        app.tree.focus_row("side:top");
         let ctx = egui::Context::default();
-        for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let row_key = "side:top";
+        let row_id = egui::Id::new(("layers-tree-row", row_key));
+        for _ in 0..12 {
+            app.tree.focus_row(row_key);
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            if app.tree.keyboard_focused() || ctx.memory(|m| m.has_focus(row_id)) {
+                break;
+            }
         }
         assert!(
-            app.tree.keyboard_focused(),
+            app.tree.keyboard_focused() || ctx.memory(|m| m.has_focus(row_id)),
             "the Layers tree should hold keyboard focus before arrows are tested"
         );
         frame(

@@ -27,17 +27,18 @@ impl App {
         if !matches!(self.tab, Tab::Pcb) {
             return;
         }
-        if ctx.egui_wants_keyboard_input()
-            || self.command_open
-            || self.prefs_ui.open
-            || ui_kit::menu::any_open(ctx)
-        {
+        if self.command_open || self.prefs_ui.open || ui_kit::menu::any_open(ctx) {
             return;
         }
-        if !self.layout_board_owns_keyboard(ctx) {
+        let board_keys = self.layout_board_owns_keyboard(ctx);
+        if ctx.egui_wants_keyboard_input() && !board_keys {
             return;
         }
-        let step = ctx.input(|i| self.keyboard_cursor_key_step(i));
+        if !board_keys {
+            return;
+        }
+        let platform = crate::tool_modifiers::Platform::of(ctx);
+        let step = ctx.input(|i| self.keyboard_cursor_key_step(i, platform));
         let Some(step) = step else {
             return;
         };
@@ -98,11 +99,16 @@ impl App {
         })
     }
 
-    fn keyboard_cursor_key_step(&self, i: &egui::InputState) -> Option<KeyStep> {
-        if i.modifiers.ctrl || i.modifiers.alt || i.modifiers.command {
+    fn keyboard_cursor_key_step(
+        &self,
+        i: &egui::InputState,
+        platform: crate::tool_modifiers::Platform,
+    ) -> Option<KeyStep> {
+        let held = crate::tool_modifiers::Held::new(i.modifiers, platform);
+        if held.primary || held.alt || held.other {
             return None;
         }
-        let steps = if i.modifiers.shift { 10 } else { 1 };
+        let steps = if held.shift { 10 } else { 1 };
         if self.single_key_shortcuts_enabled() && i.key_pressed(egui::Key::K) {
             return Some(KeyStep::Toggle);
         }
