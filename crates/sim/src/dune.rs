@@ -32,6 +32,7 @@ const EDGE_PART: f64 = 1e-3;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Dune;
 
+/// Contract: crates/sim/src/simulator.rs
 impl Simulator for Dune {
     fn operating_point(&self, net: &Netlist) -> Result<Solution, SimError> {
         check(net).map_err(SimError::Circuit)?;
@@ -230,6 +231,7 @@ struct Run {
     too_long: bool,
 }
 
+/// Contract: crates/sim/src/simulator.rs
 impl Transient for Run {
     fn time_ps(&self) -> u64 {
         (self.session.time() / PICO).round() as u64
