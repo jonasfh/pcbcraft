@@ -474,6 +474,17 @@ fn a_newcomer_reads_the_net_classes_of_the_design() -> Result<(), String> {
         project_settings::TAB_CLASSES,
         "on the Net classes tab"
     );
+    press(&ctx, &mut app, "Cancel")?;
+    assert!(
+        !app.project_settings.open,
+        "Cancel closes Project settings so the Net classes table is reachable"
+    );
+    press(&ctx, &mut app, "Remove High speed")?;
+    assert!(
+        app.project.net_classes.is_empty(),
+        "Remove drops the class that was added for the read test: {}",
+        app.message
+    );
     Ok(())
 }
 
