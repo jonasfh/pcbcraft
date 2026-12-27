@@ -94,11 +94,13 @@ mod registry;
 mod schematic_import;
 mod schematic_sim;
 mod si_export;
+mod spice_netlist;
 mod step_merge;
 mod step_read;
 pub use part_bodies::part_boxes;
 mod uv_print;
 mod vrml_read;
+mod wave_csv;
 pub use bitmap_trace::{
     MAX_IMAGE_SIDE, MAX_TRACE_CONTOURS, MAX_TRACE_VERTICES, TraceOptions, bitmap_trace_polygons,
     decode_embedded_png, decode_png, embedded_bytes, read_png_base64,
@@ -340,6 +342,7 @@ pub use solidcraft_format::{
     read_solidcraft, read_solidcraft_container, read_solidcraft_json, write_solidcraft_container,
     write_solidcraft_json,
 };
+pub use spice_netlist::{TranCard, spice_number, write_spice_netlist};
 pub use starter_models::{cache_subdir, materialize, resolve_path};
 pub use stencil::{
     AreaRatioWarning, StencilManifest, StencilOptions, area_ratio_warnings, paste_gerber_files,
@@ -358,6 +361,7 @@ pub use uv_print::{
     UvPrintArtwork, UvPrintExperiment, UvPrintOptions, UvPrintSide, UvPrintWhiteLayer,
     eufymake_e1_profile, uv_print_artwork, write_uv_print_job_files,
 };
+pub use wave_csv::{read_wave_csv, write_wave_csv};
 
 /// Maximum size in bytes for project files, 8 MiB.
 pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
@@ -16618,6 +16622,30 @@ mod tests {
         assert!(
             drawing.contains("8\npanel-silk\n"),
             "the board DXF carries the drawn silk layer"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn gerber_files_every_plot_opens_with_file_function_attribute() -> Result<(), String> {
+        let project = Project::default();
+        project.validate()?;
+        let files = gerber_files(&project)?;
+        let mut checked = 0usize;
+        for (name, text) in &files {
+            if !name.ends_with(".gbr") {
+                continue;
+            }
+            let header: String = text.lines().take(24).collect::<Vec<_>>().join("\n");
+            assert!(
+                header.contains("%TF.FileFunction,"),
+                "{name} should open with its file function attribute"
+            );
+            checked += 1;
+        }
+        assert!(
+            checked >= 10,
+            "copper, mask, paste, silk, edge, drill map and assembly layers were checked"
         );
         Ok(())
     }
