@@ -16771,18 +16771,54 @@ mod tests {
         Ok(())
     }
 
+    const PANEL_MOUSE_BITE_DIAMETER_MM: f64 = 0.6;
+    const PANEL_TOOLING_DIAMETER_MM: f64 = 3.0;
+
+    fn excellon_hit_count(text: &str) -> Result<usize, String> {
+        let (_, hits) = parse_excellon_drill(text)?;
+        Ok(hits.len())
+    }
+
+    fn classify_npth_hits(text: &str) -> Result<(usize, usize, usize), String> {
+        let (tools, hits) = parse_excellon_drill(text)?;
+        let diameter_mm = |tool: u32| -> Option<f64> {
+            tools
+                .iter()
+                .find(|t| t.number == tool)
+                .map(|t| t.diameter_mm)
+        };
+        let mut board_hits = 0usize;
+        let mut breakout_hits = 0usize;
+        let mut tooling_hits = 0usize;
+        for hit in &hits {
+            let Some(d) = diameter_mm(hit.tool) else {
+                continue;
+            };
+            if (d - PANEL_MOUSE_BITE_DIAMETER_MM).abs() < 0.05 {
+                breakout_hits += 1;
+            } else if (d - PANEL_TOOLING_DIAMETER_MM).abs() < 0.05 {
+                tooling_hits += 1;
+            } else {
+                board_hits += 1;
+            }
+        }
+        Ok((board_hits, breakout_hits, tooling_hits))
+    }
+
     #[test]
     fn panel_two_by_two_sample_board_drill_and_placement() -> Result<(), String> {
         let p = sample_board_with_two_by_two_panel()?;
-        let hit_count = |files: &BTreeMap<String, String>| -> usize {
-            ["pcb-Plated.drl", "pcb-NPTH.drl"]
-                .iter()
-                .filter_map(|name| files.get(*name))
-                .flat_map(|text| text.lines())
-                .filter(|line| line.starts_with('X'))
-                .count()
-        };
-        let single_hits = hit_count(&gerber_files(&p)?);
+        let single = gerber_files(&p)?;
+        let single_plated = excellon_hit_count(
+            single
+                .get("pcb-Plated.drl")
+                .ok_or("single board plated drill missing")?,
+        )?;
+        let single_npth = excellon_hit_count(
+            single
+                .get("pcb-NPTH.drl")
+                .ok_or("single board unplated drill missing")?,
+        )?;
         let files = panel_fabrication_files(&p)?;
         assert!(
             !files.contains_key("pcb-Drill.drl"),
@@ -16799,17 +16835,36 @@ mod tests {
             drill.contains("MechanicalDrill,Tooling"),
             "tooling holes must carry the tooling aperture function"
         );
-        let panel_hits = hit_count(&files);
+        let panel_plated = excellon_hit_count(
+            files
+                .get("pcb-Plated.drl")
+                .ok_or("panel plated drill missing")?,
+        )?;
+        assert_eq!(
+            panel_plated,
+            single_plated * 4,
+            "panel plated hits are four copies of the board drills"
+        );
+        let (panel_board_npth, breakout_hits, tooling_hits) = classify_npth_hits(drill)?;
+        assert_eq!(
+            panel_board_npth,
+            single_npth * 4,
+            "panel repeats each board unplated hit on every copy"
+        );
         assert!(
-            panel_hits > single_hits * 4,
-            "panel drill must repeat every board hit on each copy plus mechanical holes"
+            breakout_hits > 0 && tooling_hits > 0,
+            "breakaway and tooling holes sit outside the four board copies"
         );
         let placement = panel_placement_text(&p)?;
-        for reference in ["J1_1", "R1_2", "D1_3", "J1_4"] {
-            assert!(
-                placement.contains(reference),
-                "placement must suffix {reference}"
-            );
+        for reference in ["J1", "R1", "D1"] {
+            for suffix in 1u8..=4 {
+                let line_ref = format!("{reference}_{suffix}");
+                let count = placement.matches(&line_ref).count();
+                assert_eq!(
+                    count, 1,
+                    "placement lists {line_ref} exactly once among four copies"
+                );
+            }
         }
         assert!(
             !placement.contains("FID"),
