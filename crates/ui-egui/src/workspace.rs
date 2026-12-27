@@ -813,7 +813,8 @@ impl App {
                 .pivot(egui::Align2::CENTER_BOTTOM)
                 .fixed_pos(egui::pos2(rect.center().x, rect.bottom() - 12.0))
                 .constrain_to(rect)
-                .order(egui::Order::Middle)
+                .order(egui::Order::Background)
+                .interactable(false)
                 .show(ctx, |ui| {
                     ui.label(
                         egui::RichText::new(hint)

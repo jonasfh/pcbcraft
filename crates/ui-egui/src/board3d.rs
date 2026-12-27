@@ -32,6 +32,31 @@ pub(crate) const VIEW_TOP_PITCH: f64 = 1.5;
 pub(crate) const VIEW_BOTTOM_PITCH: f64 = -1.5;
 pub(crate) const VIEW_FRONT_PITCH: f64 = 0.0;
 
+const TWO_PI: f64 = 2.0 * std::f64::consts::TAU;
+
+/// Signed shortest difference between two yaw values in radians.
+fn yaw_delta(a: f64, b: f64) -> f64 {
+    let mut d = (a - b).rem_euclid(TWO_PI);
+    if d > std::f64::consts::PI {
+        d -= TWO_PI;
+    }
+    d
+}
+
+/// RGB of the 3D board outline edge for the active theme.
+fn theme_board_edge(ctx: &egui::Context) -> [u8; 3] {
+    let canvas = if ctx.global_style().visuals.dark_mode {
+        crate::theme::CanvasColors::DARK
+    } else {
+        crate::theme::CanvasColors::LIGHT
+    };
+    [
+        canvas.board_edge.r(),
+        canvas.board_edge.g(),
+        canvas.board_edge.b(),
+    ]
+}
+
 fn sub(a: V, b: V) -> V {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -525,15 +550,17 @@ impl View3d {
     /// Which preset the floating view control should show (0 isometric through 3 front).
     pub(crate) fn view_angle_preset(&self) -> Option<usize> {
         const EPS: f64 = 0.02;
-        if (self.yaw - VIEW_CARDINAL_YAW).abs() < EPS && (self.pitch - VIEW_TOP_PITCH).abs() < EPS {
+        if yaw_delta(self.yaw, VIEW_CARDINAL_YAW).abs() < EPS
+            && (self.pitch - VIEW_TOP_PITCH).abs() < EPS
+        {
             Some(1)
-        } else if (self.yaw - VIEW_CARDINAL_YAW).abs() < EPS
+        } else if yaw_delta(self.yaw, VIEW_CARDINAL_YAW).abs() < EPS
             && (self.pitch - VIEW_BOTTOM_PITCH).abs() < EPS
         {
             Some(2)
-        } else if (self.yaw - VIEW_CARDINAL_YAW).abs() < EPS && self.pitch.abs() < EPS {
+        } else if yaw_delta(self.yaw, VIEW_CARDINAL_YAW).abs() < EPS && self.pitch.abs() < EPS {
             Some(3)
-        } else if (self.yaw - FIT_YAW).abs() < EPS && (self.pitch - FIT_PITCH).abs() < EPS {
+        } else if yaw_delta(self.yaw, FIT_YAW).abs() < EPS && (self.pitch - FIT_PITCH).abs() < EPS {
             Some(0)
         } else {
             None
@@ -686,17 +713,7 @@ fn picture(
     };
     let mask = project_colour(env.project, "mask_colour", raster::MASK_SRGB);
     let silk = project_colour(env.project, "silk_colour", raster::SILK_SRGB);
-    let dark = ctx.global_style().visuals.dark_mode;
-    let canvas = if dark {
-        crate::theme::CanvasColors::DARK
-    } else {
-        crate::theme::CanvasColors::LIGHT
-    };
-    let edge = [
-        canvas.board_edge.r(),
-        canvas.board_edge.g(),
-        canvas.board_edge.b(),
-    ];
+    let edge = theme_board_edge(ctx);
     let layer_flags = [
         view.show_bodies,
         view.show_copper,
@@ -994,6 +1011,66 @@ pub(crate) fn viewport(view: &mut View3d, ui: &mut egui::Ui, env: &mut Env<'_>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn isometric_stays_highlighted_after_four_quarter_turns() {
+        let mut view = View3d::default();
+        view.fit();
+        assert_eq!(view.view_angle_preset(), Some(0));
+        for _ in 0..4 {
+            view.yaw += std::f64::consts::FRAC_PI_2;
+        }
+        assert_eq!(
+            view.view_angle_preset(),
+            Some(0),
+            "quarter turns wrap in yaw so the isometric preset still matches"
+        );
+    }
+
+    #[test]
+    fn the_frame_edge_colour_follows_the_active_theme() -> Result<(), String> {
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx, &crate::theme::Tokens::DARK);
+        let dark_edge = theme_board_edge(&ctx);
+        crate::theme::apply(&ctx, &crate::theme::Tokens::LIGHT);
+        let light_edge = theme_board_edge(&ctx);
+        assert_ne!(
+            dark_edge, light_edge,
+            "themes use different board_edge tokens"
+        );
+        let mut project = pcbcraft_doc::Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        let mesh = pcbcraft_io::board_mesh(&project, pcbcraft_io::MeshLayers::default())?;
+        let mut view = View3d {
+            mesh: Some((1, mesh)),
+            ..View3d::default()
+        };
+        view.fit();
+        let basis = view.basis();
+        let (_, mesh) = view.mesh.as_ref().ok_or("mesh")?;
+        let look = |edge: [u8; 3]| raster::Look {
+            gold: false,
+            edge,
+            selected: None,
+            ss: 1,
+            mask: raster::MASK_SRGB,
+            silk: raster::SILK_SRGB,
+        };
+        let dark_img = raster::render(mesh, &basis, 200, 160, &look(dark_edge));
+        let light_img = raster::render(mesh, &basis, 200, 160, &look(light_edge));
+        let changed = dark_img
+            .pixels
+            .iter()
+            .zip(light_img.pixels.iter())
+            .filter(|(left, right)| left != right)
+            .count();
+        assert!(
+            changed > 40,
+            "switching the theme edge token should change painted outline pixels"
+        );
+        Ok(())
+    }
 
     #[test]
     fn the_target_projects_to_the_centre_and_a_ray_returns_to_it() {

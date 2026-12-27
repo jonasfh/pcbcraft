@@ -47,7 +47,6 @@ button:Show only the parts you starred. Click again to show every p | library fi
 button:Show or hide parts from online part sources* | library source toggle; shorten in a later wording pass
 button:Show or hide parts from the libraries installed on this comp | library source toggle; shorten in a later wording pass
 button:Show or hide the common parts that ship with the app. | library source toggle; shorten in a later wording pass
-button:Show or hide the part number or value printed on the top of * | 3D setting; shorten in a later wording pass
 button:Show or hide the parts saved in this design's own library. | library source toggle; shorten in a later wording pass
 button:Solder mask, shown, unlocked | layers tree row; shorten in a later wording pass
 button:Start from a rectangle | files shape card; shorten in a later wording pass
