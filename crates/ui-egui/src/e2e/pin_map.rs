@@ -2,9 +2,9 @@
 use super::super::*;
 use super::export::{file_export, in_format_list};
 use super::support::*;
-use serde_json::Value;
 use pcbcraft_doc::{Component, EmbeddedFile, Net, Pin, Project};
 use pcbcraft_geom::Point;
+use serde_json::Value;
 
 /// A board with an MCU and a firmware design file, like the sample but with
 /// pins already assigned to functions.
@@ -152,7 +152,10 @@ fn invalid_usart_on_pa6_project() -> Result<Project, String> {
         "pin = \"PA6\"\nfunction = \"SPI1_MISO\"",
         "pin = \"PA6\"\nfunction = \"USART1_TX\"",
     );
-    bad = bad.replace("[[assignment]]\npin = \"PA9\"\nfunction = \"USART1_TX\"\n\n", "");
+    bad = bad.replace(
+        "[[assignment]]\npin = \"PA9\"\nfunction = \"USART1_TX\"\n\n",
+        "",
+    );
     let mut project = firmware_project();
     set_firmware_design_data(&mut project, bad)?;
     Ok(project)
@@ -192,7 +195,9 @@ fn a_newcomer_is_told_a_pin_cannot_do_the_function_it_was_given() -> Result<(), 
         .map_err(|_| "the session is busy".to_string())?
         .project = invalid_usart_on_pa6_project()?;
     {
-        let mut s = shared.lock().map_err(|_| "the session is busy".to_string())?;
+        let mut s = shared
+            .lock()
+            .map_err(|_| "the session is busy".to_string())?;
         s.revision += 1;
     }
     app.refresh();
@@ -236,7 +241,9 @@ fn a_newcomer_moves_a_conflicting_signal_to_a_free_pin() -> Result<(), String> {
         .map_err(|_| "the session is busy".to_string())?
         .project = conflicting_usart_project()?;
     {
-        let mut s = shared.lock().map_err(|_| "the session is busy".to_string())?;
+        let mut s = shared
+            .lock()
+            .map_err(|_| "the session is busy".to_string())?;
         s.revision += 1;
     }
     app.refresh();

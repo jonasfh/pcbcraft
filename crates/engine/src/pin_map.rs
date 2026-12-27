@@ -20,7 +20,7 @@
 //! - Guess a driver for an unmapped part.
 
 use pcbcraft_doc::Project;
-use pcbcraft_doc::firmware_design::{write_firmware_design, DEFAULT_DESIGN_FILE};
+use pcbcraft_doc::firmware_design::{DEFAULT_DESIGN_FILE, apply_assignment_fix_to_text};
 use serde_json::{Value, json};
 
 const MAX_TEXT_BYTES: usize = 1_048_576;
@@ -116,11 +116,11 @@ pub fn pin_map_check(p: &Project, params: &Value) -> Result<Value, String> {
     }))
 }
 
-/// Move one firmware pin assignment onto a free alternate pin.
+/// Fix one firmware pin assignment in the embedded design file.
 ///
 /// # Rules
-/// - Updates the embedded firmware design file in one undo step.
-/// - Refuses when no alternate pin supports the function.
+/// - Updates only the affected assignment in the embedded file text.
+/// - Drops duplicate functions or moves invalid ones onto a free alternate pin.
 ///
 /// # Dependencies
 /// - crates/plugin/src/pin_map_relocate.rs
@@ -140,27 +140,34 @@ pub fn pin_map_assignment_relocate(p: &mut Project, params: &Value) -> Result<Va
     if from_pin.len() > 32 || function.len() > 64 {
         return Err("pin must be 1 to 32 bytes and function 1 to 64 bytes".to_string());
     }
-    let (design, to_pin) =
-        pcbcraft_plugin::relocate_assignment(p, from_pin, function)?;
-    let text = write_firmware_design(&design)?;
-    if text.len() > 262_144 {
-        return Err("firmware design exceeds the embedded file size limit".into());
-    }
+    let (_, to_pin) = pcbcraft_plugin::relocate_assignment(p, from_pin, function)?;
     let name = p
         .meta
         .get("firmware_design_file")
         .map(String::as_str)
         .unwrap_or(DEFAULT_DESIGN_FILE);
     let files = &mut p.files;
+    let existing = files
+        .iter()
+        .find(|f| f.name == name)
+        .ok_or_else(|| format!("firmware design file {name} is missing"))?;
+    let original = existing.data.clone();
+    let text = apply_assignment_fix_to_text(&original, from_pin, function, to_pin.as_deref())?;
+    if text.len() > 262_144 {
+        return Err("firmware design exceeds the embedded file size limit".into());
+    }
     if let Some(existing) = files.iter_mut().find(|f| f.name == name) {
         existing.data = text;
         existing.encoding = String::new();
-    } else {
-        return Err(format!("firmware design file {name} is missing"));
     }
-    Ok(json!({
+    let mut result = json!({
         "pin": from_pin,
         "function": function,
-        "to_pin": to_pin,
-    }))
+    });
+    if let Some(pin) = to_pin {
+        result["to_pin"] = json!(pin);
+    } else {
+        result["removed"] = json!(true);
+    }
+    Ok(result)
 }

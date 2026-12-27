@@ -107,6 +107,143 @@ pub fn write_firmware_design(design: &FirmwareDesign) -> Result<String, String> 
     toml::to_string(design).map_err(|e| e.to_string())
 }
 
+fn quoted_value(line: &str) -> Option<&str> {
+    let after_eq = line.split_once('=')?.1.trim();
+    if !after_eq.starts_with('"') || !after_eq.ends_with('"') || after_eq.len() < 2 {
+        return None;
+    }
+    Some(&after_eq[1..after_eq.len() - 1])
+}
+
+fn assignment_blocks(text: &str) -> Vec<(usize, usize)> {
+    let starts: Vec<usize> = text
+        .match_indices("[[assignment]]")
+        .map(|(index, _)| index)
+        .collect();
+    starts
+        .iter()
+        .enumerate()
+        .map(|(index, &start)| {
+            let end = starts.get(index + 1).copied().unwrap_or(text.len());
+            (start, end)
+        })
+        .collect()
+}
+
+fn block_matches_assignment(block: &str, pin: &str, function: &str) -> bool {
+    let mut got_pin = false;
+    let mut got_function = false;
+    for line in block.lines() {
+        let trimmed = line.trim();
+        if let Some(value) = trimmed
+            .strip_prefix("pin = ")
+            .and_then(|_| quoted_value(trimmed))
+        {
+            if value == pin {
+                got_pin = true;
+            }
+        }
+        if let Some(value) = trimmed
+            .strip_prefix("function = ")
+            .and_then(|_| quoted_value(trimmed))
+        {
+            if value == function {
+                got_function = true;
+            }
+        }
+    }
+    got_pin && got_function
+}
+
+fn remap_pin_fields_in_file(text: &str, from_pin: &str, to_pin: &str) -> String {
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let rewritten = if let Some((key, _)) = trimmed.split_once('=') {
+            let key = key.trim();
+            if (key == "tx" || key == "rx" || key == "cs")
+                && quoted_value(trimmed) == Some(from_pin)
+            {
+                format!("{key} = \"{to_pin}\"")
+            } else {
+                line.to_string()
+            }
+        } else {
+            line.to_string()
+        };
+        lines.push(rewritten);
+    }
+    let mut joined = lines.join("\n");
+    if text.ends_with('\n') {
+        joined.push('\n');
+    }
+    joined
+}
+
+fn rewrite_assignment_pin_line(block: &str, to_pin: &str) -> String {
+    let mut out = String::new();
+    for line in block.lines() {
+        let trimmed = line.trim();
+        let rewritten = if trimmed.starts_with("pin = ") {
+            format!("pin = \"{to_pin}\"")
+        } else {
+            line.to_string()
+        };
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&rewritten);
+    }
+    out
+}
+
+/// Patch an embedded firmware design file after an assignment fix.
+///
+/// # Rules
+/// - When `to_pin` is set, rewrites the last matching assignment block and mapping tables.
+/// - When `to_pin` is absent, drops the last matching assignment block.
+/// - Comments and table order outside the edited block stay intact.
+pub fn apply_assignment_fix_to_text(
+    original: &str,
+    from_pin: &str,
+    function: &str,
+    to_pin: Option<&str>,
+) -> Result<String, String> {
+    let spans = assignment_blocks(original);
+    let mut match_idx = None;
+    for (i, (start, end)) in spans.iter().enumerate() {
+        let block = &original[*start..*end];
+        if block_matches_assignment(block, from_pin, function) {
+            match_idx = Some(i);
+        }
+    }
+    let Some(idx) = match_idx else {
+        return Err(format!("no assignment for {function} on {from_pin}"));
+    };
+    let (start, end) = spans[idx];
+    let block = &original[start..end];
+    let mut text = if let Some(to) = to_pin {
+        let new_block = rewrite_assignment_pin_line(block, to);
+        let mut patched = String::new();
+        patched.push_str(&original[..start]);
+        patched.push_str(&new_block);
+        patched.push_str(&original[end..]);
+        remap_pin_fields_in_file(&patched, from_pin, to)
+    } else {
+        let mut patched = String::new();
+        patched.push_str(&original[..start]);
+        patched.push_str(original[end..].trim_start_matches('\n'));
+        patched
+    };
+    if text.ends_with('\n') {
+        while text.contains("\n\n\n") {
+            text = text.replace("\n\n\n", "\n\n");
+        }
+    }
+    parse_firmware_design(&text)?;
+    Ok(text)
+}
+
 pub fn load_firmware_context(project: &Project) -> Result<FirmwareContext, String> {
     let design_name = project
         .meta
@@ -176,6 +313,38 @@ mod tests {
         let ctx = load_firmware_context(&project)?;
         assert_eq!(ctx.design.board.name, "TESTFC");
         assert_eq!(ctx.mcu.chip.id, "STM32F405");
+        Ok(())
+    }
+
+    #[test]
+    fn assignment_fix_keeps_leading_lines_when_removing_a_duplicate() -> Result<(), String> {
+        let original = "# board pin map\n\n[[assignment]]\npin = \"PA5\"\nfunction = \"USART1_TX\"\n\n[[assignment]]\npin = \"PA5\"\nfunction = \"USART1_TX\"\n";
+        let patched = apply_assignment_fix_to_text(original, "PA5", "USART1_TX", None)?;
+        assert!(
+            patched.starts_with("# board pin map"),
+            "the comment should stay"
+        );
+        assert_eq!(
+            patched.matches("[[assignment]]").count(),
+            1,
+            "one assignment block should remain"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn assignment_fix_rewrites_pin_without_reserialising_the_whole_file() -> Result<(), String> {
+        let original = "# keep me\nunmapped = [\"UNKNOWN_PART\"]\n\n[[assignment]]\npin = \"PA6\"\nfunction = \"USART1_TX\"\n\n[[serial]]\nport = 0\ntx = \"PA6\"\nrx = \"PA10\"\nfunction = \"USART1\"\n";
+        let patched = apply_assignment_fix_to_text(original, "PA6", "USART1_TX", Some("PA9"))?;
+        assert!(patched.contains("# keep me"), "the comment should stay");
+        assert!(
+            patched.contains("pin = \"PA9\""),
+            "the assignment pin should update"
+        );
+        assert!(
+            patched.contains("tx = \"PA9\""),
+            "serial tx should follow the move"
+        );
         Ok(())
     }
 }

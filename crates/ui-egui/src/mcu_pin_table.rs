@@ -3,7 +3,7 @@
 //! # Rules
 //! - Shown only when the selected part is the MCU named in the firmware design.
 //! - Status text is never colour alone; each row has a plain status label.
-//! - Fix calls `pinmap.assignment.relocate` for rows the peripheral checks flag.
+//! - Fix calls `pinmap.assignment.relocate` to drop duplicates or move invalid functions.
 //!
 //! # Dependencies
 //! - crates/plugin/src/pin_map_detail.rs `pin_map_detail`
@@ -40,6 +40,12 @@ struct DisplayRow {
     status_text: String,
 }
 
+fn message_mentions_pin(message: &str, pin: &str) -> bool {
+    message
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .any(|token| token == pin)
+}
+
 fn row_status(
     checks: &Value,
     mcu_id: pcbcraft_doc::Id,
@@ -55,16 +61,12 @@ fn row_status(
         let objects = finding
             .get("objects")
             .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_u64)
-                    .collect::<Vec<_>>()
-            })
+            .map(|a| a.iter().filter_map(Value::as_u64).collect::<Vec<_>>())
             .unwrap_or_default();
         if !objects.iter().any(|id| *id == mcu_id) {
             continue;
         }
-        if !message.contains(pin) {
+        if !message_mentions_pin(message, pin) {
             continue;
         }
         match code {
@@ -81,17 +83,14 @@ fn row_status(
 }
 
 fn conflict_count(rows: &[DisplayRow]) -> usize {
-    rows.iter()
-        .filter(|r| r.status != RowStatus::Ok)
-        .count()
+    rows.iter().filter(|r| r.status != RowStatus::Ok).count()
 }
 
 fn build_rows(app: &App, mcu_id: pcbcraft_doc::Id) -> Result<Vec<DisplayRow>, String> {
     let detail = pin_map_detail(&app.project)?;
     let mut rows = Vec::new();
     for row in detail.rows {
-        let (status, status_text) =
-            row_status(&app.checks, mcu_id, &row.pin, &row.function);
+        let (status, status_text) = row_status(&app.checks, mcu_id, &row.pin, &row.function);
         rows.push(DisplayRow {
             pin: row.pin,
             function: row.function,
@@ -152,7 +151,9 @@ pub(crate) fn mcu_pin_functions_section(app: &mut App, ui: &mut egui::Ui, c: &Co
                         };
                         ui.label(fonts::text(Role::Body, &net).color(t.text));
                         let (kind, tip) = match row.status {
-                            RowStatus::Ok => (BadgeKind::Success, t!("props.mcu_pins.status_ok.tip")),
+                            RowStatus::Ok => {
+                                (BadgeKind::Success, t!("props.mcu_pins.status_ok.tip"))
+                            }
                             RowStatus::Invalid => {
                                 (BadgeKind::Warning, t!("props.mcu_pins.status_invalid.tip"))
                             }

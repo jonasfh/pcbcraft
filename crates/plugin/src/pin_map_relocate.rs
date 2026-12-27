@@ -1,12 +1,12 @@
-//! Move one firmware pin assignment onto a free alternate MCU pin.
+//! Fix one firmware pin assignment: drop a duplicate or move an invalid mapping.
 //!
 //! # Rules
-//! - The function must exist on the target pin in the MCU record.
-//! - Refuses when no free alternate pin supports the function.
-//! - Updates gyro, flash and serial pin fields when the moved pin appears there.
+//! - Duplicated functions drop the chosen assignment instead of moving it.
+//! - Invalid functions move onto a free alternate pin in the MCU record.
+//! - Updates gyro, flash and serial pin fields when a move changes pins.
 //!
 //! # Dependencies
-//! - crates/doc/src/firmware_design.rs `load_firmware_context`, `write_firmware_design`
+//! - crates/doc/src/firmware_design.rs `load_firmware_context`
 //! - crates/library/src/mcu_record.rs `McuRecord`
 //!
 //! # Do not
@@ -27,6 +27,18 @@ fn bounded(label: &str, value: &str, max: usize) -> Result<(), String> {
 
 fn used_pins(design: &FirmwareDesign) -> BTreeSet<&str> {
     design.assignment.iter().map(|a| a.pin.as_str()).collect()
+}
+
+fn pin_supports_function(
+    record: &pcbcraft_library::mcu_record::McuRecord,
+    pin: &str,
+    function: &str,
+) -> bool {
+    record
+        .pins
+        .iter()
+        .find(|p| p.name == pin)
+        .is_some_and(|p| p.functions.iter().any(|f| f == function))
 }
 
 fn remap_pin_refs(design: &mut FirmwareDesign, from: &str, to: &str) {
@@ -70,22 +82,23 @@ fn pick_alternate(
         .ok_or_else(|| format!("no free pin supports {function}"))
 }
 
-/// Move one assignment from `from_pin` onto a free alternate pin for `function`.
+/// Fix one assignment on `from_pin` for `function`.
 ///
 /// # Rules
-/// - Picks the last matching assignment when duplicates exist on `from_pin`.
-/// - Returns the updated design and the pin the function moved to.
+/// - Drops the last matching row when the function is duplicated.
+/// - Moves onto a free alternate pin when the function is invalid on `from_pin`.
+/// - Returns the updated design and the destination pin when a move happened.
 ///
 /// # Dependencies
 /// - crates/doc/src/firmware_design.rs
 ///
 /// # Do not
-/// - Change schematic nets; only the firmware design record moves.
+/// - Change schematic nets; only the firmware design record changes.
 pub fn relocate_assignment(
     project: &Project,
     from_pin: &str,
     function: &str,
-) -> Result<(FirmwareDesign, String), String> {
+) -> Result<(FirmwareDesign, Option<String>), String> {
     bounded("pin", from_pin, MAX_PIN_NAME)?;
     bounded("function", function, MAX_FUNCTION)?;
     let ctx = load_firmware_context(project)?;
@@ -103,11 +116,24 @@ pub fn relocate_assignment(
     let idx = *matches
         .last()
         .ok_or_else(|| "no assignment index".to_string())?;
-    let used = used_pins(&design);
-    let to_pin = pick_alternate(&used, &ctx.mcu, function, from_pin)?;
-    design.assignment[idx].pin.clone_from(&to_pin);
-    remap_pin_refs(&mut design, from_pin, &to_pin);
-    Ok((design, to_pin))
+    let function_count = design
+        .assignment
+        .iter()
+        .filter(|a| a.function == function)
+        .count();
+    let valid_on_pin = pin_supports_function(&ctx.mcu, from_pin, function);
+    if !valid_on_pin {
+        let used = used_pins(&design);
+        let to_pin = pick_alternate(&used, &ctx.mcu, function, from_pin)?;
+        design.assignment[idx].pin.clone_from(&to_pin);
+        remap_pin_refs(&mut design, from_pin, &to_pin);
+        return Ok((design, Some(to_pin)));
+    }
+    if function_count > 1 {
+        design.assignment.remove(idx);
+        return Ok((design, None));
+    }
+    Err(format!("{function} on {from_pin} has nothing to fix"))
 }
 
 #[cfg(test)]
@@ -154,26 +180,23 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_usart_tx_on_one_pin_moves_to_pa9() -> Result<(), String> {
+    fn duplicate_usart_tx_on_one_pin_drops_the_extra_row() -> Result<(), String> {
         let base = include_str!("../../library/tests/fixtures/firmware-design.toml");
         let conflicting = base
             .replace("function = \"SPI1_SCK\"", "function = \"USART1_TX\"")
             .replace("pin = \"PA9\"", "pin = \"PA5\"");
         let project = firmware_project(&conflicting);
         let (design, to_pin) = relocate_assignment(&project, "PA5", "USART1_TX")?;
-        assert_eq!(to_pin, "PA9");
-        let pa5_tx = design
+        assert!(
+            to_pin.is_none(),
+            "duplicate functions should be removed, not moved"
+        );
+        let tx_rows = design
             .assignment
             .iter()
-            .filter(|a| a.function == "USART1_TX" && a.pin == "PA5")
+            .filter(|a| a.function == "USART1_TX")
             .count();
-        let pa9_tx = design
-            .assignment
-            .iter()
-            .filter(|a| a.function == "USART1_TX" && a.pin == "PA9")
-            .count();
-        assert_eq!(pa5_tx, 1, "one USART1_TX should stay on PA5");
-        assert_eq!(pa9_tx, 1, "one USART1_TX should move to PA9");
+        assert_eq!(tx_rows, 1, "one USART1_TX row should remain");
         Ok(())
     }
 
@@ -184,9 +207,13 @@ mod tests {
             "pin = \"PA6\"\nfunction = \"SPI1_MISO\"",
             "pin = \"PA6\"\nfunction = \"USART1_TX\"",
         );
-        bad = bad.replace("[[assignment]]\npin = \"PA9\"\nfunction = \"USART1_TX\"\n\n", "");
+        bad = bad.replace(
+            "[[assignment]]\npin = \"PA9\"\nfunction = \"USART1_TX\"\n\n",
+            "",
+        );
         let project = firmware_project(&bad);
         let (design, to_pin) = relocate_assignment(&project, "PA6", "USART1_TX")?;
+        let to_pin = to_pin.ok_or("invalid functions should move to a free pin")?;
         assert_eq!(to_pin, "PA9");
         assert!(
             design
