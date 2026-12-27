@@ -326,16 +326,25 @@ impl App {
     }
 
     /// The tool bar of the Sources page: Add source and Update all.
-    pub(crate) fn library_sources_toolbar(&mut self, ui: &mut egui::Ui) {
-        if primary_button(
-            ui,
-            Some(crate::ui_kit::icons::PLUS),
-            &t!("libws.sources.add_source"),
-            &t!("libws.sources.add_source.tip"),
-            Size::Normal,
-            self.library.pending.is_none(),
-        )
-        .clicked()
+    ///
+    /// # Rules
+    /// - Add source is off on Edit > Preferences in the browser build; that dialog does not write the project.
+    pub(crate) fn library_sources_toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        surface: LibrarySourcesSurface,
+    ) {
+        let hide_add = surface == LibrarySourcesSurface::Preferences && self.browser;
+        if !hide_add
+            && primary_button(
+                ui,
+                Some(crate::ui_kit::icons::PLUS),
+                &t!("libws.sources.add_source"),
+                &t!("libws.sources.add_source.tip"),
+                Size::Normal,
+                self.library.pending.is_none(),
+            )
+            .clicked()
         {
             self.open_chooser(crate::path_chooser::Purpose::AddSource);
         }
@@ -391,9 +400,9 @@ impl App {
             t!("libws.sources.col.contents"),
             t!("libws.sources.col.state"),
         ];
-        // Narrow centres drop the Kind column on the page; Preferences keeps it in the table.
+        // Narrow widths drop the Kind column; Preferences still shows the kind under each name.
         let total = ui.available_width();
-        let wide = in_preferences || total >= 820.0;
+        let wide = total >= 820.0;
         let state_w = if wide { 120.0 } else { 80.0 };
         let kind_w = if wide { 140.0 } else { 0.0 };
         let rest = (total - 48.0 - 150.0 - state_w - kind_w).max(160.0);
@@ -462,6 +471,12 @@ impl App {
                                     egui::Label::new(fonts::caption(&row.location).color(t.muted))
                                         .truncate(),
                                 );
+                                if in_preferences && !wide {
+                                    ui.add(
+                                        egui::Label::new(fonts::caption(&row.kind).color(t.muted))
+                                            .truncate(),
+                                    );
+                                }
                             });
                             if in_preferences {
                                 return;
@@ -559,7 +574,7 @@ impl App {
                 },
             );
         }
-        self.library_sources_add_card(ui);
+        self.library_sources_add_card(ui, surface);
         ui.add_space(theme::SPACE[3]);
         card(
             ui,
@@ -605,7 +620,13 @@ impl App {
     ///
     /// # Rules
     /// - Add folder is off in the browser build, which has no folder paths, and says why.
-    fn library_sources_add_card(&mut self, ui: &mut egui::Ui) {
+    /// - The Preferences tab never loads a collection into the open project or opens the chooser in the browser build.
+    fn library_sources_add_card(&mut self, ui: &mut egui::Ui, surface: LibrarySourcesSurface) {
+        if surface == LibrarySourcesSurface::Preferences
+            && (self.browser || self.host.takes_bytes())
+        {
+            return;
+        }
         let t = theme::tokens(ui.ctx());
         let web = self.host.takes_bytes();
         card(

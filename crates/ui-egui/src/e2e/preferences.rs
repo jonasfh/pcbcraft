@@ -637,7 +637,11 @@ fn a_newcomer_adds_a_library_source_in_preferences() -> Result<(), String> {
         app.chooser_open(),
         "the folder chooser stays open when Preferences is clicked"
     );
-    tap_id(&ctx, &mut app, "tab:Libraries")?;
+    assert_eq!(
+        app.prefs_ui.tab,
+        crate::preferences::TAB_LIBRARIES,
+        "the Libraries tab stays selected while the chooser is on top"
+    );
     tap_id(&ctx, &mut app, "button:Add this folder")?;
     let listed = waits_until(&ctx, &mut app, |app| {
         app.library.pending.is_none()
@@ -655,6 +659,67 @@ fn a_newcomer_adds_a_library_source_in_preferences() -> Result<(), String> {
             app.library.notice, app.library.error
         ))
     }
+}
+
+#[test]
+fn a_newcomer_keeps_preferences_open_while_the_folder_chooser_handles_keys() -> Result<(), String> {
+    let shelf = std::fs::canonicalize(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../library/tests/fixtures"),
+    )
+    .map(|p| p.to_string_lossy().into_owned())
+    .map_err(|e| format!("fixture shelf missing: {e}"))?;
+    let (folder, mut app, ctx) = libraries_open("prefs-chooser-keys")?;
+    tap_id(&ctx, &mut app, "button:Choose folder")?;
+    type_into(&ctx, &mut app, "textinput:Folder path", &shelf)?;
+    tap_id(&ctx, &mut app, "button:Go")?;
+    press_key(&ctx, &mut app, egui::Key::Enter);
+    assert!(
+        app.prefs_ui.open,
+        "Enter with focus off the path field keeps Preferences open"
+    );
+    assert!(
+        app.chooser_open(),
+        "Enter does not dismiss the folder chooser while focus is on Go"
+    );
+    press_key(&ctx, &mut app, egui::Key::Escape);
+    assert!(
+        app.prefs_ui.open,
+        "Escape with the chooser open keeps Preferences open"
+    );
+    assert!(!app.chooser_open(), "Escape closes the folder chooser");
+    let _ = std::fs::remove_dir_all(folder);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_on_the_web_does_not_change_the_project_from_preferences_libraries()
+-> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None)
+        .with_project_host(Box::new(pcbcraft_mcp::MemHost::default()));
+    app.browser = true;
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    open_tab(&ctx, &mut app, "Libraries")?;
+    let ready = waits_until(&ctx, &mut app, |app| {
+        app.library.sources.is_some() && app.library.pending.is_none()
+    });
+    if !ready {
+        return Err("the sources list never arrived".into());
+    }
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        !paints_text(&ctx, &mut app, "Load collection file")?,
+        "Preferences does not load a collection into the project in the browser"
+    );
+    assert!(
+        !paints_text(&ctx, &mut app, "Add source")?,
+        "Preferences does not open the folder chooser from its toolbar in the browser"
+    );
+    Ok(())
 }
 
 #[test]

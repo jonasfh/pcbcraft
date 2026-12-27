@@ -279,6 +279,9 @@ impl App {
             .default_width(520.0)
             .open(&mut open)
             .show(ctx, |ui| {
+                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    cancel = true;
+                }
                 let s = &mut self.chooser;
                 let mut go = false;
                 ui.horizontal(|ui| {

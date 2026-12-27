@@ -32,7 +32,10 @@ impl App {
         ui.add_space(theme::SPACE[2]);
         self.library_sources_poll(ui.ctx());
         ui.horizontal(|ui| {
-            self.library_sources_toolbar(ui);
+            self.library_sources_toolbar(
+                ui,
+                crate::library_workspace::sources::LibrarySourcesSurface::Preferences,
+            );
         });
         ui.add_space(theme::SPACE[2]);
         self.library_sources_ui(
