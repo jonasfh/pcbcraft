@@ -3,7 +3,8 @@
 //! Context: issue #1052. The window is reached from the Edit menu or Ctrl+Shift+R; it is
 //! not a main tab. This first slice holds two tabs. Results lists every finding the checks
 //! reported, grouped by area, with Show, Hide and Mute on each. Rules lists the checks that
-//! take a strictness, each with an on switch and a Built-in, Warning or Error choice.
+//! take a strictness: a Signal integrity group first, then the rest. Each row has an on
+//! switch and a Built-in, Info, Warning or Error choice.
 //! Rule sets and Net classes arrive in later slices.
 //!
 //! Local rules: strictness is the project's `rule_severity` map, written only by the typed
@@ -101,6 +102,21 @@ fn in_domain(domain: &Domain, row: &Row) -> bool {
 /// underscores turned into spaces, which is readable and correct for that case.
 fn rule_codes() -> Vec<&'static str> {
     CHECK_CODES.iter().map(|(code, _)| *code).collect()
+}
+
+/// Signal integrity checks listed as their own group on the Rules tab.
+const SIGNAL_INTEGRITY_RULES: [&str; 7] = [
+    "impedance_target",
+    "return_path",
+    "parallel_crosstalk",
+    "stub_length",
+    "testpoint_coverage",
+    "peripheral_instance_conflict",
+    "missing_companion",
+];
+
+fn is_signal_integrity_rule(code: &str) -> bool {
+    SIGNAL_INTEGRITY_RULES.contains(&code)
 }
 
 /// Most findings drawn at once; the rest are counted in a line under the list.
@@ -360,7 +376,7 @@ impl App {
         self.rules_dialog.filter = filter;
         ui.add_space(theme::SPACE[1]);
         let mut any = false;
-        for code in rule_codes() {
+        let mut row = |ui: &mut egui::Ui, code: &str| {
             let level = self.project.rule_severity.get(code).cloned();
             let off = level.as_deref() == Some("off");
             let keep = match filter {
@@ -369,10 +385,29 @@ impl App {
                 _ => true,
             };
             if !keep {
+                return false;
+            }
+            self.rules_row(ui, code, level.as_deref());
+            true
+        };
+        let group = t!("rules.dialog.group.signal_integrity");
+        let group_tip = t!("rules.dialog.group.signal_integrity.tip");
+        ui.label(fonts::section_caption(&group).color(muted))
+            .on_hover_text(&group_tip);
+        ui.add_space(theme::SPACE[0]);
+        for code in SIGNAL_INTEGRITY_RULES {
+            if row(ui, code) {
+                any = true;
+            }
+        }
+        ui.add_space(theme::SPACE[1]);
+        for code in rule_codes() {
+            if is_signal_integrity_rule(code) {
                 continue;
             }
-            any = true;
-            self.rules_row(ui, code, level.as_deref());
+            if row(ui, code) {
+                any = true;
+            }
         }
         if !any {
             ui.label(fonts::text(fonts::Role::Body, t!("rules.dialog.rules.none")).color(muted));
@@ -406,13 +441,15 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let labels = [
                     t!("rules.dialog.level.default"),
+                    t!("rules.dialog.level.info"),
                     t!("rules.dialog.level.warning"),
                     t!("rules.dialog.level.error"),
                 ];
                 let options: Vec<&str> = labels.iter().map(String::as_str).collect();
                 let mut at = match level {
-                    Some("warning") => 1,
-                    Some("error") => 2,
+                    Some("info") => 1,
+                    Some("warning") => 2,
+                    Some("error") => 3,
                     _ => 0,
                 };
                 let before = at;
@@ -429,8 +466,9 @@ impl App {
                 });
                 if at != before {
                     write = Some(match at {
-                        1 => json!("warning"),
-                        2 => json!("error"),
+                        1 => json!("info"),
+                        2 => json!("warning"),
+                        3 => json!("error"),
                         _ => serde_json::Value::Null,
                     });
                 }
@@ -485,6 +523,18 @@ mod tests {
     /// Issue #110: the Rules tab lists every published check, not a hardcoded
     /// subset. The function returns exactly the engine's CHECK_CODES, so any
     /// new check appears here without touching this window.
+    #[test]
+    fn signal_integrity_group_lists_seven_rule_rows() -> Result<(), String> {
+        assert_eq!(SIGNAL_INTEGRITY_RULES.len(), 7);
+        for code in SIGNAL_INTEGRITY_RULES {
+            assert!(
+                CHECK_CODES.iter().any(|(c, _)| *c == code),
+                "the group only lists published checks: {code}"
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn rule_codes_cover_every_published_check() -> Result<(), String> {
         let codes = rule_codes();

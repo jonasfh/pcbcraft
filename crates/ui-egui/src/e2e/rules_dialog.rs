@@ -79,21 +79,75 @@ fn a_newcomer_opens_rules_and_checks_from_the_edit_menu() -> Result<(), String> 
     Ok(())
 }
 
+fn tab_to(ctx: &egui::Context, app: &mut App, name: &str) -> Result<(), String> {
+    for _ in 0..250 {
+        let out = frame(ctx, app, vec![key(egui::Key::Tab)], egui::Modifiers::NONE);
+        if let Some(label) = crate::a11y::audit::focused_name(ctx, &out) {
+            if label == name {
+                return Ok(());
+            }
+        }
+    }
+    Err(format!("Tab never reached {name}"))
+}
+
+fn pick_level(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(), String> {
+    let picked = ["button", "radiobutton", "menuitem", "selectable"]
+        .iter()
+        .any(|role| tap_id(ctx, app, &format!("{role}:{label}")).is_ok());
+    if !picked {
+        authoring::tests::tap(ctx, app, label)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_turns_a_signal_integrity_check_down_to_a_warning() -> Result<(), String> {
     let (ctx, mut app) = board();
+    ctx.enable_accesskit();
     open_from_menu(&ctx, &mut app)?;
     tap_id(&ctx, &mut app, "tab:Rules")?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        paints_text(&ctx, &mut app, "Signal integrity")?,
+        "the Rules tab groups signal integrity checks"
+    );
+    for row in [
+        "Impedance target",
+        "Return path",
+        "Parallel crosstalk estimate",
+        "Stub length",
+        "Net with no probe pad",
+        "Peripheral conflict",
+        "Companion parts present",
+    ] {
+        assert!(
+            paints_text(&ctx, &mut app, row)?,
+            "the Signal integrity group lists {row}"
+        );
+    }
+    tab_to(&ctx, &mut app, "Impedance target is on")?;
     tap_id(&ctx, &mut app, "combobox:Impedance target")?;
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    let picked = ["button", "radiobutton", "menuitem", "selectable"]
-        .iter()
-        .any(|role| tap_id(&ctx, &mut app, &format!("{role}:Warning")).is_ok());
-    if !picked {
-        authoring::tests::tap(&ctx, &mut app, "Warning")?;
+    pick_level(&ctx, &mut app, "Info")?;
+    assert_eq!(
+        app.project
+            .rule_severity
+            .get("impedance_target")
+            .map(String::as_str),
+        Some("info"),
+        "Impedance target can report at info: {}",
+        app.message
+    );
+    tap_id(&ctx, &mut app, "combobox:Impedance target")?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
+    pick_level(&ctx, &mut app, "Warning")?;
     assert_eq!(
         app.project
             .rule_severity
