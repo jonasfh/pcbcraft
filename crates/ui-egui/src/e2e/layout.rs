@@ -347,17 +347,6 @@ const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Preferences, Keys: \"View\" ends at 323",
     "Preferences, Assistant: \"Auto-allow design edits\" ends at 326",
     "Preferences, Assistant: \"Changes apply at once.\" ends at 378",
-    "Project settings, Board: \"60.0 × 40.0 mm\" ends at 406",
-    "Project settings, Board: \"Rectangle, 4 corners\" ends at 425",
-    "Project settings, Board: \"Title block\" ends at 367",
-    "Project settings, Design rules: \"0.250\" ends at 327",
-    "Project settings, Design rules: \"0.300\" ends at 327",
-    "Project settings, Design rules: \"0.500\" ends at 327",
-    "Project settings, Design rules: \"mm\" ends at 327",
-    "Project settings, Net classes: \"Make one for power or fast sig\" ends at 418",
-    "Project settings, Electrical rules: \"Each cell is what happens when\" ends at 427",
-    "Project settings, Machines: \"A project keeps its own copy o\" ends at 408",
-    "Project settings, Machines: \"Add one from the library. The \" ends at 325",
     "Save as dialog: \"The whole design in PCBCraft's\" ends at 461",
 ];
 
