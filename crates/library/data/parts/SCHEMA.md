@@ -2,21 +2,36 @@
 
 File suffix: `.toml` under `crates/library/data/parts/`, embedded with `include_str!`.
 
-## Required datasheet
+## Required provenance
 
 | Field | Meaning |
 | --- | --- |
-| `datasheet.url` | Public datasheet URL |
-| `datasheet.edition` | Document title or edition string |
-| `datasheet.fetched` | ISO date `YYYY-MM-DD` when pin facts were captured |
+| `[datasheet].url` | Maker datasheet URL (https) |
+| `[datasheet].revision` | Document id or edition on the cover |
+| `[datasheet].retrieved` | ISO date when the table was captured |
 
-## Record
+Validation refuses a file when `url` or `revision` is empty.
 
-- `part`: chip `id`, `manufacturer`, `mpn`.
-- `package`: one or more variants; land pattern family name matches `generate_footprint` (`qfn`, `soic`, and similar).
-- `pin`: name, package pin number (or `EP` for exposed pad), `kind` as `PinKind`, optional `datasheet_page`.
-- `limits`: optional cited ratings; empty strings when not transcribed.
+## Part
 
-## Validation
+- `[part]`: `id`, `manufacturer`, `mpn`, optional `description`, `keywords`, and `dock_category` (`ic_mcu` when omitted)
+- `[[package]]`: one row per placeable package variant: `id`, `label`, `pin_count`, `body_length_mm` (x), `body_width_mm` (y), `pinout` (figure or table and page), `drawing` (package drawing and page)
+- `[package.land]`: `style` (`dip`, `dual`, `quad`, `single`, `sot223`, `sot25`), `pitch_mm`, `span_mm` (centre to centre of opposite rows), `pad_width_mm`, then `pad_length_mm` for surface mount or `drill_mm` for through-hole, `tab_width_mm` and `tab_length_mm` for a tab, optional `thermal_size_mm` for a quad exposed pad, and `basis`
+- `[[package.pin]]`: pins for that package only (`number`, `name`, `kind` as `PinKind`)
 
-The library crate refuses files when the datasheet URL is empty, a pin number is duplicated, a pin kind is unknown, or land pattern parameters are out of range.
+Optional `[limits]`: `vdd_min`, `vdd_max`, `vih_min`, `vil_max` as strings, left out when the datasheet gives none.
+
+## Land patterns
+
+`basis = "maker"` copies the datasheet's recommended land pattern. `basis = "derived"` is for datasheets that give only the package drawing:
+
+- Surface mount gull wing: outer edge to outer edge is the largest lead span plus 0.7 mm; inner edge to inner edge is the smallest lead span less twice the longest foot, less 0.1 mm; pad width 0.6 mm at 1.27 mm pitch.
+- Through-hole DIP: 1.6 mm pad with 0.8 mm drill. TO-220: 1.7 mm pad with 1.2 mm drill.
+
+## Generation
+
+Footprint pads come from `[package.land]`, numbered counterclockwise from pin 1 seen from the top, with +y up as on the board. Symbols place pins on a 2.54 mm grid with names and electrical types from the file.
+
+## Tests
+
+Every pin name of every package is written out again in `crates/library/tests/builtin_part_*.rs`, typed from the datasheet.

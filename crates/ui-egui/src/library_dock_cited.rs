@@ -4,11 +4,11 @@
 //! - Each row is one cited part; Place imports symbol and footprint through `part.place`.
 //!
 //! # Dependencies
-//! - crates/library/src/cited_part/
+//! - crates/library/src/builtin_part/
 //! - crates/ui-egui/src/library_dock.rs
 use crate::ui_kit::button::{self, Size};
 use crate::{App, Tab, fonts, t};
-use pcbcraft_library::{cited_part_ids, generate_cited_part, load_cited_part};
+use pcbcraft_library::{builtin_ids, generate_builtin_part, load_builtin};
 use serde_json::json;
 
 /// One cited part row in the dock list.
@@ -40,7 +40,7 @@ impl CitedState {
 
     fn start(&mut self, id: &str) {
         self.open = Some(id.to_owned());
-        if let Ok(doc) = load_cited_part(id) {
+        if let Ok(doc) = load_builtin(id) {
             self.package = doc
                 .package
                 .first()
@@ -58,10 +58,10 @@ pub(crate) fn cited_rows(query: &str, ic_allowed: bool) -> Vec<CitedRow> {
         return Vec::new();
     }
     let q = query.trim().to_lowercase();
-    cited_part_ids()
+    builtin_ids()
         .iter()
         .filter_map(|id| {
-            let doc = load_cited_part(id).ok()?;
+            let doc = load_builtin(id).ok()?;
             let hay = format!("{} {} {}", doc.part.mpn, doc.part.manufacturer, doc.part.id)
                 .to_lowercase();
             if !q.is_empty() && !hay.contains(&q) {
@@ -70,7 +70,7 @@ pub(crate) fn cited_rows(query: &str, ic_allowed: bool) -> Vec<CitedRow> {
             let detail = doc
                 .package
                 .iter()
-                .map(|p| p.name.as_str())
+                .map(|p| p.label.as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
             Some(CitedRow {
@@ -102,7 +102,7 @@ impl App {
 
     pub(crate) fn dock_cited_panel(&mut self, ui: &mut egui::Ui, id: &str) {
         let muted = self.muted();
-        let Ok(doc) = load_cited_part(id) else {
+        let Ok(doc) = load_builtin(id) else {
             ui.label(fonts::caption(t!("library.dock.cited.unavailable")).color(muted));
             return;
         };
@@ -113,10 +113,10 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 for pkg in &doc.package {
                     let on = self.dock.cited.package == pkg.id;
-                    let tip = t!("library.dock.cited.package.tip", name = pkg.name);
+                    let tip = t!("library.dock.cited.package.tip", name = pkg.label);
                     if ui
                         .add(
-                            egui::Button::new(&pkg.name)
+                            egui::Button::new(&pkg.label)
                                 .selected(on)
                                 .min_size(egui::Vec2::splat(crate::targets::MIN_TARGET)),
                         )
@@ -129,23 +129,20 @@ impl App {
             });
         });
         let package_id = self.dock.cited.package.clone();
-        let made = generate_cited_part(&doc, &package_id);
+        let made = generate_builtin_part(&doc, &package_id);
         match &made {
             Ok(part) => {
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(t!(
-                            "library.dock.cited.makes",
-                            number = part.part_number
-                        ))
-                        .strong(),
+                        egui::RichText::new(t!("library.dock.cited.makes", number = part.mpn))
+                            .strong(),
                     )
                     .truncate(),
                 );
                 ui.label(
                     fonts::caption(t!(
                         "library.dock.cited.source",
-                        edition = doc.datasheet.edition
+                        edition = doc.datasheet.revision
                     ))
                     .color(muted),
                 );
@@ -178,7 +175,7 @@ impl App {
         ui.add_space(6.0);
     }
 
-    fn dock_cited_place(&mut self, part: pcbcraft_library::GeneratedCitedPart, target: &str) {
+    fn dock_cited_place(&mut self, part: pcbcraft_library::GeneratedBuiltinPart, target: &str) {
         let at = crate::canvas::snap(if target == "board" {
             self.pcb.center
         } else {
@@ -191,8 +188,8 @@ impl App {
                 "position": at,
                 "symbol": part.symbol,
                 "footprint": part.footprint,
-                "notice": t!("library.dock.cited.notice", number = part.part_number),
-                "value": part.part_number,
+                "notice": t!("library.dock.cited.notice", number = part.mpn),
+                "value": part.mpn,
             }),
             sheet,
         );
@@ -218,9 +215,9 @@ mod tests {
         let mut state = CitedState::default();
         state.start("rp2040");
         assert_eq!(state.open_for_test(), Some("rp2040"));
-        let doc = load_cited_part("rp2040")?;
-        let part = generate_cited_part(&doc, &state.package)?;
-        assert_eq!(part.part_number, "RP2040");
+        let doc = load_builtin("rp2040")?;
+        let part = generate_builtin_part(&doc, &state.package)?;
+        assert_eq!(part.mpn, "RP2040");
         assert!(!part.symbol.pins.is_empty());
         Ok(())
     }
