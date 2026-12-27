@@ -4344,6 +4344,21 @@ impl App {
             ui.separator();
             self.import_submenu(ui);
             self.export_submenu(ui);
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.copy_picture"),
+                "",
+                &t!("menu.file.copy_picture.tip"),
+                true,
+                "",
+            )
+            .clicked()
+            {
+                let ctx = ui.ctx().clone();
+                self.copy_plot_to_clipboard(&ctx);
+                ui.close();
+            }
             ui.separator();
             let artifacts = !self.project.artifacts.is_empty();
             if Self::menubar_row(
@@ -8422,6 +8437,35 @@ impl App {
     }
 }
 impl App {
+    fn copy_plot_to_clipboard(&mut self, ctx: &egui::Context) {
+        let view = if matches!(self.tab, Tab::Schematic) {
+            "schematic"
+        } else {
+            "pcb"
+        };
+        let bytes = self
+            .session
+            .lock()
+            .ok()
+            .and_then(|session| pcbcraft_io::preview_png(&session.project, view).ok())
+            .and_then(|bytes| {
+                let mut reader = std::io::Cursor::new(bytes);
+                image::load(&mut reader, image::ImageFormat::Png)
+                    .map(|image| image.into_rgba8())
+                    .ok()
+            });
+        match bytes {
+            Some(image) => {
+                ctx.copy_image(egui::ColorImage::from_rgba_unmultiplied(
+                    [image.width() as usize, image.height() as usize],
+                    image.as_raw(),
+                ));
+                self.message = t!("status.copy_plot_to_clipboard.plot_copied_to_the_clipboard");
+            }
+            None => self.message = t!("status.copy_plot_to_clipboard.copy_failed_no_plot_to"),
+        }
+    }
+
     fn record_icon(&mut self, _id: &str, _rect: Rect) {
         #[cfg(test)]
         self.icon_rects.insert(_id.to_owned(), _rect);
@@ -8908,6 +8952,27 @@ mod tests {
         assert!(
             !saved.contains(&shelf),
             "the forgotten folder is out of the config file"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn copy_plot_renders_the_current_view_for_the_clipboard() -> Result<(), String> {
+        let session =
+            pcbcraft_mcp::shared(pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?);
+        let mut app = App::create(session, Preferences::default(), None, None);
+        app.refresh();
+        let ctx = egui::Context::default();
+        app.copy_plot_to_clipboard(&ctx);
+        assert_eq!(
+            app.message,
+            t!("status.copy_plot_to_clipboard.plot_copied_to_the_clipboard")
+        );
+        app.tab = Tab::Schematic;
+        app.copy_plot_to_clipboard(&ctx);
+        assert_eq!(
+            app.message,
+            t!("status.copy_plot_to_clipboard.plot_copied_to_the_clipboard")
         );
         Ok(())
     }
