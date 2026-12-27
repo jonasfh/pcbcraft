@@ -131,6 +131,16 @@ fn prepare_for_target(app: &mut App, target: &str) {
 }
 
 fn probe_step(id: &str, target: &str, title: &str, body: &str) -> data::Step {
+    probe_step_wait(id, target, None, title, body)
+}
+
+fn probe_step_wait(
+    id: &str,
+    target: &str,
+    wait_for: Option<&str>,
+    title: &str,
+    body: &str,
+) -> data::Step {
     data::Step {
         id: id.into(),
         target: target.into(),
@@ -138,8 +148,61 @@ fn probe_step(id: &str, target: &str, title: &str, body: &str) -> data::Step {
         body: body.into(),
         placement: "bottom".into(),
         condition: None,
-        wait_for: None,
+        wait_for: wait_for.map(str::to_owned),
     }
+}
+
+#[test]
+fn a_newcomer_clicks_the_highlighted_control_while_a_tour_step_is_open() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.change_tab(Tab::Schematic);
+    let target = "shell.tab.layout";
+    app.tours = data::Doc {
+        tour: vec![data::Tour {
+            id: "cutout_click_probe".into(),
+            version: 1,
+            workspace: "schematic".into(),
+            trigger: "manual".into(),
+            steps: vec![probe_step_wait(
+                "layout_tab",
+                target,
+                Some("click:shell.tab.layout"),
+                "tour.card.first_launch.title",
+                "tour.card.first_launch.body",
+            )],
+        }],
+    };
+    app.tour = tour::Controller::new(vec![tour::state::TourMeta {
+        id: "cutout_click_probe".into(),
+        version: 1,
+        trigger: tour::state::Trigger::Manual,
+        workspace: tour::WorkspaceId::Schematic,
+        step_count: 1,
+    }]);
+    app.tour.start_from_menu(
+        &mut app.preferences.tour_progress,
+        "cutout_click_probe",
+        tour::state::MenuAction::Start,
+    );
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "Try it")?,
+        "a wait_for step offers Try it instead of Next"
+    );
+    let anchor_rect = anchor::lookup(&ctx, target)
+        .ok_or_else(|| format!("expected anchor `{target}` while the tour step is open"))?;
+    assert_eq!(app.tab, Tab::Schematic, "the tour starts on Schematic");
+    tap_at(&ctx, &mut app, anchor_rect.center())?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.tab,
+        Tab::Pcb,
+        "a click in the spotlight cutout reaches the highlighted Layout tab"
+    );
+    Ok(())
 }
 
 #[test]
@@ -356,9 +419,10 @@ fn access_tree_has_card_dialog_without_dim_nodes() -> Result<(), String> {
         .ok_or("accesskit should be on in stories")?;
     let title = pcbcraft_text::lookup("tour.card.first_launch.title", &[]);
     let body = pcbcraft_text::lookup("tour.card.first_launch.body", &[]);
-    let dialog = update.nodes.iter().find(|(_, node)| {
-        node.role() == Role::Dialog && node.label() == Some(title.as_str())
-    });
+    let dialog = update
+        .nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::Dialog && node.label() == Some(title.as_str()));
     assert!(dialog.is_some(), "the card is a dialog named `{title}`");
     let description = dialog.ok_or("dialog node missing")?.1.description();
     assert!(

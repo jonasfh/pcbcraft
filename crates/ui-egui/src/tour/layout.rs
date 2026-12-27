@@ -116,10 +116,7 @@ pub(crate) fn glide_hole(from: Rect, to: Rect, progress: f32, reduced_motion: bo
         return to;
     }
     let t = progress.clamp(0.0, 1.0);
-    Rect::from_min_max(
-        from.min.lerp(to.min, t),
-        from.max.lerp(to.max, t),
-    )
+    Rect::from_min_max(from.min.lerp(to.min, t), from.max.lerp(to.max, t))
 }
 
 fn card_above(anchor: Rect, size: Vec2) -> Rect {
@@ -150,7 +147,10 @@ mod tests {
     fn overlay_card_stays_in_window_at_small_size_and_high_scale() -> Result<(), String> {
         let anchor = Rect::from_min_size(Pos2::new(720.0, 520.0), Vec2::new(48.0, 28.0));
         for (name, screen) in [
-            ("800x600", Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
+            (
+                "800x600",
+                Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0)),
+            ),
             (
                 "200% scale",
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0)),

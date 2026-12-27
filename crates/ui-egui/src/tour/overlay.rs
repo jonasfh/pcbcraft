@@ -4,7 +4,8 @@
 //! the control the step names, and a card with the step title, body and the
 //! Back, Skip and Next buttons sits beside the cutout. Clicks on the dim strips
 //! stop on the strips; the cutout has no blocker so the named control stays
-//! usable. Geometry comes from [`super::layout::step_layout`] and the target
+//! usable. Steps with a cutout are not modal; full-screen dim steps use a modal card only.
+//! Geometry comes from [`super::layout::step_layout`] and the target
 //! rectangle from the anchor registry, recomputed every frame so scroll, resize
 //! and scale changes follow.
 //!
@@ -25,11 +26,11 @@
 //! - Let a dim strip click reach the widget underneath it.
 
 use super::data::{Doc, Step, Tour};
-use super::layout::{glide_hole, step_layout, StepLayout};
+use super::layout::{StepLayout, glide_hole, step_layout};
 use super::state::{Controller, TourRecord};
 use egui::{
-    accesskit, Align2, Color32, Context, EventFilter, Id, LayerId, Order, Rect, RichText, Sense,
-    Stroke, StrokeKind, UiKind,
+    Align2, Color32, Context, EventFilter, Id, LayerId, Order, Rect, RichText, Sense, Stroke,
+    StrokeKind, UiKind, accesskit,
 };
 use pcbcraft_text::{lookup, t};
 use std::collections::BTreeMap;
@@ -79,7 +80,7 @@ pub(crate) fn test_shown_hole(ctx: &Context) -> Option<Rect> {
 }
 
 fn reduced_motion(ctx: &Context) -> bool {
-    ctx.style().animation_time <= 0.0
+    ctx.global_style().animation_time <= 0.0
 }
 
 fn animated_hole(ctx: &Context, target: Option<Rect>, tour_id: &str, step: usize) -> Option<Rect> {
@@ -190,15 +191,22 @@ fn paint_card(
         total = tour.steps.len()
     );
     let description = format!("{body} {step_text}");
-    let area = egui::Area::new(CARD_SHELL)
-        .kind(UiKind::Modal)
+    let spotlight_step = layout.hole.is_some();
+    let base = egui::Area::new(CARD_SHELL)
         .order(Order::Foreground)
         .fixed_pos(layout.card.min)
         .pivot(Align2::LEFT_TOP)
         .interactable(true);
+    let area = if spotlight_step {
+        base
+    } else {
+        base.kind(UiKind::Modal)
+    };
     let layer = area.layer();
     area.show(ctx, |ui| {
-        ui.ctx().memory_mut(|m| m.set_modal_layer(layer));
+        if !spotlight_step {
+            ui.ctx().memory_mut(|m| m.set_modal_layer(layer));
+        }
         ui.set_min_size(layout.card.size());
         let shell = ui.interact(ui.max_rect(), CARD_SHELL, Sense::focusable_noninteractive());
         shell.ctx.accesskit_node_builder(shell.id, |node| {
@@ -210,11 +218,7 @@ fn paint_card(
             .fill(ui.style().visuals.window_fill)
             .show(ui, |ui| {
                 ui.set_width(layout.card.width());
-                ui.label(
-                    RichText::new(&title)
-                        .strong()
-                        .color(accent),
-                );
+                ui.label(RichText::new(&title).strong().color(accent));
                 ui.label(&body);
                 ui.add_space(6.0);
                 let counter = ui
@@ -387,7 +391,7 @@ mod tests {
     #[test]
     fn reduced_motion_snaps_the_hole_in_overlay() -> Result<(), String> {
         let ctx = context(true);
-        ctx.style_mut(|s| s.animation_time = 0.0);
+        ctx.global_style_mut(|s| s.animation_time = 0.0);
         let from = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(40.0, 40.0));
         let to = Rect::from_min_size(egui::pos2(120.0, 80.0), egui::vec2(50.0, 50.0));
         frame(&ctx, vec![], |ui| {
