@@ -1,8 +1,9 @@
 //! Pads for packages with leads or terminals: SOT, two row and four side packages, DIP.
 //!
 //! # Rules
-//! - Seen from the top with +y up, pins count counterclockwise from pin 1.
-//! - `dip`, `sot`, `soic`, `tssop`, `ssop` and `msop` have their rows along x and pin 1 bottom left.
+//! - Footprint coordinates are y down. Seen from the top, pins count counterclockwise from pin 1,
+//!   and pin 1 is in the top left quadrant.
+//! - `dip`, `sot`, `soic`, `tssop`, `ssop` and `msop` have their rows left and right, along y.
 //! - `qfp`, `qfn` and `dfn` have pin 1 at the top of the left side.
 //! - Surface mount pads lie along the lead. `row_spacing` is the lead span, tip to tip; 0 picks a typical one.
 //! - Pad sizes do not change with density.
@@ -19,8 +20,8 @@ use pcbcraft_geom::Point;
 
 /// Corner radius ratio of the surface mount pads.
 const CORNER: f64 = 0.25;
-/// Gap from pad 1 to the centre of its silk dot, millimetres.
-const MARK_GAP: f64 = 0.45;
+/// Gap from the body to the centre of the silk dot, millimetres.
+const MARK_GAP: f64 = 0.35;
 /// Smallest copper left between a corner pad and the next side.
 const CORNER_CLEARANCE: f64 = 0.1;
 
@@ -114,7 +115,19 @@ fn slot(i: u32, n: u32, pitch: f64) -> f64 {
     (f64::from(i) - (f64::from(n) - 1.0) / 2.0) * pitch
 }
 
-/// Two horizontal rows, pin 1 bottom left, the second row counting back.
+/// Turn a layout whose rows run along x into one whose rows run along y.
+///
+/// Swapping the axes takes the first row to the left side and the second to the right, both with
+/// pin order running the way the maker drawings show it.
+fn upright(mut pads: Vec<FootprintPad>) -> Vec<FootprintPad> {
+    for pad in &mut pads {
+        pad.position = Point::new(pad.position.y, pad.position.x);
+        pad.size = Point::new(pad.size.y, pad.size.x);
+    }
+    pads
+}
+
+/// Two rows along x, the first at negative y, the second counting back. See [`upright`].
 fn two_rows(per_side: u32, pitch: f64, centres: f64, width: f64, length: f64) -> Vec<FootprintPad> {
     let y = centres / 2.0;
     let bottom = (0..per_side).map(|i| smd(i + 1, slot(i, per_side, pitch), -y, width, length));
@@ -130,15 +143,15 @@ fn two_rows(per_side: u32, pitch: f64, centres: f64, width: f64, length: f64) ->
     bottom.chain(top).collect()
 }
 
-/// Put the silk dot just above pad 1, for packages whose pin 1 is on the left side.
-fn mark_left_pin_one(footprint: &mut FootprintDefinition) {
+/// Put the silk dot outside the body corner by pad 1, for packages whose pin 1 is on the left side.
+///
+/// The dot stays clear of the body outline, so the placed part does not hide it.
+fn mark_left_pin_one(footprint: &mut FootprintDefinition, body_l: f64, body_w: f64) {
     let Some(first) = footprint.pads.first() else {
         return;
     };
-    let mark = Point::new(
-        first.position.x,
-        first.position.y + first.size.y / 2.0 + MARK_GAP,
-    );
+    let top = (first.position.y - first.size.y / 2.0).min(-body_w / 2.0);
+    let mark = Point::new(-(body_l / 2.0 + MARK_GAP), top - MARK_GAP);
     for graphic in &mut footprint.graphics {
         if let Graphic::Circle { center, .. } = graphic {
             *center = mark;
@@ -190,7 +203,7 @@ pub(super) fn sot(
         .map(|((x, y), number)| smd(number, x, y, width, toe.length))
         .collect();
     let name = format!("SOT{count}P{}{}", pitch_mils(pitch), density.suffix());
-    Ok(finish(density, pads, body_l, body_w, name))
+    Ok(finish(density, upright(pads), body_w, body_l, name))
 }
 
 /// Gull wing packages with two rows.
@@ -219,7 +232,7 @@ fn small_outline(
         density.suffix()
     );
     let body_l = f64::from(per_side) * pitch;
-    Ok(finish(density, pads, body_l, body_w, name))
+    Ok(finish(density, upright(pads), body_w, body_l, name))
 }
 
 pub(super) fn soic(
@@ -271,10 +284,10 @@ fn four_sides(
     for number in 0..per_side * 4 {
         let along = slot(number % per_side, per_side, pitch);
         pads.push(match number / per_side {
-            0 => smd(number + 1, -x, -along, long_x, width),
-            1 => smd(number + 1, along, -y, width, long_y),
-            2 => smd(number + 1, x, along, long_x, width),
-            _ => smd(number + 1, -along, y, width, long_y),
+            0 => smd(number + 1, -x, along, long_x, width),
+            1 => smd(number + 1, along, y, width, long_y),
+            2 => smd(number + 1, x, -along, long_x, width),
+            _ => smd(number + 1, -along, -y, width, long_y),
         });
     }
     Ok(pads)
@@ -298,7 +311,7 @@ pub(super) fn qfp(
     let pads = four_sides(count / 4, pitch, centres, width, QFP.length)?;
     let name = format!("QFP{}-{count}{}", pitch_mils(pitch), density.suffix());
     let mut footprint = finish(density, pads, body_l, body_w, name);
-    mark_left_pin_one(&mut footprint);
+    mark_left_pin_one(&mut footprint, body_l, body_w);
     Ok(footprint)
 }
 
@@ -330,7 +343,7 @@ pub(super) fn qfn(
         density.suffix()
     );
     let mut footprint = finish(density, pads, body_l, body_w, name);
-    mark_left_pin_one(&mut footprint);
+    mark_left_pin_one(&mut footprint, body_l, body_w);
     Ok(footprint)
 }
 
@@ -348,12 +361,12 @@ pub(super) fn dfn(
     let body_w = require_finite_positive(params.body_width, "body width")?;
     let width = optional_lead_width(params, pitch * 0.5)?;
     let x = (body_l + DFN.shift) / 2.0;
-    let left = (0..per_side).map(|i| smd(i + 1, -x, -slot(i, per_side, pitch), DFN.length, width));
+    let left = (0..per_side).map(|i| smd(i + 1, -x, slot(i, per_side, pitch), DFN.length, width));
     let right = (0..per_side).map(|i| {
         smd(
             per_side + i + 1,
             x,
-            slot(i, per_side, pitch),
+            -slot(i, per_side, pitch),
             DFN.length,
             width,
         )
@@ -366,7 +379,7 @@ pub(super) fn dfn(
         density.suffix()
     );
     let mut footprint = finish(density, left.chain(right).collect(), body_l, body_w, name);
-    mark_left_pin_one(&mut footprint);
+    mark_left_pin_one(&mut footprint, body_l, body_w);
     Ok(footprint)
 }
 
@@ -409,5 +422,5 @@ pub(super) fn dip(
         density.suffix()
     );
     let body_l = f64::from(per_row) * pitch;
-    Ok(finish(density, pads, body_l, row_spacing, name))
+    Ok(finish(density, upright(pads), row_spacing, body_l, name))
 }

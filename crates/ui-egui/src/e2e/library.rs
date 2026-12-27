@@ -903,7 +903,7 @@ fn a_newcomer_types_the_lead_span_of_an_soic() -> Result<(), String> {
         .and_then(|f| f.pads.iter().find(|p| p.number == "1"))
         .ok_or("the library does not hold pad 1 of the new footprint")?;
     assert!(
-        (first.position.y + 2.8).abs() < 0.005,
+        (first.position.x + 2.8).abs() < 0.005,
         "pad 1 follows the lead span that was typed"
     );
     Ok(())

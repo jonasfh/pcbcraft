@@ -1,7 +1,8 @@
 //! Pad positions and sizes per pin number, against the maker drawings named on each test.
-//! Seen from the top with +y up.
+//! Seen from the top. Footprint coordinates are y down, so negative y is the top.
 use pcbcraft_library::{
-    FootprintDefinition, LandPatternDensity, LandPatternParams, generate_footprint,
+    FootprintDefinition, Graphic, LandPatternDensity, LandPatternParams, check_footprint,
+    generate_footprint,
 };
 
 /// Half a grid step of the generator.
@@ -72,13 +73,13 @@ fn a_dip_counts_along_one_row_and_back_along_the_other() -> Result<(), String> {
         (1.6, 1.6),
         &[
             (-3.81, -3.81),
-            (-1.27, -3.81),
-            (1.27, -3.81),
-            (3.81, -3.81),
-            (3.81, 3.81),
-            (1.27, 3.81),
-            (-1.27, 3.81),
+            (-3.81, -1.27),
+            (-3.81, 1.27),
             (-3.81, 3.81),
+            (3.81, 3.81),
+            (3.81, 1.27),
+            (3.81, -1.27),
+            (3.81, -3.81),
         ],
     )
 }
@@ -89,16 +90,16 @@ fn soic8_matches_the_d0008a_land_pattern() -> Result<(), String> {
     let def = build("soic", 1.27, 8, (4.9, 3.9), 0.0)?;
     pads(
         &def,
-        (0.6, 1.55),
+        (1.55, 0.6),
         &[
-            (-1.905, -2.7),
-            (-0.635, -2.7),
-            (0.635, -2.7),
-            (1.905, -2.7),
-            (1.905, 2.7),
-            (0.635, 2.7),
-            (-0.635, 2.7),
-            (-1.905, 2.7),
+            (-2.7, -1.905),
+            (-2.7, -0.635),
+            (-2.7, 0.635),
+            (-2.7, 1.905),
+            (2.7, 1.905),
+            (2.7, 0.635),
+            (2.7, -0.635),
+            (2.7, -1.905),
         ],
     )
 }
@@ -109,8 +110,8 @@ fn sot23_has_two_pins_below_and_one_above() -> Result<(), String> {
     let def = build("sot", 0.95, 3, (2.9, 1.3), 0.0)?;
     pads(
         &def,
-        (0.6, 1.3),
-        &[(-0.95, -1.05), (0.95, -1.05), (0.0, 1.05)],
+        (1.3, 0.6),
+        &[(-1.05, -0.95), (-1.05, 0.95), (1.05, 0.0)],
     )
 }
 
@@ -120,13 +121,13 @@ fn sot23_5_matches_the_dbv0005a_land_pattern() -> Result<(), String> {
     let def = build("sot", 0.95, 5, (2.9, 1.6), 0.0)?;
     pads(
         &def,
-        (0.6, 1.1),
+        (1.1, 0.6),
         &[
-            (-0.95, -1.3),
-            (0.0, -1.3),
-            (0.95, -1.3),
-            (0.95, 1.3),
-            (-0.95, 1.3),
+            (-1.3, -0.95),
+            (-1.3, 0.0),
+            (-1.3, 0.95),
+            (1.3, 0.95),
+            (1.3, -0.95),
         ],
     )
 }
@@ -137,14 +138,14 @@ fn sot23_6_matches_the_dbv0006a_land_pattern() -> Result<(), String> {
     let def = build("sot", 0.95, 6, (2.9, 1.6), 0.0)?;
     pads(
         &def,
-        (0.6, 1.1),
+        (1.1, 0.6),
         &[
-            (-0.95, -1.3),
-            (0.0, -1.3),
-            (0.95, -1.3),
-            (0.95, 1.3),
-            (0.0, 1.3),
-            (-0.95, 1.3),
+            (-1.3, -0.95),
+            (-1.3, 0.0),
+            (-1.3, 0.95),
+            (1.3, 0.95),
+            (1.3, 0.0),
+            (1.3, -0.95),
         ],
     )
 }
@@ -155,13 +156,13 @@ fn sc70_5_matches_the_dck0005a_land_pattern() -> Result<(), String> {
     let def = build("sot", 0.65, 5, (2.0, 1.25), 0.0)?;
     pads(
         &def,
-        (0.4, 0.95),
+        (0.95, 0.4),
         &[
-            (-0.65, -1.1),
-            (0.0, -1.1),
-            (0.65, -1.1),
-            (0.65, 1.1),
-            (-0.65, 1.1),
+            (-1.1, -0.65),
+            (-1.1, 0.0),
+            (-1.1, 0.65),
+            (1.1, 0.65),
+            (1.1, -0.65),
         ],
     )
 }
@@ -170,28 +171,28 @@ fn sc70_5_matches_the_dck0005a_land_pattern() -> Result<(), String> {
 #[test]
 fn tssop14_matches_the_pw0014a_land_pattern() -> Result<(), String> {
     let def = build("tssop", 0.65, 14, (5.0, 4.4), 0.0)?;
-    pad(&def, "1", (-1.95, -2.9), (0.45, 1.5))?;
-    pad(&def, "7", (1.95, -2.9), (0.45, 1.5))?;
-    pad(&def, "8", (1.95, 2.9), (0.45, 1.5))?;
-    pad(&def, "14", (-1.95, 2.9), (0.45, 1.5))
+    pad(&def, "1", (-2.9, -1.95), (1.5, 0.45))?;
+    pad(&def, "7", (-2.9, 1.95), (1.5, 0.45))?;
+    pad(&def, "8", (2.9, 1.95), (1.5, 0.45))?;
+    pad(&def, "14", (2.9, -1.95), (1.5, 0.45))
 }
 
 /// TI DGK0008A.
 #[test]
 fn msop8_matches_the_dgk0008a_land_pattern() -> Result<(), String> {
     let def = build("msop", 0.65, 8, (3.0, 3.0), 0.0)?;
-    pad(&def, "1", (-0.975, -2.2), (0.45, 1.4))?;
-    pad(&def, "4", (0.975, -2.2), (0.45, 1.4))?;
-    pad(&def, "5", (0.975, 2.2), (0.45, 1.4))?;
-    pad(&def, "8", (-0.975, 2.2), (0.45, 1.4))
+    pad(&def, "1", (-2.2, -0.975), (1.4, 0.45))?;
+    pad(&def, "4", (-2.2, 0.975), (1.4, 0.45))?;
+    pad(&def, "5", (2.2, 0.975), (1.4, 0.45))?;
+    pad(&def, "8", (2.2, -0.975), (1.4, 0.45))
 }
 
 /// TI DB0014A.
 #[test]
 fn ssop14_matches_the_db0014a_land_pattern() -> Result<(), String> {
     let def = build("ssop", 0.65, 14, (6.2, 5.3), 0.0)?;
-    pad(&def, "1", (-1.95, -3.5), (0.45, 1.85))?;
-    pad(&def, "8", (1.95, 3.5), (0.45, 1.85))
+    pad(&def, "1", (-3.5, -1.95), (1.85, 0.45))?;
+    pad(&def, "8", (3.5, 1.95), (1.85, 0.45))
 }
 
 /// ST LQFP48 footprint example, turned so pin 1 is at the top of the left side.
@@ -199,14 +200,14 @@ fn ssop14_matches_the_db0014a_land_pattern() -> Result<(), String> {
 fn lqfp48_matches_the_st_footprint() -> Result<(), String> {
     let def = build("qfp", 0.5, 48, (7.0, 7.0), 9.0)?;
     let (side, end) = ((1.2, 0.3), (0.3, 1.2));
-    pad(&def, "1", (-4.25, 2.75), side)?;
-    pad(&def, "12", (-4.25, -2.75), side)?;
-    pad(&def, "13", (-2.75, -4.25), end)?;
-    pad(&def, "24", (2.75, -4.25), end)?;
-    pad(&def, "25", (4.25, -2.75), side)?;
-    pad(&def, "36", (4.25, 2.75), side)?;
-    pad(&def, "37", (2.75, 4.25), end)?;
-    pad(&def, "48", (-2.75, 4.25), end)
+    pad(&def, "1", (-4.25, -2.75), side)?;
+    pad(&def, "12", (-4.25, 2.75), side)?;
+    pad(&def, "13", (-2.75, 4.25), end)?;
+    pad(&def, "24", (2.75, 4.25), end)?;
+    pad(&def, "25", (4.25, 2.75), side)?;
+    pad(&def, "36", (4.25, -2.75), side)?;
+    pad(&def, "37", (2.75, -4.25), end)?;
+    pad(&def, "48", (-2.75, -4.25), end)
 }
 
 /// TI RHB0032E.
@@ -214,14 +215,14 @@ fn lqfp48_matches_the_st_footprint() -> Result<(), String> {
 fn qfn32_matches_the_rhb0032e_land_pattern() -> Result<(), String> {
     let def = build("qfn", 0.5, 32, (5.0, 5.0), 0.0)?;
     let (side, end) = ((0.6, 0.25), (0.25, 0.6));
-    pad(&def, "1", (-2.4, 1.75), side)?;
-    pad(&def, "8", (-2.4, -1.75), side)?;
-    pad(&def, "9", (-1.75, -2.4), end)?;
-    pad(&def, "16", (1.75, -2.4), end)?;
-    pad(&def, "17", (2.4, -1.75), side)?;
-    pad(&def, "24", (2.4, 1.75), side)?;
-    pad(&def, "25", (1.75, 2.4), end)?;
-    pad(&def, "32", (-1.75, 2.4), end)
+    pad(&def, "1", (-2.4, -1.75), side)?;
+    pad(&def, "8", (-2.4, 1.75), side)?;
+    pad(&def, "9", (-1.75, 2.4), end)?;
+    pad(&def, "16", (1.75, 2.4), end)?;
+    pad(&def, "17", (2.4, 1.75), side)?;
+    pad(&def, "24", (2.4, -1.75), side)?;
+    pad(&def, "25", (1.75, -2.4), end)?;
+    pad(&def, "32", (-1.75, -2.4), end)
 }
 
 /// TI DSG0008A.
@@ -232,14 +233,14 @@ fn dfn8_matches_the_dsg0008a_land_pattern() -> Result<(), String> {
         &def,
         (0.5, 0.25),
         &[
-            (-0.95, 0.75),
-            (-0.95, 0.25),
-            (-0.95, -0.25),
             (-0.95, -0.75),
-            (0.95, -0.75),
-            (0.95, -0.25),
-            (0.95, 0.25),
+            (-0.95, -0.25),
+            (-0.95, 0.25),
+            (-0.95, 0.75),
             (0.95, 0.75),
+            (0.95, 0.25),
+            (0.95, -0.25),
+            (0.95, -0.75),
         ],
     )
 }
@@ -258,6 +259,70 @@ fn pads_of_neighbouring_sides_never_touch() -> Result<(), String> {
                 b.number
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_pin_one_dot_is_not_hidden_under_the_body() -> Result<(), String> {
+    for (family, pitch, count, body) in [
+        ("qfn", 0.5, 32, (5.0, 5.0)),
+        ("qfp", 0.5, 48, (7.0, 7.0)),
+        ("dfn", 0.5, 8, (2.0, 2.0)),
+    ] {
+        let def = build(family, pitch, count, body, 0.0)?;
+        let (at, ink) = def
+            .graphics
+            .iter()
+            .find_map(|graphic| match graphic {
+                Graphic::Circle {
+                    center,
+                    radius,
+                    width,
+                    ..
+                } => Some((*center, radius + width / 2.0)),
+                _ => None,
+            })
+            .ok_or("there is no pin 1 dot")?;
+        assert!(
+            at.x.abs() - ink > body.0 / 2.0 || at.y.abs() - ink > body.1 / 2.0,
+            "{family}: the dot is under the body"
+        );
+        assert!(at.x < 0.0 && at.y < 0.0, "{family}: the dot is by pin 1");
+        for p in &def.pads {
+            let x = ((at.x - p.position.x).abs() - p.size.x / 2.0).max(0.0);
+            let y = ((at.y - p.position.y).abs() - p.size.y / 2.0).max(0.0);
+            assert!(
+                x.hypot(y) - ink >= 0.2,
+                "{family}: the dot crowds pad {}",
+                p.number
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The library check asks for pin 1 and its mark in the top left quadrant.
+#[test]
+fn pin_one_is_where_the_library_check_looks_for_it() -> Result<(), String> {
+    for (family, pitch, count, body) in [
+        ("dip", 2.54, 8, (9.27, 6.35)),
+        ("sot", 0.95, 3, (2.9, 1.3)),
+        ("sot", 0.95, 6, (2.9, 1.6)),
+        ("soic", 1.27, 8, (4.9, 3.9)),
+        ("tssop", 0.65, 14, (5.0, 4.4)),
+        ("ssop", 0.65, 14, (6.2, 5.3)),
+        ("msop", 0.65, 8, (3.0, 3.0)),
+        ("qfp", 0.5, 48, (7.0, 7.0)),
+        ("qfn", 0.5, 32, (5.0, 5.0)),
+        ("dfn", 0.5, 8, (2.0, 2.0)),
+    ] {
+        let def = build(family, pitch, count, body, 0.0)?;
+        let found = check_footprint(&def);
+        assert!(
+            !found.iter().any(|f| f.code.starts_with("lib_pin1")),
+            "{family}: {found:?}"
+        );
     }
     Ok(())
 }
