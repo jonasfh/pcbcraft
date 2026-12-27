@@ -112,6 +112,7 @@ mod sheet_rows;
 mod sheet_shape_tool;
 mod sheet_text_tool;
 mod showcase;
+mod si_findings;
 mod sources;
 mod sourcing_panel;
 mod stack_view;
@@ -1456,6 +1457,8 @@ pub struct App {
     track_width: f64,
     chamfer_size: f64,
     impedance_ui: impedance_panel::ImpedanceUi,
+    /// Last signal-integrity finding opened from the sheet, for overlays and Properties.
+    si_focus: Option<si_findings::SiFocus>,
     stitch_spacing: f64,
     pair_a: Id,
     pair_b: Id,
@@ -2354,6 +2357,7 @@ impl App {
             track_width: 0.25,
             chamfer_size: 0.25,
             impedance_ui: impedance_panel::ImpedanceUi::default(),
+            si_focus: None,
             stitch_spacing: 3.0,
             pair_a: 0,
             pair_b: 0,
@@ -7676,7 +7680,11 @@ impl App {
                                                 json!({"id": id, "at": {"x": mid.0, "y": mid.1}}),
                                             );
                                         }
-                                        self.impedance_section(ui, id, net);
+                                        if self.si_focus.as_ref().is_some_and(|f| f.net == net) {
+                                            self.signal_integrity_track_properties(ui, id, net);
+                                        } else {
+                                            self.impedance_section(ui, id, net);
+                                        }
                                     },
                                 );
                             }

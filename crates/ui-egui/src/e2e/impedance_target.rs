@@ -188,3 +188,139 @@ fn a_newcomer_lists_only_the_signal_integrity_findings() -> Result<(), String> {
     );
     Ok(())
 }
+
+fn board_with_single_ended_impedance_miss(app: &mut App) -> Result<(Id, Id), String> {
+    app.run("project.set_auto_sync", json!({"auto_sync": false}));
+    let sig = app.project.nets.first().ok_or("a net exists")?.id;
+    app.run(
+        "net.set_impedance",
+        json!({"id": sig, "target": 50.0, "tolerance_pct": 10.0}),
+    );
+    app.run(
+        "track.add",
+        json!({"net": sig, "start":{"x":10.0,"y":15.0},"end":{"x":40.0,"y":15.0},"width":0.15,"layer":"F.Cu"}),
+    );
+    app.refresh();
+    let track = app
+        .project
+        .board
+        .tracks
+        .iter()
+        .find(|t| t.net == sig)
+        .ok_or("a track exists")?
+        .id;
+    assert!(
+        pcbcraft_rules::drc(&app.project)
+            .iter()
+            .any(|f| f.code == "impedance_target"),
+        "narrow track misses the target: {}",
+        app.message
+    );
+    Ok((sig, track))
+}
+
+#[test]
+fn a_newcomer_sees_the_signal_integrity_finding_and_its_net_properties() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let (sig, track) = board_with_single_ended_impedance_miss(&mut app)?;
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::open_page(&ctx, &mut app, "Checks")?;
+    app.sheet.group = crate::si_findings::FindingsGroup::SignalIntegrity;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let sample = pcbcraft_rules::drc(&app.project)
+        .into_iter()
+        .find(|f| f.code == "impedance_target")
+        .ok_or("impedance finding exists")?
+        .message;
+    assert!(
+        paints_text(&ctx, &mut app, &sample)?,
+        "signal integrity group lists the finding: {sample}"
+    );
+    app.focus_signal_integrity_finding(&crate::finding_set::Row {
+        key: "drc",
+        code: "impedance_target".into(),
+        message: sample.clone(),
+        objects: vec![track],
+        loudness: crate::finding_set::Loudness::Error,
+        footprint: None,
+        hint: String::new(),
+    });
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.highlight_net,
+        Some(sig),
+        "the finding highlights its net"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, &t!("si.section.impedance"))?,
+        "Properties shows the impedance section: {}",
+        app.message
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "hammerstad-microstrip")?,
+        "Properties shows method text"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_applies_the_suggested_width_to_fix_an_impedance_finding() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let (sig, track) = board_with_single_ended_impedance_miss(&mut app)?;
+    let widths_before: Vec<f64> = app
+        .project
+        .board
+        .tracks
+        .iter()
+        .filter(|t| t.net == sig)
+        .map(|t| t.width)
+        .collect();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.focus_signal_integrity_finding(&crate::finding_set::Row {
+        key: "drc",
+        code: "impedance_target".into(),
+        message: String::new(),
+        objects: vec![track],
+        loudness: crate::finding_set::Loudness::Error,
+        footprint: None,
+        hint: String::new(),
+    });
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let w = pcbcraft_rules::suggested_width(&app.project, track).ok_or("suggested width")?;
+    let label = t!("si.fix_width", width = format!("{w:.2}"));
+    assert!(
+        paints_text(&ctx, &mut app, &label)?,
+        "Properties offers the fix button: {}",
+        app.message
+    );
+    tap_id(&ctx, &mut app, &format!("button:{label}"))?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        pcbcraft_rules::drc(&app.project)
+            .iter()
+            .all(|f| f.code != "impedance_target"),
+        "finding clears after fix: {}",
+        app.message
+    );
+    let widths_after: Vec<f64> = app
+        .project
+        .board
+        .tracks
+        .iter()
+        .filter(|t| t.net == sig)
+        .map(|t| t.width)
+        .collect();
+    assert_ne!(
+        widths_before, widths_after,
+        "track widths change in one command"
+    );
+    Ok(())
+}

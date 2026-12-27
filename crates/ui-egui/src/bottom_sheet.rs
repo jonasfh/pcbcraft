@@ -16,6 +16,7 @@
 
 use super::finding_set::{Counts, FindingSet, Loudness, Row};
 use super::*;
+use pcbcraft_rules::is_signal_integrity;
 
 /// What a row of a finding's right-click menu does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +73,7 @@ pub(crate) enum SeverityFilter {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SheetState {
     pub(crate) filter: SeverityFilter,
+    pub(crate) group: si_findings::FindingsGroup,
 }
 
 impl App {
@@ -177,7 +179,7 @@ impl App {
         let mut index = labels.iter().position(|(t, ..)| *t == current).unwrap_or(0);
         // The tab bar takes the width left after the buttons at the right.
         let right_w = if open && current == SheetTab::Findings {
-            300.0
+            420.0
         } else {
             40.0
         };
@@ -263,6 +265,29 @@ impl App {
                 if let Some(f) = options.get(idx) {
                     self.sheet.filter = *f;
                 }
+                let group_opts = [
+                    si_findings::FindingsGroup::All,
+                    si_findings::FindingsGroup::SignalIntegrity,
+                ];
+                let group_labels: Vec<String> =
+                    group_opts.iter().map(|g| App::si_group_label(*g)).collect();
+                let group_names: Vec<&str> = group_labels.iter().map(String::as_str).collect();
+                let mut group_idx = group_opts
+                    .iter()
+                    .position(|g| *g == self.sheet.group)
+                    .unwrap_or(0);
+                crate::ui_kit::select::select(
+                    ui,
+                    "sheet-group",
+                    &mut group_idx,
+                    &group_names,
+                    &t!("sheet.group.name"),
+                    &t!("sheet.group.tip"),
+                    160.0,
+                );
+                if let Some(g) = group_opts.get(group_idx) {
+                    self.sheet.group = *g;
+                }
             }
         });
     }
@@ -279,7 +304,12 @@ impl App {
     fn sheet_findings(&mut self, ui: &mut egui::Ui, findings: &FindingSet) {
         let filter = self.sheet.filter;
         self.checks_view(ui);
-        let rows: Vec<Row> = findings.visible(filter).cloned().collect();
+        self.si_group_kinds_line(ui);
+        let rows: Vec<Row> = findings
+            .visible(filter)
+            .filter(|r| self.sheet.group.allows(&r.code))
+            .cloned()
+            .collect();
         if findings.counts().total() == 0 {
             empty_state(ui, EMPTY_CHECKS, self.muted());
             ui.label(
@@ -465,6 +495,10 @@ impl App {
             }
             return;
         }
+        if is_signal_integrity(&row.code) {
+            self.focus_signal_integrity_finding(row);
+            return;
+        }
         if let Some(id) = row.objects.first().copied() {
             self.change_tab(if row.key == "erc" || row.key == "peripheral" {
                 Tab::Schematic
@@ -472,6 +506,9 @@ impl App {
                 Tab::Pcb
             });
             self.select(Some(id));
+            if let Some(net) = self.net_for_finding_object(id) {
+                self.highlight_net = Some(net);
+            }
         }
     }
 
