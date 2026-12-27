@@ -78,8 +78,16 @@ pub(crate) fn paint_step_overlay(
     let shown_hole = animated_hole(ctx, layout.hole, &meta.id, index);
     paint_dim(ctx, screen, shown_hole, accent);
     let shown = Shown { tour, step, index };
-    paint_card(ctx, ctrl, progress, &shown, &layout, muted, accent);
+    let spotlight_step = layout.hole.is_some();
+    let modal_layer = paint_card(ctx, ctrl, progress, &shown, &layout, muted, accent);
     handle_keyboard(ctx, ctrl, progress, &step.target);
+    if !spotlight_step {
+        if let Some(layer) = modal_layer {
+            if ctrl.active().is_some() {
+                ctx.memory_mut(|m| m.set_modal_layer(layer));
+            }
+        }
+    }
     true
 }
 
@@ -194,7 +202,7 @@ fn paint_card(
     layout: &StepLayout,
     muted: Color32,
     accent: Color32,
-) {
+) -> Option<LayerId> {
     let Shown { tour, step, index } = *shown;
     let title = lookup(&step.title, &[]);
     let body = lookup(&step.body, &[]);
@@ -217,9 +225,6 @@ fn paint_card(
     };
     let layer = area.layer();
     area.show(ctx, |ui| {
-        if !spotlight_step {
-            ui.ctx().memory_mut(|m| m.set_modal_layer(layer));
-        }
         ui.set_min_size(layout.card.size());
         let shell = ui.interact(
             ui.max_rect(),
@@ -285,6 +290,7 @@ fn paint_card(
                 keep_focus_in_card(ui, &buttons);
             });
     });
+    if spotlight_step { None } else { Some(layer) }
 }
 
 fn keep_focus_in_card(ui: &mut egui::Ui, buttons: &[Id]) {

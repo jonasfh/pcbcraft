@@ -319,6 +319,48 @@ fn tab_and_esc_work_on_a_full_screen_tour_step() -> Result<(), String> {
         !paints_text(&ctx, &mut app, "Step 2 of 3")?,
         "Esc closes the full screen step"
     );
+    let layout_tab =
+        anchor::lookup(&ctx, "shell.tab.layout").ok_or("the Layout tab is an anchor")?;
+    tap_at(&ctx, &mut app, layout_tab.center())?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.tab,
+        Tab::Pcb,
+        "after Esc on a full screen step the shell is clickable again"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_clicks_the_highlighted_control_after_back_from_a_full_screen_step()
+-> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    start_keyboard_probe(&mut app);
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert!(
+        paints_text(&ctx, &mut app, "Step 2 of 3")?,
+        "step two is full screen dim"
+    );
+    key(&ctx, &mut app, egui::Key::ArrowLeft);
+    assert!(
+        paints_text(&ctx, &mut app, "Step 1 of 3")?,
+        "Back returns to the spotlight step"
+    );
+    let target = "shell.tab.layout";
+    let anchor_rect = anchor::lookup(&ctx, target)
+        .ok_or_else(|| format!("expected anchor `{target}` on the spotlight step"))?;
+    assert_eq!(app.tab, Tab::Schematic, "step one starts on Schematic");
+    tap_at(&ctx, &mut app, anchor_rect.center())?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.tab,
+        Tab::Pcb,
+        "after Back from a full screen step the cutout still receives clicks"
+    );
     Ok(())
 }
 
