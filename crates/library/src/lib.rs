@@ -71,6 +71,7 @@ mod validation;
 pub mod wall_clock;
 pub use component_kind::infer_component_kind;
 pub use drop_in_check::{DropInFinding, DropInPart, DropInPin, DropInReport, drop_in_check};
+pub mod builtin_part;
 pub mod connector_catalog;
 pub mod datasheet;
 pub mod datasheet_annotations;
@@ -104,6 +105,11 @@ pub use connector_series_data::{ConnectorSeriesSpec, series_spec};
 pub use connector_series_generate::{
     ConnectorFieldError, ConnectorSeriesOptions, GeneratedConnectorPart, generate_connector_part,
     pin1_position,
+};
+pub use builtin_part::{
+    BuiltinPartCatalog, BuiltinPartDocument, BuiltinPartRow, GeneratedBuiltinPart,
+    builtin_part_ids, generate_builtin_part, load_builtin_part, parse_builtin_part,
+    validate_builtin_part,
 };
 pub use datasheet::{
     DEFAULT_CACHE_CAP_BYTES, DatasheetCache, DatasheetError, DatasheetTransport, FetchAnswer,

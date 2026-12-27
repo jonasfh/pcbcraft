@@ -1,0 +1,392 @@
+[part]
+manufacturer = "Microchip Technology"
+mpn = "ATmega328P"
+description = "8-bit AVR microcontroller, 32 KB flash"
+reference_prefix = "U"
+
+[datasheet]
+url = "https://ww1.microchip.com/downloads/en/DeviceDoc/ATmega48A-PA-88A-PA-168A-PA-328-P-DS-DS40002061B.pdf"
+edition = "DS40002061B"
+figure = "Figure 1-1"
+page = 12
+
+[[package]]
+id = "dip28"
+label = "PDIP-28"
+land_pattern_family = "dip"
+pitch_mm = 2.54
+pin_count = 28
+row_spacing_mm = 7.62
+body_length_mm = 34.8
+body_width_mm = 7.62
+datasheet_page = 12
+
+[[package.pin]]
+number = "1"
+name = "PC6"
+kind = "input"
+datasheet_page = 12
+
+[[package.pin]]
+number = "2"
+name = "PD0"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "3"
+name = "PD1"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "4"
+name = "PD2"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "5"
+name = "PD3"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "6"
+name = "PD4"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "7"
+name = "VCC"
+kind = "power_in"
+datasheet_page = 12
+
+[[package.pin]]
+number = "8"
+name = "GND"
+kind = "power_in"
+datasheet_page = 12
+
+[[package.pin]]
+number = "9"
+name = "PB6"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "10"
+name = "PB7"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "11"
+name = "PD5"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "12"
+name = "PD6"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "13"
+name = "PD7"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "14"
+name = "PB0"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "15"
+name = "PB1"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "16"
+name = "PB2"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "17"
+name = "PB3"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "18"
+name = "PB4"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "19"
+name = "PB5"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "20"
+name = "AVCC"
+kind = "power_in"
+datasheet_page = 12
+
+[[package.pin]]
+number = "21"
+name = "AREF"
+kind = "passive"
+datasheet_page = 12
+
+[[package.pin]]
+number = "22"
+name = "GND"
+kind = "power_in"
+datasheet_page = 12
+
+[[package.pin]]
+number = "23"
+name = "GND"
+kind = "power_in"
+datasheet_page = 12
+
+[[package.pin]]
+number = "24"
+name = "VCC"
+kind = "power_in"
+datasheet_page = 12
+
+[[package.pin]]
+number = "25"
+name = "PC0"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "26"
+name = "PC1"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "27"
+name = "PC2"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "28"
+name = "PC3"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package]]
+id = "tqfp32"
+label = "TQFP-32"
+land_pattern_family = "qfp"
+pitch_mm = 0.8
+pin_count = 32
+body_length_mm = 7.0
+body_width_mm = 7.0
+datasheet_page = 12
+
+[[package.pin]]
+number = "1"
+name = "PC1"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "2"
+name = "PC0"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "3"
+name = "ADC7"
+kind = "analog"
+datasheet_page = 12
+
+[[package.pin]]
+number = "4"
+name = "GND"
+kind = "power_in"
+datasheet_page = 12
+
+[[package.pin]]
+number = "5"
+name = "AREF"
+kind = "passive"
+datasheet_page = 12
+
+[[package.pin]]
+number = "6"
+name = "ADC6"
+kind = "analog"
+datasheet_page = 12
+
+[[package.pin]]
+number = "7"
+name = "AVCC"
+kind = "power_in"
+datasheet_page = 12
+
+[[package.pin]]
+number = "8"
+name = "PB5"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "9"
+name = "PD5"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "10"
+name = "PD6"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "11"
+name = "PD7"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "12"
+name = "PB0"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "13"
+name = "PB1"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "14"
+name = "PB2"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "15"
+name = "PB3"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "16"
+name = "PB4"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "17"
+name = "PD3"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "18"
+name = "PD4"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "19"
+name = "GND"
+kind = "power_in"
+datasheet_page = 12
+
+[[package.pin]]
+number = "20"
+name = "VCC"
+kind = "power_in"
+datasheet_page = 12
+
+[[package.pin]]
+number = "21"
+name = "GND"
+kind = "power_in"
+datasheet_page = 12
+
+[[package.pin]]
+number = "22"
+name = "VCC"
+kind = "power_in"
+datasheet_page = 12
+
+[[package.pin]]
+number = "23"
+name = "PB6"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "24"
+name = "PB7"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "25"
+name = "PD2"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "26"
+name = "PD1"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "27"
+name = "PD0"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "28"
+name = "PC6"
+kind = "input"
+datasheet_page = 12
+
+[[package.pin]]
+number = "29"
+name = "PC5"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "30"
+name = "PC4"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "31"
+name = "PC3"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "32"
+name = "PC2"
+kind = "bidirectional"
+datasheet_page = 12

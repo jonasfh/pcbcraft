@@ -976,6 +976,7 @@ pub fn list_over(
 ) -> Result<Value, String> {
     let (filter, limit, cursor, mut listings) = list_args(args)?;
     listings.extend(pcbcraft_library::connector_catalog::ConnectorCatalog::listings()?);
+    listings.extend(pcbcraft_library::BuiltinPartCatalog::listings()?);
     listings.extend(project.map(project_listings).unwrap_or_default());
     let room = MAX_LISTINGS.saturating_sub(listings.len());
     let (installed, found) = installed_listings(config, roots, room);
