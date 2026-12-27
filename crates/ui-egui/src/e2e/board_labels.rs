@@ -6,15 +6,35 @@ use super::super::*;
 use super::support::*;
 
 fn settle_board_shell(ctx: &egui::Context, app: &mut App) {
+    app.needs_fit = false;
     for _ in 0..4 {
         frame(ctx, app, vec![], egui::Modifiers::NONE);
     }
+    pin_board_view(app, ctx);
 }
 
-fn board_output(app: &mut App, ctx: &egui::Context, zoom: f32) -> egui::FullOutput {
+fn board_output(app: &mut App, ctx: &egui::Context, zoom: f32, center: Point) -> egui::FullOutput {
+    app.pcb.center = center;
     app.pcb.zoom = zoom;
     pin_board_view(app, ctx);
     frame(ctx, app, vec![], egui::Modifiers::NONE)
+}
+
+fn board_canvas_text_height(app: &App, output: &egui::FullOutput, label: &str) -> Option<f32> {
+    let canvas = app.canvas_rect;
+    output.shapes.iter().find_map(|shape| {
+        let egui::Shape::Text(text) = &shape.shape else {
+            return None;
+        };
+        if text.galley.text() != label {
+            return None;
+        }
+        let rect = text_screen_rect(text);
+        if !canvas.intersects(rect) {
+            return None;
+        }
+        Some(text.galley.size().y)
+    })
 }
 
 fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
@@ -99,31 +119,14 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
     );
     app.run("board.sync", json!({}));
     app.change_tab(Tab::Pcb);
-    app.pcb.center = Point::new(20.0, 20.0);
+    let center = Point::new(20.0, 20.0);
+    app.pcb.center = center;
     settle_board_shell(&ctx, &mut app);
-    pin_board_view(&mut app, &ctx);
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let near = board_output(&mut app, &ctx, 18.0);
-    let far = board_output(&mut app, &ctx, 7.0);
-    let near_h = near
-        .shapes
-        .iter()
-        .find_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if text.galley.text() == "R_SCALE" => {
-                Some(text_screen_rect(text).height())
-            }
-            _ => None,
-        })
+    let near = board_output(&mut app, &ctx, 18.0, center);
+    let far = board_output(&mut app, &ctx, 7.0, center);
+    let near_h = board_canvas_text_height(&app, &near, "R_SCALE")
         .ok_or("the reference is not painted at 18")?;
-    let far_h = far
-        .shapes
-        .iter()
-        .find_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if text.galley.text() == "R_SCALE" => {
-                Some(text_screen_rect(text).height())
-            }
-            _ => None,
-        })
+    let far_h = board_canvas_text_height(&app, &far, "R_SCALE")
         .ok_or("the reference is not painted at 7")?;
     assert!(
         near_h > far_h * 1.3,
@@ -139,8 +142,8 @@ fn a_newcomer_sees_no_label_collisions_on_dense_board() -> Result<(), String> {
     let ctx = egui::Context::default();
     fill_dense_board(&mut app)?;
     settle_board_shell(&ctx, &mut app);
-    pin_board_view(&mut app, &ctx);
-    let output = board_output(&mut app, &ctx, 12.0);
+    let center = Point::new(14.0, 12.0);
+    let output = board_output(&mut app, &ctx, 12.0, center);
     let refs = board_reference_shapes(&app, &output);
     assert!(
         refs.len() >= 55,
@@ -159,8 +162,8 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     let ctx = egui::Context::default();
     fill_dense_board(&mut app)?;
     settle_board_shell(&ctx, &mut app);
-    pin_board_view(&mut app, &ctx);
-    let output = board_output(&mut app, &ctx, 12.0);
+    let center = Point::new(14.0, 12.0);
+    let output = board_output(&mut app, &ctx, 12.0, center);
     let canvas = app.canvas_rect;
     let values: Vec<_> = output
         .shapes

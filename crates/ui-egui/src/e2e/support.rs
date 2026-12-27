@@ -310,7 +310,18 @@ pub(crate) fn frame(
 /// Stop the board canvas from auto-fitting so a test can keep a chosen zoom and pan.
 pub(crate) fn pin_board_view(app: &mut App, ctx: &egui::Context) {
     app.needs_fit = false;
-    ctx.data_mut(|d| d.remove_temp::<(i32, i32)>(egui::Id::new(("auto-fit", true))));
+    let fit_key = egui::Id::new(("auto-fit", true));
+    let rect = app.canvas_rect;
+    ctx.data_mut(|d| {
+        if rect.width() > 40.0 && rect.height() > 40.0 {
+            d.insert_temp(
+                fit_key,
+                (rect.width().round() as i32, rect.height().round() as i32),
+            );
+        } else {
+            d.remove_temp::<(i32, i32)>(fit_key);
+        }
+    });
 }
 
 /// One frame at an explicit window size. [`frame`] keeps 1440 by 940 unless
