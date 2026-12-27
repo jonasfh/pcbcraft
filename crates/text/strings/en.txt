@@ -4373,7 +4373,7 @@ webfs.exported = Downloaded {format}.
 webfs.export_unavailable = {format} cannot be downloaded from the browser yet.
 webfs.drop.title = Drop file here
 webfs.drop.hint = Drop a design (.pcbcraft) or PDF here to open it.
-webfs.drop.hint.with_library = Drop a design (.pcbcraft), PDF, or symbol or footprint file here.
+webfs.drop.hint.with_library = Drop a design (.pcbcraft), PDF, or part file (symbol or footprint) here.
 
 # project_status.rs footer
 status.project.name.tip = The project you are working on.
