@@ -84,7 +84,10 @@ fn side_point(points: &[Point], arcs: &[Option<Point>], i: usize) -> Point {
 /// Every handle of a cut-out and where it sits.
 pub(crate) fn handles(cut: &Cutout) -> Vec<(CutoutHandle, Point)> {
     if let Some((center, radius)) = cut.as_circle() {
-        return vec![(CutoutHandle::Radius, Point::new(center.x + radius, center.y))];
+        return vec![(
+            CutoutHandle::Radius,
+            Point::new(center.x + radius, center.y),
+        )];
     }
     let (points, arcs) = cut.edges();
     let corners = points
@@ -324,15 +327,31 @@ impl App {
         ui.label(t!("cutout.shape"));
         ui.horizontal_wrapped(|ui| {
             for (kind, label, tip) in [
-                (CutoutKind::Circle, t!("cutout.circle"), t!("cutout.circle.tip")),
+                (
+                    CutoutKind::Circle,
+                    t!("cutout.circle"),
+                    t!("cutout.circle.tip"),
+                ),
                 (
                     CutoutKind::Rectangle,
                     t!("cutout.rectangle"),
                     t!("cutout.rectangle.tip"),
                 ),
-                (CutoutKind::Rounded, t!("cutout.rounded"), t!("cutout.rounded.tip")),
-                (CutoutKind::Ellipse, t!("cutout.ellipse"), t!("cutout.ellipse.tip")),
-                (CutoutKind::Polygon, t!("cutout.polygon"), t!("cutout.polygon.tip")),
+                (
+                    CutoutKind::Rounded,
+                    t!("cutout.rounded"),
+                    t!("cutout.rounded.tip"),
+                ),
+                (
+                    CutoutKind::Ellipse,
+                    t!("cutout.ellipse"),
+                    t!("cutout.ellipse.tip"),
+                ),
+                (
+                    CutoutKind::Polygon,
+                    t!("cutout.polygon"),
+                    t!("cutout.polygon.tip"),
+                ),
                 (CutoutKind::Ell, t!("cutout.ell"), t!("cutout.ell.tip")),
                 (
                     CutoutKind::Chamfered,
@@ -384,7 +403,14 @@ impl App {
 
     /// Size, side and corner actions of the selected cut-out.
     pub(crate) fn cutout_properties(&mut self, ui: &mut egui::Ui, id: Id) {
-        let Some(cut) = self.project.board.cutouts.iter().find(|c| c.id == id).cloned() else {
+        let Some(cut) = self
+            .project
+            .board
+            .cutouts
+            .iter()
+            .find(|c| c.id == id)
+            .cloned()
+        else {
             return;
         };
         if self.cutout_ui.size_of.as_ref() != Some(&cut) {
@@ -400,20 +426,21 @@ impl App {
             &t!("cutout.section"),
             &t!("cutout.section.tip"),
             |ui| {
-                let size = |ui: &mut egui::Ui, label: String, tip: String, value: &mut f64, name: &str| {
-                    ui.horizontal(|ui| {
-                        ui.label(label);
-                        ui.add(crate::number_entry::localized_active(
-                            egui::DragValue::new(value)
-                                .speed(0.1)
-                                .range(0.1..=2000.0)
-                                .suffix(format!(" {}", t!("unit.mm"))),
-                            3,
-                        ))
-                        .on_hover_text(tip)
-                        .named(name);
-                    });
-                };
+                let size =
+                    |ui: &mut egui::Ui, label: String, tip: String, value: &mut f64, name: &str| {
+                        ui.horizontal(|ui| {
+                            ui.label(label);
+                            ui.add(crate::number_entry::localized_active(
+                                egui::DragValue::new(value)
+                                    .speed(0.1)
+                                    .range(0.1..=2000.0)
+                                    .suffix(format!(" {}", t!("unit.mm"))),
+                                3,
+                            ))
+                            .on_hover_text(tip)
+                            .named(name);
+                        });
+                    };
                 if cut.as_circle().is_some() {
                     size(
                         ui,
@@ -458,10 +485,7 @@ impl App {
                             .clicked()
                         {
                             self.cutout_ui.picked = None;
-                            self.run(
-                                "board.cutout.remove_point",
-                                json!({"id":id,"index":index}),
-                            );
+                            self.run("board.cutout.remove_point", json!({"id":id,"index":index}));
                         }
                     }
                     Some(CutoutHandle::Side(segment)) => {
@@ -486,14 +510,13 @@ impl App {
                                 .on_hover_text(t!("cutout.straighten.tip"))
                                 .clicked()
                         {
-                            self.run(
-                                "board.cutout.set_arc",
-                                json!({"id":id,"segment":segment}),
-                            );
+                            self.run("board.cutout.set_arc", json!({"id":id,"segment":segment}));
                         }
                     }
                     Some(CutoutHandle::Radius) | None => {
-                        ui.label(crate::fonts::caption(t!("cutout.handles_hint")).color(self.muted()));
+                        ui.label(
+                            crate::fonts::caption(t!("cutout.handles_hint")).color(self.muted()),
+                        );
                     }
                 }
             },
@@ -529,4 +552,3 @@ impl App {
         }
     }
 }
-

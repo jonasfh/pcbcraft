@@ -45,7 +45,9 @@ fn spans(app: &App, lo: (f64, f64), hi: (f64, f64)) -> Result<(), String> {
     if gap < 0.6 {
         Ok(())
     } else {
-        Err(format!("the cut spans {a:?} to {b:?}, not {lo:?} to {hi:?}"))
+        Err(format!(
+            "the cut spans {a:?} to {b:?}, not {lo:?} to {hi:?}"
+        ))
     }
 }
 
@@ -122,6 +124,9 @@ fn a_newcomer_turns_a_drawn_box_into_a_cutout() -> Result<(), String> {
     authoring::tests::tap(&ctx, &mut app, "Cut out this shape")?;
     frame(&ctx, &mut app, vec![], Modifiers::NONE);
     spans(&app, (12.0, 8.0), (24.0, 18.0))?;
-    assert!(app.project.graphics.is_empty(), "the drawing became the cut");
+    assert!(
+        app.project.graphics.is_empty(),
+        "the drawing became the cut"
+    );
     Ok(())
 }
