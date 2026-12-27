@@ -2343,7 +2343,11 @@ impl App {
         };
         // The old checks page is gone; embedded launchers still pass "checks" here.
         let open_findings_sheet = tab == Some("checks");
-        let tab = if open_findings_sheet { Some("pcb") } else { tab };
+        let tab = if open_findings_sheet {
+            Some("pcb")
+        } else {
+            tab
+        };
         let mut app = Self {
             session,
             assistant: assistant::State::default(),
