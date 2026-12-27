@@ -353,7 +353,7 @@ fn depth_band_schedule(sh: usize, sw: usize, band_threads: Option<usize>) -> (us
     }
     #[cfg(target_arch = "wasm32")]
     {
-        return (sh, 1);
+        (sh, 1)
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -367,12 +367,44 @@ fn depth_band_schedule(sh: usize, sw: usize, band_threads: Option<usize>) -> (us
     }
 }
 
+#[cfg(test)]
+static DEPTH_PARALLEL_BANDS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+static RASTER_PARALLEL_STAGES: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+fn test_depth_parallel_band_count() -> usize {
+    use std::sync::atomic::Ordering;
+    DEPTH_PARALLEL_BANDS.load(Ordering::SeqCst)
+}
+
+#[cfg(test)]
+fn test_raster_parallel_stage_count() -> usize {
+    use std::sync::atomic::Ordering;
+    RASTER_PARALLEL_STAGES.load(Ordering::SeqCst)
+}
+
+#[cfg(test)]
+fn test_reset_parallel_render_hooks() {
+    use std::sync::atomic::Ordering;
+    DEPTH_PARALLEL_BANDS.store(0, Ordering::SeqCst);
+    RASTER_PARALLEL_STAGES.store(0, Ordering::SeqCst);
+}
+
 /// Run `work` in parallel: the global rayon pool by default, or a cached pool when capped.
 #[cfg(not(target_arch = "wasm32"))]
 fn run_raster_parallel<R: Send>(band_threads: Option<usize>, work: impl FnOnce() -> R + Send) -> R {
     let threads = raster_threads(band_threads);
     if threads <= 1 {
         return work();
+    }
+    #[cfg(test)]
+    {
+        use std::sync::atomic::Ordering;
+        RASTER_PARALLEL_STAGES.fetch_add(1, Ordering::Relaxed);
     }
     let Some(cap) = raster_thread_cap(band_threads) else {
         return work();
@@ -789,48 +821,59 @@ fn raster_depth(
     table: &mut Vec<(u32, F3)>,
 ) {
     let planned = collect_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, table);
-    let (band_h, bands) = depth_band_schedule(sh, sw, band_threads);
+    let bands = depth_band_schedule(sh, sw, band_threads).1;
     if bands <= 1 {
         raster_depth_tris(&planned, sw, depth, ids, flags, 0, sh);
         return;
     }
-    #[cfg(target_arch = "wasm32")]
-    {
-        raster_depth_tris(&planned, sw, depth, ids, flags, 0, sh);
-    }
     #[cfg(not(target_arch = "wasm32"))]
-    {
-        use rayon::prelude::*;
-        let band_px = band_h * sw;
-        if band_px == 0 {
-            raster_depth_tris(&planned, sw, depth, ids, flags, 0, sh);
-            return;
-        }
-        run_raster_parallel(band_threads, || {
-            depth
-                .par_chunks_mut(band_px)
-                .zip(ids.par_chunks_mut(band_px))
-                .zip(flags.par_chunks_mut(band_px))
-                .enumerate()
-                .for_each(|(bi, ((depth_band, ids_band), flags_band))| {
-                    let y0 = bi * band_h;
-                    if y0 >= sh {
-                        return;
-                    }
-                    let y1 = (y0 + band_h).min(sh);
-                    let len = (y1 - y0) * sw;
-                    raster_depth_tris(
-                        &planned,
-                        sw,
-                        &mut depth_band[..len],
-                        &mut ids_band[..len],
-                        &mut flags_band[..len],
-                        y0,
-                        y1,
-                    );
-                });
-        });
+    raster_depth_parallel_bands(&planned, sh, sw, band_threads, depth, ids, flags);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn raster_depth_parallel_bands(
+    planned: &[DepthTri],
+    sh: usize,
+    sw: usize,
+    band_threads: Option<usize>,
+    depth: &mut [f32],
+    ids: &mut [u32],
+    flags: &mut [u8],
+) {
+    use rayon::prelude::*;
+    use std::sync::atomic::Ordering;
+    let (band_h, _) = depth_band_schedule(sh, sw, band_threads);
+    let band_px = band_h * sw;
+    if band_px == 0 {
+        raster_depth_tris(planned, sw, depth, ids, flags, 0, sh);
+        return;
     }
+    run_raster_parallel(band_threads, || {
+        depth
+            .par_chunks_mut(band_px)
+            .zip(ids.par_chunks_mut(band_px))
+            .zip(flags.par_chunks_mut(band_px))
+            .enumerate()
+            .for_each(|(bi, ((depth_band, ids_band), flags_band))| {
+                let y0 = bi * band_h;
+                if y0 >= sh {
+                    return;
+                }
+                let y1 = (y0 + band_h).min(sh);
+                let len = (y1 - y0) * sw;
+                #[cfg(test)]
+                DEPTH_PARALLEL_BANDS.fetch_add(1, Ordering::Relaxed);
+                raster_depth_tris(
+                    planned,
+                    sw,
+                    &mut depth_band[..len],
+                    &mut ids_band[..len],
+                    &mut flags_band[..len],
+                    y0,
+                    y1,
+                );
+            });
+    });
 }
 
 /// Draw the mesh at `w` by `h` pixels.
@@ -1260,6 +1303,31 @@ mod mark_tests {
                 "row shading must see more than one worker when the bench cap is four"
             );
         }
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn capped_render_runs_parallel_depth_bands_and_shading() -> Result<(), String> {
+        test_reset_parallel_render_hooks();
+        let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
+        let basis = View3d::default().basis();
+        let look = Look {
+            gold: false,
+            selected: None,
+            ss: 2,
+            mask: MASK_SRGB,
+            silk: SILK_SRGB,
+        };
+        let _ = render(&mesh, &basis, 200, 150, &look, Some(4));
+        assert!(
+            test_depth_parallel_band_count() > 1,
+            "the capped depth pass must raster more than one band in parallel"
+        );
+        assert!(
+            test_raster_parallel_stage_count() >= 2,
+            "depth and row shading must both enter the parallel raster pool when capped"
+        );
+        Ok(())
     }
 
     #[test]
