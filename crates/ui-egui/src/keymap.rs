@@ -41,6 +41,10 @@ pub enum KeyAction {
     ToggleAssistant,
     MinimapPeek,
     RulesAndChecks,
+    NudgeLeft,
+    NudgeRight,
+    NudgeUp,
+    NudgeDown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -555,6 +559,58 @@ const SPECS: &[ActionSpec] = &[
             alt: false,
         }),
     },
+    ActionSpec {
+        action: KeyAction::NudgeLeft,
+        label: "Nudge the selection left",
+        tooltip: "Move every selected object one grid step to the left.",
+        context: ShortcutContext::Anywhere,
+        rebindable: true,
+        default_chord: Some(KeyChord {
+            key: Key::ArrowLeft,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        }),
+    },
+    ActionSpec {
+        action: KeyAction::NudgeRight,
+        label: "Nudge the selection right",
+        tooltip: "Move every selected object one grid step to the right.",
+        context: ShortcutContext::Anywhere,
+        rebindable: true,
+        default_chord: Some(KeyChord {
+            key: Key::ArrowRight,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        }),
+    },
+    ActionSpec {
+        action: KeyAction::NudgeUp,
+        label: "Nudge the selection up",
+        tooltip: "Move every selected object one grid step up.",
+        context: ShortcutContext::Anywhere,
+        rebindable: true,
+        default_chord: Some(KeyChord {
+            key: Key::ArrowUp,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        }),
+    },
+    ActionSpec {
+        action: KeyAction::NudgeDown,
+        label: "Nudge the selection down",
+        tooltip: "Move every selected object one grid step down.",
+        context: ShortcutContext::Anywhere,
+        rebindable: true,
+        default_chord: Some(KeyChord {
+            key: Key::ArrowDown,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        }),
+    },
 ];
 
 const GESTURE_ROWS: &[(&str, &str, &str)] = &[
@@ -617,6 +673,8 @@ fn chord_key_name(key: Key, shift: bool) -> &'static str {
         Key::Slash if !shift => "?",
         Key::ArrowUp => "Up",
         Key::ArrowDown => "Down",
+        Key::ArrowLeft => "Left",
+        Key::ArrowRight => "Right",
         Key::OpenBracket => "[",
         Key::CloseBracket => "]",
         Key::Period => ".",

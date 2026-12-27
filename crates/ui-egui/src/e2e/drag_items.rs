@@ -68,6 +68,14 @@ fn undo(app: &mut App) -> Result<(), String> {
 
 /// Drag from `grab` and check that `anchor` went with the pointer, and that
 /// one undo puts it back.
+fn joins(points: &[Point], a: Point, b: Point) -> bool {
+    let ends = [points.first().copied(), points.last().copied()];
+    [a, b].iter().all(|q| {
+        ends.iter()
+            .any(|e| e.is_some_and(|e| e.distance(*q) < 0.05))
+    })
+}
+
 fn dragged(
     ctx: &egui::Context,
     app: &mut App,
@@ -323,13 +331,120 @@ fn a_newcomer_nudges_a_mounting_hole_with_an_arrow_key() -> Result<(), String> {
             json!({"position":pt(20.0, 15.0),"diameter":3.2}),
         )],
     )?;
+    let was = app.project.board.holes.first().map(|h| h.position);
     let at = screen_of(&app, pt(20.0, 15.0));
     click(&ctx, &mut app, at, Modifiers::NONE);
     key(&ctx, &mut app, egui::Key::ArrowRight);
-    assert_ne!(
+    let now = app
+        .project
+        .board
+        .holes
+        .first()
+        .map(|h| h.position)
+        .ok_or("the hole should remain")?;
+    let want = pt(20.5, 15.0);
+    assert!(
+        now.distance(want) < 0.05,
+        "moved from {was:?} to {now:?}, wanted {want:?}: {}",
+        app.message
+    );
+    undo(&mut app)?;
+    assert_eq!(
         app.project.board.holes.first().map(|h| h.position),
-        Some(pt(20.0, 15.0)),
-        "{}",
+        was,
+        "one undo puts it back"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_drags_a_port_and_its_wire_follows() -> Result<(), String> {
+    let sda = net_id("SDA")?;
+    let anchor = pt(10.0, 15.0);
+    let port_at = pt(20.0, 15.0);
+    let (mut app, ctx) = bench(
+        Tab::Schematic,
+        &[
+            net("SDA"),
+            (
+                "schematic.place_port",
+                json!({"name":"SDA","net":sda,"sheet":0,"position":port_at}),
+            ),
+        ],
+    )?;
+    let port = app
+        .project
+        .ports
+        .first()
+        .ok_or_else(|| format!("the port should exist: {}", app.message))?;
+    app.run(
+        "wire.place",
+        json!({"points":[anchor, port.position],"net":sda}),
+    );
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    let wire_id = app
+        .project
+        .drawn_wires
+        .last()
+        .map(|w| w.id)
+        .ok_or_else(|| format!("a wire should exist: {}", app.message))?;
+    dragged(&ctx, &mut app, port_at, |p| p.ports.first().map(|q| q.position))?;
+    let port_now = app
+        .project
+        .ports
+        .first()
+        .map(|p| p.position)
+        .ok_or("the port should remain")?;
+    let points = app
+        .project
+        .drawn_wires
+        .iter()
+        .find(|w| w.id == wire_id)
+        .map(|w| w.points.clone())
+        .ok_or("the wire should remain")?;
+    assert!(
+        joins(&points, anchor, port_now),
+        "the wire should stay on the anchor and the port: {points:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_moves_two_shapes_and_is_told_why_the_locked_one_stayed() -> Result<(), String> {
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[
+            (
+                "board.cutout.add",
+                json!({"center":pt(14.0, 15.0),"radius":2.0}),
+            ),
+            (
+                "board.cutout.add",
+                json!({"center":pt(24.0, 15.0),"radius":2.0}),
+            ),
+        ],
+    )?;
+    let locked = app.project.board.cutouts[0].id;
+    let free = app.project.board.cutouts[1].id;
+    app.run("object.set_locked", json!({"id":locked,"locked":true}));
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    app.selected = Some(free);
+    app.edit.extra = vec![locked];
+    app.move_selection(3.0, 0.0);
+    let locked_center = app.project.board.cutouts[0].center;
+    let free_center = app.project.board.cutouts[1].center;
+    assert!(
+        free_center.distance(pt(27.0, 15.0)) < 0.8,
+        "the unlocked cut-out should move: {:?}",
+        free_center
+    );
+    assert!(
+        locked_center.distance(pt(14.0, 15.0)) < 0.8,
+        "the locked cut-out stays put"
+    );
+    assert!(
+        app.message.contains("locked") || app.message.contains("1"),
+        "the status should explain the locked one stayed: {}",
         app.message
     );
     Ok(())

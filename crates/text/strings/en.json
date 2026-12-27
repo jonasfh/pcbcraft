@@ -1124,6 +1124,7 @@
   "dialogs.tool_call.operation_failed": "operation failed",
   "status.shift_click.a_selection_holds_at_most": "A selection holds at most {MAX_SELECTED} objects",
   "status.move_selection.moved_moved_objects_together": "Moved {moved} objects together",
+  "status.move_selection.moved_left_stayed": "Moved {moved}; {stayed} stayed ({reason})",
   "status.delete_selection.deleted_len_objects": "Deleted {len} objects",
   "status.duplicate_selection.select_a_part_to_duplicate": "Select a part to duplicate",
   "status.duplicate_selection.duplicated_count_parts": "Duplicated {count} parts",

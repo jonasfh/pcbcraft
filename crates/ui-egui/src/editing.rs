@@ -13,6 +13,8 @@ pub(super) const MAX_SELECTED: usize = 64;
 const MEASURE_SNAP: f64 = 10.0;
 /// How far each repeated paste steps away from the copied objects, in mm.
 const PASTE_STEP: f64 = 5.0;
+/// One arrow-key nudge step on the design grid, in mm.
+const NUDGE_STEP: f64 = 0.5;
 
 /// Everything the editing gestures remember between frames.
 #[derive(Default)]
@@ -415,28 +417,38 @@ impl App {
         }
     }
 
-    /// The commands that slide the selection by (dx, dy), leaving out objects
-    /// that refuse, such as locked ones.
-    fn selection_moves(&self, dx: f64, dy: f64) -> Vec<pcbcraft_engine::Command> {
+    /// The commands that slide the selection by (dx, dy), and why any member
+    /// was left out, such as a lock.
+    fn selection_moves(
+        &self,
+        dx: f64,
+        dy: f64,
+    ) -> (
+        Vec<pcbcraft_engine::Command>,
+        Option<String>,
+    ) {
         let Ok(session) = self.session.lock() else {
-            return vec![];
+            return (vec![], None);
         };
-        self.with_group_members(self.selection())
-            .into_iter()
-            .filter_map(|id| {
-                let (command, params) = if let Some(c) = self.project.component(id) {
-                    let to = Point::new(c.position.x + dx, c.position.y + dy);
-                    ("component.move", json!({"id":id,"position":to}))
-                } else {
-                    ("object.nudge", json!({"id":id,"dx":dx,"dy":dy}))
-                };
-                session.peek(command, params.clone()).ok()?;
-                Some(pcbcraft_engine::Command {
+        let mut commands = Vec::new();
+        let mut refused: Option<String> = None;
+        for id in self.with_group_members(self.selection()) {
+            let (command, params) = if let Some(c) = self.project.component(id) {
+                let to = Point::new(c.position.x + dx, c.position.y + dy);
+                ("component.move", json!({"id":id,"position":to}))
+            } else {
+                ("object.nudge", json!({"id":id,"dx":dx,"dy":dy}))
+            };
+            match session.peek(command, params.clone()) {
+                Ok(_) => commands.push(pcbcraft_engine::Command {
                     command: command.into(),
                     params,
-                })
-            })
-            .collect()
+                }),
+                Err(err) if refused.is_none() => refused = Some(err.to_string()),
+                Err(_) => {}
+            }
+        }
+        (commands, refused)
     }
 
     /// The commands a drag of `id` to `at` runs when the pointer lets go.
@@ -445,7 +457,7 @@ impl App {
         if (self.selection().len() > 1 || self.with_group_members(vec![id]).len() > 1)
             && let Some(origin) = self.drag_origin(id)
         {
-            return self.selection_moves(at.x - origin.x, at.y - origin.y);
+            return self.selection_moves(at.x - origin.x, at.y - origin.y).0;
         }
         if !part {
             let Some(origin) = self.drag_origin(id) else {
@@ -489,10 +501,13 @@ impl App {
             return None;
         }
         let session = self.session.lock().ok()?;
-        let view = commands
-            .chunks(128)
-            .next()
-            .and_then(|some| session.preview(some).ok())?;
+        let mut applied = Vec::new();
+        let mut view = None;
+        for chunk in commands.chunks(128) {
+            applied.extend_from_slice(chunk);
+            view = session.preview(&applied).ok();
+        }
+        let view = view?;
         drop(session);
         self.drag_cache = Some((self.revision, id, at, view.clone()));
         Some(view)
@@ -503,16 +518,62 @@ impl App {
         if dx == 0.0 && dy == 0.0 {
             return;
         }
-        let commands = self.selection_moves(dx, dy);
+        let (commands, refused) = self.selection_moves(dx, dy);
         let moved = commands.len();
+        if moved == 0 {
+            if let Some(reason) = refused {
+                self.message = reason;
+            }
+            return;
+        }
         // One batch holds at most 128 commands.
         if !commands.chunks(128).all(|some| self.run_together(some)) {
             return;
         }
-        self.message = t!(
-            "status.move_selection.moved_moved_objects_together",
-            moved = moved
-        );
+        let asked = self.with_group_members(self.selection()).len();
+        if asked > moved {
+            self.message = t!(
+                "status.move_selection.moved_left_stayed",
+                moved = moved,
+                stayed = asked - moved,
+                reason = refused.as_deref().unwrap_or("")
+            );
+        } else {
+            self.message = t!(
+                "status.move_selection.moved_moved_objects_together",
+                moved = moved
+            );
+        }
+    }
+
+    /// Move the selection one grid step with an arrow key when the canvas has focus.
+    fn nudge_selection_arrow(&mut self, dx: f64, dy: f64) {
+        if !matches!(self.tab, Tab::Schematic | Tab::Pcb) || self.minimap.key_held {
+            return;
+        }
+        if self.selection().is_empty() {
+            self.select_hover();
+        }
+        if self.selection().is_empty() {
+            return;
+        }
+        self.move_selection(dx, dy);
+    }
+
+    pub(super) fn nudge_selection_left(&mut self) {
+        self.nudge_selection_arrow(-NUDGE_STEP, 0.0);
+    }
+
+    pub(super) fn nudge_selection_right(&mut self) {
+        self.nudge_selection_arrow(NUDGE_STEP, 0.0);
+    }
+
+    pub(super) fn nudge_selection_up(&mut self) {
+        self.nudge_selection_arrow(0.0, NUDGE_STEP);
+    }
+
+    pub(super) fn nudge_selection_down(&mut self) {
+        self.nudge_selection_arrow(0.0, -NUDGE_STEP);
     }
 
     /// Delete every selected object.
