@@ -1,7 +1,7 @@
 //! Stories for cloud open, share invites and read-only saves.
 
 use super::super::{App, Preferences};
-use super::support::{TallScope, frame, tap_named_holding, type_into};
+use super::support::{TallScope, frame, paints_text, tap_named_holding, type_into};
 use crate::cloud::{
     Account, CloudBackend, Event, Fault, Job, Post, open_entry, save, start, status,
 };
@@ -189,24 +189,29 @@ fn pumped(app: &mut App, ctx: &egui::Context) {
 }
 
 fn wait_for_shared_on_open(app: &mut App, ctx: &egui::Context) -> Result<(), String> {
-    app.show_files(crate::files_home::Page::Open);
-    app.cloud_browse = true;
+    app.home_open = true;
+    app.cloud_browse = false;
+    crate::authoring::tests::tap(ctx, app, "Browse cloud files")?;
     for _ in 0..30 {
         pumped(app, ctx);
         let shared = status(app)["shared"]
             .as_array()
             .ok_or("shared list missing")?;
-        if shared.iter().any(|row| {
+        let invite_row = shared.iter().any(|row| {
             row["writable"].as_bool() == Some(false)
                 && row["sharedBy"].as_str() == Some("Owner")
                 && row["name"]
                     .as_str()
                     .is_some_and(|name| name.contains("design"))
-        }) {
+        });
+        if invite_row && paints_text(ctx, app, "design.pcbcraft")? {
             return Ok(());
         }
     }
-    Err("the invited person should see the shared design on Open after sharing".into())
+    Err(
+        "the invited person should see the shared design on the start-screen cloud Open page after sharing"
+            .into(),
+    )
 }
 
 fn share_recipient_field() -> &'static str {
