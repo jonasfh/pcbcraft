@@ -24,7 +24,7 @@ fn placing_two_header_pinout_choices_keeps_both_symbols_and_footprints() -> Resu
     assert_ne!(linear.name, reverse.name);
 
     let mut session = Session::default();
-    let place = |part: &pcbcraft_library::GeneratedHeader| -> Result<(), String> {
+    let mut place = |part: &pcbcraft_library::GeneratedHeader| -> Result<(), String> {
         session
             .execute(
                 "part.place",
