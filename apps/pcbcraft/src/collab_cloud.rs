@@ -102,8 +102,7 @@ impl CloudBackend for DesktopCloud {
                 }
                 Err(event) => post.send(*event),
             });
-        if let Err(e) = started {
-            eprintln!("cloud worker did not start: {e}");
+        if started.is_err() {
             spare.send(unstarted);
         }
     }

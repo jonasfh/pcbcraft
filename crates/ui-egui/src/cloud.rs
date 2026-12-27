@@ -167,11 +167,14 @@ impl App {
 
     /// Account badge when a service is wired, else whoever shares the room.
     pub(crate) fn cloud_title_bar(&mut self, ui: &mut egui::Ui) {
-        if self.cloud.available() {
-            who(self, ui);
-        } else if self.presence_bar.shared() {
-            crate::presence_bar::show_presence(ui, &mut self.presence_bar);
-        }
+        ui.horizontal(|ui| {
+            if self.cloud.available() {
+                who(self, ui);
+            }
+            if self.presence_bar.shared() {
+                crate::presence_bar::show_presence(ui, &mut self.presence_bar);
+            }
+        });
     }
 }
 

@@ -18,9 +18,24 @@ fn sample_bytes() -> Result<Vec<u8>, String> {
     )
 }
 
-/// The fake service: what was asked of it, and the grants the share side stored.
+/// The fake service: jobs it ran and shared rows only its SharedWithMe handler reads.
 #[derive(Clone, Default)]
-struct CloudLog(Arc<Mutex<Vec<Job>>>, Arc<Mutex<Vec<Share>>>);
+struct CloudLog {
+    jobs: Arc<Mutex<Vec<Job>>>,
+    server_shares: Arc<Mutex<Vec<Entry>>>,
+}
+
+impl CloudLog {
+    fn push_share_on_server(&self, target: &ShareTarget) {
+        let path = match target {
+            ShareTarget::Email(addr) => format!("/shared/for-{addr}/design.pcbcraft"),
+            _ => "/shared/design.pcbcraft".to_owned(),
+        };
+        if let Ok(mut list) = self.server_shares.lock() {
+            list.push(entry(&path, false, Some("Owner")));
+        }
+    }
+}
 
 impl CloudBackend for CloudLog {
     fn submit(&self, job: Job, post: Post) {
@@ -42,13 +57,11 @@ impl CloudBackend for CloudLog {
                 path: String::new(),
                 entries: Ok(vec![entry("/mine/owned.pcbcraft", true, None)]),
             }),
-            // Nothing is shared until a grant is stored.
             Job::SharedWithMe => Some(Event::Shared(Ok(
-                if self.1.lock().is_ok_and(|grants| !grants.is_empty()) {
-                    vec![entry("/shared/design.pcbcraft", false, Some("Owner"))]
-                } else {
-                    Vec::new()
-                },
+                self.server_shares
+                    .lock()
+                    .map(|rows| rows.clone())
+                    .unwrap_or_default(),
             ))),
             Job::Read { entry, into } => Some(Event::Read {
                 entry: entry.clone(),
@@ -57,7 +70,7 @@ impl CloudBackend for CloudLog {
             }),
             _ => None,
         };
-        if let Ok(mut log) = self.0.lock() {
+        if let Ok(mut log) = self.jobs.lock() {
             log.push(job);
         }
         if let Some(event) = answer {
@@ -82,10 +95,21 @@ fn entry(path: &str, writable: bool, shared_by: Option<&str>) -> Entry {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct ShareLog {
     seen: Arc<Mutex<Vec<Request>>>,
     access: Arc<Mutex<Vec<Share>>>,
+    server: CloudLog,
+}
+
+impl ShareLog {
+    fn new(server: CloudLog) -> ShareLog {
+        ShareLog {
+            seen: Arc::default(),
+            access: Arc::default(),
+            server,
+        }
+    }
 }
 
 impl ShareBackend for ShareLog {
@@ -117,7 +141,7 @@ impl ShareBackend for ShareLog {
                     failed: vec![],
                 });
                 if let Ok(mut list) = self.access.lock() {
-                    for target in grant.targets {
+                    for target in &grant.targets {
                         let id = format!("share-{}", list.len() + 1);
                         list.push(Share {
                             id,
@@ -128,6 +152,7 @@ impl ShareBackend for ShareLog {
                             note: grant.note.clone(),
                             created: None,
                         });
+                        self.server.push_share_on_server(target);
                     }
                 }
             }
@@ -136,7 +161,7 @@ impl ShareBackend for ShareLog {
     }
 }
 
-fn app_with_cloud() -> Result<(App, egui::Context, ShareLog), String> {
+fn app_with_cloud() -> Result<(App, egui::Context, ShareLog, CloudLog), String> {
     let _tall = TallScope::enter();
     let shared =
         pcbcraft_mcp::shared(pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?);
@@ -149,15 +174,15 @@ fn app_with_cloud() -> Result<(App, egui::Context, ShareLog), String> {
         None,
         None,
     );
-    let share = ShareLog::default();
-    app.cloud
-        .connect(CloudLog(Arc::default(), share.access.clone()));
+    let cloud = CloudLog::default();
+    let share = ShareLog::new(cloud.clone());
+    app.cloud.connect(cloud.clone());
     app.share.connect(share.clone());
     start(&mut app);
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     crate::fonts::install(&ctx);
-    Ok((app, ctx, share))
+    Ok((app, ctx, share, cloud))
 }
 
 fn pumped(app: &mut App, ctx: &egui::Context) {
@@ -191,7 +216,7 @@ fn share_recipient_field() -> &'static str {
 
 #[test]
 fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), String> {
-    let (mut app, ctx, share) = app_with_cloud()?;
+    let (mut app, ctx, share, cloud) = app_with_cloud()?;
     let mine = entry("/mine/owned.pcbcraft", true, None);
     open_entry(&mut app, mine, None);
     for _ in 0..4 {
@@ -230,13 +255,36 @@ fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), Stri
     }
     drop(requests);
     wait_for_shared_on_open(&mut app, &ctx)?;
+    let jobs = cloud
+        .jobs
+        .lock()
+        .map_err(|_| "cloud job log unavailable".to_string())?;
+    if !jobs.iter().any(|job| matches!(job, Job::SharedWithMe)) {
+        return Err("Open should ask the service for Shared with me after sharing".into());
+    }
+    if cloud
+        .server_shares
+        .lock()
+        .is_ok_and(|rows| rows.is_empty())
+    {
+        return Err("SharedWithMe should list rows the grant stored on the service".into());
+    }
+    let shared_rows = status(&app)["shared"]
+        .as_array()
+        .ok_or("shared list missing after pump")?;
+    if shared_rows.iter().any(|row| {
+        row["name"].as_str() == Some("owned.pcbcraft") && row["writable"].as_bool() == Some(true)
+    }) {
+        return Err("Shared with me should list the invite, not the owner's copy".into());
+    }
+    drop(jobs);
     crate::authoring::tests::tap(&ctx, &mut app, "design.pcbcraft")?;
     Ok(())
 }
 
 #[test]
 fn a_read_only_shared_design_saves_as_a_copy() -> Result<(), String> {
-    let (mut app, ctx, _share) = app_with_cloud()?;
+    let (mut app, ctx, _share, _cloud) = app_with_cloud()?;
     let theirs = entry("/shared/team.pcbcraft", false, Some("Owner"));
     open_entry(&mut app, theirs, None);
     pumped(&mut app, &ctx);
