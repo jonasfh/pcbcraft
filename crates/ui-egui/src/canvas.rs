@@ -71,7 +71,7 @@ pub(crate) fn symbol_outline(c: &Component, camera: Camera, rect: Rect) -> (Rect
     (drawn, bounds.expand(OUTLINE_MARGIN))
 }
 mod board_art;
-mod context;
+pub(crate) mod context;
 pub(crate) mod gestures;
 pub(crate) mod ghost;
 mod layer_shapes;
@@ -789,6 +789,16 @@ impl App {
         } else {
             self.schematic
         };
+        // When side docks step aside for reflow, fit again so schematic labels stay inside.
+        let reflow_key = egui::Id::new("reflow-window-width");
+        let window_w = ui.ctx().content_rect().width().round() as i32;
+        let last_window_w: Option<i32> = ui.ctx().data(|d| d.get_temp(reflow_key));
+        if last_window_w.is_some_and(|last| {
+            !crate::aside::is_narrow(last as f32) && crate::aside::is_narrow(window_w as f32)
+        }) {
+            self.needs_fit = true;
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(reflow_key, window_w));
         // The window and the asides settle over the first frames, so an
         // automatic fit follows the canvas size until the user moves the view.
         let fit_key = egui::Id::new(("auto-fit", self.tab == Tab::Pcb));
@@ -2086,7 +2096,7 @@ impl App {
     fn open_canvas_menu(&mut self, screen: Pos2, pos: Point, zoom: f32) {
         let kind = self.canvas_menu_target(pos, zoom);
         match &kind {
-            CanvasMenuKind::Empty => self.select(None),
+            CanvasMenuKind::Empty => {}
             CanvasMenuKind::Pin(pin) => {
                 self.select(Some(pin.component));
                 self.load_properties();
