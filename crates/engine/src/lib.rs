@@ -31456,7 +31456,10 @@ mod tests {
         let profile = include_str!("../profiles/usb2.toml");
         let preview = s.profile_preview(&json!({"text": profile}))?;
         assert_eq!(preview["id"], "usb2");
-        assert!(s.profile_preview(&json!({"text": profile, "id": "usb2"})).is_err());
+        assert!(
+            s.profile_preview(&json!({"text": profile, "id": "usb2"}))
+                .is_err()
+        );
         Ok(())
     }
 

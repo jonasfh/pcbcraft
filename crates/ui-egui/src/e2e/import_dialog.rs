@@ -29,11 +29,14 @@ const SCHEMATIC: &[u8] =
 const MACHINE: &[u8] =
     include_bytes!("../../../io/tests/fixtures/machine-profiles/commarker-b6-mopa.toml");
 
+/// Files the "user" will choose: names and bytes.
+type Staged = Rc<RefCell<Vec<(String, Vec<u8>)>>>;
+
 /// The browser's provider: files reach the app only once it asks for a picker.
 #[derive(Clone, Default)]
 struct Shared {
     host: Rc<RefCell<MemHost>>,
-    staged: Rc<RefCell<Vec<(String, Vec<u8>)>>>,
+    staged: Staged,
     /// The file endings each picker was asked to offer.
     asked: Rc<RefCell<Vec<String>>>,
 }
@@ -167,14 +170,26 @@ fn a_newcomer_imports_a_schematic_sheet_in_the_browser() -> Result<(), String> {
 #[test]
 fn a_newcomer_imports_a_symbol_library_file_in_the_browser() -> Result<(), String> {
     let (app, _) = pick_and_import("Symbol library file", "parts.kicad_sym", SYMBOL)?;
-    assert!(app.project.library.symbols.iter().any(|s| s.name == "Pick_S"));
+    assert!(
+        app.project
+            .library
+            .symbols
+            .iter()
+            .any(|s| s.name == "Pick_S")
+    );
     Ok(())
 }
 
 #[test]
 fn a_newcomer_imports_a_footprint_file_in_the_browser() -> Result<(), String> {
     let (app, _) = pick_and_import("Footprint file", "Pick_R.kicad_mod", FOOTPRINT)?;
-    assert!(app.project.library.footprints.iter().any(|f| f.name == "Pick_R"));
+    assert!(
+        app.project
+            .library
+            .footprints
+            .iter()
+            .any(|f| f.name == "Pick_R")
+    );
     Ok(())
 }
 

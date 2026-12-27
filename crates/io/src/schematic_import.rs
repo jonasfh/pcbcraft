@@ -353,10 +353,9 @@ impl ImportCtx {
         if sheetfile.is_empty() || sheetfile.len() > 256 {
             return Err("sheet file reference is out of range".into());
         }
-        let base = self
-            .base
-            .as_deref()
-            .ok_or_else(|| "this schematic has sub-sheets, which a single chosen file does not carry".to_string())?;
+        let base = self.base.as_deref().ok_or_else(|| {
+            "this schematic has sub-sheets, which a single chosen file does not carry".to_string()
+        })?;
         let path = base
             .parent()
             .unwrap_or_else(|| Path::new("."))
