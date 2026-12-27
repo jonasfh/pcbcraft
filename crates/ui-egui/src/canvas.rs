@@ -115,11 +115,11 @@ fn board_part_label_anchors(
 }
 
 /// Bounding rectangles of pads in screen space for label clearance.
-fn footprint_pad_screen_rects(
+fn footprint_pad_obstacles(
     f: &pcbcraft_doc::Footprint,
     camera: Camera,
     rect: Rect,
-) -> Vec<Rect> {
+) -> Vec<board_labels::PadObstacle> {
     f.pads
         .iter()
         .filter_map(|pad| {
@@ -132,9 +132,21 @@ fn footprint_pad_screen_rects(
             for q in outline {
                 bounds = bounds.union(Rect::from_center_size(q, Vec2::ZERO));
             }
-            (bounds.width() > 0.0 && bounds.height() > 0.0).then(|| bounds.expand(1.0))
+            let through = pad.drill_capsule().is_some();
+            (bounds.width() > 0.0 && bounds.height() > 0.0).then_some(board_labels::PadObstacle {
+                rect: bounds.expand(1.0),
+                through,
+            })
         })
         .collect()
+}
+
+fn courtyard_screen_bounds(boxes: &(Vec<Pos2>, Vec<Pos2>)) -> Rect {
+    let mut bounds = Rect::NOTHING;
+    for q in &boxes.1 {
+        bounds = bounds.union(Rect::from_center_size(*q, Vec2::ZERO));
+    }
+    bounds
 }
 
 mod board_art;
@@ -3086,7 +3098,8 @@ impl App {
             }
         }
         let label_gap = edge_gap_px(camera.zoom);
-        let footprint_pad_rects: Vec<(Id, Layer, Vec<Rect>)> = p
+        let label_view = rect.expand(160.0);
+        let footprint_pad_rects: Vec<(Id, Layer, Vec<board_labels::PadObstacle>)> = p
             .board
             .footprints
             .iter()
@@ -3095,8 +3108,22 @@ impl App {
                 (
                     f.id,
                     self.mount_layer(f),
-                    footprint_pad_screen_rects(f, camera, rect),
+                    footprint_pad_obstacles(f, camera, rect),
                 )
+            })
+            .collect();
+        let neighbour_bodies: Vec<board_labels::NeighbourBody> = p
+            .board
+            .footprints
+            .iter()
+            .filter(|f| self.part_shown(f))
+            .filter_map(|f| {
+                let boxes = Self::footprint_boxes(f, rect, camera)?;
+                Some(board_labels::NeighbourBody {
+                    footprint_id: f.id,
+                    mount_side: self.mount_layer(f),
+                    rect: courtyard_screen_bounds(&boxes),
+                })
             })
             .collect();
         let mut label_work: Vec<board_labels::PartLabelDraft> = Vec::new();
@@ -3112,6 +3139,9 @@ impl App {
             let boxes = Self::footprint_boxes(f, rect, camera);
             let (ref_natural, val_natural) =
                 board_part_label_anchors(f, p, boxes.as_ref(), camera, rect, label_gap);
+            if !label_view.contains(ref_natural) && !label_view.contains(val_natural) {
+                continue;
+            }
             label_work.push(board_labels::PartLabelDraft {
                 footprint_id: f.id,
                 mount_side: self.mount_layer(f),
@@ -3122,8 +3152,21 @@ impl App {
             });
         }
         label_work.sort_by_key(|draft| draft.footprint_id);
-        let label_plans =
-            board_labels::layout_part_labels(&label_work, &footprint_pad_rects, camera.zoom);
+        let zoom = camera.zoom;
+        let mut measure = |text: &str, slot: board_labels::LabelSlot, role: TextRole| {
+            let galley = painter.layout_no_wrap(
+                text.to_owned(),
+                role_font(role, zoom),
+                Color32::PLACEHOLDER,
+            );
+            slot.align.anchor_size(slot.at, galley.size()).expand(1.0)
+        };
+        let label_plans = board_labels::layout_part_labels(
+            &label_work,
+            &footprint_pad_rects,
+            &neighbour_bodies,
+            &mut measure,
+        );
         let label_plan: std::collections::HashMap<Id, board_labels::PartLabelPlan> = label_work
             .into_iter()
             .zip(label_plans)

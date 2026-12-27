@@ -136,7 +136,7 @@ fn references_overlap(shapes: &[(String, Rect)]) -> Option<(String, String)> {
     None
 }
 
-fn painted_resistor_values(app: &App, output: &egui::FullOutput) -> Vec<String> {
+fn painted_resistor_values(app: &App, output: &egui::FullOutput) -> Vec<(String, Rect)> {
     let canvas = app.canvas_rect;
     output
         .shapes
@@ -148,11 +148,22 @@ fn painted_resistor_values(app: &App, output: &egui::FullOutput) -> Vec<String> 
                     && body.strip_suffix('R').is_some_and(|digits| {
                         !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
                     }))
-                .then(|| body.to_owned())
+                .then(|| (body.to_owned(), text_screen_rect(text)))
             }
             _ => None,
         })
         .collect()
+}
+
+fn painted_values_overlap(values: &[(String, Rect)]) -> Option<(String, String)> {
+    for i in 0..values.len() {
+        for j in (i + 1)..values.len() {
+            if values[i].1.intersects(values[j].1) {
+                return Some((values[i].0.clone(), values[j].0.clone()));
+            }
+        }
+    }
+    None
 }
 
 fn place_hidden_value_board(app: &mut App) -> Result<Point, String> {
@@ -237,11 +248,19 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
     let far = board_output(&mut app, &ctx, 7.0, center);
     let gap_near = reference_gap_above_courtyard(&app, &near, &footprint, "R_SCALE")?;
     let gap_far = reference_gap_above_courtyard(&app, &far, &footprint, "R_SCALE")?;
-    let font_gap_near = crate::canvas::edge_gap_px(18.0);
-    let font_gap_far = crate::canvas::edge_gap_px(7.0);
+    let anchor_near = crate::canvas::edge_gap_px(18.0);
+    let anchor_far = crate::canvas::edge_gap_px(7.0);
     assert!(
-        gap_near > gap_far + (font_gap_near - font_gap_far) * 0.5,
-        "the reference keeps more air above the courtyard when zoomed in: {gap_near} vs {gap_far} (font gaps {font_gap_near} vs {font_gap_far})"
+        anchor_near > anchor_far,
+        "the layout gap grows with zoom: {anchor_near} vs {anchor_far}"
+    );
+    assert!(
+        (gap_near - anchor_near).abs() < 3.0,
+        "zoom 18 keeps the painted gap near the layout anchor gap: painted {gap_near} anchor {anchor_near}"
+    );
+    assert!(
+        (gap_far - anchor_far).abs() < 3.0,
+        "zoom 7 keeps the painted gap near the layout anchor gap: painted {gap_far} anchor {anchor_far}"
     );
     Ok(())
 }
@@ -279,14 +298,21 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     let output = board_output(&mut app, &ctx, 20.0, center);
     let values = painted_resistor_values(&app, &output);
     assert!(
-        values.iter().any(|value| value == "1R"),
+        values.iter().any(|(value, _)| value == "1R"),
         "the first stacked value paints: got {:?}",
-        values
+        values.iter().map(|(v, _)| v).collect::<Vec<_>>()
     );
-    assert!(
-        values.len() < 6,
+    assert_eq!(
+        values.len(),
+        1,
         "only the first stacked value paints; extra values must hide: got {:?}",
-        values
+        values.iter().map(|(v, _)| v).collect::<Vec<_>>()
+    );
+    let overlap = painted_values_overlap(&values);
+    assert!(
+        overlap.is_none(),
+        "painted values must not overlap each other: {:?}",
+        overlap
     );
     Ok(())
 }

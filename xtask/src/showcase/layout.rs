@@ -1,5 +1,7 @@
 //! Showcase part placement by block, plus a reference and value label audit.
 //! The audit flags overlap with another label, a part or the board edge without opening the app.
+//! Offsets here are fixed at the fitted-board scale only; zoom-scaled gaps, nudging, and hidden
+//! values live in `crates/ui-egui/src/canvas/board_labels.rs` and its e2e stories.
 //!
 //! # Rules
 //! - Coordinates are millimetres from the top-left corner of the board.
@@ -8,7 +10,7 @@
 //!
 //! # Dependencies
 //! - xtask/src/showcase/design.rs
-//! - crates/ui-egui/src/canvas.rs (label offsets, mirrored by the constants below)
+//! - crates/ui-egui/src/canvas/board_labels.rs (runtime label layout; this audit is approximate)
 //!
 //! # Do not
 //! - Move a part after routing has started.
