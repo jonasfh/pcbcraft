@@ -63,7 +63,7 @@ fn row_status(
             .and_then(Value::as_array)
             .map(|a| a.iter().filter_map(Value::as_u64).collect::<Vec<_>>())
             .unwrap_or_default();
-        if !objects.iter().any(|id| *id == mcu_id) {
+        if !objects.contains(&mcu_id) {
             continue;
         }
         if !message_mentions_pin(message, pin) {

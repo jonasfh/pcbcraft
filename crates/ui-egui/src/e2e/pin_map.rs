@@ -224,9 +224,10 @@ fn a_newcomer_is_told_a_pin_cannot_do_the_function_it_was_given() -> Result<(), 
         .flatten()
         .find(|f| f.get("code").and_then(Value::as_str) == Some("peripheral_invalid_function"))
         .and_then(|f| f.get("message").and_then(Value::as_str))
+        .map(|s| s.to_string())
         .ok_or("the invalid function finding is listed")?;
     assert!(
-        paints_text(&ctx, &mut app, message)?,
+        paints_text(&ctx, &mut app, &message)?,
         "the Findings sheet shows the invalid function: {message}"
     );
     Ok(())
