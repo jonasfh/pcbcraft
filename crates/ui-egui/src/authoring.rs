@@ -77,7 +77,7 @@ pub(super) enum Draft {
 /// - Pin and Pad tools auto-advance to Select after placement.
 ///
 /// # Dependencies
-/// - crates/text/strings/en.txt (tool tooltip string keys)
+/// - crates/text/strings/en.json (tool tooltip string keys)
 pub(super) enum LibraryTool {
     #[default]
     Select,
@@ -296,7 +296,7 @@ pub(super) fn new_footprint() -> FootprintDefinition {
 /// - Words come from the text catalog; unknown shapes show as stored.
 ///
 /// # Dependencies
-/// - `crates/text/strings/en.txt` keys `library.library_editor.shape_*`.
+/// - `crates/text/strings/en.json` keys `library.library_editor.shape_*`.
 ///
 /// # Do not
 /// - Change the stored shape names; the library and the writers match them.
@@ -328,19 +328,23 @@ fn pad_shape_label(shape: &str) -> String {
 /// - Save from here; the footprint editor's save button validates.
 fn pad_shape_controls(ui: &mut egui::Ui, pad: &mut FootprintPad) {
     let before = pad.shape.clone();
-    egui::ComboBox::from_id_salt("pad-shape")
-        .selected_text(pad_shape_label(&pad.shape))
-        .show_ui(ui, |ui| {
-            for shape in ["circle", "rect", "oval", "roundrect", "chamfered", "custom"] {
-                let tip = match shape {
-                    "chamfered" => t!("library.library_editor.shape_chamfered.tip"),
-                    "custom" => t!("library.library_editor.shape_custom.tip"),
-                    _ => t!("library.library_editor.copper_outline_of_the_pad.tip"),
-                };
-                ui.selectable_value(&mut pad.shape, shape.into(), pad_shape_label(shape))
-                    .on_hover_text(tip);
-            }
-        });
+    crate::a11y::name_combo(
+        &egui::ComboBox::from_id_salt("pad-shape")
+            .selected_text(pad_shape_label(&pad.shape))
+            .show_ui(ui, |ui| {
+                for shape in ["circle", "rect", "oval", "roundrect", "chamfered", "custom"] {
+                    let tip = match shape {
+                        "chamfered" => t!("library.library_editor.shape_chamfered.tip"),
+                        "custom" => t!("library.library_editor.shape_custom.tip"),
+                        _ => t!("library.library_editor.copper_outline_of_the_pad.tip"),
+                    };
+                    ui.selectable_value(&mut pad.shape, shape.into(), pad_shape_label(shape))
+                        .on_hover_text(tip);
+                }
+            })
+            .response,
+        &t!("library.library_editor.pad_shape"),
+    );
     if before != pad.shape {
         if pad.shape == "chamfered" && pad.chamfer.is_none() {
             pad.chamfer = Some(PadChamfer {
@@ -1506,7 +1510,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/library_workspace/mod.rs (`Page::Edit`)
-    /// - crates/text/strings/en.txt (library.library_workspaces string keys)
+    /// - crates/text/strings/en.json (library.library_workspaces string keys)
     ///
     /// # Do not
     /// - Draw the editor here; the Edit page owns it.
@@ -1808,7 +1812,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/authoring.rs (library_editor_canvas, footprint_wizard)
-    /// - crates/text/strings/en.txt (library.editor string keys)
+    /// - crates/text/strings/en.json (library.editor string keys)
     ///
     /// # Do not
     /// - Change the save flow without updating the tool call names.
