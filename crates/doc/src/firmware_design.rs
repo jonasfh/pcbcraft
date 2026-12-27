@@ -130,8 +130,12 @@ fn is_table_header_line(line: &str) -> bool {
     if trimmed.is_empty() || !trimmed.starts_with('[') {
         return false;
     }
-    trimmed.ends_with(']')
-        && trimmed
+    let header_part = trimmed
+        .split_once('#')
+        .map(|(before, _)| before.trim())
+        .unwrap_or(trimmed);
+    header_part.ends_with(']')
+        && header_part
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || "[]_-".contains(ch))
 }
@@ -395,6 +399,28 @@ mod tests {
         assert_eq!(
             patch_tail, orig_tail,
             "tables after the last assignment block should be byte-identical"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn assignment_fix_stops_at_table_header_with_trailing_comment() -> Result<(), String> {
+        let original = "[[assignment]]\npin = \"PB15\"\nfunction = \"SPI2_MOSI\"\n\n[[gyro]]\ndriver = \"BMI270\"\nspi = \"SPI1\"\n\n[[serial]] # debug port\nport = 0\ntx = \"PA9\"\nrx = \"PA10\"\n";
+        let serial_marker = "[[serial]] # debug port";
+        let orig_tail = &original[original
+            .find(serial_marker)
+            .ok_or("fixture needs serial table with comment")?..];
+        let patched = apply_assignment_fix_to_text(original, "PB15", "SPI2_MOSI", Some("PA8"))?;
+        let patch_tail = &patched[patched
+            .find(serial_marker)
+            .ok_or("patched design should keep serial table")?..];
+        assert_eq!(
+            patch_tail, orig_tail,
+            "the serial table after a commented header should be byte-identical"
+        );
+        assert!(
+            patched.contains("pin = \"PA8\""),
+            "the assignment pin should update"
         );
         Ok(())
     }
