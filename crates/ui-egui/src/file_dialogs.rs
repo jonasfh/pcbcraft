@@ -34,8 +34,6 @@ pub(crate) const RECENT_MAX: usize = 5;
 const PREVIEW_ROWS: usize = 8;
 /// Width of the format list when it sits beside the detail column.
 const FILE_DIALOG_LIST_WIDTH: f32 = 220.0;
-/// Space between the list and detail columns, including the separator.
-const FILE_DIALOG_COLUMN_GAP: f32 = 25.0;
 /// Narrowest detail column that still fits the path field and wrapped tips.
 pub(crate) const FILE_DIALOG_MIN_DETAIL_WIDTH: f32 = 160.0;
 
@@ -43,6 +41,7 @@ pub(crate) const FILE_DIALOG_MIN_DETAIL_WIDTH: f32 = 160.0;
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct FileDialogLayoutProbe {
     pub stacked: bool,
+    pub inner_width: f32,
     pub detail_width: f32,
     pub path: Option<egui::Rect>,
     pub primary: Option<egui::Rect>,
@@ -53,8 +52,19 @@ pub(crate) fn file_dialog_probe_key() -> egui::Id {
     egui::Id::new("file-dialog-layout-probe")
 }
 
-fn file_dialog_stack_panels(inner: f32) -> bool {
-    inner < FILE_DIALOG_LIST_WIDTH + FILE_DIALOG_COLUMN_GAP + FILE_DIALOG_MIN_DETAIL_WIDTH
+/// When `inner` is below this width, the list stacks above the detail column.
+fn file_dialog_stack_panels(inner: f32, item_spacing: f32) -> bool {
+    let gutter = 12.0 + 12.0 + 1.0 + item_spacing;
+    inner < FILE_DIALOG_LIST_WIDTH + gutter + FILE_DIALOG_MIN_DETAIL_WIDTH
+}
+
+fn note_file_dialog_inner(ctx: &egui::Context, inner_width: f32) {
+    ctx.data_mut(|d| {
+        let mut probe: FileDialogLayoutProbe =
+            d.get_temp(file_dialog_probe_key()).unwrap_or_default();
+        probe.inner_width = inner_width;
+        d.insert_temp(file_dialog_probe_key(), probe);
+    });
 }
 
 fn note_file_dialog_layout(ctx: &egui::Context, stacked: bool, detail_width: f32) {
@@ -539,36 +549,32 @@ impl App {
                 ui.ctx()
                     .data_mut(|d| d.remove_temp::<FileDialogLayoutProbe>(file_dialog_probe_key()));
                 let inner = ui.available_width();
-                let stacked = file_dialog_stack_panels(inner);
+                note_file_dialog_inner(ui.ctx(), inner);
+                let item_spacing = ui.spacing().item_spacing.x;
+                let stacked = file_dialog_stack_panels(inner, item_spacing);
                 let list_w = if stacked {
                     inner
                 } else {
                     inner.min(FILE_DIALOG_LIST_WIDTH)
                 };
-                let detail_w = if stacked {
-                    inner
-                } else {
-                    (inner - list_w - FILE_DIALOG_COLUMN_GAP).max(0.0)
-                };
                 let scroll_h = (ctx.content_rect().height() - 170.0).max(240.0);
                 if stacked {
-                    ui.vertical(|ui| {
-                        ui.set_width(list_w);
-                        egui::ScrollArea::vertical()
-                            .id_salt("file-dialog-formats")
-                            .max_height(scroll_h)
-                            .show(ui, |ui| format_list(ui, &mut d, &project, muted));
-                    });
-                    ui.add_space(8.0);
-                    ui.separator();
-                    ui.add_space(8.0);
-                    ui.vertical(|ui| {
-                        note_file_dialog_layout(ui.ctx(), stacked, detail_w);
-                        ui.set_width(detail_w);
-                        file_dialog_detail_panel(
-                            ui, &mut d, &project, &make_dir, muted, browser, &mut go,
-                        );
-                    });
+                    let body_h = ui.available_height();
+                    egui::ScrollArea::vertical()
+                        .id_salt("file-dialog-stacked-body")
+                        .max_height(body_h)
+                        .show(ui, |ui| {
+                            ui.set_width(inner);
+                            format_list(ui, &mut d, &project, muted);
+                            ui.add_space(8.0);
+                            ui.separator();
+                            ui.add_space(8.0);
+                            note_file_dialog_layout(ui.ctx(), stacked, inner);
+                            ui.set_width(inner);
+                            file_dialog_detail_panel(
+                                ui, &mut d, &project, &make_dir, muted, browser, &mut go,
+                            );
+                        });
                 } else {
                     ui.horizontal_top(|ui| {
                         ui.vertical(|ui| {
@@ -581,6 +587,7 @@ impl App {
                         ui.add_space(12.0);
                         ui.separator();
                         ui.add_space(12.0);
+                        let detail_w = ui.available_width();
                         ui.vertical(|ui| {
                             note_file_dialog_layout(ui.ctx(), stacked, detail_w);
                             ui.set_width(detail_w);
@@ -1306,9 +1313,7 @@ fn detail(
         Mode::SaveAs => ("Save", "Write the whole project to this file."),
     };
     let primary = ui.button(label).on_hover_text(tip);
-    if d.mode == Mode::SaveAs {
-        note_file_dialog_control(ui.ctx(), None, Some(primary.rect));
-    }
+    note_file_dialog_control(ui.ctx(), None, Some(primary.rect));
     if primary.clicked() {
         *go = true;
     }

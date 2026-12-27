@@ -260,24 +260,35 @@ fn a_newcomer_lengthens_a_wire_to_match_its_partner() -> Result<(), String> {
 }
 
 const REFLOW_SIZE: Vec2 = Vec2::new(320.0, 640.0);
+const WIDE_REFLOW_SIZE: Vec2 = Vec2::new(800.0, 640.0);
+const SHORT_REFLOW_SIZE: Vec2 = Vec2::new(320.0, 256.0);
 
-fn practice() -> (egui::Context, App) {
+fn practice_at(size: Vec2) -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     app.tool_call("sample_design", json!({}));
     let ctx = egui::Context::default();
-    frame_at(&ctx, &mut app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
+    frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
     (ctx, app)
+}
+
+fn practice() -> (egui::Context, App) {
+    practice_at(REFLOW_SIZE)
+}
+
+/// A few frames at the given size so layout settles before measuring.
+fn settled_at_size(ctx: &egui::Context, app: &mut App, size: Vec2) -> egui::FullOutput {
+    let mut out = frame_at(ctx, app, size, vec![], egui::Modifiers::NONE);
+    for _ in 0..2 {
+        out = frame_at(ctx, app, size, vec![], egui::Modifiers::NONE);
+    }
+    out
 }
 
 /// A few frames at `REFLOW_SIZE` so layout settles before measuring spill.
 fn settled_at(ctx: &egui::Context, app: &mut App) -> egui::FullOutput {
-    let mut out = frame_at(ctx, app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
-    for _ in 0..2 {
-        out = frame_at(ctx, app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
-    }
-    out
+    settled_at_size(ctx, app, REFLOW_SIZE)
 }
 
 /// Words painted this frame that spill past the window's right edge or past
@@ -496,6 +507,83 @@ fn a_newcomer_uses_save_as_in_a_three_hundred_twenty_point_window() -> Result<()
     assert!(
         screen.contains_rect(save),
         "Save stays inside the window: {save:?} vs {screen:?}"
+    );
+    Ok(())
+}
+
+/// Side by side Save as must not widen the dialog every frame when the window is wide.
+#[test]
+fn a_newcomer_keeps_save_as_dialog_width_stable_on_a_wide_window() -> Result<(), String> {
+    let (ctx, mut app) = practice_at(WIDE_REFLOW_SIZE);
+    app.open_dialog(Mode::SaveAs, None, None, vec![]);
+    let mut widths = Vec::new();
+    let mut stacked = false;
+    for _ in 0..6 {
+        settled_at_size(&ctx, &mut app, WIDE_REFLOW_SIZE);
+        let probe: FileDialogLayoutProbe = ctx
+            .data(|d| d.get_temp(file_dialog_probe_key()))
+            .unwrap_or_default();
+        stacked = probe.stacked;
+        widths.push(probe.inner_width);
+    }
+    assert!(
+        !stacked,
+        "the format list stays beside the detail in an eight hundred point window"
+    );
+    let first = widths[0];
+    for (frame, width) in widths.iter().enumerate() {
+        assert!(
+            (width - first).abs() < 0.5,
+            "frame {frame} inner width {width} drifted from {first}"
+        );
+    }
+    Ok(())
+}
+
+/// At 320 by 256 the stacked Export body scrolls so Export stays reachable.
+#[test]
+fn a_newcomer_reaches_export_in_a_short_three_hundred_twenty_point_window() -> Result<(), String>
+{
+    let (ctx, mut app) = practice_at(SHORT_REFLOW_SIZE);
+    app.open_dialog(Mode::Export, None, None, vec![]);
+    settled_at_size(&ctx, &mut app, SHORT_REFLOW_SIZE);
+    let screen = ctx.content_rect();
+    let probe: FileDialogLayoutProbe = ctx
+        .data(|d| d.get_temp(file_dialog_probe_key()))
+        .unwrap_or_default();
+    assert!(
+        probe.stacked,
+        "the format list stacks above the detail at 320 points wide"
+    );
+    let mut reached = false;
+    for step in 0..240 {
+        let probe: FileDialogLayoutProbe = ctx
+            .data(|d| d.get_temp(file_dialog_probe_key()))
+            .unwrap_or_default();
+        if let Some(export) = probe.primary
+            && screen.contains_rect(export)
+        {
+            reached = true;
+            break;
+        }
+        let direction = if step < 120 { -48.0 } else { 48.0 };
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, direction),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame_at(
+            &ctx,
+            &mut app,
+            SHORT_REFLOW_SIZE,
+            vec![wheel],
+            egui::Modifiers::NONE,
+        );
+    }
+    assert!(
+        reached,
+        "scroll the stacked body until Export sits inside the window"
     );
     Ok(())
 }
