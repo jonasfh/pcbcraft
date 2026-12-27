@@ -1,0 +1,223 @@
+//! Generic resistor networks from value, ratings, style and named pinout.
+//!
+//! # Rules
+//! - No manufacturer part number; keywords mark the part as generic.
+//! - Ratings are stored as entered; nothing is guessed.
+//! - Isolated networks use eight pins; bussed networks use five.
+//!
+//! # Dependencies
+//! - crates/library/src/resistor_network_pinout.rs
+//! - crates/library/src/footprint_generate.rs
+//! - crates/library/src/online_import.rs (`generic_symbol_for`)
+//!
+//! # Do not
+//! - Mix isolated and bussed pad counts in one generated footprint.
+
+use crate::footprint_generate::{LandPatternDensity, LandPatternParams, generate_footprint};
+use crate::online_import::generic_symbol_for;
+use crate::resistor_network_pinout::{
+    BussedPinout, IsolatedPinout, NetworkPackage, NetworkStyle, apply_bussed_names,
+    apply_isolated_names, package_for_style,
+};
+use crate::{FootprintDefinition, SymbolDefinition};
+use std::collections::BTreeMap;
+
+/// Electrical ratings entered on the form.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NetworkRatings {
+    pub resistance_ohms: f64,
+    pub tolerance_pct: u8,
+    pub power_w: f64,
+}
+
+/// Unified pinout choice for generation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetworkPinoutChoice {
+    Isolated(IsolatedPinout),
+    Bussed(BussedPinout),
+}
+
+/// A generated generic resistor network.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GeneratedResistorNetwork {
+    pub catalog_name: String,
+    pub footprint: FootprintDefinition,
+    pub symbol: SymbolDefinition,
+    pub style: NetworkStyle,
+    pub package: NetworkPackage,
+    pub ratings: NetworkRatings,
+    pub parameters: BTreeMap<String, String>,
+}
+
+fn validate_ratings(r: &NetworkRatings) -> Result<(), String> {
+    if !r.resistance_ohms.is_finite() || r.resistance_ohms <= 0.0 || r.resistance_ohms > 1e12 {
+        return Err("resistance must be 0 < value <= 1e12 ohms".into());
+    }
+    if !(1..=20).contains(&r.tolerance_pct) {
+        return Err("tolerance must be 1 to 20 percent".into());
+    }
+    if !r.power_w.is_finite() || r.power_w <= 0.0 || r.power_w > 10.0 {
+        return Err("power rating must be a positive number up to 10 W".into());
+    }
+    Ok(())
+}
+
+fn footprint_params(package: NetworkPackage, name: &str) -> LandPatternParams {
+    let count = package.pad_count();
+    LandPatternParams {
+        name: name.into(),
+        description: format!("generic {} resistor network", package.token()),
+        keywords: format!(
+            "generic resistor network {}",
+            package.token().to_ascii_lowercase()
+        ),
+        pitch: 2.54,
+        pin_count: count,
+        ..LandPatternParams::default()
+    }
+}
+
+fn catalog_name(style: NetworkStyle, pinout_id: &str) -> String {
+    let style_token = match style {
+        NetworkStyle::Isolated => "ISO",
+        NetworkStyle::CommonPin => "BUS",
+    };
+    format!("GEN-RNET-{style_token}-{pinout_id}")
+}
+
+fn parameters_map(ratings: &NetworkRatings) -> BTreeMap<String, String> {
+    let mut m = BTreeMap::new();
+    m.insert("R".into(), format!("{}", ratings.resistance_ohms));
+    m.insert("Tol".into(), format!("{}%", ratings.tolerance_pct));
+    m.insert("P".into(), format!("{}W", ratings.power_w));
+    m
+}
+
+fn trim_num(v: f64) -> String {
+    let text = format!("{v:.6}");
+    text.trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_owned()
+}
+
+/// Value text for the schematic.
+pub fn network_value_text(style: NetworkStyle, ratings: &NetworkRatings) -> String {
+    let r = trim_num(ratings.resistance_ohms);
+    match style {
+        NetworkStyle::Isolated => format!("4x {r} ohm isolated"),
+        NetworkStyle::CommonPin => format!("4x {r} ohm bussed"),
+    }
+}
+
+fn apply_pinout(symbol: &mut SymbolDefinition, choice: NetworkPinoutChoice) {
+    match choice {
+        NetworkPinoutChoice::Isolated(p) => apply_isolated_names(symbol, p),
+        NetworkPinoutChoice::Bussed(p) => apply_bussed_names(symbol, p),
+    }
+}
+
+fn pinout_id(choice: NetworkPinoutChoice) -> &'static str {
+    match choice {
+        NetworkPinoutChoice::Isolated(p) => p.id,
+        NetworkPinoutChoice::Bussed(p) => p.id,
+    }
+}
+
+fn pinout_label(choice: NetworkPinoutChoice) -> &'static str {
+    match choice {
+        NetworkPinoutChoice::Isolated(p) => p.label,
+        NetworkPinoutChoice::Bussed(p) => p.label,
+    }
+}
+
+fn ensure_pinout_valid(choice: NetworkPinoutChoice) -> Result<(), String> {
+    match choice {
+        NetworkPinoutChoice::Isolated(p) => {
+            if p.is_valid() {
+                Ok(())
+            } else {
+                Err("each terminal must use a different pad among 1 to 8".into())
+            }
+        }
+        NetworkPinoutChoice::Bussed(p) => {
+            if p.is_valid() {
+                Ok(())
+            } else {
+                Err("each terminal must use a different pad among 1 to 5".into())
+            }
+        }
+    }
+}
+
+/// Build footprint, symbol and metadata for one configuration.
+pub fn generate_resistor_network(
+    style: NetworkStyle,
+    choice: NetworkPinoutChoice,
+    ratings: &NetworkRatings,
+) -> Result<GeneratedResistorNetwork, String> {
+    validate_ratings(ratings)?;
+    ensure_pinout_valid(choice)?;
+    match (style, choice) {
+        (NetworkStyle::Isolated, NetworkPinoutChoice::Isolated(_))
+        | (NetworkStyle::CommonPin, NetworkPinoutChoice::Bussed(_)) => {}
+        _ => return Err("network style does not match the pinout".into()),
+    }
+    let package = package_for_style(style);
+    let id = pinout_id(choice);
+    let name = catalog_name(style, id);
+    let params = footprint_params(package, &name);
+    let footprint = generate_footprint("header_single", LandPatternDensity::Nominal, &params)?;
+    let mut symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
+    symbol.name.clone_from(&name);
+    symbol.value = network_value_text(style, ratings);
+    symbol.reference = "RN".into();
+    symbol.footprint.clone_from(&footprint.name);
+    symbol.description = format!(
+        "generic {} resistor network, {}",
+        package.token(),
+        pinout_label(choice)
+    );
+    symbol.keywords = format!(
+        "generic resistor network {}",
+        match style {
+            NetworkStyle::Isolated => "isolated",
+            NetworkStyle::CommonPin => "bussed",
+        }
+    );
+    apply_pinout(&mut symbol, choice);
+    symbol.validate().map_err(|e| e.to_string())?;
+    let parameters = parameters_map(ratings);
+    Ok(GeneratedResistorNetwork {
+        catalog_name: name,
+        footprint,
+        symbol,
+        style,
+        package,
+        ratings: *ratings,
+        parameters,
+    })
+}
+
+/// Convenience wrapper for isolated pinouts.
+pub fn generate_isolated_network(
+    pinout: IsolatedPinout,
+    ratings: &NetworkRatings,
+) -> Result<GeneratedResistorNetwork, String> {
+    generate_resistor_network(
+        NetworkStyle::Isolated,
+        NetworkPinoutChoice::Isolated(pinout),
+        ratings,
+    )
+}
+
+/// Convenience wrapper for bussed pinouts.
+pub fn generate_bussed_network(
+    pinout: BussedPinout,
+    ratings: &NetworkRatings,
+) -> Result<GeneratedResistorNetwork, String> {
+    generate_resistor_network(
+        NetworkStyle::CommonPin,
+        NetworkPinoutChoice::Bussed(pinout),
+        ratings,
+    )
+}
