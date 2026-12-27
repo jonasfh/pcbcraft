@@ -327,7 +327,7 @@ impl App {
         }
     }
 
-    /// The tool bar of the Analyze tab, one row that follows the showing page.
+    /// The tool bar of the Analyze tab; buttons follow the showing page and wrap when narrow.
     ///
     /// # Rules
     /// - Only Run on the Checks pages does anything; every other button is disabled and its
@@ -335,7 +335,7 @@ impl App {
     pub(crate) fn analyze_toolbar(&mut self, ui: &mut egui::Ui) {
         let page = self.analyze.entry.page();
         let checks = page == Page::Checks;
-        ui.horizontal_centered(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add_space(Self::PAGE_GUTTER);
             ui.spacing_mut().item_spacing.x = 8.0;
             let sets: &[&[(&str, bool)]] = match page {
