@@ -51,7 +51,6 @@ pub struct Page {
 }
 
 /// Inputs for the pure checks; tests build this without touching the repo tree.
-#[derive(Debug)]
 pub struct CheckInput<'a> {
     pub pages: &'a [Page],
     pub catalog_keys: &'a BTreeSet<String>,
@@ -59,6 +58,17 @@ pub struct CheckInput<'a> {
     pub coverage_limit: Option<u64>,
     pub exists: &'a dyn Fn(&str) -> bool,
     pub read_text: &'a dyn Fn(&str) -> Option<String>,
+}
+
+impl std::fmt::Debug for CheckInput<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CheckInput")
+            .field("pages", &self.pages)
+            .field("catalog_keys", &self.catalog_keys)
+            .field("shot_ids", &self.shot_ids)
+            .field("coverage_limit", &self.coverage_limit)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Parsed `docs/guide/en/index.toml`: section id to ordered page file names.
@@ -79,8 +89,8 @@ pub fn parse_index(text: &str) -> Result<BTreeMap<String, Vec<String>>, String> 
             continue;
         }
         if let Some(rest) = t.strip_prefix("pages =") {
-            let list = parse_toml_string_list(rest)
-                .map_err(|e| format!("index.toml:{}: {e}", i + 1))?;
+            let list =
+                parse_toml_string_list(rest).map_err(|e| format!("index.toml:{}: {e}", i + 1))?;
             out.insert(section.clone(), list);
         }
     }
@@ -269,11 +279,14 @@ fn brand_errors(body: &str, rel: &str) -> Vec<String> {
 }
 
 fn contains_word(haystack: &str, token: &str) -> bool {
-    haystack.split(|c: char| !c.is_ascii_alphanumeric() && c != ' ').any(|part| {
-        part == token
-            || (token.contains(' ') && haystack.contains(token))
-            || part == token.replace(' ', "")
-    }) || haystack.contains(token)
+    haystack
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != ' ')
+        .any(|part| {
+            part == token
+                || (token.contains(' ') && haystack.contains(token))
+                || part == token.replace(' ', "")
+        })
+        || haystack.contains(token)
 }
 
 fn sentence_length_errors(body: &str, rel: &str) -> Vec<String> {
@@ -342,7 +355,7 @@ fn link_targets(body: &str) -> Vec<(usize, String)> {
     let mut rest = body;
     while let Some(open) = rest.find(']') {
         let before = &rest[..open];
-        if let Some(start) = before.rfind('[') {
+        if before.rfind('[').is_some() {
             let after = &rest[open + 1..];
             if let Some(paren) = after.strip_prefix("](").and_then(|s| s.strip_suffix(')')) {
                 let line = body.len() - rest.len() + open;
@@ -486,17 +499,12 @@ fn load_pages(root: &Path, index: &BTreeMap<String, Vec<String>>) -> Result<Vec<
             let path = root.join(&rel);
             let text =
                 std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let (meta, body) = split_front_matter(&text)
-                .map_err(|e| format!("{rel}: {e}"))?;
+            let (meta, body) = split_front_matter(&text).map_err(|e| format!("{rel}: {e}"))?;
             let kind = meta
                 .get("kind")
                 .cloned()
                 .ok_or_else(|| format!("{rel}: front matter needs kind"))?;
-            pages.push(Page {
-                rel,
-                kind,
-                body,
-            });
+            pages.push(Page { rel, kind, body });
         }
     }
     Ok(pages)
@@ -504,8 +512,8 @@ fn load_pages(root: &Path, index: &BTreeMap<String, Vec<String>>) -> Result<Vec<
 
 fn disk_pages(root: &Path) -> Result<Vec<Page>, String> {
     let index_path = root.join(GUIDE_ROOT).join("index.toml");
-    let index_text =
-        std::fs::read_to_string(&index_path).map_err(|e| format!("{}: {e}", index_path.display()))?;
+    let index_text = std::fs::read_to_string(&index_path)
+        .map_err(|e| format!("{}: {e}", index_path.display()))?;
     let index = parse_index(&index_text)?;
     for section in SECTIONS {
         if !index.contains_key(section) {
@@ -519,8 +527,8 @@ fn disk_pages(root: &Path) -> Result<Vec<Page>, String> {
 pub fn run(args: &[String]) -> Result<(), String> {
     let root = crate::root()?;
     let catalog_path = root.join(ENGLISH);
-    let catalog_text =
-        std::fs::read_to_string(&catalog_path).map_err(|e| format!("{}: {e}", catalog_path.display()))?;
+    let catalog_text = std::fs::read_to_string(&catalog_path)
+        .map_err(|e| format!("{}: {e}", catalog_path.display()))?;
     let (pairs, parse_errors) = pcbcraft_text::parse(&catalog_text);
     if !parse_errors.is_empty() {
         return Err(parse_errors
@@ -562,7 +570,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         exists: &exists,
         read_text: &read_text,
     };
-    let mut errors = problems(&input);
+    let errors = problems(&input);
     let count = unmentioned_coverage_count(&pages, &catalog_keys);
     if let Some(limit) = coverage_limit {
         if count < limit && !args.iter().any(|a| a == "--write-ratchet") {
@@ -578,7 +586,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
         println!("wrote {RATCHET_FILE}: {COVERAGE_KEY} = {count}");
     }
     if errors.is_empty() {
-        println!("guide-check: {} page(s), {COVERAGE_KEY} = {count}", pages.len());
+        println!(
+            "guide-check: {} page(s), {COVERAGE_KEY} = {count}",
+            pages.len()
+        );
         Ok(())
     } else {
         for e in &errors {
