@@ -261,7 +261,30 @@ pub(super) fn box_corners(min: V, max: V) -> [V; 8] {
 mod tests {
     use super::*;
     use crate::board3d::View3d;
+    use pcbcraft_doc::Id;
     use pcbcraft_io::{MeshLayers, bench_project_600_parts, board_mesh};
+
+    /// First bench resistor at (8, 8) mm on the grid origin.
+    const NEAR_BENCH_CHIP: Id = 100;
+    /// Last bench resistor at (182, 122) mm on the far corner.
+    const FAR_BENCH_CHIP: Id = 699;
+
+    fn instanced_body_indices(
+        scene: &Scene<'_>,
+        component: Id,
+    ) -> Option<(usize, usize)> {
+        for draw in &scene.drawables {
+            let Drawable::Instanced { part, index_len } = *draw else {
+                continue;
+            };
+            if part.kind != PartKind::Body || part.component != Some(component) {
+                continue;
+            }
+            let proto = part.prototype.as_ref()?;
+            return Some((proto.indices.len(), index_len));
+        }
+        None
+    }
 
     fn scene_at(dist: f64) -> Result<(BoardMesh, Basis), String> {
         let mesh = board_mesh(&bench_project_600_parts(), MeshLayers::default())?;
@@ -291,25 +314,19 @@ mod tests {
     fn lod_selects_full_body_for_close_parts() -> Result<(), String> {
         let (mesh, basis) = scene_at(120.0)?;
         let scene = prepare(&mesh, &basis, 800, 600, 400.0, 400.0, 300.0, 2);
-        let mut full = None;
-        for draw in &scene.drawables {
-            let Drawable::Instanced { part, index_len } = *draw else {
-                continue;
-            };
-            let Some(proto) = &part.prototype else {
-                continue;
-            };
-            if part.kind != PartKind::Body {
-                continue;
-            }
-            full = Some((proto.indices.len(), index_len));
-        }
-        let Some((proto_len, index_len)) = full else {
-            return Err("expected a near body at full instanced detail".into());
+        let Some((near_proto, near_drawn)) = instanced_body_indices(&scene, NEAR_BENCH_CHIP) else {
+            return Err("expected the grid-origin chip to draw as an instanced body".into());
         };
         assert_eq!(
-            index_len, proto_len,
-            "full LOD must draw every prototype triangle"
+            near_drawn, near_proto,
+            "the near corner chip must draw every prototype triangle"
+        );
+        let Some((far_proto, far_drawn)) = instanced_body_indices(&scene, FAR_BENCH_CHIP) else {
+            return Err("expected the far-corner chip to draw as an instanced body".into());
+        };
+        assert!(
+            far_drawn < far_proto,
+            "the far-corner chip must fall back to lite detail with fewer triangles than full"
         );
         Ok(())
     }
