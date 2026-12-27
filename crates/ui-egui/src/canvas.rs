@@ -202,8 +202,8 @@ fn merge_world_bounds(
 
 fn point_bounds(points: &[Point]) -> Option<(Point, Point)> {
     let first = *points.first()?;
-    let mut lo = *first;
-    let mut hi = *first;
+    let mut lo = first;
+    let mut hi = first;
     for p in points.iter().skip(1) {
         lo = Point::new(lo.x.min(p.x), lo.y.min(p.y));
         hi = Point::new(hi.x.max(p.x), hi.y.max(p.y));
@@ -270,12 +270,7 @@ fn board_net_bounds(project: &Project, net_id: Id) -> Option<(Point, Point)> {
     acc
 }
 
-fn world_bounds_to_screen(
-    camera: Camera,
-    canvas: Rect,
-    lo: Point,
-    hi: Point,
-) -> Option<Rect> {
+fn world_bounds_to_screen(camera: Camera, canvas: Rect, lo: Point, hi: Point) -> Option<Rect> {
     let corners = [
         camera.screen(lo, canvas),
         camera.screen(Point::new(hi.x, lo.y), canvas),
