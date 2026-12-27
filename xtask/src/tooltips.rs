@@ -3,6 +3,7 @@
 //! # Rules
 //! - Findings are `file:line`, rule name and text.
 //! - Exemptions need a reason in tooltip-exemptions.txt.
+//! - Doc link and quoted examples are checked on every [`run`].
 //! - Scan and exit behaviour are on [`run`].
 //!
 //! # Dependencies
@@ -97,6 +98,7 @@ pub struct Finding {
 /// Run the `tooltips` subcommand from the repo root.
 ///
 /// # Rules
+/// - Checks that AGENTS.md links docs/tooltips.md and its quoted examples live in sources.
 /// - Scans `.on_hover_text(`, `.on_disabled_hover_text(` and `key.tip =` literals.
 /// - Runtime-built tips are not scanned.
 /// - Default run lists findings and exits zero.
@@ -104,6 +106,7 @@ pub struct Finding {
 pub fn run(args: &[String]) -> Result<(), String> {
     let strict = args.iter().any(|a| a == "--strict");
     let root = Path::new(".");
+    check_tooltip_standard_doc(root)?;
     let mut tips = Vec::new();
     let mut files = Vec::new();
     collect_rs(&root.join(SOURCE_DIR), &mut files)?;
