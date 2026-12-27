@@ -1,0 +1,133 @@
+schema = 1
+
+[datasheet]
+url = "https://www.ti.com/lit/ds/symlink/lm741.pdf"
+revision = "SLOS002I"
+retrieved = "2026-12-27"
+
+[part]
+id = "lm741"
+manufacturer = "Texas Instruments"
+mpn = "LM741"
+description = "General-purpose operational amplifier"
+keywords = "741 single op amp"
+dock_category = "ic_analog"
+
+[limits]
+vdd_min = "10 V"
+vdd_max = "22 V"
+
+[[package]]
+id = "dip8"
+label = "DIP-8"
+land_pattern_family = "dip"
+pitch_mm = 2.54
+pin_count = 8
+row_spacing_mm = 7.62
+body_length_mm = 10.16
+body_width_mm = 6.35
+
+[[package.pin]]
+number = "1"
+name = "OFFSET N1"
+kind = "passive"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "2"
+name = "IN-"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "3"
+name = "IN+"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "4"
+name = "V-"
+kind = "power_in"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "5"
+name = "OFFSET N2"
+kind = "passive"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "6"
+name = "OUT"
+kind = "output"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "7"
+name = "V+"
+kind = "power_in"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "8"
+name = "NC"
+kind = "no_connect"
+datasheet_page = "3"
+
+[[package]]
+id = "soic8"
+label = "SOIC-8"
+land_pattern_family = "soic"
+pitch_mm = 1.27
+pin_count = 8
+body_width_mm = 3.9
+body_length_mm = 4.9
+
+[[package.pin]]
+number = "1"
+name = "OFFSET N1"
+kind = "passive"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "2"
+name = "IN-"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "3"
+name = "IN+"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "4"
+name = "V-"
+kind = "power_in"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "5"
+name = "OFFSET N2"
+kind = "passive"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "6"
+name = "OUT"
+kind = "output"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "7"
+name = "V+"
+kind = "power_in"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "8"
+name = "NC"
+kind = "no_connect"
+datasheet_page = "3"

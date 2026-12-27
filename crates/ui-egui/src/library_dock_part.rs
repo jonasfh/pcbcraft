@@ -69,6 +69,7 @@ pub(crate) fn builtin_part_rows(query: &str) -> Vec<BuiltinPartRow> {
     for entry in list {
         let family = match entry.dock_category.as_str() {
             "ic_regulator" => "regulator ldo linear voltage",
+            "ic_analog" => "op amp operational amplifier comparator analog",
             _ => "microcontroller mcu pic",
         };
         let hay = format!(
@@ -216,18 +217,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_empty_search_lists_every_embedded_pic_part() -> Result<(), String> {
+    fn an_empty_search_lists_every_embedded_cited_part() -> Result<(), String> {
         let rows = builtin_part_rows("");
         let ids: Vec<_> = rows.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(
-            ids,
-            ["pic12f675", "pic16f628a", "pic18f2550"],
-            "three PIC families in catalog order"
-        );
+        let expected: Vec<_> = pcbcraft_library::builtin_ids()
+            .iter()
+            .copied()
+            .collect();
+        assert_eq!(ids, expected, "catalog order matches embedded ids");
         assert!(
-            rows[0].detail.contains("DIP"),
-            "each row names packages: {:?}",
-            rows[0]
+            rows.iter().all(|r| r.detail.contains("DIP")),
+            "each row names at least one DIP package"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn typing_op_amp_finds_lm358() -> Result<(), String> {
+        let rows = builtin_part_rows("lm358");
+        assert!(
+            rows.iter().any(|r| r.mpn == "LM358"),
+            "lm358 query finds the dual op amp"
         );
         Ok(())
     }

@@ -412,6 +412,38 @@ fn builtin_part_open(row_id: &str) -> Result<(egui::Context, App), String> {
 }
 
 #[test]
+fn a_newcomer_places_a_dual_op_amp_from_the_builtin_catalog() -> Result<(), String> {
+    let (ctx, mut app) = builtin_part_open("button:LM358, Texas Instruments")?;
+    assert!(
+        paints_text(&ctx, &mut app, "Package")?,
+        "the op amp opens its package choices"
+    );
+    let before = app.project.components.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(
+        app.project.components.len(),
+        before + 1,
+        "one part is placed: {}",
+        app.message
+    );
+    let placed = app.project.components.last().ok_or("a part was placed")?;
+    assert_eq!(
+        placed.value, "LM358",
+        "the part carries the maker part number"
+    );
+    assert!(
+        app.project
+            .library
+            .footprints
+            .iter()
+            .any(|f| f.name.contains("LM358")),
+        "its footprint joined the project library"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_places_a_fixed_regulator_from_the_builtin_catalog() -> Result<(), String> {
     let (ctx, mut app) = builtin_part_open("button:LM7805, Texas Instruments")?;
     assert!(

@@ -1,0 +1,205 @@
+schema = 1
+
+[datasheet]
+url = "https://www.ti.com/lit/ds/symlink/lm324.pdf"
+revision = "SLOS066W"
+retrieved = "2026-12-27"
+
+[part]
+id = "lm324"
+manufacturer = "Texas Instruments"
+mpn = "LM324"
+description = "Quad operational amplifier, single supply"
+keywords = "LM324 quad op amp"
+dock_category = "ic_analog"
+
+[limits]
+vdd_min = "3 V"
+vdd_max = "32 V"
+
+[[package]]
+id = "dip14"
+label = "DIP-14"
+land_pattern_family = "dip"
+pitch_mm = 2.54
+pin_count = 14
+row_spacing_mm = 7.62
+body_length_mm = 19.05
+body_width_mm = 6.35
+
+[[package.pin]]
+number = "1"
+name = "OUT1"
+kind = "output"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "2"
+name = "IN1-"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "3"
+name = "IN1+"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "4"
+name = "VCC"
+kind = "power_in"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "5"
+name = "IN2+"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "6"
+name = "IN2-"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "7"
+name = "OUT2"
+kind = "output"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "8"
+name = "OUT3"
+kind = "output"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "9"
+name = "IN3-"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "10"
+name = "IN3+"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "11"
+name = "GND"
+kind = "power_in"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "12"
+name = "IN4+"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "13"
+name = "IN4-"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "14"
+name = "OUT4"
+kind = "output"
+datasheet_page = "3"
+
+[[package]]
+id = "soic14"
+label = "SOIC-14"
+land_pattern_family = "soic"
+pitch_mm = 1.27
+pin_count = 14
+body_width_mm = 3.9
+body_length_mm = 8.7
+
+[[package.pin]]
+number = "1"
+name = "OUT1"
+kind = "output"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "2"
+name = "IN1-"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "3"
+name = "IN1+"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "4"
+name = "VCC"
+kind = "power_in"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "5"
+name = "IN2+"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "6"
+name = "IN2-"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "7"
+name = "OUT2"
+kind = "output"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "8"
+name = "OUT3"
+kind = "output"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "9"
+name = "IN3-"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "10"
+name = "IN3+"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "11"
+name = "GND"
+kind = "power_in"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "12"
+name = "IN4+"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "13"
+name = "IN4-"
+kind = "analog"
+datasheet_page = "3"
+
+[[package.pin]]
+number = "14"
+name = "OUT4"
+kind = "output"
+datasheet_page = "3"
