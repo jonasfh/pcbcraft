@@ -58,3 +58,6 @@ button:Turn on Open library | library sources card; shorten in a later wording p
 button:Turn. Turn the board a quarter turn. | 3D toolbar; shorten in a later wording pass
 button:Two layers · #.# mm | settings stackup summary; shorten in a later wording pass
 button:Two layers · thin #.# mm | settings stackup summary; shorten in a later wording pass
+button:GND has disconnected copper islands | finding row; the button is the finding message
+button:LED has disconnected copper islands | finding row; the button is the finding message
+button:VCC has disconnected copper islands | finding row; the button is the finding message

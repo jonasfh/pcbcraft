@@ -261,6 +261,7 @@ impl App {
     /// Run checks and the severity filter on the Findings tab header.
     fn sheet_findings_toolbar(&mut self, ui: &mut egui::Ui, filter_width: f32) {
         use crate::ui_kit::button::{Size, secondary_button};
+        self.tour_panel_hints(ui);
         let run = t!("sheet.run_checks");
         if secondary_button(
             ui,
@@ -439,7 +440,7 @@ impl App {
                 ui.painter()
                     .layout_no_wrap(
                         net.clone(),
-                        egui::FontId::proportional(Self::CAPTION),
+                        crate::fonts::Role::Caption.font(),
                         Color32::PLACEHOLDER,
                     )
                     .size()
