@@ -16195,11 +16195,6 @@ fn run_command_part_8(
             if !a.delta.valid() {
                 return Err(Error::Invalid("wire move is out of range".into()));
             }
-            let wire = p
-                .drawn_wires
-                .iter()
-                .find(|w| w.id == a.id)
-                .ok_or_else(missing)?;
             let moved = p.dragged_wire_points(a.id, a.delta).ok_or_else(missing)?;
             if !moved.iter().all(|point| point.valid()) {
                 return Err(Error::Invalid("wire vertex is out of range".into()));

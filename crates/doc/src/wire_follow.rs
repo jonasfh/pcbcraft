@@ -166,7 +166,6 @@ impl Project {
                 let new_page = match was.owner {
                     Owner::Pin(..) => is.page,
                     Owner::Label(_) | Owner::Port(_) => was.page,
-                    _ => return None,
                 };
                 let moved = was.at.distance(is.at) > 1e-6 || was.page != new_page;
                 moved.then_some((

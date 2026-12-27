@@ -224,15 +224,18 @@ mod tests {
             kind: "power".into(),
             net: 10,
             position: Point::new(-4.5, -4.0),
-            ..Default::default()
+            rotation: 0.0,
+            text: String::new(),
+            style: String::new(),
         });
         p.labels.push(Label {
             id: 3,
             kind: "power".into(),
             net: 11,
             position: Point::new(61.0, -5.5),
+            rotation: 0.0,
+            text: String::new(),
             style: "ground".into(),
-            ..Default::default()
         });
         p.drawn_wires.push(DrawnWire {
             id: 20,
@@ -253,6 +256,10 @@ mod tests {
             ],
         });
         p.validate()?;
+        assert_eq!(
+            wire_endpoints(&p, 20),
+            Some((Point::new(22.0, 0.5), Point::new(-4.5, 4.5)))
+        );
         let breaks = schematic_wiring_breaks(&p);
         assert!(
             breaks
@@ -284,7 +291,9 @@ mod tests {
             kind: "power".into(),
             net: 10,
             position: sym,
-            ..Default::default()
+            rotation: 0.0,
+            text: String::new(),
+            style: String::new(),
         });
         p.drawn_wires.push(DrawnWire {
             id: 20,
@@ -292,6 +301,11 @@ mod tests {
             points: vec![pin, Point::new(sym.x, pin.y), sym],
         });
         p.validate()?;
+        assert_eq!(
+            wire_endpoints(&p, 20),
+            Some((pin, sym)),
+            "wire ends on pin and symbol"
+        );
         assert!(
             schematic_wiring_breaks(&p).is_empty(),
             "joined pin and symbol: {:?}",

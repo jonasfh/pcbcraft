@@ -166,7 +166,7 @@ impl Project {
                 if points.len() < 2 {
                     break;
                 }
-                let (v, n) = if end_first {
+                let (v, _) = if end_first {
                     (0, 1)
                 } else {
                     (points.len() - 1, points.len() - 2)
