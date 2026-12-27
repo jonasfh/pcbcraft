@@ -287,6 +287,22 @@ fn sod123_two_end_pads() -> Result<(), String> {
 }
 
 #[test]
+fn sod_honours_terminal_pitch_when_given() -> Result<(), String> {
+    let mut p = nominal_params();
+    p.body_length = 1.7;
+    p.body_width = 1.25;
+    p.pitch = 2.1;
+    p.lead_width = 0.8;
+    p.row_spacing = 0.7;
+    let def = generate_footprint("sod", LandPatternDensity::Nominal, &p)?;
+    assert!((def.pads[0].position.x + 1.05).abs() < 1e-6);
+    assert!((def.pads[1].position.x - 1.05).abs() < 1e-6);
+    assert!((def.pads[0].size.x - 0.8).abs() < 1e-6);
+    assert!((def.pads[0].size.y - 0.7).abs() < 1e-6);
+    Ok(())
+}
+
+#[test]
 fn to_single_three_plated_holes() -> Result<(), String> {
     let mut p = nominal_params();
     p.pitch = 2.54;

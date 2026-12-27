@@ -911,11 +911,19 @@ fn sod(
     let body_l = require_finite_positive(params.body_length, "body length")?;
     let body_w = require_finite_positive(params.body_width, "body width")?;
     let pad_l = optional_lead_width(params, body_l * 0.45)?;
-    let pad_w = body_w * 0.85;
-    let inset = (body_l - pad_l) / 2.0;
+    let pad_w = if params.pitch > 0.0 && params.row_spacing > 0.0 {
+        require_finite_positive(params.row_spacing, "terminal breadth")?
+    } else {
+        body_w * 0.85
+    };
+    let half_sep = if params.pitch > 0.0 {
+        require_finite_positive(params.pitch, "terminal pitch")? / 2.0
+    } else {
+        (body_l - pad_l) / 2.0
+    };
     let pads = vec![
-        smd_roundrect("1", -inset, 0.0, pad_l, pad_w, 0.25),
-        smd_roundrect("2", inset, 0.0, pad_l, pad_w, 0.25),
+        smd_roundrect("1", -half_sep, 0.0, pad_l, pad_w, 0.25),
+        smd_roundrect("2", half_sep, 0.0, pad_l, pad_w, 0.25),
     ];
     let (half_x, half_y) = bounds_from_pads(&pads, density.courtyard_excess());
     Ok(base_footprint(

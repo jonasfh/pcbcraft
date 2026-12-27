@@ -91,7 +91,7 @@ pub const SYMMETRIC_PINOUT: PolarPinout = PolarPinout {
 /// One generated LED or TVS with symbol and footprint.
 #[derive(Clone, Debug)]
 pub struct GeneratedLedTvs {
-    /// Generic part name such as GEN-LED-0603-green.
+    /// Generic part name such as GEN-LED-0603-GREEN-cathode_pad_2.
     pub generic_name: String,
     /// Land pattern for the chosen package.
     pub footprint: FootprintDefinition,
@@ -151,7 +151,7 @@ pub fn generate_led(
         .ok_or_else(|| "choose a pinout from the list".to_string())?;
     let key = chip_key(package)?;
     let slug = colour_slug(colour);
-    let generic_name = format!("GEN-LED-{package}-{slug}");
+    let generic_name = format!("GEN-LED-{package}-{slug}-{}", pinout.id);
     let mut footprint =
         generate_footprint_from_key(&key, LandPatternDensity::Nominal, &generic_name)?;
     footprint.name.clone_from(&generic_name);
@@ -163,7 +163,7 @@ pub fn generate_led(
         "Generic light-emitting diode",
         "led generic",
         pinout,
-        true,
+        SchematicBody::Led,
     )?;
     let mut parameters = BTreeMap::new();
     parameters.insert("colour".into(), colour.into());
@@ -190,19 +190,23 @@ pub fn generate_tvs(
     }
     let pinout = pinout_by_id(LedTvsKind::Tvs, topology, pinout_id)
         .ok_or_else(|| "choose a pinout from the list".to_string())?;
-    let (body_l, body_w) = tvs_body(package)?;
+    let land = tvs_land(package)?;
+    let ways = match topology {
+        TvsTopology::OneWay => "1W",
+        TvsTopology::TwoWay => "2W",
+    };
     let generic_name = format!(
-        "GEN-TVS-{package}-{}V-{}",
+        "GEN-TVS-{package}-{}V-{ways}-{}",
         standoff_label(standoff_v),
-        match topology {
-            TvsTopology::OneWay => "1W",
-            TvsTopology::TwoWay => "2W",
-        }
+        pinout.id
     );
     let params = LandPatternParams {
         name: generic_name.clone(),
-        body_length: body_l,
-        body_width: body_w,
+        body_length: land.body_length,
+        body_width: land.body_width,
+        pitch: land.pad_pitch,
+        lead_width: land.pad_length,
+        row_spacing: land.pad_width,
         ..LandPatternParams::default()
     };
     let mut footprint = generate_footprint("sod", LandPatternDensity::Nominal, &params)?;
@@ -215,6 +219,10 @@ pub fn generate_tvs(
         TvsTopology::OneWay => "Generic unidirectional TVS, no manufacturer part number",
         TvsTopology::TwoWay => "Generic bidirectional TVS, no manufacturer part number",
     };
+    let body = match topology {
+        TvsTopology::OneWay => SchematicBody::PlainDiode,
+        TvsTopology::TwoWay => SchematicBody::Box,
+    };
     let symbol = polar_symbol(
         &generic_name,
         "D",
@@ -222,7 +230,7 @@ pub fn generate_tvs(
         description,
         "tvs generic diode",
         pinout,
-        topology == TvsTopology::OneWay,
+        body,
     )?;
     let mut parameters = BTreeMap::new();
     parameters.insert("standoff_v".into(), standoff_label(standoff_v));
@@ -283,11 +291,39 @@ fn chip_key(code: &str) -> Result<PackageKey, String> {
     })
 }
 
-fn tvs_body(package: &str) -> Result<(f64, f64), String> {
+/// Nominal land pattern for a named TVS package (millimetres).
+struct TvsLand {
+    body_length: f64,
+    body_width: f64,
+    pad_pitch: f64,
+    pad_length: f64,
+    pad_width: f64,
+}
+
+fn tvs_land(package: &str) -> Result<TvsLand, String> {
     match package {
-        "SOD-123" => Ok((3.2, 1.6)),
-        "SOD-323" => Ok((1.7, 1.25)),
-        "SMA" => Ok((5.2, 2.6)),
+        // Pad pitch matches the showcase SOD-323 nominal footprint.
+        "SOD-323" => Ok(TvsLand {
+            body_length: 1.7,
+            body_width: 1.25,
+            pad_pitch: 2.1,
+            pad_length: 0.8,
+            pad_width: 0.7,
+        }),
+        "SOD-123" => Ok(TvsLand {
+            body_length: 3.2,
+            body_width: 1.6,
+            pad_pitch: 2.8,
+            pad_length: 1.0,
+            pad_width: 0.65,
+        }),
+        "SMA" => Ok(TvsLand {
+            body_length: 5.2,
+            body_width: 2.6,
+            pad_pitch: 4.6,
+            pad_length: 2.0,
+            pad_width: 2.2,
+        }),
         _ => Err(format!("unknown TVS package {package}")),
     }
 }
@@ -334,6 +370,13 @@ fn apply_cathode_mark(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum SchematicBody {
+    Led,
+    PlainDiode,
+    Box,
+}
+
 fn polar_symbol(
     name: &str,
     reference: &str,
@@ -341,16 +384,17 @@ fn polar_symbol(
     description: &str,
     kind_words: &str,
     pinout: &PolarPinout,
-    diode_body: bool,
+    body: SchematicBody,
 ) -> Result<SymbolDefinition, String> {
+    let cathode_left = pinout.cathode_pad == "1";
     let pins = vec![
         symbol_pin("1", pinout.pin1_name, -5.08, 0.0, 0.0),
         symbol_pin("2", pinout.pin2_name, 5.08, 0.0, 180.0),
     ];
-    let mut graphics = if diode_body {
-        led_diode_graphics()
-    } else {
-        vec![sym_rect((-1.27, -1.27), (1.27, 1.27))]
+    let mut graphics = match body {
+        SchematicBody::Led => led_diode_graphics(cathode_left),
+        SchematicBody::PlainDiode => plain_diode_graphics(cathode_left),
+        SchematicBody::Box => vec![sym_rect((-1.27, -1.27), (1.27, 1.27))],
     };
     graphics.push(sym_line((-2.54, 0.0), (-1.27, 0.0)));
     graphics.push(sym_line((1.27, 0.0), (2.54, 0.0)));
@@ -418,26 +462,63 @@ fn sym_rect(a: (f64, f64), b: (f64, f64)) -> UnitGraphic {
     }
 }
 
-fn led_diode_graphics() -> Vec<UnitGraphic> {
-    vec![
+fn led_diode_graphics(cathode_left: bool) -> Vec<UnitGraphic> {
+    let (tip_x, bar_x, tri_a, tri_b) = if cathode_left {
+        (-1.27, -1.27, 1.27, 1.27)
+    } else {
+        (1.27, 1.27, -1.27, -1.27)
+    };
+    let mut out = vec![
         UnitGraphic {
             unit: 1,
             body_style: 1,
             primitive: Graphic::Polyline {
                 points: vec![
-                    Point::new(-1.27, -1.27),
-                    Point::new(-1.27, 1.27),
-                    Point::new(1.27, 0.0),
-                    Point::new(-1.27, -1.27),
+                    Point::new(tri_a, -1.27),
+                    Point::new(tri_a, 1.27),
+                    Point::new(tip_x, 0.0),
+                    Point::new(tri_a, -1.27),
                 ],
                 width: 0.254,
                 fill: "none".into(),
                 layer: String::new(),
             },
         },
-        sym_line((1.27, -1.27), (1.27, 1.27)),
-        sym_line((0.0, -2.0), (1.4, -3.4)),
-        sym_line((1.2, -2.0), (2.6, -3.4)),
+        sym_line((bar_x, -1.27), (bar_x, 1.27)),
+    ];
+    let (arrow_a, arrow_b, arrow_c, arrow_d) = if cathode_left {
+        ((0.0, -2.0), (-1.4, -3.4), (-1.2, -2.0), (-2.6, -3.4))
+    } else {
+        ((0.0, -2.0), (1.4, -3.4), (1.2, -2.0), (2.6, -3.4))
+    };
+    out.push(sym_line(arrow_a, arrow_b));
+    out.push(sym_line(arrow_c, arrow_d));
+    out
+}
+
+fn plain_diode_graphics(cathode_left: bool) -> Vec<UnitGraphic> {
+    let (tip_x, bar_x, tri_a) = if cathode_left {
+        (-1.27, -1.27, 1.27)
+    } else {
+        (1.27, 1.27, -1.27)
+    };
+    vec![
+        UnitGraphic {
+            unit: 1,
+            body_style: 1,
+            primitive: Graphic::Polyline {
+                points: vec![
+                    Point::new(tri_a, -1.27),
+                    Point::new(tri_a, 1.27),
+                    Point::new(tip_x, 0.0),
+                    Point::new(tri_a, -1.27),
+                ],
+                width: 0.254,
+                fill: "none".into(),
+                layer: String::new(),
+            },
+        },
+        sym_line((bar_x, -1.27), (bar_x, 1.27)),
     ]
 }
 
@@ -465,6 +546,7 @@ pub fn pins_match_pads(part: &GeneratedLedTvs) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Graphic;
 
     fn cathode_pad_marked(footprint: &FootprintDefinition, cathode_pad: &str) -> bool {
         if cathode_pad.is_empty() {
@@ -477,6 +559,125 @@ mod tests {
     }
 
     const LED_COLOURS: [&str; 5] = ["Red", "Green", "Blue", "Amber", "White"];
+
+    fn pin_x(symbol: &SymbolDefinition, name: &str) -> Option<f64> {
+        symbol
+            .pins
+            .iter()
+            .find(|p| p.name == name)
+            .map(|p| p.position.x)
+    }
+
+    fn cathode_bar_x(symbol: &SymbolDefinition) -> Option<f64> {
+        for g in &symbol.graphics {
+            if let Graphic::Line {
+                start, end, width, ..
+            } = &g.primitive
+            {
+                if (width - 0.254).abs() < 1e-6
+                    && (start.x - end.x).abs() < 1e-6
+                    && (start.y - end.y).abs() > 1.0
+                {
+                    return Some(start.x);
+                }
+            }
+        }
+        None
+    }
+
+    fn symbol_has_light_arrows(symbol: &SymbolDefinition) -> bool {
+        symbol.graphics.iter().any(|g| {
+            if let Graphic::Line { start, end, .. } = &g.primitive {
+                start.y < -1.8 && end.y < -2.5
+            } else {
+                false
+            }
+        })
+    }
+
+    #[test]
+    fn each_polar_pinout_puts_the_cathode_bar_beside_the_k_pin() -> Result<(), String> {
+        for pinout in offered_pinouts(LedTvsKind::Led, TvsTopology::OneWay) {
+            let part = generate_led("Green", "0603", pinout.id)?;
+            let bar = cathode_bar_x(&part.symbol).ok_or("cathode bar missing")?;
+            let kx = pin_x(&part.symbol, "K").ok_or("K pin missing")?;
+            assert!(
+                bar.signum() == kx.signum(),
+                "{} bar {bar} vs K at {kx}",
+                pinout.id
+            );
+        }
+        for package in TVS_PACKAGES {
+            for pinout in offered_pinouts(LedTvsKind::Tvs, TvsTopology::OneWay) {
+                let part = generate_tvs(5.0, TvsTopology::OneWay, package, pinout.id)?;
+                let bar = cathode_bar_x(&part.symbol).ok_or("cathode bar missing")?;
+                let kx = pin_x(&part.symbol, "K").ok_or("K pin missing")?;
+                assert!(
+                    bar.signum() == kx.signum(),
+                    "{} {} bar {bar} vs K at {kx}",
+                    package,
+                    pinout.id
+                );
+                assert!(
+                    !symbol_has_light_arrows(&part.symbol),
+                    "one way TVS must not draw LED arrows"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn each_tvs_package_uses_its_named_land_pattern() -> Result<(), String> {
+        for package in TVS_PACKAGES {
+            let land = tvs_land(package)?;
+            let part = generate_tvs(5.0, TvsTopology::OneWay, package, POLAR_PINOUTS[0].id)?;
+            let half = land.pad_pitch / 2.0;
+            for (number, expected_x) in [("1", -half), ("2", half)] {
+                let pad = part
+                    .footprint
+                    .pads
+                    .iter()
+                    .find(|p| p.number == number)
+                    .ok_or("pad missing")?;
+                if (pad.position.x - expected_x).abs() > 1e-6 {
+                    return Err(format!(
+                        "{} pad {number} at {} expected {expected_x}",
+                        package, pad.position.x
+                    ));
+                }
+                if (pad.size.x - land.pad_length).abs() > 1e-6
+                    || (pad.size.y - land.pad_width).abs() > 1e-6
+                {
+                    return Err(format!(
+                        "{} pad {number} size {:?} expected {} x {}",
+                        package, pad.size, land.pad_length, land.pad_width
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn polar_pinouts_get_distinct_generic_names() -> Result<(), String> {
+        let a = generate_led("Green", "0603", POLAR_PINOUTS[0].id)?;
+        let b = generate_led("Green", "0603", POLAR_PINOUTS[1].id)?;
+        assert_ne!(a.generic_name, b.generic_name);
+        assert!(a.generic_name.contains(POLAR_PINOUTS[0].id));
+        assert!(b.generic_name.contains(POLAR_PINOUTS[1].id));
+        let tvs_a = generate_tvs(5.0, TvsTopology::OneWay, "SOD-323", POLAR_PINOUTS[0].id)?;
+        let tvs_b = generate_tvs(5.0, TvsTopology::OneWay, "SOD-323", POLAR_PINOUTS[1].id)?;
+        assert_ne!(tvs_a.generic_name, tvs_b.generic_name);
+        Ok(())
+    }
+
+    #[test]
+    fn chip_leds_still_draw_light_arrows() -> Result<(), String> {
+        let part = generate_led("Green", "0603", POLAR_PINOUTS[0].id)?;
+        assert!(symbol_has_light_arrows(&part.symbol));
+        Ok(())
+    }
 
     #[test]
     fn every_led_pinout_maps_symbol_pins_to_chip_footprint_pads() -> Result<(), String> {
