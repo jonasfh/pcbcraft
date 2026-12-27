@@ -57,7 +57,7 @@ pub(crate) struct State {
 /// A muted paragraph under a card, wrapped to the width.
 pub(super) fn note(ui: &mut egui::Ui, text: impl Into<String>) {
     let muted = theme::tokens(ui.ctx()).muted;
-    ui.label(fonts::caption(text).color(muted));
+    ui.add(egui::Label::new(fonts::caption(text).color(muted)).wrap());
 }
 
 impl App {
@@ -105,7 +105,8 @@ impl App {
         let note_text = t!("prefs.note");
         let done = (t!("prefs.done"), t!("prefs.done.tip"));
         let reset = (t!("prefs.reset"), t!("prefs.reset.tip"));
-        let width = (ctx.content_rect().width() - 80.0).clamp(640.0, 1100.0);
+        let margin = 2.0 * f32::from(dialog::BODY_PADDING);
+        let width = (ctx.content_rect().width() - margin).clamp(margin, 1100.0);
         let spec = Dialog {
             id: "preferences",
             title: &title,

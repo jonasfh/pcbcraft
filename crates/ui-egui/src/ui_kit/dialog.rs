@@ -24,6 +24,10 @@ use egui::{
 pub const HEADER_HEIGHT: f32 = 40.0;
 /// Footer height in points.
 pub const FOOTER_HEIGHT: f32 = 48.0;
+/// Footer height when Preferences stacks its note under the buttons (320 point reflow).
+const FOOTER_TALL: f32 = 68.0;
+/// Below this dialog width the extra footer stacks its note under the buttons.
+const FOOTER_NOTE_STACK_BELOW: f32 = 520.0;
 /// Body padding in points.
 pub const BODY_PADDING: i8 = 16;
 
@@ -105,6 +109,13 @@ pub fn show_with_extra(
     // A box that gave up focus this frame because Enter committed it must not also
     // press the primary button, so what was focused at the start counts as typing.
     let typing_at_start = ctx.egui_wants_keyboard_input();
+    let stack_footer_note =
+        extra.is_some() && dialog.note.is_some() && dialog.width < FOOTER_NOTE_STACK_BELOW;
+    let footer_h = if stack_footer_note {
+        FOOTER_TALL
+    } else {
+        FOOTER_HEIGHT
+    };
     let frame = Frame::new()
         .fill(t.panel)
         .stroke(Stroke::new(theme::BORDER, t.edge))
@@ -112,7 +123,7 @@ pub fn show_with_extra(
         .inner_margin(Margin::ZERO);
     let max_body = (ctx.content_rect().height() * 0.8
         - HEADER_HEIGHT
-        - FOOTER_HEIGHT
+        - footer_h
         - if dialog.tabs.is_empty() {
             0.0
         } else {
@@ -199,68 +210,133 @@ pub fn show_with_extra(
                 });
             // Footer: note left, buttons right, rule above.
             let (footer, _) =
-                ui.allocate_exact_size(Vec2::new(dialog.width, FOOTER_HEIGHT), Sense::hover());
+                ui.allocate_exact_size(Vec2::new(dialog.width, footer_h), Sense::hover());
             ui.painter().hline(
                 footer.x_range(),
                 footer.min.y + 0.5,
                 Stroke::new(theme::BORDER, t.line),
             );
             let inner = footer.shrink2(Vec2::new(16.0, 0.0));
-            if let Some(note) = dialog.note
-                && extra.is_none()
-            {
-                let mut note_ui = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(inner)
-                        .layout(Layout::left_to_right(egui::Align::Center)),
+            if stack_footer_note {
+                let top = egui::Rect::from_min_max(
+                    inner.min,
+                    egui::pos2(inner.max.x, inner.min.y + FOOTER_HEIGHT),
                 );
-                note_ui.label(fonts::caption(note).color(t.muted));
-            }
-            if let Some((label, tip)) = extra {
-                let mut left = ui.new_child(
+                if let Some((label, tip)) = extra {
+                    let mut left = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(top)
+                            .layout(Layout::left_to_right(egui::Align::Center)),
+                    );
+                    extra_pressed = button::secondary_button(
+                        &mut left,
+                        Some(icons::REFRESH),
+                        label,
+                        tip,
+                        Size::Normal,
+                        true,
+                    )
+                    .clicked();
+                }
+                let mut buttons = ui.new_child(
                     egui::UiBuilder::new()
-                        .max_rect(inner)
-                        .layout(Layout::left_to_right(egui::Align::Center)),
+                        .max_rect(top)
+                        .layout(Layout::right_to_left(egui::Align::Center)),
                 );
-                extra_pressed = button::secondary_button(
-                    &mut left,
-                    Some(icons::REFRESH),
-                    label,
-                    tip,
+                buttons.spacing_mut().item_spacing.x = 8.0;
+                if button::primary_button(
+                    &mut buttons,
+                    None,
+                    dialog.primary.0,
+                    dialog.primary.1,
                     Size::Normal,
                     true,
                 )
-                .clicked();
-            }
-            let mut buttons = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(inner)
-                    .layout(Layout::right_to_left(egui::Align::Center)),
-            );
-            buttons.spacing_mut().item_spacing.x = 8.0;
-            if button::primary_button(
-                &mut buttons,
-                None,
-                dialog.primary.0,
-                dialog.primary.1,
-                Size::Normal,
-                true,
-            )
-            .clicked()
-            {
-                outcome = Outcome::Primary;
-            }
-            if let Some(note) = dialog.note
-                && extra.is_some()
-            {
-                buttons.add_space(8.0);
-                buttons.label(fonts::text(fonts::Role::Body, note).color(t.text));
-            }
-            if let Some((label, tip)) = dialog.cancel
-                && button::secondary_button(&mut buttons, None, label, tip, Size::Normal, true)
-                    .clicked()
-            {
-                outcome = Outcome::Cancel;
+                .clicked()
+                {
+                    outcome = Outcome::Primary;
+                }
+                if let Some((label, tip)) = dialog.cancel
+                    && button::secondary_button(&mut buttons, None, label, tip, Size::Normal, true)
+                        .clicked()
+                {
+                    outcome = Outcome::Cancel;
+                }
+                if let Some(note) = dialog.note {
+                    let bottom =
+                        egui::Rect::from_min_max(egui::pos2(inner.min.x, top.max.y), inner.max);
+                    let mut note_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(bottom)
+                            .layout(Layout::left_to_right(egui::Align::TOP)),
+                    );
+                    note_ui.add(
+                        egui::Label::new(fonts::text(fonts::Role::Body, note).color(t.text))
+                            .wrap()
+                            .selectable(false),
+                    );
+                }
+            } else {
+                if let Some(note) = dialog.note
+                    && extra.is_none()
+                {
+                    let mut note_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(inner)
+                            .layout(Layout::left_to_right(egui::Align::Center)),
+                    );
+                    note_ui.add(
+                        egui::Label::new(fonts::caption(note).color(t.muted))
+                            .wrap()
+                            .selectable(false),
+                    );
+                }
+                if let Some((label, tip)) = extra {
+                    let mut left = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(inner)
+                            .layout(Layout::left_to_right(egui::Align::Center)),
+                    );
+                    extra_pressed = button::secondary_button(
+                        &mut left,
+                        Some(icons::REFRESH),
+                        label,
+                        tip,
+                        Size::Normal,
+                        true,
+                    )
+                    .clicked();
+                }
+                let mut buttons = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(inner)
+                        .layout(Layout::right_to_left(egui::Align::Center)),
+                );
+                buttons.spacing_mut().item_spacing.x = 8.0;
+                if button::primary_button(
+                    &mut buttons,
+                    None,
+                    dialog.primary.0,
+                    dialog.primary.1,
+                    Size::Normal,
+                    true,
+                )
+                .clicked()
+                {
+                    outcome = Outcome::Primary;
+                }
+                if let Some(note) = dialog.note
+                    && extra.is_some()
+                {
+                    buttons.add_space(8.0);
+                    buttons.label(fonts::text(fonts::Role::Body, note).color(t.text));
+                }
+                if let Some((label, tip)) = dialog.cancel
+                    && button::secondary_button(&mut buttons, None, label, tip, Size::Normal, true)
+                        .clicked()
+                {
+                    outcome = Outcome::Cancel;
+                }
             }
         });
     if outcome == Outcome::Open && !Popup::is_any_open(ctx) {
