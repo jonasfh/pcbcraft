@@ -827,10 +827,7 @@ pub(super) fn render(
                 (px[2].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
             );
             flat = None;
-            if (uniform || ss == 1)
-                && id0 != 0
-                && shadow[y * w + x] == 0
-            {
+            if (uniform || ss == 1) && id0 != 0 && shadow[y * w + x] == 0 {
                 let at = slot[id0 as usize - 1] as usize;
                 if at > 0 && !lit[at - 1].shiny {
                     flat = Some((id0, flags[first], colour));
@@ -1434,10 +1431,7 @@ mod mark_tests {
                 radius: 3.0,
             });
             let rings = board_carved_outline_rings(&project)?;
-            let ring = rings
-                .first()
-                .ok_or("carved outer ring")?
-                .clone();
+            let ring = rings.first().ok_or("carved outer ring")?.clone();
             let band = outline_edge_band_from_ring(&ring, project.board.thickness);
             (ring, band)
         };

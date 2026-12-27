@@ -815,13 +815,16 @@ impl App {
         let tokens = crate::theme::tokens(ctx);
         if !self.view3d.hint_seen {
             let hint = t!("board.board3d.drag_to_turn_the_board");
+            let fab_reserve = 200.0;
+            let max_hint_w = (rect.width() - fab_reserve - 32.0).max(120.0);
             egui::Area::new(egui::Id::new("board3d-drag-hint"))
-                .pivot(egui::Align2::CENTER_BOTTOM)
-                .fixed_pos(egui::pos2(rect.center().x, rect.bottom() - 12.0))
+                .pivot(egui::Align2::LEFT_BOTTOM)
+                .fixed_pos(egui::pos2(rect.left() + 16.0, rect.bottom() - 12.0))
                 .constrain_to(rect)
                 .order(egui::Order::Background)
                 .interactable(false)
                 .show(ctx, |ui| {
+                    ui.set_max_width(max_hint_w);
                     ui.label(
                         egui::RichText::new(hint)
                             .font(crate::fonts::Role::Caption.font())

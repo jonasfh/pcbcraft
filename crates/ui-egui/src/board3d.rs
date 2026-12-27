@@ -389,6 +389,21 @@ impl View3d {
         }
         best
     }
+    /// Triangles in the view-only outline band after the last mesh refresh.
+    #[cfg(test)]
+    pub(crate) fn outline_band_triangles(&self) -> usize {
+        self.outline_band
+            .as_ref()
+            .map(|p| p.indices.len() / 3)
+            .unwrap_or(0)
+    }
+
+    /// What the cached picture was keyed on, for tests that check invalidation.
+    #[cfg(test)]
+    pub(crate) fn held_frame_key(&self) -> Option<FrameKey> {
+        self.frame.as_ref().map(|Held(k, _)| k.clone())
+    }
+
     /// The picture the view would rest on at this size, for tests that read colours.
     #[cfg(test)]
     pub(crate) fn still_picture(
@@ -1102,6 +1117,102 @@ mod tests {
             Some(0),
             "quarter turns wrap in yaw so the isometric preset still matches"
         );
+    }
+
+    #[test]
+    fn the_picture_cache_redraws_when_the_active_theme_changes() -> Result<(), String> {
+        let ctx = egui::Context::default();
+        let mut project = pcbcraft_doc::Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        let mesh = pcbcraft_io::board_mesh(&project, pcbcraft_io::MeshLayers::default())?;
+        let outline_rings = pcbcraft_io::board_carved_outline_rings(&project)?;
+        let outline_band = raster::merge_outline_bands(&outline_rings, project.board.thickness);
+        let mut view = View3d {
+            mesh: Some((1, mesh)),
+            outline_band,
+            outline_rings,
+            ..View3d::default()
+        };
+        view.fit();
+        let env = Env {
+            project: &project,
+            revision: 1,
+            selected: None,
+            bg: Color32::BLACK,
+            muted: Color32::GRAY,
+            design_dir: None,
+            message: None,
+        };
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(200.0, 160.0));
+        crate::theme::apply(&ctx, &crate::theme::Tokens::DARK);
+        assert!(
+            picture(&mut view, &ctx, rect, &env, false).is_some(),
+            "the mesh should paint"
+        );
+        let dark_edge = view
+            .held_frame_key()
+            .ok_or("the first paint should cache a frame")?
+            .edge;
+        crate::theme::apply(&ctx, &crate::theme::Tokens::LIGHT);
+        assert!(
+            picture(&mut view, &ctx, rect, &env, false).is_some(),
+            "a theme change should still paint"
+        );
+        let light_edge = view
+            .held_frame_key()
+            .ok_or("the second paint should replace the cache")?
+            .edge;
+        assert_ne!(
+            dark_edge, light_edge,
+            "the cache key should follow the active theme edge token"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_picture_cache_redraws_when_a_layer_is_hidden() -> Result<(), String> {
+        let ctx = egui::Context::default();
+        let mut project = pcbcraft_doc::Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        let mesh = pcbcraft_io::board_mesh(&project, pcbcraft_io::MeshLayers::default())?;
+        let outline_rings = pcbcraft_io::board_carved_outline_rings(&project)?;
+        let outline_band = raster::merge_outline_bands(&outline_rings, project.board.thickness);
+        let mut view = View3d {
+            mesh: Some((1, mesh)),
+            outline_band,
+            outline_rings,
+            show_copper: true,
+            mesh_layers: [true, true, true, true],
+            ..View3d::default()
+        };
+        view.fit();
+        let env = Env {
+            project: &project,
+            revision: 1,
+            selected: None,
+            bg: Color32::BLACK,
+            muted: Color32::GRAY,
+            design_dir: None,
+            message: None,
+        };
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(200.0, 160.0));
+        crate::theme::apply(&ctx, &crate::theme::Tokens::DARK);
+        assert!(picture(&mut view, &ctx, rect, &env, false).is_some());
+        let on = view
+            .held_frame_key()
+            .ok_or("copper on should cache")?
+            .layers;
+        view.show_copper = false;
+        view.mesh_layers[1] = false;
+        assert!(picture(&mut view, &ctx, rect, &env, false).is_some());
+        let off = view
+            .held_frame_key()
+            .ok_or("copper off should cache")?
+            .layers;
+        assert_ne!(on, off, "hiding copper should change the cache key");
+        Ok(())
     }
 
     #[test]

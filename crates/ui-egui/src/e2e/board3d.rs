@@ -1,6 +1,23 @@
 use super::super::*;
 use super::support::*;
 
+fn open_preferences_appearance(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
+    authoring::tests::tap(ctx, app, "Edit")?;
+    authoring::tests::tap(ctx, app, "Preferences")?;
+    for _ in 0..3 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
+    Ok(())
+}
+
+fn pick_theme_segment(
+    ctx: &egui::Context,
+    app: &mut App,
+    slot: usize,
+) -> Result<(), String> {
+    tap_dialog_segment(ctx, app, "Theme", slot, 3)
+}
+
 fn open_3d() -> Result<(egui::Context, App, Id), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
@@ -931,6 +948,49 @@ fn a_newcomer_cuts_a_notch_at_the_board_edge_and_sees_it_in_3d() -> Result<(), S
     Ok(())
 }
 
+/// Pixels in the current 3D picture that match the theme outline edge colour.
+fn edge_band_pixels(app: &App, ctx: &egui::Context) -> Result<usize, String> {
+    let edge = theme::tokens(ctx).board_edge;
+    let rgb = [edge.r(), edge.g(), edge.b()];
+    let thickness = app.project.board.thickness;
+    let picture = app
+        .view3d
+        .still_picture(400, 400, [rgb[0], rgb[1], rgb[2]], thickness)
+        .ok_or("the 3D view has no board")?;
+    Ok(picture
+        .pixels
+        .iter()
+        .filter(|p| {
+            let [r, g, b, _] = p.to_array();
+            let dr = r.abs_diff(rgb[0]);
+            let dg = g.abs_diff(rgb[1]);
+            let db = b.abs_diff(rgb[2]);
+            dr <= 18 && dg <= 18 && db <= 18
+        })
+        .count())
+}
+
+/// How bright the backdrop is near the bottom of the picture minus a top corner.
+fn backdrop_shadow_strength(app: &App) -> Result<i32, String> {
+    let edge = [
+        theme::CanvasColors::DARK.board_edge.r(),
+        theme::CanvasColors::DARK.board_edge.g(),
+        theme::CanvasColors::DARK.board_edge.b(),
+    ];
+    let thickness = app.project.board.thickness;
+    let picture = app
+        .view3d
+        .still_picture(240, 200, edge, thickness)
+        .ok_or("the 3D view has no board")?;
+    let lum = |x: usize, y: usize| {
+        let p = picture.pixels[y * 240 + x];
+        i32::from(p.r()) + i32::from(p.g()) + i32::from(p.b())
+    };
+    let low = lum(30, 185) + lum(120, 185) + lum(210, 185);
+    let high = lum(8, 8) + lum(232, 8);
+    Ok(high - low)
+}
+
 /// How many pixels of the current 3D picture are painted in the assembly mark colour.
 fn mark_pixels(app: &App) -> Result<usize, String> {
     let edge = [
@@ -1051,6 +1111,50 @@ fn a_newcomer_adds_a_slot_and_sees_it_in_the_3d_view() -> Result<(), String> {
     assert!(
         !slab_covers(&app, far_end)?,
         "the board is open along the whole slot"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_opens_3d_and_sees_the_outline_band_and_ground_shadow() -> Result<(), String> {
+    let (ctx, app, _) = open_3d()?;
+    assert!(
+        app.view3d.outline_band_triangles() > 0,
+        "opening the 3D tab should build the view-only gold outline band"
+    );
+    assert!(
+        edge_band_pixels(&app, &ctx)? > 30,
+        "the painted board should show the theme edge colour along the outline"
+    );
+    assert!(
+        backdrop_shadow_strength(&app)? > 40,
+        "the backdrop beneath the board should be darker than the corners"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_switches_theme_on_the_3d_tab_and_the_outline_edge_changes() -> Result<(), String> {
+    let (ctx, mut app, _) = open_3d()?;
+    let dark_token = theme::tokens(&ctx).board_edge;
+    let dark = edge_band_pixels(&app, &ctx)?;
+    assert!(dark > 30, "the dark theme should paint the edge band");
+    open_preferences_appearance(&ctx, &mut app)?;
+    pick_theme_segment(&ctx, &mut app, 1)?;
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    app.change_tab(Tab::Board3d);
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let light_token = theme::tokens(&ctx).board_edge;
+    assert!(!theme::tokens(&ctx).is_dark(), "the theme is now light");
+    assert_ne!(dark_token, light_token, "the edge token should change with the theme");
+    let light = edge_band_pixels(&app, &ctx)?;
+    assert!(
+        light > 30,
+        "the light theme should still paint the edge band through the live view"
     );
     Ok(())
 }
