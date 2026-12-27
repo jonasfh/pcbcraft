@@ -3004,6 +3004,7 @@ impl App {
     fn change_tab(&mut self, tab: Tab) {
         if tab == Tab::Checks {
             self.open_sheet(bottom_sheet::SheetTab::Findings);
+            return;
         }
         if tab == Tab::Pcb
             && let Some(c) = self.selected.and_then(|id| self.project.component(id))

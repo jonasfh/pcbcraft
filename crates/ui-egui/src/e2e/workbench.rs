@@ -868,3 +868,61 @@ fn a_newcomer_sees_menus_and_windows_over_the_view_toggles() -> Result<(), Strin
     )?;
     Ok(())
 }
+
+#[test]
+fn a_newcomer_switches_documents_from_the_dock_and_from_a_files_page_link() -> Result<(), String> {
+    use super::support::{frame, tap_at, tap_id};
+    use crate::tour::anchor;
+    let mut app = fresh();
+    app.tool_call("sample_design", json!({}));
+    app.refresh();
+    let component = app.project.components[0].id;
+    app.change_tab(Tab::Schematic);
+    app.select(Some(component));
+    app.change_tab(Tab::Files);
+    let ctx = egui::Context::default();
+    settled(&ctx, &mut app);
+    tap_id(&ctx, &mut app, "button:Open in Schematic")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.tab,
+        Tab::Schematic,
+        "the Files page link opens the schematic document"
+    );
+    assert_eq!(
+        app.selected,
+        Some(component),
+        "the schematic selection stays on the part"
+    );
+    assert!(
+        matches!(app.tool, Tool::Select),
+        "changing documents resets the tool to Select"
+    );
+    let at = anchor::lookup(&ctx, "shell.tab.layout")
+        .ok_or("the Layout dock tab should publish a tour anchor")?;
+    tap_at(&ctx, &mut app, at.center())?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.tab,
+        Tab::Pcb,
+        "clicking the Layout dock tab opens the board"
+    );
+    assert!(
+        matches!(app.tool, Tool::Select),
+        "the dock tab switch resets the tool to Select"
+    );
+    let footprint = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.component == component)
+        .map(|f| f.id)
+        .ok_or("the sample board should place that part")?;
+    assert_eq!(
+        app.selected,
+        Some(footprint),
+        "Layout should select the footprint for the part"
+    );
+    Ok(())
+}

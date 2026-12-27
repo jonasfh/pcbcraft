@@ -18,6 +18,19 @@ fn key(id: &str) -> egui::Id {
     egui::Id::new(("tour-anchor", id))
 }
 
+/// Remember a control rectangle when only a [`Response`] is available.
+pub(crate) fn anchor_response(ctx: &Context, id: &str, response: &Response) {
+    if id.is_empty() || id == "none" {
+        return;
+    }
+    let rect = response.rect;
+    let clip = rect.intersect(response.clip_rect());
+    if clip.width() <= 0.0 || clip.height() <= 0.0 {
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(key(id), Record { rect, clip }));
+}
+
 /// Remember the clickable rectangle for a control id until the next frame.
 pub(crate) fn anchor(ui: &Ui, id: &str, response: &Response) {
     if id.is_empty() || id == "none" {

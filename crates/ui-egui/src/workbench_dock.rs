@@ -103,8 +103,8 @@ fn doc_tip(doc: Doc) -> String {
 /// Builds the initial dock with the six main nav tabs and focuses `tab`.
 pub(crate) fn initial_dock_state(tab: Tab) -> DockState<Doc> {
     let mut dock = DockState::new(vec![
-        Doc::Schematic,
         Doc::Files,
+        Doc::Schematic,
         Doc::Pcb,
         Doc::Analyze,
         Doc::PlotFiles,
@@ -153,12 +153,12 @@ impl TabViewer for Viewer<'_> {
         {
             current = Tab::Board3d;
         }
-        self.app.tab = current;
         self.app.document_page(ui, current);
     }
 
     fn on_tab_button(&mut self, tab: &mut Self::Tab, response: &egui::Response) {
         response.clone().on_hover_text(doc_tip(*tab));
+        crate::tour::anchor::anchor_response(response.ctx(), stable_doc_id(*tab), response);
     }
 
     fn on_close(&mut self, tab: &mut Self::Tab) -> OnCloseResponse {
@@ -186,6 +186,8 @@ impl App {
 
     /// Paints the central dock and syncs `tab` with the focused document.
     pub(crate) fn show_document_dock(&mut self, ui: &mut Ui) {
+        self.absorb_active_document_tab();
+        let tab_before_paint = self.tab;
         let mut dock = std::mem::replace(&mut self.documents, initial_dock_state(self.tab));
         let style = self.document_dock_style(ui.ctx());
         let mut viewer = Viewer { app: self };
@@ -196,6 +198,10 @@ impl App {
             .show_add_popup(false)
             .show_inside(ui, &mut viewer);
         self.documents = dock;
+        if self.tab != tab_before_paint {
+            focus_document(&mut self.documents, self.tab);
+            return;
+        }
         self.absorb_active_document_tab();
     }
 
