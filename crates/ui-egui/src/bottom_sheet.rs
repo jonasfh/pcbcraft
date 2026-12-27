@@ -359,6 +359,27 @@ impl App {
             .on_hover_text(t!("sheet.about_these_checks.tip"));
     }
 
+    /// The width Show, Hide and Mute take side by side on a finding row.
+    fn finding_buttons_width(ui: &egui::Ui) -> f32 {
+        use crate::ui_kit::button::{Kind, Look, Size, measure};
+        let width = |kind, label: String| {
+            measure(
+                ui,
+                &Look {
+                    kind,
+                    size: Size::Small,
+                    icon: None,
+                    label: &label,
+                },
+            )
+            .x
+        };
+        width(Kind::Secondary, t!("sheet.show"))
+            + width(Kind::Ghost, t!("sheet.hide"))
+            + width(Kind::Ghost, t!("sheet.mute"))
+            + 2.0 * ui.spacing().item_spacing.x
+    }
+
     fn sheet_row(&mut self, ui: &mut egui::Ui, row: Row) {
         // The whole row answers a right click; the buttons inside sit above it.
         let (area, area_response) = ui.allocate_exact_size(
@@ -380,13 +401,20 @@ impl App {
                 FindingAct::Mute => self.mute_area(&row),
             }
         }
+        // The buttons keep their room at the right; the message takes what is left.
+        let buttons_width = Self::finding_buttons_width(ui);
+        let split = (area.right() - buttons_width).max(area.left());
+        let mut words = area;
+        words.set_right((split - ui.spacing().item_spacing.x).max(area.left()));
+        let mut buttons = area;
+        buttons.set_left(split);
         let mut inner = ui.new_child(
             egui::UiBuilder::new()
-                .max_rect(area)
+                .max_rect(words)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        let ui = &mut inner;
         {
+            let ui = &mut inner;
             let (colour, word) = match row.loudness {
                 Loudness::Error => (Color32::from_rgb(225, 90, 80), t!("sheet.severity_error")),
                 Loudness::Warning => (
@@ -402,40 +430,71 @@ impl App {
                 "{word} {}",
                 custom_heading(&self.project, &row.code)
             ));
-            if ui
-                .add(
-                    egui::Button::new(crate::fonts::text(
-                        crate::fonts::Role::Body,
-                        row.message.clone(),
-                    ))
-                    .frame(false),
+            let net = row
+                .objects
+                .first()
+                .map(|&first| self.project.net_name(first))
+                .filter(|net| net != "unassigned");
+            let chip_width = net.as_ref().map_or(0.0, |net| {
+                ui.painter()
+                    .layout_no_wrap(
+                        net.clone(),
+                        egui::FontId::proportional(Self::CAPTION),
+                        Color32::PLACEHOLDER,
+                    )
+                    .size()
+                    .x
+                    + ui.spacing().item_spacing.x
+            });
+            let message_width = (ui.available_width() - chip_width).max(0.0);
+            let tip = if row.hint.is_empty() {
+                t!("sheet.show.tip")
+            } else {
+                // Library findings carry their fix in the tooltip, which
+                // keeps the row on one line beside its buttons.
+                t!("library.library_checks_section.fix_hint", hint = row.hint)
+            };
+            let message_clicked = ui
+                .allocate_ui_with_layout(
+                    egui::vec2(message_width, area.height()),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.add(
+                            egui::Button::new(crate::fonts::text(
+                                crate::fonts::Role::Body,
+                                row.message.clone(),
+                            ))
+                            .frame(false)
+                            .truncate(),
+                        )
+                        .on_hover_text(tip)
+                        .clicked()
+                    },
                 )
-                .on_hover_text(if row.hint.is_empty() {
-                    t!("sheet.show.tip")
-                } else {
-                    // Library findings carry their fix in the tooltip, which
-                    // keeps the row on one line beside its buttons.
-                    t!("library.library_checks_section.fix_hint", hint = row.hint)
-                })
-                .clicked()
-            {
+                .inner;
+            if message_clicked {
                 self.show_finding(&row);
             }
-            if let Some(&first) = row.objects.first() {
-                let net = self.project.net_name(first);
-                if net != "unassigned" {
-                    ui.label(
-                        egui::RichText::new(net)
-                            .size(Self::CAPTION)
-                            .background_color(self.colours().icon_fill),
-                    )
-                    .on_hover_text(t!("sheet.net_chip.tip"));
-                }
+            if let Some(net) = net {
+                ui.label(
+                    egui::RichText::new(net)
+                        .size(Self::CAPTION)
+                        .background_color(self.colours().icon_fill),
+                )
+                .on_hover_text(t!("sheet.net_chip.tip"));
             }
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        }
+        // Added left to right, so Tab visits Show, Hide, Mute as they read.
+        let mut inner = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(buttons)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        {
+            let ui = &mut inner;
+            {
                 let has = !row.objects.is_empty();
                 use crate::ui_kit::button::{Size, ghost_button, secondary_button};
-                ui.add_space(ui.available_width().max(0.0));
                 if secondary_button(
                     ui,
                     None,
@@ -475,7 +534,7 @@ impl App {
                 {
                     self.mute_area(&row);
                 }
-            });
+            }
         }
     }
 
