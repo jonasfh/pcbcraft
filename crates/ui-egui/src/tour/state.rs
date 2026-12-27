@@ -656,6 +656,7 @@ mod tests {
         assert!(ctrl.pending_offer().is_some());
         ctrl.accept_offer(&mut progress, "visit");
         ctrl.skip(&mut progress);
+        let view = shell(&progress, true);
         ctrl.sync_triggers(view, pcbcraft_clock::instant_now());
         assert!(ctrl.pending_offer().is_none());
         Ok(())

@@ -275,7 +275,10 @@ fn a_newcomer_sees_no_duplicate_tour_in_session() -> Result<(), String> {
     let ctx = egui::Context::default();
     let chip = pcbcraft_text::lookup("tour.e2e_resume.chip", &[("steps", "4")]);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    assert!(paints_text(&ctx, &mut app, &chip)?, "chip should appear once");
+    assert!(
+        paints_text(&ctx, &mut app, &chip)?,
+        "chip should appear once"
+    );
     authoring::tests::tap(&ctx, &mut app, &chip)?;
     authoring::tests::tap(&ctx, &mut app, "Skip")?;
     app.change_tab(Tab::Schematic);
