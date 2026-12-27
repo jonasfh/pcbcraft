@@ -96,9 +96,17 @@ fn scale() -> f64 {
     729.0 / WIDTH
 }
 
+/// Approximate reference font size in px at the fitted-board scale (matches board label layout).
+const FITTED_REFERENCE_FONT_PX: f64 = 16.0;
+/// Matches `edge_gap_px` at fitted zoom: `GAP_TO_FONT_SIZE * font size`, clamped.
+const FITTED_EDGE_GAP_PX: f64 = (FITTED_REFERENCE_FONT_PX * 0.35).clamp(3.0, 18.0);
+
 /// Label and body rectangles at fitted-board scale; runtime nudging is not modelled here.
 pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
     let s = scale();
+    let edge_gap_mm = FITTED_EDGE_GAP_PX / s;
+    let ref_height_mm = FITTED_REFERENCE_FONT_PX / s;
+    let val_height_mm = 12.0 / s;
     let p = project;
     let mut bodies: Vec<(String, Rect)> = Vec::new();
     let mut labels: Vec<(String, Rect)> = Vec::new();
@@ -132,18 +140,18 @@ pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
             format!("{} label", c.reference),
             (
                 cx - rw / 2.0,
-                body.1 - 26.0 / s,
+                body.1 - edge_gap_mm - ref_height_mm,
                 cx + rw / 2.0,
-                body.1 - 12.0 / s,
+                body.1 - edge_gap_mm,
             ),
         ));
         labels.push((
             format!("{} value", c.reference),
             (
                 cx - vw / 2.0,
-                body.3 + 12.0 / s,
+                body.3 + edge_gap_mm,
                 cx + vw / 2.0,
-                body.3 + 24.0 / s,
+                body.3 + edge_gap_mm + val_height_mm,
             ),
         ));
     }

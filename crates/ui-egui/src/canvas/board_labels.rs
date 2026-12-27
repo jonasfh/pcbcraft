@@ -257,6 +257,16 @@ mod tests {
     fn test_fonts() -> egui::Context {
         let ctx = egui::Context::default();
         fonts::install(&ctx);
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(800.0, 600.0),
+                )),
+                ..Default::default()
+            },
+            |_ui| {},
+        );
         ctx
     }
 
@@ -360,8 +370,8 @@ mod tests {
         let footprint_pads = pads(&[(
             1,
             vec![pad_rect(Rect::from_center_size(
-                Pos2::new(50.0, 100.0),
-                Vec2::new(2.0, 1.0),
+                Pos2::new(80.0, 100.0),
+                Vec2::new(4.0, 4.0),
             ))],
         )]);
         let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
@@ -631,9 +641,9 @@ mod tests {
         }];
         let footprint_pads = vec![(1, Layer::Back, vec![drilled])];
         let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
-        let reference = plans[0].reference.ok_or_else(|| {
-            "the front reference paints after leaving the through pad".to_owned()
-        })?;
+        let reference = plans[0]
+            .reference
+            .ok_or_else(|| "the front reference paints after leaving the through pad".to_owned())?;
         let rect = label_rect(
             &ctx,
             &drafts[0].reference,
@@ -742,20 +752,20 @@ mod tests {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
         let pad = Rect::from_min_max(Pos2::new(-500.0, 95.0), Pos2::new(500.0, 200.0));
-        let drafts = vec![
-            draft(1, "R1", "", 50.0, gap, Rect::NOTHING),
-            draft(2, "R2", "", 50.0, gap, Rect::NOTHING),
-        ];
-        let footprint_pads = pads(&[(1, vec![pad_rect(pad)]), (2, vec![])]);
+        let drafts: Vec<_> = (1u64..=10)
+            .map(|id| draft(id, &format!("R{id}"), "", 50.0, gap, Rect::NOTHING))
+            .collect();
+        let footprint_pads = pads(&[(1, vec![pad_rect(pad)])]);
         let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
+        for (index, plan) in plans.iter().enumerate().take(9) {
+            plan.reference.ok_or_else(|| {
+                format!("reference R{} paints before every slot is taken", index + 1)
+            })?;
+        }
         assert!(
-            plans[0].reference.is_some(),
-            "the first reference still paints when it has a clear slot"
-        );
-        assert!(
-            plans[1].reference.is_none(),
-            "the second reference hides when every candidate is blocked: {:?}",
-            plans[1]
+            plans[9].reference.is_none(),
+            "the tenth stacked reference hides when every candidate is blocked: {:?}",
+            plans[9]
         );
         Ok(())
     }
