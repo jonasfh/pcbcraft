@@ -13,7 +13,7 @@
 
 use std::sync::OnceLock;
 
-use egui::{Color32, Context, Image, Response, Ui, Vec2};
+use egui::{Color32, Context, Image, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 
 use craft_ui::icons::{SvgIconSet, SvgStyle};
 
@@ -198,11 +198,30 @@ pub(crate) fn icon_button_sized(
     selected: bool,
     side: f32,
 ) -> Response {
-    let button = egui::Button::image(image(ui, name, ICON_SIZE, selected))
-        .selected(selected)
-        .min_size(Vec2::splat(side.max(crate::targets::MIN_TARGET)));
-    let response = ui.add(button).on_hover_text(tip);
+    let side = side.max(crate::targets::MIN_TARGET);
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
+    let response = response.on_hover_text(tip);
     crate::a11y::name_control(&response, tip, Some(selected));
+    if ui.is_rect_visible(rect) {
+        let ink = tint(ui, selected);
+        let fill = if selected {
+            ui.visuals().selection.bg_fill
+        } else {
+            ui.visuals().widgets.inactive.bg_fill
+        };
+        let painter = ui.painter();
+        painter.rect_filled(rect, 6.0, fill);
+        painter.rect_stroke(
+            rect,
+            6.0,
+            Stroke::new(1.0, ui.visuals().widgets.inactive.bg_stroke.color),
+            StrokeKind::Inside,
+        );
+        let pad = (side - ICON_SIZE) / 2.0;
+        let icon_rect = rect.shrink2(Vec2::splat(pad));
+        icon_at(ui, icon_rect, name, ink);
+        crate::ui_kit::focus::focus_ring(ui, &response, crate::theme::RADIUS_CONTROL);
+    }
     response
 }
 

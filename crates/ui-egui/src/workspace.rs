@@ -547,15 +547,40 @@ impl App {
                         .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS_CARD))
                         .inner_margin(egui::Margin::same(4))
                         .show(ui, |ui| {
+                            ui.set_max_width((rect.width() - 2.0 * inset).max(0.0));
                             segmented_styled(
                                 ui,
                                 "layout-3d-view-angle",
                                 &mut angle_idx,
                                 &[
-                                    Segment::text(&iso_label, &iso_tip),
-                                    Segment::text(&top_label, &top_angle_tip),
-                                    Segment::text(&bottom_label, &bottom_angle_tip),
-                                    Segment::text(&front_label, &front_angle_tip),
+                                    Segment {
+                                        label: &iso_label,
+                                        tip: &iso_tip,
+                                        icon: Some("view-3d"),
+                                        count: None,
+                                        disabled: None,
+                                    },
+                                    Segment {
+                                        label: &top_label,
+                                        tip: &top_angle_tip,
+                                        icon: Some("view-top"),
+                                        count: None,
+                                        disabled: None,
+                                    },
+                                    Segment {
+                                        label: &bottom_label,
+                                        tip: &bottom_angle_tip,
+                                        icon: Some("view-side"),
+                                        count: None,
+                                        disabled: None,
+                                    },
+                                    Segment {
+                                        label: &front_label,
+                                        tip: &front_angle_tip,
+                                        icon: Some("view-front"),
+                                        count: None,
+                                        disabled: None,
+                                    },
                                 ],
                                 SegmentedStyle {
                                     group_name: Some(&group),

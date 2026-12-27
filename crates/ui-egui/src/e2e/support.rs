@@ -623,7 +623,7 @@ pub(crate) fn tap_segment(
     slot: usize,
     count: usize,
 ) -> Result<(), String> {
-    let prefix = format!("radiobutton:{group}");
+    let prefix = format!("radiobutton:{}", super::audit::fold_label(group));
     let all = super::audit::controls(ctx, app);
     let strip = all
         .iter()
