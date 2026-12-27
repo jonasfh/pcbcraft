@@ -68,7 +68,7 @@ impl Session {
     /// the session is untouched either way.
     ///
     /// # Dependencies
-    /// `run()` in `lib.rs`; `Project::validate` in `../../doc/src/lib.rs`.
+    /// `apply_edits()` in `lib.rs`; `Project::validate` in `../../doc/src/lib.rs`.
     ///
     /// # Do not
     /// Commit the candidate: that is `batch()`.
@@ -79,19 +79,13 @@ impl Session {
         }
         let mut candidate = self.project.clone();
         let mut next = self.next_id;
-        let mut results = vec![];
-        for command in commands {
-            results.push(run(
-                &self.config,
-                &mut candidate,
-                &mut next,
-                &command.command,
-                &command.params,
-                self.revision.saturating_add(1),
-                true,
-            )?);
-            candidate.validate()?;
-        }
+        let results = apply_edits(
+            &self.config,
+            &mut candidate,
+            &mut next,
+            commands,
+            self.revision.saturating_add(1),
+        )?;
         Ok(DryRun {
             results,
             summary: summarize(&self.project, &candidate),
