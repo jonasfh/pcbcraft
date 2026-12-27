@@ -362,7 +362,7 @@ mod tests {
         let bytes = serde_json::to_vec(&stub).map_err(|e| e.to_string())?;
         std::fs::write(&project_path, &bytes).map_err(|e| e.to_string())?;
         let path = project_path.to_str().ok_or("path")?;
-        let model = load_companion_stub_model(path, &bytes, None, None)?;
+        let model = load_companion_stub_model(path, &bytes, None, None).map_err(|e| e.0)?;
         assert!(!model.indices.is_empty(), "STEP sidecar triangles load");
         assert_eq!(
             model.triangle_materials.len(),

@@ -5,7 +5,7 @@ use pcbcraft_io::{
     MeshLayers, SolidcraftLayers, board_mesh, companion_model_cache_key, load_model_with_part,
     model_reference, solidcraft_board, write_footprint_body,
 };
-use pcbcraft_library::{FootprintDefinition, PadDefinition};
+use pcbcraft_library::{FootprintDefinition, FootprintPad};
 use serde_json::Value;
 use std::path::Path;
 
@@ -15,13 +15,13 @@ fn resistor_footprint() -> FootprintDefinition {
     FootprintDefinition {
         name: "R0603".into(),
         pads: vec![
-            PadDefinition {
+            FootprintPad {
                 number: "1".into(),
                 position: Point::new(-0.45, 0.0),
                 size: Point::new(0.55, 0.6),
                 ..Default::default()
             },
-            PadDefinition {
+            FootprintPad {
                 number: "2".into(),
                 position: Point::new(0.45, 0.0),
                 size: Point::new(0.55, 0.6),

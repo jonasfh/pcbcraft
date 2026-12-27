@@ -153,18 +153,19 @@ impl ModelCache {
             self.note_failure(path, &reason);
             return ModelLookup::Failed(reason);
         };
-        let key = match std::fs::read(path) {
-            Ok(bytes)
-                if crate::model_load::model_extension_supported(path)
-                    && bytes.len() <= crate::model_load::MAX_MODEL_BYTES
-                    && path
-                        .rsplit('.')
-                        .next()
-                        .is_some_and(|e| e.eq_ignore_ascii_case("solidcraft")) =>
-            {
-                crate::model_load::model_cache_key_solidcraft_path(path, &bytes, cad_part)
+        let is_solidcraft = path
+            .rsplit('.')
+            .next()
+            .is_some_and(|e| e.eq_ignore_ascii_case("solidcraft"));
+        let key = if is_solidcraft {
+            match std::fs::read(path) {
+                Ok(bytes) if bytes.len() <= crate::model_load::MAX_MODEL_BYTES => {
+                    crate::model_load::model_cache_key_solidcraft_path(path, &bytes, cad_part)
+                }
+                _ => model_cache_key_with_part(path, meta.len(), meta.modified().ok(), cad_part),
             }
-            _ => model_cache_key_with_part(path, meta.len(), meta.modified().ok(), cad_part),
+        } else {
+            model_cache_key_with_part(path, meta.len(), meta.modified().ok(), cad_part)
         };
         let Ok(mut entries) = self.shared.entries.lock() else {
             return ModelLookup::Failed("The model cache is unavailable.".into());

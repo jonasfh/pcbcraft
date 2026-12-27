@@ -54,20 +54,24 @@ fn run_transform(app: &mut App, _name: &str, params: serde_json::Value) {
 }
 
 fn companion_export_directory(app: &App, footprint_name: &str) -> Option<String> {
-    if !app.path.is_empty() {
-        let parent = Path::new(&app.path).parent()?;
-        let dir = parent.join("companion-cad").join(footprint_name);
-        if std::fs::create_dir_all(&dir).is_ok() {
-            return dir.to_str().map(str::to_owned);
-        }
+    if app.path.is_empty() {
+        return None;
     }
-    let dir = std::env::temp_dir().join(format!(
-        "pcbcraft-companion-{}-{}",
-        footprint_name,
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).ok()?;
-    dir.to_str().map(str::to_owned)
+    let parent = Path::new(&app.path).parent()?;
+    let dir = parent.join("companion-cad").join(footprint_name);
+    if std::fs::create_dir_all(&dir).is_ok() {
+        dir.to_str().map(str::to_owned)
+    } else {
+        None
+    }
+}
+
+fn companion_export_failure_message(app: &App) -> String {
+    if app.path.is_empty() {
+        t!("library.model_transform.save_design_for_companion")
+    } else {
+        t!("library.model_transform.companion_export_folder_failed")
+    }
 }
 
 fn companion_base_name(footprint_name: &str) -> String {
@@ -110,7 +114,7 @@ pub(super) fn companion_cad_actions(
         .clicked()
         {
             let Some(directory) = companion_export_directory(app, footprint_name) else {
-                app.message = "The companion export folder could not be created.".into();
+                app.message = companion_export_failure_message(app);
                 return;
             };
             app.run(
@@ -137,7 +141,7 @@ pub(super) fn companion_cad_actions(
     .clicked()
     {
         let Some(directory) = companion_export_directory(app, footprint_name) else {
-            app.message = "The companion export folder could not be created.".into();
+            app.message = companion_export_failure_message(app);
             return;
         };
         app.run(
