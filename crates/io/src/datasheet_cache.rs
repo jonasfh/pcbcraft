@@ -21,13 +21,13 @@ pub fn fetch_datasheet_cache(
         return Err("datasheet URL must be http or https".into());
     }
     const MAX_BYTES: usize = 32 * 1024 * 1024;
-    let response = ureq::get(url)
+    let mut response = ureq::get(url)
         .call()
         .map_err(|e| format!("download failed: {e}"))?;
     if let Some(len) = response
         .headers()
         .get("content-length")
-        .and_then(|value| value.to_str().ok())
+        .and_then(|v| v.to_str().ok())
         .and_then(|v| v.trim().parse::<usize>().ok())
         && len > MAX_BYTES
     {
@@ -35,8 +35,10 @@ pub fn fetch_datasheet_cache(
     }
     let mut body = Vec::new();
     response
-        .into_body()
-        .into_reader()
+        .body_mut()
+        .with_config()
+        .limit(MAX_BYTES as u64 + 1)
+        .reader()
         .take(MAX_BYTES as u64 + 1)
         .read_to_end(&mut body)
         .map_err(|e| format!("read body: {e}"))?;

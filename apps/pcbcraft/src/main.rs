@@ -256,10 +256,14 @@ fn main() -> eframe::Result {
             if !presence_roster.is_empty() {
                 app.set_room_presence(presence_roster);
             }
-            if let Some(url) = collab_url.clone()
-                && let Some((cloud, share, host)) = collab_cloud::backends(&collab_config, &url)
-            {
-                app = app.with_cloud_service(host, cloud, share);
+            if let Some(url) = collab_url.clone() {
+                let (cloud, share) = collab_cloud::backends(&collab_config, &url);
+                let ctx = cc.egui_ctx.clone();
+                app = app
+                    .with_cloud_open_url(Box::new(move |url: &str| {
+                        ctx.open_url(eframe::egui::OpenUrl::new_tab(url));
+                    }))
+                    .with_cloud_service(cloud, share);
             }
             Ok(Box::new(app.with_host(host::host())))
         }),

@@ -8,8 +8,8 @@
 
 use collabcraft_share::CollabCraft;
 use craft_cloud_client::{Client, Error};
-use craft_ui::cloud::{Account, CloudBackend, Event, Fault, GitView, Job, Post};
 use pcbcraft_engine::user_config::UserConfig;
+use pcbcraft_ui_egui::cloud::{Account, CloudBackend, Event, Fault, GitView, Job, Post};
 
 const TOKEN_FILE: &str = "collabcraft_session";
 
@@ -24,16 +24,6 @@ pub fn service_url_from_env() -> Option<String> {
         }
     }
     None
-}
-
-/// Host label for the account menu from a service URL.
-pub fn service_host(url: &str) -> String {
-    url.trim_start_matches("https://")
-        .trim_start_matches("http://")
-        .split('/')
-        .next()
-        .unwrap_or(url)
-        .to_owned()
 }
 
 fn read_token(config: &UserConfig) -> Option<String> {
@@ -211,29 +201,13 @@ fn account_job(client: &mut Client) -> Result<Vec<Event>, Box<Event>> {
     }
 }
 
-/// Cloud and share backends when a service URL is configured.
-pub fn backends(config: &UserConfig, base: &str) -> Option<(DesktopCloud, CollabCraft, String)> {
-    let host = service_host(base);
-    let config = config.clone();
-    let base_owned = base.to_owned();
+/// Cloud and share backends for the service at `base`.
+pub fn backends(config: &UserConfig, base: &str) -> (DesktopCloud, CollabCraft) {
     let cloud = DesktopCloud {
-        base: base_owned.clone(),
+        base: base.to_owned(),
         config: config.clone(),
     };
-    let share =
-        CollabCraft::from_fn(move || Some(client_for(&config, &base_owned))).for_app("PCBCraft");
-    Some((cloud, share, host))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn service_host_reads_the_hostname() {
-        assert_eq!(
-            service_host("https://cloud.example.com/api"),
-            "cloud.example.com"
-        );
-    }
+    let (config, base) = (config.clone(), base.to_owned());
+    let share = CollabCraft::from_fn(move || Some(client_for(&config, &base))).for_app("PCBCraft");
+    (cloud, share)
 }

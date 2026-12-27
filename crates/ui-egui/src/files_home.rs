@@ -260,13 +260,6 @@ impl App {
         if self.webfs_save() {
             return;
         }
-        if crate::cloud::has_target(self) {
-            match crate::cloud::save(self) {
-                Ok(_) => {}
-                Err(message) => self.message = message,
-            }
-            return;
-        }
         if self.project_never_saved() {
             self.open_dialog(file_dialogs::Mode::SaveAs, None, None, vec![]);
         } else {
