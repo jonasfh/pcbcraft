@@ -295,6 +295,11 @@ fn a_newcomer_applies_a_usb_profile_to_their_design() -> Result<(), Error> {
     let pair = &s.project.board.diff_pairs[0];
     assert_eq!(pair.name, "USB");
     assert_eq!(pair.target_impedance, Some(90.0));
+    assert_eq!(
+        pair.skew_limit_ps,
+        Some(50.0),
+        "usb2 bus skew lands without a limits override"
+    );
     assert_eq!(s.project.net_classes.len(), 1);
     assert_eq!(s.project.net_classes[0].name, "USB");
     Ok(())

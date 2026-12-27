@@ -211,6 +211,23 @@ fn pair_leg_matches_net(leg: &str, net_name: &str) -> bool {
     false
 }
 
+fn bus_skew_budget_ps(doc: &InterfaceProfileDocument) -> Option<f64> {
+    doc.bus
+        .as_ref()
+        .and_then(|bus| bus.limits.as_ref())
+        .and_then(|lim| lim.skew_budget_ps)
+        .filter(|skew| skew.is_finite() && (0.0..=1_000_000.0).contains(skew))
+}
+
+fn apply_bus_skew_to_pair(pair: &mut DiffPair, doc: &InterfaceProfileDocument) {
+    if pair.skew_limit_ps.is_some() {
+        return;
+    }
+    if let Some(skew) = bus_skew_budget_ps(doc) {
+        pair.skew_limit_ps = Some(skew);
+    }
+}
+
 fn resolve_pair_leg_name(
     p: &Project,
     leg: &str,
@@ -660,6 +677,7 @@ pub fn profile_apply(
                     existing.equal_vias = equal_vias;
                 }
                 existing.profile = Some(profile_id.clone());
+                apply_bus_skew_to_pair(existing, &doc);
             } else if let Some(existing) = pairs.iter_mut().find(|d| d.name == pair.name) {
                 existing.net_p = net_p;
                 existing.net_n = net_n;
@@ -671,12 +689,13 @@ pub fn profile_apply(
                     existing.equal_vias = equal_vias;
                 }
                 existing.profile = Some(profile_id.clone());
+                apply_bus_skew_to_pair(existing, &doc);
             } else {
                 if pairs.len() >= 64 {
                     return Err("a board carries at most 64 differential pairs".into());
                 }
                 let id = allocate(next)?;
-                pairs.push(DiffPair {
+                let mut row = DiffPair {
                     id,
                     name: pair.name.clone(),
                     net_p,
@@ -690,7 +709,9 @@ pub fn profile_apply(
                     skew_limit_mm: None,
                     skew_limit_ps: None,
                     target_impedance: target_z,
-                });
+                };
+                apply_bus_skew_to_pair(&mut row, &doc);
+                pairs.push(row);
             }
         }
         for rule in &doc.pair_rule {

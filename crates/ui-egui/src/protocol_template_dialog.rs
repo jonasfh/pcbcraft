@@ -373,18 +373,26 @@ fn aggregate_part_status(
     PartStatus::Found
 }
 
-fn nets_with_pair_partners(profile_id: &str, anchor: &[String]) -> Result<Vec<String>, String> {
+fn nets_with_pair_partners(
+    profile_id: &str,
+    anchor: &[String],
+    board_nets: &[String],
+) -> Result<Vec<String>, String> {
     let text = profile_toml(profile_id)?;
     let doc = interface_profile_from_toml(text)?;
     let mut names: BTreeSet<String> = anchor.iter().cloned().collect();
+    let pool: Vec<&str> = board_nets.iter().map(String::as_str).collect();
     for pair in &doc.pair {
-        if names.contains(&pair.net_p) {
-            names.insert(pair.net_p.clone());
-            names.insert(pair.net_n.clone());
+        let touches = anchor.iter().any(|n| {
+            pair_leg_matches(&pair.net_p, n) || pair_leg_matches(&pair.net_n, n)
+        });
+        if !touches {
+            continue;
         }
-        if names.contains(&pair.net_n) {
-            names.insert(pair.net_p.clone());
-            names.insert(pair.net_n.clone());
+        for leg in [&pair.net_p, &pair.net_n] {
+            if let Some(found) = pool.iter().find(|n| pair_leg_matches(leg, n)) {
+                names.insert((*found).to_owned());
+            }
         }
     }
     Ok(names.into_iter().collect())
@@ -520,7 +528,8 @@ impl App {
 
     fn sync_protocol_template_nets(&mut self) {
         let id = self.active_profile_id();
-        match nets_with_pair_partners(id, &self.protocol_template.anchor_nets) {
+        let board_nets: Vec<String> = self.project.nets.iter().map(|n| n.name.clone()).collect();
+        match nets_with_pair_partners(id, &self.protocol_template.anchor_nets, &board_nets) {
             Ok(names) => self.protocol_template.nets = names,
             Err(reason) => self.protocol_template.error = Some(reason),
         }
@@ -986,6 +995,22 @@ mod tests {
         assert_eq!(
             status_label(PartStatus::Missing).0,
             "rules.protocol.status.missing"
+        );
+    }
+
+    #[test]
+    fn pair_partners_resolve_usb_dp_alias_from_board_nets() {
+        let anchor = vec!["USB_DP".to_owned()];
+        let board = vec!["USB_DP".to_owned(), "USB_DM".to_owned()];
+        let names =
+            nets_with_pair_partners("usb2", &anchor, &board).expect("usb2 profile");
+        assert!(
+            names.iter().any(|n| n == "USB_DP"),
+            "anchor net stays in scope"
+        );
+        assert!(
+            names.iter().any(|n| n == "USB_DM"),
+            "alias partner is pulled from the board net list"
         );
     }
 

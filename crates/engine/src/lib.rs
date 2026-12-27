@@ -2541,7 +2541,8 @@ pub fn commands() -> Vec<CommandSpec> {
                             "skew_budget_ps":{"type":"number","minimum":0,"maximum":1000000},
                             "max_stub_mm":{"type":"number","minimum":0,"maximum":100},
                             "max_vias":{"type":"integer","minimum":0,"maximum":1024},
-                            "reference_plane":{"type":"string","enum":["required","recommended","optional"]}
+                            "reference_plane":{"type":"string","enum":["required","recommended","optional"]},
+                            "edge_rate_band":{"type":"string","minLength":1,"maxLength":64}
                         }}
                 }),
                 &[],
