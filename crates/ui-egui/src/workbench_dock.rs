@@ -10,7 +10,6 @@
 
 use super::{App, Tab};
 use egui::{Id, Ui, WidgetText};
-use egui_dock::widgets::tab_viewer::OnCloseResponse;
 use egui_dock::{DockArea, DockState, Style, TabViewer};
 use pcbcraft_text::t;
 use serde::{Deserialize, Serialize};
