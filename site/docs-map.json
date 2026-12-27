@@ -63,6 +63,9 @@
     "craft-launcher.md": {
       "section": "contributing"
     },
+    "releasing.md": {
+      "section": "contributing"
+    },
     "testing-standard.md": {
       "section": "contributing"
     },

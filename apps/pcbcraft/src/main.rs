@@ -38,8 +38,8 @@ mod providers;
 fn first_bare_word(args: &[String]) -> Option<String> {
     let mut skip_next = false;
     for arg in args {
-        if skip_next {
-            skip_next = false;
+        // A flag is never another flag's value: `--sheet` may stand alone.
+        if std::mem::take(&mut skip_next) && !arg.starts_with("--") {
             continue;
         }
         if let Some(key) = arg.strip_prefix("--") {
@@ -373,6 +373,12 @@ mod tests {
             (true, None),
             "pcb layout still uses the bare flag"
         );
+    }
+
+    #[test]
+    fn a_bare_flag_does_not_shift_the_next_value_into_the_file() {
+        let line = "--sample --tab pcb --sheet --size 1920x1240 --capture /tmp/shot.png";
+        assert_eq!(first_bare_word(&words(line)), None, "{line}");
     }
 
     #[test]
