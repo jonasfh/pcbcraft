@@ -740,8 +740,8 @@ fn a_newcomer_on_the_web_sees_read_only_library_controls_in_preferences() -> Res
 }
 
 #[test]
-fn a_newcomer_with_a_byte_host_sees_read_only_library_controls_in_preferences()
--> Result<(), String> {
+fn a_newcomer_with_a_byte_host_sees_read_only_library_controls_in_preferences() -> Result<(), String>
+{
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None)
         .with_project_host(Box::new(pcbcraft_mcp::MemHost::default()));
