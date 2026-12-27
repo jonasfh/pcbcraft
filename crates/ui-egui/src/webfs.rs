@@ -20,10 +20,15 @@
 //! # Do not
 //! - Branch on `App::browser` here; ask the host.
 //! - Add a second open path: the picker, drag and drop all end in `webfs_open_bytes`.
-use crate::{App, Tab, file_dialogs::DialogState, library_drop, t};
+use crate::{App, Tab, file_dialogs::DialogState, fonts, library_drop, t, theme, ui_kit};
 use pcbcraft_io::formats::{FormatSpec, Run};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
+
+/// Opacity of the full-window dim behind the drop card.
+const DROP_DIM_ALPHA: u8 = 120;
+/// Diameter of the icon disc inside the drop card, matching `ui_kit::empty_state`.
+const DROP_DISC_SIZE: f32 = 40.0;
 
 /// How long a requested file picker is waited on before polling stops, in seconds.
 const PICK_WAIT_SECONDS: f64 = 120.0;
@@ -127,8 +132,21 @@ impl App {
 
     /// Read files dropped on the browser window and open designs or PDFs from bytes.
     fn webfs_drop_frame(&mut self, ctx: &egui::Context) {
+        let library_active = self.library_drop_active(ctx);
+        let show_overlay = ctx.input(|i| {
+            !i.raw.hovered_files.is_empty()
+                && !(library_active
+                    && i.raw.hovered_files.iter().all(|f| {
+                        f.path
+                            .as_ref()
+                            .and_then(|p| p.to_str())
+                            .is_some_and(library_drop::is_library_file)
+                    }))
+        });
+        if show_overlay {
+            Self::webfs_drop_overlay(ctx);
+        }
         if ctx.current_pass_index() == 0 {
-            let library_active = self.library_drop_active(ctx);
             let dropped = ctx.input(|i| i.raw.dropped_files.clone());
             for file in dropped {
                 let name = library_drop::dropped_file_name(&file);
@@ -156,6 +174,52 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Paint a non-interactive foreground overlay while a file is dragged over the window.
+    fn webfs_drop_overlay(ctx: &egui::Context) {
+        let t = theme::tokens(ctx);
+        let screen = ctx.content_rect();
+        let dim_painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("webfs-drop-overlay"),
+        ));
+        dim_painter.rect_filled(screen, 0.0, egui::Color32::from_black_alpha(DROP_DIM_ALPHA));
+        egui::Area::new(egui::Id::new("webfs-drop-card"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(t.panel)
+                    .stroke(egui::Stroke::new(theme::FOCUS_STROKE, t.copper))
+                    .corner_radius(theme::RADIUS_CARD)
+                    .inner_margin(egui::Margin::same(theme::SPACE[4] as i8))
+                    .show(ui, |ui| {
+                        ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                            let (disc, _) = ui.allocate_exact_size(
+                                egui::Vec2::splat(DROP_DISC_SIZE),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().circle_filled(
+                                disc.center(),
+                                DROP_DISC_SIZE / 2.0,
+                                t.copper_tint,
+                            );
+                            let icon_r = ui_kit::icons::icon_rect(egui::Rect::from_center_size(
+                                disc.center(),
+                                egui::Vec2::splat(ui_kit::icons::ICON_SIZE),
+                            ));
+                            (ui_kit::icons::UPLOAD.0)(ui.painter(), icon_r, t.copper);
+                            ui.add_space(theme::SPACE[1]);
+                            ui.label(fonts::strong(t!("webfs.drop.title")).color(t.text));
+                            ui.label(
+                                fonts::text(fonts::Role::Body, t!("webfs.drop.hint"))
+                                    .color(t.muted),
+                            );
+                        });
+                    });
+            });
     }
 
     /// Open a design or PDF from bytes, the one path the picker and drag and drop share.

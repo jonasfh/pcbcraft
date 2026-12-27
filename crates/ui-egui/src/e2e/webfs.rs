@@ -375,3 +375,47 @@ fn a_newcomer_opens_a_design_by_dropping_it_in_the_browser() -> Result<(), Strin
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_sees_a_drop_overlay_when_dragging_a_file_over_the_browser() -> Result<(), String> {
+    let host = Shared::default();
+    let (ctx, mut app) = browser_app(&host);
+
+    assert!(
+        !paints_text(&ctx, &mut app, "Drop file to open")?,
+        "no drop overlay when nothing is hovered"
+    );
+
+    let mut shows_overlay = false;
+    for _ in 0..2 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1440.0, 940.0),
+                )),
+                hovered_files: vec![egui::HoveredFile::default()],
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        output.textures_delta.clear();
+        shows_overlay = output.shapes.iter().any(|shape| {
+            if let egui::Shape::Text(text) = &shape.shape {
+                return text.galley.text().contains("Drop file to open");
+            }
+            false
+        });
+    }
+    assert!(
+        shows_overlay,
+        "drop overlay appears while dragging a file over the browser"
+    );
+
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        !paints_text(&ctx, &mut app, "Drop file to open")?,
+        "drop overlay disappears once the drag leaves"
+    );
+    Ok(())
+}
