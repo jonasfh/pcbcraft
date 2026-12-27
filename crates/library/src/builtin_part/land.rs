@@ -13,13 +13,21 @@
 //! - crates/library/src/footprint_generate/leaded.rs
 use crate::builtin_part::parse::{LandStyle, PackageVariant};
 use crate::footprint_generate::{
-    LandPatternDensity, base_footprint, bounds_from_pads, smd_roundrect, th_pad,
+    base_footprint, bounds_from_pads, smd_roundrect, th_pad, LandPatternDensity,
 };
 use crate::{FootprintDefinition, FootprintPad, Graphic};
 use pcbcraft_geom::Point;
 
 const CORNER: f64 = 0.25;
 const MARK_GAP: f64 = 0.45;
+
+/// Fabrication rectangle axes after [`upright`], matching `leaded.rs`.
+fn outline_body(style: LandStyle, length: f64, width: f64) -> (f64, f64) {
+    match style {
+        LandStyle::Dip | LandStyle::Dual | LandStyle::Sot223 | LandStyle::Sot25 => (width, length),
+        _ => (length, width),
+    }
+}
 
 /// Swap axes so two rows that were along x sit on the left and right, as in maker drawings.
 fn upright(mut pads: Vec<FootprintPad>) -> Vec<FootprintPad> {
@@ -37,22 +45,18 @@ pub(crate) fn footprint_for_package(
 ) -> Result<FootprintDefinition, String> {
     let pads = pads_for_package(pkg)?;
     let density = LandPatternDensity::Nominal;
+    let (body_l, body_w) = outline_body(pkg.land.style, pkg.body_length_mm, pkg.body_width_mm);
     let (half_x, half_y) = bounds_from_pads(&pads, MARK_GAP + 0.35);
     let mut footprint = base_footprint(
         density,
         pads,
-        pkg.body_length_mm,
-        pkg.body_width_mm,
+        body_l,
+        body_w,
         half_x,
         half_y,
         name.to_owned(),
     );
-    mark_pin_one(
-        &mut footprint,
-        pkg.land.style,
-        pkg.body_length_mm,
-        pkg.body_width_mm,
-    );
+    mark_pin_one(&mut footprint, pkg.land.style, body_l, body_w);
     footprint.name = name.to_owned();
     footprint.validate().map_err(|e| e.to_string())?;
     Ok(footprint)

@@ -1,7 +1,7 @@
 //! Pin tables and pad layouts of the built-in PIC parts, typed from the datasheets.
 use pcbcraft_library::{
-    FootprintPad, GeneratedBuiltinPart, auto_fill, generate_builtin_part, load_builtin,
-    parse_part_file, validate_pin_pad_map,
+    auto_fill, generate_builtin_part, load_builtin, parse_part_file, validate_pin_pad_map,
+    FootprintPad, GeneratedBuiltinPart, Graphic,
 };
 
 fn make(id: &str, package: &str) -> Result<GeneratedBuiltinPart, String> {
@@ -90,8 +90,8 @@ fn dip_pads_run_counterclockwise_on_the_narrow_row_spacing() -> Result<(), Strin
     assert_at(&part, "5", 3.81, 3.81)?;
     assert_at(&part, "8", 3.81, -3.81)?;
     let wide = make("pic18f2550", "dip28")?;
-    assert_at(&wide, "1", -16.51, -3.81)?;
-    assert_at(&wide, "28", 3.81, -3.81)
+    assert_at(&wide, "1", -3.81, -16.51)?;
+    assert_at(&wide, "28", 3.81, -16.51)
 }
 
 #[test]
@@ -99,9 +99,38 @@ fn soic_pads_follow_the_land_pattern() -> Result<(), String> {
     // C04-2057A: rows 5.40 apart, pads 0.60 by 1.55.
     let part = make("pic12f675", "soic8")?;
     assert_at(&part, "1", -2.7, -1.905)?;
-    assert_at(&part, "8", -2.7, 1.905)?;
+    assert_at(&part, "8", 2.7, -1.905)?;
     let size = pad(&part, "1")?.size;
     assert_eq!((size.x, size.y), (1.55, 0.6));
+    Ok(())
+}
+
+#[test]
+fn the_fabrication_outline_follows_the_turned_package_body() -> Result<(), String> {
+    let part = make("pic12f675", "dip8")?;
+    let file = load_builtin("pic12f675")?;
+    let pkg = file
+        .package
+        .iter()
+        .find(|p| p.id == "dip8")
+        .ok_or_else(|| "no dip8 package".to_owned())?;
+    // Pads run along y; the cited body width is between rows and length down the pins.
+    let half_l = pkg.body_width_mm / 2.0;
+    let half_w = pkg.body_length_mm / 2.0;
+    let rect = part
+        .footprint
+        .graphics
+        .iter()
+        .find_map(|g| match g {
+            Graphic::Rectangle {
+                layer, start, end, ..
+            } if layer == "F.Fab" => Some((start, end)),
+            _ => None,
+        })
+        .ok_or_else(|| "no F.Fab rectangle".to_owned())?;
+    let (start, end) = rect;
+    assert!((start.x + half_l).abs() < 0.001 && (end.x - half_l).abs() < 0.001);
+    assert!((start.y + half_w).abs() < 0.001 && (end.y - half_w).abs() < 0.001);
     Ok(())
 }
 
