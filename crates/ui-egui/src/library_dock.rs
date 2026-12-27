@@ -2700,6 +2700,7 @@ impl App {
         symbol_name: &str,
         footprint_name: Option<String>,
     ) {
+        let from_fetch = Self::footprint_name_from_import_params(&value);
         let mut params = value;
         if let Some(map) = params.as_object_mut() {
             // `import_open` shapes place params; only `library.place_online` reads `fields`.
@@ -2711,9 +2712,7 @@ impl App {
         let known = board_side::footprint_ids(&self.project);
         self.adopt_active_layer(&known);
         if ok {
-            let footprint_name = self
-                .footprint_name_from_import_params(&value)
-                .or(footprint_name);
+            let footprint_name = from_fetch.or(footprint_name);
             self.online_update_replace_done(symbol_name, footprint_name);
         }
     }
