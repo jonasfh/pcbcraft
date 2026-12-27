@@ -1249,9 +1249,20 @@ mod tests {
         for page in &pages {
             for l in page["doc"]["layers"].as_array().into_iter().flatten() {
                 let name = l["name"].as_str().unwrap_or_default();
+                let power = l["power_max"]
+                    .as_f64()
+                    .ok_or_else(|| format!("layer {name} has no power_max"))?;
                 let supplied = name == "marking" || name == "cleaning";
-                if (l["power_max"].as_f64() == Some(0.0)) == supplied {
-                    return Err(format!("{name} has the wrong power"));
+                if supplied {
+                    if power == 0.0 {
+                        return Err(format!(
+                            "{name} is sourced on the preset and must not be at power 0"
+                        ));
+                    }
+                } else if power != 0.0 {
+                    return Err(format!(
+                        "{name} is not supplied and must stay at power 0, not {power}"
+                    ));
                 }
             }
         }
