@@ -317,7 +317,7 @@ fn closing_a_tab_frees_its_textures() -> Result<(), String> {
     let (ctx, mut app, _dir) = two_readers_open("two-pages.pdf")?;
     let before = app.libws.datasheet.texture_total();
     assert!(before > 0, "open readers cache page textures: {before}");
-    tap_id(&ctx, &mut app, "icon:Close part")?;
+    tap_id(&ctx, &mut app, "button:Close part")?;
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
@@ -336,7 +336,7 @@ fn split_view_shows_three_parts_side_by_side() -> Result<(), String> {
     tap_id(&ctx, &mut app, DIODE_CARD)?;
     tap_id(&ctx, &mut app, RESISTOR_CARD)?;
     tap_id(&ctx, &mut app, "tab:Datasheet")?;
-    tap_id(&ctx, &mut app, "button:Three")?;
+    tap_segment(&ctx, &mut app, "One", 0.0, f32::INFINITY, 2, 3)?;
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
