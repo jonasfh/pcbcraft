@@ -75,7 +75,9 @@ impl ReaderBank {
             self.order.push(key.to_owned());
         }
         self.focus = key.to_owned();
-        self.slots.entry(key.to_owned()).or_default()
+        let state = self.slots.entry(key.to_owned()).or_default();
+        state.texture_scope.clone_from(key);
+        state
     }
 
     /// Drop a part reader and its textures.
@@ -102,10 +104,7 @@ impl ReaderBank {
 
     #[cfg(test)]
     pub(crate) fn texture_count_for(&self, key: &str) -> usize {
-        self.slots
-            .get(key)
-            .map(|v| v.texture_count())
-            .unwrap_or(0)
+        self.slots.get(key).map(|v| v.texture_count()).unwrap_or(0)
     }
 
     #[cfg(test)]
@@ -160,6 +159,8 @@ pub(crate) struct ViewerState {
     pub(crate) values: ValuesCache,
     /// Page zoom relative to the default fit-to-width scale.
     pub(crate) zoom: f32,
+    /// Disambiguates egui texture names when several readers share a page index.
+    texture_scope: String,
     /// Set when the person steps to another page; the bank may link other readers.
     pending_page: Option<usize>,
 }
@@ -179,6 +180,7 @@ impl Default for ViewerState {
             error: None,
             values: ValuesCache::default(),
             zoom: 1.0,
+            texture_scope: String::new(),
             pending_page: None,
         }
     }
@@ -213,6 +215,14 @@ impl ViewerState {
     #[cfg(test)]
     pub(crate) fn texture_count(&self) -> usize {
         self.textures.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn texture_name_for(&self, page: usize) -> Option<String> {
+        self.textures
+            .get(&page)
+            .and_then(|slot| slot.as_ref())
+            .map(|handle| handle.id().to_string())
     }
 
     /// Show another page and drop the text selection.
@@ -307,8 +317,13 @@ impl ViewerState {
                     [bitmap.width as usize, bitmap.height as usize],
                     &bitmap.rgba,
                 );
+                let scope = if self.texture_scope.is_empty() {
+                    "reader"
+                } else {
+                    self.texture_scope.as_str()
+                };
                 let handle = ctx.load_texture(
-                    format!("library-datasheet-page-{page}"),
+                    format!("library-datasheet-{scope}-page-{page}"),
                     image,
                     egui::TextureOptions::LINEAR,
                 );

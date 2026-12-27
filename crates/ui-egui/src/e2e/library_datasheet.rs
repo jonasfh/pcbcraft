@@ -283,6 +283,23 @@ fn a_newcomer_clicks_a_datasheet_value_and_sees_where_it_was_read() -> Result<()
 const LED_CARD: &str = "button:LED, Built in \u{b7} MIT OR Apache-#.#";
 const DIODE_CARD: &str = "button:Protection diode, Built in \u{b7} MIT OR Apache-#.#";
 
+fn fixture_bytes(name: &str) -> Result<Vec<u8>, String> {
+    fixtures::all()
+        .into_iter()
+        .find(|f| f.name == name)
+        .map(|f| f.bytes)
+        .ok_or_else(|| format!("the fixture PDF {name} exists"))
+}
+
+fn local_file_url(dir: &std::path::Path, file_name: &str, bytes: &[u8]) -> Result<String, String> {
+    let path = dir.join(file_name);
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "file:///{}",
+        path.display().to_string().replace('\\', "/")
+    ))
+}
+
 /// Two open parts with the same local PDF loaded in each reader.
 fn two_readers_open(fixture: &str) -> Result<(egui::Context, App, tempfile::TempDir), String> {
     let (ctx, mut app, dir) = reading(fixture)?;
@@ -318,8 +335,7 @@ fn closing_a_tab_frees_its_textures() -> Result<(), String> {
     let led_key = "built-in/led";
     let resistor_key = "built-in/resistor";
     assert!(
-        app.libws.datasheet.holds_reader(led_key)
-            && app.libws.datasheet.holds_reader(resistor_key),
+        app.libws.datasheet.holds_reader(led_key) && app.libws.datasheet.holds_reader(resistor_key),
         "both open tabs keep a reader slot"
     );
     let led_textures = app.libws.datasheet.texture_count_for(led_key);
@@ -442,6 +458,79 @@ fn a_newcomer_splits_zooms_and_links_datasheet_readers() -> Result<(), String> {
     assert!(
         app.libws.datasheet.linked_pages,
         "linked pages can be turned on"
+    );
+    Ok(())
+}
+
+#[test]
+fn split_readers_use_distinct_textures_for_different_pdfs_on_the_same_page() -> Result<(), String> {
+    let bytes_a = fixture_bytes("two-pages.pdf")?;
+    let bytes_b = fixture_bytes("text-one-page.pdf")?;
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let url_a = local_file_url(dir.path(), "resistor.pdf", &bytes_a)?;
+    let url_b = local_file_url(dir.path(), "led.pdf", &bytes_b)?;
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let resistor = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference.starts_with('R'))
+        .map(|c| c.id)
+        .ok_or("the practice design carries a resistor")?;
+    let led = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.kind == "led")
+        .map(|c| c.id)
+        .ok_or("the practice design carries an LED")?;
+    app.tool_call(
+        "component.field",
+        json!({"id": resistor, "key": "Datasheet", "value": url_a}),
+    );
+    app.tool_call(
+        "component.field",
+        json!({"id": led, "key": "Datasheet", "value": url_b}),
+    );
+    app.change_tab(Tab::Library);
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    tap_id(&ctx, &mut app, RESISTOR_CARD)?;
+    tap_id(&ctx, &mut app, LED_CARD)?;
+    tap_id(&ctx, &mut app, "tab:Datasheet")?;
+    tap_segment(&ctx, &mut app, "One", 0.0, f32::INFINITY, 1, 3)?;
+    tap_id(&ctx, &mut app, "button:Read here")?;
+    tap_id(&ctx, &mut app, "button:Read here, LED")?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let resistor_key = "built-in/resistor";
+    let led_key = "built-in/led";
+    assert!(
+        app.libws.datasheet.viewer(resistor_key).is_open()
+            && app.libws.datasheet.viewer(led_key).is_open(),
+        "both columns should open their PDFs on page one"
+    );
+    let resistor_tex = app
+        .libws
+        .datasheet
+        .viewer(resistor_key)
+        .texture_name_for(0)
+        .ok_or("the resistor reader should cache page one")?;
+    let led_tex = app
+        .libws
+        .datasheet
+        .viewer(led_key)
+        .texture_name_for(0)
+        .ok_or("the LED reader should cache page one")?;
+    assert_ne!(
+        resistor_tex, led_tex,
+        "each reader should keep its own egui texture id on page one: {resistor_tex} vs {led_tex}"
     );
     Ok(())
 }

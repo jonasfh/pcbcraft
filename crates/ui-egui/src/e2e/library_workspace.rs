@@ -323,10 +323,7 @@ fn footprint_with_span(name: &str, half_span_mm: f64) -> pcbcraft_library::Footp
 }
 
 fn open_project_part(ctx: &egui::Context, app: &mut App, sym: pcbcraft_library::SymbolDefinition) {
-    app.tool_call(
-        "library.symbol.upsert",
-        json!({"definition": sym.clone()}),
-    );
+    app.tool_call("library.symbol.upsert", json!({"definition": sym.clone()}));
     app.refresh();
     app.library_open_part(ctx, &library_dock::Card::Project(Box::new(sym)));
     for _ in 0..3 {
