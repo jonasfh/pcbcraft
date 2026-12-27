@@ -501,7 +501,7 @@ impl App {
                 Some(Card::Online(p, _))
                     if p.source == pcbcraft_library::open_library::SOURCE_NAME =>
                 {
-                    true
+                    !self.online_part_imported(&p.sku, &p.mpn, None)
                 }
                 _ => false,
             };

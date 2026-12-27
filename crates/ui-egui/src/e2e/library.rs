@@ -2023,21 +2023,6 @@ fn search_open_library(ctx: &egui::Context, app: &mut App, query: &str) -> Resul
     Ok(())
 }
 
-fn online_part(app: &App, mpn: &str) -> Result<pcbcraft_library::sources::PartResult, String> {
-    let source = app
-        .part_sources
-        .open()
-        .ok_or("the open library should be on")?;
-    let query = app.part_search.trim();
-    let query = if query.is_empty() { mpn } else { query };
-    let found = pcbcraft_library::sources::PartSource::search(source.as_ref(), query)
-        .map_err(|e| e.to_string())?;
-    found
-        .into_iter()
-        .find(|p| p.mpn == mpn)
-        .ok_or_else(|| format!("the library should list {mpn}"))
-}
-
 #[test]
 fn a_newcomer_finds_a_resistor_online_and_places_it_on_the_layout() -> Result<(), String> {
     let (shared, mut app, ctx) = open_online_library("layout-resistor")?;
@@ -2200,7 +2185,12 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
         "a taken name opens the choice window"
     );
     tap_id(&ctx, &mut app, "button:Keep both")?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    wait_online_worker(&ctx, &mut app);
+    assert!(
+        app.message.contains("R_2"),
+        "the status line names the symbol the engine stored: {}",
+        app.message
+    );
     let names: Vec<_> = app
         .project
         .library
@@ -2211,6 +2201,26 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
     assert!(
         names.iter().any(|n| n == "R_2"),
         "keep both adds the part under a new name: {names:?}"
+    );
+    let count = app.project.library.symbols.len();
+    tap_id(&ctx, &mut app, R_SMALL_CARD)?;
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::PointerMoved(egui::pos2(720.0, 320.0))],
+        egui::Modifiers::NONE,
+    );
+    tap_id(&ctx, &mut app, "button:Import")?;
+    wait_online_worker(&ctx, &mut app);
+    assert!(
+        app.message.contains("already"),
+        "a second import from the Library tab is idempotent: {}",
+        app.message
+    );
+    assert_eq!(
+        app.project.library.symbols.len(),
+        count,
+        "re-import does not add another symbol"
     );
     let _ = shared;
     Ok(())

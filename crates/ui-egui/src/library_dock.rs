@@ -1569,7 +1569,7 @@ impl App {
     }
 
     /// True when the project library already holds this online part's definitions.
-    fn online_part_imported(
+    pub(crate) fn online_part_imported(
         &self,
         sku: &str,
         _mpn: &str,
@@ -2695,11 +2695,7 @@ impl App {
                 pcbcraft_engine::Error::Invalid(t!("dialogs.run_and_keep.session_unavailable"))
             })
             .and_then(|mut s| {
-                s.execute(
-                    "library.import_online",
-                    params.clone(),
-                    Some(self.revision),
-                )
+                s.execute("library.import_online", params.clone(), Some(self.revision))
             });
         let result = match outcome {
             Ok(v) => v.pointer("/result").cloned().unwrap_or(Value::Null),
@@ -2721,14 +2717,39 @@ impl App {
             command = "library.import_online"
         );
         self.refresh();
+        let cached = Self::dock_import_params_for_cache(params, &result);
         self.dock
             .online_import_params
-            .insert(sku.to_owned(), params);
+            .insert(sku.to_owned(), cached);
+        let resolved_name = result
+            .get("symbol")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(name.as_str());
         if result.get("unchanged").and_then(Value::as_bool) == Some(true) {
             self.message = t!("library.dock.already_imported");
         } else {
-            self.message = t!("library.dock.added", name = name);
+            self.message = t!("library.dock.added", name = resolved_name);
         }
+    }
+
+    /// Params to cache after a successful import: resolved names and no one-shot clash mode.
+    fn dock_import_params_for_cache(params: Value, result: &Value) -> Value {
+        let mut out = params;
+        if let Some(name) = result.get("symbol").and_then(Value::as_str) {
+            if let Some(sym) = out.get_mut("symbol").and_then(Value::as_object_mut) {
+                sym.insert("name".into(), json!(name));
+            }
+        }
+        if let Some(name) = result.get("footprint").and_then(Value::as_str) {
+            if let Some(fp) = out.get_mut("footprint").and_then(Value::as_object_mut) {
+                fp.insert("name".into(), json!(name));
+            }
+        }
+        if let Some(obj) = out.as_object_mut() {
+            obj.remove("on_conflict");
+        }
+        out
     }
 
     fn dock_import_name(params: &Value) -> &str {
