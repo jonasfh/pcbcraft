@@ -14,10 +14,13 @@
 //! # Do not
 //! - Guess ratings or assume a pinout without an explicit choice.
 
-use crate::footprint_generate::{LandPatternDensity, LandPatternParams, generate_footprint};
+use crate::footprint_check::check_footprint;
+use crate::footprint_generate::{
+    LandPatternDensity, LandPatternParams, align_pin1_silk_mark, generate_footprint,
+};
 use crate::online_import::generic_symbol_for;
 use crate::pin_pad_map::{PinPadMap, auto_fill, footprint_pad_labels, validate_pin_pad_map};
-use crate::{FootprintDefinition, SymbolDefinition};
+use crate::{FootprintDefinition, Graphic, SymbolDefinition};
 
 /// Through-hole strip the board holds (pins) or mates with a header (socket).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,13 +238,113 @@ fn trim_rating(text: &str) -> Option<String> {
     }
 }
 
-fn part_name(kind: HeaderConnectorKind, pitch: f64, rows: u32, positions: u32) -> String {
+/// Through-hole pad diameter and drill for a header pitch so adjacent lands do not share copper.
+fn header_land_pad_and_drill(pitch_mm: f64) -> (f64, f64) {
+    if (pitch_mm - 1.27).abs() < 0.001 {
+        (1.0, 0.55)
+    } else if (pitch_mm - 2.0).abs() < 0.001 {
+        (1.3, 0.65)
+    } else {
+        (1.7, 1.0)
+    }
+}
+
+fn rating_name_token(text: &str) -> String {
+    let mut out = String::new();
+    for ch in text.trim().chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch);
+        } else if ch == '.' || ch == '-' {
+            out.push(ch);
+        } else if ch.is_ascii_whitespace() || ch == '/' {
+            if !out.ends_with('-') && !out.is_empty() {
+                out.push('-');
+            }
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+fn map_name_suffix(default: &PinPadMap, actual: &PinPadMap) -> Option<String> {
+    if default == actual {
+        return None;
+    }
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    for row in &actual.rows {
+        row.pin.hash(&mut hasher);
+        for pad in &row.pads {
+            pad.hash(&mut hasher);
+        }
+    }
+    let tag = hasher.finish() & 0xffff;
+    Some(format!("-m{tag:04x}"))
+}
+
+fn part_name(
+    kind: HeaderConnectorKind,
+    pitch: f64,
+    rows: u32,
+    positions: u32,
+    pinout: HeaderPinout,
+    voltage: &Option<String>,
+    current: &Option<String>,
+    map_suffix: Option<String>,
+) -> String {
     let prefix = match kind {
         HeaderConnectorKind::PinHeader => "GEN-HDR",
         HeaderConnectorKind::Socket => "GEN-SKT",
     };
     let pitch_key = (pitch * 100.0).round() as u32;
-    format!("{prefix}-{pitch_key}-{rows}x{positions}")
+    let mut name = format!("{prefix}-{pitch_key}-{rows}x{positions}-{}", pinout.id());
+    if let Some(v) = voltage {
+        let token = rating_name_token(v);
+        if !token.is_empty() {
+            name.push_str("-V");
+            name.push_str(&token);
+        }
+    }
+    if let Some(a) = current {
+        let token = rating_name_token(a);
+        if !token.is_empty() {
+            name.push_str("-A");
+            name.push_str(&token);
+        }
+    }
+    if let Some(suffix) = map_suffix {
+        name.push_str(&suffix);
+    }
+    name
+}
+
+fn pin1_silk_near_pad_one(fp: &FootprintDefinition) -> bool {
+    let Some(pad1) = fp.pads.iter().find(|p| p.number.trim() == "1") else {
+        return false;
+    };
+    let reach = pad1.size.x.max(pad1.size.y) + 1.5;
+    fp.graphics.iter().any(|graphic| {
+        let Graphic::Circle {
+            center,
+            radius,
+            layer,
+            ..
+        } = graphic
+        else {
+            return false;
+        };
+        layer == "F.SilkS"
+            && *radius > 0.05
+            && *radius < 2.0
+            && {
+                let dx = center.x - pad1.position.x;
+                let dy = center.y - pad1.position.y;
+                dx * dx + dy * dy <= reach * reach
+            }
+    })
 }
 
 fn build_description(
@@ -282,11 +385,16 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
     let voltage_rating = input.voltage_rating.as_ref().and_then(|s| trim_rating(s));
     let current_rating = input.current_rating.as_ref().and_then(|s| trim_rating(s));
     let pin_count = input.positions_per_row * input.rows;
-    let name = part_name(
+    let (lead_width, lead_diameter) = header_land_pad_and_drill(input.pitch_mm);
+    let provisional_name = part_name(
         input.kind,
         input.pitch_mm,
         input.rows,
         input.positions_per_row,
+        input.pinout,
+        &voltage_rating,
+        &current_rating,
+        None,
     );
     let family = if input.rows <= 1 {
         "header_single"
@@ -295,7 +403,7 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
     };
     let row_spacing = if input.rows > 1 { input.pitch_mm } else { 0.0 };
     let params = LandPatternParams {
-        name: name.clone(),
+        name: provisional_name.clone(),
         description: String::new(),
         keywords: format!(
             "generic header socket connector {} {}",
@@ -307,10 +415,11 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
         body_length: 0.0,
         body_width: 0.0,
         row_spacing,
+        lead_width,
+        lead_diameter,
         ..LandPatternParams::default()
     };
     let mut footprint = generate_footprint(family, LandPatternDensity::Nominal, &params)?;
-    footprint.name.clone_from(&name);
     apply_pinout_numbers(&mut footprint, input.pinout, input.positions_per_row);
     footprint.description = build_description(
         input.kind,
@@ -322,15 +431,14 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
     );
     footprint.validate().map_err(|e| e.to_string())?;
     let mut symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
-    let pin_pad_map = input
-        .pin_pad_map
-        .clone()
-        .unwrap_or_else(|| auto_fill(&symbol, &footprint));
+    let default_map = auto_fill(&symbol, &footprint);
+    let pin_pad_map = input.pin_pad_map.clone().unwrap_or_else(|| default_map.clone());
     if input.pin_pad_map.is_some() {
         align_footprint_to_map(&mut footprint, &pin_pad_map)?;
         footprint.validate().map_err(|e| e.to_string())?;
         symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
     }
+    align_pin1_silk_mark(&mut footprint);
     let findings = validate_pin_pad_map(&symbol, &footprint, &pin_pad_map);
     if !findings.is_empty() {
         return Err(findings
@@ -338,6 +446,20 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
             .map(|f| f.message.clone())
             .unwrap_or_else(|| "pin to pad map is not valid".into()));
     }
+    let name = part_name(
+        input.kind,
+        input.pitch_mm,
+        input.rows,
+        input.positions_per_row,
+        input.pinout,
+        &voltage_rating,
+        &current_rating,
+        map_name_suffix(&default_map, &pin_pad_map),
+    );
+    footprint.name.clone_from(&name);
+    symbol.name.clone_from(&name);
+    symbol.value.clone_from(&name);
+    symbol.footprint.clone_from(&name);
     Ok(GeneratedHeader {
         name,
         footprint,
@@ -476,6 +598,125 @@ mod tests {
         assert_eq!(part.voltage_rating.as_deref(), Some("30 V"));
         assert!(part.current_rating.is_none());
         assert!(part.footprint.description.contains("30 V"));
+        Ok(())
+    }
+
+    #[test]
+    fn header_pads_never_overlap_at_any_offered_pitch_and_row_count() -> Result<(), String> {
+        for &pitch_mm in PITCHES_MM {
+            for rows in [1u32, 2] {
+                for &pinout in HeaderPinout::for_rows(rows) {
+                    for positions in [2u32, 10, 40] {
+                        let input = HeaderGeneratorInput {
+                            kind: HeaderConnectorKind::PinHeader,
+                            pitch_mm,
+                            rows,
+                            positions_per_row: positions,
+                            pinout,
+                            voltage_rating: None,
+                            current_rating: None,
+                            pin_pad_map: None,
+                        };
+                        let part = generate_header(&input)?;
+                        assert!(
+                            !check_footprint(&part.footprint)
+                                .iter()
+                                .any(|f| f.code == "lib_pad_overlap"),
+                            "overlap at {pitch_mm} mm {rows}x{positions} {pinout:?}"
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn pin1_silk_marks_the_pad_numbered_one_for_linear_reverse() -> Result<(), String> {
+        let part = generate_header(&base_input(
+            HeaderConnectorKind::PinHeader,
+            1,
+            HeaderPinout::LinearReverse,
+        ))?;
+        let pad1 = part
+            .footprint
+            .pads
+            .iter()
+            .find(|p| p.number == "1")
+            .ok_or("pad 1")?;
+        assert!(
+            pad1.position.x > 0.0,
+            "pin 1 should be the right pad for linear reverse"
+        );
+        assert!(
+            pin1_silk_near_pad_one(&part.footprint),
+            "silk should sit beside pad 1, not only at the top-left corner"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn pin1_silk_follows_an_edited_pin_to_pad_map() -> Result<(), String> {
+        let input = base_input(HeaderConnectorKind::PinHeader, 1, HeaderPinout::Linear);
+        let base = generate_header(&input)?;
+        let labels = footprint_pad_labels(&base.footprint);
+        let mut map = base.pin_pad_map.clone();
+        map.set_pin_pad("1", &labels[4]);
+        map.set_pin_pad("5", &labels[0]);
+        let mut edited = input;
+        edited.pin_pad_map = Some(map);
+        let part = generate_header(&edited)?;
+        let pad1 = part
+            .footprint
+            .pads
+            .iter()
+            .find(|p| p.number == "1")
+            .ok_or("pad 1")?;
+        assert!(
+            (pad1.position.x - base.footprint.pads[4].position.x).abs() < 1e-6,
+            "pad numbered 1 should sit where the map points"
+        );
+        assert!(
+            pin1_silk_near_pad_one(&part.footprint),
+            "the pin 1 mark should follow the pad numbered 1"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn each_header_choice_gets_its_own_part_name() -> Result<(), String> {
+        let linear = generate_header(&base_input(
+            HeaderConnectorKind::PinHeader,
+            1,
+            HeaderPinout::Linear,
+        ))?;
+        let reverse = generate_header(&base_input(
+            HeaderConnectorKind::PinHeader,
+            1,
+            HeaderPinout::LinearReverse,
+        ))?;
+        assert_ne!(linear.name, reverse.name);
+        assert!(linear.name.contains("-linear"));
+        assert!(reverse.name.contains("-linear_reverse"));
+
+        let mut rated = base_input(HeaderConnectorKind::PinHeader, 1, HeaderPinout::Linear);
+        rated.voltage_rating = Some("30 V".into());
+        let with_rating = generate_header(&rated)?;
+        assert_ne!(linear.name, with_rating.name);
+        assert!(with_rating.name.contains("-V30-V"));
+
+        let labels = footprint_pad_labels(&linear.footprint);
+        let mut map = linear.pin_pad_map.clone();
+        map.set_pin_pad("1", &labels[1]);
+        map.set_pin_pad("2", &labels[0]);
+        let mut swapped = rated;
+        swapped.pin_pad_map = Some(map);
+        let custom = generate_header(&swapped)?;
+        assert_ne!(with_rating.name, custom.name);
+        assert!(
+            custom.name.contains("-m"),
+            "a custom map should add a distinct suffix"
+        );
         Ok(())
     }
 }

@@ -240,21 +240,30 @@ fn pin1_mark_present(def: &FootprintDefinition) -> bool {
             return true;
         }
     }
+    let pad1 = def.pads.iter().find(|p| p.number.trim() == "1");
     for graphic in &def.graphics {
-        if matches!(
-            graphic,
-            Graphic::Circle {
-                center,
-                radius,
-                layer,
-                ..
-            } if layer == SILK_LAYER
-                && *radius > 0.05
-                && *radius < 2.0
-                && center.x <= 0.0
-                && center.y <= 0.0
-        ) {
+        let Some(Graphic::Circle {
+            center,
+            radius,
+            layer,
+            ..
+        }) = graphic
+        else {
+            continue;
+        };
+        if layer != SILK_LAYER || *radius <= 0.05 || *radius >= 2.0 {
+            continue;
+        }
+        if center.x <= 0.0 && center.y <= 0.0 {
             return true;
+        }
+        if let Some(pad1) = pad1 {
+            let reach = pad1.size.x.max(pad1.size.y) + 1.5;
+            let dx = center.x - pad1.position.x;
+            let dy = center.y - pad1.position.y;
+            if dx * dx + dy * dy <= reach * reach {
+                return true;
+            }
         }
     }
     false

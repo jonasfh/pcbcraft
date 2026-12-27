@@ -1275,6 +1275,45 @@ fn smd_circle(number: &str, x: f64, y: f64, diameter: f64) -> FootprintPad {
     }
 }
 
+/// Move the generated silk pin 1 circle beside the pad numbered `1`.
+///
+/// # Rules
+/// - No-op when no pad `1` or no silk marker circle exists.
+/// - Offset is up and left of the pad centre in footprint space.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs `FootprintDefinition`, `Graphic`
+///
+/// # Do not
+/// - Call before pad numbers are final.
+pub fn align_pin1_silk_mark(fp: &mut FootprintDefinition) {
+    let Some(pad1) = fp
+        .pads
+        .iter()
+        .find(|p| p.number.trim() == "1")
+        .map(|p| (p.position, p.size))
+    else {
+        return;
+    };
+    let reach = pad1.1.x.max(pad1.1.y) * 0.5 + 0.35;
+    let target = Point::new(pad1.0.x - reach, pad1.0.y - reach);
+    for graphic in &mut fp.graphics {
+        if let Graphic::Circle {
+            center,
+            radius,
+            layer,
+            ..
+        } = graphic
+            && layer == SILK_LAYER
+            && *radius > 0.05
+            && *radius < 2.0
+        {
+            *center = target;
+            return;
+        }
+    }
+}
+
 fn th_pad(number: &str, x: f64, y: f64, size: f64, drill: f64) -> FootprintPad {
     FootprintPad {
         number: number.to_owned(),

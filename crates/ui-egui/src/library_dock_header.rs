@@ -391,7 +391,7 @@ mod tests {
         assert_eq!(state.open_for_test(), Some(HeaderConnectorKind::PinHeader));
         assert_eq!(state.positions_for_test(), 10);
         let part = state.make(HeaderConnectorKind::PinHeader)?;
-        assert!(part.name.starts_with("GEN-HDR-254-1x10"));
+        assert!(part.name.starts_with("GEN-HDR-254-1x10-linear"));
         Ok(())
     }
 

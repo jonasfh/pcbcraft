@@ -55,7 +55,7 @@ fn a_newcomer_makes_a_dual_row_pin_header_from_its_card_and_places_it_on_the_sch
         paints_text(
             &ctx,
             &mut app,
-            "Makes GEN-HDR-254-1x10, pinout Linear 1 to N"
+            "Makes GEN-HDR-254-1x10-linear, pinout Linear 1 to N"
         )?,
         "the card opens on the common single-row choice"
     );
