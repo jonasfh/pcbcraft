@@ -415,7 +415,7 @@ fn builtin_part_open(mpn: &str, maker: &str) -> Result<(egui::Context, App), Str
 
 #[test]
 fn a_newcomer_places_a_dual_op_amp_from_the_builtin_catalog() -> Result<(), String> {
-    let (ctx, mut app) = builtin_part_open("button:LM358, Texas Instruments")?;
+    let (ctx, mut app) = builtin_part_open("LM358", "Texas Instruments")?;
     assert!(
         paints_text(&ctx, &mut app, "Package")?,
         "the op amp opens its package choices"
