@@ -35,8 +35,10 @@ Engine commands:
   `directory` writes the file without changing the project.
 
 There is no network marketplace in schema 1. Discovery is a folder the user or
-operator approves; optional `content_hash` on the manifest supports tamper
-checks after copy.
+operator approves; optional `content_hash` on the manifest is a `sha256:` digest
+of every referenced template, rule set bundle and importer file (sorted path,
+length and bytes). The manifest is not part of the digest. See
+[crates/plugin/SCHEMA.md](../crates/plugin/SCHEMA.md).
 
 ## Comparison with existing data packs
 
