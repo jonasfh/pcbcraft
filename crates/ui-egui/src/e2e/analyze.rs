@@ -621,6 +621,13 @@ fn a_newcomer_sees_the_usb_eye_against_its_mask() -> Result<(), String> {
         "the plot names the mask outline: {}",
         painted(&ctx, &mut app)
     );
+    let shown = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let gold = crate::theme::tokens(&ctx).gold;
+    assert!(
+        shown.shapes.iter().any(|s| matches!(&s.shape,
+            egui::Shape::Rect(r) if r.stroke.width == 2.0 && r.stroke.color == gold)),
+        "the plot draws the mask outline"
+    );
     for word in ["Pass", "Fail"] {
         if paints_text(&ctx, &mut app, word)? {
             assert!(

@@ -203,7 +203,7 @@ fn apply_loss(wave: &mut [f64], threshold: f64, scale: f64, spread_v: f64) {
     }
 }
 
-/// Estimate a differential eye after a lossy microstrip using PRBS excitation.
+/// Estimate the eye of a serial data signal after a lossy microstrip using PRBS excitation.
 pub fn eye_estimate(input: &EyeEstimateInput) -> Result<EyeEstimateOutput, Error> {
     let rate = num("bit_rate_hz", input.bit_rate_hz, 1.0e6, 10.0e9)?;
     let length_mm = num("channel_length_mm", input.channel_length_mm, 1.0, 2000.0)?;

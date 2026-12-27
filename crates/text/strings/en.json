@@ -4628,7 +4628,7 @@
   "analyze.entry.reflections": "Reflections and levels",
   "analyze.entry.reflections.tip": "Reflections on one digital line and its noise margin.",
   "analyze.entry.eye_diagram": "Eye diagram",
-  "analyze.entry.eye_diagram.tip": "Folded eye of a differential pair with a teaching mask overlay.",
+  "analyze.entry.eye_diagram.tip": "Folded eye of a serial data signal with a teaching mask overlay.",
   "analyze.eye.controls": "Channel",
   "analyze.eye.controls.caption": "PRBS pattern, bit rate and length",
   "analyze.eye.prbs": "PRBS pattern",
