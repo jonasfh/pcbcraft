@@ -945,9 +945,7 @@ fn lint_stage(args: &[String]) -> Result<(), String> {
         lint::timed("layers", layers),
         lint::timed("docs-check", || doc_check::run(&[])),
         lint::timed("strings-check", || strings(Some("check"))),
-        lint::timed("tooltips", || {
-            tooltips::run(&[String::from("--strict")])
-        }),
+        lint::timed("tooltips", || tooltips::run(&[String::from("--strict")])),
     ];
     if args.iter().any(|a| a == "--json") {
         println!("{}", lint::to_json(&results));

@@ -96,10 +96,7 @@ pub fn run_at(root: &Path, args: &[String]) -> Result<(), String> {
     let strict = args.iter().any(|a| a == "--strict");
     let report = scan_at(root)?;
     for f in &report.findings {
-        eprintln!(
-            "{}:{}: {}: {}",
-            f.tip.file, f.tip.line, f.rule, f.tip.text
-        );
+        eprintln!("{}:{}: {}: {}", f.tip.file, f.tip.line, f.rule, f.tip.text);
     }
     for e in &report.stale {
         eprintln!(
@@ -152,11 +149,12 @@ pub fn scan_at(root: &Path) -> Result<ScanReport, String> {
     let exemption_text = std::fs::read_to_string(root.join(EXEMPTIONS)).unwrap_or_default();
     let exemptions = parse_exemptions(&exemption_text)?;
     let (findings, stale) = apply_exemptions(check(&tips), &exemptions);
+    let stale_len = stale.len();
     Ok(ScanReport {
         checked: tips.len(),
         findings,
         stale,
-        exempt: exemptions.len().saturating_sub(stale.len()),
+        exempt: exemptions.len().saturating_sub(stale_len),
     })
 }
 
