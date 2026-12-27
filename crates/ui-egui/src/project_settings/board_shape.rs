@@ -250,8 +250,7 @@ impl App {
                 );
             },
             |ui| {
-                let stack_preview =
-                    ui.available_width() < PREVIEW_WIDTH + theme::SPACE[3] + 48.0;
+                let stack_preview = ui.available_width() < PREVIEW_WIDTH + theme::SPACE[3] + 48.0;
                 let draw_preview = |ui: &mut egui::Ui| {
                     let (rect, response) =
                         ui.allocate_exact_size(vec2(PREVIEW_WIDTH, PREVIEW_HEIGHT), Sense::hover());
@@ -264,7 +263,7 @@ impl App {
                     });
                     paint_shape(ui, rect, &board, &facts);
                 };
-                let draw_facts = |ui: &mut egui::Ui| {
+                let mut draw_facts = |ui: &mut egui::Ui| {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = theme::SPACE[0];
                         let name = if facts.rectangle {

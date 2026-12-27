@@ -279,11 +279,7 @@ impl App {
         )
     }
 
-    fn settings_rules_strict(
-        &mut self,
-        ui: &mut egui::Ui,
-        shared: f32,
-    ) -> egui::InnerResponse<()> {
+    fn settings_rules_strict(&mut self, ui: &mut egui::Ui, shared: f32) -> egui::InnerResponse<()> {
         card(
             ui,
             &t!("settings.project.rules.strict"),
@@ -521,85 +517,87 @@ impl App {
                 ui.with_layout(
                     egui::Layout::left_to_right(egui::Align::TOP).with_main_wrap(true),
                     |ui| {
-                    let state = &mut self.project_settings;
-                    ui.add(
-                        crate::targets::text_field(&mut state.rule_name)
-                            .hint_text(&name_label)
-                            .desired_width(control_width(ui, NAME_WIDTH)),
-                    )
-                    .named(&name_label)
-                    .on_hover_text(t!("settings.project.custom.name.tip"));
-                    let labels: Vec<String> = CUSTOM_MEASURES
-                        .iter()
-                        .map(|(key, _)| pcbcraft_text::lookup(key, &[]))
-                        .collect();
-                    let options: Vec<&str> = labels.iter().map(String::as_str).collect();
-                    state.rule_measure = state.rule_measure.min(CUSTOM_MEASURES.len() - 1);
-                    select(
-                        ui,
-                        "ps-custom-measure",
-                        &mut state.rule_measure,
-                        &options,
-                        &t!("settings.project.custom.measure"),
-                        &t!("settings.project.custom.measure.tip"),
-                        220.0,
-                    );
-                    let count = CUSTOM_MEASURES[state.rule_measure].1.contains("count");
-                    let spec = if count {
-                        NumberSpec {
-                            unit: "",
-                            min: 1.0,
-                            max: 100000.0,
-                            step: 1.0,
-                            places: 0,
-                            width: 96.0,
+                        let state = &mut self.project_settings;
+                        ui.add(
+                            crate::targets::text_field(&mut state.rule_name)
+                                .hint_text(&name_label)
+                                .desired_width(control_width(ui, NAME_WIDTH)),
+                        )
+                        .named(&name_label)
+                        .on_hover_text(t!("settings.project.custom.name.tip"));
+                        let labels: Vec<String> = CUSTOM_MEASURES
+                            .iter()
+                            .map(|(key, _)| pcbcraft_text::lookup(key, &[]))
+                            .collect();
+                        let options: Vec<&str> = labels.iter().map(String::as_str).collect();
+                        state.rule_measure = state.rule_measure.min(CUSTOM_MEASURES.len() - 1);
+                        select(
+                            ui,
+                            "ps-custom-measure",
+                            &mut state.rule_measure,
+                            &options,
+                            &t!("settings.project.custom.measure"),
+                            &t!("settings.project.custom.measure.tip"),
+                            220.0,
+                        );
+                        let count = CUSTOM_MEASURES[state.rule_measure].1.contains("count");
+                        let spec = if count {
+                            NumberSpec {
+                                unit: "",
+                                min: 1.0,
+                                max: 100000.0,
+                                step: 1.0,
+                                places: 0,
+                                width: 96.0,
+                            }
+                        } else {
+                            mm_spec(0.01, 100000.0)
+                        };
+                        if let Some(v) = num(
+                            ui,
+                            "ps-custom-limit",
+                            state.rule_limit,
+                            &spec,
+                            &t!("settings.project.custom.limit"),
+                            &t!("settings.project.custom.limit.tip"),
+                        ) {
+                            state.rule_limit = v;
                         }
-                    } else {
-                        mm_spec(0.01, 100000.0)
-                    };
-                    if let Some(v) = num(
-                        ui,
-                        "ps-custom-limit",
-                        state.rule_limit,
-                        &spec,
-                        &t!("settings.project.custom.limit"),
-                        &t!("settings.project.custom.limit.tip"),
-                    ) {
-                        state.rule_limit = v;
-                    }
-                    let mut loud = usize::from(!state.rule_loud);
-                    let levels = [
-                        t!("settings.project.custom.loud"),
-                        t!("settings.project.custom.soft"),
-                    ];
-                    let options: Vec<&str> = levels.iter().map(String::as_str).collect();
-                    select(
-                        ui,
-                        "ps-custom-level",
-                        &mut loud,
-                        &options,
-                        &t!("settings.project.custom.level"),
-                        &t!("settings.project.custom.level.tip"),
-                        120.0,
-                    );
-                    state.rule_loud = loud == 0;
-                    let ready = !state.rule_name.trim().is_empty();
-                    let tip = if ready {
-                        t!("settings.project.custom.add.tip")
-                    } else {
-                        t!("settings.project.custom.add.disabled_tip")
-                    };
-                    if secondary(ui, &t!("settings.project.custom.add"), &tip, ready).clicked() {
-                        let params = json!({
-                            "name": state.rule_name.trim(),
-                            "measure": CUSTOM_MEASURES[state.rule_measure].1,
-                            "limit": state.rule_limit,
-                            "severity": if state.rule_loud { "error" } else { "warning" },
-                        });
-                        state.rule_name.clear();
-                        self.settings_run("checks.custom_add", params);
-                    }
-                });
+                        let mut loud = usize::from(!state.rule_loud);
+                        let levels = [
+                            t!("settings.project.custom.loud"),
+                            t!("settings.project.custom.soft"),
+                        ];
+                        let options: Vec<&str> = levels.iter().map(String::as_str).collect();
+                        select(
+                            ui,
+                            "ps-custom-level",
+                            &mut loud,
+                            &options,
+                            &t!("settings.project.custom.level"),
+                            &t!("settings.project.custom.level.tip"),
+                            120.0,
+                        );
+                        state.rule_loud = loud == 0;
+                        let ready = !state.rule_name.trim().is_empty();
+                        let tip = if ready {
+                            t!("settings.project.custom.add.tip")
+                        } else {
+                            t!("settings.project.custom.add.disabled_tip")
+                        };
+                        if secondary(ui, &t!("settings.project.custom.add"), &tip, ready).clicked()
+                        {
+                            let params = json!({
+                                "name": state.rule_name.trim(),
+                                "measure": CUSTOM_MEASURES[state.rule_measure].1,
+                                "limit": state.rule_limit,
+                                "severity": if state.rule_loud { "error" } else { "warning" },
+                            });
+                            state.rule_name.clear();
+                            self.settings_run("checks.custom_add", params);
+                        }
+                    },
+                );
             },
         );
     }

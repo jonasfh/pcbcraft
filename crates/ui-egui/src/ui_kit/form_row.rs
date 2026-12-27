@@ -286,7 +286,10 @@ mod tests {
                 ui.label("v");
             });
         });
-        assert!(control_x < 4.0, "control should sit under the label at {control_x}");
+        assert!(
+            control_x < 4.0,
+            "control should sit under the label at {control_x}"
+        );
     }
 
     /// A hint and an error make the row taller than the minimum.
