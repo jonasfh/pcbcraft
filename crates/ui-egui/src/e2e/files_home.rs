@@ -86,40 +86,48 @@ fn tap_file_menu_item(ctx: &egui::Context, app: &mut App, label: &str) -> Result
 }
 
 /// True when `value` is painted in the Files stat card whose caption is `caption`.
+///
+/// Card captions use the section caption style, which uppercases the label on screen.
 fn card_shows_value(
     ctx: &egui::Context,
     app: &mut App,
     caption: &str,
     value: &str,
 ) -> Result<bool, String> {
-    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
-    let Some((cap_pos, cap_size)) = output.shapes.iter().find_map(|shape| {
-        if let egui::Shape::Text(t) = &shape.shape
-            && t.galley.text() == caption
-        {
-            Some((t.pos, t.galley.size()))
-        } else {
-            None
+    let painted_caption = caption.to_uppercase();
+    for _ in 0..3 {
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        let Some((cap_pos, cap_size)) = output.shapes.iter().find_map(|shape| {
+            if let egui::Shape::Text(t) = &shape.shape {
+                let words = t.galley.text();
+                (words == painted_caption || words == caption).then_some((t.pos, t.galley.size()))
+            } else {
+                None
+            }
+        }) else {
+            continue;
+        };
+        let col_min_x = cap_pos.x - 8.0;
+        let col_max_x = cap_pos.x + cap_size.x + 240.0;
+        let row_min_y = cap_pos.y + cap_size.y - 2.0;
+        let row_max_y = cap_pos.y + 140.0;
+        let found = output.shapes.iter().any(|shape| {
+            if let egui::Shape::Text(t) = &shape.shape
+                && t.galley.text() == value
+            {
+                let center = t.pos + t.galley.size() / 2.0;
+                return center.x >= col_min_x
+                    && center.x <= col_max_x
+                    && center.y >= row_min_y
+                    && center.y <= row_max_y;
+            }
+            false
+        });
+        if found {
+            return Ok(true);
         }
-    }) else {
-        return Ok(false);
-    };
-    let col_min_x = cap_pos.x - 8.0;
-    let col_max_x = cap_pos.x + cap_size.x + 240.0;
-    let row_min_y = cap_pos.y + cap_size.y - 2.0;
-    let row_max_y = cap_pos.y + 140.0;
-    Ok(output.shapes.iter().any(|shape| {
-        if let egui::Shape::Text(t) = &shape.shape
-            && t.galley.text() == value
-        {
-            let center = t.pos + t.galley.size() / 2.0;
-            return center.x >= col_min_x
-                && center.x <= col_max_x
-                && center.y >= row_min_y
-                && center.y <= row_max_y;
-        }
-        false
-    }))
+    }
+    Ok(false)
 }
 
 #[test]
@@ -687,7 +695,12 @@ fn a_newcomer_reads_what_the_app_is_doing_while_it_loads() -> Result<(), String>
 fn a_newcomer_reads_the_four_counts_on_the_files_page() -> Result<(), String> {
     let recents = IsolatedRecents::new()?;
     let (ctx, mut app, _) = files_tab(&recents)?;
-    let parts = app.project.components.len();
+    let parts = app
+        .project
+        .components
+        .iter()
+        .map(|c| c.reference.as_str())
+        .count();
     let nets = app.project.nets.len();
     assert!(parts > 0, "the sample design has parts to count");
     assert!(nets > 0, "the sample design has nets to count");
