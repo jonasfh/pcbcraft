@@ -76,6 +76,7 @@ mod pairs;
 mod part_listing;
 mod parts_table;
 mod passive_cards;
+mod pick_covered;
 mod pin_map;
 mod plugins_panel;
 mod pnp_machine;

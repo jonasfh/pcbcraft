@@ -1293,6 +1293,7 @@ impl App {
         {
             self.schematic_double_click(pos, camera.zoom, held);
         }
+        self.keyboard_menu(ui, rect, camera, cursor);
         self.rename_prompt(ui.ctx());
         self.wire_place_prompt(ui.ctx());
         self.bus_name_prompt(ui.ctx());
@@ -2052,6 +2053,9 @@ impl App {
     pub(super) fn canvas_click(&mut self, pos: Point, zoom: f32) {
         match self.tool.clone() {
             Tool::Select => {
+                if self.cycle_under(pos, zoom) {
+                    return;
+                }
                 self.select_at(pos, zoom);
                 // A click on a pin or pad starts a wire or a track straight
                 // away; no tool button has to be armed first.

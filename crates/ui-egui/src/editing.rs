@@ -49,6 +49,8 @@ pub(super) struct EditState {
     pub live: crate::tool_modifiers::ActionSet,
     /// The status hint for the hovered target and held keys.
     pub hint: String,
+    /// Where the last plain click landed; a click there again goes deeper.
+    pub last_click: Option<Point>,
     /// The rename-a-net prompt, open after a double-click on a net label.
     pub rename: Option<crate::canvas::gestures::Rename>,
     /// The net name or power symbol the armed Label or Power tool will place.
