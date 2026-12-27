@@ -695,12 +695,7 @@ fn a_newcomer_reads_what_the_app_is_doing_while_it_loads() -> Result<(), String>
 fn a_newcomer_reads_the_four_counts_on_the_files_page() -> Result<(), String> {
     let recents = IsolatedRecents::new()?;
     let (ctx, mut app, _) = files_tab(&recents)?;
-    let parts = app
-        .project
-        .components
-        .iter()
-        .map(|c| c.reference.as_str())
-        .count();
+    let parts = app.project.components.len();
     let nets = app.project.nets.len();
     assert!(parts > 0, "the sample design has parts to count");
     assert!(nets > 0, "the sample design has nets to count");
