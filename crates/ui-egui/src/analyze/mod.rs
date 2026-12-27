@@ -3,8 +3,8 @@
 //! Context: issue #1421 (SIM-3-01) approves a sixth main tab named Analyze, placed after Layout; the
 //! simulation epic is #1360. The left aside lists the analyses in groups (Checks, Signal integrity,
 //! Power integrity, Protocols, Instruments, Rules), the centre shows the page of the picked entry,
-//! and the right aside is that page's Properties. The ten pages are Scope, Checks, Net classes,
-//! PDN impedance, Reflections and levels, RF, Antenna, Firmware, Hardware link and IDE link.
+//! and the right aside is that page's Properties. Pages include Scope, Checks, Net classes,
+//! Eye diagram, PDN impedance, Reflections and levels, RF, Antenna, Firmware, Hardware link and IDE link.
 //!
 //! Local rules: this module holds view state only and draws nothing it cannot back. The Checks and
 //! Net classes pages read the design's own findings and net classes. Every other page draws its
@@ -36,7 +36,7 @@ mod net_classes;
 mod pending;
 mod probes;
 
-/// The ten pages of the tab, plus the one plain page shared by entries that have no page yet.
+/// The main pages of the tab, plus the plain page shared by entries that have no page yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Page {
     /// Oscilloscope view with channels, trigger, decoders and measurements.
