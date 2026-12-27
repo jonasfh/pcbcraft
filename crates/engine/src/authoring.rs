@@ -56,7 +56,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         ("library.footprint.clear_box_body","Remove the explicit box body from a project-library footprint so 3D and exports fall back to pad-derived defaults",schema(json!({"name":{"type":"string"}}),&["name"])),
         ("library.footprint.renumber_pads","Renumber pads on a project-library footprint with an ordered old-to-new map; embedded copies, their placed pads and matching component pins follow, and a target number already held by an untouched pad is refused",schema(json!({"name":{"type":"string"},"renames":{"type":"array","maxItems":512,"items":{"type":"object","properties":{"old":{"type":"string","maxLength":32},"new":{"type":"string","maxLength":32}},"required":["old","new"],"additionalProperties":false}}}),&["name","renames"])),
         ("library.footprint.generate_courtyard","Generate a courtyard rectangle on a project-library footprint: the outline of its pads and artwork grown by a margin, replacing any courtyard the footprint already carries",schema(json!({"name":{"type":"string"},"margin":{"type":"number","minimum":0.1,"maximum":5,"description":"ring beyond the outermost copper and artwork, millimetres, at least 0.1 so the result passes the courtyard check"}}),&["name","margin"])),
-        ("library.footprint.generate","Build an IPC-style land pattern from a bounded family name and package parameters, then create or replace that footprint in the project library",schema(json!({"family":{"type":"string","enum":["chip_2terminal","sot","soic","tssop","ssop","msop","qfp","qfn","dfn","bga","lga","dip","header_single","header_double","radial","axial","sod","to_single"]},"density":{"type":"string","enum":["A","B","C"],"default":"B"},"name":{"type":"string","minLength":1,"maxLength":128},"description":{"type":"string"},"keywords":{"type":"string"},"pitch":{"type":"number"},"pin_count":{"type":"integer","minimum":1,"maximum":256},"body_x":{"type":"number"},"body_y":{"type":"number"},"body_z":{"type":"number"},"rows":{"type":"integer","minimum":2,"maximum":50},"cols":{"type":"integer","minimum":2,"maximum":50},"row_spacing":{"type":"number"},"terminal_width":{"type":"number"},"thermal":{"type":"boolean"}}),&["family","name"])),
+        ("library.footprint.generate","Build an IPC-style land pattern from a bounded family name and package parameters, then create or replace that footprint in the project library",schema(json!({"family":{"type":"string","enum":["chip_2terminal","sot","soic","tssop","ssop","msop","qfp","qfn","dfn","bga","lga","dip","header_single","header_double","radial","axial","sod","to_single"]},"density":{"type":"string","enum":["A","B","C"],"default":"B"},"name":{"type":"string","minLength":1,"maxLength":128},"description":{"type":"string"},"keywords":{"type":"string"},"pitch":{"type":"number"},"pin_count":{"type":"integer","minimum":1,"maximum":256},"body_x":{"type":"number"},"body_y":{"type":"number"},"body_z":{"type":"number"},"rows":{"type":"integer","minimum":2,"maximum":50},"cols":{"type":"integer","minimum":2,"maximum":50},"row_spacing":{"type":"number","description":"DIP and two row header row spacing; for sot, soic, tssop, ssop, msop and qfp the lead span tip to tip; 0 picks a typical value"},"terminal_width":{"type":"number"},"thermal":{"type":"boolean"}}),&["family","name"])),
         ("library.footprint.check","Read-only library-quality check on a project-library footprint by name or on an inline definition; returns structured findings",schema(json!({"name":{"type":"string"},"definition":{"type":"object"}}),&[])),
         ("library.pinpad.validate","Validate symbol pins against footprint pads and return structured findings for the Verified badge; auto-fills the map from matching numbers",schema(json!({"symbol_name":{"type":"string"},"symbol_definition":{"type":"object"},"footprint_name":{"type":"string"},"footprint_definition":{"type":"object"}}),&[])),
 
@@ -1285,7 +1285,7 @@ pub(super) fn run(
             #[cfg(target_arch = "wasm32")]
             {
                 Err(Error::Invalid(
-                    "embedding a model needs the desktop app".into(),
+                    "Embedding a model cannot be used in the browser yet.".into(),
                 ))
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -1485,7 +1485,7 @@ pub(super) fn run(
             {
                 let _ = a;
                 Err(Error::Invalid(
-                    "Opening a companion CAD project needs the desktop app.".into(),
+                    "Opening a companion CAD project cannot be used in the browser yet.".into(),
                 ))
             }
             #[cfg(not(target_arch = "wasm32"))]
