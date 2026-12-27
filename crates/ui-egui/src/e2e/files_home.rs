@@ -59,30 +59,114 @@ fn key(key: egui::Key) -> egui::Event {
     }
 }
 
-/// Right edge of the app menu column; the Files tool bar sits farther right.
-const FILE_MENU_RIGHT: f32 = 280.0;
-
-/// Press a row of the top app bar menu (File, Edit, …), not the tool bar of the same name.
+/// Press an item in the open app-menu popup (File, Edit, …), not a tool bar control
+/// that happens to use the same label.
 fn tap_file_menu_item(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(), String> {
+    use egui::accesskit::Role;
+    use std::collections::{HashMap, HashSet};
+
+    ctx.enable_accesskit();
     frame(ctx, app, vec![], egui::Modifiers::NONE);
     let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
-    let at = output
-        .shapes
+    let update = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .ok_or_else(|| "no accessibility tree while the menu is open".to_owned())?;
+    let menu_ids: HashSet<u64> = update
+        .nodes
         .iter()
-        .filter_map(|shape| match &shape.shape {
-            egui::Shape::Text(t) if t.galley.text() == label => {
-                let center = t.pos + t.galley.size() / 2.0;
-                (center.x < FILE_MENU_RIGHT
-                    && center.y >= App::APP_BAR_HEIGHT
-                    && center.y < TOOL_BAR_BOTTOM
-                    && shape.clip_rect.contains(center))
-                .then_some(center)
+        .filter(|(_, node)| node.role() == Role::Menu)
+        .map(|(id, _)| id.0)
+        .collect();
+    if menu_ids.is_empty() {
+        return Err("the menu popup is not open".to_owned());
+    }
+    let mut parent: HashMap<u64, u64> = HashMap::new();
+    for (id, node) in &update.nodes {
+        for child in node.children() {
+            parent.insert(child.0, id.0);
+        }
+    }
+    let in_menu = |node_id: u64| {
+        let mut current = Some(node_id);
+        while let Some(id) = current {
+            if menu_ids.contains(&id) {
+                return true;
             }
-            _ => None,
-        })
-        .next_back()
-        .ok_or_else(|| format!("{label} is not in the app menu"))?;
-    tap_at(ctx, app, at)
+            current = parent.get(&id).copied();
+        }
+        false
+    };
+    for (id, node) in &update.nodes {
+        if node.role() != Role::MenuItem || node.label() != Some(label) || !in_menu(id.0) {
+            continue;
+        }
+        let Some(bounds) = node.bounds() else {
+            continue;
+        };
+        let pos = egui::pos2(
+            (bounds.x0 as f32 + bounds.x1 as f32) / 2.0,
+            (bounds.y0 as f32 + bounds.y1 as f32) / 2.0,
+        );
+        return tap_at(ctx, app, pos);
+    }
+    Err(format!("{label} is not in the open menu popup"))
+}
+
+/// Row height on the Recent projects list (name plus when it was opened).
+const RECENT_ROW_HEIGHT: f32 = crate::ui_kit::rows::FINDING_ROW_HEIGHT;
+
+/// Click Open on the recent row whose name is `project_name`.
+fn tap_recent_row_open(
+    ctx: &egui::Context,
+    app: &mut App,
+    project_name: &str,
+) -> Result<(), String> {
+    let mut row_y = None;
+    for _ in 0..3 {
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        for shape in &output.shapes {
+            if let egui::Shape::Text(t) = &shape.shape
+                && t.galley.text() == project_name
+            {
+                let center = t.pos + t.galley.size() / 2.0;
+                if shape.clip_rect.contains(center) && center.y >= TOOL_BAR_BOTTOM {
+                    row_y = Some(center.y);
+                    break;
+                }
+            }
+        }
+        if row_y.is_some() {
+            break;
+        }
+    }
+    let row_y = row_y.ok_or_else(|| format!("{project_name} is not in Recent projects"))?;
+    for _ in 0..3 {
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        let at = output
+            .shapes
+            .iter()
+            .filter_map(|shape| {
+                if let egui::Shape::Text(t) = &shape.shape
+                    && t.galley.text() == t!("files.details.open")
+                {
+                    let center = t.pos + t.galley.size() / 2.0;
+                    if shape.clip_rect.contains(center)
+                        && center.y >= TOOL_BAR_BOTTOM
+                        && (center.y - row_y).abs() <= RECENT_ROW_HEIGHT
+                    {
+                        return Some(center);
+                    }
+                }
+                None
+            })
+            .next_back();
+        if let Some(pos) = at {
+            return tap_at(ctx, app, pos);
+        }
+    }
+    Err(format!("Open is not on the recent row for {project_name}"))
 }
 
 /// True when `value` is painted in the Files stat card whose caption is `caption`.
@@ -712,15 +796,17 @@ fn a_newcomer_reads_what_the_app_is_doing_while_it_loads() -> Result<(), String>
 fn a_newcomer_reads_the_four_counts_on_the_files_page() -> Result<(), String> {
     let recents = IsolatedRecents::new()?;
     let (ctx, mut app, _) = files_tab(&recents)?;
-    let _ = waits_until(&ctx, &mut app, |app| !app.checking());
+    let settled = waits_until(&ctx, &mut app, |app| !app.checking());
+    assert!(
+        settled,
+        "board checks finish before the Checks card is read"
+    );
     let parts = app.project.components.len();
     let nets = app.project.nets.len();
     assert!(parts > 0, "the sample design has parts to count");
     assert!(nets > 0, "the sample design has nets to count");
     let (errors, warnings) = app.findings().counts().strip();
-    let checks = if app.checking() {
-        "…".to_owned()
-    } else if errors > 0 {
+    let checks = if errors > 0 {
         errors.to_string()
     } else if warnings > 0 {
         warnings.to_string()
@@ -759,15 +845,34 @@ fn a_newcomer_opens_a_recent_project_from_the_files_page() -> Result<(), String>
     let recents = IsolatedRecents::new()?;
     let (ctx, mut app, files) = files_tab(&recents)?;
     authoring::tests::tap(&ctx, &mut app, "alpha")?;
-    frame(
-        &ctx,
-        &mut app,
-        vec![key(egui::Key::Enter)],
-        egui::Modifiers::NONE,
-    );
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(app.tab, Tab::Files, "one click only selects the row");
+    tap_recent_row_open(&ctx, &mut app, "alpha")?;
     assert_eq!(
         app.path, files[0],
-        "Enter opens the recent project you picked"
+        "Open on the row loads the project you picked"
+    );
+    assert_eq!(app.tab, Tab::Schematic, "and takes you to the drawing");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_opens_the_files_open_page_from_the_file_menu() -> Result<(), String> {
+    let recents = IsolatedRecents::new()?;
+    let (ctx, mut app, _) = files_tab(&recents)?;
+    authoring::tests::tap(&ctx, &mut app, "File")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_file_menu_item(&ctx, &mut app, &t!("menu.file.open"))?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.tab,
+        Tab::Files,
+        "File > Open keeps you on the Files tab"
+    );
+    assert_eq!(
+        app.files_home.page,
+        files_home::Page::Open,
+        "File > Open shows the same page as the tool bar Open control"
     );
     Ok(())
 }
@@ -785,13 +890,13 @@ fn a_newcomer_runs_a_command_from_the_files_page_and_gets_the_menu_result() -> R
         "Save on the tool bar answers: {}",
         app.message
     );
-    let revision_after_toolbar = app.revision;
     type_into(&ctx, &mut app, "textinput:Project name", "From menu")?;
     assert_ne!(
         app.saved_revision,
         Some(app.revision),
         "the edit is unsaved before File > Save"
     );
+    let revision_before_menu_save = app.revision;
     app.message.clear();
     authoring::tests::tap(&ctx, &mut app, "File")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -803,17 +908,14 @@ fn a_newcomer_runs_a_command_from_the_files_page_and_gets_the_menu_result() -> R
         app.message
     );
     assert_eq!(
-        app.project.name, "From menu",
-        "the name from the menu save is on disk"
-    );
-    assert_eq!(
         app.saved_revision,
-        Some(app.revision),
+        Some(revision_before_menu_save),
         "File > Save records the revision"
     );
-    assert!(
-        app.revision > revision_after_toolbar,
-        "the menu save kept the edit in the project"
+    let on_disk = pcbcraft_io::load(std::path::Path::new(&files[1])).map_err(|e| e.to_string())?;
+    assert_eq!(
+        on_disk.name, "From menu",
+        "the menu save wrote the project name to disk"
     );
     Ok(())
 }
