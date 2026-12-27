@@ -150,7 +150,7 @@ fn courtyard_screen_bounds(boxes: &(Vec<Pos2>, Vec<Pos2>)) -> Rect {
 }
 
 mod board_art;
-mod context;
+pub(crate) mod context;
 pub(crate) mod gestures;
 pub(crate) mod ghost;
 mod layer_shapes;
@@ -2177,7 +2177,7 @@ impl App {
     fn open_canvas_menu(&mut self, screen: Pos2, pos: Point, zoom: f32) {
         let kind = self.canvas_menu_target(pos, zoom);
         match &kind {
-            CanvasMenuKind::Empty => self.select(None),
+            CanvasMenuKind::Empty => {}
             CanvasMenuKind::Pin(pin) => {
                 self.select(Some(pin.component));
                 self.load_properties();
