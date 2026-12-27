@@ -1,5 +1,5 @@
 //! Searches built-in, project, installed and online parts. Shows a card per part.
-//! Connector series and the resistor and capacitor generators are entries of the same list;
+//! Connector series and the part generators are entries of the same list;
 //! choosing one opens its form under the row.
 //!
 //! # Rules
@@ -20,6 +20,7 @@ use crate::library_dock_series::SeriesRow;
 use crate::library_workspace::Active;
 use pcbcraft_library::passive_series::PassiveKind;
 use pcbcraft_library::sources::PartResult;
+use pcbcraft_library::timing_generator::TimingKind;
 use pcbcraft_library::{FootprintDefinition, SymbolDefinition};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{Receiver, channel};
@@ -129,6 +130,8 @@ pub(crate) struct Dock {
     pub(crate) series: crate::library_dock_series::SeriesState,
     /// The resistor or capacitor generator being configured, if any.
     pub(crate) passive: crate::library_dock_passive::PassiveState,
+    /// The crystal or oscillator generator being configured, if any.
+    pub(crate) timing: crate::library_dock_timing::TimingState,
     /// Frames left in which the row whose form was just opened scrolls to the top.
     reveal: u8,
     /// The "Add a downloaded file" area.
@@ -220,6 +223,7 @@ impl Default for Dock {
             tag: None,
             series: Default::default(),
             passive: Default::default(),
+            timing: Default::default(),
             reveal: 0,
             drop: Default::default(),
             roots: None,
@@ -278,6 +282,7 @@ enum Entry {
     Part(Card),
     Series(SeriesRow),
     Generator(PassiveKind),
+    TimingGenerator(TimingKind),
 }
 
 impl Entry {
@@ -288,13 +293,15 @@ impl Entry {
             Entry::Series(row) => format!("series/{}", row.id),
             Entry::Generator(PassiveKind::Resistor) => "generator/resistor".into(),
             Entry::Generator(PassiveKind::Capacitor) => "generator/capacitor".into(),
+            Entry::TimingGenerator(TimingKind::Crystal) => "generator/crystal".into(),
+            Entry::TimingGenerator(TimingKind::Oscillator) => "generator/oscillator".into(),
         }
     }
 
     fn has_footprint(&self) -> bool {
         match self {
             Entry::Part(card) => card_has_footprint(card),
-            Entry::Series(_) | Entry::Generator(_) => true,
+            Entry::Series(_) | Entry::Generator(_) | Entry::TimingGenerator(_) => true,
         }
     }
 }
@@ -334,6 +341,21 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
                         mpn: &name,
                         manufacturer: "",
                         description: "",
+                        package: "",
+                    },
+                    None,
+                )
+            }
+            Entry::TimingGenerator(kind) => {
+                let (name, _, summary, _) = timing_words(*kind);
+                found_for(
+                    &CardFacts {
+                        source: ListingSource::Generated,
+                        source_id: "generator",
+                        source_ref: &name,
+                        mpn: &name,
+                        manufacturer: "",
+                        description: &summary,
                         package: "",
                     },
                     None,
@@ -519,6 +541,23 @@ fn generator_words(kind: PassiveKind) -> (String, String, String, &'static str) 
     }
 }
 
+fn timing_words(kind: TimingKind) -> (String, String, String, &'static str) {
+    match kind {
+        TimingKind::Crystal => (
+            t!("library.dock.timing.crystal.row"),
+            t!("library.dock.timing.crystal.row.tip"),
+            t!("library.dock.timing.crystal.summary"),
+            "clock",
+        ),
+        TimingKind::Oscillator => (
+            t!("library.dock.timing.osc.row"),
+            t!("library.dock.timing.osc.row.tip"),
+            t!("library.dock.timing.osc.summary"),
+            "clock",
+        ),
+    }
+}
+
 fn card_has_footprint(card: &Card) -> bool {
     match card {
         Card::BuiltIn(..) | Card::Online(..) => true,
@@ -691,6 +730,7 @@ impl App {
         let open = cards.iter().position(|e| match e {
             Entry::Series(row) => self.dock.series.is_open(&row.id),
             Entry::Generator(kind) => self.dock.passive.is_open(*kind),
+            Entry::TimingGenerator(kind) => self.dock.timing.is_open(*kind),
             Entry::Part(_) => false,
         });
         let split = open.map_or(cards.len(), |at| at + 1);
@@ -701,6 +741,7 @@ impl App {
             match entry {
                 Entry::Series(row) => self.dock_series_panel(ui, &row.id),
                 Entry::Generator(kind) => self.dock_passive_panel(ui, *kind),
+                Entry::TimingGenerator(kind) => self.dock_timing_panel(ui, *kind),
                 Entry::Part(_) => {}
             }
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -847,6 +888,11 @@ impl App {
                 self.dock_passive_wanted(query)
                     .into_iter()
                     .map(Entry::Generator),
+            );
+            cards.extend(
+                self.dock_timing_wanted(query)
+                    .into_iter()
+                    .map(Entry::TimingGenerator),
             );
         }
         if !self.dock.hide_installed && self.dock.tag.is_none() {
@@ -1278,7 +1324,9 @@ impl App {
         for entry in &entries[first..last] {
             match entry {
                 Entry::Part(card) => self.dock_card(ui, card),
-                Entry::Series(_) | Entry::Generator(_) => self.dock_form_card(ui, entry),
+                Entry::Series(_) | Entry::Generator(_) | Entry::TimingGenerator(_) => {
+                    self.dock_form_card(ui, entry);
+                }
             }
         }
         ui.add_space((entries.len() - last) as f32 * ROW_HEIGHT);
@@ -1312,6 +1360,19 @@ impl App {
                     String::new(),
                     icon,
                     self.dock.passive.is_open(*kind),
+                )
+            }
+            Entry::TimingGenerator(kind) => {
+                let (name, tip, summary, icon) = timing_words(*kind);
+                (
+                    name.clone(),
+                    tip,
+                    name,
+                    summary,
+                    t!("library.dock.note.built_in"),
+                    String::new(),
+                    icon,
+                    self.dock.timing.is_open(*kind),
                 )
             }
             Entry::Part(_) => return,
@@ -1362,6 +1423,7 @@ impl App {
             match entry {
                 Entry::Series(row) => self.dock_series_toggle(&row.id),
                 Entry::Generator(kind) => self.dock_passive_toggle(*kind),
+                Entry::TimingGenerator(kind) => self.dock_timing_toggle(*kind),
                 Entry::Part(_) => {}
             }
         }
