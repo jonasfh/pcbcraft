@@ -59,6 +59,26 @@ fn wave_refuses_nan() -> Result<(), String> {
 }
 
 #[test]
+fn wave_resamples_a_large_listed_waveform() -> Result<(), String> {
+    const N: usize = 262_144;
+    const OUT: usize = 65_536;
+    let times: Vec<f64> = (0..N).map(|i| i as f64 * 1e-6).collect();
+    let values: Vec<f64> = times.clone();
+    let wave = Waveform::listed("v", "V", times, values)?;
+    let out = wave.resample(0.0, 1e-6, OUT)?;
+    if out.values().len() != OUT {
+        return Err(format!(
+            "expected {OUT} samples, got {}",
+            out.values().len()
+        ));
+    }
+    near(out.value_at(0.0)?, 0.0)?;
+    let end_t = (OUT - 1) as f64 * 1e-6;
+    near(out.value_at(end_t)?, end_t * 1e6)?;
+    Ok(())
+}
+
+#[test]
 fn wave_refuses_over_bound() -> Result<(), String> {
     let mut wave = Waveform::uniform("v", "V", 0.0, 1.0, vec![0.0; MAX_SAMPLES])?;
     let why = wave

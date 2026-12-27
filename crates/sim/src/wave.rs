@@ -231,40 +231,39 @@ impl Waveform {
             }
             return Ok(self.values[n - 1]);
         }
-        let mut i = 0;
-        while i < n {
-            let ti = self
-                .time(i)
-                .ok_or_else(|| format!("waveform {} has no sample at index {i}", self.name))?;
-            if ti < t {
-                i += 1;
-                continue;
-            }
-            if ti == t {
-                while i + 1 < n {
-                    let next = self.time(i + 1).ok_or_else(|| {
-                        format!("waveform {} has no sample at index {}", self.name, i + 1)
-                    })?;
-                    if next == ti {
-                        i += 1;
-                    } else {
-                        break;
-                    }
+        match &self.times {
+            Times::Uniform { start, step } => {
+                let k = (t - start) / step;
+                let i = k.floor() as usize;
+                if i >= n - 1 {
+                    return Ok(self.values[n - 1]);
                 }
-                return Ok(self.values[i]);
+                let frac = k - i as f64;
+                if frac == 0.0 {
+                    return Ok(self.values[i]);
+                }
+                Ok(self.values[i] + frac * (self.values[i + 1] - self.values[i]))
             }
-            if i == 0 {
-                return Ok(self.values[0]);
+            Times::Listed(times) => {
+                let mut i = times.partition_point(|&ti| ti < t);
+                if i >= n {
+                    return Ok(self.values[n - 1]);
+                }
+                if times[i] == t {
+                    while i + 1 < n && times[i + 1] == times[i] {
+                        i += 1;
+                    }
+                    return Ok(self.values[i]);
+                }
+                if i == 0 {
+                    return Ok(self.values[0]);
+                }
+                let t0 = times[i - 1];
+                let ti = times[i];
+                let frac = (t - t0) / (ti - t0);
+                Ok(self.values[i - 1] + frac * (self.values[i] - self.values[i - 1]))
             }
-            let t0 = self.time(i - 1).ok_or_else(|| {
-                format!("waveform {} has no sample at index {}", self.name, i - 1)
-            })?;
-            let v0 = self.values[i - 1];
-            let v1 = self.values[i];
-            let frac = (t - t0) / (ti - t0);
-            return Ok(v0 + frac * (v1 - v0));
         }
-        Ok(self.values[n - 1])
     }
 
     /// A uniform copy of `n` samples at `t0`, `t0 + dt` and so on, each read with
