@@ -30652,23 +30652,25 @@ mod tests {
             "panel.set",
             json!({
                 "enabled": true,
-                "columns": 2,
+                "columns": 3,
                 "rows": 2,
-                "pitch_x": 60.0,
-                "pitch_y": 40.0,
-                "rail": 3.0,
-                "separation": "tab",
-                "tab_channel": 1.8
+                "pitch_x": 55.5,
+                "pitch_y": 12.25,
+                "rail": 4.0,
+                "separation": "v_score",
+                "tab_channel": 1.65
             }),
             None,
         )?;
+        let want = s.project.panel.clone();
         let saved = serde_json::to_string(&s.project).map_err(|e| Error::Invalid(e.to_string()))?;
         let loaded: pcbcraft_doc::Project =
             serde_json::from_str(&saved).map_err(|e| Error::Invalid(e.to_string()))?;
         loaded.validate().map_err(Error::Invalid)?;
-        assert!(loaded.panel.enabled);
-        assert_eq!(loaded.panel.columns, 2);
-        assert_eq!(loaded.panel.tab_channel, 1.8);
+        assert_eq!(
+            loaded.panel, want,
+            "serde round trip keeps every panel field"
+        );
         Ok(())
     }
     #[test]

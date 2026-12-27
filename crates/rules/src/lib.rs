@@ -2188,7 +2188,15 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                         via.drill,
                     ),
                     objects: vec![via.id],
-                    hint: None,
+                    hint: {
+                        let mut parts = vec![via_current::UNCERTAINTY_NOTE.into()];
+                        if let Some(count) = advice.count {
+                            parts.push(format!(
+                                "Use about {count:.0} vias in parallel or enlarge the drill."
+                            ));
+                        }
+                        Some(parts.join(" "))
+                    },
                 });
         }
     }
