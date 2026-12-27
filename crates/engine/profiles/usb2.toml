@@ -57,7 +57,7 @@ value_max = 33.0
 unit = "ohm"
 placement_distance_max_mm = 5.0
 source = "USB 2.0 specification section 7.1.5 (full-speed driver with external series termination)"
-nets = ["USB_D+"]
+nets = ["USB_D+", "USB_D-"]
 
 [[companion]]
 role = "esd"

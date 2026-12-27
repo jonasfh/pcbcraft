@@ -172,9 +172,16 @@ fn is_power_net(project: &Project, net: Id) -> bool {
 
 fn net_matches_usb_data(name: &str) -> bool {
     let u = name.to_ascii_uppercase();
-    u.contains("USB")
+    if u.contains("VBUS") {
+        return false;
+    }
+    if u.contains("USB")
         && (u.contains("DP") || u.contains("DM") || u.contains("D+") || u.contains("D-"))
-        || net_pattern_matches(name, "USB_*")
+    {
+        return true;
+    }
+    net_pattern_matches(name, "USB_*")
+        && (u.contains("D+") || u.contains("D-") || u.contains("DM") || u.contains("DP"))
 }
 
 fn finding(project: &Project, code: &'static str, message: String, objects: Vec<Id>) -> Finding {
@@ -522,7 +529,7 @@ fn protection_on_path_to_sink(
             })
     });
     if !sink {
-        return true;
+        return false;
     }
     graph.bridges.iter().any(|br| {
         if !reached.contains_key(&br.net_a) || !reached.contains_key(&br.net_b) {
@@ -858,7 +865,8 @@ fn series_resistor_on_scope(
     graph: &SchematicGraph,
     scope: &BTreeSet<Id>,
 ) -> CompanionRoleStatus {
-    let mut any = false;
+    let mut saw_data = false;
+    let mut saw_connector_net = false;
     for net in &project.nets {
         if !scope.is_empty() && !scope.contains(&net.id) {
             continue;
@@ -866,15 +874,16 @@ fn series_resistor_on_scope(
         if !net_matches_usb_data(&net.name) {
             continue;
         }
-        any = true;
+        saw_data = true;
         let on_net: Vec<_> = project
             .components
             .iter()
             .filter(|c| c.pins.iter().any(|p| p.net == Some(net.id)))
             .collect();
         let Some(_connector) = on_net.iter().find(|c| kind_matches(&c.kind, "connector")) else {
-            return CompanionRoleStatus::Missing;
+            continue;
         };
+        saw_connector_net = true;
         let mcu_nets: BTreeSet<Id> = project
             .components
             .iter()
@@ -897,17 +906,27 @@ fn series_resistor_on_scope(
         if targets.is_empty() {
             return CompanionRoleStatus::Missing;
         }
-        let ok = targets.iter().any(|target| {
-            path_has_resistor_in_range(project, graph, net.id, *target, 22.0, 33.0)
-        });
+        let ok = targets
+            .iter()
+            .any(|target| path_has_resistor_in_range(project, graph, net.id, *target, 22.0, 33.0));
         if !ok {
             return CompanionRoleStatus::Missing;
         }
     }
-    if any {
-        CompanionRoleStatus::Satisfied
+    if !saw_data || !saw_connector_net {
+        return CompanionRoleStatus::Missing;
+    }
+    CompanionRoleStatus::Satisfied
+}
+
+fn can_bus_low_name(high: &str) -> Option<String> {
+    let u = high.to_ascii_uppercase();
+    if u.ends_with("_H") {
+        Some(high.replace("_H", "_L"))
+    } else if u == "CANH" {
+        Some("CANL".to_owned())
     } else {
-        CompanionRoleStatus::Missing
+        None
     }
 }
 
@@ -984,14 +1003,16 @@ fn termination_on_scope(
         if !scope.is_empty() && !scope.contains(&h.id) {
             continue;
         }
-        if !net_pattern_matches(&h.name, "*CAN*") && !h.name.eq_ignore_ascii_case("CANH") {
+        let Some(l_name) = can_bus_low_name(&h.name) else {
             continue;
-        }
-        let l_name = h.name.replace("_H", "_L").replace("CANH", "CANL");
+        };
         let Some(l) = project.nets.iter().find(|n| n.name == l_name) else {
             any = true;
             return CompanionRoleStatus::Missing;
         };
+        if l.id == h.id {
+            continue;
+        }
         if !scope.is_empty() && !scope.contains(&l.id) {
             continue;
         }
@@ -1050,10 +1071,22 @@ mod tests {
     use pcbcraft_geom::Point;
 
     #[test]
+    fn companion_role_status_pairs_can_high_with_can_low() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.extend([net(1, "CAN_H"), net(2, "CAN_L")]);
+        p.validate()?;
+        let scope = vec!["CAN_H".to_owned(), "CAN_L".to_owned()];
+        assert_eq!(
+            companion_role_status(&p, "termination", &scope),
+            CompanionRoleStatus::Missing
+        );
+        Ok(())
+    }
+
+    #[test]
     fn companion_role_status_marks_bare_usb_nets_missing() -> Result<(), String> {
         let mut p = Project::default();
-        p.nets
-            .extend([net(1, "USB_D+"), net(2, "USB_D-")]);
+        p.nets.extend([net(1, "USB_D+"), net(2, "USB_D-")]);
         p.validate()?;
         let nets = vec!["USB_D+".to_owned(), "USB_D-".to_owned()];
         assert_eq!(

@@ -31,11 +31,16 @@ struct TemplateChoice {
     tip_key: &'static str,
 }
 
-const TEMPLATES: [TemplateChoice; 4] = [
+const TEMPLATES: [TemplateChoice; 5] = [
     TemplateChoice {
         profile_id: "usb2",
-        label_key: "rules.protocol.template.usb",
-        tip_key: "rules.protocol.template.usb.tip",
+        label_key: "rules.protocol.template.usb_hs",
+        tip_key: "rules.protocol.template.usb_hs.tip",
+    },
+    TemplateChoice {
+        profile_id: "usb2",
+        label_key: "rules.protocol.template.usb_fs",
+        tip_key: "rules.protocol.template.usb_fs.tip",
     },
     TemplateChoice {
         profile_id: "spi",
@@ -87,6 +92,7 @@ enum PartStatus {
     Found,
     Missing,
     Skip,
+    Placed,
     Optional,
 }
 
@@ -95,6 +101,8 @@ enum PartStatus {
 pub(crate) struct State {
     /// Whether the dialog is open.
     pub open: bool,
+    /// Nets the person picked before pair partners are added.
+    pub anchor_nets: Vec<String>,
     /// Net names the template will apply to.
     pub nets: Vec<String>,
     /// Selected row in the template segmented control.
@@ -113,8 +121,8 @@ pub(crate) struct State {
     pub add_note: Option<String>,
     /// Limits as loaded from the resolved profile, for sending only edits on apply.
     pub limits_baseline: Option<LimitsDraft>,
-    /// Companion roles already placed this dialog session (avoids duplicate adds).
-    pub placed_companion_roles: BTreeSet<String>,
+    /// Companion targets already placed this dialog session (`role:net` keys).
+    pub placed_companion_keys: BTreeSet<String>,
 }
 
 fn profile_toml(id: &str) -> Result<&'static str, String> {
@@ -137,7 +145,7 @@ fn load_limits_from_toml(text: &str) -> Result<LimitsDraft, String> {
     });
     let bus_impedance = limits.and_then(|l| l.impedance_ohm);
     let show_impedance = pair_impedance.is_some() || bus_impedance.is_some();
-    let impedance = pair_impedance.or(bus_impedance).unwrap_or(90.0);
+    let impedance = pair_impedance.or(bus_impedance).unwrap_or(0.0);
     let skew_from_profile = limits.and_then(|l| l.skew_budget_ps);
     let show_skew = skew_from_profile.is_some();
     let skew = skew_from_profile.unwrap_or(0.0);
@@ -186,21 +194,67 @@ fn finding_for_role(role: &str) -> Option<&'static str> {
     }
 }
 
+fn companion_target_nets(
+    role: &str,
+    doc: &pcbcraft_doc::InterfaceProfileDocument,
+    scope: &[String],
+) -> Vec<String> {
+    if let Some(spec) = doc.companion.iter().find(|c| c.role == role) {
+        if !spec.nets.is_empty() {
+            return spec
+                .nets
+                .iter()
+                .filter(|name| scope.is_empty() || scope.iter().any(|n| n == *name))
+                .cloned()
+                .collect();
+        }
+    }
+    match role {
+        "pull_up" => scope
+            .iter()
+            .filter(|name| {
+                let u = name.to_ascii_uppercase();
+                u == "SDA" || u == "SCL"
+            })
+            .cloned()
+            .collect(),
+        "esd" | "termination" => scope.to_vec(),
+        _ => scope.to_vec(),
+    }
+}
+
 fn part_status(
     project: &pcbcraft_doc::Project,
     skipped: &BTreeSet<String>,
     placed: &BTreeSet<String>,
     role: &str,
     nets: &[String],
+    targets: &[String],
 ) -> PartStatus {
     if skipped.contains(role) {
         return PartStatus::Skip;
     }
-    if placed.contains(role) {
-        return PartStatus::Skip;
-    }
     if finding_for_role(role).is_none() {
         return PartStatus::Optional;
+    }
+    let check_targets = if targets.is_empty() {
+        vec![role.to_owned()]
+    } else {
+        targets.to_vec()
+    };
+    let placed_role = |key: &str| {
+        if key.contains(':') {
+            placed.contains(key)
+        } else {
+            placed.iter().any(|k| k.starts_with(&format!("{role}:")))
+        }
+    };
+    if check_targets
+        .iter()
+        .all(|target| placed_role(&format!("{role}:{target}")))
+        && !check_targets.is_empty()
+    {
+        return PartStatus::Placed;
     }
     match pcbcraft_rules::companion_role_status(project, role, nets) {
         pcbcraft_rules::CompanionRoleStatus::Missing => PartStatus::Missing,
@@ -208,41 +262,21 @@ fn part_status(
     }
 }
 
-fn expand_template_nets(preview: &Value, current: &[String]) -> Vec<String> {
-    let mut names: BTreeSet<String> = current.iter().cloned().collect();
-    if let Some(classes) = preview.get("classes").and_then(Value::as_array) {
-        for class in classes {
-            let Some(class_nets) = class.get("nets").and_then(Value::as_array) else {
-                continue;
-            };
-            let nets: Vec<String> = class_nets
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect();
-            if nets.iter().any(|n| names.contains(n)) {
-                for n in nets {
-                    names.insert(n);
-                }
-            }
+fn nets_with_pair_partners(profile_id: &str, anchor: &[String]) -> Result<Vec<String>, String> {
+    let text = profile_toml(profile_id)?;
+    let doc = interface_profile_from_toml(text)?;
+    let mut names: BTreeSet<String> = anchor.iter().cloned().collect();
+    for pair in &doc.pair {
+        if names.contains(&pair.net_p) {
+            names.insert(pair.net_p.clone());
+            names.insert(pair.net_n.clone());
+        }
+        if names.contains(&pair.net_n) {
+            names.insert(pair.net_p.clone());
+            names.insert(pair.net_n.clone());
         }
     }
-    if let Some(pairs) = preview.get("pairs").and_then(Value::as_array) {
-        for pair in pairs {
-            let p = pair.get("net_p").and_then(Value::as_str);
-            let n = pair.get("net_n").and_then(Value::as_str);
-            if p.is_some_and(|name| names.contains(name)) {
-                if let Some(name) = n {
-                    names.insert(name.to_owned());
-                }
-            }
-            if n.is_some_and(|name| names.contains(name)) {
-                if let Some(name) = p {
-                    names.insert(name.to_owned());
-                }
-            }
-        }
-    }
-    names.into_iter().collect()
+    Ok(names.into_iter().collect())
 }
 
 fn companion_part_value(role: &str, spec: Option<&pcbcraft_doc::CompanionSpec>) -> String {
@@ -269,22 +303,17 @@ fn limits_apply_json(current: &LimitsDraft, base: &LimitsDraft) -> Option<Value>
             "rules.protocol.plane.recommended" => "recommended",
             _ => "optional",
         });
-    let base_plane = PLANE_KEYS
-        .get(base.reference_plane)
-        .map(|key| match *key {
-            "rules.protocol.plane.required" => "required",
-            "rules.protocol.plane.recommended" => "recommended",
-            _ => "optional",
-        });
+    let base_plane = PLANE_KEYS.get(base.reference_plane).map(|key| match *key {
+        "rules.protocol.plane.required" => "required",
+        "rules.protocol.plane.recommended" => "recommended",
+        _ => "optional",
+    });
     let mut lim = serde_json::Map::new();
     if current.show_impedance && current.impedance_ohm != base.impedance_ohm {
-        lim.insert(
-            "impedance_ohm".into(),
-            json!(current.impedance_ohm),
-        );
+        lim.insert("impedance_ohm".into(), json!(current.impedance_ohm));
     }
-    let skew_changed = current.skew_ps != base.skew_ps
-        || current.skew_from_profile != base.skew_from_profile;
+    let skew_changed =
+        current.skew_ps != base.skew_ps || current.skew_from_profile != base.skew_from_profile;
     if current.show_skew
         && skew_changed
         && (current.skew_from_profile.is_some() || current.skew_ps != 0.0)
@@ -314,6 +343,7 @@ fn status_label(status: PartStatus) -> (&'static str, BadgeKind) {
         PartStatus::Found => ("rules.protocol.status.found", BadgeKind::Success),
         PartStatus::Missing => ("rules.protocol.status.missing", BadgeKind::Warning),
         PartStatus::Skip => ("rules.protocol.status.skip", BadgeKind::Neutral),
+        PartStatus::Placed => ("rules.protocol.status.placed", BadgeKind::Accent),
         PartStatus::Optional => ("rules.protocol.status.optional", BadgeKind::Accent),
     }
 }
@@ -346,14 +376,23 @@ impl App {
             return;
         }
         self.protocol_template.open = true;
-        self.protocol_template.nets = nets;
+        self.protocol_template.anchor_nets = nets.clone();
         self.protocol_template.error = None;
         self.protocol_template.add_note = None;
         self.protocol_template.template = 0;
         self.protocol_template.skipped.clear();
-        self.protocol_template.placed_companion_roles.clear();
+        self.protocol_template.placed_companion_keys.clear();
         self.protocol_template.limits_baseline = None;
+        self.sync_protocol_template_nets();
         self.refresh_protocol_template_preview();
+    }
+
+    fn sync_protocol_template_nets(&mut self) {
+        let id = self.active_profile_id();
+        match nets_with_pair_partners(id, &self.protocol_template.anchor_nets) {
+            Ok(names) => self.protocol_template.nets = names,
+            Err(reason) => self.protocol_template.error = Some(reason),
+        }
     }
 
     fn active_profile_id(&self) -> &str {
@@ -368,14 +407,15 @@ impl App {
         let id = self.active_profile_id().to_owned();
         let toml = pcbcraft_engine::profiles::profile_toml_for_project(&self.project, &id);
         if let Ok(text) = &toml {
-            if let Ok(limits) = load_limits_from_toml(text) {
-                if self.protocol_template.limits_baseline.is_none() {
-                    self.protocol_template.limits_baseline = Some(limits.clone());
-                }
+            if let Ok(limits) = load_limits_from_toml(text)
+                && self.protocol_template.limits_baseline.is_none()
+            {
+                self.protocol_template.limits_baseline = Some(limits.clone());
                 self.protocol_template.limits = Some(limits);
             }
         }
-        let params = json!({"id": id});
+        self.sync_protocol_template_nets();
+        let params = json!({"id": id, "nets_override": self.protocol_template.nets});
         let read = self
             .session
             .lock()
@@ -384,8 +424,6 @@ impl App {
         self.protocol_template.revision = self.revision;
         match read {
             Ok(plan) => {
-                let expanded = expand_template_nets(&plan, &self.protocol_template.nets);
-                self.protocol_template.nets = expanded;
                 self.protocol_template.preview = Some(plan);
                 self.protocol_template.error = None;
             }
@@ -436,33 +474,48 @@ impl App {
         let nets = self.protocol_template.nets.clone();
         for row in &companions {
             let role = row.get("role").and_then(Value::as_str).unwrap_or_default();
-            if part_status(
-                &self.project,
-                &self.protocol_template.skipped,
-                &self.protocol_template.placed_companion_roles,
-                role,
-                &nets,
-            ) != PartStatus::Missing
-            {
-                continue;
-            }
+            let targets = companion_target_nets(role, &doc, &nets);
+            let spec = doc.companion.iter().find(|c| c.role == role);
+            let value = companion_part_value(role, spec);
             let Some(kind) = role_kind(role) else {
                 continue;
             };
-            let spec = doc.companion.iter().find(|c| c.role == role);
-            let value = companion_part_value(role, spec);
-            self.run(
-                "component.add",
-                json!({"kind": kind, "value": value, "position": {"x": x, "y": 30.0}}),
-            );
-            if self.canvas_refusal.is_some() {
-                break;
+            let work: Vec<String> = if targets.is_empty() {
+                vec![String::new()]
+            } else {
+                targets
+            };
+            for target in work {
+                let key = if target.is_empty() {
+                    role.to_owned()
+                } else {
+                    format!("{role}:{target}")
+                };
+                if self.protocol_template.placed_companion_keys.contains(&key) {
+                    continue;
+                }
+                if part_status(
+                    &self.project,
+                    &self.protocol_template.skipped,
+                    &self.protocol_template.placed_companion_keys,
+                    role,
+                    &nets,
+                    &targets,
+                ) != PartStatus::Missing
+                {
+                    continue;
+                }
+                self.run(
+                    "component.add",
+                    json!({"kind": kind, "value": value, "position": {"x": x, "y": 30.0}}),
+                );
+                if self.canvas_refusal.is_some() {
+                    break;
+                }
+                self.protocol_template.placed_companion_keys.insert(key);
+                added += 1;
+                x += 15.0;
             }
-            self.protocol_template
-                .placed_companion_roles
-                .insert(role.to_owned());
-            added += 1;
-            x += 15.0;
         }
         self.protocol_template.add_note =
             Some(t!("rules.protocol.add_missing.done", count = added));
@@ -479,6 +532,7 @@ impl App {
         }
         let title = t!("rules.protocol.title");
         let note = t!("rules.protocol.note");
+        let blocked_tip = t!("rules.protocol.apply.blocked.tip");
         let close = (t!("rules.protocol.close"), t!("rules.protocol.close.tip"));
         let apply = (t!("rules.protocol.apply"), t!("rules.protocol.apply.tip"));
         let add = (
@@ -511,7 +565,7 @@ impl App {
         match outcome {
             Outcome::Primary if !blocked => self.apply_protocol_template(),
             Outcome::Primary => {
-                self.protocol_template.error = Some(t!("rules.protocol.blocked"));
+                self.protocol_template.error = Some(blocked_tip);
             }
             Outcome::Cancel => self.protocol_template.open = false,
             Outcome::Open => {}
@@ -519,9 +573,6 @@ impl App {
     }
 
     fn protocol_template_body(&mut self, ui: &mut egui::Ui, blocked: bool) {
-        ui.label(
-            fonts::caption(t!("rules.protocol.note")).color(self.muted()),
-        );
         if let Some(error) = self.protocol_template.error.clone() {
             ui.label(fonts::text(fonts::Role::Body, error).color(theme::tokens(ui.ctx()).red));
         }
@@ -532,7 +583,11 @@ impl App {
             "rules.protocol.nets",
             nets = self.protocol_template.nets.join(", ")
         ))
-        .on_hover_text(t!("rules.protocol.nets.tip"));
+        .on_hover_text(format!(
+            "{}\n{}",
+            t!("rules.protocol.title.tip"),
+            t!("rules.protocol.nets.tip")
+        ));
         let labels: Vec<String> = TEMPLATES
             .iter()
             .map(|choice| pcbcraft_text::lookup(choice.label_key, &[]))
@@ -560,6 +615,8 @@ impl App {
         );
         if pick.changed() {
             self.protocol_template.limits_baseline = None;
+            self.protocol_template.skipped.clear();
+            self.protocol_template.placed_companion_keys.clear();
             self.refresh_protocol_template_preview();
         }
         ui.add_space(8.0);
@@ -634,6 +691,7 @@ impl App {
         ui.label(egui::RichText::new(t!("rules.protocol.parts")).strong())
             .on_hover_text(t!("rules.protocol.parts.tip"));
         if let Some(preview) = self.protocol_template.preview.clone() {
+            let profile_doc = profile_toml_for_dialog(self.active_profile_id(), &self.project);
             let companions = preview
                 .get("companions")
                 .and_then(Value::as_array)
@@ -655,12 +713,18 @@ impl App {
                     .and_then(Value::as_str)
                     .unwrap_or_default();
                 let nets = self.protocol_template.nets.clone();
+                let targets = profile_doc
+                    .as_ref()
+                    .ok()
+                    .map(|doc| companion_target_nets(&role, doc, &nets))
+                    .unwrap_or_default();
                 let status = part_status(
                     &self.project,
                     &self.protocol_template.skipped,
-                    &self.protocol_template.placed_companion_roles,
+                    &self.protocol_template.placed_companion_keys,
                     &role,
                     &nets,
+                    &targets,
                 );
                 let (key, kind) = status_label(status);
                 let status_word = pcbcraft_text::lookup(key, &[]);
@@ -668,6 +732,7 @@ impl App {
                     PartStatus::Found => t!("rules.protocol.status.found.tip"),
                     PartStatus::Missing => t!("rules.protocol.status.missing.tip"),
                     PartStatus::Skip => t!("rules.protocol.status.skip.tip"),
+                    PartStatus::Placed => t!("rules.protocol.status.placed.tip"),
                     PartStatus::Optional => t!("rules.protocol.status.optional.tip"),
                 };
                 let role_label = pcbcraft_text::lookup(&format!("rules.protocol.role.{role}"), &[]);
@@ -697,6 +762,14 @@ impl App {
     }
 }
 
+fn profile_toml_for_dialog(
+    id: &str,
+    project: &pcbcraft_doc::Project,
+) -> Result<pcbcraft_doc::InterfaceProfileDocument, String> {
+    pcbcraft_engine::profiles::profile_toml_for_project(project, id)
+        .and_then(|text| interface_profile_from_toml(&text))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -708,15 +781,36 @@ mod tests {
         let empty_placed = BTreeSet::new();
         let nets = vec!["USB_D+".to_owned(), "USB_D-".to_owned()];
         assert_eq!(
-            part_status(&project, &skipped, &empty_placed, "series_resistor", &nets),
+            part_status(
+                &project,
+                &skipped,
+                &empty_placed,
+                "series_resistor",
+                &nets,
+                &[]
+            ),
             PartStatus::Skip
         );
         assert_eq!(
-            part_status(&project, &BTreeSet::new(), &empty_placed, "custom_part", &nets),
+            part_status(
+                &project,
+                &BTreeSet::new(),
+                &empty_placed,
+                "custom_part",
+                &nets,
+                &[]
+            ),
             PartStatus::Optional
         );
         assert_eq!(
-            part_status(&project, &BTreeSet::new(), &empty_placed, "series_resistor", &nets),
+            part_status(
+                &project,
+                &BTreeSet::new(),
+                &empty_placed,
+                "series_resistor",
+                &nets,
+                &[]
+            ),
             PartStatus::Missing
         );
         assert_eq!(

@@ -179,11 +179,15 @@ fn preview_json(doc: &InterfaceProfileDocument, text: &str) -> Value {
 }
 
 /// Each net class of the profile with the nets of this design its patterns catch.
-fn class_matches(p: &Project, doc: &InterfaceProfileDocument) -> Vec<Value> {
+fn class_matches(
+    p: &Project,
+    doc: &InterfaceProfileDocument,
+    nets_override: Option<&[String]>,
+) -> Vec<Value> {
     doc.net_class
         .iter()
         .map(|class| {
-            let (ids, mut unmatched) = resolve_nets_for_class(p, class, None);
+            let (ids, mut unmatched) = resolve_nets_for_class(p, class, nets_override);
             unmatched.extend(
                 class
                     .patterns
@@ -207,16 +211,36 @@ fn class_matches(p: &Project, doc: &InterfaceProfileDocument) -> Vec<Value> {
 }
 
 /// Each differential pair of the profile, and the nets it needs that the design lacks.
-fn pair_matches(p: &Project, doc: &InterfaceProfileDocument) -> Vec<Value> {
+fn pair_matches(
+    p: &Project,
+    doc: &InterfaceProfileDocument,
+    nets_override: Option<&[String]>,
+) -> Vec<Value> {
     doc.pair
         .iter()
-        .map(|pair| {
+        .filter_map(|pair| {
+            if let Some(names) = nets_override {
+                if !names.iter().any(|n| n == &pair.net_p)
+                    && !names.iter().any(|n| n == &pair.net_n)
+                {
+                    return None;
+                }
+            }
             let missing: Vec<&str> = [&pair.net_p, &pair.net_n]
                 .into_iter()
+                .filter(|name| {
+                    if let Some(names) = nets_override {
+                        names.iter().any(|n| n == *name)
+                    } else {
+                        true
+                    }
+                })
                 .filter(|name| net_id_by_name(p, name).is_none())
                 .map(String::as_str)
                 .collect();
-            json!({"name": pair.name, "net_p": pair.net_p, "net_n": pair.net_n, "missing": missing})
+            Some(
+                json!({"name": pair.name, "net_p": pair.net_p, "net_n": pair.net_n, "missing": missing}),
+            )
         })
         .collect()
 }
@@ -344,6 +368,9 @@ pub struct ProfileIdOrPathParams {
     pub id: Option<String>,
     #[serde(default)]
     pub path: Option<String>,
+    /// When non-empty, only these net names appear in `classes` and `pairs`.
+    #[serde(default)]
+    pub nets_override: Vec<String>,
 }
 
 /// Loads one interface profile by built-in id, project library, user folder, or
@@ -374,12 +401,28 @@ pub fn profile_read(p: &Project, params: &Value) -> Result<Value, String> {
             std::fs::read_to_string(Path::new(path)).map_err(|e| format!("read profile: {e}"))?;
         (text, "path".into())
     };
+    if a.nets_override.len() > 128 {
+        return Err("nets_override lists at most 128 names".into());
+    }
+    for name in &a.nets_override {
+        if name.is_empty() || name.len() > 128 {
+            return Err("nets_override names must be 1 to 128 bytes".into());
+        }
+    }
+    let override_slice = if a.nets_override.is_empty() {
+        None
+    } else {
+        Some(a.nets_override.as_slice())
+    };
     let doc = interface_profile_from_toml(&text)?;
     let mut preview = preview_json(&doc, &text);
     if let Some(obj) = preview.as_object_mut() {
         obj.insert("origin".into(), json!(origin));
-        obj.insert("classes".into(), json!(class_matches(p, &doc)));
-        obj.insert("pairs".into(), json!(pair_matches(p, &doc)));
+        obj.insert(
+            "classes".into(),
+            json!(class_matches(p, &doc, override_slice)),
+        );
+        obj.insert("pairs".into(), json!(pair_matches(p, &doc, override_slice)));
         obj.insert("values".into(), json!(preview_values(&doc)));
         obj.insert("areas".into(), json!(preview_areas(&doc)));
     }
@@ -612,6 +655,13 @@ pub fn profile_apply(p: &mut Project, next: &mut Id, params: &Value) -> Result<V
             }
         }
         for rule in &doc.pair_rule {
+            if let Some(names) = override_slice {
+                if !names.iter().any(|n| n == &rule.net_a)
+                    || !names.iter().any(|n| n == &rule.net_b)
+                {
+                    continue;
+                }
+            }
             let a_id = net_id_by_name(p, &rule.net_a)
                 .ok_or_else(|| format!("pair rule needs net {}", rule.net_a))?;
             let b_id = net_id_by_name(p, &rule.net_b)
@@ -638,6 +688,21 @@ pub fn profile_apply(p: &mut Project, next: &mut Id, params: &Value) -> Result<V
                     profile: Some(profile_id.clone()),
                 });
                 rules.sort_by_key(|r| (r.a, r.b));
+            }
+        }
+        if doc.pair.is_empty()
+            && let Some(z) = doc
+                .bus
+                .as_ref()
+                .and_then(|bus| bus.limits.as_ref())
+                .and_then(|lim| lim.impedance_ohm)
+            && z.is_finite()
+            && (1.0..=2000.0).contains(&z)
+        {
+            for class in p.net_classes.iter_mut() {
+                if class.profile.as_deref() == Some(profile_id.as_str()) {
+                    class.target_impedance = Some(z);
+                }
             }
         }
         for area in &doc.rule_area {

@@ -2520,7 +2520,8 @@ pub fn commands() -> Vec<CommandSpec> {
             schema(
                 json!({
                     "id":{"type":"string","minLength":1,"maxLength":64,"description":"built-in or library profile id"},
-                    "path":{"type":"string","minLength":1,"maxLength":4096,"description":"path to profile TOML"}
+                    "path":{"type":"string","minLength":1,"maxLength":4096,"description":"path to profile TOML"},
+                    "nets_override":{"type":"array","items":{"type":"string","minLength":1,"maxLength":128},"maxItems":128,"description":"limit matched classes and pairs to these net names"}
                 }),
                 &[],
             ),

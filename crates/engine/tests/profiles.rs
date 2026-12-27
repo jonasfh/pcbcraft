@@ -332,12 +332,11 @@ fn profile_apply_limits_override_is_one_undo_step() -> Result<(), Error> {
     assert!(s.project.net_classes.is_empty());
     assert!(s.project.board.diff_pairs.is_empty());
     assert!(
-        s.project
+        !s.project
             .library
             .interface_profiles
             .iter()
-            .find(|e| e.id == "usb2")
-            .is_none(),
+            .any(|e| e.id == "usb2"),
         "undo drops the embedded profile copy"
     );
     Ok(())
@@ -354,6 +353,10 @@ fn profile_apply_with_override_skips_pair_when_one_leg_missing() -> Result<(), E
     )?;
     assert_eq!(s.project.net_classes.len(), 1);
     assert!(s.project.board.diff_pairs.is_empty());
+    assert!(
+        s.project.board.pair_rules.is_empty(),
+        "pair clearance rules stay off when one leg is out of scope"
+    );
     Ok(())
 }
 
@@ -362,11 +365,7 @@ fn can_profile_applies_bus_impedance_to_the_class() -> Result<(), Error> {
     let mut s = Session::default();
     s.execute("net.create", json!({"name":"CAN_H"}), None)?;
     s.execute("net.create", json!({"name":"CAN_L"}), None)?;
-    s.execute(
-        "rules.profile_apply",
-        json!({"id":"can","limits":{"impedance_ohm":120.0}}),
-        None,
-    )?;
+    s.execute("rules.profile_apply", json!({"id":"can"}), None)?;
     assert_eq!(s.project.net_classes[0].target_impedance, Some(120.0));
     Ok(())
 }
