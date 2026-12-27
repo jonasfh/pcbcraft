@@ -3990,10 +3990,7 @@ impl App {
                     continue;
                 };
                 let chord = keymap::chord_from_input(*key, i.modifiers);
-                if !single_key
-                    && !chord.ctrl
-                    && !chord.alt
-                    && is_character_shortcut_key(chord.key)
+                if !single_key && !chord.ctrl && !chord.alt && is_character_shortcut_key(chord.key)
                 {
                     continue;
                 }
