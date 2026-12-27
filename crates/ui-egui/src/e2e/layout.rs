@@ -966,8 +966,17 @@ fn a_newcomer_nudges_a_part_after_clicking_the_board_with_two_arrows() -> Result
         .ok_or("footprint 10 should exist")?;
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let board_center = app.canvas_rect.center();
-    tap_at(&ctx, &mut app, board_center)?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    // A click on empty board lets go of the selection, so the click that gives
+    // the board the keyboard lands on the part.
+    let on_part = app.pcb.screen(before, app.canvas_rect);
+    tap_at(&ctx, &mut app, on_part)?;
+    assert_eq!(
+        app.selected,
+        Some(10),
+        "the click keeps the part selected: {}",
+        app.message
+    );
     layout_key(&ctx, &mut app, egui::Key::ArrowRight);
     layout_key(&ctx, &mut app, egui::Key::ArrowRight);
     let after = app
@@ -980,6 +989,14 @@ fn a_newcomer_nudges_a_part_after_clicking_the_board_with_two_arrows() -> Result
         "two ArrowRight presses after focusing the board should move two grid steps: {:?} -> {:?}",
         before,
         after
+    );
+    let turned = |app: &App| app.project.footprint(10).map(|f| f.rotation);
+    let upright = turned(&app);
+    layout_key(&ctx, &mut app, egui::Key::R);
+    assert!(
+        turned(&app) != upright,
+        "other shortcuts still work while the board holds the keyboard: {}",
+        app.message
     );
     Ok(())
 }

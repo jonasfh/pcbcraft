@@ -3971,63 +3971,63 @@ impl App {
         if ctx.egui_wants_keyboard_input() && !board_keys {
             return;
         }
-        if !ctx.egui_wants_keyboard_input() {
-            let map = self.preferences.active_keymap().clone();
-            let tab = self.tab;
-            let command_open = self.command_open;
-            let single_key = self.single_key_shortcuts_enabled();
+        // The cursor goes first and consumes what it takes; a focused board
+        // still answers every other shortcut.
+        self.keyboard_cursor_input(ctx);
+        let map = self.preferences.active_keymap().clone();
+        let tab = self.tab;
+        let command_open = self.command_open;
+        let single_key = self.single_key_shortcuts_enabled();
+        ctx.input(|i| {
+            for event in &i.events {
+                let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                    ..
+                } = event
+                else {
+                    continue;
+                };
+                let chord = keymap::chord_from_input(*key, i.modifiers);
+                if !single_key
+                    && !chord.ctrl
+                    && !chord.alt
+                    && is_character_shortcut_key(chord.key)
+                {
+                    continue;
+                }
+                if let Some(action) = map.resolve(chord, tab, command_open)
+                    && !matches!(
+                        action,
+                        keymap::KeyAction::PaletteLineUp
+                            | keymap::KeyAction::PaletteLineDown
+                            | keymap::KeyAction::PaletteRun
+                    )
+                {
+                    self.dispatch_shortcut(action);
+                }
+            }
+        });
+        if single_key {
             ctx.input(|i| {
-                for event in &i.events {
-                    let egui::Event::Key {
-                        key,
-                        pressed: true,
-                        repeat: false,
-                        ..
-                    } = event
-                    else {
-                        continue;
-                    };
-                    let chord = keymap::chord_from_input(*key, i.modifiers);
-                    if !single_key
-                        && !chord.ctrl
-                        && !chord.alt
-                        && is_character_shortcut_key(chord.key)
-                    {
-                        continue;
-                    }
-                    if let Some(action) = map.resolve(chord, tab, command_open)
-                        && !matches!(
-                            action,
-                            keymap::KeyAction::PaletteLineUp
-                                | keymap::KeyAction::PaletteLineDown
-                                | keymap::KeyAction::PaletteRun
-                        )
-                    {
-                        self.dispatch_shortcut(action);
+                let workspace = if self.tab == Tab::Pcb {
+                    tool_modifiers::Workspace::Board
+                } else {
+                    tool_modifiers::Workspace::Schematic
+                };
+                if matches!(self.tab, Tab::Schematic | Tab::Pcb) {
+                    for hotkey in tool_modifiers::Hotkey::ALL {
+                        if hotkey != tool_modifiers::Hotkey::Select
+                            && hotkey.workspace().is_none_or(|w| w == workspace)
+                            && i.key_pressed(self.preferences.modifiers.key_for(hotkey))
+                        {
+                            self.arm_hotkey(hotkey);
+                        }
                     }
                 }
             });
-            if single_key {
-                ctx.input(|i| {
-                    let workspace = if self.tab == Tab::Pcb {
-                        tool_modifiers::Workspace::Board
-                    } else {
-                        tool_modifiers::Workspace::Schematic
-                    };
-                    if matches!(self.tab, Tab::Schematic | Tab::Pcb) {
-                        for hotkey in tool_modifiers::Hotkey::ALL {
-                            if hotkey != tool_modifiers::Hotkey::Select
-                                && hotkey.workspace().is_none_or(|w| w == workspace)
-                                && i.key_pressed(self.preferences.modifiers.key_for(hotkey))
-                            {
-                                self.arm_hotkey(hotkey);
-                            }
-                        }
-                    }
-                });
-            }
         }
-        self.keyboard_cursor_input(ctx);
     }
 
     pub(crate) fn single_key_shortcuts_enabled(&self) -> bool {
