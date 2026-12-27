@@ -99,10 +99,7 @@ fn embedded_opamp_parts_use_the_analog_dock_category() -> Result<(), String> {
     }
     for id in OPAMP_PARTS {
         let file = load_builtin(id)?;
-        assert_eq!(
-            file.part.dock_category, "ic_analog",
-            "{id} dock category"
-        );
+        assert_eq!(file.part.dock_category, "ic_analog", "{id} dock category");
     }
     Ok(())
 }
