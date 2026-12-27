@@ -97,10 +97,10 @@ fn tab_to(ctx: &egui::Context, app: &mut App, name: &str) -> Result<(), String> 
             vec![tab_key(egui::Key::Tab)],
             egui::Modifiers::NONE,
         );
-        if let Some(label) = crate::a11y::audit::focused_name(ctx, &out) {
-            if label == name {
-                return Ok(());
-            }
+        if let Some(label) = crate::a11y::audit::focused_name(ctx, &out)
+            && label == name
+        {
+            return Ok(());
         }
     }
     Err(format!("Tab never reached {name}"))
