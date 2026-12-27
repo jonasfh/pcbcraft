@@ -127,7 +127,7 @@ impl CloudApp for App {
                 .session
                 .lock()
                 .map_err(|_| "session unavailable".to_string())?;
-            session.replace(project).map_err(|e| e.to_string())?;
+            session.replace(*project).map_err(|e| e.to_string())?;
         }
         self.refresh();
         self.select(None);
