@@ -134,7 +134,7 @@ fn footprint_pad_obstacles(
             }
             let through = pad.drill_capsule().is_some();
             (bounds.width() > 0.0 && bounds.height() > 0.0).then_some(board_labels::PadObstacle {
-                rect: bounds.expand(1.0),
+                rect: bounds.expand(board_labels::LABEL_CLEARANCE_PAD_PX),
                 through,
             })
         })
@@ -3142,6 +3142,10 @@ impl App {
             if !label_view.contains(ref_natural) && !label_view.contains(val_natural) {
                 continue;
             }
+            let own_body = boxes
+                .as_ref()
+                .map(courtyard_screen_bounds)
+                .unwrap_or(Rect::NOTHING);
             label_work.push(board_labels::PartLabelDraft {
                 footprint_id: f.id,
                 mount_side: self.mount_layer(f),
@@ -3149,6 +3153,7 @@ impl App {
                 value: c.value.clone(),
                 ref_natural,
                 val_natural,
+                own_body,
             });
         }
         label_work.sort_by_key(|draft| draft.footprint_id);
@@ -3159,7 +3164,9 @@ impl App {
                 role_font(role, zoom),
                 Color32::PLACEHOLDER,
             );
-            slot.align.anchor_size(slot.at, galley.size()).expand(1.0)
+            slot.align
+                .anchor_size(slot.at, galley.size())
+                .expand(board_labels::LABEL_CLEARANCE_PAD_PX)
         };
         let label_plans = board_labels::layout_part_labels(
             &label_work,
@@ -3316,13 +3323,15 @@ impl App {
                 && let Some(c) = p.component(f.component)
                 && let Some(plan) = label_plan.get(&f.id)
             {
-                painter.text(
-                    plan.reference.at,
-                    plan.reference.align,
-                    &c.reference,
-                    role_font(TextRole::BoardReference, camera.zoom),
-                    art.text.linear_multiply(silk_fade * lit),
-                );
+                if let Some(reference) = plan.reference {
+                    painter.text(
+                        reference.at,
+                        reference.align,
+                        &c.reference,
+                        role_font(TextRole::BoardReference, camera.zoom),
+                        art.text.linear_multiply(silk_fade * lit),
+                    );
+                }
                 if let Some(value) = plan.value {
                     painter.text(
                         value.at,

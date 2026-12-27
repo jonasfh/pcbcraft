@@ -255,6 +255,10 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
         "the layout gap grows with zoom: {anchor_near} vs {anchor_far}"
     );
     assert!(
+        gap_near > gap_far + 4.0,
+        "the painted courtyard gap grows with zoom, not a fixed offset: near {gap_near} far {gap_far}"
+    );
+    assert!(
         (gap_near - anchor_near).abs() < 3.0,
         "zoom 18 keeps the painted gap near the layout anchor gap: painted {gap_near} anchor {anchor_near}"
     );
