@@ -22,6 +22,8 @@ use std::collections::BTreeSet;
 const NODE_MERGE_MM: f64 = 1e-6;
 /// Corners at or above this internal angle pass, in degrees.
 const MIN_INTERNAL_ANGLE_DEG: f64 = 90.0;
+/// Rectangular pad entries within this many degrees of perpendicular pass.
+const NEAR_PERP_PAD_SLACK_DEG: f64 = 1.0;
 
 struct Node {
     at: Point,
@@ -61,6 +63,17 @@ fn angle_between_deg(ax: f64, ay: f64, bx: f64, by: f64) -> Option<f64> {
 
 fn internal_angle_deg(ax: f64, ay: f64, bx: f64, by: f64) -> Option<f64> {
     angle_between_deg(ax, ay, bx, by)
+}
+
+/// Interior corner where a track meets a sharp rectangular pad edge, in degrees.
+///
+/// Uses the acute angle between the track direction and the edge tangent so
+/// outline winding cannot flip shallow joins to obtuse readings. Near
+/// perpendicular entries within `NEAR_PERP_PAD_SLACK_DEG` of ninety degrees
+/// pass the same limit as track-to-track joints.
+fn rect_pad_join_corner_deg(ax: f64, ay: f64, tx: f64, ty: f64) -> Option<f64> {
+    let a = angle_between_deg(ax, ay, tx, ty)?;
+    Some(a.min(180.0 - a))
 }
 
 fn is_sharp_rect_pad(pad: &Pad) -> bool {
@@ -173,10 +186,11 @@ fn acute_rect_pad_findings(project: &Project, seen: &mut BTreeSet<(Id, Id)>) -> 
                         let Some((ex, ey)) = edge_unit_tangent(v0, v1) else {
                             continue;
                         };
-                        let Some(angle) = internal_angle_deg(dx, dy, ex, ey) else {
+                        let Some(angle) = rect_pad_join_corner_deg(dx, dy, ex, ey) else {
                             continue;
                         };
-                        if angle + 1e-6 >= MIN_INTERNAL_ANGLE_DEG {
+                        let limit = MIN_INTERNAL_ANGLE_DEG - NEAR_PERP_PAD_SLACK_DEG;
+                        if angle + 1e-6 >= limit {
                             continue;
                         }
                         let key = if track.id <= footprint.id {
@@ -453,6 +467,23 @@ mod tests {
     }
 
     #[test]
+    fn shallow_rect_pad_join_other_lean_is_reported() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        rect_pad_at(&mut p, 40, Point::new(10.0, 10.0))?;
+        track(&mut p, 51, Point::new(0.0, 15.0), Point::new(10.0, 10.0));
+        p.validate()?;
+        let found = acute(&p);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].objects, vec![51, 40]);
+        Ok(())
+    }
+
+    #[test]
     fn perpendicular_rect_pad_join_passes() -> Result<(), String> {
         let mut p = Project::default();
         p.nets.push(Net {
@@ -468,6 +499,21 @@ mod tests {
     }
 
     #[test]
+    fn perpendicular_rect_pad_join_from_other_side_passes() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        rect_pad_at(&mut p, 40, Point::new(10.0, 10.0))?;
+        track(&mut p, 52, Point::new(20.0, 10.0), Point::new(10.0, 10.0));
+        p.validate()?;
+        assert!(acute(&p).is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn near_perpendicular_rect_pad_join_passes() -> Result<(), String> {
         let mut p = Project::default();
         p.nets.push(Net {
@@ -476,13 +522,33 @@ mod tests {
             ..Default::default()
         });
         rect_pad_at(&mut p, 40, Point::new(10.0, 10.0))?;
-        // One degree past perpendicular at the pad edge; internal angle stays above the limit.
         let one_deg = 1.0_f64.to_radians();
         track(
             &mut p,
             50,
             Point::new(0.0, 10.0),
             Point::new(10.0, 10.0 - 10.0 * one_deg.tan()),
+        );
+        p.validate()?;
+        assert!(acute(&p).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn near_perpendicular_rect_pad_join_other_lean_passes() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        rect_pad_at(&mut p, 40, Point::new(10.0, 10.0))?;
+        let one_deg = 1.0_f64.to_radians();
+        track(
+            &mut p,
+            53,
+            Point::new(0.0, 10.0),
+            Point::new(10.0, 10.0 + 10.0 * one_deg.tan()),
         );
         p.validate()?;
         assert!(acute(&p).is_empty());
