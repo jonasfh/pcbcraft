@@ -292,11 +292,8 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
                             (d.size.y / 2.0 - radius).max(0.0),
                         );
                         let transform = |local: Point| {
-                            f.position.offset(
-                                pad.offset
-                                    .offset(local.rotate(-g.rotation))
-                                    .rotate(-f.rotation),
-                            )
+                            f.place(pad.offset
+                                    .offset(local.rotate(-g.rotation)))
                         };
                         Hole {
                             start: transform(d.offset.offset(axis)),
@@ -320,7 +317,7 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
                         .map(|_| {
                             pad.outline_points()
                                 .into_iter()
-                                .map(|p| f.position.offset(p.rotate(-f.rotation)))
+                                .map(|p| f.place(p))
                                 .collect()
                         }),
                     outline_error: pad.outline_error(),
@@ -2575,7 +2572,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                         let outline: Vec<Point> = pad
                             .outline_points()
                             .into_iter()
-                            .map(|p| f.position.offset(p.rotate(-f.rotation)))
+                            .map(|p| f.place(p))
                             .collect();
                         let distance = path
                             .windows(2)
@@ -2616,7 +2613,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                         let outline: Vec<Point> = pad
                             .outline_points()
                             .into_iter()
-                            .map(|p| f.position.offset(p.rotate(-f.rotation)))
+                            .map(|p| f.place(p))
                             .collect();
                         if !rings_overlap(&path, &outline) {
                             continue;
@@ -2876,7 +2873,7 @@ pub fn via_in_pad_message(project: &Project, via: &pcbcraft_doc::Via) -> Option<
             let outline: Vec<Point> = pad
                 .outline_points()
                 .into_iter()
-                .map(|v| f.position.offset(v.rotate(-f.rotation)))
+                .map(|v| f.place(v))
                 .collect();
             if outline.len() >= 3 && pcbcraft_geom::point_in_polygon(via.position, &outline) {
                 return Some(format!(

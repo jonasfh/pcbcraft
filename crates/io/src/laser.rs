@@ -504,7 +504,7 @@ fn mask_open_rings(p: &Project, side: Layer) -> Result<Vec<Vec<Point>>, String> 
             let local: Vec<Point> = pad
                 .outline_points()
                 .into_iter()
-                .map(|pt| fp.position.offset(pt.rotate(-fp.rotation)))
+                .map(|pt| fp.place(pt))
                 .collect();
             let ring = hull::octagon(&local, margin.max(0.0));
             if ring.len() >= 3 && polygon_is_simple(&ring) {

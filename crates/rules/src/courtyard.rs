@@ -65,7 +65,7 @@ fn to_world(f: &Footprint, p: Point) -> Point {
     } else {
         p
     };
-    f.position.offset(local.rotate(-f.rotation))
+    f.place(local)
 }
 
 /// Convex hull by monotone chain; fewer than three points come back as given.

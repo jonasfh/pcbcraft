@@ -141,7 +141,7 @@ pub fn part_boxes(project: &Project) -> Vec<PartBox> {
             .iter()
             .map(|c| {
                 let local = if bottom { Point::new(-c.x, c.y) } else { *c };
-                fp.position.offset(local.rotate(-fp.rotation))
+                fp.place(local)
             })
             .collect();
         if bottom {

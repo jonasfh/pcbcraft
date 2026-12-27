@@ -248,7 +248,7 @@ fn seg_to_pad(from: Point, to: Point, f: &pcbcraft_doc::Footprint, pad: &pcbcraf
     let ring: Vec<Point> = pad
         .outline_points()
         .into_iter()
-        .map(|q| f.position.offset(q.rotate(-f.rotation)))
+        .map(|q| f.place(q))
         .collect();
     if ring.len() < 3 {
         return seg_dist(f.pad_world_position(pad), from, to) - pad.bounding_radius();

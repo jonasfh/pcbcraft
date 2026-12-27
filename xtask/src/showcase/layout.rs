@@ -107,7 +107,7 @@ pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
         let pts: Vec<Point> = f
             .drawing_points(p)
             .into_iter()
-            .map(|q| q.rotate(-f.rotation))
+            .map(|q| f.turn(q))
             .collect();
         let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
         for q in &pts {
