@@ -148,6 +148,7 @@ mod tests {
         }
     }
 
+    /// Contract: crates/platform/src/clock.rs
     impl Clock for FixedClock {
         fn now_secs(&self) -> u64 {
             self.0.lock().map(|t| *t).unwrap_or(0)
