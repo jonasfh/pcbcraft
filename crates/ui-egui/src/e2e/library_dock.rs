@@ -29,7 +29,6 @@ fn library_open() -> (egui::Context, App) {
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     app.tool_call("sample_design", json!({}));
-    app.change_tab(Tab::Library);
     app.region().left_tab = "library".to_owned();
     let ctx = egui::Context::default();
     ctx.all_styles_mut(|style| {
