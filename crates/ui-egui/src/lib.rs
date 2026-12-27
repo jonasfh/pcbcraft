@@ -149,7 +149,7 @@ use targets::TapButton;
 
 /// Guidance shown when a panel section has no content yet: what belongs
 /// there and the command that fills it, so a first-run user is never left
-/// staring at a blank list. Each constant is a catalog key (en.txt), read
+/// staring at a blank list. Each constant is a catalog key (en.json), read
 /// through `empty_state`.
 #[cfg(test)]
 const EMPTY_SYMBOLS: &str = "empty.symbols";
