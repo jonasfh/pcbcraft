@@ -1,0 +1,132 @@
+schema = 1
+
+[datasheet]
+url = "https://ww1.microchip.com/downloads/en/devicedoc/41190g.pdf"
+revision = "DS41190G"
+retrieved = "2026-12-27"
+
+[part]
+id = "pic12f675"
+manufacturer = "Microchip"
+mpn = "PIC12F675"
+description = "8-bit Flash microcontroller, 8 pins"
+keywords = "PIC12"
+
+[limits]
+vdd_min = "2.0 V"
+vdd_max = "5.5 V"
+
+[[package]]
+id = "dip8"
+label = "DIP-8"
+land_pattern_family = "dip"
+pitch_mm = 2.54
+pin_count = 8
+row_spacing_mm = 7.62
+body_length_mm = 10.16
+body_width_mm = 6.35
+
+[[package.pin]]
+number = "1"
+name = "GP5/T1CKI/OSC1/CLKIN"
+kind = "bidirectional"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "2"
+name = "GP4/AN3/T1G/OSC2/CLKOUT"
+kind = "bidirectional"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "3"
+name = "GP3/MCLR/VPP"
+kind = "input"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "4"
+name = "VDD"
+kind = "power_in"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "5"
+name = "GP2/AN2/T0CKI/INT/COUT"
+kind = "bidirectional"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "6"
+name = "GP1/AN1/CIN-/VREF/ICSPCLK"
+kind = "bidirectional"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "7"
+name = "GP0/AN0/CIN+/ICSPDAT"
+kind = "bidirectional"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "8"
+name = "VSS"
+kind = "power_in"
+datasheet_page = "4"
+
+[[package]]
+id = "soic8"
+label = "SOIC-8"
+land_pattern_family = "soic"
+pitch_mm = 1.27
+pin_count = 8
+body_width_mm = 3.9
+body_length_mm = 4.9
+
+[[package.pin]]
+number = "1"
+name = "GP5/T1CKI/OSC1/CLKIN"
+kind = "bidirectional"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "2"
+name = "GP4/AN3/T1G/OSC2/CLKOUT"
+kind = "bidirectional"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "3"
+name = "GP3/MCLR/VPP"
+kind = "input"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "4"
+name = "VDD"
+kind = "power_in"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "5"
+name = "GP2/AN2/T0CKI/INT/COUT"
+kind = "bidirectional"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "6"
+name = "GP1/AN1/CIN-/VREF/ICSPCLK"
+kind = "bidirectional"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "7"
+name = "GP0/AN0/CIN+/ICSPDAT"
+kind = "bidirectional"
+datasheet_page = "4"
+
+[[package.pin]]
+number = "8"
+name = "VSS"
+kind = "power_in"
+datasheet_page = "4"

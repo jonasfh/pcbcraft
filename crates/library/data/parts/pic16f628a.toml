@@ -1,0 +1,252 @@
+schema = 1
+
+[datasheet]
+url = "https://ww1.microchip.com/downloads/en/DeviceDoc/40044F.pdf"
+revision = "DS40044F"
+retrieved = "2026-12-27"
+
+[part]
+id = "pic16f628a"
+manufacturer = "Microchip"
+mpn = "PIC16F628A"
+description = "8-bit Flash microcontroller, 18 pins"
+keywords = "PIC16"
+
+[limits]
+vdd_min = "2.0 V"
+vdd_max = "5.5 V"
+
+[[package]]
+id = "dip18"
+label = "DIP-18"
+land_pattern_family = "dip"
+pitch_mm = 2.54
+pin_count = 18
+row_spacing_mm = 7.62
+body_length_mm = 22.86
+body_width_mm = 7.62
+
+[[package.pin]]
+number = "1"
+name = "RA1/AN1"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "2"
+name = "RA0/AN0"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "3"
+name = "RA5/MCLR/VPP"
+kind = "input"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "4"
+name = "RA4/T0CKI/CMP2"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "5"
+name = "RA3/AN3/CMP1"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "6"
+name = "RA2/AN2/VREF"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "7"
+name = "RA7/OSC1/CLKIN"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "8"
+name = "RA6/OSC2/CLKOUT"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "9"
+name = "VSS"
+kind = "power_in"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "10"
+name = "RB0/INT"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "11"
+name = "RB1/RX/DT"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "12"
+name = "RB2/TX/CK"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "13"
+name = "RB3/CCP1"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "14"
+name = "RB4/PGM"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "15"
+name = "RB5"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "16"
+name = "RB6/T1OSO/T1CKI/PGC"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "17"
+name = "RB7/T1OSI/PGD"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "18"
+name = "VDD"
+kind = "power_in"
+datasheet_page = "2"
+
+[[package]]
+id = "soic18"
+label = "SOIC-18"
+land_pattern_family = "soic"
+pitch_mm = 1.27
+pin_count = 18
+body_width_mm = 7.5
+body_length_mm = 11.5
+
+[[package.pin]]
+number = "1"
+name = "RA1/AN1"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "2"
+name = "RA0/AN0"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "3"
+name = "RA5/MCLR/VPP"
+kind = "input"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "4"
+name = "RA4/T0CKI/CMP2"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "5"
+name = "RA3/AN3/CMP1"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "6"
+name = "RA2/AN2/VREF"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "7"
+name = "RA7/OSC1/CLKIN"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "8"
+name = "RA6/OSC2/CLKOUT"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "9"
+name = "VSS"
+kind = "power_in"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "10"
+name = "RB0/INT"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "11"
+name = "RB1/RX/DT"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "12"
+name = "RB2/TX/CK"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "13"
+name = "RB3/CCP1"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "14"
+name = "RB4/PGM"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "15"
+name = "RB5"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "16"
+name = "RB6/T1OSO/T1CKI/PGC"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "17"
+name = "RB7/T1OSI/PGD"
+kind = "bidirectional"
+datasheet_page = "2"
+
+[[package.pin]]
+number = "18"
+name = "VDD"
+kind = "power_in"
+datasheet_page = "2"
