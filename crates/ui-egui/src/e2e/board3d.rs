@@ -944,47 +944,61 @@ fn a_newcomer_cuts_a_notch_at_the_board_edge_and_sees_it_in_3d() -> Result<(), S
     Ok(())
 }
 
-/// Pixels in the current 3D picture that match the theme outline edge colour.
-fn edge_band_pixels(app: &App, ctx: &egui::Context) -> Result<usize, String> {
-    let edge = theme::tokens(ctx).board_edge;
-    let rgb = [edge.r(), edge.g(), edge.b()];
-    let thickness = app.project.board.thickness;
-    let picture = app
-        .view3d
-        .still_picture(400, 400, [rgb[0], rgb[1], rgb[2]], thickness)
-        .ok_or("the 3D view has no board")?;
-    Ok(picture
+fn board3d_env<'a>(app: &'a App) -> crate::board3d::Env<'a> {
+    crate::board3d::Env {
+        project: &app.project,
+        revision: app.revision,
+        selected: app.selected,
+        bg: app.surface(),
+        muted: app.muted(),
+        design_dir: None,
+        message: None,
+    }
+}
+
+fn count_edge_band_pixels(picture: &egui::ColorImage, edge: [u8; 3]) -> usize {
+    picture
         .pixels
         .iter()
         .filter(|p| {
             let [r, g, b, _] = p.to_array();
-            let dr = r.abs_diff(rgb[0]);
-            let dg = g.abs_diff(rgb[1]);
-            let db = b.abs_diff(rgb[2]);
-            dr <= 18 && dg <= 18 && db <= 18
+            r.abs_diff(edge[0]) <= 18 && g.abs_diff(edge[1]) <= 18 && b.abs_diff(edge[2]) <= 18
         })
-        .count())
+        .count()
 }
 
-/// How bright the backdrop is near the bottom of the picture minus a top corner.
-fn backdrop_shadow_strength(app: &App) -> Result<i32, String> {
-    let edge = [
-        theme::CanvasColors::DARK.board_edge.r(),
-        theme::CanvasColors::DARK.board_edge.g(),
-        theme::CanvasColors::DARK.board_edge.b(),
-    ];
-    let thickness = app.project.board.thickness;
-    let picture = app
+/// Extra pixels in the theme edge colour when the outline band is on, through [`picture_look`].
+fn edge_band_pixel_gain(app: &App, ctx: &egui::Context) -> Result<usize, String> {
+    let edge = theme::tokens(ctx).board_edge;
+    let edge = [edge.r(), edge.g(), edge.b()];
+    let env = board3d_env(app);
+    let with = app
         .view3d
-        .still_picture(240, 200, edge, thickness)
+        .themed_picture(ctx, &env, [400, 400], true, true)
         .ok_or("the 3D view has no board")?;
-    let lum = |x: usize, y: usize| {
-        let p = picture.pixels[y * 240 + x];
-        i32::from(p.r()) + i32::from(p.g()) + i32::from(p.b())
-    };
-    let low = lum(30, 185) + lum(120, 185) + lum(210, 185);
-    let high = lum(8, 8) + lum(232, 8);
-    Ok(high - low)
+    let without = app
+        .view3d
+        .themed_picture(ctx, &env, [400, 400], true, false)
+        .ok_or("the 3D view has no board")?;
+    Ok(count_edge_band_pixels(&with, edge).saturating_sub(count_edge_band_pixels(&without, edge)))
+}
+
+/// How much a fixed backdrop pixel darkens when the soft ground shadow is on.
+fn backdrop_shadow_gain(app: &App, ctx: &egui::Context) -> Result<i32, String> {
+    let env = board3d_env(app);
+    let with = app
+        .view3d
+        .themed_picture(ctx, &env, [240, 200], true, true)
+        .ok_or("the 3D view has no board")?;
+    let without = app
+        .view3d
+        .themed_picture(ctx, &env, [240, 200], false, true)
+        .ok_or("the 3D view has no board")?;
+    let probe_y = 140;
+    let probe_x = 100;
+    let at = probe_y * 240 + probe_x;
+    let lum = |p: &egui::Color32| i32::from(p.r()) + i32::from(p.g()) + i32::from(p.b());
+    Ok(lum(&without.pixels[at]) - lum(&with.pixels[at]))
 }
 
 /// How many pixels of the current 3D picture are painted in the assembly mark colour.
@@ -1119,12 +1133,12 @@ fn a_newcomer_opens_3d_and_sees_the_outline_band_and_ground_shadow() -> Result<(
         "opening the 3D tab should build the view-only gold outline band"
     );
     assert!(
-        edge_band_pixels(&app, &ctx)? > 30,
-        "the painted board should show the theme edge colour along the outline"
+        edge_band_pixel_gain(&app, &ctx)? > 30,
+        "the painted board should show more theme edge pixels when the outline band is on"
     );
     assert!(
-        backdrop_shadow_strength(&app)? > 40,
-        "the backdrop beneath the board should be darker than the corners"
+        backdrop_shadow_gain(&app, &ctx)? > 3,
+        "the soft shadow should darken a backdrop pixel beside the board"
     );
     Ok(())
 }
@@ -1133,7 +1147,7 @@ fn a_newcomer_opens_3d_and_sees_the_outline_band_and_ground_shadow() -> Result<(
 fn a_newcomer_switches_theme_on_the_3d_tab_and_the_outline_edge_changes() -> Result<(), String> {
     let (ctx, mut app, _) = open_3d()?;
     let dark_token = theme::tokens(&ctx).board_edge;
-    let dark = edge_band_pixels(&app, &ctx)?;
+    let dark = edge_band_pixel_gain(&app, &ctx)?;
     assert!(dark > 30, "the dark theme should paint the edge band");
     open_preferences_appearance(&ctx, &mut app)?;
     pick_theme_segment(&ctx, &mut app, 1)?;
@@ -1150,10 +1164,10 @@ fn a_newcomer_switches_theme_on_the_3d_tab_and_the_outline_edge_changes() -> Res
         dark_token, light_token,
         "the edge token should change with the theme"
     );
-    let light = edge_band_pixels(&app, &ctx)?;
+    let light = edge_band_pixel_gain(&app, &ctx)?;
     assert!(
         light > 30,
-        "the light theme should still paint the edge band through the live view"
+        "the light theme should still paint more edge pixels when the band is on"
     );
     Ok(())
 }

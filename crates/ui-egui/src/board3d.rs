@@ -404,6 +404,43 @@ impl View3d {
         self.frame.as_ref().map(|Held(k, _)| k.clone())
     }
 
+    /// Paints through [`picture_look`] at this size, for tests that read the live path.
+    #[cfg(test)]
+    pub(crate) fn themed_picture(
+        &self,
+        ctx: &egui::Context,
+        env: &Env<'_>,
+        size: [usize; 2],
+        include_shadow: bool,
+        include_band: bool,
+    ) -> Option<egui::ColorImage> {
+        let (_, mesh) = self.mesh.as_ref()?;
+        let mut look = picture_look(ctx, env);
+        look.ss = 1;
+        let top_rings = if include_shadow {
+            &self.outline_rings
+        } else {
+            &[]
+        };
+        let band = if include_band {
+            self.outline_band.as_ref()
+        } else {
+            None
+        };
+        Some(raster::render(
+            mesh,
+            &self.basis(),
+            size[0],
+            size[1],
+            &look,
+            raster::ViewOutline {
+                band,
+                top_rings,
+                thickness: env.project.board.thickness,
+            },
+        ))
+    }
+
     /// The picture the view would rest on at this size, for tests that read colours.
     #[cfg(test)]
     pub(crate) fn still_picture(
