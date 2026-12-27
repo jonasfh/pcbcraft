@@ -6,12 +6,13 @@ use super::super::*;
 use super::support::*;
 
 fn board_output(app: &mut App, ctx: &egui::Context, zoom: f32) -> egui::FullOutput {
+    app.needs_fit = false;
     app.pcb.zoom = zoom;
     frame(ctx, app, vec![], egui::Modifiers::NONE)
 }
 
 fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
-    Rect::from_min_size(text.pos, text.galley.size())
+    text.visual_bounding_rect()
 }
 
 fn board_reference_shapes(app: &App, output: &egui::FullOutput) -> Vec<(String, Rect)> {
@@ -23,7 +24,7 @@ fn board_reference_shapes(app: &App, output: &egui::FullOutput) -> Vec<(String, 
             let egui::Shape::Text(text) = &shape.shape else {
                 return None;
             };
-            if !canvas.contains(text.pos) {
+            if !canvas.intersects(text_screen_rect(text)) {
                 return None;
             }
             let body = text.galley.text();
@@ -69,6 +70,8 @@ fn fill_dense_board(app: &mut App) -> Result<(), String> {
     }
     app.run("board.sync", json!({}));
     app.refresh();
+    app.needs_fit = false;
+    app.pcb.zoom = 10.0;
     if app.project.board.footprints.len() < 55 {
         return Err(format!(
             "expected at least 55 footprints, got {}",
@@ -90,6 +93,8 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
     );
     app.run("board.sync", json!({}));
     app.change_tab(Tab::Pcb);
+    app.needs_fit = false;
+    app.pcb.zoom = 10.0;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let near = board_output(&mut app, &ctx, 12.0);
     let far = board_output(&mut app, &ctx, 6.0);
@@ -126,6 +131,7 @@ fn a_newcomer_sees_no_label_collisions_on_dense_board() -> Result<(), String> {
     let mut app = App::create(shared, Preferences::default(), None, None);
     let ctx = egui::Context::default();
     fill_dense_board(&mut app)?;
+    app.needs_fit = false;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let output = board_output(&mut app, &ctx, 10.0);
     let refs = board_reference_shapes(&app, &output);
@@ -145,6 +151,7 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     let mut app = App::create(shared, Preferences::default(), None, None);
     let ctx = egui::Context::default();
     fill_dense_board(&mut app)?;
+    app.needs_fit = false;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let output = board_output(&mut app, &ctx, 10.0);
     let canvas = app.canvas_rect;
@@ -153,7 +160,8 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
         .iter()
         .filter_map(|shape| match &shape.shape {
             egui::Shape::Text(text)
-                if canvas.contains(text.pos) && text.galley.text().ends_with('R') =>
+                if canvas.intersects(text.visual_bounding_rect())
+                    && text.galley.text().ends_with('R') =>
             {
                 Some(text.galley.text().to_owned())
             }

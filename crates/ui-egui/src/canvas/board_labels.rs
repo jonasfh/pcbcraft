@@ -81,10 +81,21 @@ fn all_pad_rects(drafts: &[PartLabelDraft]) -> Vec<Rect> {
         .collect()
 }
 
+/// Pads padded for value clearance so a label cannot sit just below a pad it still spans.
+fn value_pad_obstacles(pads: &[Rect], zoom: f32) -> Vec<Rect> {
+    let margin = role_font(TextRole::BoardValue, zoom).size * 1.2;
+    pads.iter().map(|pad| pad.expand(margin)).collect()
+}
+
 /// Lay out reference and value labels for every part in `drafts`.
-pub(crate) fn layout_part_labels(drafts: &[PartLabelDraft], zoom: f32) -> Vec<PartLabelPlan> {
+pub(crate) fn layout_part_labels(
+    drafts: &[PartLabelDraft],
+    zoom: f32,
+    canvas: Rect,
+) -> Vec<PartLabelPlan> {
     let scale = (zoom / 10.0).clamp(0.6, 2.0);
     let pad_obstacles = all_pad_rects(drafts);
+    let value_pad_obstacles = value_pad_obstacles(&pad_obstacles, zoom);
     let mut blocked: Vec<Rect> = Vec::new();
     let mut out = Vec::with_capacity(drafts.len());
     for draft in drafts {
@@ -113,7 +124,10 @@ pub(crate) fn layout_part_labels(drafts: &[PartLabelDraft], zoom: f32) -> Vec<Pa
                 zoom,
             )
             .expand(1.0);
-            if !overlaps(&blocked, rect) && !overlaps(&pad_obstacles, rect) {
+            if canvas.intersects(rect)
+                && !overlaps(&blocked, rect)
+                && !overlaps(&pad_obstacles, rect)
+            {
                 reference = slot;
                 ref_rect = rect;
                 break;
@@ -141,7 +155,10 @@ pub(crate) fn layout_part_labels(drafts: &[PartLabelDraft], zoom: f32) -> Vec<Pa
             if draft.value.is_empty() {
                 break;
             }
-            if !overlaps(&blocked, rect) && !overlaps(&pad_obstacles, rect) {
+            if canvas.intersects(rect)
+                && !overlaps(&blocked, rect)
+                && !overlaps(&value_pad_obstacles, rect)
+            {
                 value = Some(slot);
                 blocked.push(rect);
                 break;
@@ -155,6 +172,10 @@ pub(crate) fn layout_part_labels(drafts: &[PartLabelDraft], zoom: f32) -> Vec<Pa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_canvas() -> Rect {
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(2000.0, 2000.0))
+    }
 
     fn draft(reference: &str, value: &str, x: f32, gap: f32, pad: Option<Rect>) -> PartLabelDraft {
         PartLabelDraft {
@@ -181,7 +202,7 @@ mod tests {
             draft("R1", "1k", 45.0, gap, Some(pads)),
             draft("R2", "2k", 55.0, gap, Some(pads)),
         ];
-        let plans = layout_part_labels(&drafts, 10.0);
+        let plans = layout_part_labels(&drafts, 10.0, test_canvas());
         let mut rects = Vec::new();
         for (draft, plan) in drafts.iter().zip(&plans) {
             rects.push(estimate_rect(
@@ -213,7 +234,7 @@ mod tests {
             draft("R1", "1k", 45.0, gap, Some(pad_a)),
             draft("R2", "2k", 55.0, gap, Some(pad_b)),
         ];
-        let plans = layout_part_labels(&drafts, 10.0);
+        let plans = layout_part_labels(&drafts, 10.0, test_canvas());
         let pads = [pad_a, pad_b];
         for (draft, plan) in drafts.iter().zip(&plans) {
             let rect = estimate_rect(
@@ -247,7 +268,7 @@ mod tests {
                 Pos2::new(70.0, 140.0),
             )],
         }];
-        let plans = layout_part_labels(&tight, 10.0);
+        let plans = layout_part_labels(&tight, 10.0, test_canvas());
         assert!(
             plans[0].value.is_none(),
             "value hides when it would sit on a pad: {:?}",

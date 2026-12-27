@@ -3106,6 +3106,7 @@ impl App {
                 .map(|(_, draft)| draft.clone())
                 .collect::<Vec<_>>(),
             camera.zoom,
+            rect,
         );
         let label_plan: std::collections::HashMap<Id, board_labels::PartLabelPlan> = label_work
             .into_iter()
