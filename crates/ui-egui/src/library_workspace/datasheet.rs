@@ -116,10 +116,10 @@ impl ReaderBank {
             Some(self.focus.clone())
         };
         let key =
-            key.ok_or_else(|| "library datasheet stories open one reader at a time".into())?;
+            key.ok_or_else(|| "library datasheet stories open one reader at a time".to_string())?;
         self.slots
             .get_mut(&key)
-            .ok_or_else(|| "library datasheet stories open one reader at a time".into())
+            .ok_or_else(|| "library datasheet stories open one reader at a time".to_string())
     }
 
     /// Move every reader in `keys` to `page` when linked pages is on.

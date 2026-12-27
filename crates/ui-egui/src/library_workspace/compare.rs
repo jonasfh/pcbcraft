@@ -85,13 +85,19 @@ impl Compare3dSlots {
             self.span_ratio.insert(part_key.clone(), span_ratio);
         }
         let rev = self.revisions.get(&part_key).copied().unwrap_or(1);
-        match self.views.get_mut(&part_key) {
-            Some(view) => (view, rev),
-            None => {
-                self.footprint_keys.remove(&part_key);
-                self.prepare(&part_key, &footprint_key, span_ratio, config)
-            }
-        }
+        let fk = footprint_key.clone();
+        let view = self.views.entry(part_key.clone()).or_insert_with(|| {
+            let mut view = board3d::View3d::for_config(config);
+            view.fit();
+            let base = view.dist;
+            view.dist = base * span_ratio;
+            self.fit_dist.insert(part_key.clone(), base);
+            self.span_ratio.insert(part_key.clone(), span_ratio);
+            self.footprint_keys.insert(part_key.clone(), fk);
+            self.revisions.entry(part_key.clone()).or_insert(1);
+            view
+        });
+        (view, rev)
     }
 }
 
@@ -224,6 +230,7 @@ impl App {
                             let fp_key = format!("{}|{}|{:?}", def.name, def.pads.len(), def.model);
                             let span_ratio = f64::from(scale / span.max(0.1));
                             let config = self.user_config();
+                            let bg = self.surface();
                             let (view, rev) = self.libws.compare_3d.prepare(
                                 &card.key(),
                                 &fp_key,
@@ -234,7 +241,7 @@ impl App {
                                 project: &project,
                                 revision: rev,
                                 selected: None,
-                                bg: self.surface(),
+                                bg,
                                 muted: t.muted,
                                 design_dir: None,
                                 message: None,
