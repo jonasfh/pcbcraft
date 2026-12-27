@@ -43,9 +43,9 @@ in `pcbcraft_mcp`.
 Schematic, PCB, Libraries and Checks are workspace tabs in one window. Browser,
 inspector and command entry are inline panes. The 3D tab shows the board slab,
 drills, cutouts, parametric bodies and attached model files; a photorealistic
-renderer remains future work. Native builds shade that view with a CPU rasteriser
-that can split depth and row work across threads; optional `PCBCRAFT_3D_THREADS`
-caps the worker count for both passes.
+renderer remains future work. Native builds shade that view with a CPU rasteriser that can split depth and
+row work across the global rayon pool. Optional `PCBCRAFT_3D_THREADS` or an
+explicit render cap reuse a sized pool for both passes.
 Switching tabs carries the selected component into its corresponding board footprint.
 Properties apply through commands, and checks can select the affected item.
 
