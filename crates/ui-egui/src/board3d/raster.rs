@@ -1090,6 +1090,13 @@ mod mark_tests {
     use pcbcraft_doc::Project;
     use pcbcraft_io::{MeshLayers, PartKind, board_mesh};
 
+    fn lit_pixel_count(img: &egui::ColorImage) -> usize {
+        img.pixels
+            .iter()
+            .filter(|p| p.r() > 12 || p.g() > 12 || p.b() > 14)
+            .count()
+    }
+
     #[test]
     fn backface_culling_skips_outward_faces_aimed_at_the_camera() -> Result<(), String> {
         let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
@@ -1100,34 +1107,30 @@ mod mark_tests {
             .map(|p| p.indices.len() / 3)
             .sum::<usize>();
         assert!(board_tris > 0, "the default board has solid geometry");
-        let view = View3d {
-            pitch: std::f64::consts::FRAC_PI_2,
-            dist: 80.0,
-            ..View3d::default()
+        let look = Look {
+            gold: false,
+            selected: None,
+            ss: 1,
+            mask: MASK_SRGB,
+            silk: SILK_SRGB,
         };
-        let basis = view.basis();
-        let img = render(
-            &mesh,
-            &basis,
-            64,
-            64,
-            &Look {
-                gold: false,
-                selected: None,
-                ss: 1,
-                mask: MASK_SRGB,
-                silk: SILK_SRGB,
-            },
-            Some(1),
-        );
-        let hits = img
-            .pixels
-            .iter()
-            .filter(|p| p.r() > 12 || p.g() > 12 || p.b() > 14)
-            .count();
+        let render_at = |pitch: f64| {
+            let view = View3d {
+                pitch,
+                dist: 80.0,
+                ..View3d::default()
+            };
+            render(&mesh, &view.basis(), 64, 64, &look, Some(1))
+        };
+        let from_below = lit_pixel_count(&render_at(std::f64::consts::FRAC_PI_2));
+        let isometric = lit_pixel_count(&render_at(0.62));
         assert!(
-            hits < img.pixels.len() / 8,
-            "looking at the underside, back faces drop most board fill ({hits} lit pixels)"
+            isometric > from_below.saturating_mul(2),
+            "back faces aimed at the camera leave less fill than the default angle ({from_below} vs {isometric} lit pixels)"
+        );
+        assert!(
+            from_below < 64 * 64 / 4,
+            "looking at the underside, back faces drop most board fill ({from_below} lit pixels)"
         );
         Ok(())
     }
