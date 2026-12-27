@@ -407,8 +407,8 @@ impl App {
         enabled: bool,
         disabled_tip: &str,
     ) -> egui::Response {
-        let mut button = egui::Button::new(label)
-            .min_size(egui::vec2(0.0, crate::ui_kit::menu::ROW_HEIGHT));
+        let mut button =
+            egui::Button::new(label).min_size(egui::vec2(0.0, crate::ui_kit::menu::ROW_HEIGHT));
         if !shortcut.is_empty() {
             button = button.shortcut_text(crate::fonts::mono(shortcut).color(muted));
         }
