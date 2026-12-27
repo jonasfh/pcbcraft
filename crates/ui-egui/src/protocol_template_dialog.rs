@@ -68,12 +68,17 @@ const PLANE_KEYS: [&str; 3] = [
 /// Editable limits shown in the dialog; loaded from the profile bus and pair tables.
 #[derive(Clone, Debug)]
 pub(crate) struct LimitsDraft {
+    /// Target differential impedance in ohms.
     pub impedance_ohm: f64,
     /// Skew limit from the profile TOML when present; omitted on apply when `None` and still 0.
     pub skew_from_profile: Option<f64>,
+    /// Skew budget in picoseconds.
     pub skew_ps: f64,
+    /// Maximum stub length in millimetres.
     pub stub_mm: f64,
+    /// Maximum via count on routed nets.
     pub max_vias: u32,
+    /// Index into the reference-plane select (required, recommended, optional).
     pub reference_plane: usize,
 }
 
@@ -89,14 +94,23 @@ enum PartStatus {
 /// What the dialog keeps between frames.
 #[derive(Default)]
 pub(crate) struct State {
+    /// Whether the dialog is open.
     pub open: bool,
+    /// Net names the template will apply to.
     pub nets: Vec<String>,
+    /// Selected row in the template segmented control.
     pub template: usize,
+    /// Loaded limits for the active profile, or none when load failed.
     pub limits: Option<LimitsDraft>,
+    /// Last `profile_preview` JSON from the engine.
     pub preview: Option<Value>,
+    /// Project revision when preview was fetched; stale previews refresh.
     pub revision: u64,
+    /// Companion roles the user chose to skip.
     pub skipped: BTreeSet<String>,
+    /// Engine or validation error shown at the top.
     pub error: Option<String>,
+    /// Short confirmation after adding missing parts.
     pub add_note: Option<String>,
 }
 
@@ -448,7 +462,7 @@ impl App {
                     1,
                 ))
                 .on_hover_text(t!("rules.protocol.impedance.tip"))
-                .named(t!("rules.protocol.impedance"));
+                .named(&t!("rules.protocol.impedance"));
                 ui.add(number_entry::localized_active(
                     egui::DragValue::new(&mut limits.skew_ps)
                         .range(0.0..=1_000_000.0)
@@ -456,7 +470,7 @@ impl App {
                     0,
                 ))
                 .on_hover_text(t!("rules.protocol.skew.tip"))
-                .named(t!("rules.protocol.skew"));
+                .named(&t!("rules.protocol.skew"));
             });
             ui.horizontal(|ui| {
                 ui.add(number_entry::localized_active(
@@ -466,14 +480,14 @@ impl App {
                     2,
                 ))
                 .on_hover_text(t!("rules.protocol.stub.tip"))
-                .named(t!("rules.protocol.stub"));
+                .named(&t!("rules.protocol.stub"));
                 ui.add(
                     egui::DragValue::new(&mut limits.max_vias)
                         .range(0..=1024)
                         .speed(1.0),
                 )
                 .on_hover_text(t!("rules.protocol.vias.tip"))
-                .named(t!("rules.protocol.vias"));
+                .named(&t!("rules.protocol.vias"));
             });
             let planes: Vec<String> = PLANE_KEYS
                 .iter()
