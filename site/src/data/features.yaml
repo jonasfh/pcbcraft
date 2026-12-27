@@ -334,9 +334,9 @@
   evidence: [command:board.statistics]
 - area: rules
   name: Analyze tab
-  summary: A tab between Layout and Manufacture. It re-runs the checks, lists the net classes and shows probe voltages, and pages with no data yet say what is missing.
+  summary: A tab between Layout and Manufacture. It re-runs the checks, makes and removes net classes and shows probe voltages, and pages with no data yet say what is missing.
   status: available
-  evidence: [test:a_newcomer_runs_the_checks_again_from_analyze, test:a_newcomer_reads_the_net_classes_of_the_design, test:a_newcomer_is_told_what_is_missing_on_the_pages_with_no_data_source, test:a_newcomer_probes_a_net_and_reads_its_voltage]
+  evidence: [test:a_newcomer_runs_the_checks_again_from_analyze, test:a_newcomer_reads_the_net_classes_of_the_design, test:a_newcomer_adds_and_removes_a_net_class, test:a_newcomer_is_told_what_is_missing_on_the_pages_with_no_data_source, test:a_newcomer_probes_a_net_and_reads_its_voltage]
 - area: rules
   name: DC voltage probes
   summary: Put a probe on a schematic net or pin, or on a layout pad, track or via, and read its DC voltage.
@@ -566,6 +566,11 @@
   summary: Change the key for each tool and what Shift, Ctrl and Alt do, and reset them to the defaults.
   status: available
   evidence: [test:a_newcomer_changes_a_tool_key_and_a_modifier]
+- area: access
+  name: Guided tours
+  summary: Start a tour from the Help menu. A card points at each control in turn, works from the keyboard and can be skipped and resumed.
+  status: available
+  evidence: [test:a_newcomer_opens_help_tours_and_sees_every_tour_listed, test:a_newcomer_follows_a_tour_card_with_a_spotlight_and_leaves_it_with_skip, test:a_newcomer_steps_through_a_tour_by_keyboard_only, test:a_newcomer_skips_a_tour_and_resumes_it_from_help]
 - area: access
   name: Turn off single letter shortcuts
   summary: A switch in Preferences turns off the one letter tool keys and keeps the Ctrl shortcuts.
