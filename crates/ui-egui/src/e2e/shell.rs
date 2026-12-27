@@ -1585,7 +1585,7 @@ fn unnamed_controls() -> Result<Vec<String>, String> {
             app.change_tab(tab);
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
             let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-            let nodes = a11y::audit::nodes(&out);
+            let nodes = super::support::accesskit_nodes(&out);
             if nodes.is_empty() {
                 return Err(format!("{tab:?} exposes no controls to a screen reader"));
             }
@@ -1600,7 +1600,7 @@ fn unnamed_controls() -> Result<Vec<String>, String> {
     app.home_open = true;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    for (id, role, name) in a11y::audit::nodes(&out) {
+    for (id, role, name) in super::support::accesskit_nodes(&out) {
         if name.is_empty() {
             found.push(format!("{id} | {role:?}"));
         }
@@ -1664,7 +1664,7 @@ fn every_interactive_accesskit_node_has_a_name_on_each_tab() -> Result<(), Strin
             }
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
             let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-            if a11y::audit::nodes(&out).is_empty() {
+            if super::support::accesskit_nodes(&out).is_empty() {
                 return Err(format!("{tab:?} exposes no controls to a screen reader"));
             }
             assert_named_accesskit_nodes(&out)?;
@@ -1763,7 +1763,7 @@ fn reachable_names() -> Result<Vec<String>, String> {
             app.change_tab(tab);
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
             let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-            let nodes = a11y::audit::nodes(&out);
+            let nodes = super::support::accesskit_nodes(&out);
             if nodes.is_empty() {
                 return Err(format!("{tab:?} exposes no controls to a screen reader"));
             }
@@ -1778,7 +1778,7 @@ fn reachable_names() -> Result<Vec<String>, String> {
     app.home_open = true;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    for (_, _, name) in a11y::audit::nodes(&out) {
+    for (_, _, name) in super::support::accesskit_nodes(&out) {
         if !name.is_empty() {
             found.push(name);
         }
