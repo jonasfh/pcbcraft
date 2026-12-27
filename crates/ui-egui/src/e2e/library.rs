@@ -1755,7 +1755,7 @@ fn a_newcomer_cancels_a_symbol_export_chooser_without_writing() -> Result<(), St
     let (_shared, mut app, ctx) = authoring::tests::editor("symbol-editor")?;
     authoring::tests::clear_symbol_draft(&mut app);
     type_into(&ctx, &mut app, "textinput:Name", "CancelExport")?;
-    authoring::tests::tap(&ctx, &mut app, "Save symbol to project library")?;
+    authoring::tests::tap(&ctx, &mut app, "Save")?;
     authoring::tests::tap(&ctx, &mut app, "Collections")?;
     waits_for_collections(&ctx, &mut app)?;
     let export_file = std::env::temp_dir().join(format!(
@@ -1789,7 +1789,7 @@ fn a_newcomer_exports_a_symbol_without_typing_a_path() -> Result<(), String> {
     let (shared, mut app, ctx) = authoring::tests::editor("symbol-editor")?;
     authoring::tests::clear_symbol_draft(&mut app);
     type_into(&ctx, &mut app, "textinput:Name", "ChooserExport")?;
-    authoring::tests::tap(&ctx, &mut app, "Save symbol to project library")?;
+    authoring::tests::tap(&ctx, &mut app, "Save")?;
     {
         let session = shared.lock().map_err(|_| "session unavailable")?;
         assert_eq!(session.project.library.symbols.len(), 1);
