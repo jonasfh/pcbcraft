@@ -3,6 +3,7 @@
 //! # Rules
 //! - Parts need `sim.model` (`R`, `V`, `I`; `C`, `L`, `D`, and `ignore` are skipped at DC).
 //! - Values come from `sim.value` when set, otherwise from `value`.
+//! - A modelled part has pins 1 and 2, or names two of its pins in `sim.pins`.
 //! - Ground is the net named in `sim.ground`, or a net named `GND` or `0`.
 //!
 //! # Dependencies
@@ -46,6 +47,33 @@ struct GroundChoice {
     name: String,
 }
 
+/// The two pins a modelled part stands between, first pin first.
+///
+/// # Rules
+/// - `sim.pins` is two different pin numbers of the part, written `plus,minus`.
+/// - Without it the part must have exactly two pins, and they are 1 and 2.
+pub fn sim_pins(comp: &Component) -> Result<(String, String), String> {
+    let Some(text) = comp.field("sim.pins") else {
+        if comp.pins.len() != 2 {
+            return Err(format!(
+                "{} has sim.model {} but {} pins; only two-pin parts are supported unless sim.pins names two of them",
+                comp.reference,
+                comp.field("sim.model").unwrap_or_default().trim(),
+                comp.pins.len()
+            ));
+        }
+        return Ok(("1".into(), "2".into()));
+    };
+    let has = |number: &str| comp.pins.iter().any(|p| p.number == number);
+    match text.split_once(',').map(|(a, b)| (a.trim(), b.trim())) {
+        Some((a, b)) if a != b && has(a) && has(b) => Ok((a.into(), b.into())),
+        _ => Err(format!(
+            "{} has sim.pins \"{text}\", which must be two different pin numbers of the part such as 1,2",
+            comp.reference
+        )),
+    }
+}
+
 /// Builds the passive schematic netlist stamped by `sim.model` fields.
 pub fn build_schematic_netlist(p: &Project) -> Result<SchematicNetlist, String> {
     p.validate()?;
@@ -87,14 +115,12 @@ pub fn build_schematic_netlist(p: &Project) -> Result<SchematicNetlist, String> 
                 comp.reference
             ));
         }
-        if comp.pins.len() != 2 {
-            return Err(format!(
-                "{} has sim.model {model} but {} pins; only two-pin parts are supported",
-                comp.reference,
-                comp.pins.len()
-            ));
-        }
-        for pin in &comp.pins {
+        let (first, second) = sim_pins(comp)?;
+        for pin in comp
+            .pins
+            .iter()
+            .filter(|p| p.number == first || p.number == second)
+        {
             let Some(net) = pin.net else {
                 return Err(format!(
                     "{} pin {} is not on a net",
@@ -146,8 +172,9 @@ pub fn build_schematic_netlist(p: &Project) -> Result<SchematicNetlist, String> 
             .or_else(|| Some(comp.value.as_str()).filter(|v| !v.is_empty()))
             .ok_or_else(|| format!("{} needs a value for sim.model {upper}", comp.reference))?;
         let value = parse_value(value_text).map_err(|e| format!("{}: {e}", comp.reference))?;
-        let node_a = node_index(p, &node_by_net, ground.id, comp, "1")?;
-        let node_b = node_index(p, &node_by_net, ground.id, comp, "2")?;
+        let (first, second) = sim_pins(comp)?;
+        let node_a = node_index(p, &node_by_net, ground.id, comp, &first)?;
+        let node_b = node_index(p, &node_by_net, ground.id, comp, &second)?;
         let element = match upper.as_str() {
             "R" => Element::Resistor {
                 name: comp.reference.clone(),
@@ -312,6 +339,15 @@ pub fn spice_netlist(p: &Project) -> Result<String, String> {
                 to,
                 amps,
             } => format!("{name} {from} {to} {}\n", spice_value(*amps)),
+            Element::Capacitor { name, a, b, farads } => {
+                format!("{name} {a} {b} {}\n", spice_value(*farads))
+            }
+            Element::Inductor {
+                name,
+                a,
+                b,
+                henries,
+            } => format!("{name} {a} {b} {}\n", spice_value(*henries)),
         };
         out.push_str(&line);
     }

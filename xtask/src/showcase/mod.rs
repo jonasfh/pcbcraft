@@ -1,17 +1,15 @@
 //! `cargo xtask showcase` builds `examples/` from `design.rs` with byte-stable engine commands.
-//!
 //! # Rules
-//! - Only engine commands mutate the project; the final save is the sole file write.
+//! - Only engine commands mutate the project. The final save is the sole file write.
 //! - Output ignores time, environment and hash-map iteration order.
-//!
 //! # Dependencies
 //! - xtask/src/showcase/design.rs
 //! - xtask/src/showcase/parts.rs
 //! - xtask/src/showcase/board.rs
 //! - xtask/src/showcase/schematic.rs
+//! - xtask/src/showcase/simulation.rs
 //! - crates/engine/src/lib.rs
 //! - crates/io/src/lib.rs
-//!
 //! # Do not
 //! - Read a third-party library file; every part is defined in `parts.rs`.
 mod board;
@@ -22,6 +20,7 @@ mod layout;
 mod parts;
 mod routes;
 mod schematic;
+mod simulation;
 
 use design::{PARTS, PINS, SHEETS};
 use parts::{BoxUnit, PinSpec};
@@ -515,6 +514,7 @@ pub fn build(g: &mut Gen) -> Res<()> {
     schematic::check_pages(g, &sheet_ids, &made)?;
     g.cmd("board.sync", json!({}))?;
     board::build(g)?;
+    simulation::add(g)?;
     // Loading a file adopts free-form MPN and manufacturer fields into the typed record, so
     // the generated project already holds them and a save, load and save round trip is stable.
     g.s.project.adopt_free_form_sourcing();
@@ -849,6 +849,43 @@ mod tests {
         assert!(
             pcbcraft_rules::airwires(p).is_empty(),
             "every connection is made"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn showcase_probes_read_inside_their_expected_ranges() -> Result<(), String> {
+        let mut session = Session::default();
+        session
+            .replace(shared()?.clone())
+            .map_err(|e| e.to_string())?;
+        let out = session
+            .execute("probe.read", json!({}), None)
+            .map_err(|e| e.to_string())?;
+        let rows = out["result"]["probes"]
+            .as_array()
+            .ok_or("probe rows")?
+            .clone();
+        let read: Vec<(&str, f64, &str)> = rows
+            .iter()
+            .map(|r| {
+                (
+                    r["label"].as_str().unwrap_or_default(),
+                    r["volts"].as_f64().unwrap_or(f64::NAN),
+                    r["status"].as_str().unwrap_or_default(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                ("USB supply", 5.0, "pass"),
+                ("Battery", 3.7, "pass"),
+                ("3V3 rail", 3.3, "pass"),
+                ("Sensor rail", 3.3, "pass"),
+                ("I2C clock idle", 3.3, "pass"),
+                ("Reset line", 3.3, "pass"),
+            ]
         );
         Ok(())
     }
