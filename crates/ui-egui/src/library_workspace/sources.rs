@@ -295,7 +295,7 @@ impl App {
     }
 
     /// Ask for the folder listing once and take in a finished read.
-    fn library_sources_poll(&mut self, ctx: &egui::Context) {
+    pub(crate) fn library_sources_poll(&mut self, ctx: &egui::Context) {
         self.library.poll();
         if self.library.sources.is_none() && self.library.pending.is_none() {
             self.library.request(ctx, "library.sources", json!({}));
