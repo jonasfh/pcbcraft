@@ -101,11 +101,7 @@ impl State {
     }
 
     /// Show a dropped PDF in the library reader when it could not be cached.
-    pub(crate) fn open_attached_bytes(
-        &mut self,
-        source: &str,
-        bytes: &[u8],
-    ) -> Result<(), String> {
+    pub(crate) fn open_attached_bytes(&mut self, source: &str, bytes: &[u8]) -> Result<(), String> {
         self.open = true;
         self.source = source.to_owned();
         self.error.clear();
@@ -119,9 +115,7 @@ impl State {
         self.load_rx = None;
         self.jump_draft = "1".into();
         self.pending_scroll_y = Some(0.0);
-        let doc = HayroRenderer
-            .open(bytes)
-            .map_err(|e| e.to_string())?;
+        let doc = HayroRenderer.open(bytes).map_err(|e| e.to_string())?;
         self.document = Some(Arc::new(doc));
         self.status = t!("library.datasheet_reader.ready");
         Ok(())
@@ -498,7 +492,10 @@ impl State {
                 }
             }
         });
-        if !self.source.is_empty() && self.link_out_url.is_none() && self.document.is_some() {
+        if !self.source.is_empty()
+            && self.link_out_url.is_none()
+            && (self.document.is_some() || !self.browser)
+        {
             if self.browser && gate::http_url(Some(self.source.as_str())).is_some() {
                 ui.horizontal_wrapped(|ui| {
                     let link = ui.add(
@@ -511,7 +508,8 @@ impl State {
                     );
                     link.on_hover_text(t!("library.datasheet_reader.source.tip"));
                     if link.clicked() {
-                        ui.ctx().open_url(egui::OpenUrl::new_tab(self.source.clone()));
+                        ui.ctx()
+                            .open_url(egui::OpenUrl::new_tab(self.source.clone()));
                     }
                 });
             } else {

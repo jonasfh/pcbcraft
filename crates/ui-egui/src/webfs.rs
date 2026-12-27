@@ -135,13 +135,10 @@ impl App {
                             }
                             Err(reason) => {
                                 if let Err(e) = self.datasheet.open_attached_bytes(&url, bytes) {
-                                    self.message =
-                                        t!("webfs.open_failed", name = name, reason = e);
+                                    self.message = t!("webfs.open_failed", name = name, reason = e);
                                 } else {
-                                    self.message = t!(
-                                        "webfs.datasheet_open_not_saved",
-                                        reason = reason
-                                    );
+                                    self.message =
+                                        t!("webfs.datasheet_open_not_saved", reason = reason);
                                 }
                             }
                         }

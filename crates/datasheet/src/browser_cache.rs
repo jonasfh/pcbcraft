@@ -294,7 +294,7 @@ pub fn remove_by_url(store: &mut dyn StringStore, raw_url: &str) -> Result<(), S
     let mut index = read_index(store)?;
     let mut orphaned = Vec::new();
     index.retain(|r| {
-        if r.source_url.as_deref() == Some(url) {
+        if r.source_url.as_deref() == Some(url.as_str()) {
             orphaned.push(r.sha256.clone());
             false
         } else {

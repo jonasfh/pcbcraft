@@ -7,10 +7,7 @@ use super::super::*;
 use super::support::{frame, waits_for_text};
 use super::workbench::centre_of;
 use eframe::Storage as _;
-use pcbcraft_datasheet::{
-    browser_cache::CACHE_CAP_BYTES,
-    fixture_pdf, gate,
-};
+use pcbcraft_datasheet::{browser_cache::CACHE_CAP_BYTES, fixture_pdf, gate};
 use pcbcraft_mcp::MemHost;
 use pcbcraft_text::t;
 use std::collections::BTreeMap;
@@ -51,7 +48,8 @@ fn waits_for_page_texture(ctx: &egui::Context, app: &mut App) -> Result<bool, St
 
 fn click_label(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(), String> {
     let out = frame(ctx, app, vec![], egui::Modifiers::NONE);
-    let at = centre_of(&out, label, f32::MAX).ok_or_else(|| format!("{label} should be visible"))?;
+    let at =
+        centre_of(&out, label, f32::MAX).ok_or_else(|| format!("{label} should be visible"))?;
     for pressed in [true, false] {
         frame(
             ctx,
@@ -242,8 +240,7 @@ fn a_newcomer_can_clear_a_wrong_datasheet_attachment() -> Result<(), String> {
         "the saved copy should be gone from page storage"
     );
     app.webfs_open_bytes("other.pdf", &other, &ctx);
-    let cached = load_by_url(url)?
-        .ok_or("a second drop after clear should cache the new file")?;
+    let cached = load_by_url(url)?.ok_or("a second drop after clear should cache the new file")?;
     assert_eq!(cached, other);
     clear_test_page_store();
     Ok(())
@@ -278,10 +275,7 @@ fn an_oversize_attach_still_opens_in_the_library_reader() -> Result<(), String> 
 fn browser_save_yields_datasheet_cache_before_writing_recovery() -> Result<(), String> {
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/part.pdf";
-    store_pdf(
-        fixture_pdf::padded_one_page(900 * 1024),
-        Some(url),
-    )?;
+    store_pdf(fixture_pdf::padded_one_page(900 * 1024), Some(url))?;
     load_by_url(url)?.ok_or("the cache should hold the PDF before save")?;
     let (ctx, mut app) = browser_app();
     {
@@ -289,11 +283,7 @@ fn browser_save_yields_datasheet_cache_before_writing_recovery() -> Result<(), S
             .session
             .lock()
             .map_err(|_| "the session lock should open".to_string())?;
-        session
-            .project
-            .library
-            .notices
-            .push("x".repeat(1_800_000));
+        session.project.library.notices.push("x".repeat(3_100_000));
     }
     let mut storage = MemoryStorage::default();
     eframe::App::save(&mut app, &mut storage);
