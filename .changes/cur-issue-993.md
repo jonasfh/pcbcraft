@@ -3,6 +3,6 @@ type: feature
 area: library
 issues: [993]
 user_visible: true
-docs: n/a: cited part file headers and catalog are self describing in crates/library/data/parts
-summary: Place cited ATtiny85 and ATmega328P parts from the Library tab with datasheet pinned pin names.
+docs: [crates/library/data/parts/SCHEMA.md, crates/library/data/parts/attiny85.toml, crates/library/data/parts/atmega328p.toml]
+summary: Place cited ATtiny85 and ATmega328P microcontrollers from the Library tab, with pin names per package.
 ---

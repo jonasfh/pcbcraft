@@ -1,0 +1,146 @@
+//! Footprint pads for a cited package.
+//!
+//! # Rules
+//! - Pad numbering is counterclockwise seen from the top, in y-down millimetres.
+//! - Sizes and spacing come only from the part file.
+//!
+//! # Dependencies
+//! - crates/library/src/builtin_part/parse.rs
+//! - crates/library/src/footprint_generate.rs
+use crate::builtin_part::parse::{LandStyle, PackageVariant};
+use crate::footprint_generate::{
+    LandPatternDensity, base_footprint, bounds_from_pads, smd_roundrect, th_pad,
+};
+use crate::{FootprintDefinition, FootprintPad, Graphic};
+use pcbcraft_geom::Point;
+
+const CORNER: f64 = 0.25;
+const MARK_GAP: f64 = 0.45;
+
+/// Build the footprint for one package.
+pub(crate) fn footprint_for_package(
+    name: &str,
+    pkg: &PackageVariant,
+) -> Result<FootprintDefinition, String> {
+    let pads = pads_for_package(pkg)?;
+    let density = LandPatternDensity::Nominal;
+    let (half_x, half_y) = bounds_from_pads(&pads, MARK_GAP + 0.35);
+    let mut footprint = base_footprint(
+        density,
+        pads,
+        pkg.body_length_mm,
+        pkg.body_width_mm,
+        half_x,
+        half_y,
+        name.to_owned(),
+    );
+    mark_pin_one(&mut footprint, pkg.land.style);
+    footprint.name = name.to_owned();
+    footprint.validate().map_err(|e| e.to_string())?;
+    Ok(footprint)
+}
+
+fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
+    let land = &pkg.land;
+    let count = pkg.pin_count as usize;
+    let pitch = land.pitch_mm;
+    let off = land.span_mm / 2.0;
+    let wide = land.pad_width_mm;
+    let long = land.pad_length_mm;
+    let through = matches!(land.style, LandStyle::Dip | LandStyle::Single);
+    let positive = |v: f64| v.is_finite() && v > 0.0;
+    let size_ok = positive(pitch) && positive(wide);
+    let kind_ok = if through {
+        positive(land.drill_mm) && land.drill_mm < wide
+    } else {
+        positive(long)
+    };
+    if !size_ok || !kind_ok || (land.style != LandStyle::Single && !positive(off)) {
+        return Err(format!("package {} has an incomplete land pattern", pkg.id));
+    }
+    // Position of slot `i` in a row of `n` pads centred on zero.
+    let at = |i: usize, n: usize| (i as f64 - (n as f64 - 1.0) / 2.0) * pitch;
+    let smd = |number: usize, x: f64, y: f64, w: f64, h: f64| {
+        smd_roundrect(&number.to_string(), x, y, w, h, CORNER)
+    };
+    let wrong_count = || Err(format!("package {} has the wrong pin count", pkg.id));
+    let mut pads = Vec::with_capacity(count);
+    match land.style {
+        LandStyle::Single => {
+            for i in 0..count {
+                let number = (i + 1).to_string();
+                pads.push(th_pad(&number, at(i, count), 0.0, wide, land.drill_mm));
+            }
+        }
+        LandStyle::Dip | LandStyle::Dual => {
+            if !count.is_multiple_of(2) {
+                return wrong_count();
+            }
+            let row = count / 2;
+            for i in 0..count {
+                let (x, y) = if i < row {
+                    (at(i, row), off)
+                } else {
+                    (-at(i - row, row), -off)
+                };
+                pads.push(if through {
+                    th_pad(&(i + 1).to_string(), x, y, wide, land.drill_mm)
+                } else {
+                    smd(i + 1, x, y, wide, long)
+                });
+            }
+        }
+        LandStyle::Quad => {
+            if !count.is_multiple_of(4) {
+                return wrong_count();
+            }
+            let side = count / 4;
+            for i in 0..count {
+                let along = at(i % side, side);
+                pads.push(match i / side {
+                    0 => smd(i + 1, -off, along, long, wide),
+                    1 => smd(i + 1, along, off, wide, long),
+                    2 => smd(i + 1, off, -along, long, wide),
+                    _ => smd(i + 1, -along, -off, wide, long),
+                });
+            }
+        }
+        LandStyle::Sot223 => {
+            if count != 4 || !positive(land.tab_width_mm) || !positive(land.tab_length_mm) {
+                return wrong_count();
+            }
+            for i in 0..3 {
+                pads.push(smd(i + 1, at(i, 3), off, wide, long));
+            }
+            pads.push(smd(4, 0.0, -off, land.tab_width_mm, land.tab_length_mm));
+        }
+        LandStyle::Sot25 => {
+            if count != 5 {
+                return wrong_count();
+            }
+            for i in 0..3 {
+                pads.push(smd(i + 1, at(i, 3), off, wide, long));
+            }
+            pads.push(smd(4, pitch, -off, wide, long));
+            pads.push(smd(5, -pitch, -off, wide, long));
+        }
+    }
+    Ok(pads)
+}
+
+/// Move the silk dot next to pad 1.
+fn mark_pin_one(footprint: &mut FootprintDefinition, style: LandStyle) {
+    let Some(first) = footprint.pads.first() else {
+        return;
+    };
+    let (at, size) = (first.position, first.size);
+    let mark = match style {
+        LandStyle::Quad => Point::new(at.x - size.x / 2.0 - MARK_GAP, at.y),
+        _ => Point::new(at.x, at.y + size.y / 2.0 + MARK_GAP),
+    };
+    for graphic in &mut footprint.graphics {
+        if let Graphic::Circle { center, .. } = graphic {
+            *center = mark;
+        }
+    }
+}

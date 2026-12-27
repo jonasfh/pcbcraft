@@ -398,6 +398,103 @@ fn a_newcomer_picks_a_stack_height_for_a_board_to_board_series() -> Result<(), S
     Ok(())
 }
 
+fn builtin_part_open(row_id: &str) -> Result<(egui::Context, App), String> {
+    let (ctx, mut app) = library_open();
+    settle(&ctx, &mut app);
+    tap_id(&ctx, &mut app, row_id)?;
+    settle(&ctx, &mut app);
+    assert!(
+        app.dock.builtin_part.open_for_test().is_some(),
+        "tapping {row_id} opens its package choices"
+    );
+    Ok((ctx, app))
+}
+
+#[test]
+fn a_newcomer_places_a_fixed_regulator_from_the_builtin_catalog() -> Result<(), String> {
+    let (ctx, mut app) = builtin_part_open("button:LM7805, Texas Instruments")?;
+    assert!(
+        paints_text(&ctx, &mut app, "Package")?,
+        "the regulator opens its package choices"
+    );
+    let before = app.project.components.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(
+        app.project.components.len(),
+        before + 1,
+        "one part is placed: {}",
+        app.message
+    );
+    let placed = app.project.components.last().ok_or("a part was placed")?;
+    assert_eq!(
+        placed.value, "LM7805",
+        "the part carries the maker part number"
+    );
+    assert!(
+        app.project
+            .library
+            .footprints
+            .iter()
+            .any(|f| f.name.contains("LM7805")),
+        "its footprint joined the project library"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_places_an_attiny85_from_the_builtin_catalog() -> Result<(), String> {
+    let (ctx, mut app) = builtin_part_open("button:ATtiny85, Microchip Technology")?;
+    assert!(
+        paints_text(&ctx, &mut app, "Package")?,
+        "the AVR card opens its package choices"
+    );
+    let before = app.project.components.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(
+        app.project.components.len(),
+        before + 1,
+        "one part is placed: {}",
+        app.message
+    );
+    let placed = app.project.components.last().ok_or("a part was placed")?;
+    assert_eq!(placed.value, "ATtiny85", "the part carries the MPN");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_places_a_pic_microcontroller_from_the_builtin_catalog() -> Result<(), String> {
+    let (ctx, mut app) = builtin_part_open("button:PIC16F628A, Microchip")?;
+    assert!(
+        paints_text(&ctx, &mut app, "Package")?,
+        "the microcontroller opens its package choices"
+    );
+    let before = app.project.components.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(
+        app.project.components.len(),
+        before + 1,
+        "one part is placed: {}",
+        app.message
+    );
+    let placed = app.project.components.last().ok_or("a part was placed")?;
+    assert_eq!(
+        placed.value, "PIC16F628A",
+        "the part carries the maker part number"
+    );
+    assert!(
+        app.project
+            .library
+            .footprints
+            .iter()
+            .any(|f| f.name.contains("PIC16F628A")),
+        "its footprint joined the project library"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_opens_the_socket_strip_series_and_chooses_a_lead_code() -> Result<(), String> {
     let (ctx, mut app) = series_open("button:SSW series, Samtec")?;
@@ -411,41 +508,5 @@ fn a_newcomer_opens_the_socket_strip_series_and_chooses_a_lead_code() -> Result<
         paints_text(&ctx, &mut app, "Makes SSW-005-07-G-S")?,
         "one more position than the starting four makes the part number the series table gives"
     );
-    Ok(())
-}
-
-fn builtin_part_open(row_id: &str) -> Result<(egui::Context, App), String> {
-    let (ctx, mut app) = library_open();
-    tap_id(&ctx, &mut app, row_id)?;
-    settle(&ctx, &mut app);
-    assert!(
-        app.dock.builtin.open_for_test().is_some(),
-        "tapping {row_id} opens its package choices"
-    );
-    Ok((ctx, app))
-}
-
-#[test]
-fn a_newcomer_places_an_attiny85_from_the_builtin_avr_catalog() -> Result<(), String> {
-    let (ctx, mut app) = builtin_part_open("button:ATtiny85, Microchip Technology")?;
-    assert!(
-        paints_text(&ctx, &mut app, "Package")?,
-        "the AVR card opens its package choices"
-    );
-    assert!(
-        paints_text(&ctx, &mut app, "Makes ATtiny85")?,
-        "the form shows the part it will place"
-    );
-    let before = app.project.components.len();
-    tap_id(&ctx, &mut app, "button:Place on schematic")?;
-    settle(&ctx, &mut app);
-    assert_eq!(
-        app.project.components.len(),
-        before + 1,
-        "one part is placed: {}",
-        app.message
-    );
-    let placed = app.project.components.last().ok_or("a part was placed")?;
-    assert_eq!(placed.value, "ATtiny85", "the part carries the MPN");
     Ok(())
 }

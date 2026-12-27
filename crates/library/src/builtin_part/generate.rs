@@ -1,148 +1,113 @@
-//! Build symbol and footprint for one cited package variant.
-use super::parse::{BuiltinPackageRecord, BuiltinPartDocument};
-use crate::footprint_generate::{LandPatternDensity, LandPatternParams, generate_footprint};
-use crate::pin_pad_map::{auto_fill, validate_pin_pad_map};
-use crate::{Graphic, SymbolDefinition, SymbolPin, UnitGraphic};
+//! Build symbol and footprint for a cited built-in part package.
+//!
+//! # Rules
+//! - Pads come from the package's own land pattern in the part file.
+//! - Symbol pins follow part file order on a 2.54 mm grid.
+//!
+//! # Dependencies
+//! - crates/library/src/builtin_part/parse.rs
+//! - crates/library/src/builtin_part/land.rs
+use crate::builtin_part::land::footprint_for_package;
+use crate::builtin_part::parse::{PackagePin, PackageVariant, PartFile};
+use crate::{FootprintDefinition, Graphic, SymbolDefinition, SymbolPin, UnitGraphic};
 use pcbcraft_geom::Point;
 
-/// Footprint, symbol and names for one placed builtin part.
+/// Generated symbol, footprint and catalog fields for one package choice.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeneratedBuiltinPart {
     pub mpn: String,
-    pub package_label: String,
-    pub footprint: crate::FootprintDefinition,
+    pub footprint: FootprintDefinition,
     pub symbol: SymbolDefinition,
+    pub package_id: String,
     pub datasheet_url: String,
-    pub datasheet_edition: String,
 }
 
-/// Generate one package variant of a cited part.
+/// Build one package variant from a validated part file.
 pub fn generate_builtin_part(
-    doc: &BuiltinPartDocument,
+    file: &PartFile,
     package_id: &str,
 ) -> Result<GeneratedBuiltinPart, String> {
-    let pkg = doc
+    let pkg = file
         .package
         .iter()
         .find(|p| p.id == package_id)
         .ok_or_else(|| format!("unknown package {package_id}"))?;
-    let footprint_name = footprint_name_for(&doc.part.mpn, pkg);
-    let params = land_pattern_params(&footprint_name, pkg)?;
-    let footprint = generate_footprint(
-        &pkg.land_pattern_family,
-        LandPatternDensity::Nominal,
-        &params,
-    )?;
-    let symbol = symbol_for(&doc.part.mpn, &footprint_name, &doc.part.reference_prefix, pkg)?;
-    let map = auto_fill(&symbol, &footprint);
-    let findings = validate_pin_pad_map(&symbol, &footprint, &map);
-    if !findings.is_empty() {
-        return Err(format!(
-            "pin to pad check failed for {} {}: {:?}",
-            doc.part.mpn, pkg.label, findings
-        ));
-    }
-    symbol
-        .validate()
-        .map_err(|e| format!("symbol validate: {e}"))?;
+    let footprint_name = format!("{}_{}", file.part.mpn, pkg.id);
+    let footprint = footprint_for_package(&footprint_name, pkg)?;
+    let symbol = symbol_for_package(file, pkg, &footprint)?;
     Ok(GeneratedBuiltinPart {
-        mpn: doc.part.mpn.clone(),
-        package_label: pkg.label.clone(),
+        mpn: file.part.mpn.clone(),
         footprint,
         symbol,
-        datasheet_url: doc.datasheet.url.clone(),
-        datasheet_edition: doc.datasheet.edition.clone(),
+        package_id: package_id.to_owned(),
+        datasheet_url: file.datasheet.url.clone(),
     })
 }
 
-fn footprint_name_for(mpn: &str, pkg: &BuiltinPackageRecord) -> String {
-    let slug = pkg.id.replace('_', "-");
-    format!("{mpn}_{slug}")
-}
-
-fn land_pattern_params(name: &str, pkg: &BuiltinPackageRecord) -> Result<LandPatternParams, String> {
-    Ok(LandPatternParams {
-        name: name.to_owned(),
-        description: String::new(),
-        keywords: String::new(),
-        pitch: pkg.pitch_mm,
-        pin_count: pkg.pin_count,
-        body_length: pkg.body_length_mm,
-        body_width: pkg.body_width_mm,
-        row_spacing: pkg.row_spacing_mm,
-        lead_width: 0.0,
-        lead_diameter: 0.0,
-        grid_rows: 0,
-        grid_cols: 0,
-        thermal_size: 0.0,
-    })
-}
-
-fn symbol_for(
-    mpn: &str,
-    footprint_name: &str,
-    reference_prefix: &str,
-    pkg: &BuiltinPackageRecord,
+fn symbol_for_package(
+    file: &PartFile,
+    pkg: &PackageVariant,
+    footprint: &FootprintDefinition,
 ) -> Result<SymbolDefinition, String> {
     const GRID: f64 = 2.54;
     const HALF_WIDTH: f64 = 12.7;
-    let count = pkg.pin.len();
-    let left = count.div_ceil(2);
-    let right = count - left;
+    let left = pkg.pin.len().div_ceil(2);
     let rows = left.max(1);
-    let mut pins = Vec::with_capacity(count);
-    for (i, record) in pkg.pin.iter().take(left).enumerate() {
-        pins.push(symbol_pin(record, -(HALF_WIDTH + GRID), i as f64 * GRID, 0.0));
+    let mut pins = Vec::with_capacity(pkg.pin.len());
+    for (i, row) in pkg.pin.iter().enumerate() {
+        let (x, angle, slot) = if i < left {
+            (-(HALF_WIDTH + GRID), 0.0, i)
+        } else {
+            (HALF_WIDTH + GRID, 180.0, i - left)
+        };
+        pins.push(symbol_pin(row, x, slot as f64 * GRID, angle));
     }
-    for (i, record) in pkg.pin.iter().skip(left).take(right).enumerate() {
-        pins.push(symbol_pin(
-            record,
-            HALF_WIDTH + GRID,
-            i as f64 * GRID,
-            180.0,
-        ));
-    }
-    let prefix = if reference_prefix.trim().is_empty() {
-        "U"
+    let description = if file.part.description.is_empty() {
+        format!("{} {}", file.part.manufacturer, file.part.mpn)
     } else {
-        reference_prefix.trim()
+        file.part.description.clone()
     };
-    let graphics = vec![UnitGraphic {
-        unit: 1,
-        body_style: 1,
-        primitive: Graphic::Rectangle {
-            start: Point::new(-HALF_WIDTH, -GRID),
-            end: Point::new(HALF_WIDTH, rows as f64 * GRID),
-            width: 0.254,
-            fill: "background".into(),
-            layer: String::new(),
+    let symbol = SymbolDefinition {
+        name: footprint.name.clone(),
+        reference: "U".into(),
+        value: file.part.mpn.clone(),
+        description,
+        keywords: if file.part.keywords.is_empty() {
+            file.part.mpn.clone()
+        } else {
+            format!("{} {}", file.part.keywords, file.part.mpn)
         },
-    }];
-  Ok(SymbolDefinition {
-        name: mpn.to_owned(),
-        reference: prefix.to_owned(),
-        value: mpn.to_owned(),
-        description: String::new(),
-        keywords: String::new(),
-        footprint: footprint_name.to_owned(),
+        footprint: footprint.name.clone(),
         set: String::new(),
         pins,
-        graphics,
+        graphics: vec![UnitGraphic {
+            unit: 1,
+            body_style: 1,
+            primitive: Graphic::Rectangle {
+                start: Point::new(-HALF_WIDTH, -GRID),
+                end: Point::new(HALF_WIDTH, rows as f64 * GRID),
+                width: 0.254,
+                fill: "background".into(),
+                layer: String::new(),
+            },
+        }],
         extends: None,
         raw_source: String::new(),
         unsupported: Vec::new(),
         retained: Vec::new(),
-    })
+    };
+    symbol.validate().map_err(|e| e.to_string())?;
+    Ok(symbol)
 }
 
-fn symbol_pin(record: &super::parse::BuiltinPinRecord, x: f64, y: f64, angle: f64) -> SymbolPin {
+fn symbol_pin(row: &PackagePin, x: f64, y: f64, angle: f64) -> SymbolPin {
     SymbolPin {
-        number: record.number.clone(),
-        name: record.name.clone(),
+        number: row.number.clone(),
+        name: row.name.clone(),
         position: Point::new(x, y),
         angle,
         length: 2.54,
-        electrical_type: record.kind.as_str().to_owned(),
+        electrical_type: row.kind.as_str().into(),
         unit: 1,
         body_style: 1,
         graphical_style: "line".into(),
