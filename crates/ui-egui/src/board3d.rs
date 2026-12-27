@@ -64,6 +64,8 @@ pub(crate) struct View3d {
     pub yaw: f64,
     pub pitch: f64,
     pub dist: f64,
+    /// Camera distance after the last Fit; zoom readout is relative to this.
+    pub(crate) fit_dist: f64,
     pub target: V,
     mesh: Option<(u64, BoardMesh)>,
     /// Model files read off the UI thread; see `board3d/model_cache.rs`.
@@ -150,6 +152,7 @@ impl Default for View3d {
             yaw: FIT_YAW,
             pitch: FIT_PITCH,
             dist: 100.0,
+            fit_dist: 100.0,
             target: [0.0; 3],
             mesh: None,
             models: ModelCache::memory_only(),
@@ -434,6 +437,7 @@ impl View3d {
             ];
             let diag = dot(sub(hi, lo), sub(hi, lo)).sqrt().max(1.0);
             self.dist = diag * 1.45;
+            self.fit_dist = self.dist;
         }
         self.yaw = FIT_YAW;
         self.pitch = FIT_PITCH;

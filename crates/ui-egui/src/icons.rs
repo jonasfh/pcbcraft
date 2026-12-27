@@ -90,6 +90,7 @@ static ICONS: &[(&str, &[u8])] = &[
     icon!("rotate"),
     icon!("rotate-ccw"),
     icon!("view-top"),
+    icon!("view-bottom"),
     icon!("view-front"),
     icon!("view-side"),
     icon!("route"),

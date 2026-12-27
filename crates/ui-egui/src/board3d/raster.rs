@@ -323,14 +323,18 @@ fn make_tri(part: &MeshPart, nf: F3, look: &Look, mats: &Mats, rig: &Rig) -> Tri
 /// Millimetres of gold-coloured rim the 3D view draws above the board outline.
 const EDGE_BAND_MM: f64 = 0.08;
 
-fn loop_area_xy(board: &MeshPart, ring: &[u32]) -> f64 {
+fn loop_signed_area_xy(board: &MeshPart, ring: &[u32]) -> f64 {
     let mut a = 0.0;
     for i in 0..ring.len() {
         let p0 = board.positions[ring[i] as usize];
         let p1 = board.positions[ring[(i + 1) % ring.len()] as usize];
         a += p0[0] * p1[1] - p1[0] * p0[1];
     }
-    a.abs() * 0.5
+    a * 0.5
+}
+
+fn loop_area_xy(board: &MeshPart, ring: &[u32]) -> f64 {
+    loop_signed_area_xy(board, ring).abs()
 }
 
 fn trace_outline_loop(
@@ -453,6 +457,9 @@ fn outline_edge_band(board: &MeshPart) -> MeshPart {
             best_area = area;
             best_loop = ring;
         }
+    }
+    if loop_signed_area_xy(board, &best_loop) < 0.0 {
+        best_loop.reverse();
     }
     for i in 0..best_loop.len() {
         let a = best_loop[i];
@@ -1041,7 +1048,36 @@ mod mark_tests {
     use super::*;
 
     #[test]
-    fn the_edge_colour_comes_from_the_theme_token_in_both_themes() {
+    fn the_edge_colour_comes_from_the_theme_token_in_both_themes() -> Result<(), String> {
+        use pcbcraft_doc::Project;
+        use pcbcraft_io::{MeshLayers, board_mesh};
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        let mesh = board_mesh(&project, MeshLayers::default())?;
+        let mut view = crate::board3d::View3d {
+            mesh: Some((1, mesh)),
+            ..crate::board3d::View3d::default()
+        };
+        view.fit();
+        let basis = view.basis();
+        let (_, mesh) = view.mesh.as_ref().ok_or("mesh")?;
+        let render_with = |edge: [u8; 3]| {
+            render(
+                mesh,
+                &basis,
+                200,
+                160,
+                &Look {
+                    gold: false,
+                    edge,
+                    selected: None,
+                    ss: 1,
+                    mask: MASK_SRGB,
+                    silk: SILK_SRGB,
+                },
+            )
+        };
         for dark in [true, false] {
             let canvas = if dark {
                 crate::theme::CanvasColors::DARK
@@ -1053,42 +1089,76 @@ mod mark_tests {
                 canvas.board_edge.g(),
                 canvas.board_edge.b(),
             ];
-            let part = MeshPart {
-                kind: PartKind::Board,
-                name: "outline".into(),
-                component: None,
-                family: None,
-                height_source: None,
-                model: None,
-                color: None,
-                prototype: None,
-                instance: None,
-                materials: vec![],
-                authored_colors: vec![],
-                positions: vec![],
-                indices: vec![],
-            };
-            let look = Look {
-                gold: false,
-                edge,
-                selected: None,
-                ss: 1,
-                mask: MASK_SRGB,
-                silk: SILK_SRGB,
-            };
-            let mats = Mats {
-                mask: lin3(MASK_SRGB),
-                mask_over: lin3(MASK_SRGB),
-                fr4: lin3(FR4_SRGB),
-                silk: lin3(SILK_SRGB),
-                package: lin3(PACKAGE_SRGB),
-                copper: lin3(GOLD_SRGB),
-                tin: lin3(TIN_SRGB),
-                picked: lin3(PICKED_SRGB),
-            };
-            let s = surface(&part, [0.0, 0.0, 1.0], true, &look, &mats);
-            assert_eq!(s.albedo, lin3(edge));
+            let other = [
+                edge[0].wrapping_add(80),
+                edge[1].wrapping_add(40),
+                edge[2].wrapping_add(20),
+            ];
+            let a = render_with(edge);
+            let b = render_with(other);
+            let changed = a
+                .pixels
+                .iter()
+                .zip(b.pixels.iter())
+                .filter(|(left, right)| left != right)
+                .count();
+            assert!(
+                changed > 40,
+                "the outline band should paint edge pixels that follow the theme token"
+            );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn the_outline_band_faces_outward_on_a_rectangle() -> Result<(), String> {
+        use pcbcraft_doc::Project;
+        use pcbcraft_io::{MeshLayers, board_mesh};
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        let mesh = board_mesh(&project, MeshLayers::default())?;
+        let slab = mesh
+            .parts
+            .iter()
+            .find(|p| p.kind == PartKind::Board && p.name == "board")
+            .ok_or("the mesh should carry the board slab")?;
+        let band = outline_edge_band(slab);
+        let mut cx = 0.0;
+        let mut cy = 0.0;
+        let n = band.positions.len() as f64;
+        for p in &band.positions {
+            cx += p[0];
+            cy += p[1];
+        }
+        cx /= n;
+        cy /= n;
+        let i0 = band.indices[0] as usize;
+        let i1 = band.indices[1] as usize;
+        let i2 = band.indices[2] as usize;
+        let a = band.positions[i0];
+        let b = band.positions[i1];
+        let c = band.positions[i2];
+        let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let mut nrm = [
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0],
+        ];
+        let len = (nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]).sqrt();
+        if len < 1e-12 {
+            return Err("band wall has no normal".into());
+        }
+        nrm = [nrm[0] / len, nrm[1] / len, nrm[2] / len];
+        let mid = [(a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0, 0.0];
+        let out = [mid[0] - cx, mid[1] - cy, 0.0];
+        let facing = nrm[0] * out[0] + nrm[1] * out[1];
+        assert!(
+            facing > 0.0,
+            "the band wall normal should point away from the board centre"
+        );
+        Ok(())
     }
 
     #[test]

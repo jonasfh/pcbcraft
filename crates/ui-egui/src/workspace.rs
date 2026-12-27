@@ -536,6 +536,7 @@ impl App {
             const NO_VIEW_PRESET: usize = 4;
             let mut angle_idx = self.view3d.view_angle_preset().unwrap_or(NO_VIEW_PRESET);
             let was_angle = angle_idx;
+            let mut angle_preset_changed = false;
             egui::Area::new(egui::Id::new("layout-3d-view-angle"))
                 .pivot(egui::Align2::LEFT_TOP)
                 .fixed_pos(rect.left_top() + egui::vec2(inset, inset))
@@ -549,7 +550,7 @@ impl App {
                         .inner_margin(egui::Margin::same(4))
                         .show(ui, |ui| {
                             ui.set_max_width((rect.width() - 2.0 * inset).max(0.0));
-                            segmented_styled(
+                            let r = segmented_styled(
                                 ui,
                                 "layout-3d-view-angle",
                                 &mut angle_idx,
@@ -571,7 +572,7 @@ impl App {
                                     Segment {
                                         label: &bottom_label,
                                         tip: &bottom_angle_tip,
-                                        icon: Some("view-side"),
+                                        icon: Some("view-bottom"),
                                         count: None,
                                         disabled: None,
                                     },
@@ -590,9 +591,10 @@ impl App {
                                     ..Default::default()
                                 },
                             );
+                            angle_preset_changed = r.changed();
                         });
                 });
-            if angle_idx != was_angle && angle_idx < NO_VIEW_PRESET {
+            if angle_idx < NO_VIEW_PRESET && (angle_idx != was_angle || angle_preset_changed) {
                 self.view3d.set_view_angle(angle_idx);
             }
         }
@@ -867,7 +869,8 @@ impl App {
                             ui.label(
                                 egui::RichText::new(format!(
                                     "{}%",
-                                    (120.0 / self.view3d.dist.max(1.0) * 100.0).round() as i32
+                                    (self.view3d.fit_dist / self.view3d.dist.max(1.0) * 100.0)
+                                        .round() as i32
                                 ))
                                 .size(12.0),
                             )

@@ -274,7 +274,10 @@ pub fn segmented_styled(
         if highlighting {
             items[*selected].label.to_owned()
         } else {
-            "View".to_owned()
+            items
+                .first()
+                .map(|item| item.label.to_owned())
+                .unwrap_or_default()
         }
     });
     outer.widget_info(|| {
@@ -321,15 +324,24 @@ pub fn segmented_styled(
                 2 => enabled_indices(items).last().copied(),
                 -1 => Some(next_enabled(*selected, items, -1)),
                 1 => Some(next_enabled(*selected, items, 1)),
-                0 => Some(*selected),
+                0 => {
+                    if *selected < count {
+                        Some(*selected)
+                    } else {
+                        enabled_indices(items).first().copied()
+                    }
+                }
                 _ => None,
             };
             if let Some(i) = target
+                && i < count
                 && items[i].disabled.is_none()
-                && i != *selected
             {
-                *selected = i;
-                outer.mark_changed();
+                let reselect = step == 0 && style.reselectable;
+                if i != *selected || reselect {
+                    *selected = i;
+                    outer.mark_changed();
+                }
             }
         }
     }
@@ -374,9 +386,16 @@ pub fn segmented_styled(
     // (the middle of it, or one segment) gets the words of the segment under the
     // pointer, or of the one shown when the pointer is between them.
     if outer.hovered() {
-        let tip = over
-            .as_ref()
-            .map_or_else(|| segment_tip(&items[*selected]), |(_, tip)| tip);
+        let tip = over.as_ref().map_or_else(
+            || {
+                if highlighting {
+                    segment_tip(&items[*selected])
+                } else {
+                    items.first().map(segment_tip).unwrap_or("")
+                }
+            },
+            |(_, tip)| tip,
+        );
         return outer.on_hover_text(tip);
     }
     if let Some((hover, tip)) = over {
@@ -494,6 +513,35 @@ mod tests {
         assert_eq!(selected, 2, "stops at the last item");
         frame(&ctx, vec![], |ui| draw(ui, &mut selected));
         frame(&ctx, key(Key::Home), |ui| draw(ui, &mut selected));
+        assert_eq!(selected, 0);
+        Ok(())
+    }
+
+    /// Enter with no preset chosen picks the first item instead of indexing past the end.
+    #[test]
+    fn enter_with_no_selection_picks_the_first_item() -> Result<(), String> {
+        const NONE: usize = 3;
+        let ctx = context(true);
+        let mut selected = NONE;
+        let first = std::cell::Cell::new(None);
+        let draw = |ui: &mut Ui, selected: &mut usize| {
+            first.set(Some(group_id(ui, "angles")));
+            segmented_styled(
+                ui,
+                "angles",
+                selected,
+                &ITEMS,
+                SegmentedStyle {
+                    none_selected: Some(NONE),
+                    reselectable: true,
+                    ..Default::default()
+                },
+            )
+        };
+        frame(&ctx, vec![], |ui| draw(ui, &mut selected));
+        let id = first.get().ok_or("the frame did not draw the control")?;
+        ctx.memory_mut(|m| m.request_focus(id));
+        frame(&ctx, key(Key::Enter), |ui| draw(ui, &mut selected));
         assert_eq!(selected, 0);
         Ok(())
     }
