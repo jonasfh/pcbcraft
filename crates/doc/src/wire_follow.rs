@@ -24,73 +24,21 @@
 //! - Join two different nets here; only items already on one net are wired.
 
 use crate::power_port::drag_wire_end;
+use crate::schematic_connections::{
+    ConnectionOwner, ConnectionPoint, connection_points, same_spot,
+};
 use crate::{DrawnWire, Id, Project};
 use pcbcraft_geom::Point;
 
-/// Two points this close are the same spot, in millimetres.
-const SAME_SPOT: f64 = 0.05;
+type Owner<'a> = ConnectionOwner<'a>;
+type Anchor<'a> = ConnectionPoint<'a>;
+
+fn anchors(p: &Project, paged: bool) -> Vec<Anchor<'_>> {
+    connection_points(p, paged)
+}
 
 fn same(a: Point, b: Point) -> bool {
-    a.distance(b) < SAME_SPOT
-}
-
-/// Which thing a connection point belongs to.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Owner<'a> {
-    Pin(Id, &'a str, u32),
-    Label(Id),
-    Port(Id),
-}
-
-/// One point a wire can connect to.
-struct Anchor<'a> {
-    owner: Owner<'a>,
-    page: Id,
-    net: Option<Id>,
-    at: Point,
-}
-
-/// Every pin, label and port of `p` as a connection point. `paged` also works
-/// out the page of each label, which costs a search.
-fn anchors(p: &Project, paged: bool) -> Vec<Anchor<'_>> {
-    let mut out = vec![];
-    for c in &p.components {
-        for pin in &c.pins {
-            let mut units: Vec<u32> = vec![pin.unit];
-            units.extend(pin.appearances.iter().map(|a| a.unit));
-            units.sort_unstable();
-            units.dedup();
-            for unit in units {
-                if let Some(at) = c.pin_world_position(&pin.number, Some(unit)) {
-                    out.push(Anchor {
-                        owner: Owner::Pin(c.id, &pin.number, unit),
-                        page: c.sheet,
-                        net: pin.net,
-                        at,
-                    });
-                }
-            }
-        }
-    }
-    for l in &p.labels {
-        if l.kind != "junction" && l.kind != "bus" {
-            out.push(Anchor {
-                owner: Owner::Label(l.id),
-                page: if paged { p.schematic_label_page(l) } else { 0 },
-                net: Some(l.net),
-                at: l.position,
-            });
-        }
-    }
-    for q in &p.ports {
-        out.push(Anchor {
-            owner: Owner::Port(q.id),
-            page: q.sheet,
-            net: Some(q.net),
-            at: q.position,
-        });
-    }
-    out
+    same_spot(a, b)
 }
 
 /// One pin or power symbol that changed place.
@@ -210,12 +158,6 @@ impl Project {
         let old = anchors(before, true);
         let now = anchors(self, false);
         let at_now = |owner: Owner<'_>| now.iter().find(|a| a.owner == owner);
-        let power = |id: Id| {
-            before
-                .labels
-                .iter()
-                .any(|l| l.id == id && l.kind == "power")
-        };
         let moves: Vec<(usize, Move)> = old
             .iter()
             .enumerate()
@@ -223,7 +165,7 @@ impl Project {
                 let is = at_now(was.owner)?;
                 let new_page = match was.owner {
                     Owner::Pin(..) => is.page,
-                    Owner::Label(id) if power(id) => was.page,
+                    Owner::Label(_) | Owner::Port(_) => was.page,
                     _ => return None,
                 };
                 let moved = was.at.distance(is.at) > 1e-6 || was.page != new_page;
@@ -262,10 +204,7 @@ impl Project {
                     return false;
                 };
                 self.wires.iter().any(|w| {
-                    let ends = [
-                        (w.from.component, &w.from.pin),
-                        (w.to.component, &w.to.pin),
-                    ];
+                    let ends = [(w.from.component, &w.from.pin), (w.to.component, &w.to.pin)];
                     ends.iter().any(|(e, p)| *e == mover && *p == mover_pin)
                         && ends.iter().any(|(e, p)| *e == c && *p == n)
                 })

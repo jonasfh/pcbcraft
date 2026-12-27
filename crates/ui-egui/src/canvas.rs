@@ -1594,6 +1594,14 @@ impl App {
                         .total_cmp(&b.position.distance(pos))
                 })
                 .map(|c| c.id)
+                .or_else(|| {
+                    use gestures::Hit;
+                    match self.hit_at(pos, zoom) {
+                        Hit::WireSegment(id, _) | Hit::Node(id, _) => Some(id),
+                        Hit::NetLabel(id) | Hit::Junction(id) | Hit::Port(id) => Some(id),
+                        _ => None,
+                    }
+                })
         } else {
             if let Some(f) = self
                 .project

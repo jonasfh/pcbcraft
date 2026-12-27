@@ -2925,6 +2925,17 @@ impl App {
         if id.is_some() {
             self.outline_ui.clear_pick();
         }
+        if let Some(id) = id {
+            if let Some(net) = self
+                .project
+                .drawn_wires
+                .iter()
+                .find(|w| w.id == id)
+                .and_then(|w| w.net)
+            {
+                self.highlight_net = Some(net);
+            }
+        }
         self.adopt_legacy_selection();
         self.load_properties();
     }

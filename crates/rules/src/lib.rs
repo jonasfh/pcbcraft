@@ -92,6 +92,8 @@ pub const CHECK_CODES: &[(&str, &str)] = &[
     ("unassigned_pin", "warning"),
     ("single_pin_net", "warning"),
     ("net_not_drawn", "warning"),
+    ("wire_loose_end", "error"),
+    ("pin_not_joined", "error"),
     ("pin_conflict", "error"),
     ("undriven_input", "warning"),
     ("power_not_driven", "warning"),
@@ -1477,6 +1479,15 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                 ),
             });
         }
+    }
+    for break_ in pcbcraft_doc::schematic_wiring_breaks(project) {
+        result.push(Finding {
+            code: break_.code,
+            severity: project.rule_severity(break_.code, "error"),
+            message: break_.message,
+            objects: break_.objects,
+            hint: break_.hint,
+        });
     }
     for net in &project.nets {
         let undriven_power = project.components.iter().any(|c| {
@@ -4084,6 +4095,43 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn erc_reports_loose_schematic_wiring_from_a_saved_break() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 10,
+            name: "3V3".into(),
+            ..Default::default()
+        });
+        p.components.push(library_ic(
+            1,
+            "R1",
+            vec![Pin {
+                number: "1".into(),
+                net: Some(10),
+                offset: Point::new(-5.08, 0.0),
+                unit: 1,
+                ..Default::default()
+            }],
+        )?);
+        p.drawn_wires.push(pcbcraft_doc::DrawnWire {
+            id: 5,
+            net: Some(10),
+            points: vec![Point::new(22.0, 0.5), Point::new(-4.5, 4.5)],
+        });
+        p.validate()?;
+        let codes: Vec<&str> = erc(&p).iter().map(|f| f.code).collect();
+        assert!(
+            codes.contains(&"wire_loose_end"),
+            "a wire end off the pin is reported: {codes:?}"
+        );
+        assert!(
+            codes.contains(&"pin_not_joined"),
+            "the pin with no visible join is reported: {codes:?}"
+        );
+        Ok(())
+    }
+
     fn a_single_pin_net_is_reported_once() -> Result<(), String> {
         let mut p = two_pins_one_net()?;
         p.components.truncate(1);

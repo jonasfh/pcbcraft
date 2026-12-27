@@ -14,7 +14,6 @@ mod artifacts;
 mod authoring;
 mod backdrill;
 mod bus_entry;
-mod follow;
 mod calc;
 pub mod collab;
 pub mod compliance_lists;
@@ -25,6 +24,7 @@ mod dry_run;
 mod finding_set;
 #[cfg(feature = "plugin-firmware-target")]
 mod firmware_plugin;
+mod follow;
 mod gerber_export;
 mod images;
 mod layer_shape;

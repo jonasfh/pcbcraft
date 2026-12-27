@@ -145,6 +145,9 @@ impl App {
             if let Some(g) = p.graphics.iter().find(|g| g.id == id) {
                 return bounds_of_points(&g.points);
             }
+            if let Some(w) = p.drawn_wires.iter().find(|w| w.id == id) {
+                return bounds_of_points(&w.points);
+            }
             return p
                 .labels
                 .iter()

@@ -19,7 +19,15 @@ use super::*;
 fn moves_parts(command: &str) -> bool {
     matches!(
         command,
-        "component.move" | "component.rotate" | "component.mirror" | "object.nudge"
+        "component.move"
+            | "component.rotate"
+            | "component.mirror"
+            | "object.nudge"
+            | "object.group_translate"
+            | "align.distribute"
+            | "object.snap"
+            | "label.move"
+            | "power_port.move"
     )
 }
 
@@ -194,9 +202,10 @@ mod tests {
 
     fn joins(points: &[Point], a: Point, b: Point) -> bool {
         let ends = [points.first().copied(), points.last().copied()];
-        [a, b]
-            .iter()
-            .all(|q| ends.iter().any(|e| e.is_some_and(|e| e.distance(*q) < 0.05)))
+        [a, b].iter().all(|q| {
+            ends.iter()
+                .any(|e| e.is_some_and(|e| e.distance(*q) < 0.05))
+        })
     }
 
     #[test]
