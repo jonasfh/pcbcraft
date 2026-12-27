@@ -59,6 +59,69 @@ fn key(key: egui::Key) -> egui::Event {
     }
 }
 
+/// Right edge of the app menu column; the Files tool bar sits farther right.
+const FILE_MENU_RIGHT: f32 = 280.0;
+
+/// Press a row of the top app bar menu (File, Edit, …), not the tool bar of the same name.
+fn tap_file_menu_item(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(), String> {
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let at = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(t) if t.galley.text() == label => {
+                let center = t.pos + t.galley.size() / 2.0;
+                (center.x < FILE_MENU_RIGHT
+                    && center.y >= App::APP_BAR_HEIGHT
+                    && center.y < TOOL_BAR_BOTTOM
+                    && shape.clip_rect.contains(center))
+                .then_some(center)
+            }
+            _ => None,
+        })
+        .next_back()
+        .ok_or_else(|| format!("{label} is not in the app menu"))?;
+    tap_at(ctx, app, at)
+}
+
+/// True when `value` is painted in the Files stat card whose caption is `caption`.
+fn card_shows_value(
+    ctx: &egui::Context,
+    app: &mut App,
+    caption: &str,
+    value: &str,
+) -> Result<bool, String> {
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let Some((cap_pos, cap_size)) = output.shapes.iter().find_map(|shape| {
+        if let egui::Shape::Text(t) = &shape.shape
+            && t.galley.text() == caption
+        {
+            Some((t.pos, t.galley.size()))
+        } else {
+            None
+        }
+    }) else {
+        return Ok(false);
+    };
+    let col_min_x = cap_pos.x - 8.0;
+    let col_max_x = cap_pos.x + cap_size.x + 240.0;
+    let row_min_y = cap_pos.y + cap_size.y - 2.0;
+    let row_max_y = cap_pos.y + 140.0;
+    Ok(output.shapes.iter().any(|shape| {
+        if let egui::Shape::Text(t) = &shape.shape
+            && t.galley.text() == value
+        {
+            let center = t.pos + t.galley.size() / 2.0;
+            return center.x >= col_min_x
+                && center.x <= col_max_x
+                && center.y >= row_min_y
+                && center.y <= row_max_y;
+        }
+        false
+    }))
+}
+
 #[test]
 fn a_newcomer_opens_files_and_sees_the_project_summary() -> Result<(), String> {
     let recents = IsolatedRecents::new()?;
@@ -628,10 +691,27 @@ fn a_newcomer_reads_the_four_counts_on_the_files_page() -> Result<(), String> {
     let nets = app.project.nets.len();
     assert!(parts > 0, "the sample design has parts to count");
     assert!(nets > 0, "the sample design has nets to count");
-    for count in [parts.to_string(), nets.to_string()] {
+    let (errors, warnings) = app.findings().counts().strip();
+    let checks = if app.checking() {
+        "…".to_owned()
+    } else if errors > 0 {
+        errors.to_string()
+    } else if warnings > 0 {
+        warnings.to_string()
+    } else {
+        "0".to_owned()
+    };
+    let view = crate::shape_preview::view_of(&app.project.board);
+    let corners = view.corners.to_string();
+    for (caption, value) in [
+        (t!("files.stat.parts"), parts.to_string()),
+        (t!("files.stat.nets"), nets.to_string()),
+        (t!("files.stat.checks"), checks),
+        (t!("files.card.shape"), corners),
+    ] {
         assert!(
-            paints_text_tall(&ctx, &mut app, &count)?,
-            "the Files page shows the count {count}"
+            card_shows_value(&ctx, &mut app, &caption, &value)?,
+            "the {caption} card shows {value}, not another number on the page"
         );
     }
     Ok(())
@@ -660,23 +740,43 @@ fn a_newcomer_runs_a_command_from_the_files_page_and_gets_the_menu_result() -> R
     let recents = IsolatedRecents::new()?;
     let (ctx, mut app, files) = files_tab(&recents)?;
     app.path = files[1].clone();
-    type_into(&ctx, &mut app, "textinput:Project name", "Renamed")?;
+    type_into(&ctx, &mut app, "textinput:Project name", "From toolbar")?;
     tap_strip(&ctx, &mut app, "button:Save")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let from_toolbar = app.message.clone();
     assert!(
-        from_toolbar.starts_with("Saved to"),
+        app.message.starts_with("Saved to"),
         "Save on the tool bar answers: {}",
-        from_toolbar
+        app.message
     );
-    type_into(&ctx, &mut app, "textinput:Project name", "Renamed again")?;
+    let revision_after_toolbar = app.revision;
+    type_into(&ctx, &mut app, "textinput:Project name", "From menu")?;
+    assert_ne!(
+        app.saved_revision,
+        Some(app.revision),
+        "the edit is unsaved before File > Save"
+    );
+    app.message.clear();
     authoring::tests::tap(&ctx, &mut app, "File")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Save")?;
+    tap_file_menu_item(&ctx, &mut app, "Save")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        app.message.starts_with("Saved to"),
+        "File > Save answers when the message was cleared: {}",
+        app.message
+    );
     assert_eq!(
-        app.message, from_toolbar,
-        "Save in the File menu matches the tool bar"
+        app.project.name, "From menu",
+        "the name from the menu save is on disk"
+    );
+    assert_eq!(
+        app.saved_revision,
+        Some(app.revision),
+        "File > Save records the revision"
+    );
+    assert!(
+        app.revision > revision_after_toolbar,
+        "the menu save kept the edit in the project"
     );
     Ok(())
 }
