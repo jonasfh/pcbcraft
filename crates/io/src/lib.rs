@@ -16751,12 +16751,13 @@ mod tests {
         Ok(hits.len())
     }
 
-    fn classify_npth_hits(
-        text: &str,
-    ) -> Result<(usize, usize, usize), String> {
+    fn classify_npth_hits(text: &str) -> Result<(usize, usize, usize), String> {
         let (tools, hits) = parse_excellon_drill(text)?;
         let diameter_mm = |tool: u32| -> Option<f64> {
-            tools.iter().find(|t| t.number == tool).map(|t| t.diameter_mm)
+            tools
+                .iter()
+                .find(|t| t.number == tool)
+                .map(|t| t.diameter_mm)
         };
         let mut board_hits = 0usize;
         let mut breakout_hits = 0usize;

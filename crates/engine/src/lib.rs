@@ -30628,7 +30628,10 @@ mod tests {
         let loaded: pcbcraft_doc::Project =
             serde_json::from_str(&saved).map_err(|e| Error::Invalid(e.to_string()))?;
         loaded.validate().map_err(Error::Invalid)?;
-        assert_eq!(loaded.panel, want, "serde round trip keeps every panel field");
+        assert_eq!(
+            loaded.panel, want,
+            "serde round trip keeps every panel field"
+        );
         Ok(())
     }
     #[test]
