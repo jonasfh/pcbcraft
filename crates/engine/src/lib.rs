@@ -2547,6 +2547,17 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
+            "plugins.approve",
+            "Approve one plugin at its current manifest hash so exports may run",
+            schema(
+                json!({
+                    "root":{"type":"string","minLength":1,"maxLength":4096},
+                    "plugin_id":{"type":"string","minLength":1,"maxLength":64}
+                }),
+                &["root", "plugin_id"],
+            ),
+        ),
+        (
             "plugins.export",
             "Render a plugin pin-map export template from the current design; optional directory writes the file without editing the project",
             schema(
@@ -3283,7 +3294,8 @@ impl Session {
         }
         if compliance_lists::command_is_host_only(id) {
             self.check_revision(expected)?;
-            let result = compliance_lists::run_host_command(id, &params).map_err(Error::Invalid)?;
+            let result = compliance_lists::run_host_command(&self.config, id, &params)
+                .map_err(Error::Invalid)?;
             return Ok(json!({"revision": self.revision, "result": result}));
         }
         if collab::join::handles(id) {
@@ -3308,7 +3320,7 @@ impl Session {
     /// What applying an interface profile would do to this design: the profile
     /// as `rules.profile_read` returns it, with the design untouched.
     pub fn profile_preview(&self, params: &Value) -> Result<Value, Error> {
-        profiles::profile_read(&self.project, params).map_err(Error::Invalid)
+        profiles::profile_read(&self.project, &self.config, params).map_err(Error::Invalid)
     }
     /// Run a read-only command against the current design without changing it
     /// or the undo history.
@@ -3365,8 +3377,12 @@ impl Session {
             let mut results = vec![];
             for command in commands {
                 results.push(
-                    compliance_lists::run_host_command(&command.command, &command.params)
-                        .map_err(Error::Invalid)?,
+                    compliance_lists::run_host_command(
+                        &self.config,
+                        &command.command,
+                        &command.params,
+                    )
+                    .map_err(Error::Invalid)?,
                 );
             }
             return Ok(json!({"revision": self.revision, "results": results}));
@@ -10074,8 +10090,10 @@ fn command_never_edits(command: &str) -> bool {
     matches!(
         command,
         "library.export"
+            | "library.footprint.export_body_step"
             | "selection.copy_text"
             | "plugins.export"
+            | "plugins.approve"
             | "pinmap.export"
             | "pinmap.check"
             | "plugins.list"
@@ -12147,6 +12165,7 @@ fn run_command(
         | "rules.profile_read"
         | "rules.profile_apply"
         | "plugins.list"
+        | "plugins.approve"
         | "plugins.export"
         | "pinmap.export"
         | "pinmap.check"
@@ -21673,10 +21692,13 @@ fn run_command_part_17(
         }
         // rules.profile_list: lists built-in interface rule profiles.
         "rules.profile_list" => Ok(profiles::profile_list()),
-        "rules.profile_read" => profiles::profile_read(p, params).map_err(Error::Invalid),
+        "rules.profile_read" => profiles::profile_read(p, config, params).map_err(Error::Invalid),
         // rules.profile_apply: applies one interface rule profile by id or path.
-        "rules.profile_apply" => profiles::profile_apply(p, next, params).map_err(Error::Invalid),
+        "rules.profile_apply" => {
+            profiles::profile_apply(p, next, config, params).map_err(Error::Invalid)
+        }
         "plugins.list" => plugins::plugins_list(params).map_err(Error::Invalid),
+        "plugins.approve" => plugins::plugins_approve(params).map_err(Error::Invalid),
         "plugins.export" => plugins::plugins_export(p, params).map_err(Error::Invalid),
         "pinmap.export" => pin_map::pin_map_export(p, params).map_err(Error::Invalid),
         "pinmap.check" => pin_map::pin_map_check(p, params).map_err(Error::Invalid),
@@ -30623,23 +30645,25 @@ mod tests {
             "panel.set",
             json!({
                 "enabled": true,
-                "columns": 2,
+                "columns": 3,
                 "rows": 2,
-                "pitch_x": 60.0,
-                "pitch_y": 40.0,
-                "rail": 3.0,
-                "separation": "tab",
-                "tab_channel": 1.8
+                "pitch_x": 55.5,
+                "pitch_y": 12.25,
+                "rail": 4.0,
+                "separation": "v_score",
+                "tab_channel": 1.65
             }),
             None,
         )?;
+        let want = s.project.panel.clone();
         let saved = serde_json::to_string(&s.project).map_err(|e| Error::Invalid(e.to_string()))?;
         let loaded: pcbcraft_doc::Project =
             serde_json::from_str(&saved).map_err(|e| Error::Invalid(e.to_string()))?;
         loaded.validate().map_err(Error::Invalid)?;
-        assert!(loaded.panel.enabled);
-        assert_eq!(loaded.panel.columns, 2);
-        assert_eq!(loaded.panel.tab_channel, 1.8);
+        assert_eq!(
+            loaded.panel, want,
+            "serde round trip keeps every panel field"
+        );
         Ok(())
     }
     #[test]
