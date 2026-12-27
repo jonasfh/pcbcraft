@@ -764,6 +764,43 @@ fn window_stays_on_top_when_card_appears_late(
 }
 
 #[test]
+fn a_newcomer_finds_the_view_toggles_in_the_top_right_of_the_canvas() -> Result<(), String> {
+    let mut app = fresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Pcb);
+    let ctx = egui::Context::default();
+    settled(&ctx, &mut app);
+    let toggles = egui::Id::new("layout-view-toggles");
+    let canvas = app.canvas_rect;
+    let card = ctx
+        .memory(|m| m.area_rect(toggles))
+        .ok_or("the view toggles card should be on screen")?;
+    assert!(
+        canvas.contains_rect(card),
+        "the card should stay inside the layout canvas"
+    );
+    assert!(
+        card.center().x > canvas.center().x,
+        "the card should sit on the right side of the canvas, not the left"
+    );
+    app.change_tab(Tab::Board3d);
+    settled(&ctx, &mut app);
+    let canvas = app.canvas_rect;
+    let card = ctx
+        .memory(|m| m.area_rect(toggles))
+        .ok_or("the view toggles card should stay on screen in 3D")?;
+    assert!(
+        canvas.contains_rect(card),
+        "the card should stay inside the 3D canvas"
+    );
+    assert!(
+        card.center().x > canvas.center().x,
+        "the card should stay on the right in 3D"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_sees_menus_and_windows_over_the_view_toggles() -> Result<(), String> {
     let mut app = fresh();
     app.tool_call("sample_design", json!({}));
