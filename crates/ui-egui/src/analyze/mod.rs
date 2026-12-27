@@ -362,8 +362,7 @@ impl App {
                             ui.separator();
                         }
                         for (name, enabled) in *set {
-                            let label =
-                                pcbcraft_text::lookup(&format!("analyze.tool.{name}"), &[]);
+                            let label = pcbcraft_text::lookup(&format!("analyze.tool.{name}"), &[]);
                             let tip_key = if *enabled {
                                 format!("analyze.tool.{name}.tip")
                             } else if checks {

@@ -482,7 +482,7 @@ const NARROW_TOOLBAR: Vec2 = Vec2::new(320.0, 640.0);
 /// The fixed tool bar panel under the tab nav on the Analyze tab.
 fn analyze_tool_bar(ctx: &egui::Context) -> Result<Rect, String> {
     ctx.memory(|m| m.area_rect(egui::Id::new("tool-bar")))
-        .ok_or("the Analyze tool bar should be on screen")
+        .ok_or_else(|| "the Analyze tool bar should be on screen".to_string())
 }
 
 fn settled_narrow(ctx: &egui::Context, app: &mut App) {
@@ -581,7 +581,8 @@ fn reach_toolbar_button(
 }
 
 #[test]
-fn a_newcomer_reaches_the_last_analyze_toolbar_button_at_three_twenty_points() -> Result<(), String> {
+fn a_newcomer_reaches_the_last_analyze_toolbar_button_at_three_twenty_points() -> Result<(), String>
+{
     let _tall = TallScope::enter();
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
