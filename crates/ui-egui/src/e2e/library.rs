@@ -831,6 +831,43 @@ fn a_newcomer_makes_a_qfn_from_its_datasheet_numbers() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_makes_an_msop_from_its_datasheet_numbers() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(
+        shared.clone(),
+        Preferences::default(),
+        None,
+        Some("footprint-editor"),
+    );
+    app.refresh();
+    let ctx = egui::Context::default();
+    authoring::tests::tap(&ctx, &mut app, "Generate footprint")?;
+    app.library.editor.wizard.family = "msop";
+    app.library.editor.wizard.name = "MSOP10_3X3".into();
+    app.library.editor.wizard.pitch = 0.5;
+    app.library.editor.wizard.pin_count = 10;
+    app.library.editor.wizard.body_length = 3.0;
+    app.library.editor.wizard.body_width = 3.0;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "10 pads")?,
+        "the preview counts the MSOP pads"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Create footprint")?;
+    authoring::tests::tap(&ctx, &mut app, "Save footprint to project library")?;
+    let session = shared.lock().map_err(|_| "session unavailable")?;
+    let saved = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "MSOP10_3X3")
+        .ok_or("the library does not hold the new MSOP footprint")?;
+    assert_eq!(saved.pads.len(), 10, "MSOP has one pad per pin");
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_sees_why_impossible_numbers_cannot_make_a_footprint() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(
