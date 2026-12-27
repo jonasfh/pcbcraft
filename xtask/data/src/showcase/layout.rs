@@ -9,7 +9,7 @@
 //! - Parts of one block share a rotation unless a pin order demands otherwise.
 //!
 //! # Dependencies
-//! - xtask/src/showcase/design.rs
+//! - xtask/data/src/showcase/design.rs
 //! - crates/ui-egui/src/canvas/board_labels.rs (runtime label layout; this audit is approximate)
 //!
 //! # Do not
