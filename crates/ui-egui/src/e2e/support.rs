@@ -162,6 +162,36 @@ pub(crate) fn painted_text_at(
     }
     Ok(None)
 }
+
+/// Center of the leftmost on-screen text shape whose label is exactly `word`.
+///
+/// Contract: crates/ui-egui/src/e2e/support.rs
+pub(crate) fn leftmost_painted_text_center(
+    ctx: &egui::Context,
+    app: &mut App,
+    word: &str,
+) -> Result<Option<egui::Pos2>, String> {
+    let mut best: Option<(f32, egui::Pos2)> = None;
+    for _ in 0..3 {
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape
+                && text.galley.text() == word
+            {
+                let center = text.pos + text.galley.size() / 2.0;
+                if !shape.clip_rect.contains(center) {
+                    continue;
+                }
+                match best {
+                    Some((x, _)) if text.pos.x >= x => {}
+                    _ => best = Some((text.pos.x, center)),
+                }
+            }
+        }
+    }
+    Ok(best.map(|(_, center)| center))
+}
+
 /// Default width of the left aside (`browser` panel) in the 1440 point test window.
 pub(crate) fn left_aside() -> f32 {
     aside::aside_widths(1440.0, false).left_default

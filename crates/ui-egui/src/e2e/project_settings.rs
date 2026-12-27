@@ -583,22 +583,12 @@ fn a_newcomer_lets_two_outputs_share_a_net() -> Result<(), String> {
         "reset brings the finding back: {back}"
     );
     let _tall = TallScope::enter();
-    let column =
-        painted_text_at(&ctx, &mut app, "Out")?.ok_or("the output column header is on screen")?;
-    hover_grid_tip(
-        &ctx,
-        &mut app,
-        column + egui::vec2(4.0, 4.0),
-        "fight each other",
-    )?;
-    let row =
-        painted_text_at(&ctx, &mut app, "Output")?.ok_or("the output row header is on screen")?;
-    hover_grid_tip(
-        &ctx,
-        &mut app,
-        row + egui::vec2(4.0, 4.0),
-        "drives a signal",
-    )?;
+    let column = leftmost_painted_text_center(&ctx, &mut app, "Out")?
+        .ok_or("the output column header is on screen")?;
+    hover_grid_tip(&ctx, &mut app, column, "fight each other")?;
+    let row = leftmost_painted_text_center(&ctx, &mut app, "Output")?
+        .ok_or("the output row header is on screen")?;
+    hover_grid_tip(&ctx, &mut app, row, "drives a signal")?;
     Ok(())
 }
 
