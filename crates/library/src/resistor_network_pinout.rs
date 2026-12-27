@@ -16,18 +16,23 @@ use crate::{FootprintDefinition, SymbolDefinition};
 /// Four isolated resistors or one common pin with four branches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetworkStyle {
+    /// Each resistor has its own two terminals.
     Isolated,
+    /// Four resistors share one common terminal.
     CommonPin,
 }
 
 /// Footprint families the resistor network generator knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetworkPackage {
+    /// Eight pin single in line package.
     Sip8,
+    /// Five pin single in line package.
     Sip5,
 }
 
 impl NetworkPackage {
+    /// Stable token in generated names and descriptions.
     pub fn token(self) -> &'static str {
         match self {
             Self::Sip8 => "SIP-8",
@@ -35,6 +40,7 @@ impl NetworkPackage {
         }
     }
 
+    /// Number of footprint pads for this package.
     pub fn pad_count(self) -> u32 {
         match self {
             Self::Sip8 => 8,
@@ -54,17 +60,26 @@ pub fn package_for_style(style: NetworkStyle) -> NetworkPackage {
 /// One schematic terminal on an isolated four-resistor network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum IsolatedTerminal {
+    /// First end of resistor 1.
     R1A,
+    /// Second end of resistor 1.
     R1B,
+    /// First end of resistor 2.
     R2A,
+    /// Second end of resistor 2.
     R2B,
+    /// First end of resistor 3.
     R3A,
+    /// Second end of resistor 3.
     R3B,
+    /// First end of resistor 4.
     R4A,
+    /// Second end of resistor 4.
     R4B,
 }
 
 impl IsolatedTerminal {
+    /// The short label shown on the symbol pin.
     pub fn label(self) -> &'static str {
         match self {
             Self::R1A => "R1A",
@@ -78,6 +93,7 @@ impl IsolatedTerminal {
         }
     }
 
+    /// Every terminal in a fixed order for geometry checks.
     pub const ALL: [Self; 8] = [
         Self::R1A,
         Self::R1B,
@@ -93,14 +109,20 @@ impl IsolatedTerminal {
 /// One schematic terminal on a bussed four-resistor network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BussedTerminal {
+    /// Shared pin for all four resistors.
     Common,
+    /// Free end of resistor 1.
     R1,
+    /// Free end of resistor 2.
     R2,
+    /// Free end of resistor 3.
     R3,
+    /// Free end of resistor 4.
     R4,
 }
 
 impl BussedTerminal {
+    /// The short label shown on the symbol pin.
     pub fn label(self) -> &'static str {
         match self {
             Self::Common => "COM",
@@ -111,18 +133,23 @@ impl BussedTerminal {
         }
     }
 
+    /// Every terminal in a fixed order for geometry checks.
     pub const ALL: [Self; 5] = [Self::Common, Self::R1, Self::R2, Self::R3, Self::R4];
 }
 
 /// A named isolated network pinout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IsolatedPinout {
+    /// Stable id for presets and generated names.
     pub id: &'static str,
+    /// Plain sentence for the Library form.
     pub label: &'static str,
+    /// Footprint pad for each terminal in [`IsolatedTerminal::ALL`] order.
     pub pads: [u32; 8],
 }
 
 impl IsolatedPinout {
+    /// Footprint pad number for one terminal.
     pub fn pad_for(self, terminal: IsolatedTerminal) -> u32 {
         let idx = match terminal {
             IsolatedTerminal::R1A => 0,
@@ -137,12 +164,14 @@ impl IsolatedPinout {
         self.pads[idx]
     }
 
+    /// Which terminal sits on a pad when it is 1 to 8.
     pub fn terminal_on_pad(self, pad: u32) -> Option<IsolatedTerminal> {
         IsolatedTerminal::ALL
             .into_iter()
             .find(|t| self.pad_for(*t) == pad)
     }
 
+    /// True when pads 1 to 8 are used exactly once.
     pub fn is_valid(self) -> bool {
         let mut seen = std::collections::BTreeSet::new();
         self.pads
@@ -168,6 +197,7 @@ pub fn isolated_pinouts() -> &'static [IsolatedPinout] {
     &[ISO_ADJACENT, ISO_SPLIT]
 }
 
+/// Look up a preset isolated pinout by its stable id.
 pub fn isolated_pinout_by_id(id: &str) -> Option<IsolatedPinout> {
     isolated_pinouts().iter().copied().find(|p| p.id == id)
 }
@@ -175,16 +205,24 @@ pub fn isolated_pinout_by_id(id: &str) -> Option<IsolatedPinout> {
 /// A named bussed network pinout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BussedPinout {
+    /// Stable id for presets and generated names.
     pub id: &'static str,
+    /// Plain sentence for the Library form.
     pub label: &'static str,
+    /// Footprint pad number for the common terminal.
     pub common_pad: u32,
+    /// Footprint pad number for resistor 1.
     pub r1_pad: u32,
+    /// Footprint pad number for resistor 2.
     pub r2_pad: u32,
+    /// Footprint pad number for resistor 3.
     pub r3_pad: u32,
+    /// Footprint pad number for resistor 4.
     pub r4_pad: u32,
 }
 
 impl BussedPinout {
+    /// Footprint pad number for one terminal.
     pub fn pad_for(self, terminal: BussedTerminal) -> u32 {
         match terminal {
             BussedTerminal::Common => self.common_pad,
@@ -195,12 +233,14 @@ impl BussedPinout {
         }
     }
 
+    /// Which terminal sits on a pad when it is 1 to 5.
     pub fn terminal_on_pad(self, pad: u32) -> Option<BussedTerminal> {
         BussedTerminal::ALL
             .into_iter()
             .find(|t| self.pad_for(*t) == pad)
     }
 
+    /// True when pads 1 to 5 are used exactly once.
     pub fn is_valid(self) -> bool {
         let pads = [
             self.common_pad,
@@ -239,6 +279,7 @@ pub fn bussed_pinouts() -> &'static [BussedPinout] {
     &[BUS_COM1, BUS_COM5]
 }
 
+/// Look up a preset bussed pinout by its stable id.
 pub fn bussed_pinout_by_id(id: &str) -> Option<BussedPinout> {
     bussed_pinouts().iter().copied().find(|p| p.id == id)
 }
@@ -310,10 +351,7 @@ pub fn validate_isolated_geometry(
     if findings.is_empty() {
         Ok(())
     } else {
-        Err(findings
-            .first()
-            .map(|f| f.message.clone())
-            .unwrap_or_else(|| "pin to pad map is invalid".into()))
+        Err(findings[0].message.clone())
     }
 }
 
@@ -334,10 +372,7 @@ pub fn validate_bussed_geometry(
     if findings.is_empty() {
         Ok(())
     } else {
-        Err(findings
-            .first()
-            .map(|f| f.message.clone())
-            .unwrap_or_else(|| "pin to pad map is invalid".into()))
+        Err(findings[0].message.clone())
     }
 }
 

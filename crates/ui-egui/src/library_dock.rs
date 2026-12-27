@@ -301,7 +301,9 @@ impl Entry {
     fn has_footprint(&self) -> bool {
         match self {
             Entry::Part(card) => card_has_footprint(card),
-            Entry::Series(_) | Entry::Generator(_) | Entry::ResistorNetworkGenerator
+            Entry::Series(_)
+            | Entry::Generator(_)
+            | Entry::ResistorNetworkGenerator
             | Entry::BridgeGenerator => true,
         }
     }

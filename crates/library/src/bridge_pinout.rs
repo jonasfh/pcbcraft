@@ -16,11 +16,14 @@ use crate::{FootprintDefinition, SymbolDefinition};
 /// Footprint families the bridge generator knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BridgePackage {
+    /// Through-hole DIP, 2.54 mm pitch.
     Dip4,
+    /// Surface-mount SOIC, 1.27 mm pitch.
     Soic4,
 }
 
 impl BridgePackage {
+    /// Stable token in generated names and descriptions.
     pub fn token(self) -> &'static str {
         match self {
             Self::Dip4 => "DIP-4",
@@ -32,13 +35,18 @@ impl BridgePackage {
 /// One schematic terminal on a four pin bridge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BridgeTerminal {
+    /// DC positive output.
     Plus,
+    /// DC negative output.
     Minus,
+    /// First AC input.
     AcA,
+    /// Second AC input.
     AcB,
 }
 
 impl BridgeTerminal {
+    /// The short label shown on the symbol pin.
     pub fn label(self) -> &'static str {
         match self {
             Self::Plus => "+",
@@ -48,21 +56,29 @@ impl BridgeTerminal {
         }
     }
 
+    /// Every terminal in a fixed order for geometry checks.
     pub const ALL: [Self; 4] = [Self::Plus, Self::Minus, Self::AcA, Self::AcB];
 }
 
 /// A named bridge pinout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BridgePinout {
+    /// Stable id for presets and generated names.
     pub id: &'static str,
+    /// Plain sentence for the Library form.
     pub label: &'static str,
+    /// Footprint pad number for the positive terminal.
     pub plus_pad: u32,
+    /// Footprint pad number for the negative terminal.
     pub minus_pad: u32,
+    /// Footprint pad number for the first AC terminal.
     pub ac_a_pad: u32,
+    /// Footprint pad number for the second AC terminal.
     pub ac_b_pad: u32,
 }
 
 impl BridgePinout {
+    /// Footprint pad number for one terminal.
     pub fn pad_for(self, terminal: BridgeTerminal) -> u32 {
         match terminal {
             BridgeTerminal::Plus => self.plus_pad,
@@ -72,12 +88,14 @@ impl BridgePinout {
         }
     }
 
+    /// Which terminal sits on a pad when it is 1 to 4.
     pub fn terminal_on_pad(self, pad: u32) -> Option<BridgeTerminal> {
         BridgeTerminal::ALL
             .into_iter()
             .find(|t| self.pad_for(*t) == pad)
     }
 
+    /// True when pads 1 to 4 are used exactly once.
     pub fn is_valid(self) -> bool {
         let pads = [self.plus_pad, self.minus_pad, self.ac_a_pad, self.ac_b_pad];
         pads.iter().all(|&p| (1..=4).contains(&p))
@@ -131,6 +149,7 @@ pub fn bridge_pinouts() -> &'static [BridgePinout] {
     ]
 }
 
+/// Look up a preset pinout by its stable id.
 pub fn bridge_pinout_by_id(id: &str) -> Option<BridgePinout> {
     bridge_pinouts().iter().copied().find(|p| p.id == id)
 }
@@ -177,10 +196,7 @@ pub fn validate_bridge_geometry(
     if findings.is_empty() {
         Ok(())
     } else {
-        Err(findings
-            .first()
-            .map(|f| f.message.clone())
-            .unwrap_or_else(|| "pin to pad map is invalid".into()))
+        Err(findings[0].message.clone())
     }
 }
 

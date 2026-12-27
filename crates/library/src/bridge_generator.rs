@@ -22,19 +22,28 @@ use std::collections::BTreeMap;
 /// Electrical ratings entered on the form.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BridgeRatings {
+    /// Peak reverse voltage in volts.
     pub vrrm_v: f64,
+    /// Average forward current in amperes.
     pub if_a: f64,
 }
 
 /// A generated generic bridge rectifier.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeneratedBridge {
+    /// Project-library name and generic catalog label.
     pub catalog_name: String,
+    /// Land pattern for DIP-4 or SOIC-4.
     pub footprint: FootprintDefinition,
+    /// Symbol whose pins match the footprint pads.
     pub symbol: SymbolDefinition,
+    /// DIP or SOIC package family.
     pub package: BridgePackage,
+    /// Named terminal-to-pad mapping used for this part.
     pub pinout: BridgePinout,
+    /// Ratings copied from the form without guessing.
     pub ratings: BridgeRatings,
+    /// Closed parameter keys for the part record.
     pub parameters: BTreeMap<String, String>,
 }
 
@@ -96,9 +105,7 @@ fn parameters_map(ratings: &BridgeRatings) -> BTreeMap<String, String> {
 
 fn trim_num(v: f64) -> String {
     let text = format!("{v:.6}");
-    text.trim_end_matches('0')
-        .trim_end_matches('.')
-        .to_owned()
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 /// Value text for the schematic.
@@ -111,6 +118,10 @@ pub fn bridge_value_text(ratings: &BridgeRatings) -> String {
 }
 
 /// Build footprint, symbol and metadata for one configuration.
+///
+/// # Rules
+/// - Pinout must use pads 1 to 4 exactly once.
+/// - Returns a plain sentence when ratings or the map are out of range.
 pub fn generate_bridge(
     package: BridgePackage,
     pinout: BridgePinout,
@@ -158,14 +169,17 @@ mod tests {
     use crate::bridge_pinout::{bridge_pinouts, validate_bridge_geometry};
 
     #[test]
-    fn a_bad_voltage_is_refused() {
+    fn a_bad_voltage_is_refused() -> Result<(), String> {
         let pinout = bridge_pinouts()[0];
         let ratings = BridgeRatings {
             vrrm_v: 0.0,
             if_a: 1.0,
         };
-        let err = generate_bridge(BridgePackage::Dip4, pinout, &ratings).expect_err("zero volts");
-        assert!(err.contains("reverse voltage"));
+        match generate_bridge(BridgePackage::Dip4, pinout, &ratings) {
+            Err(err) if err.contains("reverse voltage") => Ok(()),
+            Err(err) => Err(format!("unexpected error: {err}")),
+            Ok(_) => Err("expected zero volts to be refused".into()),
+        }
     }
 
     #[test]

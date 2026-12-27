@@ -943,12 +943,11 @@ pub mod resistor_network_generator;
 pub mod resistor_network_pinout;
 #[cfg(feature = "vendor-integrations")]
 pub mod vendor_integrations;
-pub use bridge_generator::{
-    BridgeRatings, GeneratedBridge, bridge_value_text, generate_bridge,
-};
+pub use bridge_generator::{BridgeRatings, GeneratedBridge, bridge_value_text, generate_bridge};
 pub use bridge_pinout::{
-    BridgePackage, BridgePinout, BridgeTerminal, apply_terminal_names as apply_bridge_terminal_names,
-    bridge_pinout_by_id, bridge_pinouts, validate_bridge_geometry,
+    BridgePackage, BridgePinout, BridgeTerminal,
+    apply_terminal_names as apply_bridge_terminal_names, bridge_pinout_by_id, bridge_pinouts,
+    validate_bridge_geometry,
 };
 pub use passive_generator::{GeneratedPassive, generate_passive};
 pub use resistor_network_generator::{

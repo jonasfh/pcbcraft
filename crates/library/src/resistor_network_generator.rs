@@ -25,27 +25,39 @@ use std::collections::BTreeMap;
 /// Electrical ratings entered on the form.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NetworkRatings {
+    /// Resistance shared by all four elements, in ohms.
     pub resistance_ohms: f64,
+    /// Tolerance as an integer percent from 1 to 20.
     pub tolerance_pct: u8,
+    /// Per-element power rating in watts.
     pub power_w: f64,
 }
 
 /// Unified pinout choice for generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetworkPinoutChoice {
+    /// Eight pin isolated mapping.
     Isolated(IsolatedPinout),
+    /// Five pin bussed mapping.
     Bussed(BussedPinout),
 }
 
 /// A generated generic resistor network.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeneratedResistorNetwork {
+    /// Project-library name and generic catalog label.
     pub catalog_name: String,
+    /// Land pattern for the chosen SIP package.
     pub footprint: FootprintDefinition,
+    /// Symbol whose pins match the footprint pads.
     pub symbol: SymbolDefinition,
+    /// Isolated or common-pin layout.
     pub style: NetworkStyle,
+    /// SIP-8 or SIP-5 footprint family.
     pub package: NetworkPackage,
+    /// Ratings copied from the form without guessing.
     pub ratings: NetworkRatings,
+    /// Closed parameter keys for the part record.
     pub parameters: BTreeMap<String, String>,
 }
 
@@ -95,9 +107,7 @@ fn parameters_map(ratings: &NetworkRatings) -> BTreeMap<String, String> {
 
 fn trim_num(v: f64) -> String {
     let text = format!("{v:.6}");
-    text.trim_end_matches('0')
-        .trim_end_matches('.')
-        .to_owned()
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 /// Value text for the schematic.
@@ -150,6 +160,13 @@ fn ensure_pinout_valid(choice: NetworkPinoutChoice) -> Result<(), String> {
 }
 
 /// Build footprint, symbol and metadata for one configuration.
+///
+/// # Rules
+/// - Style must match the pinout variant.
+/// - Returns a plain sentence when ratings or the map are out of range.
+///
+/// # Do not
+/// - Call with a mismatched style and pinout choice.
 pub fn generate_resistor_network(
     style: NetworkStyle,
     choice: NetworkPinoutChoice,

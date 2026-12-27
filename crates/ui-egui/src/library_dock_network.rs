@@ -313,8 +313,7 @@ impl App {
                 match state.style {
                     NetworkStyle::Isolated => {
                         for preset in isolated_pinouts() {
-                            let tip =
-                                t!("library.dock.network.pinout.tip", name = preset.label);
+                            let tip = t!("library.dock.network.pinout.tip", name = preset.label);
                             let on = state.isolated_preset == Some(preset.id);
                             if chip(ui, preset.label, &tip, on) {
                                 state.set_isolated_preset(preset.id);
@@ -323,8 +322,7 @@ impl App {
                     }
                     NetworkStyle::CommonPin => {
                         for preset in bussed_pinouts() {
-                            let tip =
-                                t!("library.dock.network.pinout.tip", name = preset.label);
+                            let tip = t!("library.dock.network.pinout.tip", name = preset.label);
                             let on = state.bussed_preset == Some(preset.id);
                             if chip(ui, preset.label, &tip, on) {
                                 state.set_bussed_preset(preset.id);
@@ -480,7 +478,9 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(fonts::caption(t!("library.dock.bridge.if")).color(muted));
                 ui.add(crate::number_entry::localized_active(
-                    egui::DragValue::new(&mut state.if_a).speed(0.1).range(0.0..=100.0),
+                    egui::DragValue::new(&mut state.if_a)
+                        .speed(0.1)
+                        .range(0.0..=100.0),
                     2,
                 ));
             });
@@ -549,7 +549,11 @@ impl App {
         }
     }
 
-    fn dock_bridge_place_buttons(&mut self, ui: &mut egui::Ui, made: Result<GeneratedBridge, String>) {
+    fn dock_bridge_place_buttons(
+        &mut self,
+        ui: &mut egui::Ui,
+        made: Result<GeneratedBridge, String>,
+    ) {
         let ready = made.is_ok();
         let target = if self.tab == Tab::Pcb {
             "board"
