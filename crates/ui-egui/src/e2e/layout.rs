@@ -799,34 +799,27 @@ fn decoupling_placement_session() -> Result<(pcbcraft_engine::Session, u64, u64)
             .as_u64()
             .ok_or_else(|| "command returned no id".into())
     };
-    let u1 = id(
-        &s.execute(
+    let u1 = id(&s
+        .execute(
             "component.add",
             json!({"kind":"resistor","reference":"U1","value":"MCU","position":{"x":10,"y":10}}),
             None,
         )
-        .map_err(|e| e.to_string())?,
-    )?;
-    let c1 = id(
-        &s.execute(
+        .map_err(|e| e.to_string())?)?;
+    let c1 = id(&s
+        .execute(
             "component.add",
             json!({"kind":"capacitor","reference":"C1","value":"100n","position":{"x":40,"y":10}}),
             None,
         )
-        .map_err(|e| e.to_string())?,
-    )?;
-    let vcc = id(
-        &s.execute("net.create", json!({"name":"VCC"}), None)
-            .map_err(|e| e.to_string())?,
-    )?;
-    let gnd = id(
-        &s.execute("net.create", json!({"name":"GND"}), None)
-            .map_err(|e| e.to_string())?,
-    )?;
-    for (net, a, ap, b, bp) in [
-        (vcc, u1, "1", c1, "1"),
-        (gnd, c1, "2", u1, "1"),
-    ] {
+        .map_err(|e| e.to_string())?)?;
+    let vcc = id(&s
+        .execute("net.create", json!({"name":"VCC"}), None)
+        .map_err(|e| e.to_string())?)?;
+    let gnd = id(&s
+        .execute("net.create", json!({"name":"GND"}), None)
+        .map_err(|e| e.to_string())?)?;
+    for (net, a, ap, b, bp) in [(vcc, u1, "1", c1, "1"), (gnd, c1, "2", u1, "1")] {
         s.execute(
             "wire.connect",
             json!({"net":net,"from":{"component":a,"pin":ap},"to":{"component":b,"pin":bp}}),

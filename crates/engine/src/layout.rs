@@ -37,9 +37,7 @@ pub const MAX_CANDIDATES: usize = 16;
 
 /// True for the layout read commands.
 pub(super) fn handles(command: &str) -> bool {
-    command == "layout.report"
-        || command == "layout.place_suggest"
-        || command == "layout.rules_for"
+    command == "layout.report" || command == "layout.place_suggest" || command == "layout.rules_for"
 }
 
 /// True for layout commands that mutate the design.

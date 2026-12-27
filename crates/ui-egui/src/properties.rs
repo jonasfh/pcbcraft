@@ -296,10 +296,7 @@ impl App {
                     }
                 }
                 if on_board {
-                    let component_id = footprint
-                        .as_ref()
-                        .map(|f| f.component)
-                        .unwrap_or(id);
+                    let component_id = footprint.as_ref().map(|f| f.component).unwrap_or(id);
                     if secondary_button(
                         ui,
                         None,

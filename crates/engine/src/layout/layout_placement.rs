@@ -99,10 +99,7 @@ fn shared_nets(a: &Component, b: &Component) -> Vec<Id> {
     out
 }
 
-fn anchor_pin_on_net<'a>(
-    anchor: &'a Component,
-    net: Id,
-) -> Result<&'a pcbcraft_doc::Pin, Error> {
+fn anchor_pin_on_net<'a>(anchor: &'a Component, net: Id) -> Result<&'a pcbcraft_doc::Pin, Error> {
     anchor
         .pins
         .iter()
@@ -115,12 +112,7 @@ fn anchor_pin_on_net<'a>(
         })
 }
 
-fn net_hpwl_with_satellite_at(
-    p: &Project,
-    net: Id,
-    satellite: Id,
-    centre: Point,
-) -> f64 {
+fn net_hpwl_with_satellite_at(p: &Project, net: Id, satellite: Id, centre: Point) -> f64 {
     let Some(sat_fp) = p.board.footprints.iter().find(|f| f.component == satellite) else {
         return f64::INFINITY;
     };
@@ -168,7 +160,11 @@ fn decoupling_anchor_id(p: &Project, satellite: Id) -> Result<Id, Error> {
         if other.id == satellite {
             continue;
         }
-        if !other.pins.iter().any(|pin| pin.electrical_type == "power_in") {
+        if !other
+            .pins
+            .iter()
+            .any(|pin| pin.electrical_type == "power_in")
+        {
             continue;
         }
         if shared_nets(sat, other).is_empty() {
@@ -478,16 +474,13 @@ fn edge_candidates(p: &Project, satellite: Id) -> Result<Vec<Value>, Error> {
         ));
     }
     candidates.sort_by(|a, b| {
-        a["edge"]
-            .as_str()
-            .cmp(&b["edge"].as_str())
-            .then_with(|| {
-                a["position"]["x"]
-                    .as_f64()
-                    .unwrap_or(0.0)
-                    .partial_cmp(&b["position"]["x"].as_f64().unwrap_or(0.0))
-                    .unwrap_or(Ordering::Equal)
-            })
+        a["edge"].as_str().cmp(&b["edge"].as_str()).then_with(|| {
+            a["position"]["x"]
+                .as_f64()
+                .unwrap_or(0.0)
+                .partial_cmp(&b["position"]["x"].as_f64().unwrap_or(0.0))
+                .unwrap_or(Ordering::Equal)
+        })
     });
     candidates.truncate(MAX_CANDIDATES);
     Ok(candidates)
@@ -502,14 +495,14 @@ pub(super) fn infer_rule_for_component(
         .ok_or_else(|| Error::Invalid(format!("no component with id {satellite}")))?;
     component_footprint(p, satellite)?;
     if sat.kind == "capacitor" {
-        return Ok((PlacementRule::Decoupling, None, p.decoupling.max_distance_mm));
+        return Ok((
+            PlacementRule::Decoupling,
+            None,
+            p.decoupling.max_distance_mm,
+        ));
     }
     if is_crystal_kind(&sat.kind) {
-        return Ok((
-            PlacementRule::Crystal,
-            None,
-            CRYSTAL_MAX_DISTANCE_MM,
-        ));
+        return Ok((PlacementRule::Crystal, None, CRYSTAL_MAX_DISTANCE_MM));
     }
     if is_tvs(sat) {
         return Ok((PlacementRule::Esd, None, p.esd_max_distance_mm));
@@ -540,7 +533,11 @@ pub(super) fn rules_for(p: &Project, params: &Value) -> Result<Value, Error> {
                 if other.id == a.component {
                     continue;
                 }
-                if !other.pins.iter().any(|pin| pin.electrical_type == "power_in") {
+                if !other
+                    .pins
+                    .iter()
+                    .any(|pin| pin.electrical_type == "power_in")
+                {
                     continue;
                 }
                 if shared_nets(sat, other).is_empty() {
@@ -599,10 +596,7 @@ pub(super) fn rules_for(p: &Project, params: &Value) -> Result<Value, Error> {
     }
 }
 
-pub(super) fn suggest(
-    p: &Project,
-    params: &Value,
-) -> Result<Value, Error> {
+pub(super) fn suggest(p: &Project, params: &Value) -> Result<Value, Error> {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Params {

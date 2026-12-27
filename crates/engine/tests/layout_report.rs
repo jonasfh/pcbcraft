@@ -817,11 +817,7 @@ fn place_apply_refuses_when_revision_changed() -> Result<(), Error> {
     place(&mut s, c1, 20.0, 10.0)?;
     let rev = s.revision;
     let pos = json!({"x": 12.0, "y": 10.0});
-    s.execute(
-        "net.create",
-        json!({"name":"SPARE"}),
-        None,
-    )?;
+    s.execute("net.create", json!({"name":"SPARE"}), None)?;
     let result = s.execute(
         "layout.place_apply",
         json!({"component": c1, "position": pos}),
@@ -839,9 +835,7 @@ fn layout_rules_for_names_decoupling_anchor() -> Result<(), Error> {
     let (mut s, u1, c1, _) = board()?;
     place(&mut s, u1, 10.0, 10.0)?;
     place(&mut s, c1, 20.0, 10.0)?;
-    let r = s
-        .execute("layout.rules_for", json!({"component": c1}), None)?["result"]
-        .clone();
+    let r = s.execute("layout.rules_for", json!({"component": c1}), None)?["result"].clone();
     assert_eq!(r["rule"], json!("decoupling"));
     assert_eq!(r["anchor"], json!(u1));
     Ok(())
@@ -885,8 +879,13 @@ fn crystal_placement_returns_candidates_within_limit() -> Result<(), Error> {
     )?["result"]
         .clone();
     assert_eq!(r["rule"], json!("crystal"));
-    let limit = r["max_distance_mm"].as_f64().ok_or(Error::Invalid("no limit".into()))?;
-    for cand in r["candidates"].as_array().ok_or(Error::Invalid("no list".into()))? {
+    let limit = r["max_distance_mm"]
+        .as_f64()
+        .ok_or(Error::Invalid("no limit".into()))?;
+    for cand in r["candidates"]
+        .as_array()
+        .ok_or(Error::Invalid("no list".into()))?
+    {
         let dist = cand["distance_mm"]
             .as_f64()
             .ok_or(Error::Invalid("no distance".into()))?;
