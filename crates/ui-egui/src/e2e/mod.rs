@@ -83,6 +83,7 @@ mod preferences;
 mod probes;
 mod project_settings;
 mod route_drag;
+mod rename_part;
 mod rules;
 mod rules_dialog;
 mod samtec_cards;
