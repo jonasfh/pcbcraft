@@ -215,8 +215,9 @@ pcbcraft-cli tool library.search --args '{"path":"/usr/share/kicad/symbols/Devic
 
 ## Fabrication and output jobs
 
-`gerber.export` writes front and back copper, outline and Excellon drill into a
-directory without editing the project. `output_job.add` records a named recipe
+`gerber.export` writes the full fabrication Gerber set (copper, mask, paste, silk,
+outline, drill map, split plated and unplated Excellon, readme) into a directory
+without editing the project. `output_job.add` records a named recipe
 (listing export kinds such as `gerbers`, `netlist`, `bom`, `placement`, `dxf`,
 `panel`, `layer_plots`, `conformal_coat` and `raster`). `output_job.run` writes every file in that
 recipe into one folder after layout changes. Drawn silk, mask and machine layers
