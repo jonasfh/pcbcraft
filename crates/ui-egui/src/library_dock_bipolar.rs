@@ -334,8 +334,9 @@ mod tests {
     fn changing_a_pad_clears_the_preset_selection() -> Result<(), String> {
         let mut state = BipolarState::default();
         state.start(BipolarPolarity::Npn);
-        state.set_terminal_pad(BjtTerminal::Base, 3);
+        state.set_terminal_pad(BjtTerminal::Base, 2);
         assert!(state.preset_id.is_none());
+        state.set_terminal_pad(BjtTerminal::Emitter, 1);
         state.make(BipolarPolarity::Npn)?;
         Ok(())
     }

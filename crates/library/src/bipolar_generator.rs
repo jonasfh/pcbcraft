@@ -96,12 +96,23 @@ fn land_family(package: BipolarPackage) -> &'static str {
     }
 }
 
+fn pinout_catalog_token(pinout: BjtPinout) -> String {
+    if pinout.id == "custom" {
+        format!(
+            "b{}e{}c{}",
+            pinout.base_pad, pinout.emitter_pad, pinout.collector_pad
+        )
+    } else {
+        pinout.id.to_owned()
+    }
+}
+
 fn catalog_name(polarity: BipolarPolarity, package: BipolarPackage, pinout: BjtPinout) -> String {
     format!(
         "GEN-{}-{}-{}",
         polarity.token(),
         package.token().replace('-', ""),
-        pinout.id
+        pinout_catalog_token(pinout)
     )
 }
 
@@ -232,6 +243,41 @@ mod tests {
                 .collect();
             return Err(format!(
                 "SOT-23 must place pads on two rows, not one; pads sit at {coords:?}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn two_custom_pinouts_get_distinct_catalog_names() -> Result<(), String> {
+        let ratings = BipolarRatings {
+            vceo_v: 40.0,
+            ic_a: 0.2,
+            gain: 100.0,
+        };
+        let bec = BjtPinout {
+            id: "custom",
+            label: "custom",
+            base_pad: 1,
+            emitter_pad: 2,
+            collector_pad: 3,
+        };
+        let cbe = BjtPinout {
+            id: "custom",
+            label: "custom",
+            base_pad: 2,
+            emitter_pad: 3,
+            collector_pad: 1,
+        };
+        let first = generate_bipolar(BipolarPolarity::Npn, BipolarPackage::Sot23, bec, &ratings)?;
+        let second = generate_bipolar(BipolarPolarity::Npn, BipolarPackage::Sot23, cbe, &ratings)?;
+        if first.catalog_name == second.catalog_name {
+            return Err("two different custom pad maps must not share one catalog name".into());
+        }
+        if !first.catalog_name.contains("b1e2c3") || !second.catalog_name.contains("b2e3c1") {
+            return Err(format!(
+                "custom names must encode pad numbers; got {} and {}",
+                first.catalog_name, second.catalog_name
             ));
         }
         Ok(())
