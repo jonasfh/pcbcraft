@@ -1503,12 +1503,29 @@ pub(super) fn run(
                 .iter()
                 .find(|s| s.name == a.name)
                 .and_then(|s| s.model.as_ref());
+            let keep_transform = prior.is_some_and(|m| {
+                pcbcraft_io::is_companion_project_path(&m.path)
+                    && m.body_id.as_deref() == Some(body_id.as_str())
+                    && m.path == path
+            });
             let model = build_model(&ModelParams {
                 name: a.name.clone(),
                 path: path.clone(),
-                offset: prior.map(|m| m.offset),
-                scale: prior.map(|m| m.scale),
-                rotate: prior.map(|m| m.rotate),
+                offset: if keep_transform {
+                    prior.map(|m| m.offset)
+                } else {
+                    None
+                },
+                scale: if keep_transform {
+                    prior.map(|m| m.scale)
+                } else {
+                    None
+                },
+                rotate: if keep_transform {
+                    prior.map(|m| m.rotate)
+                } else {
+                    None
+                },
                 cad_part: Some(a.base_name.clone()),
                 body_id: Some(body_id),
             })?;

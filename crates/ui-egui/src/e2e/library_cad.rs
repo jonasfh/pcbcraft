@@ -11,6 +11,11 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
+    let file = std::env::temp_dir()
+        .join(format!("pcbcraft-e2e-cad-{}.pcbcraft", std::process::id()))
+        .to_string_lossy()
+        .into_owned();
+    app.path = file;
     app.tool_call("sample_design", json!({}));
     app.change_tab(Tab::Library);
     let ctx = egui::Context::default();
@@ -45,17 +50,7 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
         paints_text(&ctx, &mut app, "Replace with part")?,
         "the Library model page offers Replace with part"
     );
-    let dir = std::env::temp_dir().join(format!("pcbcraft-e2e-cad-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let directory = dir.to_str().ok_or("temp dir")?;
-    app.run(
-        "library.footprint.export_companion_cad",
-        json!({
-            "name": def.name,
-            "directory": directory,
-            "base_name": "R_pkg",
-        }),
-    );
+    tap_named_holding(&ctx, &mut app, "Replace with part", egui::Modifiers::NONE)?;
     app.refresh();
     app.libws.model_rev += 1;
     for _ in 0..5 {
@@ -69,6 +64,5 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }

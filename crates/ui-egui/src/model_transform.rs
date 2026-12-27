@@ -58,7 +58,9 @@ fn companion_export_directory(app: &App, footprint_name: &str) -> Option<String>
         return None;
     }
     let parent = Path::new(&app.path).parent()?;
-    let dir = parent.join("companion-cad").join(footprint_name);
+    let dir = parent
+        .join("companion-cad")
+        .join(companion_base_name(footprint_name));
     if std::fs::create_dir_all(&dir).is_ok() {
         dir.to_str().map(str::to_owned)
     } else {
@@ -98,7 +100,7 @@ pub(super) fn companion_cad_actions(
     ui: &mut egui::Ui,
     app: &mut App,
     footprint_name: &str,
-    def: &FootprintDefinition,
+    def: &mut FootprintDefinition,
     editable: bool,
 ) {
     let Some(model) = def.model.as_ref() else {
@@ -125,6 +127,7 @@ pub(super) fn companion_cad_actions(
                     "base_name": companion_base_name(footprint_name),
                 }),
             );
+            sync_model_from_project(app, footprint_name, def);
         }
         return;
     };
@@ -153,6 +156,7 @@ pub(super) fn companion_cad_actions(
                 "base_name": companion_base_name(footprint_name),
             }),
         );
+        sync_model_from_project(app, footprint_name, def);
     }
     if companion
         && ghost_button(

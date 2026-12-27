@@ -268,7 +268,8 @@ pub use model_compact::{
 pub use model_load::{
     LOADER_VERSION, LoadedModel, MAX_MODEL_BYTES, MAX_MODEL_FACES, MAX_MODEL_VERTICES,
     ModelCacheKey, ModelError, SharedModel, companion_model_cache_key, load_model,
-    load_model_with_part, model_cache_key, model_extension_supported,
+    load_model_with_part, model_cache_key, model_cache_key_solidcraft_path,
+    model_extension_supported,
 };
 pub use model_preview::{MODEL_PREVIEW_SIZE, ModelPreviewOptions, preview_loaded_model};
 pub use model_resolve::{resolve_library_path, resolve_model_path};

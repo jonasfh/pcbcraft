@@ -2,8 +2,9 @@
 use pcbcraft_doc::{Component, Footprint, Layer, LibraryFootprint, Pad, Project};
 use pcbcraft_geom::Point;
 use pcbcraft_io::{
-    MeshLayers, SolidcraftLayers, board_mesh, companion_model_cache_key, load_model_with_part,
-    model_reference, solidcraft_board, write_footprint_body,
+    ImportCache, MeshLayers, SolidcraftLayers, board_mesh, companion_model_cache_key,
+    load_model_with_part, model_cache_key_solidcraft_path, model_reference, solidcraft_board,
+    source_digest, write_footprint_body,
 };
 use pcbcraft_library::{FootprintDefinition, FootprintPad};
 use serde_json::Value;
@@ -216,13 +217,18 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
             None,
         )
         .map_err(|e| e.to_string())?;
-    session
+    let reload = session
         .execute(
             "library.footprint.reimport_companion_cad",
             serde_json::json!({"name": "R_align"}),
             None,
         )
         .map_err(|e| e.to_string())?;
+    assert_eq!(
+        reload.pointer("/result/reload").and_then(Value::as_bool),
+        Some(true),
+        "reimport asks the 3D view to reload geometry"
+    );
     let stored = session
         .project
         .library
@@ -240,12 +246,49 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
 }
 
 #[test]
+fn a_newcomer_disk_cache_sees_a_changed_step_sidecar() -> Check {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let def = resistor_footprint();
+    def.validate().map_err(|e| e.to_string())?;
+    let (project, _) =
+        write_footprint_body(&def, dir.path(), "pkg", "body", 1.0).map_err(|e| e.to_string())?;
+    let path = project.to_str().ok_or("path")?;
+    let stub = std::fs::read(&project).map_err(|e| e.to_string())?;
+    let cache = ImportCache::open(dir.path().join("models"));
+    let before = model_cache_key_solidcraft_path(path, &stub, None);
+    cache
+        .load_or_convert_part(path, &stub, None)
+        .map_err(|e| e.0)?;
+    let step_path = dir.path().join("pkg.step");
+    let mut step = std::fs::read(&step_path).map_err(|e| e.to_string())?;
+    step.push(b' ');
+    std::fs::write(&step_path, &step).map_err(|e| e.to_string())?;
+    let after = model_cache_key_solidcraft_path(path, &stub, None);
+    assert_ne!(
+        before.content_digest, after.content_digest,
+        "STEP edits change the import-cache lookup key"
+    );
+    let digest_before = source_digest(before.content_digest.unwrap_or_default().as_bytes());
+    let digest_after = source_digest(after.content_digest.unwrap_or_default().as_bytes());
+    assert_ne!(digest_before, digest_after);
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_replaces_model_with_cad_part() -> Check {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let mut session = pcbcraft_engine::Session::default();
     let mut def = resistor_footprint();
     def.name = "R_test".into();
     def.validate().map_err(|e| e.to_string())?;
+    def.model = Some(pcbcraft_library::Model3D {
+        path: "box.step".into(),
+        offset: [2.0, 0.0, 0.0],
+        scale: [1.0; 3],
+        rotate: [0.0, 0.0, 45.0],
+        raw_source: String::new(),
+        ..Default::default()
+    });
     session
         .execute(
             "library.footprint.upsert",
@@ -280,9 +323,17 @@ fn a_newcomer_replaces_model_with_cad_part() -> Check {
         .ok_or("model attached")?;
     assert!(pcbcraft_io::is_companion_project_path(&stored.path));
     assert!(stored.body_id.as_ref().is_some_and(|id| !id.is_empty()));
+    assert_eq!(
+        stored.offset, [0.0; 3],
+        "replacing a plain file resets offset"
+    );
+    assert_eq!(
+        stored.rotate, [0.0; 3],
+        "replacing a plain file resets rotation"
+    );
     let bytes = std::fs::read(&stored.path).map_err(|e| e.to_string())?;
-    let loaded = load_model_with_part(&stored.path, &bytes, stored.cad_part.as_deref())
-        .map_err(|e| e.0)?;
+    let loaded =
+        load_model_with_part(&stored.path, &bytes, stored.cad_part.as_deref()).map_err(|e| e.0)?;
     assert!(
         !loaded.indices.is_empty(),
         "replace flow loads exported companion geometry"

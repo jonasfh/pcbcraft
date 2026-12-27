@@ -24,6 +24,7 @@ struct SolidcraftKeyHint {
     mtime_nanos: Option<u128>,
     step_mtime_nanos: Option<u128>,
     step_len: Option<u64>,
+    sidecar_path: Option<std::path::PathBuf>,
     key: ModelCacheKey,
 }
 
@@ -225,14 +226,28 @@ impl ModelCache {
             && h.len == meta.len()
             && h.mtime_nanos == mtime_nanos
         {
-            let step_ok = match (h.step_mtime_nanos, h.step_len) {
-                (Some(step_mtime), Some(step_len)) => std::fs::read(path)
+            let step_ok = match (&h.sidecar_path, h.step_mtime_nanos, h.step_len) {
+                (Some(sidecar), Some(step_mtime), Some(step_len)) => std::fs::metadata(sidecar)
                     .ok()
-                    .and_then(|bytes| {
-                        crate::companion_cad::companion_step_sidecar_file_stat(path, &bytes)
+                    .and_then(|meta| {
+                        let len = meta.len();
+                        let mtime = meta.modified().ok().and_then(|t| {
+                            t.duration_since(std::time::UNIX_EPOCH)
+                                .ok()
+                                .map(|d| d.as_nanos())
+                        });
+                        mtime.map(|m| (m, len))
                     })
                     .is_some_and(|(m, l)| m == step_mtime && l == step_len),
-                _ => true,
+                (None, None, None) => {
+                    let p = std::path::Path::new(path);
+                    let default = p.parent().and_then(|dir| {
+                        p.file_stem()
+                            .map(|stem| dir.join(format!("{}.step", stem.to_string_lossy())))
+                    });
+                    default.is_none_or(|candidate| !candidate.is_file())
+                }
+                _ => false,
             };
             if step_ok {
                 return h.key.clone();
@@ -246,6 +261,7 @@ impl ModelCache {
             return fallback;
         }
         let key = crate::model_load::model_cache_key_solidcraft_path(path, &bytes, cad_part);
+        let step_path = crate::companion_cad::companion_step_sidecar_path(path, &bytes);
         let step_hint = crate::companion_cad::companion_step_sidecar_file_stat(path, &bytes);
         if let Ok(mut hints) = self.shared.solidcraft_hints.lock() {
             hints.insert(
@@ -255,6 +271,7 @@ impl ModelCache {
                     mtime_nanos,
                     step_mtime_nanos: step_hint.map(|s| s.0),
                     step_len: step_hint.map(|s| s.1),
+                    sidecar_path: step_path,
                     key: key.clone(),
                 },
             );

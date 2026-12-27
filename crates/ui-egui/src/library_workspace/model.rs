@@ -202,7 +202,7 @@ impl App {
     /// The 3D model page.
     pub(super) fn library_model_page(&mut self, ui: &mut egui::Ui, card: &Card) {
         let t = theme::tokens(ui.ctx());
-        let Some((def, editable)) = self.library_model_footprint(card) else {
+        let Some((mut def, editable)) = self.library_model_footprint(card) else {
             ui.label(fonts::text(fonts::Role::Body, t!("libws.model.no_footprint")).color(t.muted));
             return;
         };
@@ -226,7 +226,7 @@ impl App {
             self.model_viewport_card(&mut cols[0], &def);
             let ui = &mut cols[1];
             ui.spacing_mut().item_spacing.y = theme::SPACE[3];
-            self.model_file_card(ui, &def, editable, &mut model);
+            self.model_file_card(ui, &mut def, editable, &mut model);
             self.model_alignment_card(ui, &def, editable, &mut model);
             self.model_overlay_card(ui, &def);
         });
@@ -340,7 +340,7 @@ impl App {
     fn model_file_card(
         &mut self,
         ui: &mut egui::Ui,
-        def: &FootprintDefinition,
+        def: &mut FootprintDefinition,
         editable: bool,
         model: &mut Option<Model3D>,
     ) {
@@ -394,6 +394,15 @@ impl App {
                             } else {
                                 Default::default()
                             };
+                            let (offset, scale, rotate) = if same_path {
+                                (
+                                    model.as_ref().map_or([0.0; 3], |m| m.offset),
+                                    model.as_ref().map_or([1.0; 3], |m| m.scale),
+                                    model.as_ref().map_or([0.0; 3], |m| m.rotate),
+                                )
+                            } else {
+                                ([0.0; 3], [1.0; 3], [0.0; 3])
+                            };
                             self.run(
                                 "library.footprint.link_companion_cad",
                                 json!({
@@ -401,9 +410,9 @@ impl App {
                                     "path": trimmed,
                                     "body_id": body_id,
                                     "cad_part": cad_part,
-                                    "offset": model.as_ref().map_or([0.0; 3], |m| m.offset),
-                                    "scale": model.as_ref().map_or([1.0; 3], |m| m.scale),
-                                    "rotate": model.as_ref().map_or([0.0; 3], |m| m.rotate),
+                                    "offset": offset,
+                                    "scale": scale,
+                                    "rotate": rotate,
                                 }),
                             );
                         } else {
@@ -460,6 +469,9 @@ impl App {
                     crate::model_transform::companion_cad_actions(
                         ui, self, &def.name, def, editable,
                     );
+                    if let Some(live) = def.model.clone() {
+                        *model = Some(live);
+                    }
                 });
                 if !editable {
                     ui.label(fonts::caption(t!("libws.model.read_only")).color(t.muted));

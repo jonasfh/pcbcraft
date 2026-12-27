@@ -6,7 +6,7 @@
 //! # Rules
 //! - Units are millimetres, Z up, the same frame as [`crate::board_mesh`].
 //! - A model load resolves a STEP byte stream, then uses [`crate::step_read`].
-//! - Cache keys use the SHA-256 of the project file bytes, not its mtime.
+//! - Cache keys use stub integrity plus STEP sidecar content, not mtime alone.
 //!
 //! # Dependencies
 //! - crates/io/src/step_read.rs, crates/io/src/model_load.rs
@@ -104,14 +104,32 @@ pub fn parse_stub(bytes: &[u8]) -> Result<CompanionStub, String> {
     })
 }
 
+fn relative_sidecar_name(name: &str) -> Option<&str> {
+    let p = Path::new(name);
+    if p.is_absolute() || name.contains("..") || name.contains('/') || name.contains('\\') {
+        return None;
+    }
+    Some(name)
+}
+
+fn read_sidecar_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    let meta =
+        std::fs::metadata(path).map_err(|_| "The STEP sidecar could not be read.".to_string())?;
+    if meta.len() > crate::model_load::MAX_MODEL_BYTES as u64 {
+        return Err(format!(
+            "The STEP sidecar is over the {} MB limit.",
+            crate::model_load::MAX_MODEL_BYTES / (1024 * 1024)
+        ));
+    }
+    std::fs::read(path).map_err(|_| "The STEP sidecar could not be read.".to_string())
+}
+
 fn sidecar_candidates(project_path: &Path, stub: &CompanionStub) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    if let Some(name) = &stub.step_sidecar {
-        if Path::new(name).is_absolute() {
-            out.push(PathBuf::from(name));
-        } else if let Some(dir) = project_path.parent() {
-            out.push(dir.join(name));
-        }
+    if let Some(name) = stub.step_sidecar.as_deref().and_then(relative_sidecar_name)
+        && let Some(dir) = project_path.parent()
+    {
+        out.push(dir.join(name));
     }
     if let Some(stem) = project_path.file_stem().and_then(|s| s.to_str())
         && let Some(dir) = project_path.parent()
@@ -159,7 +177,7 @@ pub fn resolve_step_bytes(
     let _part = cad_part.or(stub.cad_part.as_deref());
     let path = Path::new(project_path);
     for candidate in sidecar_candidates(path, &stub) {
-        if let Ok(bytes) = std::fs::read(&candidate)
+        if let Ok(bytes) = read_sidecar_bytes(&candidate)
             && !bytes.is_empty()
         {
             return Ok(bytes);
@@ -205,13 +223,22 @@ pub fn companion_step_sidecar_digest(
     let stub = parse_stub(project_bytes)?;
     let path = Path::new(project_path);
     for candidate in sidecar_candidates(path, &stub) {
-        if let Ok(bytes) = std::fs::read(&candidate)
+        if let Ok(bytes) = read_sidecar_bytes(&candidate)
             && !bytes.is_empty()
         {
             return Ok(content_sha256_hex(&bytes));
         }
     }
     Ok("no-step".into())
+}
+
+/// Resolved path of the STEP sidecar beside a companion stub, when it exists.
+pub fn companion_step_sidecar_path(project_path: &str, project_bytes: &[u8]) -> Option<PathBuf> {
+    let stub = parse_stub(project_bytes).ok()?;
+    let path = Path::new(project_path);
+    sidecar_candidates(path, &stub)
+        .into_iter()
+        .find(|candidate| candidate.is_file())
 }
 
 /// Size and modification time of the resolved STEP sidecar, when present.
@@ -258,6 +285,30 @@ pub fn write_footprint_body(
     let step_path = directory.join(&step_name);
     let project_path = directory.join(&project_name);
     let step_text = crate::step_footprint_package(def, height_mm)?;
+    if project_path.is_file() && step_path.is_file() {
+        let new_bytes = step_text.as_bytes();
+        let changed = std::fs::read(&step_path)
+            .ok()
+            .is_some_and(|old| old.as_slice() != new_bytes);
+        if changed {
+            let existing = std::fs::read(&project_path)
+                .map_err(|_| "The companion project file could not be read.".to_string())?;
+            let hash = companion_integrity_hash(&existing).ok();
+            let stored = parse_stub(&existing).ok().and_then(|s| s.content_sha256);
+            if hash.is_some()
+                && stored
+                    .as_deref()
+                    .zip(hash.as_deref())
+                    .is_some_and(|(want, got)| want == got)
+            {
+                return Err(
+                    "This folder already has a companion CAD project with an edited STEP sidecar. \
+                     Open it in the CAD app or remove those files before replacing."
+                        .into(),
+                );
+            }
+        }
+    }
     std::fs::write(&step_path, step_text.as_bytes())
         .map_err(|_| "The STEP sidecar could not be written.".to_string())?;
     let meta = json!({
@@ -425,6 +476,41 @@ mod tests {
             model.indices.len() / 3,
             "each triangle has a material id"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn export_refuses_to_overwrite_an_edited_companion_sidecar() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let step_path = dir.path().join("pkg.step");
+        let mut step = std::fs::read(&step_path).map_err(|e| e.to_string())?;
+        step.push(b'\n');
+        std::fs::write(&step_path, &step).map_err(|e| e.to_string())?;
+        match write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0) {
+            Err(message) => {
+                assert!(
+                    message.contains("edited STEP sidecar"),
+                    "overwrite guard fired: {message}"
+                );
+            }
+            Ok(_) => return Err("expected overwrite refusal".into()),
+        }
         Ok(())
     }
 
