@@ -55,6 +55,7 @@ pub struct ComplianceFinding {
     pub objects: Vec<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub manufacturer: Option<String>,
+    markers: FindingMarkers::default(),
 }
 
 /// A finding that reports a failure to load a rule set.
@@ -74,6 +75,7 @@ pub(crate) fn load_failure(
         citation: "PCBCraft bundled compliance data".into(),
         objects: vec![],
         manufacturer: None,
+        markers: FindingMarkers::default(),
     }
 }
 
@@ -106,6 +108,7 @@ pub fn compliance_check(project: &Project) -> Vec<ComplianceFinding> {
                 citation: "PCBCraft compliance engine".into(),
                 objects: vec![],
                 manufacturer: None,
+                markers: FindingMarkers::default(),
             }),
         }
     }
@@ -187,6 +190,7 @@ pub(crate) fn push_unverified(
         citation: rule.citation.clone(),
         objects: vec![component_id],
         manufacturer: None,
+        markers: FindingMarkers::default(),
     });
 }
 
@@ -211,6 +215,7 @@ pub(crate) fn push_stale(
         citation: rule.citation.clone(),
         objects: vec![component_id],
         manufacturer: None,
+        markers: FindingMarkers::default(),
     });
 }
 
@@ -232,6 +237,7 @@ pub(crate) fn push_hit(
         citation: rule.citation.clone(),
         objects: vec![component_id],
         manufacturer: None,
+        markers: FindingMarkers::default(),
     });
 }
 
@@ -251,5 +257,6 @@ pub(crate) fn push_board_hit(
         citation: rule.citation.clone(),
         objects: vec![],
         manufacturer: None,
+        markers: FindingMarkers::default(),
     });
 }

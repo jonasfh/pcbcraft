@@ -26,6 +26,7 @@ mod decoupling;
 mod diffpair_impedance;
 mod drill;
 mod extremes;
+mod finding_markers;
 mod finding_set;
 mod hole_copper;
 mod impedance_fix;
@@ -61,6 +62,7 @@ pub use compliance::{
 
 pub use courtyard::{CourtyardPair, courtyard_pairs};
 pub use extremes::{smallest_copper_gap, smallest_mask_web};
+pub use finding_markers::FindingMarkers;
 pub use finding_set::{Counts, FindingSet, Loudness, Row, SeverityFilter};
 pub use impedance_fix::suggested_width;
 
@@ -74,6 +76,8 @@ pub struct Finding {
     pub objects: Vec<Id>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    #[serde(default, skip_serializing_if = "FindingMarkers::is_empty")]
+    pub markers: FindingMarkers,
 }
 
 #[cfg(test)]
@@ -84,6 +88,7 @@ fn finding(code: &'static str, severity: String, message: String, objects: Vec<I
         message,
         objects,
         hint: None,
+        markers: FindingMarkers::default(),
     }
 }
 
@@ -1081,6 +1086,7 @@ fn track_layer_findings(project: &Project, items: &[Copper]) -> Vec<Finding> {
                 ),
                 objects: vec![track.id, nearest.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -1341,6 +1347,7 @@ fn esd_device_far_findings(project: &Project) -> Vec<Finding> {
                             ),
                             objects: vec![connector.id, tvs.id],
                             hint: None,
+                            markers: FindingMarkers::default(),
                         });
                     }
                 }
@@ -1447,6 +1454,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                     message: format!("{} pin {} has no net", c.reference, p.number),
                     objects: vec![c.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -1465,6 +1473,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                 message: format!("{} has {pins} connected pins", net.name),
                 objects: vec![net.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
             continue;
         }
@@ -1495,6 +1504,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                 hint: Some(
                     "Draw a wire between the pins, or label each of them with the net name.".into(),
                 ),
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -1517,6 +1527,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![net.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -1599,6 +1610,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![*id_a, *id_b],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -1622,6 +1634,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                         ),
                         objects: vec![*id],
                         hint: None,
+                        markers: FindingMarkers::default(),
                     });
                 }
             }
@@ -1659,6 +1672,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![net.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -1676,6 +1690,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![label.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -1842,6 +1857,7 @@ fn placement_machine_findings(project: &Project) -> Vec<Finding> {
                 message: format!("{}: {}", machine.name, problem.message),
                 objects: problem.components,
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -1871,6 +1887,7 @@ fn panel_findings(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     if project.board.fiducials.len() < PANEL_FIDUCIAL_COUNT {
@@ -1884,6 +1901,7 @@ fn panel_findings(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     if settings.separation == PanelSeparation::Tab
@@ -1898,6 +1916,7 @@ fn panel_findings(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     if settings.separation != PanelSeparation::VScore {
@@ -1928,6 +1947,7 @@ fn panel_findings(project: &Project) -> Vec<Finding> {
                         ),
                         objects: vec![track.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
                     break;
                 }
@@ -1962,6 +1982,7 @@ fn panel_findings(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![footprint.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2027,6 +2048,7 @@ fn copper_findings(
                         ),
                         objects: vec![a.id, b.id],
                         hint: None,
+                        markers: FindingMarkers::default(),
                     });
                 }
             }
@@ -2054,6 +2076,7 @@ fn copper_findings(
                 message: format!("Copper is {:.3} mm from the board edge", edge),
                 objects: vec![a.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
         for cut in &board.cutouts {
@@ -2069,6 +2092,7 @@ fn copper_findings(
                     message: format!("Copper violates cutout clearance ({clearance:.3} mm)"),
                     objects: vec![a.id, cut.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2105,6 +2129,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![track.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
             if let Some(max) = class.max_width.filter(|max| track.width > *max) {
@@ -2120,6 +2145,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![track.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2142,6 +2168,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![track.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -2156,6 +2183,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![via.id],
                 hint: Some("Select the via and pick its net in Properties.".into()),
+                markers: FindingMarkers::default(),
             });
         }
         if via.net != 0
@@ -2186,6 +2214,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                         }
                         Some(parts.join(" "))
                     },
+                    markers: FindingMarkers::default(),
                 });
         }
     }
@@ -2199,6 +2228,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![wire.from_object, wire.to_object],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     result.extend(track_layer_findings(project, &items));
@@ -2213,6 +2243,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                 message: format!("{} has no PCB footprint; sync the board", c.reference),
                 objects: vec![c.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -2251,6 +2282,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: ids,
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -2286,6 +2318,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![a.id, b.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2308,6 +2341,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![pair.net_p, pair.net_n],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2349,6 +2383,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             ),
             objects,
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     for group in &board.length_groups {
@@ -2383,6 +2418,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![longest.0, shortest.0],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     let classified: BTreeSet<Id> = project
@@ -2423,6 +2459,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![*net],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -2453,6 +2490,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![*net],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2479,6 +2517,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![net.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     for net in &project.nets {
@@ -2500,6 +2539,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![net.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     result.extend(panel_findings(project));
@@ -2543,6 +2583,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![layer.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
             }
             if cutting {
@@ -2566,6 +2607,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                         ),
                         objects: vec![layer.id, v.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
                 }
                 // Pads are cut against their true copper outline, the same
@@ -2597,6 +2639,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                             ),
                             objects: vec![layer.id, f.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
                     }
                 }
@@ -2636,6 +2679,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                             ),
                             objects: vec![layer.id, f.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
                     }
                 }
@@ -2655,6 +2699,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     message,
                     objects: vec![zone.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
                 continue;
             }
@@ -2673,6 +2718,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                 ),
                 objects,
             hint: None,
+            markers: FindingMarkers::default(),
         });
         }
         if fill.unconnected {
@@ -2686,6 +2732,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![zone.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         } else {
             let remaining = fill.islands.saturating_sub(fill.removed);
@@ -2706,6 +2753,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![zone.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             } else if fill.removed > 0 {
                 result.push(Finding {
@@ -2719,6 +2767,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![zone.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2738,6 +2787,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![hit.object, hit.area],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2747,6 +2797,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             message,
             objects: vec![],
             hint: None,
+            markers: FindingMarkers::default(),
         }),
     }
     for (i, role) in board.copper_layer_roles.iter().enumerate() {
@@ -2771,6 +2822,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![zone.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2791,6 +2843,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![zone.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     result.extend(stub::stub_length_findings(project, &items));
@@ -2910,6 +2963,7 @@ fn via_findings(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![via.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
         if let Some(message) = via_in_pad_message(project, via) {
@@ -2919,6 +2973,7 @@ fn via_findings(project: &Project) -> Vec<Finding> {
                 message,
                 objects: vec![via.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
         if let Some(message) = via_aspect_warning(project, via) {
@@ -2928,6 +2983,7 @@ fn via_findings(project: &Project) -> Vec<Finding> {
                 message,
                 objects: vec![via.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -2953,6 +3009,7 @@ fn via_findings(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![a.id, b.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
             }
         }
@@ -2979,6 +3036,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                     ),
                     objects: vec![track.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2995,6 +3053,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                     ),
                     objects: vec![via.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -3012,6 +3071,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                         ),
                         objects: vec![fp.id],
                         hint: None,
+                        markers: FindingMarkers::default(),
                     });
                 }
             }
@@ -3033,6 +3093,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                     ),
                     objects: vec![via.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -3053,6 +3114,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                         ),
                         objects: vec![fp.id],
                         hint: None,
+                        markers: FindingMarkers::default(),
                     });
                 }
             }
@@ -3081,6 +3143,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                     message: format!("Copper is {:.3} mm from the routed edge", edge_dist),
                     objects: vec![a.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -3113,6 +3176,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                 ),
                 objects: vec![],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -3142,6 +3206,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                         ),
                         objects: vec![a.id, b.id],
                         hint: None,
+                        markers: FindingMarkers::default(),
                     });
                 }
             }
@@ -3168,6 +3233,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                     ),
                     objects: vec![zone.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -3190,6 +3256,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                     ),
                     objects: vec![layer.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -7314,6 +7381,7 @@ mod pour_tests {
             message: "gap".into(),
             objects: vec![1],
             hint: Some("Widen the copper gap or move one object.".into()),
+            markers: FindingMarkers::default(),
         };
         let without_hint = finding(
             "board_edge",

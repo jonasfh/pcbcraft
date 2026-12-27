@@ -357,5 +357,6 @@ fn push(
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned),
+        markers: FindingMarkers::default(),
     });
 }

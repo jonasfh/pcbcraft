@@ -4,6 +4,7 @@
 //! the same intent when the project has no persisted rules from a profile.
 
 use crate::Finding;
+use crate::FindingMarkers;
 use pcbcraft_doc::{CompanionRule, Component, Id, Project, parse_companion_value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -184,6 +185,7 @@ fn finding(project: &Project, code: &'static str, message: String, objects: Vec<
         message,
         objects,
         hint: None,
+        markers: FindingMarkers::default(),
     }
 }
 

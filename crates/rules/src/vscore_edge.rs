@@ -73,6 +73,7 @@ pub(crate) fn vscore_edge_findings(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![id],
                 hint: Some("Move the copper away from the score line.".into()),
+                markers: FindingMarkers::default(),
             });
         }
     }

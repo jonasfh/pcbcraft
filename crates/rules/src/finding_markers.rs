@@ -1,0 +1,29 @@
+//! Optional geometry for canvas overlays on a few signal-integrity findings.
+//!
+//! Context: issue #408 reads these from check results instead of parsing messages.
+//!
+//! # Rules
+//! - Only set markers the UI can draw; leave the rest default.
+//! - Millimetre board coordinates in `[x, y]` pairs.
+//!
+//! # Do not
+//! - Move check logic here; rules code sets markers when it builds the finding.
+
+use serde::Serialize;
+
+/// Overlay points carried on a [`super::Finding`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct FindingMarkers {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gap_mm: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stitch_mm: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parallel_mm: Option<[[f64; 2]; 2]>,
+}
+
+impl FindingMarkers {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.gap_mm.is_none() && self.stitch_mm.is_none() && self.parallel_mm.is_none()
+    }
+}

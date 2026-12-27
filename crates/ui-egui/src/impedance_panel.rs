@@ -134,7 +134,18 @@ impl App {
     }
 
     fn impedance_fields(&mut self, ui: &mut egui::Ui, _track: Id, net: Id, si_layout: bool) {
-        if !si_layout {
+        let net_target = self.project.impedance_target_for_net(net);
+        if let Some((goal, tol_pct)) = net_target {
+            if si_layout {
+                ui.label(t!("si.section.target", value = format!("{goal:.1}")))
+                    .on_hover_text(t!("si.section.target.tip"));
+                ui.label(t!("si.section.tolerance", value = format!("{tol_pct:.0}")))
+                    .on_hover_text(t!("si.section.tolerance.tip"));
+            } else {
+                ui.label(format!("Target {goal:.1} ohm (recorded on the net)"))
+                    .on_hover_text(t!("si.section.target.tip"));
+            }
+        } else if !si_layout {
             ui.horizontal(|ui| {
                 ui.label("Target");
                 ui.add(crate::number_entry::localized_active(
@@ -150,15 +161,7 @@ impl App {
                 );
             });
         }
-        if si_layout && let Some((goal, tol_pct)) = self.project.impedance_target_for_net(net) {
-            ui.label(t!("si.section.target", value = format!("{goal:.1}")))
-                .on_hover_text(t!("si.section.target.tip"));
-            ui.label(t!("si.section.tolerance", value = format!("{tol_pct:.0}")))
-                .on_hover_text(t!("si.section.tolerance.tip"));
-        }
-        let target = self
-            .project
-            .impedance_target_for_net(net)
+        let target = net_target
             .map(|(t, _)| t)
             .unwrap_or(self.impedance_ui.target_ohm);
         let row = self
@@ -179,7 +182,7 @@ impl App {
                     .unwrap_or_else(|| "—".into());
                 ui.label(t!("si.section.method", value = method, uncertainty = unc))
                     .on_hover_text(t!("si.section.method.tip"));
-                if let Some((goal, tol)) = self.project.impedance_target_for_net(net) {
+                if let Some((goal, tol)) = net_target {
                     let band = tol / 100.0;
                     let lo = goal * (1.0 - band);
                     let hi = goal * (1.0 + band);
@@ -196,6 +199,24 @@ impl App {
                     };
                     ui.label(egui::RichText::new(status).color(colour))
                         .on_hover_text(t!("si.status.tip"));
+                    if !si_layout {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Fab band {lo:.0} to {hi:.0} ohm (plus or minus {tol:.0} percent)"
+                            ))
+                            .small()
+                            .color(self.muted()),
+                        );
+                    }
+                } else if !si_layout {
+                    let (lo, hi) = (target * 0.9, target * 1.1);
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Fab band {lo:.0} to {hi:.0} ohm (plus or minus 10 percent)"
+                        ))
+                        .small()
+                        .color(self.muted()),
+                    );
                 }
                 match num("recommended_width") {
                     Some(w) => {
@@ -242,6 +263,20 @@ impl App {
                         );
                     }
                 }
+                let inputs = format!(
+                    "Inputs: dielectric {:.2} mm, er {:.2}, copper {:.3} mm ({}), effective er {:.2}",
+                    self.project.board.thickness,
+                    self.project.board.er,
+                    num("copper_mm").unwrap_or(0.0),
+                    r.get("copper_source")
+                        .and_then(Value::as_str)
+                        .unwrap_or("default"),
+                    num("eeff").unwrap_or(0.0),
+                );
+                ui.label(egui::RichText::new(inputs).small().color(self.muted()))
+                    .on_hover_text(
+                        "Every number the estimate used. Change the board thickness or dielectric constant in the stackup to change the answer.",
+                    );
                 if let Some(note) = r.get("validity").and_then(Value::as_str) {
                     ui.label(egui::RichText::new(note).small().color(self.muted()));
                 }

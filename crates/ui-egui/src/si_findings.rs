@@ -10,6 +10,7 @@
 //! - Overlays draw only while `si_focus` matches the focused finding.
 //!
 //! # Dependencies
+//! - crates/rules/src/finding_markers.rs
 //! - crates/rules/src/si_codes.rs
 //! - crates/ui-egui/src/finding_set.rs (`Row`)
 //! - crates/ui-egui/src/impedance_panel.rs (impedance sections)
@@ -46,6 +47,7 @@ pub(crate) struct SiFocus {
     pub net: Id,
     pub object: Id,
     pub message: String,
+    pub markers: pcbcraft_rules::FindingMarkers,
 }
 
 impl App {
@@ -85,11 +87,13 @@ impl App {
             return;
         };
         self.highlight_net = Some(net);
+        self.si_focus_path = self.path.clone();
         self.si_focus = Some(SiFocus {
             code: row.code.clone(),
             net,
             object,
             message: row.message.clone(),
+            markers: row.markers.clone(),
         });
         self.change_tab(Tab::Pcb);
         let pick = if self.project.board.tracks.iter().any(|t| t.id == object) {
@@ -103,7 +107,9 @@ impl App {
                 .map(|t| t.id)
                 .unwrap_or(object)
         };
+        self.si_focus_guard = true;
         self.select(Some(pick));
+        self.si_focus_guard = false;
     }
 
     /// Canvas marks for the focused signal-integrity finding.
@@ -142,7 +148,8 @@ impl App {
         stroke: egui::Stroke,
         warn: egui::Color32,
     ) {
-        if let Some(at) = near_point_mm(&focus.message) {
+        if let Some([x, y]) = focus.markers.gap_mm {
+            let at = Point::new(x, y);
             let p = camera.screen(at, rect);
             let size = 6.0;
             painter.line_segment(
@@ -170,15 +177,17 @@ impl App {
         {
             let centre = camera.screen(via.position, rect);
             painter.circle_stroke(centre, 5.0, stroke);
-            let stitch = camera.screen(Point::new(via.position.x + 1.2, via.position.y), rect);
-            painter.circle_stroke(stitch, 4.0, egui::Stroke::new(1.5, warn));
-            painter.text(
-                stitch + egui::vec2(6.0, -4.0),
-                egui::Align2::LEFT_BOTTOM,
-                t!("si.overlay.stitch_label"),
-                egui::FontId::proportional(11.0),
-                warn,
-            );
+            if let Some([x, y]) = focus.markers.stitch_mm {
+                let stitch = camera.screen(Point::new(x, y), rect);
+                painter.circle_stroke(stitch, 4.0, egui::Stroke::new(1.5, warn));
+                painter.text(
+                    stitch + egui::vec2(6.0, -4.0),
+                    egui::Align2::LEFT_BOTTOM,
+                    t!("si.overlay.stitch_label"),
+                    egui::FontId::proportional(11.0),
+                    warn,
+                );
+            }
         }
     }
 
@@ -190,28 +199,17 @@ impl App {
         focus: &SiFocus,
         stroke: egui::Stroke,
     ) {
-        let overlap = parallel_overlap_mm(&focus.message).unwrap_or(5.0);
-        let Some(track) = self
-            .project
-            .board
-            .tracks
-            .iter()
-            .find(|t| t.id == focus.object)
-        else {
+        let Some([[ax, ay], [bx, by]]) = focus.markers.parallel_mm else {
             return;
         };
-        let len = track.start.distance(track.end);
+        let a = Point::new(ax, ay);
+        let b = Point::new(bx, by);
+        let len = a.distance(b);
         if len < 1e-6 {
             return;
         }
-        let run = overlap.min(len);
-        let ux = (track.end.x - track.start.x) / len;
-        let uy = (track.end.y - track.start.y) / len;
-        let mid = len / 2.0;
-        let t0 = mid - run / 2.0;
-        let t1 = mid + run / 2.0;
-        let a = Point::new(track.start.x + ux * t0, track.start.y + uy * t0);
-        let b = Point::new(track.start.x + ux * t1, track.start.y + uy * t1);
+        let ux = (b.x - a.x) / len;
+        let uy = (b.y - a.y) / len;
         let perp = egui::vec2(-(uy as f32), ux as f32) * 4.0;
         let sa = camera.screen(a, rect);
         let sb = camera.screen(b, rect);
@@ -231,6 +229,7 @@ impl App {
             .clicked()
         {
             self.mute_area(&row);
+            self.si_focus = None;
         }
     }
 
@@ -244,6 +243,7 @@ impl App {
             loudness: super::finding_set::Loudness::Warning,
             footprint: None,
             hint: String::new(),
+            markers: f.markers.clone(),
         })
     }
 
@@ -261,40 +261,9 @@ impl App {
     }
 }
 
-fn near_point_mm(message: &str) -> Option<Point> {
-    let start = message.find("near (")? + 6;
-    let rest = &message[start..];
-    let end = rest.find(')')?;
-    let parts: Vec<&str> = rest[..end].split(',').collect();
-    if parts.len() != 2 {
-        return None;
-    }
-    let x = parts[0].trim().parse().ok()?;
-    let y = parts[1].trim().parse().ok()?;
-    Some(Point::new(x, y))
-}
-
-fn parallel_overlap_mm(message: &str) -> Option<f64> {
-    let needle = "parallel run estimate ";
-    let start = message.find(needle)? + needle.len();
-    let rest = &message[start..];
-    let end = rest.find(" mm")?;
-    rest[..end].trim().parse().ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn near_point_parses_return_path_messages() -> Result<(), String> {
-        let msg =
-            "SIG: track 3 crosses a gap in the reference plane on F.Cu near (12.34, 56.78) mm";
-        let p = near_point_mm(msg).ok_or("coordinates parse")?;
-        assert!((p.x - 12.34).abs() < 1e-6, "x: {}", p.x);
-        assert!((p.y - 56.78).abs() < 1e-6, "y: {}", p.y);
-        Ok(())
-    }
 
     #[test]
     fn signal_integrity_group_filters_codes() -> Result<(), String> {

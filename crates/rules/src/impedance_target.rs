@@ -4,7 +4,7 @@
 //! `pcbcraft_geom::impedance`, with dielectric height and Dk from stackup rows
 //! when recorded, otherwise the board defaults.
 
-use super::Finding;
+use super::{Finding, FindingMarkers};
 use pcbcraft_doc::{DiffPair, Id, Layer, LayerRecord, Project, Track};
 use pcbcraft_geom::impedance as imp;
 
@@ -289,6 +289,7 @@ pub(crate) fn impedance_target_findings(project: &Project) -> Vec<Finding> {
             message: finding_message(project, track.net, track, computed, target, &sample),
             objects: vec![track.id],
             hint,
+            markers: FindingMarkers::default(),
         });
     }
     out

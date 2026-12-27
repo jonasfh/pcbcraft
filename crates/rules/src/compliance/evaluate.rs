@@ -300,6 +300,7 @@ fn push_finding(
         citation: rule.citation.clone(),
         objects: vec![component.id],
         manufacturer: component_manufacturer(component).map(str::to_owned),
+        markers: FindingMarkers::default(),
     });
 }
 

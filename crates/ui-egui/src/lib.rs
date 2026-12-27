@@ -1464,6 +1464,10 @@ pub struct App {
     impedance_ui: impedance_panel::ImpedanceUi,
     /// Last signal-integrity finding opened from the sheet, for overlays and Properties.
     si_focus: Option<si_findings::SiFocus>,
+    /// Project path when `si_focus` was set; overlays clear when the path changes.
+    si_focus_path: String,
+    /// Skips clearing `si_focus` while `focus_signal_integrity_finding` selects a track.
+    si_focus_guard: bool,
     stitch_spacing: f64,
     pair_a: Id,
     pair_b: Id,
@@ -2394,6 +2398,8 @@ impl App {
             chamfer_size: 0.25,
             impedance_ui: impedance_panel::ImpedanceUi::default(),
             si_focus: None,
+            si_focus_path: String::new(),
+            si_focus_guard: false,
             stitch_spacing: 3.0,
             pair_a: 0,
             pair_b: 0,
@@ -2739,6 +2745,9 @@ impl App {
             self.message = format!("autosave: {error}");
         }
         if let Some((p, r, checks, job)) = snapshot {
+            if self.si_focus.is_some() && self.path != self.si_focus_path {
+                self.si_focus = None;
+            }
             let was_bottom = self.route_on_bottom();
             self.project = p;
             self.keep_route_layer_valid(was_bottom);
@@ -3037,6 +3046,9 @@ impl App {
         }
         self.adopt_legacy_selection();
         self.load_properties();
+        if !self.si_focus_guard {
+            self.si_focus = None;
+        }
     }
     /// Make `sel` the one selection and project it onto the older fields.
     ///
@@ -3072,6 +3084,9 @@ impl App {
         self.subject_seen = (self.selected, self.tree.selected_key.clone());
         self.subject = sel;
         self.load_properties();
+        if !self.si_focus_guard {
+            self.si_focus = None;
+        }
     }
     /// Turn a write to `selected` or `tree.selected_key` into the new value.
     ///

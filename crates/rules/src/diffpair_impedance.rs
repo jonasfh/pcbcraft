@@ -1,5 +1,6 @@
 //! Differential-pair impedance target checks from edge-coupled microstrip estimates.
 use crate::Finding;
+use crate::FindingMarkers;
 use pcbcraft_doc::{Id, Layer, Project};
 use pcbcraft_geom::impedance as imp;
 use std::collections::BTreeMap;
@@ -83,6 +84,7 @@ pub fn findings(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![pair.net_p, pair.net_n],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     result

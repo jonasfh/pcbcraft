@@ -196,6 +196,7 @@ pub(crate) fn stub_length_findings(project: &Project, items: &[Copper]) -> Vec<F
                         ),
                         objects: ids,
                         hint: None,
+                        markers: FindingMarkers::default(),
                     });
                 }
             }
@@ -290,6 +291,7 @@ pub(crate) fn backdrill_findings(project: &Project) -> Vec<Finding> {
                 message: format!("{at} has a back-drill that does not fit it: {why}"),
                 objects: vec![via.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
             continue;
         }
@@ -317,6 +319,7 @@ pub(crate) fn backdrill_findings(project: &Project) -> Vec<Finding> {
                 ),
                 objects,
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
         if let Some(stub) = project.backdrill_stub(via, &spec)
@@ -331,6 +334,7 @@ pub(crate) fn backdrill_findings(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![via.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }

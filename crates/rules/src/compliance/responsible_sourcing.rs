@@ -259,6 +259,7 @@ fn push_scoped_unknown(
         citation: rule.citation.clone(),
         objects: vec![component_id],
         manufacturer: None,
+        markers: FindingMarkers::default(),
     });
 }
 
@@ -344,5 +345,6 @@ fn push_manufacturer(
         citation: rule.citation.clone(),
         objects: vec![],
         manufacturer: Some(manufacturer.to_string()),
+        markers: FindingMarkers::default(),
     });
 }

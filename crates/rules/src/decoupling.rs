@@ -18,7 +18,7 @@
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`DecouplingRule`, `Footprint`, `Project`)
 //! - crates/rules/src/lib.rs (`copper`, `touching`, `Grid`, `gap`, `inside`)
-use super::{Copper, Finding};
+use super::{Copper, Finding, FindingMarkers};
 use pcbcraft_doc::{Component, Id, Pin, Project};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -135,6 +135,7 @@ fn finding(project: &Project, message: String, objects: Vec<Id>) -> Finding {
         message,
         objects,
         hint: None,
+        markers: FindingMarkers::default(),
     }
 }
 
@@ -445,6 +446,7 @@ fn path_finding(
         message,
         objects,
         hint,
+        markers: FindingMarkers::default(),
     }
 }
 

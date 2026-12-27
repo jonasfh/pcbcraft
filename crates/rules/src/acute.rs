@@ -12,7 +12,7 @@
 //! - One finding per unordered track pair at a junction.
 //!
 //! Dependencies: `Track` in `crates/doc/src/lib.rs`, `Point` in geom.
-use super::Finding;
+use super::{Finding, FindingMarkers};
 use pcbcraft_doc::{Id, Layer, Project, Track};
 use pcbcraft_geom::Point;
 use std::collections::BTreeSet;
@@ -135,6 +135,7 @@ pub(crate) fn acute_angle_findings(project: &Project) -> Vec<Finding> {
                             ),
                             objects: vec![id_a, id_b],
                             hint: None,
+                            markers: FindingMarkers::default(),
                         });
                     }
                 }

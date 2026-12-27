@@ -189,6 +189,42 @@ fn a_newcomer_lists_only_the_signal_integrity_findings() -> Result<(), String> {
     Ok(())
 }
 
+fn pick_sheet_group(ctx: &egui::Context, app: &mut App, entry: &str) -> Result<(), String> {
+    tap_id(ctx, app, "combobox:Group")?;
+    for _ in 0..3 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
+    authoring::tests::tap(ctx, app, entry)?;
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    Ok(())
+}
+
+fn pick_sheet_group_keyboard(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
+    tap_id(ctx, app, "combobox:Group")?;
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    key(ctx, app, egui::Key::ArrowDown);
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    key(ctx, app, egui::Key::Enter);
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    Ok(())
+}
+
+fn open_finding_from_the_sheet(
+    ctx: &egui::Context,
+    app: &mut App,
+    message: &str,
+) -> Result<(), String> {
+    assert!(
+        scrolled_to_at(ctx, app, message, 700.0)?,
+        "the sheet lists the finding: {message}"
+    );
+    authoring::tests::tap(ctx, app, message)?;
+    for _ in 0..3 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
+    Ok(())
+}
+
 fn board_with_single_ended_impedance_miss(app: &mut App) -> Result<(Id, Id), String> {
     app.run("project.set_auto_sync", json!({"auto_sync": false}));
     let sig = app.project.nets.first().ok_or("a net exists")?.id;
@@ -224,12 +260,11 @@ fn a_newcomer_sees_the_signal_integrity_finding_and_its_net_properties() -> Resu
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
-    let (sig, track) = board_with_single_ended_impedance_miss(&mut app)?;
+    let (sig, _track) = board_with_single_ended_impedance_miss(&mut app)?;
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::open_page(&ctx, &mut app, "Checks")?;
-    app.sheet.group = crate::si_findings::FindingsGroup::SignalIntegrity;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    pick_sheet_group_keyboard(&ctx, &mut app)?;
     let sample = pcbcraft_rules::drc(&app.project)
         .into_iter()
         .find(|f| f.code == "impedance_target")
@@ -239,16 +274,7 @@ fn a_newcomer_sees_the_signal_integrity_finding_and_its_net_properties() -> Resu
         paints_text(&ctx, &mut app, &sample)?,
         "signal integrity group lists the finding: {sample}"
     );
-    app.focus_signal_integrity_finding(&crate::finding_set::Row {
-        key: "drc",
-        code: "impedance_target".into(),
-        message: sample.clone(),
-        objects: vec![track],
-        loudness: crate::finding_set::Loudness::Error,
-        footprint: None,
-        hint: String::new(),
-    });
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    open_finding_from_the_sheet(&ctx, &mut app, &sample)?;
     assert_eq!(
         app.highlight_net,
         Some(sig),
@@ -280,18 +306,16 @@ fn a_newcomer_applies_the_suggested_width_to_fix_an_impedance_finding() -> Resul
         .filter(|t| t.net == sig)
         .map(|t| t.width)
         .collect();
+    let sample = pcbcraft_rules::drc(&app.project)
+        .into_iter()
+        .find(|f| f.code == "impedance_target")
+        .ok_or("impedance finding exists")?
+        .message;
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    app.focus_signal_integrity_finding(&crate::finding_set::Row {
-        key: "drc",
-        code: "impedance_target".into(),
-        message: String::new(),
-        objects: vec![track],
-        loudness: crate::finding_set::Loudness::Error,
-        footprint: None,
-        hint: String::new(),
-    });
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::open_page(&ctx, &mut app, "Checks")?;
+    pick_sheet_group(&ctx, &mut app, "Signal integrity")?;
+    open_finding_from_the_sheet(&ctx, &mut app, &sample)?;
     let w = pcbcraft_rules::suggested_width(&app.project, track).ok_or("suggested width")?;
     let label = t!("si.fix_width", width = format!("{w:.2}"));
     assert!(
