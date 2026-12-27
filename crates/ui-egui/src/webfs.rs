@@ -21,7 +21,7 @@
 //! - Branch on `App::browser` here; ask the host.
 //! - Add a second open path: the picker, drag and drop all end in `webfs_open_bytes`.
 use crate::{App, Tab, file_dialogs::DialogState, t};
-use pcbcraft_datasheet::HayroRenderer;
+use pcbcraft_datasheet::{HayroRenderer, PageRenderer};
 use pcbcraft_io::formats::{FormatSpec, Run};
 use serde_json::json;
 

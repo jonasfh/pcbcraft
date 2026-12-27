@@ -1514,14 +1514,6 @@ impl App {
     ///
     /// # Do not
     /// - Draw the editor here; the Edit page owns it.
-    /// True when the library collections reader is visible (link-out attach allowed).
-    pub(crate) fn library_link_out_on_screen(&self) -> bool {
-        self.tab == Tab::Library
-            && self.libws.page == library_workspace::Page::Collections
-            && self.library.editor.mode == 1
-            && self.datasheet.open
-    }
-
     pub(crate) fn library_collections_page(&mut self, ui: &mut egui::Ui) {
         self.library_new_item_buttons(ui);
         ui.separator();
@@ -1542,6 +1534,15 @@ impl App {
             }
         }
     }
+
+    /// True when the library collections reader is visible (link-out attach allowed).
+    pub(crate) fn library_link_out_on_screen(&self) -> bool {
+        self.tab == Tab::Library
+            && self.libws.page == library_workspace::Page::Collections
+            && self.library.editor.mode == 1
+            && self.datasheet.open
+    }
+
     /// The row of New symbol, New footprint and Generate footprint buttons.
     ///
     /// # Rules

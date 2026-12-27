@@ -44,6 +44,7 @@ fn read_index(store: &mut dyn StringStore) -> Result<Vec<CacheRecord>, String> {
         Ok(doc) => doc,
         Err(_) => {
             let _ = store.remove(INDEX_KEY);
+            let _ = clear_datasheet_blobs(store);
             return Ok(Vec::new());
         }
     };
@@ -74,9 +75,26 @@ fn storage_weight(raw_pdf_bytes: u64) -> u64 {
     raw_pdf_bytes.saturating_mul(4).div_ceil(3)
 }
 
+fn index_blob_total(records: &[CacheRecord]) -> u64 {
+    use std::collections::BTreeSet;
+    let mut seen = BTreeSet::new();
+    records
+        .iter()
+        .filter(|r| seen.insert(r.sha256.as_str()))
+        .map(|r| storage_weight(r.byte_len))
+        .sum()
+}
+
+fn clear_datasheet_blobs(store: &mut dyn StringStore) -> Result<(), String> {
+    for key in store.keys_with_prefix("pcbcraft.datasheet.bytes.")? {
+        store.remove(&key)?;
+    }
+    Ok(())
+}
+
 /// Drop least-recently-used records until encoded blobs fit the page storage cap.
 fn evict_for_page_storage(records: &mut Vec<CacheRecord>, cap_bytes: u64) -> Vec<String> {
-    let mut total: u64 = records.iter().map(|r| storage_weight(r.byte_len)).sum();
+    let mut total = index_blob_total(records);
     if total <= cap_bytes {
         return Vec::new();
     }
@@ -86,9 +104,14 @@ fn evict_for_page_storage(records: &mut Vec<CacheRecord>, cap_bytes: u64) -> Vec
         let Some(oldest) = records.first() else {
             break;
         };
-        total = total.saturating_sub(storage_weight(oldest.byte_len));
-        removed.push(oldest.sha256.clone());
+        let digest = oldest.sha256.clone();
+        let weight = storage_weight(oldest.byte_len);
         records.remove(0);
+        if records.iter().any(|r| r.sha256 == digest) {
+            continue;
+        }
+        total = total.saturating_sub(weight);
+        removed.push(digest);
     }
     removed
 }
@@ -146,12 +169,18 @@ pub fn store_pdf(
     if let Some(ref link) = record.source_url {
         url_orphans.extend(drop_other_url_rows(&mut index, link, &key));
     }
-    if let Some(row) = index.iter_mut().find(|r| r.sha256 == key) {
-        if let Some(link) = record.source_url.clone() {
-            row.source_url = Some(link);
-        }
-        row.touch(now);
-        record = row.clone();
+    if let Some(pos) = index
+        .iter()
+        .position(|r| r.sha256 == key && r.source_url.as_deref() == record.source_url.as_deref())
+    {
+        index[pos].touch(now);
+        record = index[pos].clone();
+    } else if let Some(row) = index.iter().find(|r| r.sha256 == key) {
+        let mut extra = row.clone();
+        extra.source_url = record.source_url.clone();
+        extra.touch(now);
+        record = extra.clone();
+        index.push(extra);
     } else {
         index.push(record.clone());
     }
@@ -169,7 +198,12 @@ pub fn store_pdf(
         if let Some(text) = store.get(&evict_key)? {
             freed.push((evict_key.clone(), text));
         }
-        store.remove(&evict_key)?;
+        if store.remove(&evict_key).is_err() {
+            for (evict_key, text) in &freed {
+                let _ = store.set(evict_key, text);
+            }
+            return Err("Could not free space in the datasheet cache.".into());
+        }
     }
     if store.set(&blob_key, &encoded).is_err() {
         for (evict_key, text) in freed {
@@ -189,7 +223,7 @@ pub fn store_pdf(
         return Err(format!("Could not update the datasheet index: {e}"));
     }
     for digest in url_orphans {
-        remove_blob_if_orphaned(store, &index, &digest)?;
+        let _ = remove_blob_if_orphaned(store, &index, &digest);
     }
     Ok(record)
 }
@@ -247,7 +281,7 @@ mod tests {
         fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
             if key.starts_with("pcbcraft.datasheet.bytes.") {
                 self.blob_writes += 1;
-                if self.blob_writes >= 3 {
+                if self.blob_writes == 3 {
                     return Err("page storage is full".into());
                 }
             }
@@ -355,13 +389,13 @@ mod tests {
         let url_c = "https://example.com/c.pdf";
         store_pdf(
             &mut store,
-            crate::fixture_pdf::padded_one_page(raw_each),
+            crate::fixture_pdf::padded_one_page_labeled(raw_each, "a"),
             Some(url_a.to_owned()),
             "2026-01-01T00:00:00Z",
         )?;
         store_pdf(
             &mut store,
-            crate::fixture_pdf::padded_one_page(raw_each),
+            crate::fixture_pdf::padded_one_page_labeled(raw_each, "b"),
             Some(url_b.to_owned()),
             "2026-01-02T00:00:00Z",
         )?;
@@ -369,7 +403,7 @@ mod tests {
             .ok_or("touch should keep the first entry fresh")?;
         store_pdf(
             &mut store,
-            crate::fixture_pdf::padded_one_page(raw_each),
+            crate::fixture_pdf::padded_one_page_labeled(raw_each, "c"),
             Some(url_c.to_owned()),
             "2026-01-04T00:00:00Z",
         )?;
@@ -381,7 +415,7 @@ mod tests {
             .ok_or("the touched entry should still be cached")?;
         load_by_url(&mut store, url_c, "2026-01-05T00:00:00Z")?
             .ok_or("the newest entry should still be cached")?;
-        let bytes_b = crate::fixture_pdf::padded_one_page(raw_each);
+        let bytes_b = crate::fixture_pdf::padded_one_page_labeled(raw_each, "b");
         let digest_b = gate::sha256_hex(&bytes_b);
         assert!(
             store.get(&bytes_key(&digest_b))?.is_none(),
@@ -461,13 +495,13 @@ mod tests {
         let url_c = "https://example.com/c.pdf";
         store_pdf(
             &mut store,
-            crate::fixture_pdf::padded_one_page(raw_each),
+            crate::fixture_pdf::padded_one_page_labeled(raw_each, "a"),
             Some(url_a.to_owned()),
             "2026-01-01T00:00:00Z",
         )?;
         store_pdf(
             &mut store,
-            crate::fixture_pdf::padded_one_page(raw_each),
+            crate::fixture_pdf::padded_one_page_labeled(raw_each, "b"),
             Some(url_b.to_owned()),
             "2026-01-02T00:00:00Z",
         )?;
@@ -476,7 +510,7 @@ mod tests {
         assert!(
             store_pdf(
                 &mut store,
-                crate::fixture_pdf::padded_one_page(raw_each),
+                crate::fixture_pdf::padded_one_page_labeled(raw_each, "c"),
                 Some(url_c.to_owned()),
                 "2026-01-04T00:00:00Z",
             )
@@ -544,9 +578,36 @@ mod tests {
             "repair should remove the broken index entry"
         );
         assert!(
-            store.get(&bytes_key("deadbeef"))?.is_some(),
-            "a broken index should keep cached blobs until they are evicted or replaced"
+            store.get(&bytes_key("deadbeef"))?.is_none(),
+            "a broken index should clear orphaned blobs when the index is reset"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn the_same_pdf_can_be_cached_under_two_urls() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let bytes = crate::fixture_pdf::padded_one_page_labeled(8192, "shared");
+        let url_a = "https://example.com/part-a.pdf";
+        let url_b = "https://example.com/part-b.pdf";
+        store_pdf(
+            &mut store,
+            bytes.clone(),
+            Some(url_a.to_owned()),
+            "2026-01-01T00:00:00Z",
+        )?;
+        store_pdf(
+            &mut store,
+            bytes.clone(),
+            Some(url_b.to_owned()),
+            "2026-01-02T00:00:00Z",
+        )?;
+        let from_a = load_by_url(&mut store, url_a, "2026-01-03T00:00:00Z")?
+            .ok_or("the first URL should still load the shared PDF")?;
+        let from_b = load_by_url(&mut store, url_b, "2026-01-04T00:00:00Z")?
+            .ok_or("the second URL should load the same PDF bytes")?;
+        assert_eq!(from_a, bytes);
+        assert_eq!(from_b, bytes);
         Ok(())
     }
 

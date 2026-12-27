@@ -9,10 +9,16 @@ pub fn one_page_text() -> Vec<u8> {
 /// One-page PDF whose byte length is at least `min_raw_bytes`.
 #[cfg(test)]
 pub(crate) fn padded_one_page(min_raw_bytes: usize) -> Vec<u8> {
-    let overhead = 900_usize;
+    padded_one_page_labeled(min_raw_bytes, "")
+}
+
+/// One-page PDF at least `min_raw_bytes` long with distinct text from other labels.
+#[cfg(test)]
+pub(crate) fn padded_one_page_labeled(min_raw_bytes: usize, label: &str) -> Vec<u8> {
+    let overhead = 900_usize.saturating_add(label.len());
     let pad_len = min_raw_bytes.saturating_sub(overhead);
     let pad = "x".repeat(pad_len);
-    let content = format!("BT /F1 12 Tf 72 720 Td ({pad}) Tj ET");
+    let content = format!("BT /F1 12 Tf 72 720 Td ({label}{pad}) Tj ET");
     let mut pdf = build(&[(&content, (612, 792))]);
     while pdf.len() < min_raw_bytes {
         pdf.extend_from_slice(b"%");
