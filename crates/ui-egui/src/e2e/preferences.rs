@@ -22,6 +22,25 @@ fn board() -> (egui::Context, App) {
     (ctx, app)
 }
 
+/// Edit > Preferences > Libraries with the sources list loaded.
+fn libraries_open(name: &str) -> Result<(std::path::PathBuf, App, egui::Context), String> {
+    let (config, folder) = private_config(name)?;
+    let shared = session_with(&config);
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    open_tab(&ctx, &mut app, "Libraries")?;
+    let ready = waits_until(&ctx, &mut app, |app| {
+        app.library.sources.is_some() && app.library.pending.is_none()
+    });
+    if !ready {
+        let _ = std::fs::remove_dir_all(&folder);
+        return Err("the sources list never arrived".into());
+    }
+    Ok((folder, app, ctx))
+}
+
 /// Edit > Preferences, then the page named `tab` unless it is the first one.
 fn open_tab(ctx: &egui::Context, app: &mut App, tab: &str) -> Result<(), String> {
     authoring::tests::tap(ctx, app, "Edit")?;
@@ -504,6 +523,84 @@ fn a_newcomer_resets_a_page_to_its_defaults() -> Result<(), String> {
     assert!(app.preferences.dark, "Dark is back");
     assert!(app.preferences.grid, "Show grid is back");
     Ok(())
+}
+
+#[test]
+fn a_newcomer_resets_library_sources_in_preferences() -> Result<(), String> {
+    let (folder, mut app, ctx) = libraries_open("prefs-reset")?;
+    tap_id(&ctx, &mut app, "checkbox:Installed libraries on")?;
+    assert!(app.dock.hide_installed, "Installed libraries is off");
+    tap_id(&ctx, &mut app, "checkbox:Fetch #D models")?;
+    assert!(
+        app.preferences.fetch_open_library_3d,
+        "Fetch 3D models is on"
+    );
+    tap_id(&ctx, &mut app, "button:Reset to defaults")?;
+    assert!(
+        !app.dock.hide_installed,
+        "Installed libraries is on again after reset"
+    );
+    assert!(
+        !app.preferences.fetch_open_library_3d,
+        "Fetch 3D models is off again after reset"
+    );
+    let _ = std::fs::remove_dir_all(folder);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_turns_a_library_source_off_in_preferences() -> Result<(), String> {
+    let (folder, mut app, ctx) = libraries_open("prefs-switch")?;
+    tap_id(&ctx, &mut app, "checkbox:Built in parts on")?;
+    assert!(app.dock.hide_built_in, "Built in parts is off");
+    assert!(
+        app.library_source_is_off("built_in"),
+        "the switch is saved in preferences"
+    );
+    tap_id(&ctx, &mut app, "checkbox:Fetch #D models")?;
+    assert!(
+        app.preferences.fetch_open_library_3d,
+        "Fetch 3D models can be switched in Preferences"
+    );
+    let _ = std::fs::remove_dir_all(folder);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_removes_a_linked_folder_from_preferences() -> Result<(), String> {
+    let shelf = std::fs::canonicalize(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../library/tests/fixtures"),
+    )
+    .map(|p| p.to_string_lossy().into_owned())
+    .map_err(|e| format!("fixture shelf missing: {e}"))?;
+    let (folder, mut app, ctx) = libraries_open("prefs-remove")?;
+    tap_id(&ctx, &mut app, "button:Choose folder")?;
+    type_into(&ctx, &mut app, "textinput:Folder path", &shelf)?;
+    tap_id(&ctx, &mut app, "button:Go")?;
+    tap_id(&ctx, &mut app, "button:Add this folder")?;
+    let listed = waits_until(&ctx, &mut app, |app| {
+        app.library.pending.is_none()
+            && app
+                .library_source_rows()
+                .iter()
+                .any(|r| r.folder.as_deref().is_some_and(|f| f.starts_with(&shelf)))
+    });
+    if !listed {
+        let _ = std::fs::remove_dir_all(folder);
+        return Err("the folder never joined the table".into());
+    }
+    tap_id(&ctx, &mut app, "button:Remove")?;
+    let gone = waits_until(&ctx, &mut app, |app| {
+        app.library_source_rows()
+            .iter()
+            .all(|r| r.folder.as_deref().is_none_or(|f| !f.starts_with(&shelf)))
+    });
+    let _ = std::fs::remove_dir_all(folder);
+    if gone {
+        Ok(())
+    } else {
+        Err("Remove took the folder out of Preferences".into())
+    }
 }
 
 #[test]

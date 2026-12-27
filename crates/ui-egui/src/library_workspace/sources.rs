@@ -37,6 +37,15 @@ use pcbcraft_doc::TEMPLATES;
 /// The prefix of the name a switched off linked folder keeps in `library_sources_off`.
 pub(crate) const FOLDER_PREFIX: &str = "folder:";
 
+/// Where the shared sources table is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LibrarySourcesSurface {
+    /// Library > Sources, with Properties on the right.
+    Page,
+    /// Edit > Preferences > Libraries, with no aside.
+    Preferences,
+}
+
 /// One row of the sources table.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SourceRow {
@@ -355,7 +364,7 @@ impl App {
         ui.label(fonts::display(t!("libws.sources.page_title")).color(t.text));
         ui.label(fonts::text(fonts::Role::Body, t!("libws.sources.page_caption")).color(t.muted));
         ui.add_space(theme::SPACE[2]);
-        self.library_sources_ui(ui);
+        self.library_sources_ui(ui, LibrarySourcesSurface::Page);
     }
 
     /// The library sources table, add folder card and fetch option.
@@ -366,10 +375,15 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/preferences/mod.rs (`prefs_libraries`)
-    pub(crate) fn library_sources_ui(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn library_sources_ui(&mut self, ui: &mut egui::Ui, surface: LibrarySourcesSurface) {
         let t = theme::tokens(ui.ctx());
         let rows = self.library_source_rows();
-        let selected = self.library_source_selected(&rows).map(|r| r.key);
+        let in_preferences = surface == LibrarySourcesSurface::Preferences;
+        let selected = if in_preferences {
+            None
+        } else {
+            self.library_source_selected(&rows).map(|r| r.key)
+        };
         let heads = [
             t!("libws.sources.col.on"),
             t!("libws.sources.col.source"),
@@ -377,9 +391,9 @@ impl App {
             t!("libws.sources.col.contents"),
             t!("libws.sources.col.state"),
         ];
-        // Narrow centres drop the Kind column; Properties on the right still names the kind.
+        // Narrow centres drop the Kind column on the page; Preferences keeps it in the table.
         let total = ui.available_width();
-        let wide = total >= 820.0;
+        let wide = in_preferences || total >= 820.0;
         let state_w = if wide { 120.0 } else { 80.0 };
         let kind_w = if wide { 140.0 } else { 0.0 };
         let rest = (total - 48.0 - 150.0 - state_w - kind_w).max(160.0);
@@ -449,6 +463,9 @@ impl App {
                                         .truncate(),
                                 );
                             });
+                            if in_preferences {
+                                return;
+                            }
                             let click = ui
                                 .interact(
                                     shown.response.rect,

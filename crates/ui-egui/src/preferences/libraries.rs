@@ -31,9 +31,14 @@ impl App {
         note(ui, t!("prefs.libraries.note"));
         ui.add_space(theme::SPACE[2]);
         self.library_sources_poll(ui.ctx());
-        self.library_sources_toolbar(ui);
+        ui.horizontal(|ui| {
+            self.library_sources_toolbar(ui);
+        });
         ui.add_space(theme::SPACE[2]);
-        self.library_sources_ui(ui);
+        self.library_sources_ui(
+            ui,
+            crate::library_workspace::sources::LibrarySourcesSurface::Preferences,
+        );
     }
     /// Copy the stored source switches to the library list's filter. Called at start and
     /// after Reset to defaults.

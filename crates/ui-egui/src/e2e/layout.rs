@@ -417,6 +417,7 @@ fn each_reflow_screen(
     for (screen, tab) in [
         ("Preferences, Appearance", preferences::TAB_APPEARANCE),
         ("Preferences, Language and units", preferences::TAB_LANGUAGE),
+        ("Preferences, Libraries", preferences::TAB_LIBRARIES),
         ("Preferences, Keys", preferences::TAB_KEYS),
         ("Preferences, Assistant", preferences::TAB_ASSISTANT),
     ] {
