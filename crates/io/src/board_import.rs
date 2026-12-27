@@ -2005,7 +2005,7 @@ impl ImportCtx {
             );
         }
         // The origin is the lowest left corner in the file, where y runs down.
-        let moved = Point::new(-self.origin.x, board.height - self.origin.y);
+        let moved = Point::new(-self.origin.x, project.board.height - self.origin.y);
         if moved.x.abs() > JOIN_TOLERANCE || moved.y.abs() > JOIN_TOLERANCE {
             self.notice(
                 "the board was moved so its outline starts at the origin",

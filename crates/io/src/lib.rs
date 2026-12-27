@@ -8084,12 +8084,7 @@ pub fn preview_png(p: &Project, view: &str) -> Result<Vec<u8>, String> {
                 .and_then(|c| c.library_footprint.as_ref())
             {
                 for g in &library.definition.graphics {
-                    png_graphic(
-                        &mut image,
-                        g,
-                        |point| to_pixel(f.place(point)),
-                        scale,
-                    );
+                    png_graphic(&mut image, g, |point| to_pixel(f.place(point)), scale);
                 }
             }
             for pad in &f.pads {

@@ -117,7 +117,11 @@ fn rotation_is_counter_clockwise_in_copper_and_placement_on_both_sides() -> T {
             if bottom {
                 run(&mut s, "footprint.flip", json!({"id": 11}))?;
             }
-            run(&mut s, "footprint.rotate", json!({"id": 11, "degrees": degrees}))?;
+            run(
+                &mut s,
+                "footprint.rotate",
+                json!({"id": 11, "degrees": degrees}),
+            )?;
             let row = placement_rows(&s.project)?
                 .into_iter()
                 .find(|r| r.reference == "R1")
@@ -165,7 +169,11 @@ fn the_generated_soic_counts_counter_clockwise_from_the_top_left() -> T {
             .iter()
             .find(|p| p.number == number.to_string())
             .ok_or("missing pad")?;
-        at.push(pcbcraft_doc::place_local(Point::default(), 0.0, pad.position));
+        at.push(pcbcraft_doc::place_local(
+            Point::default(),
+            0.0,
+            pad.position,
+        ));
     }
     let one = at.first().copied().ok_or("no pads")?;
     assert!(one.x < 0.0 && one.y > 0.0, "pin 1 is top left: {one:?}");

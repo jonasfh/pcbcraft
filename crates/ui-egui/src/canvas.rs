@@ -730,7 +730,14 @@ impl App {
             let top_left = Align2::CENTER_CENTER.anchor_size(center, galley.size()).min;
             painter.add(
                 egui::epaint::TextShape::new(top_left, galley, color).with_angle_and_anchor(
-                    camera.text_angle((if camera.up { angle + turn } else { turn - angle }).to_radians()),
+                    camera.text_angle(
+                        (if camera.up {
+                            angle + turn
+                        } else {
+                            turn - angle
+                        })
+                        .to_radians(),
+                    ),
                     Align2::CENTER_CENTER,
                 ),
             );
@@ -3132,9 +3139,7 @@ impl App {
                     if !hole.is_empty() {
                         painter.add(egui::Shape::convex_polygon(
                             hole.into_iter()
-                                .map(|p| {
-                                    camera.screen(f.place(p), rect)
-                                })
+                                .map(|p| camera.screen(f.place(p), rect))
                                 .collect(),
                             art.bg,
                             if mechanical {

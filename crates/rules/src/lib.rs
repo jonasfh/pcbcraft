@@ -291,10 +291,8 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
                             (d.size.x / 2.0 - radius).max(0.0),
                             (d.size.y / 2.0 - radius).max(0.0),
                         );
-                        let transform = |local: Point| {
-                            f.place(pad.offset
-                                    .offset(local.rotate(-g.rotation)))
-                        };
+                        let transform =
+                            |local: Point| f.place(pad.offset.offset(local.rotate(-g.rotation)));
                         Hole {
                             start: transform(d.offset.offset(axis)),
                             end: transform(d.offset.offset(Point::new(-axis.x, -axis.y))),

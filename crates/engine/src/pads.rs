@@ -627,9 +627,7 @@ fn add_to_part(
     let offset = match (a.offset, a.position) {
         (Some(_), Some(_)) => return Err(invalid("give an offset or a position, not both")),
         (Some(o), None) => o,
-        (None, Some(world)) => {
-            f.unplace(world)
-        }
+        (None, Some(world)) => f.unplace(world),
         (None, None) => Point::new(0.0, 0.0),
     };
     let mut definition = definition_of(&c, &f);

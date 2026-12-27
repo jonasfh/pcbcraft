@@ -1932,8 +1932,8 @@ impl Footprint {
     }
     /// Footprint-local point under a board position; the inverse of [`Footprint::place`].
     pub fn unplace(&self, world: Point) -> Point {
-        let turned = Point::new(world.x - self.position.x, world.y - self.position.y)
-            .rotate(-self.rotation);
+        let turned =
+            Point::new(world.x - self.position.x, world.y - self.position.y).rotate(-self.rotation);
         Point::new(turned.x, -turned.y)
     }
 }
@@ -5608,9 +5608,7 @@ impl Project {
         Some(
             local
                 .iter()
-                .map(|corner| {
-                    footprint.place(*corner)
-                })
+                .map(|corner| footprint.place(*corner))
                 .collect(),
         )
     }

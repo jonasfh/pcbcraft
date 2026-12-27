@@ -852,9 +852,7 @@ fn pad_reaches(project: &Project, footprint: &Footprint, pad: &Pad, layer: Layer
 fn pad_items(footprint: &Footprint) -> Vec<(Id, Pad, f64, Point, Piece)> {
     let mut result = Vec::new();
     for pad in &footprint.pads {
-        let Some(piece) = piece_of(&pad.outline_points(), |point| {
-            footprint.place(point)
-        }) else {
+        let Some(piece) = piece_of(&pad.outline_points(), |point| footprint.place(point)) else {
             continue;
         };
         let at = footprint
@@ -940,9 +938,7 @@ fn rule_area_keepout_piece(project: &Project, area: &RuleArea) -> Option<Piece> 
             .find(|f| f.component == component.id)?;
         corners
             .iter()
-            .map(|corner| {
-                footprint.place(*corner)
-            })
+            .map(|corner| footprint.place(*corner))
             .collect()
     } else {
         corners.to_vec()
