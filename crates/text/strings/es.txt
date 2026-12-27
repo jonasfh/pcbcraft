@@ -4391,6 +4391,7 @@ prefs.tab.libraries = Bibliotecas
 prefs.tab.libraries.tip = Dónde se buscan símbolos, huellas y piezas, y qué fuentes en línea están activas.
 prefs.libraries.note = Estos ajustes pertenecen a la aplicación, no a un proyecto. Un interruptor se aplica al momento y se guarda con el resto de preferencias.
 prefs.libraries.web_add = Para cargar un archivo de colección, abre la pestaña Biblioteca en su página Fuentes. Esa acción no está disponible aquí en la versión web.
+prefs.libraries.bytes_add = Para cargar un archivo de colección, abre la pestaña Biblioteca en su página Fuentes. Esa acción no está disponible aquí.
 prefs.tab.keys = Teclas
 prefs.tab.keys.tip = Atajos de teclado, conjuntos de teclas guardados y las teclas que cambian el comportamiento de una herramienta.
 prefs.tab.assistant = Asistente
