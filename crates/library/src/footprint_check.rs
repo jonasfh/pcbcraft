@@ -242,12 +242,12 @@ fn pin1_mark_present(def: &FootprintDefinition) -> bool {
     }
     let pad1 = def.pads.iter().find(|p| p.number.trim() == "1");
     for graphic in &def.graphics {
-        let Some(Graphic::Circle {
+        let Graphic::Circle {
             center,
             radius,
             layer,
             ..
-        }) = graphic
+        } = graphic
         else {
             continue;
         };
