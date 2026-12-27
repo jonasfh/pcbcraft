@@ -304,7 +304,6 @@ fn walk_page_specs() -> Vec<(&'static str, Option<&'static str>, Option<Tab>)> {
         ("schematic", None, Some(Tab::Schematic)),
         ("pcb", None, Some(Tab::Pcb)),
         ("3d", None, Some(Tab::Board3d)),
-        ("rules", None, Some(Tab::Rules)),
         ("checks", None, Some(Tab::Checks)),
         ("settings", None, Some(Tab::Settings)),
         ("analyze-scope", None, Some(Tab::Analyze)),

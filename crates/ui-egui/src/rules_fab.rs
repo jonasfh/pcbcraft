@@ -1,6 +1,5 @@
-//! Fabrication limits in the Rules tab: the maker preset picker, one field
-//! per limit, the per-class via and pair numbers, and the class-to-class gap
-//! table. Every value is shown with a muted word saying where it came from.
+//! Fabrication limits of the Analyze rule pages: the maker preset picker, one
+//! field per limit, and the class-to-class gap table. Every value is shown with a muted word saying where it came from.
 //!
 //! # Rules
 //! - Every change goes through an engine command; this file holds no rule data.
@@ -346,76 +345,6 @@ impl App {
             }
         }
         ui.add_space(8.0);
-    }
-
-    /// Via and pair numbers for one class, each with its origin word.
-    ///
-    /// # Rules
-    /// - A blank number says "default"; a set one says "class".
-    /// - Writes go through `netclass.set`, which keeps drill under the pad.
-    ///
-    /// # Do not
-    /// - Edit the class in place; the engine owns validation.
-    pub(crate) fn class_fab_fields(&mut self, ui: &mut egui::Ui, class: &pcbcraft_doc::NetClass) {
-        let rows: [(&str, &str, &str, Option<f64>, Kind); 4] = [
-            (
-                "via_diameter",
-                "rules.fab.via_diameter",
-                "rules.fab.via_diameter.tip",
-                class.via_diameter,
-                Kind::Mm,
-            ),
-            (
-                "via_drill",
-                "rules.fab.via_drill",
-                "rules.fab.via_drill.tip",
-                class.via_drill,
-                Kind::Mm,
-            ),
-            (
-                "pair_width",
-                "rules.fab.pair_width",
-                "rules.fab.pair_width.tip",
-                class.pair_width,
-                Kind::Mm,
-            ),
-            (
-                "pair_gap",
-                "rules.fab.pair_gap",
-                "rules.fab.pair_gap.tip",
-                class.pair_gap,
-                Kind::MmSmall,
-            ),
-        ];
-        let muted = self.muted();
-        let mut writes: Vec<(&str, f64)> = Vec::new();
-        ui.collapsing(t!("rules.fab.class_numbers"), |ui| {
-            for (key, label, tip, current, kind) in rows {
-                let name = pcbcraft_text::lookup(label, &[]);
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(&name);
-                    if let Some(v) = commit_field(
-                        ui,
-                        (class.id, key),
-                        &name,
-                        &pcbcraft_text::lookup(tip, &[]),
-                        current,
-                        kind,
-                    ) {
-                        writes.push((key, v));
-                    }
-                    let origin = if current.is_some() {
-                        t!("rules.fab.origin.class")
-                    } else {
-                        t!("rules.fab.origin.default")
-                    };
-                    ui.label(crate::fonts::caption(origin).color(muted));
-                });
-            }
-        });
-        for (key, v) in writes {
-            self.run("netclass.set", json!({"class": class.id, key: v}));
-        }
     }
 
     /// The class-to-class gap table with Add and Remove.

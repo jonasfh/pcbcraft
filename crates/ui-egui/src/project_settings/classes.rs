@@ -90,18 +90,10 @@ impl App {
             ui.add_space(theme::SPACE[1]);
         }
         if add {
-            let name = t!(
-                "settings.project.classes.default_name",
-                n = self.project.net_classes.len() + 1
-            );
-            let clearance = self.project.board.clearance;
-            self.settings_run(
-                "netclass.add",
-                json!({"name": name, "clearance": clearance, "width": 0.25}),
-            );
+            self.add_net_class();
         }
         for class in self.project.net_classes.clone() {
-            self.settings_one_class(ui, &class);
+            self.settings_one_class(ui, &class, FormWidth::Page);
             ui.add_space(theme::SPACE[1]);
         }
         let taken: Vec<Id> = self
@@ -122,7 +114,26 @@ impl App {
         self.settings_class_pairs(ui);
     }
 
-    fn settings_one_class(&mut self, ui: &mut egui::Ui, class: &NetClass) {
+    /// Add one class with the board's clearance and the starting width.
+    pub(crate) fn add_net_class(&mut self) {
+        let name = t!(
+            "settings.project.classes.default_name",
+            n = self.project.net_classes.len() + 1
+        );
+        let clearance = self.project.board.clearance;
+        self.settings_run(
+            "netclass.add",
+            json!({"name": name, "clearance": clearance, "width": 0.25}),
+        );
+    }
+
+    /// The card that edits one class, on a page or in the Properties aside.
+    pub(crate) fn settings_one_class(
+        &mut self,
+        ui: &mut egui::Ui,
+        class: &NetClass,
+        width: FormWidth,
+    ) {
         let id = class.id;
         let mut remove = false;
         let caption = t!("settings.project.classes.nets_count", n = class.nets.len());
@@ -141,7 +152,7 @@ impl App {
             },
             |ui| {
                 let name = t!("settings.project.classes.name");
-                if let Some(v) = form_row(ui, FormWidth::Page, &name, None, None, |ui| {
+                if let Some(v) = form_row(ui, width, &name, None, None, |ui| {
                     super::text_field(
                         ui,
                         ("class-name", id),
@@ -156,7 +167,7 @@ impl App {
                 let name = t!("settings.project.classes.clearance");
                 if let Some(v) = form_row(
                     ui,
-                    FormWidth::Page,
+                    width,
                     &name,
                     Some(&t!("settings.project.classes.clearance.hint")),
                     None,
@@ -176,7 +187,7 @@ impl App {
                 let name = t!("settings.project.classes.width");
                 if let Some(v) = form_row(
                     ui,
-                    FormWidth::Page,
+                    width,
                     &name,
                     Some(&t!("settings.project.classes.width.hint")),
                     None,
@@ -209,14 +220,14 @@ impl App {
                     } else {
                         t!("settings.project.origin.default")
                     };
-                    let write = form_row(ui, FormWidth::Page, &name, Some(&origin), None, |ui| {
+                    let write = form_row(ui, width, &name, Some(&origin), None, |ui| {
                         optional_mm(ui, ("ps-class", id, key), current, start, &name, &tip)
                     });
                     if let Some(v) = write {
                         self.settings_run("netclass.set", json!({"class": id, key: v}));
                     }
                 }
-                self.settings_class_si(ui, class);
+                self.settings_class_si(ui, class, width);
                 ui.add_space(theme::SPACE[0]);
                 self.settings_class_nets(ui, class);
             },
@@ -286,7 +297,7 @@ impl App {
                 &options,
                 &t!("settings.project.classes.add_net.pick"),
                 &t!("settings.project.classes.add_net.pick.tip"),
-                NAME_WIDTH,
+                NAME_WIDTH.min((ui.available_width() - 90.0).max(80.0)),
             );
             if secondary(
                 ui,

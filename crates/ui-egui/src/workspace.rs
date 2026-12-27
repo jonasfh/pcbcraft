@@ -402,7 +402,7 @@ pub(crate) fn migrate_layouts(layouts: &mut std::collections::BTreeMap<String, R
     }
 }
 
-/// The workspace that owns a tab, or `None` for the pages (Rules, Settings,
+/// The workspace that owns a tab, or `None` for the pages (Settings,
 /// Checks) that are not work areas.
 pub(crate) fn workspace_for(tab: Tab) -> Option<&'static dyn Workspace> {
     match tab {

@@ -379,7 +379,6 @@ fn each_reflow_screen(
         Tab::Pcb,
         Tab::Board3d,
         Tab::Analyze,
-        Tab::Rules,
         Tab::Checks,
         Tab::Settings,
         Tab::PlotFiles,
@@ -388,6 +387,15 @@ fn each_reflow_screen(
         let (ctx, mut app) = practice();
         app.change_tab(tab);
         collect(&format!("{tab:?} dock"), &ctx, &mut app);
+    }
+    for (name, entry) in [
+        ("Rule sets dock", analyze::Entry::RuleSets),
+        ("Net classes dock", analyze::Entry::NetClasses),
+    ] {
+        let (ctx, mut app) = practice();
+        app.analyze.entry = entry;
+        app.change_tab(Tab::Analyze);
+        collect(name, &ctx, &mut app);
     }
     let (ctx, mut app) = practice();
     app.change_tab(Tab::Pcb);

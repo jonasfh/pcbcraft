@@ -3,11 +3,11 @@
 //! Context: issue #1421 (SIM-3-01) approves a sixth main tab named Analyze, placed after Layout; the
 //! simulation epic is #1360. The left aside lists the analyses in groups (Checks, Signal integrity,
 //! Power integrity, Protocols, Instruments, Rules), the centre shows the page of the picked entry,
-//! and the right aside is that page's Properties. The ten pages are Scope, Checks, Net classes,
-//! PDN impedance, Reflections and levels, RF, Antenna, Firmware, Hardware link and IDE link.
+//! and the right aside is that page's Properties. The eleven pages are Scope, Checks, Net classes,
+//! Rule sets, PDN impedance, Reflections and levels, RF, Antenna, Firmware, Hardware link and IDE link.
 //!
-//! Local rules: this module holds view state only and draws nothing it cannot back. The Checks and
-//! Net classes pages read the design's own findings and net classes. Every other page draws its
+//! Local rules: this module holds view state only and draws nothing it cannot back. The Checks page
+//! reads the design's findings; Rule sets and Net classes edit its rules. Every other page draws its
 //! structure with a plain empty state that says what is missing and where it will come from; no
 //! waveform, number or status on those pages is invented. A control with nothing behind it is
 //! disabled and its tooltip says why.
@@ -19,6 +19,7 @@
 //! - crates/ui-egui/src/analyze/net_classes.rs (the Net classes page)
 //! - crates/ui-egui/src/analyze/pending.rs (the pages with no data source yet)
 //! - crates/ui-egui/src/analyze/probes.rs (the Probes card of the Scope page)
+//! - crates/ui-egui/src/analyze/rules.rs (the Rule sets page and the board areas)
 //! - crates/ui-egui/src/ui_kit/rows.rs (`list_row`)
 //!
 //! # Do not
@@ -33,8 +34,9 @@ mod checks;
 mod net_classes;
 mod pending;
 mod probes;
+mod rules;
 
-/// The ten pages of the tab, plus the one plain page shared by entries that have no page yet.
+/// The eleven pages of the tab, plus the one plain page shared by entries that have no page yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Page {
     /// Oscilloscope view with channels, trigger, decoders and measurements.
@@ -43,6 +45,8 @@ pub(crate) enum Page {
     Checks,
     /// The design's net classes.
     NetClasses,
+    /// The rules that are not net classes.
+    RuleSets,
     /// Power delivery impedance and load step response.
     Pdn,
     /// Reflections and noise margin on one digital line.
@@ -218,6 +222,7 @@ impl Entry {
         match self {
             Entry::DesignRules | Entry::ElectricalChecks => Page::Checks,
             Entry::NetClasses => Page::NetClasses,
+            Entry::RuleSets => Page::RuleSets,
             Entry::Reflections => Page::Reflections,
             Entry::PdnImpedance | Entry::LoadStep => Page::Pdn,
             Entry::Uart | Entry::Spi | Entry::I2c | Entry::Can | Entry::Scope => Page::Scope,
@@ -231,8 +236,7 @@ impl Entry {
             | Entry::ReturnPath
             | Entry::Crosstalk
             | Entry::EyeDiagram
-            | Entry::Rails
-            | Entry::RuleSets => Page::Pending,
+            | Entry::Rails => Page::Pending,
         }
     }
 }
@@ -541,6 +545,7 @@ impl App {
                     .show(ui, |ui| match self.analyze.entry.page() {
                         Page::Checks => self.analyze_checks_center(ui),
                         Page::NetClasses => self.analyze_classes_center(ui),
+                        Page::RuleSets => self.analyze_rule_sets_center(ui),
                         page => {
                             if page == Page::Scope {
                                 self.analyze_probes_card(ui);
@@ -561,6 +566,7 @@ impl App {
                 match self.analyze.entry.page() {
                     Page::Checks => self.analyze_checks_properties(ui),
                     Page::NetClasses => self.analyze_classes_properties(ui),
+                    Page::RuleSets => self.analyze_rule_sets_properties(ui),
                     page => self.analyze_pending_properties(ui, page),
                 }
             });

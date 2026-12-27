@@ -182,7 +182,7 @@ fn a_newcomer_opens_every_analyze_page_from_the_aside() -> Result<(), String> {
         (
             "Rule sets",
             analyze::Entry::RuleSets,
-            "Rule sets are edited on the Rules page",
+            "Design rules travel with the design",
         ),
         (
             "Net classes",
@@ -332,8 +332,16 @@ fn a_newcomer_opens_the_tab_that_will_make_the_scope_data() -> Result<(), String
     app.change_tab(Tab::Analyze);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     press(&ctx, &mut app, "Rule sets")?;
-    press(&ctx, &mut app, "Open Rules")?;
-    assert_eq!(app.tab, Tab::Rules, "Rule sets opens the Rules page");
+    assert_eq!(app.tab, Tab::Analyze, "Rule sets stays on Analyze");
+    assert!(
+        paints_text(&ctx, &mut app, "Add profile")?,
+        "the editors are on the page itself: {}",
+        painted(&ctx, &mut app)
+    );
+    assert!(
+        !paints_text(&ctx, &mut app, "Open Rules")?,
+        "there is no other page to send the person to"
+    );
     Ok(())
 }
 
@@ -464,15 +472,14 @@ fn a_newcomer_reads_the_net_classes_of_the_design() -> Result<(), String> {
         "a value the class does not set reads Not set"
     );
     press(&ctx, &mut app, "High speed")?;
-    press(&ctx, &mut app, "Edit net classes")?;
-    assert!(
-        app.project_settings.open,
-        "Edit net classes opens Project settings"
-    );
+    tap_id(&ctx, &mut app, "button:Set a target")?;
     assert_eq!(
-        app.project_settings.tab,
-        project_settings::TAB_CLASSES,
-        "on the Net classes tab"
+        app.project.net_classes[0].impedance_target,
+        Some(50.0),
+        "Properties edits the picked class in place: {}",
+        app.message
     );
+    assert_eq!(app.tab, Tab::Analyze, "without leaving Analyze");
+    assert!(!app.project_settings.open, "and without opening a dialog");
     Ok(())
 }

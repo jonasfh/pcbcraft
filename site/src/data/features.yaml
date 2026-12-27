@@ -334,7 +334,7 @@
   evidence: [command:board.statistics]
 - area: rules
   name: Analyze tab
-  summary: A tab between Layout and Manufacture. It re-runs the checks, lists the net classes and shows probe voltages, and pages with no data yet say what is missing.
+  summary: A tab between Layout and Manufacture. It re-runs the checks, edits rule sets and net classes and shows probe voltages, and pages with no data yet say what is missing.
   status: available
   evidence: [test:a_newcomer_runs_the_checks_again_from_analyze, test:a_newcomer_reads_the_net_classes_of_the_design, test:a_newcomer_is_told_what_is_missing_on_the_pages_with_no_data_source, test:a_newcomer_probes_a_net_and_reads_its_voltage]
 - area: rules
@@ -354,7 +354,7 @@
   evidence: [test:a_newcomer_gives_a_class_a_target_impedance_and_an_allowed_error, test:a_newcomer_sees_a_finding_when_the_usb_pair_impedance_misses_the_target]
 - area: rules
   name: Interface rule profiles
-  summary: Preview a ready made interface profile, such as USB, on the Rules page and apply it in one step.
+  summary: Preview a ready made interface profile, such as USB, under Analyze, Rule sets, and apply it in one step.
   status: available
   evidence: [test:a_newcomer_adds_the_usb_profile_and_sees_the_pair_rule]
 - area: rules
