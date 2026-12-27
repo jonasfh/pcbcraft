@@ -17,7 +17,7 @@ use pcbcraft_library::online_update::{
     blob_revision_changed, cad_ref_from_upstream, current_blob_id, open_sku_from_upstream,
 };
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 
 /// What a stored notice looks like after a check.
@@ -25,15 +25,14 @@ use std::sync::atomic::Ordering;
 pub(crate) enum UpdateOutcome {
     Unknown,
     UpToDate,
-    UpdateAvailable {
-        sku: String,
-    },
+    UpdateAvailable { sku: String },
     Failed(String),
 }
 
-/// Cached check answers for one design revision.
+/// Cached online-update answers keyed by provenance notice.
 #[derive(Default)]
 pub(crate) struct OnlineUpdateState {
+    /// Last design revision we merged `library.online_status` for.
     revision: Option<u64>,
     by_notice: BTreeMap<String, UpdateOutcome>,
     rx: Option<library_dock::Reply>,
@@ -82,13 +81,16 @@ fn check_notices(
 }
 
 impl App {
-    /// Read `library.online_status` when the design revision changes.
+    /// Merge `library.online_status` when the design revision changes.
+    ///
+    /// Keeps outcomes for notices still in the project; only new notices start as
+    /// unknown. Drops an in-flight worker when the revision changes.
     pub(crate) fn sync_online_import_entries(&mut self) {
         if self.dock.online_update.revision == Some(self.revision) {
             return;
         }
         self.dock.online_update.revision = Some(self.revision);
-        self.dock.online_update.by_notice.clear();
+        self.dock.online_update.rx = None;
         let Ok(mut session) = self.session.lock() else {
             return;
         };
@@ -97,26 +99,31 @@ impl App {
             return;
         };
         drop(session);
-        let Some(entries) = out
-            .pointer("/result/entries")
-            .and_then(Value::as_array)
-        else {
+        let Some(entries) = out.pointer("/result/entries").and_then(Value::as_array) else {
             return;
         };
+        let mut live = BTreeSet::new();
         for entry in entries {
             if let Some(notice) = entry.get("notice").and_then(Value::as_str) {
-                self.dock
-                    .online_update
-                    .by_notice
-                    .insert(notice.to_owned(), UpdateOutcome::Unknown);
+                live.insert(notice.to_owned());
             }
+        }
+        self.dock
+            .online_update
+            .by_notice
+            .retain(|notice, _| live.contains(notice));
+        for notice in live {
+            self.dock
+                .online_update
+                .by_notice
+                .entry(notice)
+                .or_insert(UpdateOutcome::Unknown);
         }
     }
 
     fn online_import_offline(&self) -> bool {
         self.part_sources
-            .offline
-            .as_ref()
+            .offline_flag()
             .is_some_and(|f| f.load(Ordering::SeqCst))
     }
 
@@ -177,6 +184,9 @@ impl App {
                         let Some(notice) = row.get("notice").and_then(Value::as_str) else {
                             continue;
                         };
+                        if !self.dock.online_update.by_notice.contains_key(notice) {
+                            continue;
+                        }
                         let outcome = match row.get("state").and_then(Value::as_str) {
                             Some("up_to_date") => UpdateOutcome::UpToDate,
                             Some("update") => UpdateOutcome::UpdateAvailable {
@@ -290,7 +300,11 @@ impl App {
     }
 
     /// After `library.import_online` replace, offer to refresh placed instances.
-    pub(super) fn online_update_replace_done(&mut self, symbol_name: &str, footprint_name: Option<String>) {
+    pub(super) fn online_update_replace_done(
+        &mut self,
+        symbol_name: &str,
+        footprint_name: Option<String>,
+    ) {
         let placed = self.project.components.iter().any(|c| {
             c.library_symbol
                 .as_ref()

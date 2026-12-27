@@ -12892,9 +12892,7 @@ fn run_command_part_2(
             let (library_name, definition, symbol) = if by_name {
                 let item = a.name.clone().unwrap_or_default();
                 if item.len() > 128 {
-                    return Err(Error::Invalid(
-                        "symbol names must be 1 to 128 bytes".into(),
-                    ));
+                    return Err(Error::Invalid("symbol names must be 1 to 128 bytes".into()));
                 }
                 let definition = p
                     .library
@@ -12945,9 +12943,9 @@ fn run_command_part_2(
                 .components
                 .iter()
                 .filter(|c| {
-                    c.library_symbol.as_ref().is_some_and(|s| {
-                        s.library == library_name && s.definition.name == symbol
-                    })
+                    c.library_symbol
+                        .as_ref()
+                        .is_some_and(|s| s.library == library_name && s.definition.name == symbol)
                 })
                 .map(|c| c.id)
                 .collect();
@@ -44275,8 +44273,8 @@ mod tests {
             .into_iter()
             .find(|sym| sym.name == "R")
             .ok_or_else(missing)?;
-        let footprint = pcbcraft_library::read_footprint(R0805)
-            .map_err(|e| Error::Invalid(e.to_string()))?;
+        let footprint =
+            pcbcraft_library::read_footprint(R0805).map_err(|e| Error::Invalid(e.to_string()))?;
         s.execute(
             "library.import_online",
             json!({"symbol": symbol, "footprint": footprint, "notices": [NOTICE]}),

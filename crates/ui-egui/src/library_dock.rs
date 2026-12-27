@@ -2233,11 +2233,7 @@ impl App {
             None
         };
         if let Some((label, ink, stroke)) = pill_text {
-            let badge = painter.layout_no_wrap(
-                label,
-                crate::fonts::Role::Caption.font(),
-                ink,
-            );
+            let badge = painter.layout_no_wrap(label, crate::fonts::Role::Caption.font(), ink);
             let left = text_left + source_width + 6.0;
             if left + badge.size().x + 8.0 < rect.right() - 6.0 {
                 let pill = Rect::from_min_size(
@@ -2394,11 +2390,7 @@ impl App {
             CardAction::UpdateOnline {
                 symbol_name,
                 footprint_name,
-            } => self.start_online_part_update(
-                ctx,
-                &symbol_name,
-                footprint_name.as_deref(),
-            ),
+            } => self.start_online_part_update(ctx, &symbol_name, footprint_name.as_deref()),
         }
     }
 
@@ -2655,11 +2647,6 @@ impl App {
 
     /// Test hook: place an online part the way a card pick does.
     #[cfg(test)]
-    pub(crate) fn dock_worker_busy(&self) -> bool {
-        self.dock.pending.is_some()
-    }
-
-    #[cfg(test)]
     pub(crate) fn place_online_for_test(
         &mut self,
         ctx: &egui::Context,
@@ -2669,6 +2656,11 @@ impl App {
     ) {
         let sheet = self.dock_sheet(target);
         self.dock_fetch_online(ctx, part, target, at, sheet);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn dock_worker_busy(&self) -> bool {
+        self.dock.pending.is_some()
     }
 
     /// A worker read finished: import or place the part.
