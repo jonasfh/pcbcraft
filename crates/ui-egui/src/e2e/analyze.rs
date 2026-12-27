@@ -476,3 +476,163 @@ fn a_newcomer_reads_the_net_classes_of_the_design() -> Result<(), String> {
     );
     Ok(())
 }
+
+const NARROW_TOOLBAR: Vec2 = Vec2::new(320.0, 640.0);
+
+/// The fixed tool bar panel under the tab nav on the Analyze tab.
+fn analyze_tool_bar(ctx: &egui::Context) -> Result<Rect, String> {
+    ctx.memory(|m| m.area_rect(egui::Id::new("tool-bar")))
+        .ok_or("the Analyze tool bar should be on screen")
+}
+
+fn settled_narrow(ctx: &egui::Context, app: &mut App) {
+    for _ in 0..3 {
+        frame_at(ctx, app, NARROW_TOOLBAR, vec![], egui::Modifiers::NONE);
+    }
+}
+
+fn tap_at_narrow(ctx: &egui::Context, app: &mut App, pos: egui::Pos2) -> Result<(), String> {
+    frame_at(
+        ctx,
+        app,
+        NARROW_TOOLBAR,
+        vec![egui::Event::PointerMoved(pos)],
+        egui::Modifiers::NONE,
+    );
+    for pressed in [true, false] {
+        frame_at(
+            ctx,
+            app,
+            NARROW_TOOLBAR,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            egui::Modifiers::NONE,
+        );
+    }
+    frame_at(ctx, app, NARROW_TOOLBAR, vec![], egui::Modifiers::NONE);
+    Ok(())
+}
+
+fn press_narrow(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(), String> {
+    for _ in 0..3 {
+        frame_at(
+            ctx,
+            app,
+            NARROW_TOOLBAR,
+            vec![egui::Event::PointerGone],
+            egui::Modifiers::NONE,
+        );
+    }
+    let control = control_named(ctx, app, label)?;
+    tap_at_narrow(ctx, app, control.rect.center())
+}
+
+/// Label of the last tool on the page the entry opens.
+fn last_analyze_tool(entry: analyze::Entry) -> &'static str {
+    if entry.page() == analyze::Page::Scope {
+        "Export image"
+    } else {
+        "Export CSV"
+    }
+}
+
+/// Scroll the tool bar sideways until `label` sits fully inside the bar at 320 points wide.
+fn reach_toolbar_button(
+    ctx: &egui::Context,
+    app: &mut App,
+    label: &str,
+) -> Result<super::audit::Control, String> {
+    let bar = analyze_tool_bar(ctx)?;
+    let pointer_y = bar.center().y;
+    for step in 0..80 {
+        settled_narrow(ctx, app);
+        if let Ok(control) = control_named(ctx, app, label)
+            && bar.contains_rect(control.rect)
+        {
+            return Ok(control);
+        }
+        let sideways = if step < 40 { -40.0 } else { 40.0 };
+        frame_at(
+            ctx,
+            app,
+            NARROW_TOOLBAR,
+            vec![
+                egui::Event::PointerMoved(egui::pos2(bar.center().x, pointer_y)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(sideways, 0.0),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            egui::Modifiers::NONE,
+        );
+    }
+    Err(format!(
+        "{label} never sat inside the tool bar at 320 points wide"
+    ))
+}
+
+#[test]
+fn a_newcomer_reaches_the_last_analyze_toolbar_button_at_three_twenty_points() -> Result<(), String> {
+    let _tall = TallScope::enter();
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Analyze);
+    let ctx = egui::Context::default();
+    settled_narrow(&ctx, &mut app);
+    let pages: [(analyze::Entry, &str); 11] = [
+        (analyze::Entry::Scope, "Scope"),
+        (analyze::Entry::DesignRules, "Design rules"),
+        (analyze::Entry::NetClasses, "Net classes"),
+        (analyze::Entry::PdnImpedance, "PDN impedance"),
+        (analyze::Entry::Reflections, "Reflections and levels"),
+        (analyze::Entry::Rf, "RF"),
+        (analyze::Entry::Antenna, "Antenna (future)"),
+        (analyze::Entry::Firmware, "Firmware"),
+        (analyze::Entry::HardwareLink, "Hardware link"),
+        (analyze::Entry::IdeLink, "IDE link"),
+        (analyze::Entry::Placement, "Placement"),
+    ];
+    for (entry, aside) in pages {
+        press_narrow(&ctx, &mut app, aside)?;
+        assert_eq!(
+            app.analyze.entry, entry,
+            "the aside picks {aside} before the toolbar is measured"
+        );
+        settled_narrow(&ctx, &mut app);
+        let last = last_analyze_tool(entry);
+        let control = reach_toolbar_button(&ctx, &mut app, last)?;
+        let bar = analyze_tool_bar(&ctx)?;
+        assert!(
+            bar.contains_rect(control.rect),
+            "the last tool on {aside} ({last}) sits inside the bar, not in a clipped second row"
+        );
+        tap_at_narrow(&ctx, &mut app, control.rect.center())?;
+        if entry.page() == analyze::Page::Checks {
+            app.message.clear();
+            let run = reach_toolbar_button(&ctx, &mut app, "Run selected")?;
+            assert!(
+                run.enabled,
+                "Run selected is live on a Checks page at 320 points"
+            );
+            tap_at_narrow(&ctx, &mut app, run.rect.center())?;
+            settled_narrow(&ctx, &mut app);
+            assert_eq!(
+                app.message,
+                t!("sheet.checks_ran"),
+                "Run selected on {aside} still runs the checks when the bar scrolls"
+            );
+        }
+    }
+    Ok(())
+}

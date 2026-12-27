@@ -327,7 +327,7 @@ impl App {
         }
     }
 
-    /// The tool bar of the Analyze tab; buttons follow the showing page and wrap when narrow.
+    /// The tool bar of the Analyze tab; buttons follow the showing page and scroll sideways when narrow.
     ///
     /// # Rules
     /// - Only Run on the Checks pages does anything; every other button is disabled and its
@@ -335,43 +335,53 @@ impl App {
     pub(crate) fn analyze_toolbar(&mut self, ui: &mut egui::Ui) {
         let page = self.analyze.entry.page();
         let checks = page == Page::Checks;
-        ui.horizontal_wrapped(|ui| {
-            ui.add_space(Self::PAGE_GUTTER);
-            ui.spacing_mut().item_spacing.x = 8.0;
-            let sets: &[&[(&str, bool)]] = match page {
-                Page::Scope => &[
-                    &[("run", false), ("stop", false), ("single", false)],
-                    &[("probe", false), ("cursors", false), ("fft", false)],
-                    &[("export_csv", false), ("export_image", false)],
-                ],
-                Page::Firmware => &[&[("run", false), ("stop", false)], &[("export_csv", false)]],
-                _ => &[
-                    &[("run_selected", checks), ("stop", false)],
-                    &[("export_csv", false)],
-                ],
-            };
-            for (n, set) in sets.iter().enumerate() {
-                if n > 0 {
-                    ui.separator();
-                }
-                for (name, enabled) in *set {
-                    let label = pcbcraft_text::lookup(&format!("analyze.tool.{name}"), &[]);
-                    let tip_key = if *enabled {
-                        format!("analyze.tool.{name}.tip")
-                    } else if checks {
-                        format!("analyze.tool.{name}.checks_tip")
-                    } else {
-                        format!("analyze.tool.{name}.off_tip")
+        // Like the Layout 3D strip: one row inside the fixed bar height, scroll when it does not fit.
+        egui::ScrollArea::horizontal()
+            .auto_shrink([false, true])
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(Self::PAGE_GUTTER);
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let sets: &[&[(&str, bool)]] = match page {
+                        Page::Scope => &[
+                            &[("run", false), ("stop", false), ("single", false)],
+                            &[("probe", false), ("cursors", false), ("fft", false)],
+                            &[("export_csv", false), ("export_image", false)],
+                        ],
+                        Page::Firmware => {
+                            &[&[("run", false), ("stop", false)], &[("export_csv", false)]]
+                        }
+                        _ => &[
+                            &[("run_selected", checks), ("stop", false)],
+                            &[("export_csv", false)],
+                        ],
                     };
-                    let tip = pcbcraft_text::lookup(&tip_key, &[]);
-                    if secondary_button(ui, None, &label, &tip, Size::Normal, *enabled).clicked()
-                        && *name == "run_selected"
-                    {
-                        self.analyze_run_checks();
+                    for (n, set) in sets.iter().enumerate() {
+                        if n > 0 {
+                            ui.separator();
+                        }
+                        for (name, enabled) in *set {
+                            let label =
+                                pcbcraft_text::lookup(&format!("analyze.tool.{name}"), &[]);
+                            let tip_key = if *enabled {
+                                format!("analyze.tool.{name}.tip")
+                            } else if checks {
+                                format!("analyze.tool.{name}.checks_tip")
+                            } else {
+                                format!("analyze.tool.{name}.off_tip")
+                            };
+                            let tip = pcbcraft_text::lookup(&tip_key, &[]);
+                            if secondary_button(ui, None, &label, &tip, Size::Normal, *enabled)
+                                .clicked()
+                                && *name == "run_selected"
+                            {
+                                self.analyze_run_checks();
+                            }
+                        }
                     }
-                }
-            }
-        });
+                });
+            });
     }
 
     /// Run the design's checks again, as the Findings tab does.
