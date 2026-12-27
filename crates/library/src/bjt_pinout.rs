@@ -190,10 +190,7 @@ pub fn validate_bjt_geometry(
     if findings.is_empty() {
         Ok(())
     } else {
-        Err(findings
-            .first()
-            .map(|f| f.message.clone())
-            .unwrap_or_else(|| "pin to pad map is invalid".into()))
+        Err(findings[0].message.clone())
     }
 }
 

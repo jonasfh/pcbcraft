@@ -20,7 +20,7 @@
 use crate::ui_kit::button::{self, Size};
 use crate::{App, Tab, fonts, t};
 use pcbcraft_library::{
-    BipolarPolarity, BipolarRatings, BipolarPackage, BjtPinout, BjtTerminal, GeneratedBipolar,
+    BipolarPackage, BipolarPolarity, BipolarRatings, BjtPinout, BjtTerminal, GeneratedBipolar,
     bipolar_value_text, bjt_pinout_by_id, bjt_pinouts_for_package, generate_bipolar,
 };
 use serde_json::json;
@@ -185,10 +185,7 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 ui.label(fonts::caption(t!("library.dock.bipolar.pinout")).color(muted));
                 for preset in bjt_pinouts_for_package(state.package) {
-                    let tip = t!(
-                        "library.dock.bipolar.pinout.tip",
-                        name = preset.label
-                    );
+                    let tip = t!("library.dock.bipolar.pinout.tip", name = preset.label);
                     let on = state.preset_id == Some(preset.id);
                     if chip(ui, preset.label, &tip, on) {
                         state.set_preset(preset.id);

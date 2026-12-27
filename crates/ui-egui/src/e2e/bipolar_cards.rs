@@ -1,10 +1,11 @@
 //! Stories for the NPN and PNP bipolar generator cards in the Library dock (issue #974).
 use super::super::*;
 use super::support::*;
-use pcbcraft_library::{BipolarPolarity, generate_bipolar, bjt_pinouts_for_package, BipolarPackage, BipolarRatings};
+use pcbcraft_library::{
+    BipolarPackage, BipolarPolarity, BipolarRatings, bjt_pinouts_for_package, generate_bipolar,
+};
 
-const IC_CHIP: &str =
-    "Show only integrated circuits and transistors. Click again to clear.";
+const IC_CHIP: &str = "Show only integrated circuits and transistors. Click again to clear.";
 
 fn dock() -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -44,7 +45,12 @@ fn a_newcomer_makes_an_npn_transistor_from_its_card_and_places_it_on_the_schemat
         gain: 100.0,
     };
     let pinout = bjt_pinouts_for_package(BipolarPackage::Sot23)[0];
-    let made = generate_bipolar(BipolarPolarity::Npn, BipolarPackage::Sot23, pinout, &ratings)?;
+    let made = generate_bipolar(
+        BipolarPolarity::Npn,
+        BipolarPackage::Sot23,
+        pinout,
+        &ratings,
+    )?;
     assert!(
         paints_text(&ctx, &mut app, &format!("Makes {},", made.catalog_name))?,
         "the form shows the generic name it makes"

@@ -13,9 +13,7 @@
 //! # Do not
 //! - Add packages beyond SOT-23 and TO-92 without a matching land pattern family.
 
-use crate::bjt_pinout::{
-    BipolarPackage, BipolarPolarity, BjtPinout, apply_terminal_names,
-};
+use crate::bjt_pinout::{BipolarPackage, BipolarPolarity, BjtPinout, apply_terminal_names};
 use crate::footprint_generate::{LandPatternDensity, LandPatternParams, generate_footprint};
 use crate::online_import::generic_symbol_for;
 use crate::{FootprintDefinition, SymbolDefinition};
@@ -106,10 +104,7 @@ fn parameters_map(ratings: &BipolarRatings) -> BTreeMap<String, String> {
 }
 
 /// Value text for the schematic, listing polarity and the three ratings.
-pub fn bipolar_value_text(
-    polarity: BipolarPolarity,
-    ratings: &BipolarRatings,
-) -> String {
+pub fn bipolar_value_text(polarity: BipolarPolarity, ratings: &BipolarRatings) -> String {
     format!(
         "{} {} V {} A hFE {}",
         polarity.token(),
@@ -177,16 +172,25 @@ mod tests {
     use crate::bjt_pinout::{bjt_pinouts_for_package, validate_bjt_geometry};
 
     #[test]
-    fn a_bad_voltage_is_refused() {
+    fn a_bad_voltage_is_refused() -> Result<(), String> {
         let pinout = bjt_pinouts_for_package(BipolarPackage::Sot23)[0];
         let ratings = BipolarRatings {
             vceo_v: 0.0,
             ic_a: 0.1,
             gain: 100.0,
         };
-        let err = generate_bipolar(BipolarPolarity::Npn, BipolarPackage::Sot23, pinout, &ratings)
-            .expect_err("zero voltage");
-        assert!(err.contains("collector to emitter voltage"));
+        match generate_bipolar(
+            BipolarPolarity::Npn,
+            BipolarPackage::Sot23,
+            pinout,
+            &ratings,
+        ) {
+            Err(err) => {
+                assert!(err.contains("collector to emitter voltage"));
+                Ok(())
+            }
+            Ok(_) => Err("zero voltage should be refused".into()),
+        }
     }
 
     #[test]
@@ -208,7 +212,8 @@ mod tests {
             bjt_pinouts_for_package(BipolarPackage::Sot23)[0],
         )?;
         for pinout in bjt_pinouts_for_package(BipolarPackage::To92) {
-            let pnp = generate_bipolar(BipolarPolarity::Pnp, BipolarPackage::To92, pinout, &ratings)?;
+            let pnp =
+                generate_bipolar(BipolarPolarity::Pnp, BipolarPackage::To92, pinout, &ratings)?;
             validate_bjt_geometry(&pnp.symbol, &pnp.footprint, pinout)?;
         }
         Ok(())

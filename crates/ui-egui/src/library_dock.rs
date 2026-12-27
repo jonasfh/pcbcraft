@@ -18,7 +18,7 @@ use super::*;
 use crate::library_builtin;
 use crate::library_dock_series::SeriesRow;
 use crate::library_workspace::Active;
-use pcbcraft_library::bjt_pinout::BipolarPolarity;
+use pcbcraft_library::BipolarPolarity;
 use pcbcraft_library::passive_series::PassiveKind;
 use pcbcraft_library::sources::PartResult;
 use pcbcraft_library::{FootprintDefinition, SymbolDefinition};
@@ -345,8 +345,8 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
                 },
                 None,
             ),
-            Entry::Generator(gen) => {
-                let name = generator_words(*gen).0;
+            Entry::Generator(generator) => {
+                let name = generator_words(*generator).0;
                 found_for(
                     &CardFacts {
                         source: ListingSource::Generated,
@@ -523,8 +523,8 @@ fn star_button(ui: &mut egui::Ui, rect: Rect, starred: bool) -> bool {
 }
 
 /// A generator's name, tooltip, description and picture.
-fn generator_words(gen: DockGenerator) -> (String, String, String, &'static str) {
-    match gen {
+fn generator_words(generator: DockGenerator) -> (String, String, String, &'static str) {
+    match generator {
         DockGenerator::Passive(PassiveKind::Resistor) => (
             t!("library.dock.passive.resistor.row"),
             t!("library.dock.passive.resistor.row.tip"),
@@ -552,8 +552,8 @@ fn generator_words(gen: DockGenerator) -> (String, String, String, &'static str)
     }
 }
 
-fn generator_is_open(dock: &Dock, gen: DockGenerator) -> bool {
-    match gen {
+fn generator_is_open(dock: &Dock, generator: DockGenerator) -> bool {
+    match generator {
         DockGenerator::Passive(k) => dock.passive.is_open(k),
         DockGenerator::Bipolar(p) => dock.bipolar.is_open(p),
     }
@@ -730,7 +730,7 @@ impl App {
         // before and after it are laid out separately.
         let open = cards.iter().position(|e| match e {
             Entry::Series(row) => self.dock.series.is_open(&row.id),
-            Entry::Generator(gen) => generator_is_open(&self.dock, *gen),
+            Entry::Generator(generator) => generator_is_open(&self.dock, *generator),
             Entry::Part(_) => false,
         });
         let split = open.map_or(cards.len(), |at| at + 1);
@@ -1351,8 +1351,8 @@ impl App {
                 "plug",
                 self.dock.series.is_open(&row.id),
             ),
-            Entry::Generator(gen) => {
-                let (name, tip, summary, icon) = generator_words(*gen);
+            Entry::Generator(generator) => {
+                let (name, tip, summary, icon) = generator_words(*generator);
                 (
                     name.clone(),
                     tip,
@@ -1361,7 +1361,7 @@ impl App {
                     t!("library.dock.note.built_in"),
                     String::new(),
                     icon,
-                    generator_is_open(&self.dock, *gen),
+                    generator_is_open(&self.dock, *generator),
                 )
             }
             Entry::Part(_) => return,
