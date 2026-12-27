@@ -876,6 +876,35 @@ fn a_newcomer_cuts_and_deletes_from_the_edit_menu_and_undoes_both() -> Result<()
 }
 
 #[test]
+fn a_newcomer_cuts_a_part_with_the_keyboard() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Schematic);
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let id = app.project.components[0].id;
+    app.set_selection(vec![id]);
+    let before = app.project.components.len();
+    // Ctrl+X reaches the app as the platform's cut event.
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Cut],
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(
+        app.project.components.len(),
+        before - 1,
+        "cut removes the part: {}",
+        app.message
+    );
+    assert!(app.edit.clip.is_some(), "cut copies to the clipboard");
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_generates_fabrication_files_from_the_file_menu() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);

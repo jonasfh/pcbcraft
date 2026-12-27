@@ -370,8 +370,8 @@ impl App {
             self.message = t!("menu.edit.cut.none");
             return;
         }
-        self.copy_selection(ctx);
-        if self.edit.clip.is_none() {
+        // A refused copy keeps its message and deletes nothing.
+        if !self.copy_selection(ctx) {
             return;
         }
         let commands: Vec<Value> = self
@@ -449,8 +449,8 @@ impl App {
 
     // ----- clipboard -----
 
-    /// Copy the selection to the text clipboard.
-    pub(super) fn copy_selection(&mut self, ctx: &egui::Context) {
+    /// Copy the selection to the text clipboard. True when the copy was made.
+    pub(super) fn copy_selection(&mut self, ctx: &egui::Context) -> bool {
         let mut ids: Vec<Id> = vec![];
         for id in self.selection() {
             let id = self.project.footprint(id).map_or(id, |fp| fp.component);
@@ -460,7 +460,7 @@ impl App {
         }
         if ids.is_empty() {
             self.message = t!("status.copy_selection.select_something_first_then_copy");
-            return;
+            return false;
         }
         let context = if self.tab == Tab::Schematic {
             "schematic"
@@ -475,7 +475,9 @@ impl App {
             self.edit.pastes = 0;
             self.edit.clip_origin = self.selection_centre();
             self.message = t!("status.copy_selection.copied_len_objects", len = ids.len());
+            return true;
         }
+        false
     }
 
     /// The middle of everything selected, in world millimetres.
@@ -554,22 +556,25 @@ impl App {
         }
     }
 
-    /// Copy, paste, select all and the measure key.
+    /// Cut, copy, paste, select all and the measure key.
     pub(super) fn edit_events(&mut self, ctx: &egui::Context) {
         if ctx.egui_wants_keyboard_input() || ctx.current_pass_index() > 0 {
             return;
         }
-        let (copy, paste, select_all, measure) = ctx.input(|i| {
+        let (cut, copy, paste, select_all, measure) = ctx.input(|i| {
+            let mut cut = false;
             let mut copy = false;
             let mut paste: Option<String> = None;
             for event in &i.events {
                 match event {
+                    egui::Event::Cut => cut = true,
                     egui::Event::Copy => copy = true,
                     egui::Event::Paste(text) => paste = Some(text.clone()),
                     _ => {}
                 }
             }
             (
+                cut,
                 copy,
                 paste,
                 i.modifiers.command && i.key_pressed(egui::Key::A),
@@ -578,6 +583,9 @@ impl App {
                     && i.key_pressed(egui::Key::U),
             )
         });
+        if cut && matches!(self.tab, Tab::Schematic | Tab::Pcb) {
+            self.cut_selection(ctx);
+        }
         if copy {
             self.copy_selection(ctx);
         }

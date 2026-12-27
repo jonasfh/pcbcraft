@@ -389,7 +389,7 @@ fn array_dialog_bounds_match_the_engine() -> Result<(), String> {
 /// A newcomer who has never seen the app learns to line up two parts from the
 /// canvas menu after selecting them.
 #[test]
-fn a_newcomer_aligns_two_parts_from_the_edit_menu() -> Result<(), String> {
+fn a_newcomer_aligns_two_parts_from_the_canvas_menu() -> Result<(), String> {
     let (mut app, ids) = four_board_parts()?;
     let ctx = egui::Context::default();
 

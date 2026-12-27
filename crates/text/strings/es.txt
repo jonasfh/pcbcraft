@@ -5284,11 +5284,6 @@ web.recovery.banner = Se recuperó tu última sesión de este navegador.
 web.recovery.discard = Descartar
 web.recovery.discard.tip = Empezar de cero y olvidar el autoguardado recuperado.
 web.recovery.discarded = Se empezó de cero. La copia recuperada se quitó de este navegador.
-open.loading.name = Abriendo proyecto
-open.loading.step.reading = Leyendo el archivo
-open.loading.step.building = Construyendo el diseño
-open.loading.step.preparing = Preparando la placa
-open.loading.step.drawing = Dibujando
 dialogs.start_home.pick_a_file_in_browser = Elige un archivo de tu equipo; en el navegador no hay ruta de carpeta.
 dialogs.start_home.open_in_browser.tip = Abrir el selector de archivos y cargar un archivo de diseño.
 

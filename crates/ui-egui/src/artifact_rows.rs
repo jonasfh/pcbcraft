@@ -513,15 +513,16 @@ impl App {
             self.message = t!("status.write_make_files.that_folder_could_not_be");
             return;
         }
-        let mut made = 0_u32;
+        let made = targets.len();
         for id in targets {
             let revision = self.revision;
             self.run(
                 "artifact.export",
                 serde_json::json!({"id": id, "directory": &directory}),
             );
-            if self.revision > revision {
-                made += 1;
+            // Stop at the first failure so its message stays on screen.
+            if self.revision == revision {
+                return;
             }
         }
         self.message = t!("menu.file.generate_fabrication.done", count = made);
