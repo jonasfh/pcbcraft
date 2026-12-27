@@ -496,7 +496,11 @@ impl App {
                     ui.add_space(12.0);
                     ui.vertical(|ui| {
                         ui.set_width(520.0);
-                        match spec(&d.format) {
+                        let options_h = (ctx.content_rect().height() - 170.0).max(240.0);
+                        egui::ScrollArea::vertical()
+                            .id_salt("file-dialog-options")
+                            .max_height(options_h)
+                            .show(ui, |ui| match spec(&d.format) {
                             None => {
                                 if !d.package_pick.is_empty() {
                                     let pkgs = packages(&project);
@@ -597,7 +601,7 @@ impl App {
                             Some(f) => {
                                 detail(ui, &mut d, f, &project, &make_dir, muted, browser, &mut go)
                             }
-                        }
+                        });
                     });
                 });
                 ui.add_space(8.0);
