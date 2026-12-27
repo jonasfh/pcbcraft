@@ -3,6 +3,7 @@
 //! # Rules
 //! - Package codes are imperial: 0402, 0603, 0805, 1206.
 //! - Part numbers use the EIA value code with an H suffix, plus a current slug and tolerance.
+//! - The swapped pinout appends `-P1P2` so two pinouts at the same value do not share one symbol name.
 //! - Inductance: 1e-9 <= value <= 1e-3 henries. Tolerance is 1 to 20 percent.
 //! - Current rating text is stored as entered; the slug in the part number keeps letters and digits only.
 //! - Pinouts are offered by name; symbol pin numbers match the chosen footprint pads.
@@ -53,6 +54,14 @@ impl InductorPinout {
             _ => None,
         }
     }
+
+    /// Suffix for generic part numbers; the default pinout keeps the shorter name.
+    fn mpn_suffix(self) -> &'static str {
+        match self {
+            Self::Pin1AtPad1 => "",
+            Self::Pin1AtPad2 => "-P1P2",
+        }
+    }
 }
 
 /// A generated chip inductor with footprint, symbol and generic part number.
@@ -99,7 +108,10 @@ pub fn generate_inductor(
     let key = package_key_for_code(package)?;
     let code = inductor_value_code(value)?;
     let slug = current_slug(&current)?;
-    let mpn = format!("IND-{package}-{code}-{slug}-{tolerance_pct}");
+    let mpn = format!(
+        "IND-{package}-{code}-{slug}-{tolerance_pct}{}",
+        pinout.mpn_suffix()
+    );
     let footprint = generate_footprint_from_key(&key, crate::LandPatternDensity::Nominal, &mpn)?;
     let symbol = inductor_symbol_for(&footprint, pinout)?;
     Ok(GeneratedInductor {
@@ -313,6 +325,32 @@ mod tests {
         )?;
         assert_eq!(part.mpn, "IND-0603-10UH-12A-10");
         assert_eq!(part.current_rating, "1.2 A");
+        Ok(())
+    }
+
+    #[test]
+    fn the_swapped_pinout_gets_its_own_part_number() -> Result<(), String> {
+        let args = (ESeries::E12, 10e-6, "0603", 10, "1 A");
+        let direct = generate_inductor(
+            args.0,
+            args.1,
+            args.2,
+            args.3,
+            args.4,
+            InductorPinout::Pin1AtPad1,
+        )?;
+        let swapped = generate_inductor(
+            args.0,
+            args.1,
+            args.2,
+            args.3,
+            args.4,
+            InductorPinout::Pin1AtPad2,
+        )?;
+        assert_ne!(direct.mpn, swapped.mpn);
+        assert_eq!(swapped.mpn, "IND-0603-10UH-1A-10-P1P2");
+        assert_eq!(direct.symbol.name, direct.mpn);
+        assert_eq!(swapped.symbol.name, swapped.mpn);
         Ok(())
     }
 }

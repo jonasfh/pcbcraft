@@ -170,3 +170,85 @@ fn a_newcomer_makes_a_chip_inductor_from_its_card_and_places_it_on_the_schematic
     assert_eq!(field.value, "1 A");
     Ok(())
 }
+
+#[test]
+fn a_newcomer_places_both_inductor_pinouts_as_separate_library_symbols() -> Result<(), String> {
+    let (ctx, mut app) = dock();
+    open_card(&ctx, &mut app, "Inductor generator")?;
+    let direct = generate_inductor(
+        ESeries::E12,
+        10e-6,
+        "0603",
+        10,
+        "1 A",
+        InductorPinout::Pin1AtPad1,
+    )?;
+    assert!(
+        paints_text(&ctx, &mut app, "Pin 1 goes to pad 1")?,
+        "the card starts on the default pinout"
+    );
+    let symbols_before = app.project.library.symbols.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(
+        app.project.library.symbols.len(),
+        symbols_before + 1,
+        "the first pinout adds one library symbol: {}",
+        app.message
+    );
+    let sym_direct = app
+        .project
+        .library
+        .symbols
+        .iter()
+        .find(|s| s.name == direct.mpn)
+        .ok_or("the default pinout symbol is in the project library")?;
+    let pin1_direct = sym_direct
+        .pins
+        .iter()
+        .find(|p| p.name == "1")
+        .ok_or("the symbol has logical pin 1")?;
+    assert_eq!(pin1_direct.number, "1", "logical pin 1 reaches pad 1");
+    press(&ctx, &mut app, "Button Pin 1 at pad 2")?;
+    let swapped = generate_inductor(
+        ESeries::E12,
+        10e-6,
+        "0603",
+        10,
+        "1 A",
+        InductorPinout::Pin1AtPad2,
+    )?;
+    assert!(
+        paints_text(
+            &ctx,
+            &mut app,
+            &format!("Makes {}, 10 uH, 1 A", swapped.mpn)
+        )?,
+        "the form shows the swapped pinout part number"
+    );
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(
+        app.project.library.symbols.len(),
+        symbols_before + 2,
+        "the second pinout adds another symbol instead of replacing the first: {}",
+        app.message
+    );
+    let sym_swapped = app
+        .project
+        .library
+        .symbols
+        .iter()
+        .find(|s| s.name == swapped.mpn)
+        .ok_or("the swapped pinout symbol is in the project library")?;
+    let pin1_swapped = sym_swapped
+        .pins
+        .iter()
+        .find(|p| p.name == "1")
+        .ok_or("the swapped symbol has logical pin 1")?;
+    assert_eq!(
+        pin1_swapped.number, "2",
+        "logical pin 1 reaches pad 2 on the swapped symbol"
+    );
+    Ok(())
+}
