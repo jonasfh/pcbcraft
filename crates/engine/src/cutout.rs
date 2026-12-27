@@ -12,7 +12,7 @@
 //! - crates/engine/src/outline/shapes.rs
 
 use super::*;
-use pcbcraft_doc::{Cutout, CutoutShape, MAX_CUTOUT_POINTS};
+use pcbcraft_doc::{Cutout, CutoutShape, MAX_CUTOUT_POINTS, refine_outline_arcs};
 use pcbcraft_geom::arc_through;
 
 /// Largest radius a round cut-out may be given, in millimetres.
@@ -300,6 +300,10 @@ fn join(mut edges: Vec<Edge>) -> Result<CutoutShape, Error> {
     }
     if end.distance(first.from) > JOIN_TOLERANCE {
         return Err(open());
+    }
+    let (points, arcs) = refine_outline_arcs(points, arcs);
+    if points.len() > MAX_CUTOUT_POINTS {
+        return Err(bad("the cutout shape has too many corners"));
     }
     Ok(path(points, arcs))
 }
