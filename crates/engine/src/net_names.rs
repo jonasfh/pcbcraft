@@ -796,4 +796,100 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn split_over_three_pages_cuts_copper_between_the_two_moved_pages() -> Result<(), Error> {
+        let mut s = Session::default();
+        let mut parts = Vec::new();
+        for (reference, x) in [("R1", 10.0), ("R2", 30.0), ("R3", 50.0)] {
+            let id = s.execute(
+                "component.add",
+                json!({"kind":"resistor","reference":reference,"value":"1k","position":{"x":x,"y":10.0}}),
+                None,
+            )?["result"]["id"]
+                .as_u64()
+                .ok_or_else(missing)?;
+            parts.push(id);
+        }
+        for (part, name) in [(parts[1], "Page 1"), (parts[2], "Page 2")] {
+            let sheet =
+                s.execute("schematic.new_sheet", json!({"name": name}), None)?["result"]["id"]
+                    .as_u64()
+                    .ok_or_else(missing)?;
+            s.execute(
+                "schematic.move_component",
+                json!({"id": part, "sheet": sheet}),
+                None,
+            )?;
+        }
+        let net = s.execute("net.create", json!({"name":"CLK"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let pins: Vec<Value> = parts
+            .iter()
+            .map(|id| json!({"component":id,"pin":"1"}))
+            .collect();
+        s.execute("net.connect", json!({"net":net,"pins":pins}), None)?;
+        s.execute("board.sync", json!({}), None)?;
+        let pad = |s: &Session, component: Id| -> Result<Point, Error> {
+            s.project
+                .board
+                .footprints
+                .iter()
+                .find(|f| f.component == component)
+                .and_then(|f| f.pad_position("1"))
+                .ok_or_else(missing)
+        };
+        let p2 = pad(&s, parts[1])?;
+        let p3 = pad(&s, parts[2])?;
+        let corner = Point::new((p2.x + p3.x) / 2.0, p2.y + 20.0);
+        // Two front segments join the second and third pages, away from the first.
+        for (start, end) in [(p2, corner), (corner, p3)] {
+            s.execute(
+                "track.add",
+                json!({"net":net,"layer":"F.Cu","width":0.25,"start":start,"end":end}),
+                None,
+            )?;
+        }
+        // A bottom track passes under both front pads without touching them.
+        s.execute(
+            "track.add",
+            json!({"net":net,"layer":"B.Cu","width":0.25,"start":p2,"end":p3}),
+            None,
+        )?;
+
+        let out = s.execute(
+            "net.set_private",
+            json!({"id":net,"private":true,"keep_page":0}),
+            None,
+        )?;
+        assert_eq!(out["result"]["removed_tracks"], json!(1), "one cut");
+        let (bottom, front): (Vec<_>, Vec<_>) = s
+            .project
+            .board
+            .tracks
+            .iter()
+            .partition(|t| t.layer == pcbcraft_doc::Layer::Back);
+        assert!(
+            bottom.len() == 1 && bottom[0].net == net,
+            "copper under a front pad is left alone"
+        );
+        assert_eq!(front.len(), 1);
+        let part = if front[0].start.distance(p2) < 1e-6 {
+            parts[1]
+        } else {
+            parts[2]
+        };
+        let pin_net = s
+            .project
+            .components
+            .iter()
+            .find(|c| c.id == part)
+            .and_then(|c| c.pins.iter().find(|p| p.number == "1"))
+            .and_then(|p| p.net);
+        assert_eq!(Some(front[0].net), pin_net, "the stub follows its pad");
+        assert_ne!(front[0].net, net);
+        s.project.validate().map_err(Error::Invalid)?;
+        Ok(())
+    }
 }

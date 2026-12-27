@@ -347,7 +347,7 @@ impl App {
     fn schematic_label_click(&mut self, pos: Point, zoom: f32, kind: SchematicLabelKind) {
         let at = snap(pos);
         let clicked = self.net_at_schematic_point(at, zoom);
-        let (_, local) = self.spot_to_page(at);
+        let (page, local) = self.spot_to_page(at);
         let position = json!({"x": local.x, "y": local.y});
         if kind == SchematicLabelKind::Power {
             let name = self.edit.label.power_net.trim().to_string();
@@ -360,21 +360,21 @@ impl App {
                 .copied()
                 .unwrap_or("bar");
             let mut params = json!({"kind": "power", "name": name, "style": style,
-                "position": position, "rotation": 0.0});
+                "position": position, "rotation": 0.0, "sheet": page});
             if let Some(net) = clicked {
                 params["net"] = json!(net);
             }
-            self.run("label.place", self.on_current_page(params));
+            self.run("label.place", params);
             return;
         }
         let typed = self.edit.label.name.trim().to_string();
         if !typed.is_empty() {
             let mut params = json!({"kind": "label", "name": typed,
-                "position": position, "rotation": 0.0});
+                "position": position, "rotation": 0.0, "sheet": page});
             if let Some(net) = clicked {
                 params["net"] = json!(net);
             }
-            self.run("label.place", self.on_current_page(params));
+            self.run("label.place", params);
             return;
         }
         let mut net = clicked.or(self.highlight_net);

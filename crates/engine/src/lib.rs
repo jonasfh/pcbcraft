@@ -1270,7 +1270,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "label.place",
             "Place a local, global, hierarchical or power symbol, or a junction. Name an existing net by id, or type a net name: the net of that name is used and created when missing, a net given beside a name is renamed to it or merged into the net already called that, so labels of one name always share one net. A power symbol takes a symbol style: ground, bar, arrow or negative",
             schema(
-                json!({"kind":{"type":"string","enum":["label","global","hierarchical","power","junction"]},"net":id_schema(),"name":{"type":"string","minLength":1,"maxLength":128},"position":point_schema(),"rotation":{"type":"number","minimum":-360000.0,"maximum":360000.0},"style":{"type":"string","enum":["ground","bar","arrow","negative"]},"sheet":id_schema()}),
+                json!({"kind":{"type":"string","enum":["label","global","hierarchical","power","junction"]},"net":id_schema(),"name":{"type":"string","minLength":1,"maxLength":128},"position":point_schema(),"rotation":{"type":"number","minimum":-360000.0,"maximum":360000.0},"style":{"type":"string","enum":["ground","bar","arrow","negative"]},"sheet":{"type":"integer","minimum":0}}),
                 &["kind", "position"],
             ),
         ),
@@ -11430,12 +11430,12 @@ struct PadTarget {
     pos: Point,
     radius: f64,
     through_hole: bool,
-    side: Option<pcbcraft_doc::Layer>,
+    side: pcbcraft_doc::Layer,
     net: Id,
 }
 
 fn pad_matches_layer(pad: &PadTarget, layer: pcbcraft_doc::Layer) -> bool {
-    pad.through_hole || pad.side.is_none_or(|s| s == layer)
+    pad.through_hole || pad.side == layer
 }
 
 fn track_touches_pad(tr: &pcbcraft_doc::Track, pad: &PadTarget, snap: f64) -> bool {
@@ -11456,7 +11456,7 @@ fn via_connects_track(v: &pcbcraft_doc::Via, tr: &pcbcraft_doc::Track, snap: f64
 }
 
 /// Move routed copper components that touch only moved pads to their new private net,
-/// and remove only bridging segments/vias/zones that connect split nets.
+/// and remove only bridging segments/vias/zones that connect any two of the split nets.
 fn split_routed_copper(
     p: &mut Project,
     orig_net: Id,
@@ -11525,115 +11525,122 @@ fn split_routed_copper(
         pad_nodes.push((pad.net, touching));
     }
 
-    // Mark nodes on shortest paths between pairs of kept-page pads as keep_core.
-    let mut keep_core = vec![false; n_nodes];
-    let keep_pads: Vec<&Vec<usize>> = pad_nodes
+    // Each net's own route is the shortest path between its pads. The kept net claims
+    // first, and no route passes through copper another net touches or has claimed.
+    let mut core: Vec<Option<Id>> = vec![None; n_nodes];
+    let mut nets: Vec<Id> = pad_nodes
         .iter()
-        .filter(|(net, _)| *net == orig_net)
-        .map(|(_, nodes)| nodes)
+        .map(|(net, _)| *net)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
         .collect();
-    for (idx_a, nodes_a) in keep_pads.iter().enumerate() {
-        if nodes_a.is_empty() {
-            continue;
-        }
-        for nodes_b in keep_pads.iter().skip(idx_a + 1) {
-            if nodes_b.is_empty() {
-                continue;
-            }
-            let target_set: BTreeSet<usize> = nodes_b.iter().copied().collect();
-            let mut parent = vec![usize::MAX; n_nodes];
-            let mut visited = vec![false; n_nodes];
-            let mut q = std::collections::VecDeque::new();
-            for &s in *nodes_a {
-                if !direct_nets[s].iter().any(|&n| n != orig_net) {
-                    visited[s] = true;
-                    q.push_back(s);
-                }
-            }
-            let mut hit = None;
-            while let Some(u) = q.pop_front() {
-                if target_set.contains(&u) {
-                    hit = Some(u);
-                    break;
-                }
-                for &v in &adj[u] {
-                    if !visited[v] && !direct_nets[v].iter().any(|&n| n != orig_net) {
-                        visited[v] = true;
-                        parent[v] = u;
-                        q.push_back(v);
+    nets.sort_by_key(|&n| n != orig_net);
+    for &net in &nets {
+        let pads: Vec<&Vec<usize>> = pad_nodes
+            .iter()
+            .filter(|(n, nodes)| *n == net && !nodes.is_empty())
+            .map(|(_, nodes)| nodes)
+            .collect();
+        for (idx_a, nodes_a) in pads.iter().enumerate() {
+            for nodes_b in pads.iter().skip(idx_a + 1) {
+                let open = |u: usize, core: &[Option<Id>]| {
+                    core[u].is_none_or(|c| c == net) && direct_nets[u].iter().all(|&n| n == net)
+                };
+                let target_set: BTreeSet<usize> = nodes_b.iter().copied().collect();
+                let mut parent = vec![usize::MAX; n_nodes];
+                let mut visited = vec![false; n_nodes];
+                let mut q = std::collections::VecDeque::new();
+                for &s in *nodes_a {
+                    if open(s, &core) {
+                        visited[s] = true;
+                        q.push_back(s);
                     }
                 }
-            }
-            if let Some(mut cur) = hit {
-                while cur != usize::MAX {
-                    keep_core[cur] = true;
-                    cur = parent[cur];
+                let mut hit = None;
+                while let Some(u) = q.pop_front() {
+                    if target_set.contains(&u) {
+                        hit = Some(u);
+                        break;
+                    }
+                    for &v in &adj[u] {
+                        if !visited[v] && open(v, &core) {
+                            visited[v] = true;
+                            parent[v] = u;
+                            q.push_back(v);
+                        }
+                    }
+                }
+                if let Some(mut cur) = hit {
+                    while cur != usize::MAX {
+                        core[cur] = Some(net);
+                        cur = parent[cur];
+                    }
                 }
             }
         }
     }
 
-    // Remove bridging nodes:
-    // 1) Any track directly touching pads of 2+ distinct nets.
-    // 2) Any non-keep_core track that sits on the cut between keep_page pads/keep_core and other_page pads.
-    let mut removed = vec![false; n_nodes];
-    for i in 0..nt {
-        if direct_nets[i].len() > 1 {
-            removed[i] = true;
-        }
-    }
+    // Copper touching pads of two nets is itself a bridge. Then grow every net out
+    // from its pads and route, and cut one node wherever two nets meet.
+    let mut removed: Vec<bool> = direct_nets.iter().map(|n| n.len() > 1).collect();
     loop {
-        // Find if any other_page pad can reach a keep_page pad or keep_core node.
-        let mut from_keep = vec![false; n_nodes];
-        let mut q = std::collections::VecDeque::new();
-        for i in 0..n_nodes {
-            if !removed[i] && (keep_core[i] || direct_nets[i].contains(&orig_net)) {
-                from_keep[i] = true;
-                q.push_back(i);
-            }
-        }
+        let mut owner: Vec<Option<Id>> = (0..n_nodes)
+            .map(|i| {
+                if removed[i] {
+                    None
+                } else {
+                    core[i].or_else(|| direct_nets[i].iter().next().copied())
+                }
+            })
+            .collect();
         let mut parent = vec![usize::MAX; n_nodes];
-        let mut hit_other = None;
-        while let Some(u) = q.pop_front() {
-            if direct_nets[u].iter().any(|&n| n != orig_net) {
-                hit_other = Some(u);
-                break;
-            }
+        let mut q: std::collections::VecDeque<usize> =
+            (0..n_nodes).filter(|&i| owner[i].is_some()).collect();
+        let mut meeting = None;
+        'grow: while let Some(u) = q.pop_front() {
             for &v in &adj[u] {
-                if !removed[v] && !from_keep[v] {
-                    from_keep[v] = true;
-                    parent[v] = u;
-                    q.push_back(v);
+                if removed[v] {
+                    continue;
+                }
+                match owner[v] {
+                    None => {
+                        owner[v] = owner[u];
+                        parent[v] = u;
+                        q.push_back(v);
+                    }
+                    Some(other) if owner[u] != Some(other) => {
+                        meeting = Some((u, v));
+                        break 'grow;
+                    }
+                    Some(_) => {}
                 }
             }
         }
-        let Some(mut cur) = hit_other else {
+        let Some((mut u, mut v)) = meeting else {
             break;
         };
-        // Walk back from hit_other to find the first non-keep_core track to cut.
-        let mut cut = None;
-        while cur != usize::MAX {
-            if cur < nt && !keep_core[cur] {
-                cut = Some(cur);
-            }
-            cur = parent[cur];
+        // Cut as close to the kept net as its own route allows.
+        if owner[v] == Some(orig_net) {
+            std::mem::swap(&mut u, &mut v);
         }
-        if let Some(c) = cut {
-            removed[c] = true;
-        } else {
-            // Fallback: remove a bridging via if no non-keep_core track was on the path.
-            let mut vcur = hit_other;
-            while let Some(c) = vcur {
-                if !keep_core[c] {
-                    removed[c] = true;
-                    break;
-                }
-                vcur = (parent[c] != usize::MAX).then_some(parent[c]);
+        let chain = |mut at: usize| {
+            let mut out = vec![at];
+            while parent[at] != usize::MAX {
+                at = parent[at];
+                out.push(at);
             }
-            if vcur.is_none() {
-                break;
-            }
-        }
+            out
+        };
+        let mut path = chain(u);
+        path.reverse();
+        path.extend(chain(v));
+        let cut = path
+            .iter()
+            .copied()
+            .find(|&i| i < nt && core[i].is_none())
+            .or_else(|| path.iter().copied().find(|&i| core[i].is_none()))
+            .unwrap_or(v);
+        removed[cut] = true;
     }
 
     // Reassign remaining components based on which pad nets they reach.
@@ -14311,7 +14318,7 @@ fn run_command_part_3(
                             pad.net = Some(target);
                         }
                     }
-                    let side = fp.side;
+                    let side = fp.board_side();
                     for pad in &fp.pads {
                         if let Some(target) = pad.net.filter(|&n| {
                             n == a.id || page_to_net.values().any(|&new_id| new_id == n)
