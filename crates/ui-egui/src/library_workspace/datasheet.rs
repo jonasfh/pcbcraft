@@ -73,7 +73,7 @@ impl ReaderBank {
             self.order.retain(|k| k != key);
             self.order.push(key.to_owned());
         }
-        self.focus.clone_from(key);
+        self.focus = key.to_owned();
         self.slots.entry(key.to_owned()).or_default()
     }
 
@@ -917,23 +917,27 @@ impl App {
                 (t!("libws.ds.split_two"), t!("libws.ds.split_two.tip")),
                 (t!("libws.ds.split_three"), t!("libws.ds.split_three.tip")),
             ];
-            let segments: Vec<crate::ui_kit::segmented::Segment<'_>> = choices
+            let disabled_reasons: Vec<Option<String>> = choices
                 .iter()
                 .enumerate()
-                .map(|(i, (label, tip))| {
+                .map(|(i, _)| {
                     let need = i + 1;
-                    let disabled = if need > open_keys.len() {
+                    if need > open_keys.len() {
                         Some(t!("libws.ds.split_need_parts", count = need))
                     } else {
                         None
-                    };
-                    crate::ui_kit::segmented::Segment {
-                        label,
-                        tip,
-                        count: Default::default(),
-                        disabled,
-                        icon: Default::default(),
                     }
+                })
+                .collect();
+            let segments: Vec<crate::ui_kit::segmented::Segment<'_>> = choices
+                .iter()
+                .enumerate()
+                .map(|(i, (label, tip))| crate::ui_kit::segmented::Segment {
+                    label,
+                    tip,
+                    count: Default::default(),
+                    disabled: disabled_reasons[i].as_deref(),
+                    icon: Default::default(),
                 })
                 .collect();
             let mut split = self.libws.datasheet.split.clamp(1, 3).saturating_sub(1);
