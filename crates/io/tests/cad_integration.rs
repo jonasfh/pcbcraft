@@ -252,9 +252,75 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
     let stub = pcbcraft_io::parse_stub(&bytes).map_err(|e| e.to_string())?;
     assert_eq!(stub.body_id.as_deref(), Some(body_id));
     let reloaded = load_model_with_part(path, &bytes_after, Some("pkg")).map_err(|e| e.0)?;
+    let stub_before_step_edit = pcbcraft_io::parse_stub(&bytes_after).map_err(|e| e.to_string())?;
+    let want_step = stub_before_step_edit
+        .step_sha256
+        .ok_or("step hash after restamp")?;
+    let on_disk_step =
+        pcbcraft_io::content_sha256_hex(&std::fs::read(&step_path).map_err(|e| e.to_string())?);
+    assert_eq!(
+        want_step, on_disk_step,
+        "reimport records the edited STEP digest in the stub"
+    );
     assert!(
         !reloaded.positions.is_empty(),
         "reimport restamp lets the edited STEP load again"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reimports_native_solidcraft_without_restamping() -> Check {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/solidcraft/container_mesh.solidcraft");
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let path_buf = dir.path().join("mesh.solidcraft");
+    std::fs::copy(&fixture, &path_buf).map_err(|e| e.to_string())?;
+    let path = path_buf.to_str().ok_or("path")?;
+    let bytes = std::fs::read(&path_buf).map_err(|e| e.to_string())?;
+    assert!(
+        !pcbcraft_io::is_companion_interop_stub(&bytes),
+        "the fixture is a native design, not an export stub"
+    );
+    let mut session = pcbcraft_engine::Session::default();
+    let mut def = resistor_footprint();
+    def.name = "R_native".into();
+    def.validate().map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.upsert",
+            serde_json::json!({"definition": def}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.set_model",
+            serde_json::json!({
+                "name": "R_native",
+                "path": path,
+                "body_id": "native-body",
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let before = std::fs::read(&path_buf).map_err(|e| e.to_string())?;
+    let reload = session
+        .execute(
+            "library.footprint.reimport_companion_cad",
+            serde_json::json!({"name": "R_native"}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    assert_eq!(
+        reload.pointer("/result/reload").and_then(Value::as_bool),
+        Some(true),
+        "native companion path still asks for reload"
+    );
+    let after = std::fs::read(&path_buf).map_err(|e| e.to_string())?;
+    assert_eq!(
+        before, after,
+        "reimport does not rewrite a native design file"
     );
     Ok(())
 }

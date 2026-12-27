@@ -353,13 +353,7 @@ pub fn write_footprint_body(
                             .into(),
                     );
                 }
-                if export_hash.is_none()
-                    && old_step_hash != new_step_hash
-                    && stub
-                        .step_sha256
-                        .as_ref()
-                        .is_some_and(|stored| old_step_hash != *stored)
-                {
+                if export_hash.is_none() && old_step_hash != new_step_hash {
                     return Err(
                         "This folder already has a companion CAD project with an edited STEP sidecar. \
                          Open it in the CAD app or remove those files before replacing."
@@ -418,15 +412,50 @@ pub fn write_footprint_body(
     Ok((project_path, step_path))
 }
 
+fn reimport_may_refresh_integrity(bytes: &[u8], disk_step_hash: &str) -> Result<(), String> {
+    let integrity = companion_integrity_hash(bytes)?;
+    let stub = parse_stub(bytes)?;
+    if stub.content_sha256.as_deref() == Some(integrity.as_str()) {
+        return Ok(());
+    }
+    let Some(stored) = stub.content_sha256.as_deref() else {
+        return Err(
+            "The companion project was edited in the CAD app. Remove those files or export again from PCBCraft."
+                .into(),
+        );
+    };
+    let mut value: Value = serde_json::from_slice(bytes)
+        .map_err(|_| "The companion project file is not valid JSON.".to_string())?;
+    let meta = value
+        .get_mut("metadata")
+        .and_then(|m| m.get_mut(COMPANION_METADATA_KEY))
+        .and_then(Value::as_object_mut)
+        .ok_or("The companion project metadata is missing.".to_string())?;
+    meta.insert("step_sha256".into(), Value::String(disk_step_hash.into()));
+    meta.remove("content_sha256");
+    let probe = companion_integrity_hash(
+        &serde_json::to_vec(&value)
+            .map_err(|_| "The companion project stub could not be encoded.".to_string())?,
+    )?;
+    if probe == stored {
+        Ok(())
+    } else {
+        Err(
+            "The companion project was edited in the CAD app. Remove those files or export again from PCBCraft."
+                .into(),
+        )
+    }
+}
+
 /// Rewrite `content_sha256` and `step_sha256` from the on-disk stub and STEP sidecar.
+///
+/// `export_step_sha256` is left unchanged so export guards still detect STEP edits in the CAD app.
 pub fn restamp_companion_integrity(project_path: &str) -> Result<(), String> {
     let bytes = std::fs::read(project_path)
         .map_err(|_| "The companion project file could not be read.".to_string())?;
     if !is_companion_interop_stub(&bytes) {
         return Err("The file is not a companion CAD project stub.".into());
     }
-    let mut value: Value = serde_json::from_slice(&bytes)
-        .map_err(|_| "The companion project file is not valid JSON.".to_string())?;
     let stub = parse_stub(&bytes)?;
     let mut step_hash = stub.step_sha256.unwrap_or_else(|| "no-step".into());
     let path = Path::new(project_path);
@@ -436,12 +465,19 @@ pub fn restamp_companion_integrity(project_path: &str) -> Result<(), String> {
             break;
         }
     }
+    reimport_may_refresh_integrity(&bytes, &step_hash)?;
+    let mut value: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| "The companion project file is not valid JSON.".to_string())?;
+    let export_stamp = parse_stub(&bytes)?.export_step_sha256.clone();
     let meta = value
         .get_mut("metadata")
         .and_then(|m| m.get_mut(COMPANION_METADATA_KEY))
         .and_then(Value::as_object_mut)
         .ok_or("The companion project metadata is missing.".to_string())?;
     meta.insert("step_sha256".into(), Value::String(step_hash));
+    if let Some(export_stamp) = export_stamp {
+        meta.insert("export_step_sha256".into(), Value::String(export_stamp));
+    }
     meta.remove("content_sha256");
     let integrity = companion_integrity_hash(
         &serde_json::to_vec(&value)
@@ -450,7 +486,7 @@ pub fn restamp_companion_integrity(project_path: &str) -> Result<(), String> {
     meta.insert("content_sha256".into(), Value::String(integrity));
     let out = serde_json::to_vec_pretty(&value)
         .map_err(|_| "The companion project stub could not be encoded.".to_string())?;
-    std::fs::write(project_path, &out)
+    crate::atomic_write(path, &out)
         .map_err(|_| "The companion project file could not be written.".to_string())
 }
 
@@ -795,6 +831,96 @@ mod tests {
         assert_eq!(stub.content_sha256.as_deref(), Some(want.as_str()));
         let path = project.to_str().ok_or("path")?;
         resolve_step_bytes(path, &bytes, Some("pkg"), None)?;
+        Ok(())
+    }
+
+    #[test]
+    fn export_refuses_legacy_stub_when_step_was_edited() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let mut value: Value =
+            serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        if let Some(meta) = value
+            .get_mut("metadata")
+            .and_then(|m| m.get_mut(COMPANION_METADATA_KEY))
+            .and_then(Value::as_object_mut)
+        {
+            meta.remove("step_sha256");
+            meta.remove("export_step_sha256");
+        }
+        let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
+        std::fs::write(&project, &out).map_err(|e| e.to_string())?;
+        let step_path = dir.path().join("pkg.step");
+        let mut step = std::fs::read(&step_path).map_err(|e| e.to_string())?;
+        step.push(b'\n');
+        std::fs::write(&step_path, &step).map_err(|e| e.to_string())?;
+        match write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0) {
+            Err(message) => {
+                assert!(
+                    message.contains("edited STEP sidecar"),
+                    "legacy stub still guards STEP edits: {message}"
+                );
+            }
+            Ok(_) => return Err("expected legacy STEP guard".into()),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reimport_refuses_when_stub_metadata_was_edited_in_cad() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let mut value: Value =
+            serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        value
+            .get_mut("metadata")
+            .and_then(|m| m.get_mut(COMPANION_METADATA_KEY))
+            .and_then(Value::as_object_mut)
+            .map(|meta| meta.insert("cad_part".into(), Value::String("edited".into())));
+        let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
+        std::fs::write(&project, &out).map_err(|e| e.to_string())?;
+        let path = project.to_str().ok_or("path")?;
+        match restamp_companion_integrity(path) {
+            Err(message) => {
+                assert!(
+                    message.contains("edited in the CAD app"),
+                    "CAD stub edit blocks restamp: {message}"
+                );
+            }
+            Ok(_) => return Err("expected restamp refusal after stub edit".into()),
+        }
         Ok(())
     }
 

@@ -67,17 +67,20 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
         paints_text(&ctx, &mut app, "Open in the CAD app")?,
         "after export the page offers Open in the CAD app"
     );
-    tap_named_holding(
-        &ctx,
-        &mut app,
-        "Button Open in the CAD app",
-        egui::Modifiers::NONE,
-    )?;
+    assert!(
+        paints_text(&ctx, &mut app, "Reimport")?,
+        "after export the page offers Reimport"
+    );
     tap_named_holding(&ctx, &mut app, "Button Reimport", egui::Modifiers::NONE)?;
     app.libws.model_rev += 1;
-    for _ in 0..3 {
+    for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
+    assert!(
+        app.message.is_empty(),
+        "reimport through the button leaves no error banner, got {}",
+        app.message
+    );
     assert!(
         paints_text(&ctx, &mut app, "Open in the CAD app")?,
         "companion actions stay available after reimport"

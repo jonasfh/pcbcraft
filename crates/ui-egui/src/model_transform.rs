@@ -16,6 +16,10 @@ pub(super) fn project_footprint_name(project: &pcbcraft_doc::Project, name: &str
         .any(|f| f.name == name && f.model.is_some())
 }
 
+fn footprint_in_project_library(project: &pcbcraft_doc::Project, name: &str) -> bool {
+    project.library.footprints.iter().any(|f| f.name == name)
+}
+
 fn sync_model_from_project(app: &mut App, footprint_name: &str, draft: &mut FootprintDefinition) {
     if let Some(live) = app
         .project
@@ -91,13 +95,15 @@ fn companion_base_name(footprint_name: &str) -> String {
     if name.is_empty() {
         "part".into()
     } else {
-        name.chars().take(128).collect()
+        name.chars().take(119).collect()
     }
 }
 
 fn companion_export_slug(footprint_name: &str) -> String {
-    let base = companion_base_name(footprint_name);
     let tag = &pcbcraft_io::content_sha256_hex(footprint_name.as_bytes())[..8];
+    let max_base = 128usize.saturating_sub(1 + tag.len());
+    let base = companion_base_name(footprint_name);
+    let base: String = base.chars().take(max_base).collect();
     format!("{base}-{tag}")
 }
 
@@ -116,7 +122,7 @@ pub(super) fn companion_cad_actions(
             &t!("library.model_transform.replace_with_part"),
             &t!("library.model_transform.replace_with_part.tip"),
             Size::Small,
-            editable && project_footprint_name(&app.project, footprint_name),
+            editable && footprint_in_project_library(&app.project, footprint_name),
         )
         .named(&t!("library.model_transform.replace_with_part"))
         .clicked()
@@ -145,7 +151,7 @@ pub(super) fn companion_cad_actions(
             &t!("library.model_transform.replace_with_part"),
             &t!("library.model_transform.replace_with_part.tip"),
             Size::Small,
-            editable && project_footprint_name(&app.project, footprint_name),
+            editable && footprint_in_project_library(&app.project, footprint_name),
         )
         .named(&t!("library.model_transform.replace_with_part"))
         .clicked()
