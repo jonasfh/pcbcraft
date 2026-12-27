@@ -898,6 +898,11 @@ fn a_newcomer_opens_a_recent_project_from_the_files_page() -> Result<(), String>
     authoring::tests::tap(&ctx, &mut app, "alpha")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(app.tab, Tab::Files, "one click only selects the row");
+    assert_eq!(
+        app.files_home.selected(),
+        Some(files[0].as_str()),
+        "one click selects the row"
+    );
     tap_recent_row_open(&ctx, &mut app, "alpha")?;
     assert_eq!(
         app.path, files[0],
@@ -1005,6 +1010,8 @@ fn a_newcomer_sees_no_made_files_and_taps_the_button_to_manufacture() -> Result<
 fn a_newcomer_clicks_the_checks_card_and_the_findings_sheet_opens() -> Result<(), String> {
     let recents = IsolatedRecents::new()?;
     let (ctx, mut app, _) = files_tab(&recents)?;
+    // Findings is the default tab, so start on another one.
+    app.region().bottom_tab = "console".to_owned();
     tap_stat_card_control(
         &ctx,
         &mut app,
