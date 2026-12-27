@@ -933,7 +933,6 @@ fn a_newcomer_cuts_a_notch_at_the_board_edge_and_sees_it_in_3d() -> Result<(), S
 
 /// How many pixels of the current 3D picture are painted in the assembly mark colour.
 fn mark_pixels(app: &App) -> Result<usize, String> {
-    let ring = pcbcraft_io::board_outer_ring(&app.project);
     let edge = [
         crate::theme::CanvasColors::DARK.board_edge.r(),
         crate::theme::CanvasColors::DARK.board_edge.g(),
@@ -942,7 +941,7 @@ fn mark_pixels(app: &App) -> Result<usize, String> {
     let thickness = app.project.board.thickness;
     let picture = app
         .view3d
-        .still_picture(400, 400, edge, ring.as_deref(), thickness)
+        .still_picture(400, 400, edge, thickness)
         .ok_or("the 3D view has no board")?;
     Ok(picture
         .pixels
@@ -1123,8 +1122,15 @@ fn a_newcomer_turns_four_times_and_the_isometric_preset_still_matches() -> Resul
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         }
     }
+    let yaw_same = {
+        let mut d = (app.view3d.yaw - yaw0).rem_euclid(std::f64::consts::TAU);
+        if d > std::f64::consts::PI {
+            d -= std::f64::consts::TAU;
+        }
+        d.abs() < 0.02
+    };
     assert!(
-        (app.view3d.yaw - yaw0).abs() < 0.02 && (app.view3d.pitch - pitch0).abs() < 0.02,
+        yaw_same && (app.view3d.pitch - pitch0).abs() < 0.02,
         "four quarter turns return the same camera angle"
     );
     assert_eq!(

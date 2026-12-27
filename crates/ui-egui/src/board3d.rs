@@ -11,6 +11,7 @@
 
 use super::*;
 use egui::{Pos2, Sense};
+use pcbcraft_geom::Point;
 use pcbcraft_io::{BoardMesh, MeshLayers, MeshPart, ModelStatus, PartKind, board_mesh_with_dir};
 use std::path::Path;
 
@@ -93,6 +94,8 @@ pub(crate) struct View3d {
     mesh: Option<(u64, BoardMesh)>,
     /// View-only gold rim; rebuilt with the mesh, not part of engine output.
     outline_band: Option<MeshPart>,
+    /// Carved outer rings used for the rim and ground shadow.
+    pub(crate) outline_rings: Vec<Vec<Point>>,
     /// Model files read off the UI thread; see `board3d/model_cache.rs`.
     models: ModelCache,
     /// How many finished loads the current mesh already includes.
@@ -181,6 +184,7 @@ impl Default for View3d {
             target: [0.0; 3],
             mesh: None,
             outline_band: None,
+            outline_rings: Vec::new(),
             models: ModelCache::memory_only(),
             model_gen: 0,
             notes: Default::default(),
@@ -249,9 +253,7 @@ pub fn bench_render(mesh: &BoardMesh, basis: &BenchBasis, w: usize, h: usize) ->
             mask: raster::MASK_SRGB,
             silk: raster::SILK_SRGB,
         },
-        None,
-        None,
-        1.6,
+        raster::ViewOutline::default(),
     )
 }
 
@@ -365,7 +367,6 @@ impl View3d {
         w: usize,
         h: usize,
         edge: [u8; 3],
-        top_outline: Option<&[pcbcraft_geom::Point]>,
         board_thickness: f64,
     ) -> Option<egui::ColorImage> {
         let (_, mesh) = self.mesh.as_ref()?;
@@ -383,9 +384,11 @@ impl View3d {
             w,
             h,
             &look,
-            self.outline_band.as_ref(),
-            top_outline,
-            board_thickness,
+            raster::ViewOutline {
+                band: self.outline_band.as_ref(),
+                top_rings: &self.outline_rings,
+                thickness: board_thickness,
+            },
         ))
     }
     /// Why the mesh could not be built, if it could not.
@@ -542,8 +545,10 @@ impl View3d {
                     }
                 }
                 let thickness = project.board.thickness;
-                self.outline_band = pcbcraft_io::board_outer_ring(project)
-                    .map(|ring| raster::outline_edge_band_from_ring(&ring, thickness));
+                self.outline_rings =
+                    pcbcraft_io::board_carved_outline_rings(project).unwrap_or_default();
+                self.outline_band =
+                    raster::merge_outline_bands(&self.outline_rings, thickness);
                 self.mesh = Some((revision, mesh));
                 if !same_design && !(self.keep_camera && had_mesh) {
                     self.fit();
@@ -556,6 +561,7 @@ impl View3d {
             Err(e) => {
                 self.mesh = None;
                 self.outline_band = None;
+                self.outline_rings.clear();
                 self.error = Some(e);
             }
         }
@@ -767,7 +773,6 @@ fn picture(
         return Some(tex.id());
     }
     let (_, mesh) = view.mesh.as_ref()?;
-    let top_outline = pcbcraft_io::board_outer_ring(env.project);
     let image = raster::render(
         mesh,
         &view.basis(),
@@ -781,9 +786,11 @@ fn picture(
             mask,
             silk,
         },
-        view.outline_band.as_ref(),
-        top_outline.as_deref(),
-        env.project.board.thickness,
+        raster::ViewOutline {
+            band: view.outline_band.as_ref(),
+            top_rings: &view.outline_rings,
+            thickness: env.project.board.thickness,
+        },
     );
     let tex = match view.frame.take() {
         Some(Held(_, mut tex)) => {
@@ -1042,7 +1049,8 @@ mod tests {
         view.fit();
         assert_eq!(view.view_angle_preset(), Some(0));
         for _ in 0..4 {
-            view.yaw += std::f64::consts::FRAC_PI_2;
+            view.yaw = (view.yaw + std::f64::consts::FRAC_PI_2)
+                .rem_euclid(std::f64::consts::TAU);
         }
         assert_eq!(
             view.view_angle_preset(),
@@ -1067,21 +1075,20 @@ mod tests {
         project.board.height = 30.0;
         let mesh = pcbcraft_io::board_mesh(&project, pcbcraft_io::MeshLayers::default())?;
         let thickness = project.board.thickness;
-        let top_outline = pcbcraft_io::board_outer_ring(&project);
-        let outline_band = top_outline
-            .as_ref()
-            .map(|ring| raster::outline_edge_band_from_ring(ring, thickness));
+        let outline_rings = pcbcraft_io::board_carved_outline_rings(&project)?;
+        let outline_band = raster::merge_outline_bands(&outline_rings, thickness);
         let mut view = View3d {
             mesh: Some((1, mesh)),
             outline_band,
+            outline_rings,
             ..View3d::default()
         };
         view.fit();
         let dark_img = view
-            .still_picture(200, 160, dark_edge, top_outline.as_deref(), thickness)
+            .still_picture(200, 160, dark_edge, thickness)
             .ok_or("render dark")?;
         let light_img = view
-            .still_picture(200, 160, light_edge, top_outline.as_deref(), thickness)
+            .still_picture(200, 160, light_edge, thickness)
             .ok_or("render light")?;
         let changed = dark_img
             .pixels
@@ -1123,13 +1130,22 @@ mod tests {
         let text = include_str!("../../../examples/showcase.pcbcraft");
         let project: Project = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let mesh = pcbcraft_io::board_mesh(&project, MeshLayers::default())?;
+        let outline_rings = pcbcraft_io::board_carved_outline_rings(&project)?;
+        let outline_band = raster::merge_outline_bands(&outline_rings, project.board.thickness);
         let mut view = View3d {
             mesh: Some((1, mesh)),
+            outline_band,
+            outline_rings,
             ..View3d::default()
         };
         view.fit();
         let basis = view.basis();
         let (_, mesh) = view.mesh.as_ref().ok_or("no mesh")?;
+        let outline = raster::ViewOutline {
+            band: view.outline_band.as_ref(),
+            top_rings: &view.outline_rings,
+            thickness: project.board.thickness,
+        };
         for (name, ss, w, h) in [("still", 2, 940, 780), ("moving", 1, 940, 780)] {
             let look = raster::Look {
                 gold: false,
@@ -1146,16 +1162,7 @@ mod tests {
             let mut best = f64::MAX;
             for _ in 0..12 {
                 let t = pcbcraft_clock::instant_now();
-                std::hint::black_box(raster::render(
-                    mesh,
-                    &basis,
-                    w,
-                    h,
-                    &look,
-                    view.outline_band.as_ref(),
-                    None,
-                    1.6,
-                ));
+                std::hint::black_box(raster::render(mesh, &basis, w, h, &look, outline.clone()));
                 best = best.min(t.elapsed().as_secs_f64() * 1000.0);
             }
             println!("frame {name}: {best:.1} ms (best of 12)");

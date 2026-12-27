@@ -1497,6 +1497,54 @@ pub fn board_outer_ring(project: &Project) -> Option<Vec<Point>> {
     clean_ring(&outline_points)
 }
 
+/// Through rings and cut-outs that [`carve`] uses before the slab is extruded.
+fn slab_carve_holes(project: &Project) -> Vec<(Vec<Point>, bool)> {
+    let mut drills: Vec<Vec<Point>> = vec![];
+    for fp in &project.board.footprints {
+        for pad in &fp.pads {
+            drills.extend(clean_ring(&map_ring(fp, &pad.drill_outline_points())));
+        }
+    }
+    for via in &project.board.vias {
+        if via.drill > 0.0 {
+            drills.extend(clean_ring(&circle_ring(via.position, via.drill / 2.0)));
+        }
+    }
+    for hole in &project.board.holes {
+        if hole.is_slot() {
+            drills.extend(clean_ring(&capsule_ring(
+                hole.start(),
+                hole.finish(),
+                hole.diameter / 2.0,
+            )));
+        } else {
+            drills.extend(clean_ring(&circle_ring(hole.position, hole.diameter / 2.0)));
+        }
+    }
+    let cutouts: Vec<Vec<Point>> = project
+        .board
+        .cutouts
+        .iter()
+        .filter_map(|cut| clean_ring(&circle_ring(cut.center, cut.radius)))
+        .collect();
+    drills
+        .into_iter()
+        .map(|ring| (ring, false))
+        .chain(cutouts.into_iter().map(|ring| (ring, true)))
+        .collect()
+}
+
+/// Outer outline of each board surface after cut-outs and through-holes are carved.
+pub fn board_carved_outline_rings(project: &Project) -> Result<Vec<Vec<Point>>, String> {
+    project.validate()?;
+    let outline =
+        board_outer_ring(project).ok_or("board outline has no area, so there is nothing to build")?;
+    Ok(carve(&outline, slab_carve_holes(project))
+        .into_iter()
+        .map(|(outer, _)| outer)
+        .collect())
+}
+
 /// Build the whole mesh for a validated project.
 pub fn board_mesh(p: &Project, layers: MeshLayers) -> Result<BoardMesh, String> {
     board_mesh_with_dir(p, layers, None)
@@ -1519,40 +1567,7 @@ pub fn board_mesh_with_dir(
     let outline =
         board_outer_ring(p).ok_or("board outline has no area, so there is nothing to build")?;
 
-    // Rings that go clean through the board.
-    let mut drills: Vec<Vec<Point>> = vec![];
-    for fp in &p.board.footprints {
-        for pad in &fp.pads {
-            drills.extend(clean_ring(&map_ring(fp, &pad.drill_outline_points())));
-        }
-    }
-    for via in &p.board.vias {
-        if via.drill > 0.0 {
-            drills.extend(clean_ring(&circle_ring(via.position, via.drill / 2.0)));
-        }
-    }
-    for hole in &p.board.holes {
-        if hole.is_slot() {
-            drills.extend(clean_ring(&capsule_ring(
-                hole.start(),
-                hole.finish(),
-                hole.diameter / 2.0,
-            )));
-        } else {
-            drills.extend(clean_ring(&circle_ring(hole.position, hole.diameter / 2.0)));
-        }
-    }
-    let cutouts: Vec<Vec<Point>> = p
-        .board
-        .cutouts
-        .iter()
-        .filter_map(|cut| clean_ring(&circle_ring(cut.center, cut.radius)))
-        .collect();
-    let slab_holes: Vec<(Vec<Point>, bool)> = drills
-        .into_iter()
-        .map(|ring| (ring, false))
-        .chain(cutouts.into_iter().map(|ring| (ring, true)))
-        .collect();
+    let slab_holes = slab_carve_holes(p);
 
     if layers.board {
         let (cap, wall) = board_part_materials(PartKind::Board, gold_finish);

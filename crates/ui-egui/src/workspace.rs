@@ -299,7 +299,7 @@ impl Workspace for LayoutWorkspace {
         }
         app.layout_view_toggles(ui.ctx(), rect);
         if app.tab == Tab::Board3d {
-            app.view3d_viewport_chrome(ui.ctx(), rect);
+            app.view3d_viewport_chrome(ui.ctx(), app.view3d.rect);
         }
     }
     fn default_layout(&self) -> RegionLayout {
@@ -751,51 +751,56 @@ impl App {
     /// - crates/ui-egui/src/icons.rs (`icon_button_named`; icon `text` for part marking)
     fn view3d_controls(&mut self, ui: &mut egui::Ui) {
         use crate::ui_kit::checkbox::checkbox;
-        ui.add_space(Self::PAGE_GUTTER);
-        ui.spacing_mut().item_spacing.x = 12.0;
-        ui.set_max_width(ui.available_width());
-        ui.horizontal_wrapped(|ui| {
-            ui.label(t!("board.board3d.show_layers"));
-            let v = &mut self.view3d;
-            for (field, label, tip) in [
-                (
-                    &mut v.show_bodies,
-                    t!("board.board3d.show_parts"),
-                    t!("board.board3d.show_parts.tip"),
-                ),
-                (
-                    &mut v.show_silk,
-                    t!("board.board3d.show_silk"),
-                    t!("board.board3d.show_silk.tip"),
-                ),
-                (
-                    &mut v.show_copper,
-                    t!("board.board3d.show_copper"),
-                    t!("board.board3d.show_copper.tip"),
-                ),
-                (
-                    &mut v.show_mask,
-                    t!("board.board3d.show_mask"),
-                    t!("board.board3d.show_mask.tip"),
-                ),
-            ] {
-                ui.horizontal(|ui| {
-                    checkbox(ui, field, &label, &tip);
-                    ui.label(label);
+        ui.horizontal_centered(|ui| {
+            ui.add_space(Self::PAGE_GUTTER - 8.0);
+            ui.spacing_mut().item_spacing.x = 12.0;
+            egui::ScrollArea::horizontal()
+                .id_salt("board3d-layer-toggles")
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(t!("board.board3d.show_layers"));
+                        let v = &mut self.view3d;
+                        for (field, label, tip) in [
+                            (
+                                &mut v.show_bodies,
+                                t!("board.board3d.show_parts"),
+                                t!("board.board3d.show_parts.tip"),
+                            ),
+                            (
+                                &mut v.show_silk,
+                                t!("board.board3d.show_silk"),
+                                t!("board.board3d.show_silk.tip"),
+                            ),
+                            (
+                                &mut v.show_copper,
+                                t!("board.board3d.show_copper"),
+                                t!("board.board3d.show_copper.tip"),
+                            ),
+                            (
+                                &mut v.show_mask,
+                                t!("board.board3d.show_mask"),
+                                t!("board.board3d.show_mask.tip"),
+                            ),
+                        ] {
+                            ui.horizontal(|ui| {
+                                checkbox(ui, field, &label, &tip);
+                                ui.label(label);
+                            });
+                        }
+                        let marking_tip = t!("board.board3d.part_marking.tip");
+                        if crate::icons::icon_button_named(
+                            ui,
+                            "text",
+                            &t!("board.board3d.part_marking"),
+                            &marking_tip,
+                            v.show_marking,
+                        )
+                        .clicked()
+                        {
+                            v.show_marking = !v.show_marking;
+                        }
+                    });
                 });
-            }
-            let marking_tip = t!("board.board3d.part_marking.tip");
-            if crate::icons::icon_button_named(
-                ui,
-                "text",
-                &t!("board.board3d.part_marking"),
-                &marking_tip,
-                v.show_marking,
-            )
-            .clicked()
-            {
-                v.show_marking = !v.show_marking;
-            }
         });
     }
 

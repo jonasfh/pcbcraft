@@ -2,7 +2,7 @@
 //!
 //! `board3d.rs` calls [`render`] when the picture changes. Mesh input comes from
 //! `pcbcraft_io::board_mesh`. The view-only outline band is built in `board3d.rs`
-//! from `board_outer_ring` and passed in for drawing.
+//! from `board_carved_outline_rings` and passed in for drawing.
 //!
 //! # Rules
 //! - Depth pass then shade, average, exposure, ACES filmic, sRGB. Order-independent.
@@ -322,11 +322,16 @@ fn make_tri(part: &MeshPart, nf: F3, look: &Look, mats: &Mats, rig: &Rig) -> Tri
     }
 }
 
-/// Millimetres of gold-coloured rim the 3D view draws above the board outline.
-const EDGE_BAND_MM: f64 = 0.08;
+/// View-only outline decoration: carved rings and the extruded band mesh.
+#[derive(Clone, Debug, Default)]
+pub(super) struct ViewOutline<'a> {
+    pub band: Option<&'a MeshPart>,
+    pub top_rings: &'a [Vec<Point>],
+    pub thickness: f64,
+}
 
-/// Top outer outline from the board ring, extruded for the view only.
-pub(super) fn outline_edge_band_from_ring(ring: &[Point], z_top: f64) -> MeshPart {
+/// Outer-outline side walls through the board thickness, for the view only.
+pub(super) fn outline_edge_band_from_ring(ring: &[Point], thickness: f64) -> MeshPart {
     let mut part = MeshPart {
         kind: PartKind::Board,
         name: "outline".into(),
@@ -348,17 +353,43 @@ pub(super) fn outline_edge_band_from_ring(ring: &[Point], z_top: f64) -> MeshPar
     for i in 0..ring.len() {
         let a = ring[i];
         let b = ring[(i + 1) % ring.len()];
-        let pa = [a.x, a.y, z_top];
-        let pb = [b.x, b.y, z_top];
+        let pa = [a.x, a.y, 0.0];
+        let pb = [b.x, b.y, 0.0];
+        let pa_top = [a.x, a.y, thickness];
+        let pb_top = [b.x, b.y, thickness];
         let base = part.positions.len() as u32;
         part.positions.push(pa);
         part.positions.push(pb);
-        part.positions.push([pb[0], pb[1], pb[2] + EDGE_BAND_MM]);
-        part.positions.push([pa[0], pa[1], pa[2] + EDGE_BAND_MM]);
+        part.positions.push(pb_top);
+        part.positions.push(pa_top);
         part.indices
             .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
     }
     part
+}
+
+/// One mesh holding every carved outer ring's edge walls.
+pub(super) fn merge_outline_bands(rings: &[Vec<Point>], thickness: f64) -> Option<MeshPart> {
+    let mut merged: Option<MeshPart> = None;
+    for ring in rings {
+        if ring.len() < 3 {
+            continue;
+        }
+        let piece = outline_edge_band_from_ring(ring, thickness);
+        if piece.indices.is_empty() {
+            continue;
+        }
+        match &mut merged {
+            None => merged = Some(piece),
+            Some(dest) => {
+                let base = dest.positions.len() as u32;
+                dest.positions.extend_from_slice(&piece.positions);
+                dest.indices
+                    .extend(piece.indices.into_iter().map(|i| i + base));
+            }
+        }
+    }
+    merged
 }
 
 /// Draw the mesh at `w` by `h` pixels.
@@ -380,9 +411,7 @@ pub(super) fn render(
     w: usize,
     h: usize,
     look: &Look,
-    outline_band: Option<&MeshPart>,
-    top_outline: Option<&[Point]>,
-    board_thickness: f64,
+    outline: ViewOutline<'_>,
 ) -> egui::ColorImage {
     let ss = look.ss.max(1);
     let (sw, sh) = (w * ss, h * ss);
@@ -431,7 +460,7 @@ pub(super) fn render(
     };
 
     let mut table: Vec<(usize, F3)> = Vec::new();
-    let edge_part = outline_band.filter(|p| !p.indices.is_empty());
+    let edge_part = outline.band.filter(|p| !p.indices.is_empty());
     let mut part_list: Vec<&MeshPart> = mesh.parts.iter().collect();
     if let Some(ref edge) = edge_part {
         part_list.push(edge);
@@ -588,7 +617,8 @@ pub(super) fn render(
     let mut slot = vec![0u32; table.len()];
     let mut lit: Vec<Tri> = Vec::new();
     let shadow = contact_shadow(mesh, basis, w, h);
-    let board_shadow = board_drop_shadow(basis, &rig, w, h, top_outline, board_thickness);
+    let board_shadow =
+        board_drop_shadow(basis, &rig, w, h, outline.top_rings, outline.thickness);
     // Shade: one pass over the samples, averaged into pixels in linear light.
     let tan = FOV_TAN as f32;
     let (right, up, fwd) = (v3(basis.right), v3(basis.up), v3(basis.fwd));
@@ -736,13 +766,13 @@ fn board_drop_shadow(
     rig: &Rig,
     w: usize,
     h: usize,
-    top_outline: Option<&[Point]>,
+    top_rings: &[Vec<Point>],
     z_top: f64,
 ) -> Vec<u8> {
     let mut map = vec![0u8; w * h];
-    let Some(ring) = top_outline.filter(|r| r.len() >= 3) else {
+    if top_rings.is_empty() {
         return map;
-    };
+    }
     let focal = h as f64 / 2.0 / FOV_TAN;
     let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
     let project = |p: V| -> Option<(f64, f64)> {
@@ -756,45 +786,61 @@ fn board_drop_shadow(
             )
         })
     };
-    let mut screen: Vec<(f64, f64)> = Vec::with_capacity(ring.len());
-    for p in ring {
-        let Some(s) = project([p.x, p.y, z_top]) else {
-            return map;
-        };
-        screen.push(s);
-    }
-    let mut min_x = f64::INFINITY;
-    let mut min_y = f64::INFINITY;
-    let mut max_x = f64::NEG_INFINITY;
-    let mut max_y = f64::NEG_INFINITY;
-    for &(sx, sy) in &screen {
-        min_x = min_x.min(sx);
-        min_y = min_y.min(sy);
-        max_x = max_x.max(sx);
-        max_y = max_y.max(sy);
-    }
-    let span_x = (max_x - min_x).max(1.0);
-    let span_y = (max_y - min_y).max(1.0);
-    let shift_x = f64::from(-rig.key[0]) * span_x * 0.06;
-    let shift_y = f64::from(rig.key[1]) * span_y * 0.05;
-    let shifted: Vec<(f64, f64)> = screen
-        .iter()
-        .map(|(x, y)| (x + shift_x, y + shift_y))
-        .collect();
-    let root = shifted[0];
-    for i in 1..shifted.len().saturating_sub(1) {
-        fill_triangle(&mut map, w, h, root, shifted[i], shifted[i + 1], 72);
-    }
-    if shifted.len() > 2 {
-        fill_triangle(
-            &mut map,
-            w,
-            h,
-            root,
-            shifted[shifted.len() - 1],
-            shifted[0],
-            72,
-        );
+    let along_right = f64::from(rig.key[0]) * basis.right[0]
+        + f64::from(rig.key[1]) * basis.right[1]
+        + f64::from(rig.key[2]) * basis.right[2];
+    let along_up = f64::from(rig.key[0]) * basis.up[0]
+        + f64::from(rig.key[1]) * basis.up[1]
+        + f64::from(rig.key[2]) * basis.up[2];
+    for ring in top_rings {
+        if ring.len() < 3 {
+            continue;
+        }
+        let mut screen: Vec<(f64, f64)> = Vec::with_capacity(ring.len());
+        let mut ok = true;
+        for p in ring {
+            let Some(s) = project([p.x, p.y, z_top]) else {
+                ok = false;
+                break;
+            };
+            screen.push(s);
+        }
+        if !ok {
+            continue;
+        }
+        let mut min_x = f64::INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        for &(sx, sy) in &screen {
+            min_x = min_x.min(sx);
+            min_y = min_y.min(sy);
+            max_x = max_x.max(sx);
+            max_y = max_y.max(sy);
+        }
+        let span_x = (max_x - min_x).max(1.0);
+        let span_y = (max_y - min_y).max(1.0);
+        let shift_x = -along_right * span_x * 0.06;
+        let shift_y = along_up * span_y * 0.05;
+        let shifted: Vec<(f64, f64)> = screen
+            .iter()
+            .map(|(x, y)| (x + shift_x, y + shift_y))
+            .collect();
+        let root = shifted[0];
+        for i in 1..shifted.len().saturating_sub(1) {
+            fill_triangle(&mut map, w, h, root, shifted[i], shifted[i + 1], 72);
+        }
+        if shifted.len() > 2 {
+            fill_triangle(
+                &mut map,
+                w,
+                h,
+                root,
+                shifted[shifted.len() - 1],
+                shifted[0],
+                72,
+            );
+        }
     }
     blur(&mut map, w, h);
     blur(&mut map, w, h);
@@ -941,19 +987,18 @@ mod mark_tests {
     #[test]
     fn the_edge_colour_comes_from_the_theme_token_in_both_themes() -> Result<(), String> {
         use pcbcraft_doc::Project;
-        use pcbcraft_io::{MeshLayers, board_mesh};
+        use pcbcraft_io::{MeshLayers, board_carved_outline_rings, board_mesh};
         let mut project = Project::default();
         project.board.width = 40.0;
         project.board.height = 30.0;
         let mesh = board_mesh(&project, MeshLayers::default())?;
         let thickness = project.board.thickness;
-        let top_outline = pcbcraft_io::board_outer_ring(&project);
-        let outline_band = top_outline
-            .as_ref()
-            .map(|ring| outline_edge_band_from_ring(ring, thickness));
+        let outline_rings = board_carved_outline_rings(&project)?;
+        let outline_band = merge_outline_bands(&outline_rings, thickness);
         let mut view = crate::board3d::View3d {
             mesh: Some((1, mesh)),
             outline_band,
+            outline_rings,
             ..crate::board3d::View3d::default()
         };
         view.fit();
@@ -973,9 +1018,11 @@ mod mark_tests {
                     mask: MASK_SRGB,
                     silk: SILK_SRGB,
                 },
-                view.outline_band.as_ref(),
-                top_outline.as_deref(),
-                thickness,
+                ViewOutline {
+                    band: view.outline_band.as_ref(),
+                    top_rings: &view.outline_rings,
+                    thickness,
+                },
             )
         };
         for dark in [true, false] {
@@ -1084,7 +1131,7 @@ mod mark_tests {
     fn the_view_outline_band_runs_only_along_the_outer_ring() -> Result<(), String> {
         use pcbcraft_doc::{Cutout, Project};
         use pcbcraft_geom::Point;
-        use pcbcraft_io::{MeshLayers, board_mesh};
+        use pcbcraft_io::board_carved_outline_rings;
         let mut project = Project::default();
         project.board.width = 40.0;
         project.board.height = 30.0;
@@ -1093,15 +1140,52 @@ mod mark_tests {
             center: Point::new(20.0, 15.0),
             radius: 4.0,
         });
-        let mesh = board_mesh(&project, MeshLayers::default())?;
-        let _ = mesh;
-        let ring = pcbcraft_io::board_outer_ring(&project).ok_or("board outline")?;
-        let band = outline_edge_band_from_ring(&ring, project.board.thickness);
+        let rings = board_carved_outline_rings(&project)?;
+        let ring = rings.first().ok_or("one carved surface")?;
+        let band = outline_edge_band_from_ring(ring, project.board.thickness);
         let outer_edges = 4;
         assert_eq!(
             band.indices.len() / 6,
             outer_edges,
             "only the rectangular outer rim gets the gold band, not hole rims"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_view_outline_ring_follows_a_cutout_that_crosses_the_board_edge() -> Result<(), String> {
+        use pcbcraft_doc::{Cutout, Project};
+        use pcbcraft_geom::Point;
+        use pcbcraft_io::board_carved_outline_rings;
+        let mut project = Project::default();
+        project.board.outline = Some(
+            [
+                (0.0, 0.0),
+                (40.0, 0.0),
+                (40.0, 20.0),
+                (20.0, 20.0),
+                (20.0, 30.0),
+                (0.0, 30.0),
+            ]
+            .map(|(x, y)| Point::new(x, y))
+            .to_vec(),
+        );
+        project.board.cutouts.push(Cutout {
+            id: 1,
+            center: Point::new(20.0, 25.0),
+            radius: 3.0,
+        });
+        let rings = board_carved_outline_rings(&project)?;
+        let ring = rings.first().ok_or("carved outline")?;
+        assert!(
+            ring.len() > 4,
+            "a cut-out that notches the edge adds vertices to the outer ring"
+        );
+        let band = outline_edge_band_from_ring(ring, project.board.thickness);
+        assert_eq!(
+            band.indices.len() / 6,
+            ring.len(),
+            "the band follows every segment of the carved outer ring"
         );
         Ok(())
     }
