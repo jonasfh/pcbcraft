@@ -358,6 +358,44 @@ fn segment_outward(a: Point, b: Point) -> Option<(f64, f64)> {
     Some((dy / len, -dx / len))
 }
 
+/// Mitered offset vertices for a counter-clockwise outer ring.
+fn offset_vertices_outward(ring: &[Point], distance: f64) -> Vec<[f64; 2]> {
+    let n = ring.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let prev = ring[(i + n - 1) % n];
+        let curr = ring[i];
+        let next = ring[(i + 1) % n];
+        let Some((n1x, n1y)) = segment_outward(prev, curr) else {
+            out.push([curr.x, curr.y]);
+            continue;
+        };
+        let Some((n2x, n2y)) = segment_outward(curr, next) else {
+            out.push([curr.x, curr.y]);
+            continue;
+        };
+        let mx = n1x + n2x;
+        let my = n1y + n2y;
+        let ml = (mx * mx + my * my).sqrt();
+        let (nx, ny) = if ml < 1e-12 {
+            (n1x, n1y)
+        } else {
+            (mx / ml, my / ml)
+        };
+        let dot = nx * n1x + ny * n1y;
+        let scale = if dot.abs() < 1e-9 {
+            distance
+        } else {
+            distance / dot
+        };
+        out.push([curr.x + nx * scale, curr.y + ny * scale]);
+    }
+    out
+}
+
 /// Outer-outline gold band for the view only: offset side walls plus top and bottom rims.
 pub(super) fn outline_edge_band_from_ring(ring: &[Point], thickness: f64) -> MeshPart {
     let mut part = MeshPart {
@@ -378,15 +416,15 @@ pub(super) fn outline_edge_band_from_ring(ring: &[Point], thickness: f64) -> Mes
     if ring.len() < 3 {
         return part;
     }
+    let offset = offset_vertices_outward(ring, EDGE_RIM_MM);
+    if offset.len() != ring.len() {
+        return part;
+    }
     for i in 0..ring.len() {
         let a = ring[i];
         let b = ring[(i + 1) % ring.len()];
-        let Some((ox, oy)) = segment_outward(a, b) else {
-            continue;
-        };
-        let off = |p: Point| [p.x + ox * EDGE_RIM_MM, p.y + oy * EDGE_RIM_MM];
-        let oa = off(a);
-        let ob = off(b);
+        let oa = offset[i];
+        let ob = offset[(i + 1) % ring.len()];
         push_band_quad(
             &mut part,
             [
@@ -405,7 +443,7 @@ pub(super) fn outline_edge_band_from_ring(ring: &[Point], thickness: f64) -> Mes
                 [ob[0], ob[1], thickness],
                 [oa[0], oa[1], thickness],
             ],
-            true,
+            false,
         );
         push_band_quad(
             &mut part,
@@ -415,7 +453,7 @@ pub(super) fn outline_edge_band_from_ring(ring: &[Point], thickness: f64) -> Mes
                 [ob[0], ob[1], 0.0],
                 [oa[0], oa[1], 0.0],
             ],
-            false,
+            true,
         );
     }
     part
@@ -1224,7 +1262,7 @@ mod mark_tests {
         ];
         fill_polygon(&mut map, 100, 100, &u, 100);
         assert_eq!(
-            map[20 * 100 + 50],
+            map[40 * 100 + 50],
             0,
             "a pixel in the mouth of a U outline should stay outside the shadow fill"
         );
@@ -1237,47 +1275,52 @@ mod mark_tests {
     #[test]
     fn the_outline_band_faces_outward_on_a_rectangle() -> Result<(), String> {
         use pcbcraft_doc::Project;
-        use pcbcraft_io::{MeshLayers, board_mesh};
         let mut project = Project::default();
         project.board.width = 40.0;
         project.board.height = 30.0;
-        let mesh = board_mesh(&project, MeshLayers::default())?;
         let ring = pcbcraft_io::board_outer_ring(&project).ok_or("board outline")?;
-        let band = outline_edge_band_from_ring(&ring, project.board.thickness);
+        let thickness = project.board.thickness;
+        let band = outline_edge_band_from_ring(&ring, thickness);
         let mut cx = 0.0;
         let mut cy = 0.0;
-        let n = band.positions.len() as f64;
-        for p in &band.positions {
-            cx += p[0];
-            cy += p[1];
+        for p in &ring {
+            cx += p.x;
+            cy += p.y;
         }
-        cx /= n;
-        cy /= n;
-        let i0 = band.indices[0] as usize;
-        let i1 = band.indices[1] as usize;
-        let i2 = band.indices[2] as usize;
-        let a = band.positions[i0];
-        let b = band.positions[i1];
-        let c = band.positions[i2];
-        let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-        let mut nrm = [
-            e1[1] * e2[2] - e1[2] * e2[1],
-            e1[2] * e2[0] - e1[0] * e2[2],
-            e1[0] * e2[1] - e1[1] * e2[0],
-        ];
-        let len = (nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]).sqrt();
-        if len < 1e-12 {
-            return Err("band wall has no normal".into());
+        cx /= ring.len() as f64;
+        cy /= ring.len() as f64;
+        for tri in band.indices.as_chunks::<3>().0 {
+            let a = band.positions[tri[0] as usize];
+            let b = band.positions[tri[1] as usize];
+            let c = band.positions[tri[2] as usize];
+            let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+            let mut nrm = [
+                e1[1] * e2[2] - e1[2] * e2[1],
+                e1[2] * e2[0] - e1[0] * e2[2],
+                e1[0] * e2[1] - e1[1] * e2[0],
+            ];
+            let len = (nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]).sqrt();
+            if len < 1e-12 {
+                return Err("band triangle has no normal".into());
+            }
+            nrm = [nrm[0] / len, nrm[1] / len, nrm[2] / len];
+            let at_top = |z: f64| (z - thickness).abs() < 1e-6;
+            let at_bottom = |z: f64| z.abs() < 1e-6;
+            if at_top(a[2]) && at_top(b[2]) && at_top(c[2]) {
+                assert!(nrm[2] > 0.7, "each top rim triangle should face up");
+            } else if at_bottom(a[2]) && at_bottom(b[2]) && at_bottom(c[2]) {
+                assert!(nrm[2] < -0.7, "each bottom rim triangle should face down");
+            } else {
+                let mid_x = (a[0] + b[0] + c[0]) / 3.0;
+                let mid_y = (a[1] + b[1] + c[1]) / 3.0;
+                let facing = nrm[0] * (mid_x - cx) + nrm[1] * (mid_y - cy);
+                assert!(
+                    facing > 0.0 && nrm[2].abs() < 0.5,
+                    "each side wall should face away from the board centre"
+                );
+            }
         }
-        nrm = [nrm[0] / len, nrm[1] / len, nrm[2] / len];
-        let mid = [(a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0, 0.0];
-        let out = [mid[0] - cx, mid[1] - cy, 0.0];
-        let facing = nrm[0] * out[0] + nrm[1] * out[1];
-        assert!(
-            facing > 0.0,
-            "the band wall normal should point away from the board centre"
-        );
         Ok(())
     }
 
@@ -1318,8 +1361,12 @@ mod mark_tests {
             radius: 4.0,
         });
         let rings = board_carved_outline_rings(&project)?;
-        let ring = rings.first().ok_or("one carved surface")?;
-        let band = outline_edge_band_from_ring(ring, project.board.thickness);
+        assert_eq!(
+            rings.len(),
+            1,
+            "only the outer carved surface should produce a band ring"
+        );
+        let band = merge_outline_bands(&rings, project.board.thickness).ok_or("gold band")?;
         let outer_edges = 4;
         assert_eq!(
             band.indices.len() / 6,

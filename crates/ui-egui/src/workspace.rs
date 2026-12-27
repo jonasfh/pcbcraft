@@ -537,10 +537,11 @@ impl App {
             let mut angle_idx = self.view3d.view_angle_preset().unwrap_or(NO_VIEW_PRESET);
             let was_angle = angle_idx;
             let mut angle_preset_changed = false;
+            let viewport = self.view3d.rect;
             egui::Area::new(egui::Id::new("layout-3d-view-angle"))
                 .pivot(egui::Align2::LEFT_TOP)
-                .fixed_pos(rect.left_top() + egui::vec2(inset, inset))
-                .constrain_to(rect)
+                .fixed_pos(viewport.left_top() + egui::vec2(inset, inset))
+                .constrain_to(viewport)
                 .order(egui::Order::Background)
                 .show(ctx, |ui| {
                     egui::Frame::NONE
@@ -549,7 +550,7 @@ impl App {
                         .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS_CARD))
                         .inner_margin(egui::Margin::same(4))
                         .show(ui, |ui| {
-                            ui.set_max_width((rect.width() - 2.0 * inset).max(0.0));
+                            ui.set_max_width((viewport.width() - 2.0 * inset).max(0.0));
                             let r = segmented_styled(
                                 ui,
                                 "layout-3d-view-angle",
