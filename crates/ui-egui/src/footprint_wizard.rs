@@ -203,6 +203,9 @@ impl App {
                 if matches!(w.family, "dip" | "header_double") {
                     field(ui, "Row spacing", "Distance between the two pin rows; 0 picks the standard.", &mut w.row_spacing);
                 }
+                if matches!(w.family, "soic" | "sot" | "tssop" | "ssop" | "msop" | "qfp") {
+                    field(ui, "Lead span", "Width across the lead tips, from the drawing; 0 picks a typical one.", &mut w.row_spacing);
+                }
                 if matches!(
                     w.family,
                     "dip" | "header_single" | "header_double" | "radial" | "axial" | "to_single"
