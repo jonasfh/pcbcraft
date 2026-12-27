@@ -245,7 +245,14 @@ fn set_shape(p: &mut Project, params: &Value) -> Result<Value, Error> {
         notch_height: a.notch_height,
         chamfer: a.chamfer,
     };
-    let (points, arcs) = shapes::build(&a.kind, &sizes).map_err(Error::Invalid)?;
+    let (mut points, mut arcs) = shapes::build(&a.kind, &sizes).map_err(Error::Invalid)?;
+    // The new shape takes the place of the old one, not the origin.
+    if p.board.outline.is_some() {
+        let (lo, _) = p.board.extent();
+        for q in points.iter_mut().chain(arcs.iter_mut().flatten()) {
+            *q = q.offset(lo);
+        }
+    }
     let mut result = commit(p, points, arcs)?;
     if let Some(map) = result.as_object_mut() {
         map.insert("kind".into(), json!(a.kind));
@@ -500,6 +507,35 @@ mod tests {
         assert!(s.project.board.outline_arcs[2].is_some());
         s.undo()?;
         assert!(s.project.board.outline_arcs.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn editing_corners_and_presets_leave_the_shape_where_it_is() -> Result<(), Error> {
+        let mut s = Session::default();
+        let corners = json!([{"x":10.0,"y":5.0},{"x":50.0,"y":5.0},{"x":50.0,"y":35.0},{"x":10.0,"y":35.0},{"x":4.0,"y":20.0}]);
+        s.execute(
+            "board.set_outline",
+            json!({"points":corners,"keep_position":true}),
+            None,
+        )?;
+        // The leftmost corner leaves; no other corner moves.
+        let rest = json!([{"x":10.0,"y":5.0},{"x":50.0,"y":5.0},{"x":50.0,"y":35.0},{"x":10.0,"y":35.0}]);
+        s.execute(
+            "board.set_outline",
+            json!({"points":rest,"keep_position":true}),
+            None,
+        )?;
+        let kept = s.project.board.outline.clone().unwrap_or_default();
+        assert_eq!(kept.first(), Some(&Point::new(10.0, 5.0)));
+        assert_eq!(kept.len(), 4);
+        s.execute(
+            "board.set_shape",
+            json!({"kind":"rectangle","width":20.0,"height":10.0}),
+            None,
+        )?;
+        let (lo, hi) = s.project.board.extent();
+        assert_eq!((lo, hi), (Point::new(10.0, 5.0), Point::new(30.0, 15.0)));
         Ok(())
     }
 
