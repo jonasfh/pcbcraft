@@ -1279,7 +1279,8 @@ fn smd_circle(number: &str, x: f64, y: f64, diameter: f64) -> FootprintPad {
 ///
 /// # Rules
 /// - No-op when no pad `1` or no silk marker circle exists.
-/// - The mark sits outside the pad field, aligned with pad `1` on the dominant row axis.
+/// - End-column pad `1`: mark outside the pad field at the row end, aligned with pad `1` on the cross axis.
+/// - Middle-column pad `1`: mark across the row from pad `1`, outside the pad field on the cross axis.
 ///
 /// # Dependencies
 /// - crates/library/src/lib.rs `FootprintDefinition`, `Graphic`
@@ -1317,7 +1318,26 @@ pub fn align_pin1_silk_mark(fp: &mut FootprintDefinition) {
     let span_x = max_x - min_x;
     let span_y = max_y - min_y;
     const CLEARANCE: f64 = 0.35;
+    const COL_EPS: f64 = 1e-6;
     let outward_x = if pad1_pos.x < cx { -1.0 } else { 1.0 };
+    let row_along_x = span_x >= span_y;
+    let mut columns: Vec<f64> = fp
+        .pads
+        .iter()
+        .map(|p| {
+            if row_along_x {
+                p.position.x
+            } else {
+                p.position.y
+            }
+        })
+        .collect();
+    columns.sort_by(|a, b| a.total_cmp(b));
+    columns.dedup_by(|a, b| (*a - *b).abs() < COL_EPS);
+    let pad1_row = if row_along_x { pad1_pos.x } else { pad1_pos.y };
+    let at_row_end = columns.len() <= 1
+        || (pad1_row - columns[0]).abs() < COL_EPS
+        || (pad1_row - columns[columns.len() - 1]).abs() < COL_EPS;
     for graphic in &mut fp.graphics {
         if let Graphic::Circle {
             center,
@@ -1330,14 +1350,24 @@ pub fn align_pin1_silk_mark(fp: &mut FootprintDefinition) {
             && *radius < 2.0
         {
             let mark_r = *radius;
-            let target = if span_x >= span_y {
-                let x = if outward_x < 0.0 {
-                    min_x - CLEARANCE - mark_r
+            let target = if row_along_x {
+                if at_row_end {
+                    let x = if outward_x < 0.0 {
+                        min_x - CLEARANCE - mark_r
+                    } else {
+                        max_x + CLEARANCE + mark_r
+                    };
+                    Point::new(x, pad1_pos.y)
                 } else {
-                    max_x + CLEARANCE + mark_r
-                };
-                Point::new(x, pad1_pos.y)
-            } else {
+                    let outward_y = if pad1_pos.y < cy { -1.0 } else { 1.0 };
+                    let y = if outward_y < 0.0 {
+                        min_y - CLEARANCE - mark_r
+                    } else {
+                        max_y + CLEARANCE + mark_r
+                    };
+                    Point::new(pad1_pos.x, y)
+                }
+            } else if at_row_end {
                 let outward_y = if pad1_pos.y < cy { -1.0 } else { 1.0 };
                 let y = if outward_y < 0.0 {
                     min_y - CLEARANCE - mark_r
@@ -1345,6 +1375,13 @@ pub fn align_pin1_silk_mark(fp: &mut FootprintDefinition) {
                     max_y + CLEARANCE + mark_r
                 };
                 Point::new(pad1_pos.x, y)
+            } else {
+                let x = if outward_x < 0.0 {
+                    min_x - CLEARANCE - mark_r
+                } else {
+                    max_x + CLEARANCE + mark_r
+                };
+                Point::new(x, pad1_pos.y)
             };
             *center = target;
             return;

@@ -707,6 +707,43 @@ mod tests {
     }
 
     #[test]
+    fn pin1_silk_sits_across_the_row_when_the_map_puts_pin_one_on_a_middle_pad()
+    -> Result<(), String> {
+        let input = base_input(HeaderConnectorKind::PinHeader, 1, HeaderPinout::Linear);
+        let base = generate_header(&input)?;
+        let labels = footprint_pad_labels(&base.footprint);
+        let middle = labels.get(2).ok_or("expected a middle pad label")?;
+        let mut map = base.pin_pad_map.clone();
+        map.set_pin_pad("1", middle);
+        map.set_pin_pad("3", &labels[0]);
+        let mut edited = input;
+        edited.pin_pad_map = Some(map);
+        let part = generate_header(&edited)?;
+        let pad1 = part
+            .footprint
+            .pads
+            .iter()
+            .find(|p| p.number == "1")
+            .ok_or("pad 1")?;
+        let middle_slot = &base.footprint.pads[2];
+        assert!(
+            (pad1.position.x - middle_slot.position.x).abs() < 1e-6,
+            "pad numbered 1 should sit on the middle column"
+        );
+        let left_x = base.footprint.pads[0].position.x;
+        let right_x = base.footprint.pads[4].position.x;
+        assert!(
+            pad1.position.x > left_x + 1e-6 && pad1.position.x < right_x - 1e-6,
+            "pin 1 should not be in an end column"
+        );
+        assert!(
+            pin1_silk_placement_ok(&part.footprint),
+            "the pin 1 mark should sit across the row from the middle pad"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn header_drill_clears_square_pin_diagonal_at_every_offered_pitch() -> Result<(), String> {
         for pitch_mm in PITCHES_MM {
             let input = HeaderGeneratorInput {
