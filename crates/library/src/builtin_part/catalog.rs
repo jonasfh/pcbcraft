@@ -40,7 +40,18 @@ impl BuiltinPartCatalog {
     fn parsed() -> Result<&'static CatalogFile, String> {
         static CACHE: OnceLock<Result<CatalogFile, String>> = OnceLock::new();
         match CACHE.get_or_init(|| {
-            toml::from_str(CATALOG_TOML).map_err(|e| format!("parts catalog parse error: {e}"))
+            let catalog: CatalogFile = toml::from_str(CATALOG_TOML)
+                .map_err(|e| format!("parts catalog parse error: {e}"))?;
+            for entry in &catalog.entry {
+                let expected = format!("{}.toml", entry.id);
+                if entry.file != expected {
+                    return Err(format!(
+                        "catalog entry {} lists file {} but expected {expected}",
+                        entry.id, entry.file
+                    ));
+                }
+            }
+            Ok(catalog)
         }) {
             Ok(c) => Ok(c),
             Err(msg) => Err(msg.clone()),
@@ -140,9 +151,4 @@ fn listing_for(catalog: &CatalogFile, id: &str) -> Result<PartListing, String> {
         model3d: None,
         attribution: None,
     })
-}
-
-/// Expose document for tests and the dock.
-pub fn document_for(id: &str) -> Result<BuiltinPartDocument, String> {
-    load_builtin_part(id)
 }

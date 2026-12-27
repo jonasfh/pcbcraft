@@ -64,7 +64,7 @@ impl App {
         if self.dock.tag.is_some() {
             return Vec::new();
         }
-        if !self.kind_allows("microcontroller") && !self.kind_allows("mcu") {
+        if !self.kind_allows("ic_mcu") {
             return Vec::new();
         }
         BuiltinPartCatalog::rows(query).unwrap_or_default()

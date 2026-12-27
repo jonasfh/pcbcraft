@@ -155,37 +155,37 @@ datasheet_page = 12
 
 [[package.pin]]
 number = "23"
-name = "GND"
-kind = "power_in"
-datasheet_page = 12
-
-[[package.pin]]
-number = "24"
-name = "VCC"
-kind = "power_in"
-datasheet_page = 12
-
-[[package.pin]]
-number = "25"
 name = "PC0"
 kind = "bidirectional"
 datasheet_page = 12
 
 [[package.pin]]
-number = "26"
+number = "24"
 name = "PC1"
 kind = "bidirectional"
 datasheet_page = 12
 
 [[package.pin]]
-number = "27"
+number = "25"
 name = "PC2"
 kind = "bidirectional"
 datasheet_page = 12
 
 [[package.pin]]
-number = "28"
+number = "26"
 name = "PC3"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "27"
+name = "PC4"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "28"
+name = "PC5"
 kind = "bidirectional"
 datasheet_page = 12
 
@@ -195,55 +195,56 @@ label = "TQFP-32"
 land_pattern_family = "qfp"
 pitch_mm = 0.8
 pin_count = 32
+row_spacing_mm = 8.5
 body_length_mm = 7.0
 body_width_mm = 7.0
 datasheet_page = 12
 
 [[package.pin]]
 number = "1"
-name = "PC1"
+name = "PD3"
 kind = "bidirectional"
 datasheet_page = 12
 
 [[package.pin]]
 number = "2"
-name = "PC0"
+name = "PD4"
 kind = "bidirectional"
 datasheet_page = 12
 
 [[package.pin]]
 number = "3"
-name = "ADC7"
-kind = "analog"
-datasheet_page = 12
-
-[[package.pin]]
-number = "4"
 name = "GND"
 kind = "power_in"
 datasheet_page = 12
 
 [[package.pin]]
-number = "5"
-name = "AREF"
-kind = "passive"
-datasheet_page = 12
-
-[[package.pin]]
-number = "6"
-name = "ADC6"
-kind = "analog"
-datasheet_page = 12
-
-[[package.pin]]
-number = "7"
-name = "AVCC"
+number = "4"
+name = "VCC"
 kind = "power_in"
 datasheet_page = 12
 
 [[package.pin]]
+number = "5"
+name = "GND"
+kind = "power_in"
+datasheet_page = 12
+
+[[package.pin]]
+number = "6"
+name = "VCC"
+kind = "power_in"
+datasheet_page = 12
+
+[[package.pin]]
+number = "7"
+name = "PB6"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
 number = "8"
-name = "PB5"
+name = "PB7"
 kind = "bidirectional"
 datasheet_page = 12
 
@@ -297,26 +298,26 @@ datasheet_page = 12
 
 [[package.pin]]
 number = "17"
-name = "PD3"
+name = "PB5"
 kind = "bidirectional"
 datasheet_page = 12
 
 [[package.pin]]
 number = "18"
-name = "PD4"
-kind = "bidirectional"
+name = "AVCC"
+kind = "power_in"
 datasheet_page = 12
 
 [[package.pin]]
 number = "19"
-name = "GND"
-kind = "power_in"
+name = "ADC6"
+kind = "analog"
 datasheet_page = 12
 
 [[package.pin]]
 number = "20"
-name = "VCC"
-kind = "power_in"
+name = "AREF"
+kind = "passive"
 datasheet_page = 12
 
 [[package.pin]]
@@ -327,66 +328,66 @@ datasheet_page = 12
 
 [[package.pin]]
 number = "22"
-name = "VCC"
-kind = "power_in"
+name = "ADC7"
+kind = "analog"
 datasheet_page = 12
 
 [[package.pin]]
 number = "23"
-name = "PB6"
+name = "PC0"
 kind = "bidirectional"
 datasheet_page = 12
 
 [[package.pin]]
 number = "24"
-name = "PB7"
+name = "PC1"
 kind = "bidirectional"
 datasheet_page = 12
 
 [[package.pin]]
 number = "25"
-name = "PD2"
+name = "PC2"
 kind = "bidirectional"
 datasheet_page = 12
 
 [[package.pin]]
 number = "26"
-name = "PD1"
-kind = "bidirectional"
-datasheet_page = 12
-
-[[package.pin]]
-number = "27"
-name = "PD0"
-kind = "bidirectional"
-datasheet_page = 12
-
-[[package.pin]]
-number = "28"
-name = "PC6"
-kind = "input"
-datasheet_page = 12
-
-[[package.pin]]
-number = "29"
-name = "PC5"
-kind = "bidirectional"
-datasheet_page = 12
-
-[[package.pin]]
-number = "30"
-name = "PC4"
-kind = "bidirectional"
-datasheet_page = 12
-
-[[package.pin]]
-number = "31"
 name = "PC3"
 kind = "bidirectional"
 datasheet_page = 12
 
 [[package.pin]]
+number = "27"
+name = "PC4"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "28"
+name = "PC5"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "29"
+name = "PC6"
+kind = "input"
+datasheet_page = 12
+
+[[package.pin]]
+number = "30"
+name = "PD0"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
+number = "31"
+name = "PD1"
+kind = "bidirectional"
+datasheet_page = 12
+
+[[package.pin]]
 number = "32"
-name = "PC2"
+name = "PD2"
 kind = "bidirectional"
 datasheet_page = 12
