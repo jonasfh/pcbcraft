@@ -326,7 +326,27 @@ fn test() -> Result<(), String> {
     } else {
         run_env("cargo", &["test", "--workspace", "--locked"], &pinned)?
     }
+    shots_tests()?;
     datasheet_spike()
+}
+
+/// Headless GPU shot harness tests (`pcbcraft-ui-egui` with feature `shots`).
+fn shots_tests() -> Result<(), String> {
+    let pinned = [("SOURCE_DATE_EPOCH", "1700000000"), ("WGPU_BACKEND", "vulkan")];
+    run_env(
+        "cargo",
+        &[
+            "test",
+            "-p",
+            "pcbcraft-ui-egui",
+            "--locked",
+            "--features",
+            "shots",
+            "--",
+            "a_render_",
+        ],
+        &pinned,
+    )
 }
 
 fn run_in_dir(bin: &str, args: &[&str], dir: &Path) -> Result<(), String> {

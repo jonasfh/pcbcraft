@@ -120,6 +120,8 @@ mod sync_notice;
 mod target_size;
 mod targets;
 pub mod theme;
+#[cfg(feature = "shots")]
+mod shots;
 mod tool_modifiers;
 mod toolbar;
 mod tour;
@@ -1646,7 +1648,7 @@ pub struct App {
     tour: tour::Controller,
     datasheet: datasheet_reader::State,
     datasheet_pane: datasheet::Pane,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "shots"))]
     icon_rects: BTreeMap<String, Rect>,
     /// This design's autosave slot, while the desktop has a recovery folder.
     autosave: Option<pcbcraft_engine::recovery::Autosaver>,
@@ -2537,7 +2539,7 @@ impl App {
                 #[cfg(test)]
                 catalog.extend(tour::state::e2e_fixture_catalog());
                 let controller = tour::Controller::new(catalog);
-                #[cfg(test)]
+                #[cfg(any(test, feature = "shots"))]
                 let controller = {
                     let mut quiet = controller;
                     quiet.set_unprompted_offers(false);
@@ -2545,7 +2547,7 @@ impl App {
                 };
                 controller
             },
-            #[cfg(test)]
+            #[cfg(any(test, feature = "shots"))]
             icon_rects: BTreeMap::new(),
             autosave,
             recovery_open: !recovery_offer.is_empty(),
@@ -2864,7 +2866,17 @@ impl App {
             }
         }
     }
+    #[cfg(any(test, feature = "shots"))]
+    pub(crate) fn tool_call(&mut self, name: &str, args: Value) -> bool {
+        self.tool_call_impl(name, args)
+    }
+
+    #[cfg(not(any(test, feature = "shots")))]
     fn tool_call(&mut self, name: &str, args: Value) -> bool {
+        self.tool_call_impl(name, args)
+    }
+
+    fn tool_call_impl(&mut self, name: &str, args: Value) -> bool {
         if self.browser && browser::needs_desktop(name) {
             self.message = browser::refusal();
             return false;
@@ -2996,7 +3008,17 @@ impl App {
             }
         }
     }
+    #[cfg(any(test, feature = "shots"))]
+    pub(crate) fn change_tab(&mut self, tab: Tab) {
+        self.change_tab_impl(tab);
+    }
+
+    #[cfg(not(any(test, feature = "shots")))]
     fn change_tab(&mut self, tab: Tab) {
+        self.change_tab_impl(tab);
+    }
+
+    fn change_tab_impl(&mut self, tab: Tab) {
         if tab == Tab::Checks {
             // Checks live in the bottom sheet, not on a page of their own.
             self.open_sheet(bottom_sheet::SheetTab::Findings);
@@ -8377,8 +8399,14 @@ impl App {
 
     /// Record a control rectangle for scripted screenshots (e2e tests only).
     fn record_icon(&mut self, _id: &str, _rect: Rect) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "shots"))]
         self.icon_rects.insert(_id.to_owned(), _rect);
+    }
+
+    /// Toolbar and canvas icon hit areas from the last frame (stories and shots).
+    #[cfg(any(test, feature = "shots"))]
+    pub(crate) fn icon_rects(&self) -> &BTreeMap<String, Rect> {
+        &self.icon_rects
     }
 
     /// A toolbar tooltip with the tool's hotkey and modifier lines added.
@@ -8515,7 +8543,7 @@ impl App {
         let ctx = ui.ctx().clone();
         self.repaint = Some(ctx.clone());
         pcbcraft_text::activate(&self.catalog);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "shots"))]
         self.icon_rects.clear();
         self.refresh();
         self.adopt_legacy_selection();
@@ -8657,7 +8685,7 @@ impl Drop for App {
 #[cfg(not(target_arch = "wasm32"))]
 fn recovery_dir() -> Option<std::path::PathBuf> {
     let pointed = pcbcraft_engine::recovery::override_dir();
-    if cfg!(test) {
+    if cfg!(test) || cfg!(feature = "shots") {
         pointed
     } else {
         pointed.or_else(|| pcbcraft_engine::recovery::default_dir().ok())
@@ -10692,7 +10720,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "shots"))]
 mod e2e;
 
 #[cfg(test)]
