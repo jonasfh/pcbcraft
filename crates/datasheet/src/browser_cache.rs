@@ -92,10 +92,7 @@ pub fn store_pdf(
     source_url: Option<String>,
     now: &str,
 ) -> Result<CacheRecord, String> {
-    let url = source_url
-        .as_deref()
-        .and_then(gate::http_url)
-        .map(|u| u.to_owned());
+    let url = gate::http_url(source_url.as_deref());
     gate::validate_pdf_bytes(&bytes)?;
     let sha256 = gate::sha256_hex(&bytes);
     let mut record = CacheRecord::new(sha256, url, None, bytes.len() as u64, now);
@@ -129,7 +126,7 @@ pub fn store_pdf(
 
 /// Read cached bytes for a web address when the index lists them.
 pub fn load_by_url(
-    store: &dyn StringStore,
+    store: &mut dyn StringStore,
     raw_url: &str,
     now: &str,
 ) -> Result<Option<Vec<u8>>, String> {
@@ -212,7 +209,7 @@ mod tests {
             .get(INDEX_KEY)?
             .ok_or("index should still exist after rejecting an oversize pdf")?;
         assert_eq!(index_before, index_after);
-        let loaded = load_by_url(&store, url_small, "2026-01-03T00:00:00Z")?
+        let loaded = load_by_url(&mut store, url_small, "2026-01-03T00:00:00Z")?
             .ok_or("small cached pdf should still load")?;
         assert_eq!(loaded, small);
         Ok(())
@@ -237,10 +234,10 @@ mod tests {
             "2026-01-02T00:00:00Z",
         )?;
         assert!(
-            load_by_url(&store, url_old, "2026-01-03T00:00:00Z")?.is_none(),
+            load_by_url(&mut store, url_old, "2026-01-03T00:00:00Z")?.is_none(),
             "oldest entry should be evicted when the cap is exceeded"
         );
-        load_by_url(&store, url_new, "2026-01-03T00:00:00Z")?
+        load_by_url(&mut store, url_new, "2026-01-03T00:00:00Z")?
             .ok_or("newest entry should still be cached")?;
         Ok(())
     }
@@ -256,7 +253,7 @@ mod tests {
             Some(url.to_owned()),
             "2026-01-01T00:00:00Z",
         )?;
-        let loaded = load_by_url(&store, url, "2026-01-02T00:00:00Z")?
+        let loaded = load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?
             .ok_or("cached bytes should be present")?;
         assert_eq!(loaded, bytes);
         Ok(())

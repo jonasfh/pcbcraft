@@ -106,6 +106,6 @@ pub(crate) fn store_pdf(bytes: Vec<u8>, source_url: Option<&str>) -> Result<(), 
 
 /// Load a cached PDF for a part's web datasheet link.
 pub(crate) fn load_by_url(url: &str) -> Result<Option<Vec<u8>>, String> {
-    let store = ActiveStore;
-    browser_cache::load_by_url(&store, url, &now_rfc3339())
+    let mut store = ActiveStore;
+    browser_cache::load_by_url(&mut store, url, &now_rfc3339())
 }
