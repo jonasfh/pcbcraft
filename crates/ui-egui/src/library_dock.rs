@@ -1695,64 +1695,6 @@ impl App {
         }
     }
 
-    /// Paint the symbol outline for a library card being dragged over the
-    /// schematic, centred on the grid-snapped drop point.
-    ///
-    /// # Rules
-    /// - Uses the same paths and painters as the armed placement ghost.
-    /// - Draws nothing when the symbol is not ready yet.
-    ///
-    /// # Dependencies
-    /// - crates/ui-egui/src/canvas/ghost.rs (`ghost_tint`)
-    /// - crates/ui-egui/src/library.rs (`library_geometry_paths`, `paint_library_paths`)
-    pub(crate) fn paint_library_dock_drag_ghost(
-        &self,
-        painter: &egui::Painter,
-        rect: Rect,
-        camera: Camera,
-        card: &Card,
-        at: Point,
-    ) {
-        let tint = self.ghost_tint();
-        match card {
-            Card::BuiltIn(kind, _) => {
-                if let Some(part) = pcbcraft_doc::component_template(kind, 0, String::new(), at) {
-                    for view in part.schematic_views() {
-                        self.symbol(painter, rect, camera, &view, false, true);
-                    }
-                }
-            }
-            Card::Project(d) => {
-                let paths = library::library_geometry_paths(Some(d), None, 1);
-                let moved: Vec<Vec<Point>> = paths
-                    .iter()
-                    .map(|path| path.iter().map(|p| p.offset(at)).collect())
-                    .collect();
-                library::paint_library_paths(painter, rect, camera, &moved, tint);
-            }
-            Card::Installed(i) => {
-                let key = format!("installed/{}/{}", i.path, i.name);
-                if let Some(paths) = self.dock.drawings.get(&key) {
-                    let moved: Vec<Vec<Point>> = paths
-                        .iter()
-                        .map(|path| path.iter().map(|p| p.offset(at)).collect())
-                        .collect();
-                    library::paint_library_paths(painter, rect, camera, &moved, tint);
-                }
-            }
-            Card::Online(p, _) => {
-                let key = format!("online/{}", p.sku);
-                if let Some(paths) = self.dock.drawings.get(&key) {
-                    let moved: Vec<Vec<Point>> = paths
-                        .iter()
-                        .map(|path| path.iter().map(|p| p.offset(at)).collect())
-                        .collect();
-                    library::paint_library_paths(painter, rect, camera, &moved, tint);
-                }
-            }
-        }
-    }
-
     /// A small name pill that follows the pointer while a library card is
     /// dragged where the schematic does not paint its symbol ghost.
     fn paint_library_dock_drag_pill(&self, ui: &egui::Ui, name: &str, accent: Color32) {

@@ -21,6 +21,7 @@
 //! - Copy a painter here; call the one the real item uses.
 use super::*;
 use crate::library::{library_geometry_paths, paint_library_paths};
+use crate::library_dock::Card;
 
 /// Which item the armed Add tool is about to place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -297,5 +298,62 @@ impl App {
     /// The translucent colour every ghost is painted in.
     pub(crate) fn ghost_tint(&self) -> Color32 {
         self.accent().gamma_multiply(0.6)
+    }
+
+    /// Paint the symbol outline for a library card being dragged over the
+    /// schematic, centred on the grid-snapped drop point.
+    ///
+    /// # Rules
+    /// - Uses the same paths and painters as the armed placement ghost.
+    /// - Draws nothing when the symbol is not ready yet.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/library.rs (`library_geometry_paths`, `paint_library_paths`)
+    pub(crate) fn paint_library_dock_drag_ghost(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        camera: Camera,
+        card: &Card,
+        at: Point,
+    ) {
+        let tint = self.ghost_tint();
+        match card {
+            Card::BuiltIn(kind, _) => {
+                if let Some(part) = pcbcraft_doc::component_template(kind, 0, String::new(), at) {
+                    for view in part.schematic_views() {
+                        self.symbol(painter, rect, camera, &view, false, true);
+                    }
+                }
+            }
+            Card::Project(d) => {
+                let paths = library_geometry_paths(Some(d), None, 1);
+                let moved: Vec<Vec<Point>> = paths
+                    .iter()
+                    .map(|path| path.iter().map(|p| p.offset(at)).collect())
+                    .collect();
+                paint_library_paths(painter, rect, camera, &moved, tint);
+            }
+            Card::Installed(i) => {
+                let key = format!("installed/{}/{}", i.path, i.name);
+                if let Some(paths) = self.dock.drawings.get(&key) {
+                    let moved: Vec<Vec<Point>> = paths
+                        .iter()
+                        .map(|path| path.iter().map(|p| p.offset(at)).collect())
+                        .collect();
+                    paint_library_paths(painter, rect, camera, &moved, tint);
+                }
+            }
+            Card::Online(p, _) => {
+                let key = format!("online/{}", p.sku);
+                if let Some(paths) = self.dock.drawings.get(&key) {
+                    let moved: Vec<Vec<Point>> = paths
+                        .iter()
+                        .map(|path| path.iter().map(|p| p.offset(at)).collect())
+                        .collect();
+                    paint_library_paths(painter, rect, camera, &moved, tint);
+                }
+            }
+        }
     }
 }
