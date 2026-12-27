@@ -170,6 +170,25 @@ fn a_newcomer_exports_board_artifact_to_cad_app() -> Check {
 }
 
 #[test]
+fn a_newcomer_loads_board_export_as_native_solidcraft() -> Check {
+    let project = mini_board_project()?;
+    let mesh = board_mesh(&project, MeshLayers::default()).map_err(|e| e.to_string())?;
+    let text = solidcraft_board(&project, &mesh, SolidcraftLayers::default())
+        .map_err(|e| e.to_string())?;
+    let bytes = text.as_bytes();
+    assert!(
+        !pcbcraft_io::is_companion_interop_stub(bytes),
+        "board export is a native design, not a footprint stub"
+    );
+    let loaded = load_model_with_part("board.solidcraft", bytes, None).map_err(|e| e.0)?;
+    assert!(
+        !loaded.indices.is_empty(),
+        "board export loads through the native SolidCraft reader"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_reimports_part_keeps_alignment() -> Check {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let mut def = resistor_footprint();

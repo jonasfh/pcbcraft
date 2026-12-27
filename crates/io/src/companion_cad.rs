@@ -35,6 +35,8 @@ pub fn is_companion_project_path(path: &str) -> bool {
 }
 
 /// True when `bytes` are the JSON interop stub, not a native SolidCraft design.
+///
+/// Native board exports share [`COMPANION_SCHEMA`] but use `kind: footprint_body` only on stubs.
 pub fn is_companion_interop_stub(bytes: &[u8]) -> bool {
     let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
         return false;
@@ -43,9 +45,9 @@ pub fn is_companion_interop_stub(bytes: &[u8]) -> bool {
         .get("metadata")
         .and_then(|m| m.get(COMPANION_METADATA_KEY))
         .and_then(Value::as_object)
-        .and_then(|meta| meta.get("schema"))
+        .and_then(|meta| meta.get("kind"))
         .and_then(Value::as_str)
-        .is_some_and(|s| s == COMPANION_SCHEMA)
+        .is_some_and(|k| k == "footprint_body")
 }
 
 /// Hex SHA-256 of `bytes`.
@@ -342,10 +344,7 @@ pub fn write_footprint_body(
                 let old_step = std::fs::read(&step_path)
                     .map_err(|_| "The STEP sidecar could not be read.".to_string())?;
                 let old_step_hash = content_sha256_hex(&old_step);
-                let export_hash = stub
-                    .export_step_sha256
-                    .as_deref()
-                    .or(stub.step_sha256.as_deref());
+                let export_hash = stub.export_step_sha256.as_deref();
                 if export_hash.is_some_and(|want| old_step_hash != want) {
                     return Err(
                         "This folder already has a companion CAD project with an edited STEP sidecar. \
@@ -878,6 +877,56 @@ mod tests {
                 );
             }
             Ok(_) => return Err("expected legacy STEP guard".into()),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn export_refuses_legacy_stub_after_reimport_when_step_was_edited() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let mut value: Value =
+            serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        if let Some(meta) = value
+            .get_mut("metadata")
+            .and_then(|m| m.get_mut(COMPANION_METADATA_KEY))
+            .and_then(Value::as_object_mut)
+        {
+            meta.remove("step_sha256");
+            meta.remove("export_step_sha256");
+        }
+        let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
+        std::fs::write(&project, &out).map_err(|e| e.to_string())?;
+        let step_path = dir.path().join("pkg.step");
+        let mut step = std::fs::read(&step_path).map_err(|e| e.to_string())?;
+        step.push(b'\n');
+        std::fs::write(&step_path, &step).map_err(|e| e.to_string())?;
+        let path = project.to_str().ok_or("path")?;
+        restamp_companion_integrity(path)?;
+        match write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0) {
+            Err(message) => {
+                assert!(
+                    message.contains("edited STEP sidecar"),
+                    "reimport must not let export treat step_sha256 as the export stamp: {message}"
+                );
+            }
+            Ok(_) => return Err("expected export refusal after legacy reimport".into()),
         }
         Ok(())
     }

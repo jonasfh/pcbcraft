@@ -3,6 +3,7 @@ use super::super::*;
 use super::support::*;
 use crate::library_workspace::Page;
 use serde_json::json;
+use std::path::Path;
 
 const RESISTOR_CARD: &str = "button:Resistor, Built in \u{b7} MIT OR Apache-#.#";
 
@@ -71,15 +72,49 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
         paints_text(&ctx, &mut app, "Reimport")?,
         "after export the page offers Reimport"
     );
+    let fp_name = def.name.clone();
+    let model_path = {
+        let session = app
+            .session
+            .lock()
+            .map_err(|_| "session unavailable".to_string())?;
+        session
+            .project
+            .library
+            .footprints
+            .iter()
+            .find(|f| f.name == fp_name)
+            .and_then(|f| f.model.as_ref())
+            .map(|m| m.path.clone())
+            .ok_or("export attaches a companion model to the footprint")?
+    };
+    let stub_before =
+        pcbcraft_io::parse_stub(&std::fs::read(&model_path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    let sidecar = stub_before
+        .step_sidecar
+        .as_deref()
+        .ok_or("companion stub names its STEP sidecar")?;
+    let step_path = Path::new(&model_path)
+        .parent()
+        .ok_or("companion project has a parent folder")?
+        .join(sidecar);
+    let mut step_bytes = std::fs::read(&step_path).map_err(|e| e.to_string())?;
+    step_bytes.push(b' ');
+    std::fs::write(&step_path, &step_bytes).map_err(|e| e.to_string())?;
+    let want_step =
+        pcbcraft_io::content_sha256_hex(&std::fs::read(&step_path).map_err(|e| e.to_string())?);
     tap_named_holding(&ctx, &mut app, "Button Reimport", egui::Modifiers::NONE)?;
     app.libws.model_rev += 1;
     for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    assert!(
-        app.message.is_empty(),
-        "reimport through the button leaves no error banner, got {}",
-        app.message
+    let stub = pcbcraft_io::parse_stub(&std::fs::read(&model_path).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    assert_eq!(
+        stub.step_sha256.as_deref(),
+        Some(want_step.as_str()),
+        "reimport through the button restamps the STEP digest after a sidecar edit"
     );
     assert!(
         paints_text(&ctx, &mut app, "Open in the CAD app")?,
