@@ -158,7 +158,7 @@ fn a_newcomer_reads_the_disabled_footprints_tooltip() -> Result<(), String> {
     settle(&ctx, &mut app);
     assert_eq!(
         app.dock.view,
-        library_dock::ViewKind::Symbols,
+        library_dock::ViewKind::Both,
         "Footprints stays off while the filter hides every footprint"
     );
     Ok(())
@@ -177,10 +177,10 @@ fn a_newcomer_leaves_footprints_when_a_search_hides_every_footprint() -> Result<
         "zzzznomatch",
     )?;
     settle(&ctx, &mut app);
-    assert_ne!(
+    assert_eq!(
         app.dock.view,
-        library_dock::ViewKind::Footprints,
-        "the switch moves off Footprints when nothing matches has a board footprint"
+        library_dock::ViewKind::Symbols,
+        "the switch moves to Symbols when nothing matches has a board footprint"
     );
     Ok(())
 }
