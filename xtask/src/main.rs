@@ -938,6 +938,7 @@ fn lint_stage(args: &[String]) -> Result<(), String> {
     let results = vec![
         lint::timed("conflict-markers", || lint::conflict_markers(&root)),
         lint::timed("workflows", || lint::workflows(&root)),
+        lint::timed("releasing-guide", || lint::releasing_guide(&root)),
         lint::timed("fmt", fmt),
         lint::timed("policy", lint_policy),
         lint::timed("layers", layers),
