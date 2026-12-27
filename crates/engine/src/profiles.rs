@@ -398,7 +398,7 @@ pub struct ProfileApplyParams {
 /// Applies a built-in or file-based interface rule profile to the project.
 ///
 /// # Rules
-/// - Exactly one of `id` or `path` is given; both or neither is refused.
+/// - Exactly one of `id`, `path`, or `text` is given; more than one or none is refused.
 /// - `nets_override` lists at most 128 names of 1 to 128 bytes each.
 ///
 /// # Dependencies
