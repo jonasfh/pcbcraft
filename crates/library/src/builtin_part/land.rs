@@ -21,6 +21,23 @@ use pcbcraft_geom::Point;
 const CORNER: f64 = 0.25;
 const MARK_GAP: f64 = 0.45;
 
+/// Fabrication rectangle axes after [`upright`], matching `leaded.rs`.
+fn outline_body(style: LandStyle, length: f64, width: f64) -> (f64, f64) {
+    match style {
+        LandStyle::Dip | LandStyle::Dual | LandStyle::Sot223 | LandStyle::Sot25 => (width, length),
+        _ => (length, width),
+    }
+}
+
+/// Swap axes so two rows that were along x sit on the left and right, as in maker drawings.
+fn upright(mut pads: Vec<FootprintPad>) -> Vec<FootprintPad> {
+    for pad in &mut pads {
+        pad.position = Point::new(pad.position.y, pad.position.x);
+        pad.size = Point::new(pad.size.y, pad.size.x);
+    }
+    pads
+}
+
 /// Build the footprint for one package.
 pub(crate) fn footprint_for_package(
     name: &str,
@@ -28,22 +45,18 @@ pub(crate) fn footprint_for_package(
 ) -> Result<FootprintDefinition, String> {
     let pads = pads_for_package(pkg)?;
     let density = LandPatternDensity::Nominal;
+    let (body_l, body_w) = outline_body(pkg.land.style, pkg.body_length_mm, pkg.body_width_mm);
     let (half_x, half_y) = bounds_from_pads(&pads, MARK_GAP + 0.35);
     let mut footprint = base_footprint(
         density,
         pads,
-        pkg.body_length_mm,
-        pkg.body_width_mm,
+        body_l,
+        body_w,
         half_x,
         half_y,
         name.to_owned(),
     );
-    mark_pin_one(
-        &mut footprint,
-        pkg.land.style,
-        pkg.body_length_mm,
-        pkg.body_width_mm,
-    );
+    mark_pin_one(&mut footprint, pkg.land.style, body_l, body_w);
     footprint.name = name.to_owned();
     footprint.validate().map_err(|e| e.to_string())?;
     Ok(footprint)
@@ -86,9 +99,13 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                 return wrong_count();
             }
             let row = count / 2;
-            for i in 0..row {
-                let x = at(i, row);
-                let y = -off;
+            for i in 0..count {
+                let column = at(i % row, row);
+                let (x, y) = if i < row {
+                    (column, -off)
+                } else {
+                    (-column, off)
+                };
                 let number = (i + 1).to_string();
                 pads.push(if through {
                     th_pad(&number, x, y, wide, land.drill_mm)
@@ -96,16 +113,7 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                     smd(i + 1, x, y, wide, long)
                 });
             }
-            for i in 0..row {
-                let x = -at(i, row);
-                let y = off;
-                let number = (row + i + 1).to_string();
-                pads.push(if through {
-                    th_pad(&number, x, y, wide, land.drill_mm)
-                } else {
-                    smd(row + i + 1, x, y, wide, long)
-                });
-            }
+            pads = upright(pads);
         }
         LandStyle::Quad => {
             if !count.is_multiple_of(4) {
@@ -130,6 +138,7 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                 pads.push(smd(i + 1, at(i, 3), -off, wide, long));
             }
             pads.push(smd(4, 0.0, off, land.tab_width_mm, land.tab_length_mm));
+            pads = upright(pads);
         }
         LandStyle::Sot25 => {
             if count != 5 {
@@ -140,6 +149,7 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
             }
             pads.push(smd(4, pitch, off, wide, long));
             pads.push(smd(5, -pitch, off, wide, long));
+            pads = upright(pads);
         }
     }
     Ok(pads)
