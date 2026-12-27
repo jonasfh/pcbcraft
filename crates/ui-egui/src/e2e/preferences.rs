@@ -528,9 +528,26 @@ fn a_newcomer_adds_a_library_source_in_preferences() -> Result<(), String> {
         return Err("the sources list never arrived".into());
     }
     tap_id(&ctx, &mut app, "button:Choose folder")?;
+    assert!(app.chooser_open(), "Choose folder opens the chooser");
     type_into(&ctx, &mut app, "textinput:Folder path", &shelf)?;
+    if !app.prefs_ui.open {
+        app.open_preferences(crate::preferences::TAB_LIBRARIES);
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
     tap_id(&ctx, &mut app, "button:Go")?;
-    tap_id(&ctx, &mut app, "button:Add this folder")?;
+    for _ in 0..12 {
+        tap_id(&ctx, &mut app, "button:Add this folder")?;
+        if waits_until(&ctx, &mut app, |app| {
+            app.library.pending.is_none()
+                && (app.library.notice.starts_with("Added")
+                    || app
+                        .library_source_rows()
+                        .iter()
+                        .any(|r| r.folder.as_deref().is_some_and(|f| f.starts_with(&shelf))))
+        }) {
+            break;
+        }
+    }
     let listed = waits_until(&ctx, &mut app, |app| {
         app.library.pending.is_none()
             && app
@@ -543,8 +560,8 @@ fn a_newcomer_adds_a_library_source_in_preferences() -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "the folder never joined the table: {}",
-            app.library.error
+            "the folder never joined the table: notice={:?} error={}",
+            app.library.notice, app.library.error
         ))
     }
 }

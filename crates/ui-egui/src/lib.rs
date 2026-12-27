@@ -8689,6 +8689,7 @@ impl App {
         #[cfg(test)]
         self.icon_rects.clear();
         self.refresh();
+        self.library.poll();
         self.adopt_legacy_selection();
         self.tour_tick();
         icons::install(&ctx);
