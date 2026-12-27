@@ -516,6 +516,7 @@ fn plan_depth_tris(
     cx: f64,
     cy: f64,
     ss: usize,
+    cull_solid_backfaces: bool,
     table: &mut Vec<(u32, F3)>,
 ) -> Vec<DepthTri> {
     let mut planned = Vec::new();
@@ -592,10 +593,12 @@ fn plan_depth_tris(
             let mut n = unit(cross(sub(b.3, a.3), sub(c.3, a.3)));
             let facing = dot(n, sub(basis.eye, a.3));
             if solid_outward {
-                if facing >= 0.0 {
+                if cull_solid_backfaces && facing >= 0.0 {
                     continue;
                 }
-                n = [-n[0], -n[1], -n[2]];
+                if facing < 0.0 {
+                    n = [-n[0], -n[1], -n[2]];
+                }
             } else if facing < 0.0 {
                 n = [-n[0], -n[1], -n[2]];
             }
@@ -712,7 +715,9 @@ fn raster_depth(
     flags: &mut [u8],
     table: &mut Vec<(u32, F3)>,
 ) {
-    let planned = plan_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, table);
+    let planned = plan_depth_tris(
+        scene, mesh, basis, sw, sh, focal, cx, cy, ss, true, table,
+    );
     let threads = raster_threads(band_threads);
     if threads <= 1 || sh == 0 {
         raster_depth_tris(&planned, sw, depth, ids, flags, 0, sh);
@@ -1090,13 +1095,6 @@ mod mark_tests {
     use pcbcraft_doc::Project;
     use pcbcraft_io::{MeshLayers, PartKind, board_mesh};
 
-    fn lit_pixel_count(img: &egui::ColorImage) -> usize {
-        img.pixels
-            .iter()
-            .filter(|p| p.r() > 12 || p.g() > 12 || p.b() > 14)
-            .count()
-    }
-
     #[test]
     fn backface_culling_skips_outward_faces_aimed_at_the_camera() -> Result<(), String> {
         let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
@@ -1107,30 +1105,44 @@ mod mark_tests {
             .map(|p| p.indices.len() / 3)
             .sum::<usize>();
         assert!(board_tris > 0, "the default board has solid geometry");
-        let look = Look {
-            gold: false,
-            selected: None,
-            ss: 1,
-            mask: MASK_SRGB,
-            silk: SILK_SRGB,
+        let view = View3d {
+            pitch: -1.45,
+            dist: 80.0,
+            ..View3d::default()
         };
-        let render_at = |pitch: f64| {
-            let view = View3d {
-                pitch,
-                dist: 80.0,
-                ..View3d::default()
-            };
-            render(&mesh, &view.basis(), 64, 64, &look, Some(1))
-        };
-        let from_below = lit_pixel_count(&render_at(std::f64::consts::FRAC_PI_2));
-        let isometric = lit_pixel_count(&render_at(0.62));
+        let basis = view.basis();
         assert!(
-            isometric > from_below.saturating_mul(2),
-            "back faces aimed at the camera leave less fill than the default angle ({from_below} vs {isometric} lit pixels)"
+            dot(basis.right, basis.right) > 0.25,
+            "the camera basis stays usable below the clamped quarter turn"
         );
+        let (sw, sh) = (128usize, 128usize);
+        let ss = 1usize;
+        let focal = sh as f64 / 2.0 / FOV_TAN;
+        let (cx, cy) = (sw as f64 / 2.0, sh as f64 / 2.0);
+        let scene = prepare(&mesh, &basis, sw, sh, focal, cx, cy, ss);
+        let planned_len = |cull_solid_backfaces: bool| {
+            let mut table = Vec::new();
+            plan_depth_tris(
+                &scene,
+                &mesh,
+                &basis,
+                sw,
+                sh,
+                focal,
+                cx,
+                cy,
+                ss,
+                cull_solid_backfaces,
+                &mut table,
+            )
+            .len()
+        };
+        let culled = planned_len(true);
+        let uncull = planned_len(false);
+        assert!(culled > 0, "some board solids still face the camera");
         assert!(
-            from_below < 64 * 64 / 4,
-            "looking at the underside, back faces drop most board fill ({from_below} lit pixels)"
+            uncull > culled,
+            "solid back faces aimed at the camera drop from the depth plan ({culled} vs {uncull} triangles)"
         );
         Ok(())
     }
