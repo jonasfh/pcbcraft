@@ -345,7 +345,7 @@ impl App {
                 Some(result_tip.as_str()),
                 None,
                 |ui| {
-                    ui.label(fonts::strong(&verdict(out.passed)).color(tokens.text));
+                    ui.label(fonts::strong(verdict(out.passed)).color(tokens.text));
                 },
             );
             ui.add_space(theme::SPACE[1]);
