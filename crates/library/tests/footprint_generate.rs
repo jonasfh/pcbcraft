@@ -17,6 +17,7 @@ fn nominal_params() -> LandPatternParams {
         body_width: 1.25,
         row_spacing: 0.0,
         lead_width: 0.0,
+        pad_length: 0.0,
         lead_diameter: 0.0,
         grid_rows: 0,
         grid_cols: 0,
@@ -120,6 +121,24 @@ fn soic8_pitch_and_row_span() -> Result<(), String> {
     assert!(near(row_y, 3.9 / 2.0 + p.pitch * 0.35 / 2.0));
     let xs: Vec<f64> = def.pads.iter().take(4).map(|pad| pad.position.x).collect();
     assert!(near(xs[1] - xs[0], 1.27));
+    Ok(())
+}
+
+#[test]
+fn soic8_wide_body_keeps_pitch_derived_pad_length() -> Result<(), String> {
+    let mut p = nominal_params();
+    p.pitch = 1.27;
+    p.pin_count = 8;
+    p.body_length = 5.24;
+    p.body_width = 5.29;
+    let def = generate_footprint("soic", LandPatternDensity::Nominal, &p)?;
+    let pad_w = p.pitch * 0.35;
+    for pad in &def.pads {
+        assert!(near(pad.size.y, pad_w));
+    }
+    let bottom = def.pads[0].position.y;
+    let top = def.pads[def.pads.len() / 2].position.y;
+    assert!(top - bottom > pad_w);
     Ok(())
 }
 

@@ -112,6 +112,9 @@ pub struct LandPatternParams {
     /// Terminal or pad width in millimetres; optional with family-specific defaults when zero.
     #[serde(default)]
     pub lead_width: f64,
+    /// Pad extent along the lead in millimetres for SOIC gull-wing rows; optional when zero.
+    #[serde(default)]
+    pub pad_length: f64,
     /// Lead or ball diameter in millimetres for through-hole drills and BGA balls; optional when zero.
     #[serde(default)]
     pub lead_diameter: f64,
@@ -324,13 +327,7 @@ fn soic(
     let body_w = require_finite_positive(params.body_width, "body width")?;
     let span = (per_side as f64 - 1.0) * pitch;
     let pad_l = optional_lead_width(params, pitch * 0.55)?;
-    // When `body_length` is smaller than `body_width`, treat it as pad extent along the lead
-    // (mini gull-wing parts such as TO-269AA bridges); otherwise keep the pitch-derived default.
-    let pad_w = if params.body_length > 0.0 && params.body_length < body_w {
-        require_finite_positive(params.body_length, "body length")?
-    } else {
-        pitch * 0.35
-    };
+    let pad_w = optional_pad_length(params, pitch * 0.35)?;
     let row_y = body_w / 2.0 + pad_w / 2.0;
     let mut pads = Vec::new();
     for i in 0..per_side {
@@ -983,6 +980,14 @@ fn to_single(
 fn optional_lead_width(params: &LandPatternParams, default: f64) -> Result<f64, String> {
     if params.lead_width > 0.0 {
         require_finite_positive(params.lead_width, "terminal width")
+    } else {
+        Ok(default)
+    }
+}
+
+fn optional_pad_length(params: &LandPatternParams, default: f64) -> Result<f64, String> {
+    if params.pad_length > 0.0 {
+        require_finite_positive(params.pad_length, "pad length")
     } else {
         Ok(default)
     }

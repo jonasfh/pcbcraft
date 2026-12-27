@@ -91,12 +91,12 @@ fn footprint_params(package: BridgePackage, name: &str) -> LandPatternParams {
             keywords: "generic bridge rectifier soic".into(),
             pitch: BRIDGE_SOIC4_PITCH_MM,
             pin_count: 4,
-            body_length: BRIDGE_SOIC4_PAD_LENGTH_MM,
             body_width: soic4_body_width_for_row_centers(
                 BRIDGE_SOIC4_ROW_CENTER_SPACING_MM,
                 BRIDGE_SOIC4_PAD_LENGTH_MM,
             ),
             lead_width: BRIDGE_SOIC4_PAD_WIDTH_MM,
+            pad_length: BRIDGE_SOIC4_PAD_LENGTH_MM,
             ..LandPatternParams::default()
         },
     }
