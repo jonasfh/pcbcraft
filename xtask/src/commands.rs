@@ -73,18 +73,16 @@ pub fn commands_in_usage(usage: &str) -> Vec<String> {
 /// Errors when help names a command the dispatcher does not handle.
 pub fn verify_usage(usage: &str) -> Result<(), String> {
     let wired: std::collections::BTreeSet<&str> = DISPATCHED.iter().copied().collect();
+    let from_help = commands_in_usage(usage);
     let mut errors = Vec::new();
-    for name in commands_in_usage(usage) {
+    for name in &from_help {
         if !wired.contains(name.as_str()) {
             errors.push(format!(
                 "help lists `{name}` but the dispatcher has no arm for it"
             ));
         }
     }
-    let listed: std::collections::BTreeSet<&str> = commands_in_usage(usage)
-        .iter()
-        .map(String::as_str)
-        .collect();
+    let listed: std::collections::BTreeSet<&str> = from_help.iter().map(String::as_str).collect();
     for name in DISPATCHED {
         if matches!(*name, "help" | "--help" | "-h") {
             continue;
