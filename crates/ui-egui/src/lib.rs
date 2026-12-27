@@ -3663,7 +3663,6 @@ impl App {
                 self.shortcuts_open = false;
                 self.binding_capture = None;
                 self.canvas_menu = None;
-                self.edit.measure = None;
                 self.edit.box_from = None;
                 self.edit.box_to = None;
             }
@@ -8593,6 +8592,7 @@ impl App {
             muted,
             accent,
         );
+        self.dismiss_unused_measures();
         self.capture(&ctx);
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
     }

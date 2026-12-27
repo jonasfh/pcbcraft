@@ -483,7 +483,7 @@ impl App {
                 sheet_shape_tool::SheetShapeKind::Arc,
                 "tool-arc",
                 "arc",
-                t!("board.tool_strip.arc"),
+                t!("schematic.shape.arc"),
                 t!("schematic.shape.arc.tip"),
             ),
             (

@@ -43,6 +43,9 @@ code. Placeholders in `header` and `row`:
 | `header` | string | Optional prefix (for example a CSV header line). |
 | `row` | string | Required; one line per connected pin after sorting. |
 | `sort` | string | `net_then_reference` (default) or `reference_then_pin`. |
+| `escape` | string | `none` (default), `csv` or `tsv`. Quotes substituted field values that would break the row format. |
+
+Placeholders are substituted in a single left-to-right pass. Literal `{net}`, `{reference}` or `{pin}` in a field value are not expanded.
 
 ## Rule sets without a plugin
 
