@@ -87,6 +87,7 @@ fn a_newcomer_copies_a_corner_of_the_board() -> Result<(), String> {
         vec![egui::Event::Copy],
         egui::Modifiers::NONE,
     );
+    assert_eq!(app.message, "Copied 2 objects");
     let text = app.edit.clip.clone().ok_or("Ctrl+C should copy text")?;
     frame(
         &ctx,

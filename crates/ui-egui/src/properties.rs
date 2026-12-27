@@ -671,9 +671,11 @@ impl App {
 #[cfg(test)]
 mod kind_name_tests {
     use super::kind_name;
+    use pcbcraft_text::Catalog;
 
     #[test]
     fn every_part_kind_has_a_readable_name() {
+        let en = Catalog::english();
         for kind in pcbcraft_doc::COMPONENT_KIND_SLUGS {
             let name = kind_name(kind);
             assert!(
@@ -684,13 +686,10 @@ mod kind_name_tests {
                 name.chars().next().is_some_and(char::is_uppercase),
                 "{kind}: {name}"
             );
+            let key = format!("kind.{kind}");
+            assert_eq!(name, en.get(&key), "{kind}");
         }
-        for (kind, name) in [
-            ("test_point", "Test point"),
-            ("ic_mcu", &kind_name("mcu")),
-            ("esd", &kind_name("tvs")),
-        ] {
-            assert_eq!(kind_name(kind), name, "{kind}");
-        }
+        assert_eq!(kind_name("ic_mcu"), kind_name("mcu"), "ic_mcu");
+        assert_eq!(kind_name("esd"), kind_name("tvs"), "esd");
     }
 }
