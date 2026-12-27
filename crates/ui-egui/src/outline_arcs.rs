@@ -170,6 +170,9 @@ pub(crate) fn pick_at(
         return best.map(|(_, h)| h);
     }
     for i in 0..n {
+        if arcs.get(i).and_then(|m| *m).is_none() {
+            continue;
+        }
         let mid = arc_mid_display(points, arcs, i);
         let d = mid.distance(pos);
         if near(zoom, d, 7.0) && best.as_ref().is_none_or(|(known, _)| d < *known) {
@@ -478,10 +481,11 @@ impl App {
                 {
                     self.shape_add_corner(seg);
                 }
-                if ui
-                    .add_enabled(n > 3, egui::Button::new(t!("shape.corner.remove")))
-                    .on_hover_text(t!("shape.corner.remove.tip"))
-                    .clicked()
+                if self.outline_ui.corner().is_some()
+                    && ui
+                        .add_enabled(n > 3, egui::Button::new(t!("shape.corner.remove")))
+                        .on_hover_text(t!("shape.corner.remove.tip"))
+                        .clicked()
                 {
                     self.shape_remove_corner(seg);
                     self.outline_ui.clear_pick();

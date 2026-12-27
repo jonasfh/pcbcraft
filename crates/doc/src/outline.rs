@@ -317,6 +317,19 @@ mod tests {
     }
 
     #[test]
+    fn a_curved_side_keeps_its_bulge_when_moved() -> Result<(), String> {
+        let points = square();
+        let arcs = bulged();
+        let before = segment_arc(&points, &arcs, 0).ok_or("no arc")?;
+        let (moved, bent) = move_side(&points, &arcs, 0, Point::new(2.0, 0.0))?;
+        let after = segment_arc(&moved, &bent, 0).ok_or("arc lost")?;
+        assert!((after.radius - before.radius).abs() < 0.01, "{after:?}");
+        assert_eq!(moved[0], Point::new(2.0, 0.0));
+        assert_eq!(moved[1], Point::new(22.0, 0.0));
+        Ok(())
+    }
+
+    #[test]
     fn a_corner_leaves_until_three_remain() -> Result<(), String> {
         let (points, arcs) = remove_corner(&square(), &bulged(), 1)?;
         assert_eq!(points.len(), 3);

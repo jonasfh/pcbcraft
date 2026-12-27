@@ -136,6 +136,10 @@ pub(crate) fn part_at(shape: &EditedShape, at: Point, zoom: f32) -> Option<Cutou
     let zoom = f64::from(zoom);
     let marker = handles(shape)
         .into_iter()
+        .filter(|(handle, _)| match handle {
+            CutoutHandle::Curve(i) => shape.arcs.get(*i).and_then(|m| *m).is_some(),
+            _ => true,
+        })
         .find(|(_, p)| p.distance(at) * zoom <= 8.0)
         .map(|(handle, _)| handle);
     if marker.is_some() || shape.circle.is_some() {
