@@ -353,10 +353,29 @@ pub(crate) fn replay_frame(
     output
 }
 
+/// Interactive nodes from the AccessKit tree the frame published.
+///
+/// Why: name gates read `platform_output.accesskit_update` after
+/// `frame` so every story uses the same role filter.
+///
+/// # Rules
+/// - The output must come from a frame run with accesskit enabled.
+///
+/// # Dependencies
+/// - crates/ui-egui/src/a11y.rs (`audit::nodes`, role filter)
+///
+/// # Do not
+/// - Walk nodes by hand in a story; call this instead.
+pub(crate) fn accesskit_nodes(
+    output: &egui::FullOutput,
+) -> Vec<(u64, egui::accesskit::Role, String)> {
+    a11y::audit::nodes(output)
+}
+
 /// Fail when any interactive AccessKit node in this frame has an empty name.
 pub(crate) fn assert_named_accesskit_nodes(output: &egui::FullOutput) -> Result<(), String> {
     let mut unnamed = Vec::new();
-    for (id, role, name) in crate::a11y::audit::nodes(output) {
+    for (id, role, name) in accesskit_nodes(output) {
         if name.is_empty() {
             unnamed.push(format!("{id} | {role:?}"));
         }
@@ -1082,4 +1101,41 @@ pub(crate) fn canvas_marks_of(app: &App, output: &egui::FullOutput, rgb: [u8; 3]
         walk(&clipped.shape, board, rgb, &mut out);
     }
     out
+}
+
+/// Sorted entry names in the real settings folder when the environment names one.
+pub(crate) fn real_settings_names() -> Result<Option<Vec<String>>, String> {
+    let folder = match pcbcraft_engine::user_config::UserConfig::from_environment().folder() {
+        Some(folder) => folder.to_path_buf(),
+        None => return Ok(None),
+    };
+    let entries = match std::fs::read_dir(&folder) {
+        Ok(entries) => entries,
+        Err(_) => return Ok(None),
+    };
+    let mut names: Vec<String> = Vec::new();
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) => continue,
+        };
+        names.push(entry.file_name().to_string_lossy().into_owned());
+    }
+    names.sort();
+    Ok(Some(names))
+}
+
+/// Recents and other host files stay in each test's own folder and never touch
+/// the machine's real settings directory.
+#[test]
+fn test_run_does_not_touch_the_real_config_dir() -> Result<(), String> {
+    let before = real_settings_names()?;
+    let (config, _folder) = private_config("config-dir-sentinel")?;
+    pcbcraft_engine::recents::record_recent_path(&config, "/tmp/example.pcbcraft");
+    assert_eq!(
+        real_settings_names()?,
+        before,
+        "the real settings folder gained nothing while a test used its own config"
+    );
+    Ok(())
 }
