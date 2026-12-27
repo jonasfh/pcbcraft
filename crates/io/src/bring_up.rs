@@ -610,7 +610,9 @@ mod tests {
             id: 30,
             net_a: 2,
             net_b: 3,
-            ..Default::default()
+            position: Point::default(),
+            rotation: 0.0,
+            diameter: 1.0,
         });
         if let Some(c) = p.components.iter_mut().find(|c| c.reference == "R1") {
             c.reference = "J1".into();
