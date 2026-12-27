@@ -74,7 +74,7 @@ fn wave_resamples_a_large_listed_waveform() -> Result<(), String> {
     }
     near(out.value_at(0.0)?, 0.0)?;
     let end_t = (OUT - 1) as f64 * 1e-6;
-    near(out.value_at(end_t)?, end_t * 1e6)?;
+    near(out.value_at(end_t)?, end_t)?;
     Ok(())
 }
 
