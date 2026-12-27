@@ -910,7 +910,7 @@ impl App {
                     });
             });
         if turn {
-            self.view3d.yaw += FRAC_PI_2;
+            self.view3d.yaw = (self.view3d.yaw + FRAC_PI_2).rem_euclid(std::f64::consts::TAU);
         }
         if fit {
             self.view3d.fit();

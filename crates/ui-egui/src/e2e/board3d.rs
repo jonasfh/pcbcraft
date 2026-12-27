@@ -933,9 +933,16 @@ fn a_newcomer_cuts_a_notch_at_the_board_edge_and_sees_it_in_3d() -> Result<(), S
 
 /// How many pixels of the current 3D picture are painted in the assembly mark colour.
 fn mark_pixels(app: &App) -> Result<usize, String> {
+    let ring = pcbcraft_io::board_outer_ring(&app.project);
+    let edge = [
+        crate::theme::CanvasColors::DARK.board_edge.r(),
+        crate::theme::CanvasColors::DARK.board_edge.g(),
+        crate::theme::CanvasColors::DARK.board_edge.b(),
+    ];
+    let thickness = app.project.board.thickness;
     let picture = app
         .view3d
-        .still_picture(400, 400)
+        .still_picture(400, 400, edge, ring.as_deref(), thickness)
         .ok_or("the 3D view has no board")?;
     Ok(picture
         .pixels
@@ -1129,6 +1136,16 @@ fn a_newcomer_toggles_silk_copper_and_mask_in_3d() -> Result<(), String> {
     let (ctx, mut app, _) = open_3d()?;
     let labels = ["Silk", "Copper", "Mask"];
     for (i, label) in labels.iter().enumerate() {
+        let kind = match *label {
+            "Silk" => pcbcraft_io::PartKind::SilkTop,
+            "Copper" => pcbcraft_io::PartKind::CopperTop,
+            "Mask" => pcbcraft_io::PartKind::MaskTop,
+            _ => continue,
+        };
+        assert!(
+            app.view3d.mesh_includes_layer(kind),
+            "the practice board should show {label} before it is toggled"
+        );
         let before = [
             app.view3d.show_silk,
             app.view3d.show_copper,
@@ -1147,12 +1164,6 @@ fn a_newcomer_toggles_silk_copper_and_mask_in_3d() -> Result<(), String> {
             before, after,
             "tapping {label} toggles whether that layer is shown"
         );
-        let kind = match *label {
-            "Silk" => pcbcraft_io::PartKind::SilkTop,
-            "Copper" => pcbcraft_io::PartKind::CopperTop,
-            "Mask" => pcbcraft_io::PartKind::MaskTop,
-            _ => continue,
-        };
         assert_eq!(
             app.view3d.mesh_includes_layer(kind),
             after,

@@ -1483,6 +1483,20 @@ fn decal_rings(text: &str, cx: f64, cy: f64, span_w: f64, span_h: f64) -> Vec<Ve
 
 // -------------------------------------------------------------------- build
 
+/// Counter-clockwise outer perimeter of the board, without holes or cutouts.
+pub fn board_outer_ring(project: &Project) -> Option<Vec<Point>> {
+    let outline_points: Vec<Point> = match &project.board.outline {
+        Some(o) if o.len() >= 3 => o.clone(),
+        _ => vec![
+            Point::new(0.0, 0.0),
+            Point::new(project.board.width, 0.0),
+            Point::new(project.board.width, project.board.height),
+            Point::new(0.0, project.board.height),
+        ],
+    };
+    clean_ring(&outline_points)
+}
+
 /// Build the whole mesh for a validated project.
 pub fn board_mesh(p: &Project, layers: MeshLayers) -> Result<BoardMesh, String> {
     board_mesh_with_dir(p, layers, None)
@@ -1502,17 +1516,8 @@ pub fn board_mesh_with_dir(
     let mut warnings = Warnings::default();
     let mut parts: Vec<MeshPart> = vec![];
 
-    let outline_points: Vec<Point> = match &p.board.outline {
-        Some(o) if o.len() >= 3 => o.clone(),
-        _ => vec![
-            Point::new(0.0, 0.0),
-            Point::new(p.board.width, 0.0),
-            Point::new(p.board.width, p.board.height),
-            Point::new(0.0, p.board.height),
-        ],
-    };
-    let outline = clean_ring(&outline_points)
-        .ok_or("board outline has no area, so there is nothing to build")?;
+    let outline =
+        board_outer_ring(p).ok_or("board outline has no area, so there is nothing to build")?;
 
     // Rings that go clean through the board.
     let mut drills: Vec<Vec<Point>> = vec![];

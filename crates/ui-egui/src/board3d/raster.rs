@@ -1,7 +1,8 @@
 //! Deferred triangle raster for the 3D tab with studio lighting for egui.
 //!
 //! `board3d.rs` calls [`render`] when the picture changes. Mesh input comes from
-//! `pcbcraft_io::board_mesh`. The outline edge band is built here for drawing only.
+//! `pcbcraft_io::board_mesh`. The view-only outline band is built in `board3d.rs`
+//! from `board_outer_ring` and passed in for drawing.
 //!
 //! # Rules
 //! - Depth pass then shade, average, exposure, ACES filmic, sRGB. Order-independent.
@@ -15,6 +16,7 @@
 //! - Use the GPU or any thread; it runs in headless tests and the browser build.
 use super::scene::{Drawable, TriSlice, box_corners, box_indices, prepare};
 use super::{Basis, FOV_TAN, NEAR, V, cross, dot, flip, sub, unit};
+use pcbcraft_geom::Point;
 use pcbcraft_io::{BoardMesh, MeshPart, PartKind, apply_matrix};
 
 /// What to draw and how, besides the camera.
@@ -323,113 +325,8 @@ fn make_tri(part: &MeshPart, nf: F3, look: &Look, mats: &Mats, rig: &Rig) -> Tri
 /// Millimetres of gold-coloured rim the 3D view draws above the board outline.
 const EDGE_BAND_MM: f64 = 0.08;
 
-fn loop_signed_area_xy(board: &MeshPart, ring: &[u32]) -> f64 {
-    let mut a = 0.0;
-    for i in 0..ring.len() {
-        let p0 = board.positions[ring[i] as usize];
-        let p1 = board.positions[ring[(i + 1) % ring.len()] as usize];
-        a += p0[0] * p1[1] - p1[0] * p0[1];
-    }
-    a * 0.5
-}
-
-fn loop_area_xy(board: &MeshPart, ring: &[u32]) -> f64 {
-    loop_signed_area_xy(board, ring).abs()
-}
-
-fn same_xy(a: [f64; 3], b: [f64; 3]) -> bool {
-    const EPS: f64 = 1e-4;
-    (a[0] - b[0]).abs() < EPS && (a[1] - b[1]).abs() < EPS
-}
-
-fn trace_wall_top_loop(
-    board: &MeshPart,
-    start: u32,
-    via: u32,
-    adj: &std::collections::HashMap<u32, Vec<u32>>,
-    used: &mut std::collections::HashSet<(u32, u32)>,
-) -> Vec<u32> {
-    let edge_key = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
-    let mut ring = vec![start];
-    let mut cur = start;
-    let mut nxt = via;
-    while nxt != start {
-        used.insert(edge_key(cur, nxt));
-        ring.push(nxt);
-        let Some(neighs) = adj.get(&nxt) else {
-            return vec![];
-        };
-        let mut found = None;
-        for &v in neighs {
-            if v == cur {
-                continue;
-            }
-            if !used.contains(&edge_key(nxt, v)) {
-                found = Some(v);
-                break;
-            }
-        }
-        let Some(nn) = found else {
-            return vec![];
-        };
-        cur = nxt;
-        nxt = nn;
-        if ring.len() > board.positions.len().saturating_add(2) {
-            return vec![];
-        }
-    }
-    ring
-}
-
-/// Top edges of vertical board walls (outer rim and hole rims), not cap seams.
-fn wall_top_rim_edges(board: &MeshPart, z0: f64, z_top: f64) -> Vec<(u32, u32)> {
-    const Z_EPS: f64 = 1e-4;
-    let at_top = |i: u32| (board.positions[i as usize][2] - z_top).abs() < Z_EPS;
-    let wall_top = |i: u32| {
-        let p = board.positions[i as usize];
-        if !at_top(i) {
-            return false;
-        }
-        board
-            .positions
-            .iter()
-            .any(|q| (q[2] - z0).abs() < Z_EPS && same_xy(p, *q))
-    };
-    let edge_key = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
-    let mut edges = std::collections::HashSet::new();
-    for tri in board.indices.as_chunks::<3>().0 {
-        let verts = [tri[0], tri[1], tri[2]];
-        for pair in [
-            (verts[0], verts[1]),
-            (verts[1], verts[2]),
-            (verts[2], verts[0]),
-        ] {
-            if wall_top(pair.0) && wall_top(pair.1) {
-                edges.insert(edge_key(pair.0, pair.1));
-            }
-        }
-    }
-    edges.into_iter().collect()
-}
-
-fn extrude_band_along_ring(board: &MeshPart, part: &mut MeshPart, ring: &[u32]) {
-    for i in 0..ring.len() {
-        let a = ring[i];
-        let b = ring[(i + 1) % ring.len()];
-        let pa = board.positions[a as usize];
-        let pb = board.positions[b as usize];
-        let base = part.positions.len() as u32;
-        part.positions.push(pa);
-        part.positions.push(pb);
-        part.positions.push([pb[0], pb[1], pb[2] + EDGE_BAND_MM]);
-        part.positions.push([pa[0], pa[1], pa[2] + EDGE_BAND_MM]);
-        part.indices
-            .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
-    }
-}
-
-/// Top outer outline, extruded for the view. Not part of the engine mesh.
-fn outline_edge_band(board: &MeshPart) -> MeshPart {
+/// Top outer outline from the board ring, extruded for the view only.
+pub(super) fn outline_edge_band_from_ring(ring: &[Point], z_top: f64) -> MeshPart {
     let mut part = MeshPart {
         kind: PartKind::Board,
         name: "outline".into(),
@@ -445,55 +342,21 @@ fn outline_edge_band(board: &MeshPart) -> MeshPart {
         positions: vec![],
         indices: vec![],
     };
-    if board.indices.len() < 3 || board.positions.is_empty() {
+    if ring.len() < 3 {
         return part;
     }
-    let z0 = board
-        .positions
-        .iter()
-        .map(|p| p[2])
-        .fold(f64::INFINITY, f64::min);
-    let z_top = board
-        .positions
-        .iter()
-        .map(|p| p[2])
-        .fold(f64::NEG_INFINITY, f64::max);
-    let boundary = wall_top_rim_edges(board, z0, z_top);
-    if boundary.is_empty() {
-        return part;
-    }
-    let edge_key = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
-    let mut adj: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
-    for (a, b) in &boundary {
-        adj.entry(*a).or_default().push(*b);
-        adj.entry(*b).or_default().push(*a);
-    }
-    let mut used: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
-    let mut loops: Vec<Vec<u32>> = Vec::new();
-    let mut best_area = 0.0;
-    for &(a, b) in &boundary {
-        if used.contains(&edge_key(a, b)) {
-            continue;
-        }
-        let ring = trace_wall_top_loop(board, a, b, &adj, &mut used);
-        if ring.len() < 3 {
-            continue;
-        }
-        let area = loop_area_xy(board, &ring);
-        if area > best_area {
-            best_area = area;
-        }
-        loops.push(ring);
-    }
-    let threshold = best_area * (1.0 - 1e-6);
-    for mut ring in loops {
-        if loop_area_xy(board, &ring) + 1e-9 < threshold {
-            continue;
-        }
-        if loop_signed_area_xy(board, &ring) < 0.0 {
-            ring.reverse();
-        }
-        extrude_band_along_ring(board, &mut part, &ring);
+    for i in 0..ring.len() {
+        let a = ring[i];
+        let b = ring[(i + 1) % ring.len()];
+        let pa = [a.x, a.y, z_top];
+        let pb = [b.x, b.y, z_top];
+        let base = part.positions.len() as u32;
+        part.positions.push(pa);
+        part.positions.push(pb);
+        part.positions.push([pb[0], pb[1], pb[2] + EDGE_BAND_MM]);
+        part.positions.push([pa[0], pa[1], pa[2] + EDGE_BAND_MM]);
+        part.indices
+            .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
     }
     part
 }
@@ -517,6 +380,9 @@ pub(super) fn render(
     w: usize,
     h: usize,
     look: &Look,
+    outline_band: Option<&MeshPart>,
+    top_outline: Option<&[Point]>,
+    board_thickness: f64,
 ) -> egui::ColorImage {
     let ss = look.ss.max(1);
     let (sw, sh) = (w * ss, h * ss);
@@ -565,12 +431,7 @@ pub(super) fn render(
     };
 
     let mut table: Vec<(usize, F3)> = Vec::new();
-    let edge_part = mesh
-        .parts
-        .iter()
-        .find(|p| p.kind == PartKind::Board && p.name == "board")
-        .map(outline_edge_band)
-        .filter(|p| !p.indices.is_empty());
+    let edge_part = outline_band.filter(|p| !p.indices.is_empty());
     let mut part_list: Vec<&MeshPart> = mesh.parts.iter().collect();
     if let Some(ref edge) = edge_part {
         part_list.push(edge);
@@ -727,7 +588,7 @@ pub(super) fn render(
     let mut slot = vec![0u32; table.len()];
     let mut lit: Vec<Tri> = Vec::new();
     let shadow = contact_shadow(mesh, basis, w, h);
-    let board_shadow = board_drop_shadow(mesh, basis, &rig, w, h);
+    let board_shadow = board_drop_shadow(basis, &rig, w, h, top_outline, board_thickness);
     // Shade: one pass over the samples, averaged into pixels in linear light.
     let tan = FOV_TAN as f32;
     let (right, up, fwd) = (v3(basis.right), v3(basis.up), v3(basis.fwd));
@@ -869,10 +730,17 @@ fn backdrop(u: f32, v: f32) -> F3 {
     )
 }
 
-/// One soft dark quad under the board footprint, offset opposite the key light.
-fn board_drop_shadow(mesh: &BoardMesh, basis: &Basis, rig: &Rig, w: usize, h: usize) -> Vec<u8> {
+/// Soft shadow on the backdrop under the projected top outline, shifted opposite the key.
+fn board_drop_shadow(
+    basis: &Basis,
+    rig: &Rig,
+    w: usize,
+    h: usize,
+    top_outline: Option<&[Point]>,
+    z_top: f64,
+) -> Vec<u8> {
     let mut map = vec![0u8; w * h];
-    let Some((lo, hi)) = mesh.bounds() else {
+    let Some(ring) = top_outline.filter(|r| r.len() >= 3) else {
         return map;
     };
     let focal = h as f64 / 2.0 / FOV_TAN;
@@ -888,44 +756,46 @@ fn board_drop_shadow(mesh: &BoardMesh, basis: &Basis, rig: &Rig, w: usize, h: us
             )
         })
     };
-    let corners = [
-        [lo[0], lo[1], 0.0],
-        [hi[0], lo[1], 0.0],
-        [hi[0], hi[1], 0.0],
-        [lo[0], hi[1], 0.0],
-    ];
+    let mut screen: Vec<(f64, f64)> = Vec::with_capacity(ring.len());
+    for p in ring {
+        let Some(s) = project([p.x, p.y, z_top]) else {
+            return map;
+        };
+        screen.push(s);
+    }
     let mut min_x = f64::INFINITY;
     let mut min_y = f64::INFINITY;
     let mut max_x = f64::NEG_INFINITY;
     let mut max_y = f64::NEG_INFINITY;
-    for p in corners {
-        let Some((sx, sy)) = project(p) else {
-            return map;
-        };
+    for &(sx, sy) in &screen {
         min_x = min_x.min(sx);
         min_y = min_y.min(sy);
         max_x = max_x.max(sx);
         max_y = max_y.max(sy);
     }
-    let pad = (max_x - min_x).max(max_y - min_y) * 0.08;
-    min_x -= pad;
-    min_y -= pad;
-    max_x += pad;
-    max_y += pad;
     let span_x = (max_x - min_x).max(1.0);
     let span_y = (max_y - min_y).max(1.0);
-    let shift_x = f64::from(-rig.key[0]) * span_x * 0.08;
-    let shift_y = f64::from(rig.key[1]) * span_y * 0.06;
-    min_x += shift_x;
-    max_x += shift_x;
-    min_y += shift_y;
-    max_y += shift_y;
-    let a = (min_x, min_y);
-    let b = (max_x, min_y);
-    let c = (max_x, max_y);
-    let d = (min_x, max_y);
-    fill_triangle(&mut map, w, h, a, b, c, 72);
-    fill_triangle(&mut map, w, h, a, c, d, 72);
+    let shift_x = f64::from(-rig.key[0]) * span_x * 0.06;
+    let shift_y = f64::from(rig.key[1]) * span_y * 0.05;
+    let shifted: Vec<(f64, f64)> = screen
+        .iter()
+        .map(|(x, y)| (x + shift_x, y + shift_y))
+        .collect();
+    let root = shifted[0];
+    for i in 1..shifted.len().saturating_sub(1) {
+        fill_triangle(&mut map, w, h, root, shifted[i], shifted[i + 1], 72);
+    }
+    if shifted.len() > 2 {
+        fill_triangle(
+            &mut map,
+            w,
+            h,
+            root,
+            shifted[shifted.len() - 1],
+            shifted[0],
+            72,
+        );
+    }
     blur(&mut map, w, h);
     blur(&mut map, w, h);
     map
@@ -1076,8 +946,14 @@ mod mark_tests {
         project.board.width = 40.0;
         project.board.height = 30.0;
         let mesh = board_mesh(&project, MeshLayers::default())?;
+        let thickness = project.board.thickness;
+        let top_outline = pcbcraft_io::board_outer_ring(&project);
+        let outline_band = top_outline
+            .as_ref()
+            .map(|ring| outline_edge_band_from_ring(ring, thickness));
         let mut view = crate::board3d::View3d {
             mesh: Some((1, mesh)),
+            outline_band,
             ..crate::board3d::View3d::default()
         };
         view.fit();
@@ -1097,6 +973,9 @@ mod mark_tests {
                     mask: MASK_SRGB,
                     silk: SILK_SRGB,
                 },
+                view.outline_band.as_ref(),
+                top_outline.as_deref(),
+                thickness,
             )
         };
         for dark in [true, false] {
@@ -1139,12 +1018,8 @@ mod mark_tests {
         project.board.width = 40.0;
         project.board.height = 30.0;
         let mesh = board_mesh(&project, MeshLayers::default())?;
-        let slab = mesh
-            .parts
-            .iter()
-            .find(|p| p.kind == PartKind::Board && p.name == "board")
-            .ok_or("the mesh should carry the board slab")?;
-        let band = outline_edge_band(slab);
+        let ring = pcbcraft_io::board_outer_ring(&project).ok_or("board outline")?;
+        let band = outline_edge_band_from_ring(&ring, project.board.thickness);
         let mut cx = 0.0;
         let mut cy = 0.0;
         let n = band.positions.len() as f64;
@@ -1196,12 +1071,9 @@ mod mark_tests {
             radius: 4.0,
         });
         let mesh = board_mesh(&project, MeshLayers::default())?;
-        let slab = mesh
-            .parts
-            .iter()
-            .find(|p| p.kind == PartKind::Board && p.name == "board")
-            .ok_or("the mesh should carry the board slab")?;
-        let band = outline_edge_band(slab);
+        let _ = mesh;
+        let ring = pcbcraft_io::board_outer_ring(&project).ok_or("board outline")?;
+        let band = outline_edge_band_from_ring(&ring, project.board.thickness);
         let outer_edges = 4;
         assert_eq!(
             band.indices.len() / 6,

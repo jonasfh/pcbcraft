@@ -219,6 +219,9 @@ pub fn segmented_styled(
     if count == 0 {
         return ui.allocate_response(Vec2::ZERO, Sense::hover());
     }
+    if style.none_selected.is_none() && *selected >= count {
+        *selected = count - 1;
+    }
     let none = style.none_selected.unwrap_or(count);
     let highlighting = *selected < count;
     if highlighting {
@@ -514,6 +517,18 @@ mod tests {
         frame(&ctx, vec![], |ui| draw(ui, &mut selected));
         frame(&ctx, key(Key::Home), |ui| draw(ui, &mut selected));
         assert_eq!(selected, 0);
+        Ok(())
+    }
+
+    /// A caller without `none_selected` never leaves the index past the last item.
+    #[test]
+    fn an_out_of_range_index_clamps_before_draw() -> Result<(), String> {
+        let ctx = context(true);
+        let mut selected = 9usize;
+        frame(&ctx, vec![], |ui| {
+            segmented(ui, "clamp", &mut selected, &ITEMS);
+        });
+        assert_eq!(selected, ITEMS.len() - 1);
         Ok(())
     }
 

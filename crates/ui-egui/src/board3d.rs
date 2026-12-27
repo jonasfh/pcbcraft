@@ -11,7 +11,7 @@
 
 use super::*;
 use egui::{Pos2, Sense};
-use pcbcraft_io::{BoardMesh, MeshLayers, ModelStatus, PartKind, board_mesh_with_dir};
+use pcbcraft_io::{BoardMesh, MeshLayers, MeshPart, ModelStatus, PartKind, board_mesh_with_dir};
 use std::path::Path;
 
 mod model_cache;
@@ -32,13 +32,11 @@ pub(crate) const VIEW_TOP_PITCH: f64 = 1.5;
 pub(crate) const VIEW_BOTTOM_PITCH: f64 = -1.5;
 pub(crate) const VIEW_FRONT_PITCH: f64 = 0.0;
 
-const TWO_PI: f64 = 2.0 * std::f64::consts::TAU;
-
 /// Signed shortest difference between two yaw values in radians.
 fn yaw_delta(a: f64, b: f64) -> f64 {
-    let mut d = (a - b).rem_euclid(TWO_PI);
+    let mut d = (a - b).rem_euclid(std::f64::consts::TAU);
     if d > std::f64::consts::PI {
-        d -= TWO_PI;
+        d -= std::f64::consts::TAU;
     }
     d
 }
@@ -93,6 +91,8 @@ pub(crate) struct View3d {
     pub(crate) fit_dist: f64,
     pub target: V,
     mesh: Option<(u64, BoardMesh)>,
+    /// View-only gold rim; rebuilt with the mesh, not part of engine output.
+    outline_band: Option<MeshPart>,
     /// Model files read off the UI thread; see `board3d/model_cache.rs`.
     models: ModelCache,
     /// How many finished loads the current mesh already includes.
@@ -180,6 +180,7 @@ impl Default for View3d {
             fit_dist: 100.0,
             target: [0.0; 3],
             mesh: None,
+            outline_band: None,
             models: ModelCache::memory_only(),
             model_gen: 0,
             notes: Default::default(),
@@ -248,6 +249,9 @@ pub fn bench_render(mesh: &BoardMesh, basis: &BenchBasis, w: usize, h: usize) ->
             mask: raster::MASK_SRGB,
             silk: raster::SILK_SRGB,
         },
+        None,
+        None,
+        1.6,
     )
 }
 
@@ -356,21 +360,33 @@ impl View3d {
     }
     /// The picture the view would rest on at this size, for tests that read colours.
     #[cfg(test)]
-    pub(crate) fn still_picture(&self, w: usize, h: usize) -> Option<egui::ColorImage> {
+    pub(crate) fn still_picture(
+        &self,
+        w: usize,
+        h: usize,
+        edge: [u8; 3],
+        top_outline: Option<&[pcbcraft_geom::Point]>,
+        board_thickness: f64,
+    ) -> Option<egui::ColorImage> {
         let (_, mesh) = self.mesh.as_ref()?;
         let look = raster::Look {
             gold: true,
-            edge: [
-                crate::theme::CanvasColors::DARK.board_edge.r(),
-                crate::theme::CanvasColors::DARK.board_edge.g(),
-                crate::theme::CanvasColors::DARK.board_edge.b(),
-            ],
+            edge,
             selected: None,
             ss: 1,
             mask: raster::MASK_SRGB,
             silk: raster::SILK_SRGB,
         };
-        Some(raster::render(mesh, &self.basis(), w, h, &look))
+        Some(raster::render(
+            mesh,
+            &self.basis(),
+            w,
+            h,
+            &look,
+            self.outline_band.as_ref(),
+            top_outline,
+            board_thickness,
+        ))
     }
     /// Why the mesh could not be built, if it could not.
     pub(crate) fn build_error(&self) -> Option<String> {
@@ -525,6 +541,9 @@ impl View3d {
                         *message = line;
                     }
                 }
+                let thickness = project.board.thickness;
+                self.outline_band = pcbcraft_io::board_outer_ring(project)
+                    .map(|ring| raster::outline_edge_band_from_ring(&ring, thickness));
                 self.mesh = Some((revision, mesh));
                 if !same_design && !(self.keep_camera && had_mesh) {
                     self.fit();
@@ -536,6 +555,7 @@ impl View3d {
             }
             Err(e) => {
                 self.mesh = None;
+                self.outline_band = None;
                 self.error = Some(e);
             }
         }
@@ -747,6 +767,7 @@ fn picture(
         return Some(tex.id());
     }
     let (_, mesh) = view.mesh.as_ref()?;
+    let top_outline = pcbcraft_io::board_outer_ring(env.project);
     let image = raster::render(
         mesh,
         &view.basis(),
@@ -760,6 +781,9 @@ fn picture(
             mask,
             silk,
         },
+        view.outline_band.as_ref(),
+        top_outline.as_deref(),
+        env.project.board.thickness,
     );
     let tex = match view.frame.take() {
         Some(Held(_, mut tex)) => {
@@ -1042,23 +1066,23 @@ mod tests {
         project.board.width = 40.0;
         project.board.height = 30.0;
         let mesh = pcbcraft_io::board_mesh(&project, pcbcraft_io::MeshLayers::default())?;
+        let thickness = project.board.thickness;
+        let top_outline = pcbcraft_io::board_outer_ring(&project);
+        let outline_band = top_outline
+            .as_ref()
+            .map(|ring| raster::outline_edge_band_from_ring(ring, thickness));
         let mut view = View3d {
             mesh: Some((1, mesh)),
+            outline_band,
             ..View3d::default()
         };
         view.fit();
-        let basis = view.basis();
-        let (_, mesh) = view.mesh.as_ref().ok_or("mesh")?;
-        let look = |edge: [u8; 3]| raster::Look {
-            gold: false,
-            edge,
-            selected: None,
-            ss: 1,
-            mask: raster::MASK_SRGB,
-            silk: raster::SILK_SRGB,
-        };
-        let dark_img = raster::render(mesh, &basis, 200, 160, &look(dark_edge));
-        let light_img = raster::render(mesh, &basis, 200, 160, &look(light_edge));
+        let dark_img = view
+            .still_picture(200, 160, dark_edge, top_outline.as_deref(), thickness)
+            .ok_or("render dark")?;
+        let light_img = view
+            .still_picture(200, 160, light_edge, top_outline.as_deref(), thickness)
+            .ok_or("render light")?;
         let changed = dark_img
             .pixels
             .iter()
@@ -1122,7 +1146,16 @@ mod tests {
             let mut best = f64::MAX;
             for _ in 0..12 {
                 let t = pcbcraft_clock::instant_now();
-                std::hint::black_box(raster::render(mesh, &basis, w, h, &look));
+                std::hint::black_box(raster::render(
+                    mesh,
+                    &basis,
+                    w,
+                    h,
+                    &look,
+                    view.outline_band.as_ref(),
+                    None,
+                    1.6,
+                ));
                 best = best.min(t.elapsed().as_secs_f64() * 1000.0);
             }
             println!("frame {name}: {best:.1} ms (best of 12)");
