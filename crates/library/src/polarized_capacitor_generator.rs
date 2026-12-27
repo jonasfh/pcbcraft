@@ -105,7 +105,8 @@ pub fn generate_electrolytic(
     let (pitch, body_l, body_w) = electrolytic_dims(pitch_code)?;
     let code = value_code(value, PassiveKind::Capacitor)?;
     let volts = voltage_slug(&voltage)?;
-    let generic_name = format!("GEN-ECAP-{pitch_code}-{code}-{volts}V");
+    let pinout_slug = pinout.id;
+    let generic_name = format!("GEN-ECAP-{pitch_code}-{code}-{volts}V-{pinout_slug}");
     let params = LandPatternParams {
         name: generic_name.clone(),
         pitch,
@@ -153,7 +154,8 @@ pub fn generate_tantalum(
     let key = tantalum_key(case_code)?;
     let code = value_code(value, PassiveKind::Capacitor)?;
     let volts = voltage_slug(&voltage)?;
-    let generic_name = format!("GEN-TANT-{case_code}-{code}-{volts}V");
+    let pinout_slug = pinout.id;
+    let generic_name = format!("GEN-TANT-{case_code}-{code}-{volts}V-{pinout_slug}");
     let mut footprint =
         generate_footprint_from_key(&key, LandPatternDensity::Nominal, &generic_name)?;
     footprint.name.clone_from(&generic_name);
@@ -475,5 +477,15 @@ mod tests {
     #[test]
     fn an_unknown_pinout_is_refused() {
         assert!(generate_electrolytic(1e-6, "16 V", "P2.5", "missing").is_err());
+    }
+
+    #[test]
+    fn the_part_name_includes_the_pinout_so_two_choices_stay_distinct() -> Result<(), String> {
+        let a = generate_electrolytic(10e-6, "16 V", "P2.5", POLAR_CAP_PINOUTS[0].id)?;
+        let b = generate_electrolytic(10e-6, "16 V", "P2.5", POLAR_CAP_PINOUTS[1].id)?;
+        assert_ne!(a.generic_name, b.generic_name);
+        assert!(a.generic_name.ends_with(POLAR_CAP_PINOUTS[0].id));
+        assert!(b.generic_name.ends_with(POLAR_CAP_PINOUTS[1].id));
+        Ok(())
     }
 }
