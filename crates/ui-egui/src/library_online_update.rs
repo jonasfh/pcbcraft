@@ -224,6 +224,59 @@ impl App {
         }
     }
 
+    /// Project-library footprint to refresh after replacing an online import.
+    ///
+    /// # Rules
+    /// - Prefer the footprint already on a placed instance of `symbol_name`.
+    /// - Otherwise use the symbol's footprint field when it names a project-library footprint.
+    pub(super) fn resolve_refresh_footprint_name(&self, symbol_name: &str) -> Option<String> {
+        for c in &self.project.components {
+            let Some(sym) = c.library_symbol.as_ref() else {
+                continue;
+            };
+            if sym.library != "project" || sym.definition.name != symbol_name {
+                continue;
+            }
+            if let Some(fp) = c.library_footprint.as_ref() {
+                let name = fp.definition.name.clone();
+                if self
+                    .project
+                    .library
+                    .footprints
+                    .iter()
+                    .any(|f| f.name == name)
+                {
+                    return Some(name);
+                }
+            }
+        }
+        let sym = self
+            .project
+            .library
+            .symbols
+            .iter()
+            .find(|s| s.name == symbol_name)?;
+        let field = sym.footprint.trim();
+        if field.is_empty() {
+            return None;
+        }
+        self.project
+            .library
+            .footprints
+            .iter()
+            .any(|f| f.name == field)
+            .then(|| field.to_owned())
+    }
+
+    pub(super) fn footprint_name_from_import_params(value: &Value) -> Option<String> {
+        value
+            .get("footprint")
+            .and_then(|f| f.get("name"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    }
+
     fn notice_matches_symbol(notice: &str, symbol_name: &str) -> bool {
         let Ok(parsed) = Provenance::parse_notice(notice) else {
             return false;
@@ -274,6 +327,10 @@ impl App {
         symbol_name: &str,
         footprint_name: Option<&str>,
     ) {
+        let footprint_name = footprint_name
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .or_else(|| self.resolve_refresh_footprint_name(symbol_name));
         let Some(sku) = self.sku_for_symbol_update(symbol_name) else {
             self.message = t!("library.dock.online_update.nothing");
             return;
@@ -292,7 +349,7 @@ impl App {
             crate::library_dock::Pending {
                 intent: crate::library_dock::Intent::ReplaceOnline {
                     symbol_name: symbol_name.to_owned(),
-                    footprint_name: footprint_name.map(str::to_owned),
+                    footprint_name,
                 },
                 name: symbol_name.to_owned(),
                 rx: reply,

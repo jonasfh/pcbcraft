@@ -43,7 +43,7 @@ fn a_newcomer_sees_an_update_badge_and_keeps_placed_parts_until_confirming() -> 
         waits_for_text(&ctx, &mut app, "Update available")?,
         "the project-library card shows the update badge"
     );
-    app.start_online_part_update(&ctx, "R", Some("R_0805_2012Metric"));
+    app.start_online_part_update(&ctx, "R", None);
     assert!(
         waits_until(&ctx, &mut app, |app| !app.dock_worker_busy()),
         "the worker finishes fetching the upstream copy"
@@ -99,12 +99,13 @@ fn a_newcomer_refreshes_placed_parts_in_one_undo_step() -> Result<(), String> {
         "placing the part adds it to the schematic"
     );
     let before = placed_r_description(&shared)?;
+    let fp_name = placed_r_footprint_name(&shared)?;
     assert!(
         waits_until(&ctx, &mut app, |app| app.online_update_settled()),
         "the online update check finishes before the refresh story continues"
     );
     app.online_update_force_available("R", "Device/R");
-    app.start_online_part_update(&ctx, "R", Some("R_0805_2012Metric"));
+    app.start_online_part_update(&ctx, "R", None);
     assert!(
         waits_until(&ctx, &mut app, |app| !app.dock_worker_busy()),
         "the worker finishes fetching the upstream copy"
@@ -118,11 +119,20 @@ fn a_newcomer_refreshes_placed_parts_in_one_undo_step() -> Result<(), String> {
         "library.symbol.set_properties",
         serde_json::json!({"name": "R", "description": "Updated at source"}),
     );
+    app.run(
+        "library.footprint.set_properties",
+        serde_json::json!({"name": fp_name, "description": "Footprint updated at source"}),
+    );
     app.refresh();
     assert_ne!(
         placed_r_description(&shared)?,
         "Updated at source",
         "the project library changed but the placed copy did not yet"
+    );
+    assert_ne!(
+        placed_r_footprint_description(&shared)?,
+        "Footprint updated at source",
+        "the project footprint changed but the placed package did not yet"
     );
     authoring::tests::tap(&ctx, &mut app, "Refresh placed parts")?;
     frame(&ctx, &mut app, vec![], none);
@@ -130,6 +140,11 @@ fn a_newcomer_refreshes_placed_parts_in_one_undo_step() -> Result<(), String> {
         placed_r_description(&shared)?,
         "Updated at source",
         "confirming refresh copies the project library onto the schematic part"
+    );
+    assert_eq!(
+        placed_r_footprint_description(&shared)?,
+        "Footprint updated at source",
+        "confirming refresh copies the project footprint onto the placed package"
     );
     assert!(
         app.tool_call("undo", serde_json::json!({})),
@@ -179,11 +194,7 @@ fn a_newcomer_keeps_the_update_badge_when_a_replace_import_fails() -> Result<(),
         waits_for_text(&ctx, &mut app, "Update available")?,
         "the project-library card shows the update badge"
     );
-    app.replace_online_import_for_test(
-        serde_json::json!({}),
-        "R",
-        Some("R_0805_2012Metric".to_owned()),
-    );
+    app.replace_online_import_for_test(serde_json::json!({}), "R", None);
     frame(&ctx, &mut app, vec![], none);
     assert!(
         app.symbol_has_online_update("R"),
@@ -242,14 +253,37 @@ fn stale_notice() -> String {
     "Imported symbol from Open library (open-library): Device.kicad_symdir/R.kicad_sym, file revision stale. Licence CC-BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).".to_owned()
 }
 
-fn placed_r_description(shared: &pcbcraft_mcp::SharedSession) -> Result<String, String> {
+fn placed_part(shared: &pcbcraft_mcp::SharedSession) -> Result<pcbcraft_doc::Component, String> {
     shared
         .lock()
         .map_err(|_| "session".to_owned())?
         .project
         .components
         .first()
-        .and_then(|c| c.library_symbol.as_ref())
-        .map(|s| s.definition.description.clone())
+        .cloned()
         .ok_or_else(|| "the schematic should have one placed resistor".to_owned())
+}
+
+fn placed_r_description(shared: &pcbcraft_mcp::SharedSession) -> Result<String, String> {
+    placed_part(shared)?
+        .library_symbol
+        .as_ref()
+        .map(|s| s.definition.description.clone())
+        .ok_or_else(|| "the placed part should carry its symbol".to_owned())
+}
+
+fn placed_r_footprint_name(shared: &pcbcraft_mcp::SharedSession) -> Result<String, String> {
+    placed_part(shared)?
+        .library_footprint
+        .as_ref()
+        .map(|f| f.definition.name.clone())
+        .ok_or_else(|| "the placed resistor should carry its footprint".to_owned())
+}
+
+fn placed_r_footprint_description(shared: &pcbcraft_mcp::SharedSession) -> Result<String, String> {
+    placed_part(shared)?
+        .library_footprint
+        .as_ref()
+        .map(|f| f.definition.description.clone())
+        .ok_or_else(|| "the placed part should carry its footprint".to_owned())
 }

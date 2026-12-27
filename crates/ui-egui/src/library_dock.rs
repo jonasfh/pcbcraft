@@ -2061,16 +2061,12 @@ impl App {
             if let Card::Project(d) = card
                 && self.symbol_has_online_update(&d.name)
             {
-                let fp = if d.footprint.trim().is_empty() {
-                    None
-                } else {
-                    Some(d.footprint.trim().to_owned())
-                };
+                let footprint_name = self.resolve_refresh_footprint_name(&d.name);
                 edit.push(
                     Item::new(
                         CardAction::UpdateOnline {
                             symbol_name: d.name.clone(),
-                            footprint_name: fp,
+                            footprint_name,
                         },
                         t!("library.dock.online_update.action"),
                         t!("library.dock.online_update.action.tip"),
@@ -2715,6 +2711,9 @@ impl App {
         let known = board_side::footprint_ids(&self.project);
         self.adopt_active_layer(&known);
         if ok {
+            let footprint_name = self
+                .footprint_name_from_import_params(&value)
+                .or(footprint_name);
             self.online_update_replace_done(symbol_name, footprint_name);
         }
     }
