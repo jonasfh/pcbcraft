@@ -773,7 +773,7 @@ impl App {
         // Holding Space turns a plain drag into a pan. The canvas then senses hover only, so no
         // tool, selection or route gesture sees the drag; the pan itself reads the raw pointer.
         let space_pan =
-            ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().egui_wants_keyboard_input();
+            ui.input(|i| i.key_down(egui::Key::Space)) && !self.field_has_keyboard(ui.ctx());
         let (response, painter) = ui.allocate_painter(
             ui.available_size(),
             if space_pan {

@@ -3119,6 +3119,9 @@ impl App {
             self.open_sheet(bottom_sheet::SheetTab::Findings);
             return;
         }
+        if tab != Tab::Pcb {
+            self.key_cursor = None;
+        }
         if tab == Tab::Pcb
             && let Some(c) = self.selected.and_then(|id| self.project.component(id))
         {
@@ -3967,8 +3970,7 @@ impl App {
         if self.prefs_ui.open {
             return;
         }
-        let board_keys = matches!(self.tab, Tab::Pcb) && self.layout_board_owns_keyboard(ctx);
-        if ctx.egui_wants_keyboard_input() && !board_keys {
+        if self.field_has_keyboard(ctx) {
             return;
         }
         // The cursor goes first and consumes what it takes; a focused board
@@ -10890,14 +10892,26 @@ mod tests {
         let before = app.project.board.tracks.len();
         app.canvas_click(from, 1.0);
         assert!(matches!(app.tool, Tool::Route(Some(_))));
-        app.cancel_keyboard_route();
+        let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
         assert!(matches!(app.tool, Tool::Select));
         assert_eq!(app.project.board.tracks.len(), before);
         Ok(())
     }
 
     #[test]
-    fn keys_do_nothing_while_typing_in_a_field() -> Result<(), String> {
+    fn keys_do_nothing_while_the_command_palette_is_open() -> Result<(), String> {
         let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
         let mut app = App::create(shared, Preferences::default(), None, None);
         app.refresh();
@@ -10919,7 +10933,7 @@ mod tests {
         );
         assert!(
             app.key_cursor.is_none(),
-            "K must not arm the keyboard cursor while a text field has focus"
+            "K must not arm the keyboard cursor while the command palette is open"
         );
         Ok(())
     }
@@ -11001,6 +11015,30 @@ mod tests {
             app.key_cursor.is_none(),
             "K must not toggle the keyboard cursor when single-key shortcuts are off"
         );
+        let press = |app: &mut App, key: egui::Key| {
+            frame(
+                &ctx,
+                app,
+                vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                egui::Modifiers::NONE,
+            );
+        };
+        let layer = app.route_layer;
+        press(&mut app, egui::Key::L);
+        assert_eq!(app.route_layer, layer, "L is a single-key shortcut too");
+        app.preferences.single_key_shortcuts = true;
+        press(&mut app, egui::Key::L);
+        assert_ne!(app.route_layer, layer, "L changes the route layer");
+        press(&mut app, egui::Key::K);
+        assert!(app.key_cursor.is_some(), "K arms the keyboard cursor");
+        app.change_tab(Tab::Schematic);
+        assert!(app.key_cursor.is_none(), "the cursor stays on the Layout tab");
         Ok(())
     }
 

@@ -30,11 +30,7 @@ impl App {
         if self.command_open || self.prefs_ui.open || ui_kit::menu::any_open(ctx) {
             return;
         }
-        let board_keys = self.layout_board_owns_keyboard(ctx);
-        if ctx.egui_wants_keyboard_input() && !board_keys {
-            return;
-        }
-        if !board_keys {
+        if !self.layout_board_owns_keyboard(ctx) {
             return;
         }
         let platform = crate::tool_modifiers::Platform::of(ctx);
@@ -80,6 +76,17 @@ impl App {
             KeyStep::CancelRoute => self.cancel_keyboard_route(),
             KeyStep::Move(dx, dy) => self.keyboard_cursor_move(dx, dy),
         }
+    }
+
+    /// True when a text field or another control holds the keyboard.
+    ///
+    /// egui counts any focused widget as wanting keys, the clicked board included, so
+    /// shortcuts, copy and paste, layer keys and Space panning ask here instead.
+    pub(super) fn field_has_keyboard(&self, ctx: &egui::Context) -> bool {
+        ctx.egui_wants_keyboard_input()
+            && !self
+                .layout_board_key_id
+                .is_some_and(|board| ctx.memory(|m| m.has_focus(board)))
     }
 
     /// True when Layout-tab board keys may run (not the Layers tree or another control).
@@ -141,7 +148,8 @@ impl App {
         if self.key_cursor.is_some() {
             return Some(KeyStep::Move(dx, dy));
         }
-        if self.selected_footprint_for_nudge().is_some() {
+        // A part never moves while a route is being drawn.
+        if !matches!(self.tool, Tool::Route(_)) && self.selected_footprint_for_nudge().is_some() {
             return Some(KeyStep::Move(dx, dy));
         }
         None
@@ -229,6 +237,9 @@ impl App {
 
     /// Status text for the footer while the keyboard cursor is on.
     pub(crate) fn keyboard_cursor_status(&self) -> Option<String> {
+        if !matches!(self.tab, Tab::Pcb) {
+            return None;
+        }
         let at = self.key_cursor?;
         Some(t!(
             "board.footer.key_cursor_xy_mm",

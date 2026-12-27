@@ -998,5 +998,25 @@ fn a_newcomer_nudges_a_part_after_clicking_the_board_with_two_arrows() -> Result
         "other shortcuts still work while the board holds the keyboard: {}",
         app.message
     );
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Copy],
+        egui::Modifiers::NONE,
+    );
+    assert!(
+        app.edit.clip.is_some(),
+        "copy still works while the board holds the keyboard: {}",
+        app.message
+    );
+    // With a route being drawn, the arrows leave the part where it is.
+    app.tool = Tool::Route(None);
+    let held = app.project.footprint(10).map(|f| f.position);
+    layout_key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert_eq!(
+        app.project.footprint(10).map(|f| f.position),
+        held,
+        "arrows must not move a part while routing"
+    );
     Ok(())
 }
