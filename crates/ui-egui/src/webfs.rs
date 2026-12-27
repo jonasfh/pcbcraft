@@ -115,10 +115,15 @@ impl App {
     /// Open a design or PDF from bytes, the one path the picker and drag and drop share.
     pub(crate) fn webfs_open_bytes(&mut self, name: &str, bytes: &[u8], ctx: &egui::Context) {
         if name.to_ascii_lowercase().ends_with(".pdf") {
-            if self.browser {
+            let mut pdf_message = None;
+            if self.host.takes_bytes() {
                 let attach = self.datasheet.http_source_for_cache_attach();
-                if let Err(reason) = crate::browser::store_pdf(bytes.to_vec(), attach) {
-                    self.message = reason;
+                match crate::browser::store_pdf(bytes.to_vec(), attach) {
+                    Err(reason) => pdf_message = Some(reason),
+                    Ok(()) if attach.is_some() => {
+                        pdf_message = Some(t!("webfs.datasheet_attached"));
+                    }
+                    Ok(()) => {}
                 }
             }
             let failure = self
@@ -128,7 +133,7 @@ impl App {
                 self.message = t!("webfs.open_failed", name = name, reason = failure);
                 return;
             }
-            self.message = t!("webfs.pdf_opened", name = name);
+            self.message = pdf_message.unwrap_or_else(|| t!("webfs.pdf_opened", name = name));
             return;
         }
         let kind = match pcbcraft_io::open_document(bytes, name) {

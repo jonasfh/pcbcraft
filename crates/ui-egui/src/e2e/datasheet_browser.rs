@@ -1,8 +1,11 @@
 //! Browser datasheet reader: drop, link-out and page storage cache.
 
-use super::super::browser::{clear_test_page_store, store_pdf, use_test_page_store};
+use super::super::browser::{
+    clear_test_page_store, load_by_digest, load_by_url, store_pdf, use_test_page_store,
+};
 use super::super::*;
 use super::support::waits_for_text;
+use pcbcraft_datasheet::gate;
 use std::collections::BTreeMap;
 
 fn browser_app() -> (egui::Context, App) {
@@ -29,6 +32,10 @@ fn a_newcomer_drops_a_pdf_and_sees_page_one() -> Result<(), String> {
         waits_for_text(&ctx, &mut app, "of 1")?,
         "the reader window should show page one of one"
     );
+    let digest = gate::sha256_hex(&bytes);
+    let cached =
+        load_by_digest(&digest)?.ok_or("dropping a PDF should store its bytes in page storage")?;
+    assert_eq!(cached, bytes);
     clear_test_page_store();
     Ok(())
 }
@@ -48,6 +55,10 @@ fn a_blocked_fetch_shows_a_message_with_the_link() -> Result<(), String> {
         Some(url),
         "the reader should offer the blocked datasheet link"
     );
+    assert!(
+        waits_for_text(&ctx, &mut app, "cannot be read here")?,
+        "the library reader should paint the link-out message"
+    );
     clear_test_page_store();
     Ok(())
 }
@@ -66,7 +77,19 @@ fn a_newcomer_attaches_a_dropped_pdf_to_a_blocked_datasheet_link() -> Result<(),
         "the blocked link should be showing before the drop"
     );
     app.webfs_open_bytes("maker.pdf", &bytes, &ctx);
+    let cached =
+        load_by_url(url)?.ok_or("the dropped PDF should be cached under the blocked link")?;
+    assert_eq!(cached, bytes);
     app.open_datasheet(&ctx, url.to_owned());
+    assert_eq!(
+        app.datasheet.link_out_url(),
+        None,
+        "the library reader should load from cache instead of link-out"
+    );
+    assert!(
+        app.datasheet.has_document(),
+        "the library reader should show the cached PDF"
+    );
     assert!(
         waits_for_text(&ctx, &mut app, "of 1")?,
         "after the drop the cached link should render page one"

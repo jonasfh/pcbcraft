@@ -170,3 +170,10 @@ pub(crate) fn load_by_url(url: &str) -> Result<Option<Vec<u8>>, String> {
     let mut store = ActiveStore;
     browser_cache::load_by_url(&mut store, url, &now_rfc3339())
 }
+
+/// Load cached bytes by digest (e2e checks for dropped PDFs).
+#[cfg(test)]
+pub(crate) fn load_by_digest(sha256: &str) -> Result<Option<Vec<u8>>, String> {
+    let store = ActiveStore;
+    browser_cache::load_by_digest(&store, sha256)
+}

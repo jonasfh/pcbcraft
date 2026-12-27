@@ -3331,6 +3331,7 @@ datasheet.pane.extract = Trouver des tableaux
 datasheet.pane.extract.tip = Extraire les tableaux de broches, de caractéristiques et de commande de la fiche technique ouverte.
 datasheet.pane.extract_done = {rows} lignes trouvées à examiner.
 webfs.pdf_opened = Ouvert {name} dans le lecteur de fiche technique.
+webfs.datasheet_attached = Ce PDF a été enregistré comme fiche technique pour le lien ouvert.
 export.package.mine = {name} (ce projet)
 export.package.name = Nom de la copie
 export.package.name.tip = Nommer cette copie du paquet.

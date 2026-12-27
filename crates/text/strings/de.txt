@@ -4603,6 +4603,7 @@ datasheet.pane.extract = Tabellen finden
 datasheet.pane.extract.tip = Pin-, Auslegungs- und Bestelltabelle aus dem geöffneten Datenblatt extrahieren.
 datasheet.pane.extract_done = {rows} Zeilen zum Prüfen gefunden.
 webfs.pdf_opened = {name} im Datenblatt-Reader geöffnet.
+webfs.datasheet_attached = Dieses PDF wurde als Datenblatt für den geöffneten Link gespeichert.
 export.package.mine = {name} (dieses Projekt)
 export.package.name = Namen kopieren
 export.package.name.tip = Diese Kopie des Pakets benennen.

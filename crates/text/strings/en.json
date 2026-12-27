@@ -4516,6 +4516,7 @@
   "datasheet.pane.extract.tip": "Extract pin, rating and ordering tables from the open datasheet.",
   "datasheet.pane.extract_done": "Found {rows} rows to review.",
   "webfs.pdf_opened": "Opened {name} in the datasheet reader.",
+  "webfs.datasheet_attached": "Saved that PDF as the datasheet for the open link.",
   "export.package.mine": "{name} (this project)",
   "export.package.name": "Copy name",
   "export.package.name.tip": "Name this copy of the package.",

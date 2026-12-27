@@ -4,7 +4,7 @@ use crate::gate;
 use crate::record::CacheRecord;
 use serde::{Deserialize, Serialize};
 
-/// Key for the JSON list of [`record::CacheRecord`] rows.
+/// Key for the JSON list of [`CacheRecord`] rows.
 pub const INDEX_KEY: &str = "pcbcraft.datasheet.index";
 
 /// Default cap on cached PDF bytes in page storage.
@@ -99,6 +99,34 @@ fn evict_for_page_storage(records: &mut Vec<CacheRecord>, cap_bytes: u64) -> Vec
     removed
 }
 
+fn remove_blob_if_orphaned(
+    store: &mut dyn StringStore,
+    index: &[CacheRecord],
+    digest: &str,
+) -> Result<(), String> {
+    if index.iter().any(|r| r.sha256 == digest) {
+        return Ok(());
+    }
+    store.remove(&bytes_key(digest))
+}
+
+fn drop_other_url_rows(index: &mut Vec<CacheRecord>, url: &str, keep_sha: &str) -> Vec<String> {
+    let mut orphaned = Vec::new();
+    index.retain(|r| {
+        if r.source_url.as_deref() == Some(url) && r.sha256 != keep_sha {
+            orphaned.push(r.sha256.clone());
+            false
+        } else {
+            true
+        }
+    });
+    orphaned
+}
+
+fn too_large_for_page_storage(raw_len: u64) -> bool {
+    raw_len > CACHE_CAP_BYTES || storage_weight(raw_len) > CACHE_CAP_BYTES
+}
+
 /// Store PDF bytes after validation, refresh the index and evict old entries.
 pub fn store_pdf(
     store: &mut dyn StringStore,
@@ -110,9 +138,9 @@ pub fn store_pdf(
     gate::validate_pdf_bytes(&bytes)?;
     let sha256 = gate::sha256_hex(&bytes);
     let mut record = CacheRecord::new(sha256, url, None, bytes.len() as u64, now);
-    if record.byte_len > CACHE_CAP_BYTES {
+    if too_large_for_page_storage(record.byte_len) {
         return Err(format!(
-            "That PDF is too large to cache (limit {} bytes).",
+            "That PDF is too large to cache (limit {} bytes of PDF).",
             CACHE_CAP_BYTES
         ));
     }
@@ -120,6 +148,10 @@ pub fn store_pdf(
     let encoded = encode_bytes(&bytes)?;
 
     let mut index = read_index(store)?;
+    let mut url_orphans = Vec::new();
+    if let Some(ref link) = record.source_url {
+        url_orphans.extend(drop_other_url_rows(&mut index, link, &key));
+    }
     if let Some(row) = index.iter_mut().find(|r| r.sha256 == key) {
         if let Some(link) = record.source_url.clone() {
             row.source_url = Some(link);
@@ -131,14 +163,16 @@ pub fn store_pdf(
     }
     let dropped = evict_for_page_storage(&mut index, CACHE_CAP_BYTES);
     if !index.iter().any(|r| r.sha256 == key) {
-        return Ok(record);
+        return Err(
+            "That PDF does not fit in the datasheet cache with the other saved files.".to_owned(),
+        );
+    }
+    for digest in url_orphans.into_iter().chain(dropped).collect::<Vec<_>>() {
+        remove_blob_if_orphaned(store, &index, &digest)?;
     }
     store
         .set(&bytes_key(&key), &encoded)
         .map_err(|e| format!("Could not store the datasheet bytes: {e}"))?;
-    for digest in dropped {
-        let _ = store.remove(&bytes_key(&digest));
-    }
     write_index(store, &index).map_err(|e| {
         let _ = store.remove(&bytes_key(&key));
         format!("Could not update the datasheet index: {e}")
@@ -164,8 +198,9 @@ pub fn load_by_url(
     };
     index[pos].touch(now);
     let digest = index[pos].sha256.clone();
-    write_index(store, &index)?;
-    load_by_digest(store, &digest)
+    let bytes = load_by_digest(store, &digest)?;
+    let _ = write_index(store, &index);
+    bytes
 }
 
 /// Read cached bytes by SHA-256 key when the blob is still present.
@@ -284,6 +319,96 @@ mod tests {
             .ok_or("the touched entry should still be cached")?;
         load_by_url(&mut store, url_c, "2026-01-05T00:00:00Z")?
             .ok_or("the newest entry should still be cached")?;
+        let bytes_b = crate::fixture_pdf::padded_one_page(raw_each);
+        let digest_b = gate::sha256_hex(&bytes_b);
+        assert!(
+            store.get(&bytes_key(&digest_b))?.is_none(),
+            "evicted blob keys should be removed from page storage"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_pdf_between_raw_and_encoded_cap_is_rejected() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let border = (CACHE_CAP_BYTES * 3).div_ceil(4);
+        let bytes = crate::fixture_pdf::padded_one_page(border as usize);
+        assert!(
+            bytes.len() as u64 <= CACHE_CAP_BYTES,
+            "fixture should be under the raw byte cap"
+        );
+        assert!(
+            storage_weight(bytes.len() as u64) > CACHE_CAP_BYTES,
+            "fixture encoded size should exceed the storage cap"
+        );
+        assert!(
+            store_pdf(
+                &mut store,
+                bytes,
+                Some("https://example.com/border.pdf".to_owned()),
+                "2026-01-01T00:00:00Z",
+            )
+            .is_err(),
+            "PDFs that do not fit once encoded should be rejected"
+        );
+        assert!(
+            store.get(INDEX_KEY)?.is_none(),
+            "rejecting a borderline PDF must not write an index"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn storing_a_new_file_for_a_url_replaces_the_old_one() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let url = "https://example.com/part.pdf";
+        let first = crate::fixture_pdf::padded_one_page(4096);
+        let second = crate::fixture_pdf::padded_one_page(8192);
+        let digest_first = gate::sha256_hex(&first);
+        store_pdf(
+            &mut store,
+            first,
+            Some(url.to_owned()),
+            "2026-01-01T00:00:00Z",
+        )?;
+        store_pdf(
+            &mut store,
+            second.clone(),
+            Some(url.to_owned()),
+            "2026-01-02T00:00:00Z",
+        )?;
+        let loaded = load_by_url(&mut store, url, "2026-01-03T00:00:00Z")?
+            .ok_or("the latest file for a URL should load")?;
+        assert_eq!(loaded, second);
+        assert!(
+            store.get(&bytes_key(&digest_first))?.is_none(),
+            "replacing a URL should remove the previous blob"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_damaged_index_is_repaired_on_read() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        store.set(INDEX_KEY, "not-json")?;
+        store.set(&bytes_key("deadbeef"), "orphan")?;
+        assert!(
+            load_by_url(
+                &mut store,
+                "https://example.com/missing.pdf",
+                "2026-01-01T00:00:00Z",
+            )?
+            .is_none(),
+            "a broken index should behave like an empty cache"
+        );
+        assert!(
+            store.get(INDEX_KEY)?.is_none(),
+            "repair should remove the broken index entry"
+        );
+        assert!(
+            store.get(&bytes_key("deadbeef"))?.is_none(),
+            "repair should remove orphaned blobs"
+        );
         Ok(())
     }
 

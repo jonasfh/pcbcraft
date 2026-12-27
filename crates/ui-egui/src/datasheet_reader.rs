@@ -88,17 +88,18 @@ impl State {
         self.link_out_url.as_deref()
     }
 
-    /// Web datasheet URL to attach when the user drops a PDF onto the blocked link.
+    /// Web datasheet URL to attach when the user drops a PDF while link-out is showing.
     pub(crate) fn http_source_for_cache_attach(&self) -> Option<&str> {
         if !self.browser || !self.open {
             return None;
         }
-        let s = self.source.trim();
-        if s.starts_with("http://") || s.starts_with("https://") {
-            Some(s)
-        } else {
-            None
-        }
+        self.link_out_url.as_deref()
+    }
+
+    /// True while a PDF document is loaded in the library reader.
+    #[cfg(test)]
+    pub(crate) fn has_document(&self) -> bool {
+        self.document.is_some()
     }
 
     pub fn open_source(&mut self, ctx: &Context, source: String) {
