@@ -368,7 +368,7 @@ mod tests {
     use super::EyeState;
 
     #[test]
-    fn eye_panel_renders_mask_overlay() -> Result<(), String> {
+    fn default_controls_produce_an_estimate_and_a_mask() -> Result<(), String> {
         let mut state = EyeState::default();
         state.refresh();
         let out = state

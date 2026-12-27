@@ -293,9 +293,25 @@ mod tests {
     #[test]
     fn eye_diagram_computes_height_and_width() -> Result<(), Error> {
         let out = eye_estimate(&usb_input(50.0))?;
-        assert!(out.eye_height_v > 0.0, "height {}", out.eye_height_v);
-        assert!(out.eye_width_ui > 0.0, "width {}", out.eye_width_ui);
-        assert!(out.density.hits.iter().any(|&h| h > 0));
+        // The line only loses signal, so the opening stays inside the 0.4 V swing.
+        assert!(
+            out.eye_height_v > 0.0 && out.eye_height_v < 0.4,
+            "height {}",
+            out.eye_height_v
+        );
+        assert!(
+            out.eye_width_ui > 0.0 && out.eye_width_ui <= 1.0,
+            "width {}",
+            out.eye_width_ui
+        );
+        assert!(out.loss_db > 0.0, "loss {}", out.loss_db);
+        assert_eq!(
+            out.density.hits.len(),
+            out.density.phases * out.density.volts
+        );
+        // Every simulated sample lands in one cell.
+        let samples: u32 = out.density.hits.iter().sum();
+        assert_eq!(samples, 32 * 32);
         Ok(())
     }
 
