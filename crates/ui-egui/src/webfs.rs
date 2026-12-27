@@ -94,6 +94,13 @@ impl App {
         self.webfs.purpose = purpose;
     }
 
+    /// Stop waiting for a baseline or library pick; later drops open as a design again.
+    pub(crate) fn webfs_clear_pick_wait(&mut self) {
+        self.webfs.requested = false;
+        self.webfs.until = None;
+        self.webfs.purpose = Purpose::Design;
+    }
+
     /// Ask the host for the older design to compare against.
     ///
     /// # Rules
@@ -128,13 +135,12 @@ impl App {
                 Purpose::Library => self.library_load_text(&name, &bytes),
                 Purpose::Baseline => self.webfs_compare_bytes(&name, &bytes),
             }
-        }
-        if self.webfs.until.is_some_and(|until| now < until) {
+        } else if self.webfs.until.is_some() && self.host.take_open_cancelled() {
+            self.webfs_clear_pick_wait();
+        } else if self.webfs.until.is_some_and(|until| now < until) {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
-        } else {
-            // A cancelled picker must not claim a file dropped later.
-            self.webfs.until = None;
-            self.webfs.purpose = Purpose::Design;
+        } else if self.webfs.until.is_some() {
+            self.webfs_clear_pick_wait();
         }
     }
 

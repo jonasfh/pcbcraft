@@ -5645,6 +5645,7 @@ impl App {
     }
 
     fn compare_window(&mut self, ctx: &egui::Context) {
+        let was_open = self.compare_open;
         let mut open = self.compare_open;
         egui::Window::new("Compare design")
             .open(&mut open)
@@ -5704,6 +5705,7 @@ impl App {
                         self.compare_tint.clear();
                         self.compare_open = false;
                         self.compare_report_open = false;
+                        self.webfs_clear_pick_wait();
                         self.message = "Compare ended.".into();
                     }
                 });
@@ -5719,6 +5721,9 @@ impl App {
                 }
             });
         self.compare_open = open;
+        if was_open && !self.compare_open {
+            self.webfs_clear_pick_wait();
+        }
         if self.compare_report_open {
             let mut report_open = self.compare_report_open;
             egui::Window::new("Compare report")
