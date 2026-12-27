@@ -195,6 +195,7 @@ impl App {
             json!({
                 "name": name, "path": model.path,
                 "offset": model.offset, "scale": model.scale, "rotate": model.rotate,
+                "body_id": model.body_id, "cad_part": model.cad_part,
             }),
         );
     }

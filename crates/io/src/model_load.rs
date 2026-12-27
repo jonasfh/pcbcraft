@@ -148,8 +148,13 @@ pub fn companion_model_cache_key(
     project_bytes: &[u8],
     cad_part: Option<&str>,
 ) -> ModelCacheKey {
-    let stub_hash = crate::companion_cad::companion_integrity_hash(project_bytes)
-        .unwrap_or_else(|_| crate::companion_cad::content_sha256_hex(project_bytes));
+    let stub_hash = crate::companion_cad::parse_stub(project_bytes)
+        .ok()
+        .and_then(|stub| stub.content_sha256.filter(|h| !h.is_empty()))
+        .unwrap_or_else(|| {
+            crate::companion_cad::companion_integrity_hash(project_bytes)
+                .unwrap_or_else(|_| crate::companion_cad::content_sha256_hex(project_bytes))
+        });
     let step_hash = crate::companion_cad::companion_step_sidecar_digest(path, project_bytes)
         .unwrap_or_else(|_| "no-step".into());
     let digest =

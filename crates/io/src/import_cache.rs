@@ -254,8 +254,7 @@ mod tests {
         let direct = load_model_with_part(path, &stub, None).map_err(|e| e.0)?;
         assert_eq!(second, direct, "second load matches an uncached read");
         assert_ne!(
-            first.indices.len(),
-            second.indices.len(),
+            first.positions, second.positions,
             "a different STEP sidecar changes parsed geometry"
         );
         Ok(())

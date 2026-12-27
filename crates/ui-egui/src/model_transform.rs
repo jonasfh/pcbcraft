@@ -60,7 +60,7 @@ fn companion_export_directory(app: &App, footprint_name: &str) -> Option<String>
     let parent = Path::new(&app.path).parent()?;
     let dir = parent
         .join("companion-cad")
-        .join(companion_base_name(footprint_name));
+        .join(companion_export_slug(footprint_name));
     if std::fs::create_dir_all(&dir).is_ok() {
         dir.to_str().map(str::to_owned)
     } else {
@@ -95,6 +95,12 @@ fn companion_base_name(footprint_name: &str) -> String {
     }
 }
 
+fn companion_export_slug(footprint_name: &str) -> String {
+    let base = companion_base_name(footprint_name);
+    let tag = &pcbcraft_io::content_sha256_hex(footprint_name.as_bytes())[..8];
+    format!("{base}-{tag}")
+}
+
 /// Replace, open and reimport controls for a companion CAD project on this footprint.
 pub(super) fn companion_cad_actions(
     ui: &mut egui::Ui,
@@ -124,7 +130,7 @@ pub(super) fn companion_cad_actions(
                 json!({
                     "name": footprint_name,
                     "directory": directory,
-                    "base_name": companion_base_name(footprint_name),
+                    "base_name": companion_export_slug(footprint_name),
                 }),
             );
             sync_model_from_project(app, footprint_name, def);
@@ -153,7 +159,7 @@ pub(super) fn companion_cad_actions(
             json!({
                 "name": footprint_name,
                 "directory": directory,
-                "base_name": companion_base_name(footprint_name),
+                "base_name": companion_export_slug(footprint_name),
             }),
         );
         sync_model_from_project(app, footprint_name, def);

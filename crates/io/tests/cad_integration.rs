@@ -251,6 +251,11 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
     assert_eq!(stored.rotate[2], 90.0);
     let stub = pcbcraft_io::parse_stub(&bytes).map_err(|e| e.to_string())?;
     assert_eq!(stub.body_id.as_deref(), Some(body_id));
+    let reloaded = load_model_with_part(path, &bytes_after, Some("pkg")).map_err(|e| e.0)?;
+    assert!(
+        !reloaded.positions.is_empty(),
+        "reimport restamp lets the edited STEP load again"
+    );
     Ok(())
 }
 
@@ -286,8 +291,7 @@ fn a_newcomer_disk_cache_sees_a_changed_step_sidecar() -> Check {
         .load_or_convert_part(path, &stub, None)
         .map_err(|e| e.0)?;
     assert_ne!(
-        first_mesh.indices.len(),
-        second_mesh.indices.len(),
+        first_mesh.positions, second_mesh.positions,
         "the import cache returns fresh geometry after a STEP sidecar change"
     );
     Ok(())
