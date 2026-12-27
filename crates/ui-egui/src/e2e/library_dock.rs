@@ -4,41 +4,31 @@ use super::super::*;
 use super::audit;
 use super::support::*;
 
-fn frame_sized(
-    ctx: &egui::Context,
-    app: &mut App,
-    size: egui::Vec2,
-    events: Vec<egui::Event>,
-) -> egui::FullOutput {
-    ctx.enable_accesskit();
-    let mut output = ctx.run_ui(
-        egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)),
-            events,
-            ..Default::default()
-        },
-        |ui| app.show(ui),
-    );
-    audit::remember_labels(&output);
-    output.textures_delta.clear();
-    output
-}
-
-fn library_open() -> (egui::Context, App) {
-    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let mut app = App::create(shared, Preferences::default(), None, None);
-    app.refresh();
-    app.tool_call("sample_design", json!({}));
-    app.region().left_tab = "library".to_owned();
+fn library_tab_ctx() -> egui::Context {
     let ctx = egui::Context::default();
     ctx.all_styles_mut(|style| {
         style.interaction.tooltip_delay = 0.0;
         style.interaction.tooltip_grace_time = 0.0;
         style.interaction.show_tooltips_only_when_still = false;
     });
-    set_library_aside_width(&ctx, 400.0);
+    ctx
+}
+
+fn library_open_with_aside(width: f32) -> (egui::Context, App) {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Library);
+    app.region().left_tab = "library".to_owned();
+    let ctx = library_tab_ctx();
+    set_library_aside_width(&ctx, width);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     (ctx, app)
+}
+
+fn library_open() -> (egui::Context, App) {
+    library_open_with_aside(400.0)
 }
 
 fn library_view_strip(ctx: &egui::Context, app: &App) -> Result<Rect, String> {
@@ -163,6 +153,34 @@ fn a_newcomer_reads_the_disabled_footprints_tooltip() -> Result<(), String> {
     assert!(
         waits_for_text(&ctx, &mut app, "No part with a board footprint")?,
         "a Footprints segment with nothing to show explains itself in the tooltip"
+    );
+    tap_library_view(&ctx, &mut app, 1)?;
+    settle(&ctx, &mut app);
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Symbols,
+        "Footprints stays off while the filter hides every footprint"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_leaves_footprints_when_a_search_hides_every_footprint() -> Result<(), String> {
+    let (ctx, mut app) = library_open();
+    tap_library_view(&ctx, &mut app, 1)?;
+    settle(&ctx, &mut app);
+    assert_eq!(app.dock.view, library_dock::ViewKind::Footprints);
+    type_into(
+        &ctx,
+        &mut app,
+        "textinput:Keyword or part number",
+        "zzzznomatch",
+    )?;
+    settle(&ctx, &mut app);
+    assert_ne!(
+        app.dock.view,
+        library_dock::ViewKind::Footprints,
+        "the switch moves off Footprints when nothing matches has a board footprint"
     );
     Ok(())
 }
@@ -344,16 +362,17 @@ fn a_newcomer_reads_the_properties_tab_beside_the_drawing() -> Result<(), String
 
 #[test]
 fn the_library_view_switch_fits_a_narrow_aside() -> Result<(), String> {
-    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let mut app = App::create(shared, Preferences::default(), None, None);
-    app.refresh();
-    app.tool_call("sample_design", json!({}));
-    app.region().left_tab = "library".to_owned();
-    let ctx = egui::Context::default();
+    let (ctx, mut app) = library_open_with_aside(380.0);
     for width in [380.0_f32, 319.0_f32] {
         set_library_aside_width(&ctx, width);
         for _ in 0..5 {
-            frame_sized(&ctx, &mut app, egui::Vec2::new(1200.0, 640.0), vec![]);
+            frame_at(
+                &ctx,
+                &mut app,
+                egui::vec2(1200.0, 640.0),
+                vec![],
+                egui::Modifiers::NONE,
+            );
         }
         let strip = library_view_strip(&ctx, &app)?;
         assert!(
