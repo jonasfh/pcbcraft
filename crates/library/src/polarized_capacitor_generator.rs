@@ -182,7 +182,7 @@ pub fn generate_tantalum(
 }
 
 fn validate_capacitance(value: f64) -> Result<(), String> {
-    if value < 1e-9 || value > 1e-2 {
+    if !(1e-9..=1e-2).contains(&value) {
         return Err("capacitance must be 1 nF to 10 mF".into());
     }
     Ok(())
@@ -424,16 +424,16 @@ pub fn pins_match_pads(part: &GeneratedPolarCap) -> bool {
         .all(|p| pads.contains(p.number.as_str()))
 }
 
-fn positive_pad_marked(footprint: &FootprintDefinition, positive_pad: &str) -> bool {
-    footprint
-        .pads
-        .iter()
-        .any(|p| p.number == positive_pad && p.chamfer.is_some())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn positive_pad_marked(footprint: &FootprintDefinition, positive_pad: &str) -> bool {
+        footprint
+            .pads
+            .iter()
+            .any(|p| p.number == positive_pad && p.chamfer.is_some())
+    }
 
     #[test]
     fn every_electrolytic_pinout_maps_symbol_pins_to_radial_pads() -> Result<(), String> {

@@ -2,7 +2,7 @@
 
 use super::super::*;
 use super::support::*;
-use pcbcraft_library::{PolarCapKind, generate_electrolytic};
+use pcbcraft_library::{PolarCapKind, generate_electrolytic, generate_tantalum};
 
 const PASSIVE_CHIP: &str =
     "Show only resistors, capacitors, inductors, diodes and similar parts. Click again to clear.";
@@ -66,6 +66,34 @@ fn a_newcomer_makes_a_ten_microfarad_electrolytic_from_its_card_and_places_it() 
     assert_eq!(
         app.dock.polar_cap.open_for_test(),
         Some(PolarCapKind::Electrolytic)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_makes_a_chip_tantalum_from_its_card_and_places_it() -> Result<(), String> {
+    let (ctx, mut app) = dock();
+    open_card(&ctx, &mut app, "Tantalum capacitor generator")?;
+    press(&ctx, &mut app, "Button 2.2 uF")?;
+    let made = generate_tantalum(2.2e-6, "16 V", "B", "positive_pad_1")?;
+    assert!(
+        paints_text(
+            &ctx,
+            &mut app,
+            &format!(
+                "Makes {}, {}, {}",
+                made.generic_name, "2.2 uF", made.voltage_rating
+            )
+        )?,
+        "the form shows the generic name, value and voltage"
+    );
+    let before = app.project.components.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(app.project.components.len(), before + 1, "{}", app.message);
+    assert_eq!(
+        app.dock.polar_cap.open_for_test(),
+        Some(PolarCapKind::Tantalum)
     );
     Ok(())
 }

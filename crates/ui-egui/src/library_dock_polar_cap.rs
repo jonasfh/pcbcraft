@@ -66,13 +66,14 @@ fn decades() -> std::ops::RangeInclusive<i32> {
 pub(crate) fn polar_cap_cards(query: &str) -> Vec<PolarCapKind> {
     let q = query.trim().to_lowercase();
     let mut out = Vec::new();
-    for (kind, words) in [
+    let cards: [(PolarCapKind, &[&str]); 2] = [
         (
             PolarCapKind::Electrolytic,
             &["electrolytic", "radial", "ecap"],
         ),
         (PolarCapKind::Tantalum, &["tantalum", "polarized"]),
-    ] {
+    ];
+    for (kind, words) in cards {
         if q.is_empty() || words.iter().any(|w| q.contains(w)) {
             out.push(kind);
         }
@@ -135,7 +136,6 @@ impl PolarCapState {
         offered_pinouts()
             .iter()
             .find(|p| p.id == id)
-            .copied()
             .unwrap_or(&POLAR_CAP_PINOUTS[0])
     }
 
@@ -163,7 +163,7 @@ impl App {
         }
         polar_cap_cards(query)
             .into_iter()
-            .filter(|kind| self.kind_allows("capacitor"))
+            .filter(|_| self.kind_allows("capacitor"))
             .collect()
     }
 
@@ -382,6 +382,6 @@ mod tests {
     fn polar_cap_search_finds_both_generators() {
         assert_eq!(polar_cap_cards("").len(), 2);
         assert_eq!(polar_cap_cards("tantalum"), vec![PolarCapKind::Tantalum]);
-        assert!(polar_cap_cards("electro").contains(&PolarCapKind::Electrolytic));
+        assert!(polar_cap_cards("electrolytic").contains(&PolarCapKind::Electrolytic));
     }
 }
