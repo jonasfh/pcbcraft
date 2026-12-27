@@ -520,7 +520,8 @@ mod tests {
             None,
         )?;
         // The leftmost corner leaves; no other corner moves.
-        let rest = json!([{"x":10.0,"y":5.0},{"x":50.0,"y":5.0},{"x":50.0,"y":35.0},{"x":10.0,"y":35.0}]);
+        let rest =
+            json!([{"x":10.0,"y":5.0},{"x":50.0,"y":5.0},{"x":50.0,"y":35.0},{"x":10.0,"y":35.0}]);
         s.execute(
             "board.set_outline",
             json!({"points":rest,"keep_position":true}),
