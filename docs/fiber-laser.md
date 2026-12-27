@@ -1,0 +1,26 @@
+# Making a board on a fiber laser
+
+A galvo fiber laser can remove the copper, drill the holes and cut the board out. In Manufacture, under Outputs, choose the laser in the Fiber laser group and press Write laser files. The browser app downloads one zip file; the desktop app writes a `fiber-laser` folder under the output folder.
+
+## What you get
+
+- `laser-job.lcproj`: one page per setup, its layers in run order.
+- One DXF per setup, with a layer per operation.
+- `laser-test-grid.lcproj`: grids for copper removal, drilling and cutting.
+- `laser-notes.txt`: settings, order, vias and what the laser does not do.
+
+All sizes are true size in millimetres and the board is centred in the lens field.
+
+## Run order
+
+Alignment holes (two sided boards), top copper, bottom copper, top and bottom finish (mask opening, marking, cleaning), drills, outline and cut-outs, paste stencils. Put the blank on pins through the alignment holes and turn it over left to right for the bottom pages, which are already mirrored. You can change the order under Run order.
+
+## Settings
+
+Only settings with a recorded source are written. Every other operation has power 0: run the test grid, then enter your values on the machine (Manufacture, Machines). The supplied marking and cleaning passes of the 60 W MOPA preset come from [the maker's article](https://blog.commarker.com/archives/49730) and are not verified on your unit. Mask sensitive areas with polyimide tape and inspect after each pass.
+
+Drilling and cutting at this wavelength: glass epoxy tends to char and leave conductive edges, and gives off harmful fumes. Use extraction and check continuity across cut edges. Results depend on material and thickness.
+
+## Vias and rivets
+
+The laser does not plate holes. Pick the hollow rivet you use on the machine page and vias are drilled for it. The hole is the barrel plus a clearance (0.05 mm unless you change it) and the barrel must reach 0.3 mm past the board to be flared; both are defaults to adjust. Enter the head diameter once you have measured it, so pads and spacing are checked. Plated component holes need the lead soldered on both sides.
