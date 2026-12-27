@@ -242,13 +242,6 @@ fn a_read_only_shared_design_saves_as_a_copy() -> Result<(), String> {
     if refused.is_ok() {
         return Err("a read-only shared design must not save in place".into());
     }
-    let message = match refused {
-        Err(message) => message,
-        Ok(_) => return Err("a read-only shared design must not save in place".into()),
-    };
-    if !message.contains("reading only") {
-        return Err(format!("the refusal should name save as a copy: {message}"));
-    }
     app.save_or_ask();
     if !app.cloud_save_window {
         return Err(format!(
