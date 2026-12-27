@@ -18,7 +18,7 @@ use pcbcraft_geom::Point;
 pub const WIDTH: f64 = 72.0;
 pub const HEIGHT: f64 = 60.0;
 
-/// Reference, x, y, rotation.
+/// Reference, x, y from the top edge, rotation.
 pub const PLACEMENT: &[(&str, f64, f64, f64)] = &[
     // USB power and protection, top left.
     ("J1", 8.4, 11.5, 90.0),
