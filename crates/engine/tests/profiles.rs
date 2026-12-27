@@ -343,6 +343,24 @@ fn profile_apply_limits_override_is_one_undo_step() -> Result<(), Error> {
 }
 
 #[test]
+fn profile_preview_lists_usb_dp_pair_when_only_aliases_exist() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.execute("net.create", json!({"name":"USB_DP"}), None)?;
+    s.execute("net.create", json!({"name":"USB_DM"}), None)?;
+    let plan = s.profile_preview(&json!({
+        "id": "usb2",
+        "nets_override": ["USB_DP", "USB_DM"],
+    }))?;
+    let pairs = plan["pairs"].as_array().ok_or_else(missing)?;
+    assert_eq!(pairs.len(), 1, "alias names still preview the USB pair");
+    assert!(
+        pairs[0]["missing"].as_array().is_some_and(|m| m.is_empty()),
+        "both alias legs exist on the board"
+    );
+    Ok(())
+}
+
+#[test]
 fn profile_apply_resolves_usb_dp_alias_names() -> Result<(), Error> {
     let mut s = Session::default();
     s.execute("net.create", json!({"name":"USB_DP"}), None)?;

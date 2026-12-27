@@ -198,19 +198,57 @@ fn finding_for_role(role: &str) -> Option<&'static str> {
     }
 }
 
+fn pair_leg_matches(leg: &str, net_name: &str) -> bool {
+    if leg == net_name {
+        return true;
+    }
+    let leg_u = leg.to_ascii_uppercase();
+    let net_u = net_name.to_ascii_uppercase();
+    if leg_u.contains("D+") && (net_u.contains("D+") || net_u.ends_with("DP")) {
+        return true;
+    }
+    leg_u.contains("D-") && (net_u.contains("D-") || net_u.ends_with("DM"))
+}
+
+fn net_in_scope_or_alias(scope: &[String], spec_name: &str) -> bool {
+    scope
+        .iter()
+        .any(|n| n == spec_name || pair_leg_matches(spec_name, n))
+}
+
+fn termination_pair_targets(scope: &[String]) -> Vec<String> {
+    let scope_set: BTreeSet<&str> = scope.iter().map(String::as_str).collect();
+    let mut pairs = Vec::new();
+    for name in scope {
+        let Some(low) = can_termination_partner(name) else {
+            continue;
+        };
+        if scope_set.contains(low.as_str()) {
+            pairs.push(format!("{name}:{low}"));
+        }
+    }
+    pairs
+}
+
 fn companion_target_nets(
     role: &str,
     doc: &pcbcraft_doc::InterfaceProfileDocument,
     scope: &[String],
 ) -> Vec<String> {
+    if role == "termination" {
+        return termination_pair_targets(scope);
+    }
     if let Some(spec) = doc.companion.iter().find(|c| c.role == role) {
         if !spec.nets.is_empty() {
-            return spec
+            let matched: Vec<String> = spec
                 .nets
                 .iter()
-                .filter(|name| scope.is_empty() || scope.iter().any(|n| n == *name))
+                .filter(|name| scope.is_empty() || net_in_scope_or_alias(scope, name))
                 .cloned()
                 .collect();
+            if !matched.is_empty() {
+                return matched;
+            }
         }
     }
     match role {
@@ -222,20 +260,7 @@ fn companion_target_nets(
             })
             .cloned()
             .collect(),
-        "esd" | "termination" => scope.to_vec(),
-        "termination" => {
-            let scope_set: BTreeSet<&str> = scope.iter().map(String::as_str).collect();
-            let mut pairs = Vec::new();
-            for name in scope {
-                let Some(low) = can_termination_partner(name) else {
-                    continue;
-                };
-                if scope_set.contains(low.as_str()) {
-                    pairs.push(format!("{name}:{low}"));
-                }
-            }
-            pairs
-        }
+        "esd" => Vec::new(),
         _ => scope.to_vec(),
     }
 }
@@ -962,5 +987,15 @@ mod tests {
             status_label(PartStatus::Missing).0,
             "rules.protocol.status.missing"
         );
+    }
+
+    #[test]
+    fn termination_targets_use_one_pair_key_for_canh_and_canl() {
+        let text = include_str!("../../engine/profiles/can.toml");
+        let doc = interface_profile_from_toml(text).expect("can profile");
+        let scope = vec!["CANH".to_owned(), "CANL".to_owned()];
+        let targets = companion_target_nets("termination", &doc, &scope);
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0], "CANH:CANL");
     }
 }

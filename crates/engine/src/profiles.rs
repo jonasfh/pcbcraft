@@ -241,8 +241,12 @@ fn pair_matches(
         .iter()
         .filter_map(|pair| {
             if let Some(names) = nets_override {
-                if !names.iter().any(|n| n == &pair.net_p)
-                    && !names.iter().any(|n| n == &pair.net_n)
+                if !names
+                    .iter()
+                    .any(|n| n == &pair.net_p || pair_leg_matches_net(&pair.net_p, n))
+                    && !names
+                        .iter()
+                        .any(|n| n == &pair.net_n || pair_leg_matches_net(&pair.net_n, n))
                 {
                     return None;
                 }

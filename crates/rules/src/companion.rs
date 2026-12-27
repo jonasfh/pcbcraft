@@ -967,10 +967,27 @@ fn esd_on_scope(
             if !scope.is_empty() && !scope.contains(&net) {
                 continue;
             }
+            let net_name = project.net_name(net);
+            if !net_matches_usb_data(net_name) {
+                continue;
+            }
             if is_power_net(project, net) || is_ground_net(project, net) {
                 continue;
             }
             checked = true;
+            if protection_device_on_net_to_ground(project, graph, net) {
+                continue;
+            }
+            let reached = bfs_from_anchor(graph, net);
+            let sink = project.components.iter().any(|c| {
+                (kind_matches(&c.kind, "ic") || kind_matches(&c.kind, "mcu"))
+                    && c.pins
+                        .iter()
+                        .any(|p| p.net.is_some_and(|n| reached.contains_key(&n) && n != net))
+            });
+            if !sink {
+                return CompanionRoleStatus::Missing;
+            }
             if !protection_on_path_to_sink(project, graph, net, &["ic", "mcu"]) {
                 return CompanionRoleStatus::Missing;
             }
@@ -1097,11 +1114,53 @@ mod tests {
     fn companion_role_status_pairs_canh_with_canl() -> Result<(), String> {
         let mut p = Project::default();
         p.nets.extend([net(1, "CANH"), net(2, "CANL")]);
+        p.components.push(part(
+            10,
+            "U1",
+            "ic",
+            "CAN",
+            vec![pin("1", Some(1), "passive"), pin("2", Some(2), "passive")],
+        ));
+        p.components.push(part(
+            11,
+            "R1",
+            "resistor",
+            "120",
+            vec![pin("1", Some(1), "passive"), pin("2", Some(2), "passive")],
+        ));
         p.validate()?;
         let scope = vec!["CANH".to_owned(), "CANL".to_owned()];
         assert_eq!(
             companion_role_status(&p, "termination", &scope),
-            CompanionRoleStatus::Missing
+            CompanionRoleStatus::Satisfied
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn companion_role_status_marks_usb_esd_found_with_tvs_at_connector() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets
+            .extend([net(1, "USB_D+"), net(2, "USB_D-"), net(3, "GND")]);
+        p.components.push(part(
+            10,
+            "J1",
+            "connector",
+            "USB",
+            vec![pin("1", Some(1), "passive")],
+        ));
+        p.components.push(part(
+            11,
+            "D1",
+            "tvs",
+            "TVS",
+            vec![pin("1", Some(1), "passive"), pin("2", Some(3), "passive")],
+        ));
+        p.validate()?;
+        let nets = vec!["USB_D+".to_owned()];
+        assert_eq!(
+            companion_role_status(&p, "esd", &nets),
+            CompanionRoleStatus::Satisfied
         );
         Ok(())
     }
@@ -1136,6 +1195,49 @@ mod tests {
         assert_eq!(
             companion_role_status(&p, "series_resistor", &nets),
             CompanionRoleStatus::Satisfied
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn connector_with_tvs_to_ground_on_header_net_is_not_missing_tvs() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets
+            .extend([net(1, "SIG"), net(2, "GND"), net(3, "LOAD")]);
+        p.components.push(part(
+            10,
+            "J1",
+            "connector",
+            "HDR",
+            vec![pin("1", Some(1), "passive")],
+        ));
+        p.components.push(part(
+            11,
+            "J2",
+            "connector",
+            "HDR",
+            vec![pin("1", Some(3), "passive")],
+        ));
+        p.components.push(part(
+            12,
+            "D1",
+            "tvs",
+            "TVS",
+            vec![pin("1", Some(1), "passive"), pin("2", Some(2), "passive")],
+        ));
+        p.components.push(part(
+            13,
+            "R1",
+            "resistor",
+            "1k",
+            vec![pin("1", Some(1), "passive"), pin("2", Some(3), "passive")],
+        ));
+        p.validate()?;
+        assert!(
+            !companion_findings(&p)
+                .iter()
+                .any(|f| f.code == "missing_tvs"),
+            "a connector net with TVS to ground stays clear when the load is another connector"
         );
         Ok(())
     }

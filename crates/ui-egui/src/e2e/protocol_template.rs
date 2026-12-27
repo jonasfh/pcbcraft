@@ -79,6 +79,26 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
         paints_text(&ctx, &mut app, "ESD protection")? && paints_text(&ctx, &mut app, "Missing")?,
         "ESD stays missing after skip on the series resistor"
     );
+    let parts_before = app.project.components.len();
+    authoring::tests::tap(&ctx, &mut app, "Add missing parts")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        app.project.components.len() > parts_before,
+        "add missing parts placed at least one component"
+    );
+    assert!(
+        app.protocol_template
+            .placed_companion_keys
+            .iter()
+            .any(|k| { k.starts_with("esd:") || k.starts_with("series_resistor:") }),
+        "placed keys record the companions that were added"
+    );
+    authoring::tests::tap(&ctx, &mut app, "USB 2.0 FS")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "USB 2.0 FS")?,
+        "full-speed segment is a separate template choice"
+    );
     authoring::tests::tap(&ctx, &mut app, "Apply template")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(
