@@ -16,7 +16,9 @@
 
 use crate::ipc7351::generate_footprint_from_key;
 use crate::passive_series::{ESeries, inductor_value_code, value_in_series};
-use crate::{FootprintDefinition, PackageFamily, PackageKey, SymbolDefinition, SymbolPin, UnitGraphic};
+use crate::{
+    FootprintDefinition, PackageFamily, PackageKey, SymbolDefinition, SymbolPin, UnitGraphic,
+};
 use pcbcraft_geom::Point;
 
 /// Named pinout for chip inductors where makers disagree on terminal numbering.
@@ -112,7 +114,7 @@ pub fn generate_inductor(
 }
 
 fn validate_inductance(value: f64) -> Result<(), String> {
-    if value < 1e-9 || value > 1e-3 {
+    if !(1e-9..=1e-3).contains(&value) {
         return Err("inductance must be 1 nH to 1 mH".into());
     }
     Ok(())
@@ -133,10 +135,7 @@ fn normalize_current_rating(text: &str) -> Result<String, String> {
 }
 
 fn current_slug(text: &str) -> Result<String, String> {
-    let slug: String = text
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .collect();
+    let slug: String = text.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     if slug.is_empty() {
         return Err("current rating must include a number or letter".into());
     }
@@ -207,7 +206,7 @@ fn inductor_symbol_for(
             layer: String::new(),
         },
     }];
-    let mut symbol = SymbolDefinition {
+    let symbol = SymbolDefinition {
         name: footprint.name.clone(),
         reference: "L".into(),
         value: footprint.name.clone(),
@@ -244,24 +243,13 @@ mod tests {
     #[test]
     fn each_pinout_wires_symbol_pins_to_footprint_pads() -> Result<(), String> {
         for pinout in INDUCTOR_PINOUTS {
-            let part = generate_inductor(
-                ESeries::E12,
-                10e-6,
-                "0603",
-                10,
-                "1.2 A",
-                pinout,
-            )?;
+            let part = generate_inductor(ESeries::E12, 10e-6, "0603", 10, "1.2 A", pinout)?;
             assert_eq!(part.footprint.pads.len(), 2);
             for pin in &part.symbol.pins {
                 let pad = pinout
                     .pad_for_logical(&pin.name)
                     .ok_or_else(|| format!("logical pin {}", pin.name))?;
-                assert_eq!(
-                    pin.number, pad,
-                    "pinout {:?} pin {}",
-                    pinout, pin.name
-                );
+                assert_eq!(pin.number, pad, "pinout {:?} pin {}", pinout, pin.name);
                 assert!(
                     part.footprint.pads.iter().any(|p| p.number == pad),
                     "pad {pad}"

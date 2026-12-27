@@ -941,6 +941,6 @@ pub mod passive_series;
 #[cfg(feature = "vendor-integrations")]
 pub mod vendor_integrations;
 pub use inductor_generator::{
-    GeneratedInductor, InductorPinout, INDUCTOR_PINOUTS, generate_inductor,
+    GeneratedInductor, INDUCTOR_PINOUTS, InductorPinout, generate_inductor,
 };
 pub use passive_generator::{GeneratedPassive, generate_passive};

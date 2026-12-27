@@ -22,9 +22,7 @@ use crate::library_dock_passive::{PACKAGES, SERIES, decade_values, nearest, tole
 use crate::ui_kit::button::{self, Size};
 use crate::{App, Tab, fonts, t};
 use pcbcraft_library::passive_series::ESeries;
-use pcbcraft_library::{
-    GeneratedInductor, InductorPinout, INDUCTOR_PINOUTS, generate_inductor,
-};
+use pcbcraft_library::{GeneratedInductor, INDUCTOR_PINOUTS, InductorPinout, generate_inductor};
 use serde_json::json;
 
 /// State for the inductor generator card.

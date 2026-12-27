@@ -152,7 +152,7 @@ step. Only values of the chosen series can be picked, and the tolerance follows 
 E12 10, E24 5, E96 1 percent). Resistors run from 1 ohm to just under 10 Mohm and capacitors from
 1 pF to just under 100 uF. The inductor generator adds a current rating you type, a named pinout with
 a pin to pad line you can read before Place, and stores the rating in a component field. Inductors
-run from 1 nH to 100 uH. Generated inductors are generic and have no manufacturer part number. The
+run from 1 nH to 1 mH. Generated inductors are generic and have no manufacturer part number. The
 CLI and MCP do not have a command for this yet.
 
 ## Pad assignments

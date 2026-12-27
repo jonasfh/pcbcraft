@@ -3,10 +3,10 @@
 //! makes, and Place puts that part with its symbol and footprint in the project as one undo step.
 use super::super::*;
 use super::support::*;
+use pcbcraft_library::InductorPinout;
 use pcbcraft_library::generate_inductor;
 use pcbcraft_library::generate_passive;
 use pcbcraft_library::passive_series::{ESeries, PassiveKind};
-use pcbcraft_library::InductorPinout;
 
 const PASSIVE_CHIP: &str =
     "Show only resistors, capacitors, inductors, diodes and similar parts. Click again to clear.";
@@ -153,11 +153,7 @@ fn a_newcomer_makes_a_chip_inductor_from_its_card_and_places_it_on_the_schematic
         InductorPinout::Pin1AtPad1,
     )?;
     assert!(
-        paints_text(
-            &ctx,
-            &mut app,
-            &format!("Makes {}, 10 uH, 1 A", made.mpn)
-        )?,
+        paints_text(&ctx, &mut app, &format!("Makes {}, 10 uH, 1 A", made.mpn))?,
         "the form shows the generic part number, value and current rating"
     );
     let before = app.project.components.len();
