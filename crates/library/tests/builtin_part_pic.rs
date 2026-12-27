@@ -1,7 +1,7 @@
 //! Pin tables and pad layouts of the built-in PIC parts, typed from the datasheets.
 use pcbcraft_library::{
-    auto_fill, generate_builtin_part, load_builtin, parse_part_file, validate_pin_pad_map,
-    FootprintPad, GeneratedBuiltinPart, Graphic,
+    FootprintPad, GeneratedBuiltinPart, Graphic, auto_fill, generate_builtin_part, load_builtin,
+    parse_part_file, validate_pin_pad_map,
 };
 
 fn make(id: &str, package: &str) -> Result<GeneratedBuiltinPart, String> {

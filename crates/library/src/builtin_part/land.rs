@@ -13,7 +13,7 @@
 //! - crates/library/src/footprint_generate/leaded.rs
 use crate::builtin_part::parse::{LandStyle, PackageVariant};
 use crate::footprint_generate::{
-    base_footprint, bounds_from_pads, smd_roundrect, th_pad, LandPatternDensity,
+    LandPatternDensity, base_footprint, bounds_from_pads, smd_roundrect, th_pad,
 };
 use crate::{FootprintDefinition, FootprintPad, Graphic};
 use pcbcraft_geom::Point;
