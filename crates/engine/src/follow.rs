@@ -38,7 +38,7 @@ fn moves_parts(command: &str) -> bool {
 /// How the wiring is repaired after `command`, when it needs to be.
 fn repair_of(command: &str, before: &Project, after: &Project) -> Option<WiringRepair> {
     match command {
-        "object.delete" => Some(WiringRepair::Deleted),
+        "object.delete" | "wire.remove_point" => Some(WiringRepair::Deleted),
         "selection.paste"
         | "object.duplicate"
         | "schematic.import_sheet"
@@ -527,6 +527,126 @@ mod tests {
         )?;
         assert_eq!(breaks(&s), 0, "{:?}", s.project.drawn_wires);
         assert!(net_on(&s, r, "1").is_some());
+        Ok(())
+    }
+
+    /// Every netted pin as reference, pin number and net name.
+    fn netted(s: &Session) -> Vec<(String, String, String)> {
+        let p = &s.project;
+        p.components
+            .iter()
+            .flat_map(|c| {
+                c.pins.iter().filter_map(move |pin| {
+                    let net = p.net_name(pin.net?);
+                    Some((c.reference.clone(), pin.number.clone(), net.to_owned()))
+                })
+            })
+            .collect()
+    }
+
+    fn scratch(name: &str) -> String {
+        std::env::temp_dir()
+            .join(format!("pcbcraft-follow-{}-{name}", std::process::id()))
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    #[test]
+    fn an_imported_design_block_arrives_with_its_wiring_sound() -> Result<(), Error> {
+        let mut source = Session::default();
+        let page = id_of(&run(
+            &mut source,
+            "schematic.new_sheet",
+            json!({"name":"Two"}),
+        )?)?;
+        let r = part(&mut source, 20.0, 20.0, page)?;
+        let pin = pin_at(&source, r, "1")?;
+        let at = Point::new(pin.x - 10.0, pin.y - 10.0);
+        let net = id_of(&run(&mut source, "net.create", json!({"name":"SIG"}))?)?;
+        run(
+            &mut source,
+            "label.place",
+            json!({"kind":"label","net":net,"position":at,"sheet":page}),
+        )?;
+        run(
+            &mut source,
+            "wire.place",
+            json!({"points":[pin, Point::new(at.x, pin.y), at],
+                   "pins":[pin_of(r, "1")],"net":net,"sheet":page}),
+        )?;
+        // Pin 2 carries a net that nothing on the page draws.
+        let other = id_of(&run(&mut source, "net.create", json!({"name":"OUT"}))?)?;
+        run(
+            &mut source,
+            "net.connect",
+            json!({"net":other,"pins":[pin_of(r, "2")]}),
+        )?;
+        let path = scratch("block.zip");
+        run(
+            &mut source,
+            "schematic.export_design_block",
+            json!({"sheet":page,"path":path}),
+        )?;
+        let mut s = Session::default();
+        run(
+            &mut s,
+            "schematic.import_design_block",
+            json!({"path":path,"parent":0,"entry":{"x":100.0,"y":0.0},"name":"a"}),
+        )?;
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(breaks(&s), 0);
+        // The template part and its placed copy keep both connections.
+        let nets = netted(&s);
+        assert_eq!(nets.len(), 4, "{nets:?}");
+        for (_, number, name) in &nets {
+            let wanted = if number == "1" { "SIG" } else { "OUT" };
+            assert!(name.starts_with(wanted), "{nets:?}");
+        }
+        s.undo()?;
+        assert!(s.project.components.is_empty());
+        assert!(s.project.labels.is_empty());
+        assert!(s.project.drawn_wires.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn an_imported_sheet_leaves_the_wiring_sound() -> Result<(), Error> {
+        let mut s = Session::default();
+        let (r, _, _) = wired(&mut s)?;
+        let was = netted(&s);
+        let path = scratch("sheet.json");
+        std::fs::write(
+            &path,
+            r#"{"components":[{"kind":"resistor","reference":"R9","position":{"x":10,"y":20}}],
+                "ports":[{"name":"VIN","position":{"x":0,"y":0},"net":"3V3"}]}"#,
+        )
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+        run(
+            &mut s,
+            "schematic.import_sheet",
+            json!({"path":path,"name":"in"}),
+        )?;
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(breaks(&s), 0);
+        assert_eq!(netted(&s), was);
+        s.undo()?;
+        assert_eq!(s.project.components.len(), 1);
+        assert_eq!(netted(&s), was);
+        assert_eq!(s.project.components.first().map(|c| c.id), Some(r));
+        assert_eq!(breaks(&s), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn removing_the_end_of_a_wire_releases_its_pin() -> Result<(), Error> {
+        let mut s = Session::default();
+        let (r, wire, _) = wired(&mut s)?;
+        run(&mut s, "wire.remove_point", json!({"id":wire,"index":0}))?;
+        assert_eq!(breaks(&s), 0);
+        assert_eq!(net_on(&s, r, "1"), None);
+        s.undo()?;
+        assert!(net_on(&s, r, "1").is_some());
+        assert_eq!(breaks(&s), 0);
         Ok(())
     }
 }
