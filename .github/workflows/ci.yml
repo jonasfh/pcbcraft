@@ -191,7 +191,7 @@ jobs:
     name: Unit tests
     needs: [changes, lint, clippy]
     if: needs.changes.outputs.rust == 'true' && github.event.pull_request.draft != true
-    runs-on: [self-hosted, pcbcraft-laptop]
+    runs-on: [self-hosted, pcbcraft-heavy]
     permissions:
       contents: read
     env:
@@ -429,7 +429,7 @@ jobs:
     name: E2E
     needs: [changes, lint, clippy]
     if: needs.changes.outputs.rust == 'true' && github.event.pull_request.draft != true
-    runs-on: [self-hosted, pcbcraft-laptop]
+    runs-on: [self-hosted, pcbcraft-heavy]
     permissions:
       contents: read
     steps:
