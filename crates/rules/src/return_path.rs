@@ -430,7 +430,7 @@ fn stitch_suggestion(
         if d <= radius + 1e-9 {
             return None;
         }
-        if nearest.map_or(true, |(best, _)| d < best) {
+        if nearest.is_none_or(|(best, _)| d < best) {
             nearest = Some((d, via.position));
         }
     }

@@ -107,7 +107,7 @@ fn parallel_overlap(a: Point, b: Point, c: Point, d: Point) -> Option<f64> {
 }
 
 /// End points of the parallel section along track `a`, in board millimetres.
-fn parallel_segment_on_track(a: &Track, b: &Track) -> Option<([[f64; 2]; 2])> {
+fn parallel_segment_on_track(a: &Track, b: &Track) -> Option<[[f64; 2]; 2]> {
     let abx = a.end.x - a.start.x;
     let aby = a.end.y - a.start.y;
     let len_ab = abx.hypot(aby);

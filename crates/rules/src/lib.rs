@@ -62,6 +62,7 @@ pub use compliance::{
 
 pub use courtyard::{CourtyardPair, courtyard_pairs};
 pub use extremes::{smallest_copper_gap, smallest_mask_web};
+/// Optional overlay points on signal-integrity [`Finding`] values.
 pub use finding_markers::FindingMarkers;
 pub use finding_set::{Counts, FindingSet, Loudness, Row, SeverityFilter};
 pub use impedance_fix::suggested_width;
@@ -74,8 +75,10 @@ pub struct Finding {
     pub severity: String,
     pub message: String,
     pub objects: Vec<Id>,
+    /// Plain fix suggestion when the check provides one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// Optional board points for signal-integrity canvas overlays.
     #[serde(default, skip_serializing_if = "FindingMarkers::is_empty")]
     pub markers: FindingMarkers,
 }

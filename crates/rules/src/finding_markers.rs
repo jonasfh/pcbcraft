@@ -9,15 +9,18 @@
 //! # Do not
 //! - Move check logic here; rules code sets markers when it builds the finding.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Overlay points carried on a [`super::Finding`].
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FindingMarkers {
+    /// Return-path gap along a track, as millimetre board coordinates.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gap_mm: Option<[f64; 2]>,
+    /// Suggested stitch via beside a layer change, in millimetres.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stitch_mm: Option<[f64; 2]>,
+    /// Highlighted parallel-run segment on one track, as two millimetre points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parallel_mm: Option<[[f64; 2]; 2]>,
 }
