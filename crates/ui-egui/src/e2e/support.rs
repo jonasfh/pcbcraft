@@ -369,6 +369,21 @@ pub(crate) fn frame(
     output
 }
 
+/// One frame at an explicit window size. [`frame`] keeps 1440 by 940 unless
+/// [`REPLAY_SCREEN`] is set; this helper sets it for one call.
+pub(crate) fn frame_at(
+    ctx: &egui::Context,
+    app: &mut App,
+    size: Vec2,
+    events: Vec<egui::Event>,
+    modifiers: egui::Modifiers,
+) -> egui::FullOutput {
+    REPLAY_SCREEN.with(|cell| cell.set(Some((size.x, size.y))));
+    let output = frame(ctx, app, events, modifiers);
+    REPLAY_SCREEN.with(|cell| cell.set(None));
+    output
+}
+
 /// One frame at a tour replay size, then optional extra painting on top.
 pub(crate) fn replay_frame(
     ctx: &egui::Context,
