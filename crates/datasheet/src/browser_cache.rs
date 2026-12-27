@@ -94,6 +94,9 @@ pub fn store_pdf(
         .and_then(gate::http_url)
         .map(|u| u.to_owned());
     let (mut record, bytes) = ingest_pdf(bytes, url, None, now)?;
+    if storage_weight(record.byte_len) > CACHE_CAP_BYTES {
+        return Ok(record);
+    }
     let key = record.sha256.clone();
     let encoded = encode_bytes(&bytes)?;
 
@@ -172,6 +175,67 @@ mod tests {
 
     fn sample_pdf() -> Vec<u8> {
         crate::fixture_pdf::one_page_text()
+    }
+
+    #[test]
+    fn an_oversize_pdf_leaves_the_index_unchanged() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let small = sample_pdf();
+        let url_small = "https://example.com/small.pdf";
+        store_pdf(
+            &mut store,
+            small.clone(),
+            Some(url_small.to_owned()),
+            "2026-01-01T00:00:00Z",
+        )?;
+        let index_before = store
+            .get(INDEX_KEY)?
+            .ok_or("index should exist after a store")?;
+        let too_large =
+            crate::fixture_pdf::padded_one_page((CACHE_CAP_BYTES as usize * 3).div_ceil(4) + 4096);
+        assert!(
+            storage_weight(too_large.len() as u64) > CACHE_CAP_BYTES,
+            "fixture should exceed the page storage cap"
+        );
+        store_pdf(
+            &mut store,
+            too_large,
+            Some("https://example.com/large.pdf".to_owned()),
+            "2026-01-02T00:00:00Z",
+        )?;
+        let index_after = store.get(INDEX_KEY)?.unwrap();
+        assert_eq!(index_before, index_after);
+        let loaded = load_by_url(&store, url_small, "2026-01-03T00:00:00Z")?
+            .ok_or("small cached pdf should still load")?;
+        assert_eq!(loaded, small);
+        Ok(())
+    }
+
+    #[test]
+    fn eviction_drops_the_least_recently_used_pdf() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let raw_each = 1024 * 1024 + 512 * 1024;
+        let url_old = "https://example.com/old.pdf";
+        let url_new = "https://example.com/new.pdf";
+        store_pdf(
+            &mut store,
+            crate::fixture_pdf::padded_one_page(raw_each),
+            Some(url_old.to_owned()),
+            "2026-01-01T00:00:00Z",
+        )?;
+        store_pdf(
+            &mut store,
+            crate::fixture_pdf::padded_one_page(raw_each + 64),
+            Some(url_new.to_owned()),
+            "2026-01-02T00:00:00Z",
+        )?;
+        assert!(
+            load_by_url(&store, url_old, "2026-01-03T00:00:00Z")?.is_none(),
+            "oldest entry should be evicted when the cap is exceeded"
+        );
+        load_by_url(&store, url_new, "2026-01-03T00:00:00Z")?
+            .ok_or("newest entry should still be cached")?;
+        Ok(())
     }
 
     #[test]
