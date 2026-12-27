@@ -6,8 +6,10 @@ a decision. The tracking issue is [wdunn001/pcbcraft#14](https://github.com/wdun
 
 ## Upstream authorization
 
-Launcher listing needs a yes from Craft Launcher maintainers.
-That conversation is linked from issue #14; the decision is still open.
+Launcher listing needs a yes from [Craft Launcher](https://github.com/storytold/craft-launcher)
+maintainers. Community apps are requested through
+[issues on that repository](https://github.com/storytold/craft-launcher/issues);
+no PCBCraft listing issue is open there yet. The decision is still open.
 No registration metadata is published until authorization is recorded here.
 
 ## Application id
@@ -44,17 +46,19 @@ MIME type `application/x-pcbcraft` covers `*.pcbcraft` project files.
 Library drops use `*.pcbcraft-lib` when MIME registration for libraries lands
 with issue #13.
 
-## Launch URL protocol (optional)
+## Launch URL protocol (optional, after authorization)
 
-If maintainers want a custom URL scheme, the handler accepts only
-`pcbcraft://open?path=...` with a local filesystem path.
-Parsing and refusal rules live in `apps/pcbcraft/src/launch_protocol.rs`.
-The handler must not pass `--control`, run scripts, or fetch remote URLs.
-Paths are bounded like `pcbcraft_io::load` (8 MiB cap and validation).
+If maintainers want a custom URL scheme, the handler should accept only
+`pcbcraft://open?path=...` with a local filesystem path after authorization.
+It must not pass `--control`, run scripts, or fetch remote URLs.
+Paths should use the same bounds and validation as `pcbcraft_io::load` (8 MiB cap).
+
+Refuse parent-directory traversal, remote URLs, unknown hosts or paths, extra
+query keys, and input over the load size cap.
 
 Paths that are not in `recent-designs.json` (`crates/engine/src/recents.rs`)
 should be shown to the user before open.
-Wiring the parser to the OS handler waits on authorization.
+No URL handler or parser ships in the tree until listing is authorized.
 
 ## Recent designs
 

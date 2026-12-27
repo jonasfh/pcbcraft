@@ -6,7 +6,6 @@
 //! # Dependencies
 //! - crates/engine/src/lib.rs
 //! - crates/mcp/src/lib.rs (`--control` bridge)
-//! - apps/pcbcraft/src/launch_protocol.rs
 //! - apps/pcbcraft/src/providers.rs
 
 // Release builds on Windows are a window program, so no console opens behind it.
@@ -17,14 +16,6 @@
 
 mod distributor_http;
 mod host;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "OS URL handler wiring waits on Craft Launcher authorization in issue 14"
-    )
-)]
-mod launch_protocol;
 // The transport behind the Library tab's Online source. Its background read and
 // cache purge helpers are for the settings page and are not called yet.
 #[allow(dead_code)]
