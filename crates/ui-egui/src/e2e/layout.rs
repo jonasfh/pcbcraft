@@ -505,12 +505,12 @@ fn a_newcomer_narrows_the_window_and_still_sees_the_whole_sample_schematic() -> 
     let ctx = egui::Context::default();
     let wide = Vec2::new(1280.0, 800.0);
     for _ in 0..3 {
-        frame_sized(&ctx, &mut app, wide, vec![]);
+        frame_at(&ctx, &mut app, wide, vec![], egui::Modifiers::NONE);
     }
     let zoom_before = app.schematic.zoom;
     let at = app.canvas_rect.center();
     for _ in 0..12 {
-        frame_sized(
+        frame_at(
             &ctx,
             &mut app,
             wide,
@@ -523,6 +523,7 @@ fn a_newcomer_narrows_the_window_and_still_sees_the_whole_sample_schematic() -> 
                     modifiers: egui::Modifiers::NONE,
                 },
             ],
+            egui::Modifiers::NONE,
         );
     }
     assert!(
@@ -532,9 +533,9 @@ fn a_newcomer_narrows_the_window_and_still_sees_the_whole_sample_schematic() -> 
         app.schematic.zoom
     );
     let narrow = Vec2::new(320.0, 640.0);
-    let mut out = frame_sized(&ctx, &mut app, narrow, vec![]);
+    let mut out = frame_at(&ctx, &mut app, narrow, vec![], egui::Modifiers::NONE);
     for _ in 0..2 {
-        out = frame_sized(&ctx, &mut app, narrow, vec![]);
+        out = frame_at(&ctx, &mut app, narrow, vec![], egui::Modifiers::NONE);
     }
     let spills = spilled_text(&out, narrow.x);
     assert!(
