@@ -129,6 +129,8 @@ pub(super) enum CanvasMenuKind {
     Pad(Id, String),
     Track(Id),
     Object(Id),
+    /// A corner of the shape being edited.
+    Corner,
 }
 
 /// World-space bounding box for a selected object.
@@ -1216,6 +1218,8 @@ impl App {
         self.paint_layer_shapes(&painter, rect, camera, &self.project);
         self.paint_outline_handles(&painter, rect, camera);
         self.paint_cutout_overlay(&painter, rect, camera, cursor);
+        self.shape_hover(&response, cursor, camera.zoom);
+        self.shape_keys(ui.ctx());
         if response.drag_started_by(egui::PointerButton::Primary)
             && matches!(
                 self.tool,
@@ -2085,6 +2089,9 @@ impl App {
             .map(|v| v.id)
     }
     fn canvas_menu_target(&self, pos: Point, zoom: f32) -> CanvasMenuKind {
+        if self.corner_at(pos, zoom) {
+            return CanvasMenuKind::Corner;
+        }
         if self.tab == Tab::Schematic
             && let Some(pin) = self.pick_pin(pos, zoom)
         {
@@ -2107,6 +2114,12 @@ impl App {
     fn open_canvas_menu(&mut self, screen: Pos2, pos: Point, zoom: f32) {
         let kind = self.canvas_menu_target(pos, zoom);
         match &kind {
+            // The corner is already picked; the selection stays as it is.
+            CanvasMenuKind::Corner => {
+                if self.selected.is_none() {
+                    self.try_pick_outline(pos, zoom);
+                }
+            }
             CanvasMenuKind::Empty => self.select(None),
             CanvasMenuKind::Pin(pin) => {
                 self.select(Some(pin.component));

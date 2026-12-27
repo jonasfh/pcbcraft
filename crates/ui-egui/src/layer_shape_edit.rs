@@ -212,6 +212,18 @@ impl App {
         }
     }
 
+    /// Move side `side` of the shape being edited by `delta`, as one step.
+    pub(crate) fn outline_move_side(&mut self, side: usize, delta: Point) {
+        let (points, arcs) = self.editing_shape();
+        match pcbcraft_doc::move_side(&points, &arcs, side, delta) {
+            Ok((points, arcs)) => {
+                let own = self.active_own_shape();
+                self.commit_shape(own, &points, &arcs);
+            }
+            Err(_) => self.message = t!("shape.side.crosses"),
+        }
+    }
+
     /// Move a corner of the shape being edited, keeping the radius of the arcs that touch it.
     pub(crate) fn shape_move_corner(&mut self, i: usize, at: Point) {
         let Some(layer) = self.active_own_shape() else {

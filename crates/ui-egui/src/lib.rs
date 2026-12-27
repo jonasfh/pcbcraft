@@ -3793,7 +3793,11 @@ impl App {
             KeyAction::ZoomToSelection => {
                 self.needs_zoom_selection = true;
             }
-            KeyAction::DeleteSelection => self.delete_selection(),
+            KeyAction::DeleteSelection => {
+                if !self.remove_picked_corner() {
+                    self.delete_selection();
+                }
+            }
             KeyAction::ReturnToSelect => {
                 self.cancel_schematic_gestures();
                 self.tool = Tool::Select;

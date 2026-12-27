@@ -84,6 +84,7 @@ pub use net_properties::{
 };
 pub use cutout::{CUTOUT_CHORD_ERROR, Cutout, CutoutShape, MAX_CUTOUT_POINTS};
 pub use outline::{
+    ShapeEdges, arc_after_move, move_side, remove_corner, side_offset,
     MIN_ARC_SAGITTA, VALIDATION_CHORD_ERROR, arc_chord_worst_error, arc_polyline, arc_sagitta,
     flatten_outline, outline_extent, segment_arc, validate_outline_arcs,
 };

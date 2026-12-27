@@ -17,6 +17,7 @@ use pcbcraft_doc::{
     flatten_outline, outline_area, outline_extent, outline_signed_area, segment_arc,
     validate_outline_arcs,
 };
+use pcbcraft_doc::arc_after_move;
 
 pub(super) fn commands() -> Vec<CommandSpec> {
     vec![
@@ -314,21 +315,6 @@ fn straighten(p: &mut Project, params: &Value) -> Result<Value, Error> {
         return Err(Error::Invalid(format!("segment {i} is already straight")));
     }
     commit(p, points, arcs)
-}
-
-/// The arc midpoint of `segment` once its corners moved from `before` to
-/// `after`: same radius and side, or none when the new chord is too long.
-pub(super) fn arc_after_move(
-    before: &[Point],
-    after: &[Point],
-    arcs: &[Option<Point>],
-    segment: usize,
-) -> Option<Point> {
-    let old_mid = (*arcs.get(segment)?)?;
-    let old = segment_arc(before, arcs, segment)?;
-    let next = (segment + 1) % before.len();
-    let left = is_left(before[segment], before[next], old_mid);
-    mid_for_radius(after[segment], after[next], old.radius, left).ok()
 }
 
 /// `board.outline_set_vertex`: move a vertex, keeping neighbouring arc radii.

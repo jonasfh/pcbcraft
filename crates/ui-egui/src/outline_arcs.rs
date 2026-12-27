@@ -14,11 +14,13 @@ pub(crate) enum OutlineHit {
     Segment(usize),
 }
 
-/// In-flight drag of a vertex or arc midpoint.
+/// In-flight drag of a vertex, an arc midpoint or a whole side.
 #[derive(Clone, Copy, Debug)]
 enum OutlineDrag {
     Vertex(usize),
     ArcMid(usize),
+    /// The side and where it was grabbed.
+    Side(usize, Point),
 }
 
 /// Selection, inspector drafts and drag state for outline editing.
@@ -34,6 +36,10 @@ pub(crate) struct OutlineUi {
     pub(crate) rect_w: f64,
     /// Height typed in that window, in millimetres.
     pub(crate) rect_h: f64,
+    /// The part last clicked or grabbed.
+    part: Option<OutlineHit>,
+    /// Typed distance for moving the picked side.
+    offset: f64,
     drag: Option<OutlineDrag>,
     drag_preview: Option<Point>,
 }
@@ -42,9 +48,32 @@ impl OutlineUi {
     pub(crate) fn clear_pick(&mut self) {
         self.segment = None;
         self.loaded = None;
+        self.part = None;
+    }
+
+    /// The picked corner, when a corner was picked.
+    pub(crate) fn corner(&self) -> Option<usize> {
+        match self.part {
+            Some(OutlineHit::Vertex(i)) if self.segment.is_some() => Some(i),
+            _ => None,
+        }
+    }
+
+    /// The picked side, when a side was picked.
+    pub(crate) fn side(&self) -> Option<usize> {
+        match self.part {
+            Some(OutlineHit::Segment(i)) if self.segment.is_some() => Some(i),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn cancel_drag(&mut self) {
+        self.drag = None;
+        self.drag_preview = None;
     }
 
     pub(crate) fn pick(&mut self, hit: OutlineHit, points: &[Point], arcs: &[Option<Point>]) {
+        self.part = Some(hit);
         self.segment = Some(match hit {
             OutlineHit::Vertex(i) | OutlineHit::ArcMid(i) | OutlineHit::Segment(i) => i,
         });
@@ -202,36 +231,41 @@ impl App {
                 painter.add(egui::Shape::line(edge, Stroke::new(2.5, accent)));
             }
         }
+        // Corners are squares; curve markers are round, filled once curved.
         #[allow(clippy::needless_range_loop)]
         for i in 0..n {
             let at = camera.screen(points[i], rect);
-            let r = if self.outline_ui.segment == Some(i) {
-                5.5
+            let size = if self.outline_ui.corner() == Some(i) {
+                11.0
             } else {
-                4.0
+                8.0
             };
-            painter.circle_filled(at, r, accent.gamma_multiply(0.35));
-            painter.circle_stroke(at, r, stroke);
+            let square = egui::Rect::from_center_size(at, egui::vec2(size, size));
+            painter.rect_filled(square, 1.0, accent);
         }
         for i in 0..n {
             let mid = arc_mid_display(points, arcs, i);
             let at = camera.screen(mid, rect);
-            let has_arc = arcs.get(i).and_then(|m| *m).is_some();
             let size = if self.outline_ui.segment == Some(i) {
                 6.0
             } else {
                 5.0
             };
-            if has_arc {
+            if arcs.get(i).and_then(|m| *m).is_some() {
                 painter.circle_filled(at, size, accent);
             } else {
-                painter.rect_filled(
-                    egui::Rect::from_center_size(at, egui::vec2(size, size)),
-                    1.0,
-                    accent.gamma_multiply(0.5),
-                );
+                painter.circle_stroke(at, size, stroke);
             }
-            painter.circle_stroke(at, size, stroke);
+        }
+        if let Some(OutlineDrag::Side(i, from)) = self.outline_ui.drag
+            && let Some(to) = self.outline_ui.drag_preview
+            && let Ok((moved, bent)) =
+                pcbcraft_doc::move_side(points, arcs, i, Point::new(to.x - from.x, to.y - from.y))
+        {
+            for side in 0..moved.len() {
+                let edge = edge_screen_points(&moved, &bent, side, camera, rect);
+                painter.add(egui::Shape::dashed_line(&edge, stroke, 4.0, 3.0));
+            }
         }
         if let Some(OutlineDrag::Vertex(i)) = self.outline_ui.drag {
             if let Some(preview) = self.outline_ui.drag_preview {
@@ -285,7 +319,8 @@ impl App {
             self.outline_ui.pick(hit, &points, &arcs);
             self.outline_ui.drag = Some(match hit {
                 OutlineHit::Vertex(i) => OutlineDrag::Vertex(i),
-                OutlineHit::ArcMid(i) | OutlineHit::Segment(i) => OutlineDrag::ArcMid(i),
+                OutlineHit::ArcMid(i) => OutlineDrag::ArcMid(i),
+                OutlineHit::Segment(i) => OutlineDrag::Side(i, crate::canvas::snap(grabbed)),
             });
             self.outline_ui.drag_preview = Some(crate::canvas::snap(pos));
         }
@@ -300,10 +335,30 @@ impl App {
             match drag {
                 OutlineDrag::Vertex(i) => self.shape_move_corner(i, at),
                 OutlineDrag::ArcMid(i) => self.shape_bend_edge(i, at),
+                OutlineDrag::Side(i, from) => {
+                    if from != at {
+                        self.outline_move_side(i, Point::new(at.x - from.x, at.y - from.y));
+                    }
+                }
             }
             let (points, arcs) = self.editing_shape();
             self.outline_ui.sync_radius_from_shape(&points, &arcs);
         }
+    }
+
+    /// The part of the outline under the pointer, for its cursor and tooltip.
+    pub(crate) fn outline_part_at(
+        &self,
+        pos: Point,
+        zoom: f32,
+    ) -> Option<crate::cutout_edit::CutoutHandle> {
+        use crate::cutout_edit::CutoutHandle;
+        let (points, arcs) = self.editing_shape();
+        pick_at(&points, &arcs, pos, zoom).map(|hit| match hit {
+            OutlineHit::Vertex(i) => CutoutHandle::Corner(i),
+            OutlineHit::ArcMid(i) => CutoutHandle::Curve(i),
+            OutlineHit::Segment(i) => CutoutHandle::Side(i),
+        })
     }
 
     pub(crate) fn try_pick_outline(&mut self, pos: Point, zoom: f32) -> bool {
@@ -332,6 +387,30 @@ impl App {
             return;
         }
         let curved = arcs.get(seg).and_then(|m| *m).is_some();
+        ui.label(crate::fonts::caption(t!("cutout.handles_hint")).color(self.muted()));
+        if self.outline_ui.side().is_some() {
+            ui.horizontal(|ui| {
+                ui.label(t!("shape.side.offset"));
+                ui.add(crate::number_entry::localized_active(
+                    egui::DragValue::new(&mut self.outline_ui.offset)
+                        .speed(0.1)
+                        .range(-1000.0..=1000.0)
+                        .suffix(format!(" {}", t!("unit.mm"))),
+                    3,
+                ))
+                .on_hover_text(t!("shape.side.offset.tip"))
+                .named("Side offset");
+                if ui
+                    .button(t!("shape.side.move"))
+                    .on_hover_text(t!("shape.side.move.tip"))
+                    .clicked()
+                    && let Some(delta) =
+                        pcbcraft_doc::side_offset(&points, seg, self.outline_ui.offset)
+                {
+                    self.outline_move_side(seg, delta);
+                }
+            });
+        }
         ui_kit::section::section(
             ui,
             "board-edge",

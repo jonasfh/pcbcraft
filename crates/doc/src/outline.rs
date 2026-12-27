@@ -176,6 +176,116 @@ pub fn validate_outline_arcs(points: &[Point], arcs: &[Option<Point>]) -> Result
     Ok(())
 }
 
+/// A closed shape as corners and arc midpoints.
+pub type ShapeEdges = (Vec<Point>, Vec<Option<Point>>);
+
+/// The midpoint of the arc of `segment` once its corners moved from `before`
+/// to `after`: same radius and side, or none when the new chord is too long.
+pub fn arc_after_move(
+    before: &[Point],
+    after: &[Point],
+    arcs: &[Option<Point>],
+    segment: usize,
+) -> Option<Point> {
+    let old_mid = (*arcs.get(segment)?)?;
+    let old = segment_arc(before, arcs, segment)?;
+    let next = (segment + 1) % before.len();
+    let (a, b) = (before[segment], before[next]);
+    let left = (b.x - a.x) * (old_mid.y - a.y) - (b.y - a.y) * (old_mid.x - a.x) > 0.0;
+    let (a, b) = (after[segment], after[next]);
+    let chord = a.distance(b);
+    if chord < 1e-6 || old.radius * 2.0 <= chord * (1.0 + 1e-9) {
+        return None;
+    }
+    let sagitta = old.radius - (old.radius * old.radius - chord * chord / 4.0).sqrt();
+    let sign = if left { 1.0 } else { -1.0 };
+    let (nx, ny) = (-(b.y - a.y) / chord, (b.x - a.x) / chord);
+    Some(Point::new(
+        (a.x + b.x) / 2.0 + nx * sagitta * sign,
+        (a.y + b.y) / 2.0 + ny * sagitta * sign,
+    ))
+}
+
+fn checked(points: Vec<Point>, mut arcs: Vec<Option<Point>>) -> Result<ShapeEdges, String> {
+    if arcs.iter().all(Option::is_none) {
+        arcs.clear();
+    }
+    if !polygon_is_simple(&flatten_outline(&points, &arcs, VALIDATION_CHORD_ERROR)) {
+        return Err("that would make the shape cross itself".into());
+    }
+    Ok((points, arcs))
+}
+
+/// Move side `side` (corner `side` to the next one) by `delta`. Both of its
+/// ends move, the two neighbouring sides stretch, the moved side keeps its
+/// curve and curved neighbours keep their radius where it still fits.
+pub fn move_side(
+    points: &[Point],
+    arcs: &[Option<Point>],
+    side: usize,
+    delta: Point,
+) -> Result<ShapeEdges, String> {
+    let n = points.len();
+    if n < 3 || side >= n {
+        return Err("the shape has no side with that number".into());
+    }
+    let mut arcs = arcs.to_vec();
+    arcs.resize(n, None);
+    let mut moved = points.to_vec();
+    moved[side] = moved[side].offset(delta);
+    moved[(side + 1) % n] = moved[(side + 1) % n].offset(delta);
+    for near in [(side + n - 1) % n, (side + 1) % n] {
+        if arcs[near].is_some() {
+            arcs[near] = arc_after_move(points, &moved, &arcs, near);
+        }
+    }
+    arcs[side] = arcs[side].map(|mid| mid.offset(delta));
+    checked(moved, arcs)
+}
+
+/// The move that takes side `side` straight outward by `offset` millimetres
+/// (inward when negative).
+pub fn side_offset(points: &[Point], side: usize, offset: f64) -> Option<Point> {
+    let a = *points.get(side)?;
+    let b = *points.get((side + 1) % points.len())?;
+    let chord = a.distance(b);
+    if chord < 1e-9 {
+        return None;
+    }
+    // A counter-clockwise ring has its outside on the right of each side.
+    let sign = if pcbcraft_geom::polygon_area(points) > 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
+    Some(Point::new(
+        (b.y - a.y) / chord * offset * sign,
+        -(b.x - a.x) / chord * offset * sign,
+    ))
+}
+
+/// Take out corner `corner`; its neighbours join with a straight side.
+pub fn remove_corner(
+    points: &[Point],
+    arcs: &[Option<Point>],
+    corner: usize,
+) -> Result<ShapeEdges, String> {
+    let n = points.len();
+    if corner >= n {
+        return Err("the shape has no corner with that number".into());
+    }
+    if n <= 3 {
+        return Err("a shape needs at least three corners".into());
+    }
+    let mut points = points.to_vec();
+    let mut arcs = arcs.to_vec();
+    arcs.resize(n, None);
+    arcs[(corner + n - 1) % n] = None;
+    points.remove(corner);
+    arcs.remove(corner);
+    checked(points, arcs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,6 +302,27 @@ mod tests {
     /// Arc midpoint of a quarter circle round the corner at (20, 0).
     fn bulged() -> Vec<Option<Point>> {
         vec![Some(Point::new(10.0, -2.0)), None, None, None]
+    }
+
+    #[test]
+    fn a_side_moves_with_both_its_ends_and_refuses_to_cross() -> Result<(), String> {
+        let (points, arcs) = move_side(&square(), &[], 1, Point::new(5.0, 0.0))?;
+        assert_eq!(points[1], Point::new(25.0, 0.0));
+        assert_eq!(points[2], Point::new(25.0, 20.0));
+        assert!(arcs.is_empty());
+        let out = side_offset(&square(), 1, 3.0).ok_or("no offset")?;
+        assert!((out.x - 3.0).abs() < 1e-9 && out.y.abs() < 1e-9, "{out:?}");
+        assert!(move_side(&square(), &[], 1, Point::new(-30.0, 30.0)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_corner_leaves_until_three_remain() -> Result<(), String> {
+        let (points, arcs) = remove_corner(&square(), &bulged(), 1)?;
+        assert_eq!(points.len(), 3);
+        assert!(arcs.is_empty(), "the arc on the joined side is gone");
+        assert!(remove_corner(&points, &arcs, 0).is_err());
+        Ok(())
     }
 
     #[test]

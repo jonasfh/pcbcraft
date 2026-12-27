@@ -85,6 +85,22 @@ pub(super) fn commands() -> Vec<CommandSpec> {
             input_schema: schema(json!({"id":id_schema(),"index":index}), &["id", "index"]),
         },
         CommandSpec {
+            id: "board.cutout.set_points",
+            description: "Replace the corners and arcs of a board cutout in one step",
+            input_schema: schema(
+                json!({"id":id_schema(),"points":points_schema(),"arcs":arcs_schema()}),
+                &["id", "points"],
+            ),
+        },
+        CommandSpec {
+            id: "graphic.set_points",
+            description: "Replace the corners of a drawn polygon in one step; it may not cross itself",
+            input_schema: schema(
+                json!({"id":id_schema(),"points":points_schema()}),
+                &["id", "points"],
+            ),
+        },
+        CommandSpec {
             id: "board.cutout.set_arc",
             description: "Bend one segment of a board cutout into an arc through a point, or make it straight again when no point is given",
             input_schema: schema(
@@ -169,6 +185,8 @@ pub(super) fn run(
         "board.cutout.insert_point" => insert_point(p, params),
         "board.cutout.remove_point" => remove_point(p, params),
         "board.cutout.set_arc" => set_arc(p, params),
+        "board.cutout.set_points" => set_points(p, params),
+        "graphic.set_points" => polygon_points(p, params),
         _ => return None,
     })
 }
@@ -486,7 +504,7 @@ fn set_point(p: &mut Project, params: &Value) -> Result<Value, Error> {
     let before = points.clone();
     points[a.index] = a.at;
     for segment in [(a.index + n - 1) % n, a.index] {
-        arcs[segment] = outline::arc_after_move(&before, &points, &arcs, segment);
+        arcs[segment] = pcbcraft_doc::arc_after_move(&before, &points, &arcs, segment);
     }
     store(p, a.id, points, arcs)
 }
@@ -524,6 +542,44 @@ fn set_arc(p: &mut Project, params: &Value) -> Result<Value, Error> {
     check_index(&points, a.segment)?;
     arcs[a.segment] = a.mid;
     store(p, a.id, points, arcs)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetPoints {
+    id: Id,
+    points: Vec<Point>,
+    #[serde(default)]
+    arcs: Vec<Option<Point>>,
+}
+
+fn set_points(p: &mut Project, params: &Value) -> Result<Value, Error> {
+    let a: SetPoints = parse(params)?;
+    find(p, a.id)?;
+    store(p, a.id, a.points, a.arcs)
+}
+
+fn polygon_points(p: &mut Project, params: &Value) -> Result<Value, Error> {
+    let a: SetPoints = parse(params)?;
+    if !a.arcs.is_empty() {
+        return Err(bad("a drawn polygon has straight sides"));
+    }
+    if !(3..=256).contains(&a.points.len()) || !a.points.iter().all(|q| q.valid()) {
+        return Err(bad("a drawn polygon needs 3 to 256 corners in range"));
+    }
+    if !pcbcraft_geom::polygon_is_simple(&a.points) {
+        return Err(bad("that would make the shape cross itself"));
+    }
+    if p.is_locked(a.id) {
+        return Err(bad("the object is locked"));
+    }
+    let graphic = p
+        .graphics
+        .iter_mut()
+        .find(|g| g.id == a.id && g.shape == "polygon")
+        .ok_or_else(missing)?;
+    graphic.points = a.points;
+    Ok(json!({"id":a.id}))
 }
 
 #[cfg(test)]

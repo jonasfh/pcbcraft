@@ -125,3 +125,63 @@ fn a_newcomer_turns_a_drawn_box_into_a_cutout() -> Result<(), String> {
     assert!(app.project.graphics.is_empty(), "the drawing became the cut");
     Ok(())
 }
+
+/// A rectangle cut-out from (10, 10) to (30, 22), selected with the Select tool.
+fn selected_box() -> Result<(egui::Context, App), String> {
+    let (ctx, mut app) = bare_board()?;
+    authoring::tests::tap(&ctx, &mut app, "Rectangle")?;
+    click_board(&ctx, &mut app, 10.0, 10.0);
+    click_board(&ctx, &mut app, 30.0, 22.0);
+    let id = app.project.board.cutouts.first().ok_or("a cut")?.id;
+    app.tool = Tool::Select;
+    app.select(Some(id));
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    Ok((ctx, app))
+}
+
+#[test]
+fn a_newcomer_moves_a_side_by_dragging_and_with_the_arrows() -> Result<(), String> {
+    let (ctx, mut app) = selected_box()?;
+    // Grab the right side away from its curve marker.
+    let from = screen_of(&app, Point::new(30.0, 13.0));
+    let to = screen_of(&app, Point::new(36.0, 13.0));
+    drag(&ctx, &mut app, from, to, Modifiers::NONE);
+    spans(&app, (10.0, 10.0), (36.0, 22.0))?;
+    key(&ctx, &mut app, egui::Key::ArrowRight);
+    let (_, hi) = only_extent(&app)?;
+    assert!((hi.x - 36.5).abs() < 1e-6, "one grid step: {hi:?}");
+    app.tool_call("undo", json!({}));
+    app.tool_call("undo", json!({}));
+    app.refresh();
+    spans(&app, (10.0, 10.0), (30.0, 22.0))
+}
+
+#[test]
+fn a_newcomer_removes_a_corner_with_delete_and_keeps_the_cutout() -> Result<(), String> {
+    let (ctx, mut app) = selected_box()?;
+    click_board(&ctx, &mut app, 30.0, 22.0);
+    key(&ctx, &mut app, egui::Key::Delete);
+    let cut = app.project.board.cutouts.first().ok_or("the cut stays")?;
+    assert_eq!(cut.edges().0.len(), 3, "{}", app.message);
+    click_board(&ctx, &mut app, 10.0, 10.0);
+    key(&ctx, &mut app, egui::Key::Delete);
+    let cut = app.project.board.cutouts.first().ok_or("the cut stays")?;
+    assert_eq!(cut.edges().0.len(), 3, "never below three: {}", app.message);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_deletes_a_board_corner() -> Result<(), String> {
+    let (ctx, mut app) = bare_board()?;
+    app.tool = Tool::Select;
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    click_board(&ctx, &mut app, 60.0, 40.0);
+    key(&ctx, &mut app, egui::Key::Delete);
+    assert_eq!(
+        app.project.board.outline.as_ref().map(Vec::len),
+        Some(3),
+        "{}",
+        app.message
+    );
+    Ok(())
+}
