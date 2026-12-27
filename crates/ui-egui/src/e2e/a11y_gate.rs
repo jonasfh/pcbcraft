@@ -222,7 +222,8 @@ pub(crate) fn each_screen(
     app.change_tab(Tab::Pcb);
     app.open_sheet(SheetTab::Findings);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    tap_id(&ctx, &mut app, "button:Run checks")?;
+    let run = super::audit::fold_label(&t!("sheet.run_checks"));
+    tap_id(&ctx, &mut app, &format!("button:{run}"))?;
     visit("Pcb, Findings sheet", &ctx, &mut app);
     let (ctx, mut app) = practice();
     setup(&mut app);

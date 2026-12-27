@@ -432,20 +432,21 @@ impl App {
                     .on_hover_text(t!("sheet.net_chip.tip"));
                 }
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 let has = !row.objects.is_empty();
                 use crate::ui_kit::button::{Size, ghost_button, secondary_button};
-                if ghost_button(
+                ui.add_space(ui.available_width().max(0.0));
+                if secondary_button(
                     ui,
                     None,
-                    &t!("sheet.mute"),
-                    &t!("sheet.mute.tip"),
+                    &t!("sheet.show"),
+                    &t!("sheet.show.tip"),
                     Size::Small,
                     has,
                 )
                 .clicked()
                 {
-                    self.mute_area(&row);
+                    self.show_finding(&row);
                 }
                 if ghost_button(
                     ui,
@@ -462,17 +463,17 @@ impl App {
                         json!({"code": row.code, "ids": row.objects.clone()}),
                     );
                 }
-                if secondary_button(
+                if ghost_button(
                     ui,
                     None,
-                    &t!("sheet.show"),
-                    &t!("sheet.show.tip"),
+                    &t!("sheet.mute"),
+                    &t!("sheet.mute.tip"),
                     Size::Small,
                     has,
                 )
                 .clicked()
                 {
-                    self.show_finding(&row);
+                    self.mute_area(&row);
                 }
             });
         }
