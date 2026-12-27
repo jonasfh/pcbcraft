@@ -574,3 +574,58 @@ fn a_newcomer_lets_the_app_arrange_the_unlocked_parts() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn a_latin_net_name_inside_a_pseudo_rtl_sentence_stays_in_order() -> Result<(), String> {
+    use crate::mixed_line;
+    use pcbcraft_text::{activate, Catalog, FIXTURE_RTL_TAG};
+    use std::sync::Arc;
+
+    let catalog = Arc::new(Catalog::for_language(FIXTURE_RTL_TAG));
+    activate(&catalog);
+    let ctx = egui::Context::default();
+    theme::apply(&ctx, &theme::Tokens::DARK);
+    crate::fonts::install(&ctx);
+    let mut pieces = Vec::new();
+    for _ in 0..2 {
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(640.0, 120.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                mixed_line::show(
+                    ui,
+                    &catalog,
+                    "mixed_line.net_sentence",
+                    &[("name", "SCL_NET_1")],
+                );
+            },
+        );
+        out.textures_delta.clear();
+        for shape in &out.shapes {
+            if let egui::Shape::Text(t) = &shape.shape {
+                pieces.push((t.pos.x, t.galley.text().to_owned()));
+            }
+        }
+        pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if pieces.iter().any(|(_, text)| text == "SCL_NET_1") {
+            break;
+        }
+        pieces.clear();
+    }
+    let net = pieces
+        .iter()
+        .find(|(_, text)| *text == "SCL_NET_1")
+        .map(|(_, text)| text.as_str())
+        .ok_or("the net name should appear as its own label")?;
+    assert_eq!(net, "SCL_NET_1", "Latin characters stay in order");
+    assert!(
+        pieces.first().is_some_and(|(_, t)| t.contains("teN")),
+        "pseudo RTL text anchors on the left while the sentence reads right to left: {pieces:?}"
+    );
+    Ok(())
+}

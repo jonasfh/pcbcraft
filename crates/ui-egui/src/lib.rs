@@ -72,6 +72,7 @@ mod library_quality;
 mod library_rank;
 mod library_workspace;
 mod minimap;
+mod mixed_line;
 mod model_transform;
 mod modifier_ui;
 mod motion;
