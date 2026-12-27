@@ -222,7 +222,7 @@ impl App {
                         );
                         ui.label(fonts::strong(&status).color(tokens.text));
                     });
-                    ui.label(fonts::caption(&t!("analyze.eye.status.tip")).color(tokens.muted));
+                    ui.label(fonts::caption(t!("analyze.eye.status.tip")).color(tokens.muted));
                 }
             },
         );
