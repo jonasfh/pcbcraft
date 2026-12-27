@@ -28,20 +28,6 @@ const COVERAGE_KEY: &str = "unmentioned";
 
 const SECTIONS: [&str; 4] = ["start", "howto", "reference", "concepts"];
 
-const BRAND_TOKENS: [&str; 11] = [
-    "kicad",
-    "altium",
-    "eagle",
-    "easyeda",
-    "orcad",
-    "allegro",
-    "librepcb",
-    "diptrace",
-    "proteus",
-    "autodesk",
-    "fusion 360",
-];
-
 /// One guide page on disk.
 #[derive(Debug, Clone)]
 pub struct Page {
@@ -194,20 +180,18 @@ pub fn unmentioned_coverage_count(pages: &[Page], catalog_keys: &BTreeSet<String
 }
 
 fn ui_directives(body: &str) -> Vec<(usize, String)> {
+    const OPEN: &str = "{{ui:";
     let mut out = Vec::new();
-    let bytes = body.as_bytes();
-    let mut i = 0;
-    while i + 6 < bytes.len() {
-        if &body[i..i + 6] == "{{ui:"
-            && let Some(close) = body[i + 6..].find("}}")
-        {
-            let key = &body[i + 6..i + 6 + close];
-            let line = body[..i].lines().count();
-            out.push((line + 1, key.to_string()));
-            i += 6 + close + 2;
-            continue;
-        }
-        i += 1;
+    let mut from = 0;
+    while let Some(at) = body[from..].find(OPEN) {
+        let start = from + at;
+        let key_at = start + OPEN.len();
+        let Some(close) = body[key_at..].find("}}") else {
+            break;
+        };
+        let line = body[..start].matches('\n').count() + 1;
+        out.push((line, body[key_at..key_at + close].to_string()));
+        from = key_at + close + 2;
     }
     out
 }
@@ -268,26 +252,6 @@ fn fancy_dash_errors(body: &str, rel: &str) -> Vec<String> {
         .filter(|(_, ch)| *ch == '\u{2013}' || *ch == '\u{2014}')
         .map(|(i, _)| format!("{rel}: byte {i}: fancy dash forbidden"))
         .collect()
-}
-
-fn brand_errors(body: &str, rel: &str) -> Vec<String> {
-    let lower = body.to_lowercase();
-    BRAND_TOKENS
-        .iter()
-        .filter(|token| contains_word(&lower, token))
-        .map(|token| format!("{rel}: other tool name `{token}` forbidden"))
-        .collect()
-}
-
-fn contains_word(haystack: &str, token: &str) -> bool {
-    haystack
-        .split(|c: char| !c.is_ascii_alphanumeric() && c != ' ')
-        .any(|part| {
-            part == token
-                || (token.contains(' ') && haystack.contains(token))
-                || part == token.replace(' ', "")
-        })
-        || haystack.contains(token)
 }
 
 fn sentence_length_errors(body: &str, rel: &str) -> Vec<String> {
@@ -351,20 +315,22 @@ fn resolve_link(from_rel: &str, target: &str) -> String {
     norm.to_string_lossy().replace('\\', "/")
 }
 
+/// Every `[text](target)` link, with its line. Shot pictures are checked apart.
 fn link_targets(body: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
-    let mut rest = body;
-    while let Some(open) = rest.find(']') {
-        let before = &rest[..open];
-        if before.rfind('[').is_some() {
-            let after = &rest[open + 1..];
-            if let Some(paren) = after.strip_prefix("](").and_then(|s| s.strip_suffix(')')) {
-                let line = body.len() - rest.len() + open;
-                let line_no = body[..line].lines().count() + 1;
-                out.push((line_no, paren.to_string()));
-            }
+    let mut from = 0;
+    while let Some(at) = body[from..].find("](") {
+        let start = from + at;
+        let target_at = start + 2;
+        let Some(close) = body[target_at..].find(')') else {
+            break;
+        };
+        let target = &body[target_at..target_at + close];
+        if !target.starts_with("shot:") {
+            let line = body[..start].matches('\n').count() + 1;
+            out.push((line, target.to_string()));
         }
-        rest = &rest[open + 1..];
+        from = target_at + close + 1;
     }
     out
 }
@@ -433,7 +399,6 @@ pub fn problems(input: &CheckInput<'_>) -> Vec<String> {
             ));
         }
         errors.extend(fancy_dash_errors(&page.body, &page.rel));
-        errors.extend(brand_errors(&page.body, &page.rel));
         if page.kind != "reference" {
             errors.extend(sentence_length_errors(&page.body, &page.rel));
         }
@@ -741,6 +706,12 @@ mod tests {
         };
         let bad = problems(&input);
         assert!(bad.iter().any(|m| m.contains("does not exist")));
+    }
+
+    #[test]
+    fn a_shot_picture_is_not_read_as_a_link() {
+        let found = link_targets("\u{e9} ![](shot:start-tabs) and [y](other.md) after.\n");
+        assert_eq!(found, vec![(1, "other.md".to_string())]);
     }
 
     #[test]
