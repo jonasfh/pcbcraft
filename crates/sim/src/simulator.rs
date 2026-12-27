@@ -54,6 +54,9 @@ pub struct Point {
 }
 
 /// Solves circuits.
+///
+/// # Implementations
+/// - crates/sim/src/dune.rs
 pub trait Simulator {
     /// The DC operating point with every source at its DC value.
     fn operating_point(&self, net: &Netlist) -> Result<Solution, SimError>;
@@ -71,6 +74,9 @@ pub trait Simulator {
 }
 
 /// A transient held open between calls.
+///
+/// # Implementations
+/// - crates/sim/src/dune.rs
 pub trait Transient {
     /// Picoseconds reached.
     fn time_ps(&self) -> u64;

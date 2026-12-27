@@ -291,7 +291,7 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 diff -ruN a/src/stepper.rs b/src/stepper.rs
 --- a/src/stepper.rs
 +++ b/src/stepper.rs
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,158 @@
 +//! A transient that runs as far as it is told, takes a changed source
 +//! at the time reached, and continues.
 +
@@ -404,7 +404,9 @@ diff -ruN a/src/stepper.rs b/src/stepper.rs
 +        if self.engine.hold_source(&name.to_ascii_lowercase(), value)? {
 +            Ok(())
 +        } else {
-+            Err(Error::Build(format!("`{name}` is not an independent source")))
++            Err(Error::Build(format!(
++                "`{name}` is not an independent source"
++            )))
 +        }
 +    }
 +
