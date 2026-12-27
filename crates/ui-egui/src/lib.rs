@@ -110,6 +110,8 @@ mod sheet_lit;
 mod sheet_rows;
 mod sheet_shape_tool;
 mod sheet_text_tool;
+#[cfg(feature = "shots")]
+mod shots;
 mod showcase;
 mod sources;
 mod sourcing_panel;
@@ -120,8 +122,6 @@ mod sync_notice;
 mod target_size;
 mod targets;
 pub mod theme;
-#[cfg(feature = "shots")]
-mod shots;
 mod tool_modifiers;
 mod toolbar;
 mod tour;
@@ -9086,7 +9086,7 @@ mod tests {
             "sync moved into the Edit menu"
         );
         let fit = app
-            .icon_rects
+            .icon_rects()
             .get("canvas-fit")
             .copied()
             .ok_or("a floating Fit icon sits in the work area")?;
@@ -9100,7 +9100,7 @@ mod tests {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         let handle = app
-            .icon_rects
+            .icon_rects()
             .get("handle-rotate")
             .copied()
             .ok_or("a selected part grows a Rotate handle beside it")?;

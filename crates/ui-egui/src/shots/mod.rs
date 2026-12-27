@@ -36,10 +36,7 @@ static LAST_RENDERER_ID: Mutex<Option<RendererId>> = Mutex::new(None);
 
 /// The renderer id stored by the latest `render_shot`, if any.
 pub fn last_renderer_id() -> Option<RendererId> {
-    LAST_RENDERER_ID
-        .lock()
-        .ok()
-        .and_then(|guard| guard.clone())
+    LAST_RENDERER_ID.lock().ok().and_then(|guard| guard.clone())
 }
 
 fn store_renderer(id: RendererId) {
@@ -50,16 +47,16 @@ fn store_renderer(id: RendererId) {
 
 fn record_renderer_from_fresh_state() -> Result<egui_kittest::wgpu::WgpuTestRenderer, String> {
     let setup = egui_kittest::wgpu::default_wgpu_setup();
-    let state = egui_kittest::wgpu::create_render_state(
-        setup,
-        egui_wgpu::RendererOptions::PREDICTABLE,
-    );
+    let state =
+        egui_kittest::wgpu::create_render_state(setup, egui_wgpu::RendererOptions::PREDICTABLE);
     let info = state.adapter.get_info();
     store_renderer(RendererId {
         adapter: info.name,
         driver: info.driver,
     });
-    Ok(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(state))
+    Ok(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(
+        state,
+    ))
 }
 
 /// Build the app with an isolated settings folder and stable defaults for shot scripts.
@@ -79,11 +76,7 @@ pub fn shot_app() -> Result<(App, std::path::PathBuf), String> {
 /// # Rules
 /// - Steps with a fixed dt of 1/60 s; fails after 120 frames without a matching pair.
 /// - Keeps texture deltas through the harness (unlike headless story `frame`).
-pub fn render_shot(
-    app: &mut App,
-    size: Vec2,
-    pixels_per_point: f32,
-) -> Result<RgbaImage, String> {
+pub fn render_shot(app: &mut App, size: Vec2, pixels_per_point: f32) -> Result<RgbaImage, String> {
     let renderer = record_renderer_from_fresh_state()?;
     let mut harness = Harness::builder()
         .renderer(renderer)
@@ -106,7 +99,10 @@ pub fn render_shot(
     for _ in 0..SETTLE_CAP {
         harness.step();
         let image = harness.render()?;
-        if previous.as_ref().is_some_and(|prev| prev.as_raw() == image.as_raw()) {
+        if previous
+            .as_ref()
+            .is_some_and(|prev| prev.as_raw() == image.as_raw())
+        {
             return Ok(image);
         }
         previous = Some(image);
@@ -181,7 +177,11 @@ mod tests {
         std::env::set_var("XDG_CONFIG_HOME", &config_parent);
         let run = (|| {
             let (mut app, temp_config) = shot_app()?;
-            if app.user_config().folder().is_some_and(|p| p.starts_with(&config_parent)) {
+            if app
+                .user_config()
+                .folder()
+                .is_some_and(|p| p.starts_with(&config_parent))
+            {
                 return Err("shot app must not use the probed user config folder".into());
             }
             let _image = render_shot(&mut app, SHOT_SIZE, 1.0)?;

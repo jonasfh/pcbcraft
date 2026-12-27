@@ -332,7 +332,10 @@ fn test() -> Result<(), String> {
 
 /// Headless GPU shot harness tests (`pcbcraft-ui-egui` with feature `shots`).
 fn shots_tests() -> Result<(), String> {
-    let pinned = [("SOURCE_DATE_EPOCH", "1700000000"), ("WGPU_BACKEND", "vulkan")];
+    let pinned = [
+        ("SOURCE_DATE_EPOCH", "1700000000"),
+        ("WGPU_BACKEND", "vulkan"),
+    ];
     run_env(
         "cargo",
         &[
