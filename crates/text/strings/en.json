@@ -5219,6 +5219,7 @@
   "laser.rivet.barrel": "Barrel",
   "laser.rivet.length": "Length",
   "laser.rivet.head": "Head (0 = unknown)",
+  "laser.rivet.pad": "Via pad",
   "laser.rivet.add": "Add rivet size",
   "laser.rivet.add.tip": "Add a size you have, then enter what you measure",
   "laser.settings": "Operation settings",

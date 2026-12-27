@@ -312,13 +312,14 @@ impl App {
             .flatten();
         next.laser.via_rivet = picked;
         egui::Grid::new("laser-rivet-grid")
-            .num_columns(4)
+            .num_columns(5)
             .spacing([8.0, 4.0])
             .show(ui, |ui| {
                 ui.label(t!("laser.rivet.size"));
                 ui.label(t!("laser.rivet.barrel"));
                 ui.label(t!("laser.rivet.length"));
                 ui.label(t!("laser.rivet.head"));
+                ui.label(t!("laser.rivet.pad"));
                 ui.end_row();
                 for r in &mut next.laser.rivet {
                     ui.label(&r.name);
@@ -337,6 +338,11 @@ impl App {
                     let range = ("mm", 0.0, 20.0, 0.1, 2);
                     if let Some(v) = number(ui, salt, head, range, &r.name, &tip) {
                         r.head_mm = (v > 0.0).then_some(v);
+                    }
+                    let salt = ("rivet-pad", r.name.clone());
+                    let pad = r.pad_mm.unwrap_or(r.barrel_mm * 2.0);
+                    if let Some(v) = number(ui, salt, pad, mm, &r.name, &tip) {
+                        r.pad_mm = Some(v);
                     }
                     ui.end_row();
                 }
@@ -357,6 +363,7 @@ impl App {
                 barrel_mm: 1.0,
                 length_mm: 3.0,
                 head_mm: None,
+                pad_mm: None,
             });
         }
     }

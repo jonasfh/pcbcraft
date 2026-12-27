@@ -10036,14 +10036,15 @@ pub(crate) fn class_width(p: &Project, net: Id) -> f64 {
 }
 fn class_via_size(p: &Project, net: Id) -> Result<(f64, f64), Error> {
     let class = p.net_class(net);
+    let (default_diameter, default_drill) = p.rivet_via_size().unwrap_or((0.8, 0.4));
     let diameter = class
         .and_then(|c| c.via_diameter)
         .filter(|d| d.is_finite() && *d > 0.0 && *d <= 100.0)
-        .unwrap_or(0.8);
+        .unwrap_or(default_diameter);
     let drill = class
         .and_then(|c| c.via_drill)
         .filter(|d| d.is_finite() && *d >= 0.0)
-        .unwrap_or(0.4);
+        .unwrap_or(default_drill);
     if drill >= diameter {
         return Err(Error::Invalid(
             "via drill must be smaller than its pad".into(),
@@ -19239,6 +19240,7 @@ fn run_command_part_13(
             let diameter = a
                 .diameter
                 .or_else(|| class.and_then(|c| c.via_diameter))
+                .or_else(|| p.rivet_via_size().map(|(diameter, _)| diameter))
                 .ok_or_else(|| {
                     Error::Invalid(
                         "give a via diameter or classify the net with a default via size".into(),
@@ -19247,6 +19249,7 @@ fn run_command_part_13(
             let drill = a
                 .drill
                 .or_else(|| class.and_then(|c| c.via_drill))
+                .or_else(|| p.rivet_via_size().map(|(_, drill)| drill))
                 .unwrap_or(0.0);
             if !diameter.is_finite() || diameter <= 0.0 || diameter > 100.0 {
                 return Err(Error::Invalid("via diameter must be within 0–100mm".into()));
@@ -47509,6 +47512,21 @@ mod tests {
             None,
         );
         assert!(err.is_err(), "export must refuse an oversize board");
+        Ok(())
+    }
+
+    #[test]
+    fn a_rivet_laser_on_the_design_sizes_new_vias() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
+        let net = s.project.nets.first().map(|n| n.id).ok_or_else(missing)?;
+        s.execute(
+            "via.place",
+            json!({"net": net, "position": {"x": 5.0, "y": 5.0}}),
+            None,
+        )?;
+        let via = s.project.board.vias.last().ok_or_else(missing)?;
+        assert_eq!((via.diameter, via.drill), (1.8, 0.95));
         Ok(())
     }
 

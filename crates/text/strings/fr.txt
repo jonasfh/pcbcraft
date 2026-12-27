@@ -5247,6 +5247,7 @@ laser.rivet.size = Taille
 laser.rivet.barrel = Fût
 laser.rivet.length = Longueur
 laser.rivet.head = Tête (0 = inconnue)
+laser.rivet.pad = Pastille de via
 laser.rivet.add = Ajouter une taille de rivet
 laser.rivet.add.tip = Ajouter une taille disponible puis saisir ses mesures
 laser.settings = Réglages par opération

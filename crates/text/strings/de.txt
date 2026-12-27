@@ -5247,6 +5247,7 @@ laser.rivet.size = Größe
 laser.rivet.barrel = Schaft
 laser.rivet.length = Länge
 laser.rivet.head = Kopf (0 = unbekannt)
+laser.rivet.pad = Via-Pad
 laser.rivet.add = Nietgröße hinzufügen
 laser.rivet.add.tip = Eine vorhandene Größe hinzufügen und die Maße eintragen
 laser.settings = Einstellungen je Arbeitsgang

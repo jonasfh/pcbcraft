@@ -132,6 +132,10 @@ pub struct ViaRivet {
     /// Diameter of the flange that sits on the pad; absent until measured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub head_mm: Option<f64>,
+    /// Via pad diameter new vias take for this rivet; twice the barrel when
+    /// absent. Provisional until the head is measured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pad_mm: Option<f64>,
 }
 
 /// Hole clearance over the rivet barrel when the machine states none. A default
@@ -717,6 +721,32 @@ pub struct MachineBasedOn {
     pub version: u32,
 }
 
+impl crate::Project {
+    /// Pad diameter and drill new vias take when the design carries a laser
+    /// that joins its sides with a picked rivet. A net class overrides each.
+    ///
+    /// # Rules
+    /// - Without such a machine this is `None` and other processes keep their
+    ///   own defaults.
+    pub fn rivet_via_size(&self) -> Option<(f64, f64)> {
+        let laser = self
+            .machine_profiles
+            .iter()
+            .find(|m| m.kind == "laser_galvo" && m.laser.via_rivet.is_some())
+            .map(|m| &m.laser)?;
+        let rivet = laser
+            .rivet
+            .iter()
+            .find(|r| Some(&r.name) == laser.via_rivet.as_ref())?;
+        let drill = rivet.barrel_mm
+            + laser
+                .rivet_clearance_mm
+                .unwrap_or(DEFAULT_RIVET_CLEARANCE_MM);
+        let diameter = rivet.pad_mm.unwrap_or(rivet.barrel_mm * 2.0);
+        Some((diameter.max(drill + 0.1), drill))
+    }
+}
+
 impl LaserSection {
     fn is_empty(&self) -> bool {
         self.operation.is_empty()
@@ -951,6 +981,7 @@ impl MachineProfile {
                 || !size(r.length_mm)
                 || r.head_mm
                     .is_some_and(|head| !size(head) || head <= r.barrel_mm)
+                || r.pad_mm.is_some_and(|pad| !size(pad) || pad <= r.barrel_mm)
             {
                 return Err("rivet sizes need a name, a barrel and length up to 20 mm, and a head wider than the barrel".into());
             }

@@ -1108,10 +1108,9 @@ mod tests {
         crate::builtin_machine_profile("commarker-b6-mopa")
     }
 
-    /// The machine with the small rivet picked and its head measured.
+    /// The preset, which picks the small rivet, with its head measured.
     fn riveting() -> Result<MachineProfile, String> {
         let mut m = machine()?;
-        m.laser.via_rivet = Some("M0.9x2.5".into());
         for r in &mut m.laser.rivet {
             r.head_mm = Some(r.barrel_mm + 0.6);
         }
@@ -1263,7 +1262,9 @@ mod tests {
 
     #[test]
     fn vias_are_drilled_and_checked_for_the_rivet() -> Result<(), String> {
-        let plain = fiber_laser_package(&two_sided(), &machine()?, &FiberLaserOptions::default())?;
+        let mut unpicked = machine()?;
+        unpicked.laser.via_rivet = None;
+        let plain = fiber_laser_package(&two_sided(), &unpicked, &FiberLaserOptions::default())?;
         assert!(plain.checks.is_empty());
         assert!(file(&plain, "laser-notes.txt")?.contains("no rivet is picked"));
         let package =
@@ -1282,6 +1283,15 @@ mod tests {
         thick.board.thickness = 2.4;
         let package = fiber_laser_package(&thick, &riveting()?, &FiberLaserOptions::default())?;
         assert!(package.checks.iter().any(|c| c.contains("flaring needs")));
+        Ok(())
+    }
+
+    #[test]
+    fn a_design_with_this_laser_takes_the_rivet_via_size() -> Result<(), String> {
+        let mut p = two_sided();
+        assert_eq!(p.rivet_via_size(), None);
+        p.machine_profiles.push(machine()?);
+        assert_eq!(p.rivet_via_size(), Some((1.8, 0.95)));
         Ok(())
     }
 

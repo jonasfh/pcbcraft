@@ -5318,6 +5318,7 @@ laser.rivet.size = Tamaño
 laser.rivet.barrel = Cuerpo
 laser.rivet.length = Longitud
 laser.rivet.head = Cabeza (0 = desconocida)
+laser.rivet.pad = Pad de vía
 laser.rivet.add = Añadir tamaño de remache
 laser.rivet.add.tip = Añadir un tamaño que tengas y anotar sus medidas
 laser.settings = Ajustes por operación

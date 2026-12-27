@@ -28,6 +28,8 @@ field_y_mm = 150.0
 source_watts = 60.0
 wavelength_nm = 1064.0
 lens_options_mm = [150.0]
+# The smallest rivet on hand. Vias on a design with this laser take its size.
+via_rivet = "M0.9x2.5"
 frequency_khz_min = 1.0
 frequency_khz_max = 4000.0
 pulse_width_ns_min = 2.0
@@ -39,6 +41,8 @@ pulse_width_ns_max = 350.0
 name = "M0.9x2.5"
 barrel_mm = 0.9
 length_mm = 2.5
+# Provisional via pad for soldering this rivet, not a measurement.
+pad_mm = 1.8
 
 [[laser.rivet]]
 name = "M1.7x5"
