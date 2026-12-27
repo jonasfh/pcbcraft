@@ -149,7 +149,7 @@ impl App {
 
     fn sheet_tab_strip(&mut self, ui: &mut egui::Ui, count: Counts, open: bool, current: SheetTab) {
         use crate::ui_kit::{
-            button::{Size, icon_button, secondary_button},
+            button::{Size, icon_button},
             chip::BadgeKind,
             icons as kit_icons,
             tab_bar::{TabItem, TabSize, tab_bar},
@@ -175,8 +175,11 @@ impl App {
             })
             .collect();
         let mut index = labels.iter().position(|(t, ..)| *t == current).unwrap_or(0);
+        let findings_header = open && current == SheetTab::Findings;
+        // At 320 points the run and filter controls move to a second row so the tab labels fit.
+        let narrow = findings_header && ui.available_width() < 480.0;
         // The tab bar takes the width left after the buttons at the right.
-        let right_w = if open && current == SheetTab::Findings {
+        let right_w = if findings_header && !narrow {
             300.0
         } else {
             40.0
@@ -188,8 +191,8 @@ impl App {
             .map(|t| tour::anchor::region_tab_id(ws, t.id))
             .collect();
         let region_refs: Vec<&str> = region_ids.iter().map(String::as_str).collect();
-        let response = ui
-            .allocate_ui(egui::vec2(bar_w, TabSize::Sheet.height()), |ui| {
+        let paint_tabs = |ui: &mut egui::Ui| {
+            ui.allocate_ui(egui::vec2(bar_w, TabSize::Sheet.height()), |ui| {
                 tab_bar(
                     ui,
                     "bottom-sheet-tabs",
@@ -199,13 +202,9 @@ impl App {
                     Some(&region_refs),
                 )
             })
-            .inner;
-        if response.changed()
-            && let Some((tab, ..)) = labels.get(index)
-        {
-            self.open_sheet(*tab);
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            .inner
+        };
+        let collapse_clicked = |ui: &mut egui::Ui| {
             let (icon, name, tip) = if open {
                 (
                     kit_icons::CHEVRON_DOWN,
@@ -219,52 +218,89 @@ impl App {
                     t!("sheet.expand.tip"),
                 )
             };
-            if icon_button(ui, icon, &name, &tip, Size::Normal, true).clicked() {
-                self.region().bottom_open = !open;
-            }
-            if open && current == SheetTab::Findings {
-                let run = t!("sheet.run_checks");
-                if secondary_button(
-                    ui,
-                    None,
-                    &run,
-                    &t!("sheet.run_checks.tip"),
-                    Size::Normal,
-                    true,
-                )
-                .clicked()
-                {
-                    // Checks are recomputed from the session whenever its
-                    // revision differs from ours, so a mismatch forces a rerun.
-                    self.revision = self.revision.wrapping_add(1);
-                    self.message = t!("sheet.checks_ran");
+            icon_button(ui, icon, &name, &tip, Size::Normal, true).clicked()
+        };
+        let response = if narrow {
+            let mut tab_response = None;
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    tab_response = Some(paint_tabs(ui));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if collapse_clicked(ui) {
+                            self.region().bottom_open = !open;
+                        }
+                    });
+                });
+                ui.horizontal(|ui| {
+                    self.sheet_findings_toolbar(
+                        ui,
+                        (ui.available_width() * 0.55).clamp(96.0, 160.0),
+                    );
+                });
+            });
+            tab_response.unwrap_or_else(|| paint_tabs(ui))
+        } else {
+            let tab_response = paint_tabs(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if collapse_clicked(ui) {
+                    self.region().bottom_open = !open;
                 }
-                let options = [
-                    SeverityFilter::All,
-                    SeverityFilter::Errors,
-                    SeverityFilter::Warnings,
-                    SeverityFilter::Notes,
-                ];
-                let labels: Vec<String> = options.iter().map(|f| Self::filter_label(*f)).collect();
-                let names: Vec<&str> = labels.iter().map(String::as_str).collect();
-                let mut idx = options
-                    .iter()
-                    .position(|f| *f == self.sheet.filter)
-                    .unwrap_or(0);
-                crate::ui_kit::select::select(
-                    ui,
-                    "sheet-severity",
-                    &mut idx,
-                    &names,
-                    &t!("sheet.filter.name"),
-                    &t!("sheet.filter.tip"),
-                    140.0,
-                );
-                if let Some(f) = options.get(idx) {
-                    self.sheet.filter = *f;
+                if findings_header {
+                    self.sheet_findings_toolbar(ui, 140.0);
                 }
-            }
-        });
+            });
+            tab_response
+        };
+        if response.changed()
+            && let Some((tab, ..)) = labels.get(index)
+        {
+            self.open_sheet(*tab);
+        }
+    }
+
+    /// Run checks and the severity filter on the Findings tab header.
+    fn sheet_findings_toolbar(&mut self, ui: &mut egui::Ui, filter_width: f32) {
+        use crate::ui_kit::button::{Size, secondary_button};
+        let run = t!("sheet.run_checks");
+        if secondary_button(
+            ui,
+            None,
+            &run,
+            &t!("sheet.run_checks.tip"),
+            Size::Normal,
+            true,
+        )
+        .clicked()
+        {
+            // Checks are recomputed from the session whenever its
+            // revision differs from ours, so a mismatch forces a rerun.
+            self.revision = self.revision.wrapping_add(1);
+            self.message = t!("sheet.checks_ran");
+        }
+        let options = [
+            SeverityFilter::All,
+            SeverityFilter::Errors,
+            SeverityFilter::Warnings,
+            SeverityFilter::Notes,
+        ];
+        let labels: Vec<String> = options.iter().map(|f| Self::filter_label(*f)).collect();
+        let names: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let mut idx = options
+            .iter()
+            .position(|f| *f == self.sheet.filter)
+            .unwrap_or(0);
+        crate::ui_kit::select::select(
+            ui,
+            "sheet-severity",
+            &mut idx,
+            &names,
+            &t!("sheet.filter.name"),
+            &t!("sheet.filter.tip"),
+            filter_width,
+        );
+        if let Some(f) = options.get(idx) {
+            self.sheet.filter = *f;
+        }
     }
 
     fn filter_label(f: SeverityFilter) -> String {
