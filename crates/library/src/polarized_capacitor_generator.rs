@@ -277,7 +277,6 @@ fn apply_positive_mark(
         .ok_or_else(|| "footprint is missing the positive pad".to_string())?;
     let (cx, cy) = (pad.position.x, pad.position.y);
     let half_w = pad.size.x / 2.0;
-    let half_h = pad.size.y / 2.0;
     let mark_x = if cx >= 0.0 {
         cx + half_w + 0.35
     } else {
