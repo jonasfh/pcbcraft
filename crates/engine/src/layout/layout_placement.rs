@@ -198,7 +198,7 @@ fn decoupling_anchor(p: &Project, satellite: Id, anchor: Option<Id>) -> Result<A
             .find(|c| c.id != satellite && supply_pin(p, sat, c).is_some())
             .ok_or_else(|| {
                 Error::Invalid(format!(
-                    "no integrated circuit power pin is on the supply net of {}",
+                    "no part has a power input pin on the supply net of {}",
                     sat.reference
                 ))
             })?,
