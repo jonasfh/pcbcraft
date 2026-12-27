@@ -230,7 +230,7 @@ fn a_newcomer_opens_a_dropped_design_after_closing_compare_while_waiting() -> Re
     authoring::tests::tap(&ctx, &mut app, "Compare with another design\u{2026}")?;
     authoring::tests::tap(&ctx, &mut app, "Choose baseline file\u{2026}")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    app.compare_open = false;
+    authoring::tests::tap(&ctx, &mut app, "Stop comparing")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     host.host
         .borrow_mut()

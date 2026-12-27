@@ -125,6 +125,12 @@ impl App {
     /// Per frame: collect a picked or dropped file from the host and open it.
     pub(crate) fn webfs_frame(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
+        if !self.compare_open
+            && matches!(self.webfs.purpose, Purpose::Baseline)
+            && self.webfs.until.is_some()
+        {
+            self.webfs_clear_pick_wait();
+        }
         if std::mem::take(&mut self.webfs.requested) {
             self.webfs.until = Some(now + PICK_WAIT_SECONDS);
         }
