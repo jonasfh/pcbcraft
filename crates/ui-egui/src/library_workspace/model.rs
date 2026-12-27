@@ -426,6 +426,7 @@ impl App {
                         self.libws.model_rev += 1;
                     }
                     if let Some(m) = model.as_ref()
+                        && !pcbcraft_io::is_companion_project_path(&m.path)
                         && ghost_button(
                             ui,
                             None,
@@ -436,15 +437,8 @@ impl App {
                         )
                         .clicked()
                     {
-                        if pcbcraft_io::is_companion_project_path(&m.path) {
-                            self.run(
-                                "library.footprint.reimport_companion_cad",
-                                json!({"name": def.name}),
-                            );
-                        } else {
-                            let refreshed = m.clone();
-                            self.library_set_model(&def.name, &refreshed);
-                        }
+                        let refreshed = m.clone();
+                        self.library_set_model(&def.name, &refreshed);
                         self.libws.model_rev += 1;
                     }
                     if model.is_some()

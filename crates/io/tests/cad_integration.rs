@@ -109,6 +109,13 @@ fn a_newcomer_imports_a_cad_part_as_3d_model() -> Check {
     let bytes = std::fs::read(&project).map_err(|e| e.to_string())?;
     let path = project.to_str().ok_or("path")?;
     let model = load_model_with_part(path, &bytes, None).map_err(|e| e.0)?;
+    let integrity = pcbcraft_io::companion_integrity_hash(&bytes).map_err(|e| e.to_string())?;
+    let stub = pcbcraft_io::parse_stub(&bytes).map_err(|e| e.to_string())?;
+    assert_eq!(
+        stub.content_sha256.as_deref(),
+        Some(integrity.as_str()),
+        "exported stub integrity matches on disk"
+    );
     assert!(
         !model.indices.is_empty(),
         "companion stub loads STEP geometry"
@@ -164,7 +171,7 @@ fn a_newcomer_exports_board_artifact_to_cad_app() -> Check {
 #[test]
 fn a_newcomer_reimports_part_keeps_alignment() -> Check {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let def = resistor_footprint();
+    let mut def = resistor_footprint();
     def.validate().map_err(|e| e.to_string())?;
     let body_id = "stable-body";
     let (project, _) =
@@ -181,10 +188,52 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
     std::fs::write(&step_path, &step).map_err(|e| e.to_string())?;
     let bytes_b = std::fs::read(&project).map_err(|e| e.to_string())?;
     let key_b = companion_model_cache_key(path, &bytes_b, None);
-    assert_eq!(key_a, key_b, "stub bytes unchanged so cache key stays");
-    assert_eq!(model.body_id.as_deref(), Some(body_id));
-    assert_eq!(model.offset, [1.5, -0.5, 0.25]);
-    assert_eq!(model.rotate[2], 90.0);
+    assert_ne!(
+        key_a, key_b,
+        "changing the STEP sidecar changes the model cache key"
+    );
+    let mut session = pcbcraft_engine::Session::default();
+    def.name = "R_align".into();
+    session
+        .execute(
+            "library.footprint.upsert",
+            serde_json::json!({"definition": def}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.set_model",
+            serde_json::json!({
+                "name": "R_align",
+                "path": path,
+                "offset": model.offset,
+                "rotate": model.rotate,
+                "scale": model.scale,
+                "body_id": body_id,
+                "cad_part": "pkg",
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.reimport_companion_cad",
+            serde_json::json!({"name": "R_align"}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let stored = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "R_align")
+        .and_then(|f| f.model.as_ref())
+        .ok_or("model kept after reimport")?;
+    assert_eq!(stored.body_id.as_deref(), Some(body_id));
+    assert_eq!(stored.offset, [1.5, -0.5, 0.25]);
+    assert_eq!(stored.rotate[2], 90.0);
     let stub = pcbcraft_io::parse_stub(&bytes).map_err(|e| e.to_string())?;
     assert_eq!(stub.body_id.as_deref(), Some(body_id));
     Ok(())
@@ -231,5 +280,12 @@ fn a_newcomer_replaces_model_with_cad_part() -> Check {
         .ok_or("model attached")?;
     assert!(pcbcraft_io::is_companion_project_path(&stored.path));
     assert!(stored.body_id.as_ref().is_some_and(|id| !id.is_empty()));
+    let bytes = std::fs::read(&stored.path).map_err(|e| e.to_string())?;
+    let loaded = load_model_with_part(&stored.path, &bytes, stored.cad_part.as_deref())
+        .map_err(|e| e.0)?;
+    assert!(
+        !loaded.indices.is_empty(),
+        "replace flow loads exported companion geometry"
+    );
     Ok(())
 }

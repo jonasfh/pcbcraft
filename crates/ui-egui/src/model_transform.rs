@@ -129,16 +129,17 @@ pub(super) fn companion_cad_actions(
         return;
     };
     let companion = pcbcraft_io::is_companion_project_path(&model.path);
-    if ghost_button(
-        ui,
-        None,
-        &t!("library.model_transform.replace_with_part"),
-        &t!("library.model_transform.replace_with_part.tip"),
-        Size::Small,
-        editable && project_footprint_name(&app.project, footprint_name),
-    )
-    .named(&t!("library.model_transform.replace_with_part"))
-    .clicked()
+    if !companion
+        && ghost_button(
+            ui,
+            None,
+            &t!("library.model_transform.replace_with_part"),
+            &t!("library.model_transform.replace_with_part.tip"),
+            Size::Small,
+            editable && project_footprint_name(&app.project, footprint_name),
+        )
+        .named(&t!("library.model_transform.replace_with_part"))
+        .clicked()
     {
         let Some(directory) = companion_export_directory(app, footprint_name) else {
             app.message = companion_export_failure_message(app);
@@ -186,6 +187,7 @@ pub(super) fn companion_cad_actions(
             "library.footprint.reimport_companion_cad",
             json!({"name": footprint_name}),
         );
+        app.libws.model_rev += 1;
     }
 }
 

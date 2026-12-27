@@ -45,6 +45,24 @@ pub fn content_sha256_hex(bytes: &[u8]) -> String {
     hex
 }
 
+/// Digest of a companion project file for `content_sha256`, ignoring that field.
+///
+/// The writer stores compact JSON without `content_sha256`; verification must match it.
+pub fn companion_integrity_hash(project_bytes: &[u8]) -> Result<String, String> {
+    let mut value: Value = serde_json::from_slice(project_bytes)
+        .map_err(|_| "The companion project file is not valid JSON.".to_string())?;
+    if let Some(meta) = value
+        .get_mut("metadata")
+        .and_then(|m| m.get_mut(COMPANION_METADATA_KEY))
+        .and_then(Value::as_object_mut)
+    {
+        meta.remove("content_sha256");
+    }
+    let bytes = serde_json::to_vec(&value)
+        .map_err(|_| "The companion project stub could not be encoded.".to_string())?;
+    Ok(content_sha256_hex(&bytes))
+}
+
 fn nibble(value: u8) -> char {
     match value {
         0..=9 => (b'0' + value) as char,
@@ -128,7 +146,7 @@ pub fn resolve_step_bytes(
         ));
     }
     let stub = parse_stub(project_bytes)?;
-    let hash = content_sha256_hex(project_bytes);
+    let hash = companion_integrity_hash(project_bytes)?;
     if stub
         .content_sha256
         .as_ref()
@@ -179,6 +197,43 @@ pub fn companion_cache_token(content_hash: &str, cad_part: Option<&str>) -> Stri
     }
 }
 
+/// STEP sidecar digest for model cache keys; uses content, not mtime alone.
+pub fn companion_step_sidecar_digest(
+    project_path: &str,
+    project_bytes: &[u8],
+) -> Result<String, String> {
+    let stub = parse_stub(project_bytes)?;
+    let path = Path::new(project_path);
+    for candidate in sidecar_candidates(path, &stub) {
+        if let Ok(bytes) = std::fs::read(&candidate)
+            && !bytes.is_empty()
+        {
+            return Ok(content_sha256_hex(&bytes));
+        }
+    }
+    Ok("no-step".into())
+}
+
+/// Size and modification time of the resolved STEP sidecar, when present.
+pub fn companion_step_sidecar_file_stat(
+    project_path: &str,
+    project_bytes: &[u8],
+) -> Option<(u128, u64)> {
+    let stub = parse_stub(project_bytes).ok()?;
+    let path = Path::new(project_path);
+    for candidate in sidecar_candidates(path, &stub) {
+        if let Ok(meta) = std::fs::metadata(&candidate) {
+            let mtime = meta.modified().ok().and_then(|t| {
+                t.duration_since(std::time::UNIX_EPOCH)
+                    .ok()
+                    .map(|d| d.as_nanos())
+            });
+            return mtime.map(|mtime_nanos| (mtime_nanos, meta.len()));
+        }
+    }
+    None
+}
+
 /// Write a footprint package body as STEP plus a companion project stub.
 ///
 /// `body_id` stays stable across reimports so alignment transforms survive edits
@@ -213,15 +268,15 @@ pub fn write_footprint_body(
         "step_sidecar": step_name,
         "cad_part": base_name,
     });
-    let hash = content_sha256_hex(
-        serde_json::to_vec(&json!({
-            "format": COMPANION_FORMAT,
-            "units": "mm",
-            "metadata": { COMPANION_METADATA_KEY: meta.clone() },
-        }))
-        .map_err(|_| "The companion project stub could not be encoded.".to_string())?
-        .as_slice(),
-    );
+    let body = json!({
+        "format": COMPANION_FORMAT,
+        "units": "mm",
+        "metadata": { COMPANION_METADATA_KEY: meta.clone() },
+    });
+    let hash = companion_integrity_hash(
+        &serde_json::to_vec(&body)
+            .map_err(|_| "The companion project stub could not be encoded.".to_string())?,
+    )?;
     let doc = json!({
         "format": COMPANION_FORMAT,
         "units": "mm",
@@ -312,9 +367,10 @@ pub fn write_board_sink(
             },
         },
     });
-    let project_bytes = serde_json::to_vec_pretty(&doc)
-        .map_err(|_| "The companion project stub could not be encoded.".to_string())?;
-    let hash = content_sha256_hex(&project_bytes);
+    let hash = companion_integrity_hash(
+        &serde_json::to_vec(&doc)
+            .map_err(|_| "The companion project stub could not be encoded.".to_string())?,
+    )?;
     let doc = json!({
         "format": COMPANION_FORMAT,
         "units": "mm",
@@ -369,6 +425,24 @@ mod tests {
             model.indices.len() / 3,
             "each triangle has a material id"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn exported_footprint_stub_matches_its_integrity_field() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let (project, _step) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let bytes = std::fs::read(&project).map_err(|e| e.to_string())?;
+        let want = companion_integrity_hash(&bytes)?;
+        let stub = parse_stub(&bytes)?;
+        assert_eq!(stub.content_sha256.as_deref(), Some(want.as_str()));
+        let path = project.to_str().ok_or("path")?;
+        resolve_step_bytes(path, &bytes, Some("pkg"), None)?;
         Ok(())
     }
 

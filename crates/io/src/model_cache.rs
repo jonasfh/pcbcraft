@@ -18,10 +18,20 @@ enum Entry {
     Failed(String),
 }
 
+#[derive(Clone)]
+struct SolidcraftKeyHint {
+    len: u64,
+    mtime_nanos: Option<u128>,
+    step_mtime_nanos: Option<u128>,
+    step_len: Option<u64>,
+    key: ModelCacheKey,
+}
+
 #[derive(Default)]
 struct Shared {
     entries: Mutex<HashMap<ModelCacheKey, Entry>>,
     generation: AtomicU64,
+    solidcraft_hints: Mutex<HashMap<String, SolidcraftKeyHint>>,
     /// Paths already copied to the app status line.
     reported_failures: Mutex<HashSet<String>>,
     /// Failures waiting for the UI to read.
@@ -153,19 +163,19 @@ impl ModelCache {
             self.note_failure(path, &reason);
             return ModelLookup::Failed(reason);
         };
+        let mtime = meta.modified().ok();
+        let mtime_nanos = mtime
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos());
         let is_solidcraft = path
             .rsplit('.')
             .next()
             .is_some_and(|e| e.eq_ignore_ascii_case("solidcraft"));
+        let hint_key = format!("{}::{}", path, cad_part.unwrap_or(""));
         let key = if is_solidcraft {
-            match std::fs::read(path) {
-                Ok(bytes) if bytes.len() <= crate::model_load::MAX_MODEL_BYTES => {
-                    crate::model_load::model_cache_key_solidcraft_path(path, &bytes, cad_part)
-                }
-                _ => model_cache_key_with_part(path, meta.len(), meta.modified().ok(), cad_part),
-            }
+            self.solidcraft_lookup_key(path, &meta, mtime, mtime_nanos, cad_part, &hint_key)
         } else {
-            model_cache_key_with_part(path, meta.len(), meta.modified().ok(), cad_part)
+            model_cache_key_with_part(path, meta.len(), mtime, cad_part)
         };
         let Ok(mut entries) = self.shared.entries.lock() else {
             return ModelLookup::Failed("The model cache is unavailable.".into());
@@ -198,6 +208,58 @@ impl ModelCache {
     pub fn lookup(&self, path: &str, cad_part: Option<&str>) -> ModelLookup {
         let _ = (path, cad_part);
         ModelLookup::Failed("Model files cannot be used in the browser yet.".into())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn solidcraft_lookup_key(
+        &self,
+        path: &str,
+        meta: &std::fs::Metadata,
+        mtime: Option<std::time::SystemTime>,
+        mtime_nanos: Option<u128>,
+        cad_part: Option<&str>,
+        hint_key: &str,
+    ) -> ModelCacheKey {
+        if let Ok(hints) = self.shared.solidcraft_hints.lock()
+            && let Some(h) = hints.get(hint_key)
+            && h.len == meta.len()
+            && h.mtime_nanos == mtime_nanos
+        {
+            let step_ok = match (h.step_mtime_nanos, h.step_len) {
+                (Some(step_mtime), Some(step_len)) => std::fs::read(path)
+                    .ok()
+                    .and_then(|bytes| {
+                        crate::companion_cad::companion_step_sidecar_file_stat(path, &bytes)
+                    })
+                    .is_some_and(|(m, l)| m == step_mtime && l == step_len),
+                _ => true,
+            };
+            if step_ok {
+                return h.key.clone();
+            }
+        }
+        let fallback = model_cache_key_with_part(path, meta.len(), mtime, cad_part);
+        let Ok(bytes) = std::fs::read(path) else {
+            return fallback;
+        };
+        if bytes.len() > crate::model_load::MAX_MODEL_BYTES {
+            return fallback;
+        }
+        let key = crate::model_load::model_cache_key_solidcraft_path(path, &bytes, cad_part);
+        let step_hint = crate::companion_cad::companion_step_sidecar_file_stat(path, &bytes);
+        if let Ok(mut hints) = self.shared.solidcraft_hints.lock() {
+            hints.insert(
+                hint_key.to_string(),
+                SolidcraftKeyHint {
+                    len: meta.len(),
+                    mtime_nanos,
+                    step_mtime_nanos: step_hint.map(|s| s.0),
+                    step_len: step_hint.map(|s| s.1),
+                    key: key.clone(),
+                },
+            );
+        }
+        key
     }
 
     #[cfg(not(target_arch = "wasm32"))]

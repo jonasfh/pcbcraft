@@ -48,7 +48,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         ("library.footprint.clear_model","Remove the 3D model reference from a project-library footprint",schema(json!({"name":{"type":"string"}}),&["name"])),
         ("library.footprint.model_auto_align","Fit a footprint's 3D model to its pads from a triangle list in model space: tries quarter turns and an optional mirror, reports the residual in millimetres, and when apply is true writes the new offset, rotation and scale as one undoable step",schema(json!({"name":{"type":"string"},"positions":{"type":"array","items":{"type":"number"},"description":"model vertex positions as x,y,z triples in millimetres"},"indices":{"type":"array","items":{"type":"integer"},"description":"triangle corner indices, three per face"},"allow_flip":{"type":"boolean","description":"when true, also try mirroring the model about Y"},"apply":{"type":"boolean","description":"when false, preview only; default true"}}),&["name","positions"])),
         ("library.footprint.export_companion_cad","Write a footprint package body as a companion CAD project with a STEP sidecar in a folder on disk, then attach the project as the footprint 3D model",schema(json!({"name":{"type":"string"},"directory":{"type":"string","maxLength":1024},"base_name":{"type":"string","maxLength":128},"height_mm":{"type":"number","minimum":0.05,"maximum":100}}),&["name","directory","base_name"])),
-        ("library.footprint.link_companion_cad","Attach a companion CAD project as the footprint 3D model, keeping an optional part name and stable body id for reimport alignment",schema(json!({"name":{"type":"string"},"path":{"type":"string","maxLength":1024},"cad_part":{"type":"string","maxLength":128},"body_id":{"type":"string","maxLength":128}}),&["name","path"])),
+        ("library.footprint.link_companion_cad","Attach a companion CAD project as the footprint 3D model, keeping an optional part name, stable body id and model transform for reimport alignment",schema(json!({"name":{"type":"string"},"path":{"type":"string","maxLength":1024},"cad_part":{"type":"string","maxLength":128},"body_id":{"type":"string","maxLength":128},"offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"scale":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"rotate":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}}),&["name","path"])),
         ("library.footprint.reimport_companion_cad","Mark a footprint companion CAD model for reload on the next 3D view refresh; alignment offset, scale and rotation stay as they are",schema(json!({"name":{"type":"string"}}),&["name"])),
         ("library.companion.open_project","Open a companion CAD project file with the desktop CAD app configured on this machine",schema(json!({"path":{"type":"string","maxLength":1024}}),&["path"])),
         ("library.footprint.set_rules","Set design rule overrides on a project-library footprint: a local copper clearance and solder mask/paste margin shifts in millimetres; the clearance tightens clearance checks while the margins are recorded and exported",schema(json!({"name":{"type":"string"},"clearance":{"type":"number"},"mask_margin":{"type":"number"},"paste_margin":{"type":"number"}}),&["name"])),
@@ -1497,7 +1497,21 @@ pub(super) fn run(
                 .to_str()
                 .ok_or_else(|| Error::Invalid("the export path is not valid text".into()))?
                 .to_owned();
-            let model = pcbcraft_io::model_reference(&path, &body_id, Some(&a.base_name));
+            let prior = p
+                .library
+                .footprints
+                .iter()
+                .find(|s| s.name == a.name)
+                .and_then(|s| s.model.as_ref());
+            let model = build_model(&ModelParams {
+                name: a.name.clone(),
+                path: path.clone(),
+                offset: prior.map(|m| m.offset),
+                scale: prior.map(|m| m.scale),
+                rotate: prior.map(|m| m.rotate),
+                cad_part: Some(a.base_name.clone()),
+                body_id: Some(body_id),
+            })?;
             let def = p
                 .library
                 .footprints
@@ -1515,12 +1529,13 @@ pub(super) fn run(
                     "the model path must name a companion CAD project file".into(),
                 ));
             }
-            let body_id = a.body_id.clone().filter(|s| !s.is_empty()).ok_or_else(|| {
-                Error::Invalid("a stable body id is required for companion CAD models".into())
-            })?;
-            let cad_part = a.cad_part.clone().filter(|s| !s.is_empty());
+            if a.body_id.as_ref().is_none_or(|s| s.is_empty()) {
+                return Err(Error::Invalid(
+                    "a stable body id is required for companion CAD models".into(),
+                ));
+            }
             let path = a.path.clone();
-            let model = pcbcraft_io::model_reference(&path, &body_id, cad_part.as_deref());
+            let model = build_model(&a)?;
             let def = p
                 .library
                 .footprints

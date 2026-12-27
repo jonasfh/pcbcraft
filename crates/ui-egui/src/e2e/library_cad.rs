@@ -65,10 +65,10 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
         paints_text(&ctx, &mut app, "Open in the CAD app")?,
         "after export the page offers Open in the CAD app"
     );
-    assert!(
-        paints_text(&ctx, &mut app, "Reimport")?,
-        "after export the page offers Reimport"
-    );
+    tap_named_holding(&ctx, &mut app, "Reimport", egui::Modifiers::NONE)?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
