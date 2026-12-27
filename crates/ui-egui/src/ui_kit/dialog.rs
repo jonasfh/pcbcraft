@@ -433,7 +433,7 @@ mod tests {
             primary: ("Done", "Close"),
         };
         let extra = Some(("Reset to defaults", "Reset the tab"));
-        let draw = |ui: &mut Ui, suppress: bool| {
+        let mut draw = |ui: &mut Ui, suppress: bool| {
             show_with_extra(ui.ctx(), &spec, &mut tab, extra, suppress, |ui| {
                 ui.label("Body");
             })
@@ -441,7 +441,9 @@ mod tests {
         frame(&ctx, vec![], |ui| {
             let _ = draw(ui, true);
         });
-        let out = frame(&ctx, vec![], |ui| draw(ui, true));
+        let out = frame(&ctx, vec![], |ui| {
+            let _ = draw(ui, true);
+        });
         let reset_center = out.platform_output.accesskit_update.and_then(|update| {
             update.nodes.iter().find_map(|(_, node)| {
                 if node.label() != Some("Reset to defaults") {
@@ -494,7 +496,7 @@ mod tests {
             cancel: None,
             primary: ("Done", "Close"),
         };
-        let draw = |ui: &mut Ui, suppress: bool| {
+        let mut draw = |ui: &mut Ui, suppress: bool| {
             show_with_extra(ui.ctx(), &spec, &mut tab, None, suppress, |ui| {
                 ui.label("Body");
             })
@@ -503,7 +505,9 @@ mod tests {
         frame(&ctx, vec![], |ui| {
             let _ = draw(ui, true);
         });
-        let out = frame(&ctx, vec![], |ui| draw(ui, true));
+        let out = frame(&ctx, vec![], |ui| {
+            let _ = draw(ui, true);
+        });
         let done_center = out.platform_output.accesskit_update.and_then(|update| {
             update.nodes.iter().find_map(|(_, node)| {
                 if node.label() != Some("Done") {
@@ -533,6 +537,134 @@ mod tests {
         if outcome != Outcome::Primary {
             return Err(
                 "Done runs when shortcuts are not suppressed and the button is clicked".into(),
+            );
+        }
+        Ok(())
+    }
+
+    /// The header close control stays off while another overlay owns the keyboard.
+    #[test]
+    fn close_stays_off_while_shortcuts_are_suppressed() -> Result<(), String> {
+        use crate::ui_kit::testing::{click, frame};
+        use egui::pos2;
+
+        let ctx = context(true);
+        let mut tab = 0;
+        let tabs = [TabItem::new("Board", "Board and stackup")];
+        let spec = Dialog {
+            id: "overlay-close",
+            title: "Settings",
+            width: 560.0,
+            tabs: &tabs,
+            note: None,
+            cancel: None,
+            primary: ("Done", "Close"),
+        };
+        let mut draw = |ui: &mut Ui, suppress: bool| {
+            show_with_extra(ui.ctx(), &spec, &mut tab, None, suppress, |ui| {
+                ui.label("Body");
+            })
+            .0
+        };
+        frame(&ctx, vec![], |ui| {
+            let _ = draw(ui, true);
+        });
+        let out = frame(&ctx, vec![], |ui| {
+            let _ = draw(ui, true);
+        });
+        let close_center = out.platform_output.accesskit_update.and_then(|update| {
+            update.nodes.iter().find_map(|(_, node)| {
+                if node.label() != Some("Close") {
+                    return None;
+                }
+                node.bounds().map(|bounds| {
+                    pos2(
+                        (bounds.x0 + bounds.x1) as f32 * 0.5,
+                        (bounds.y0 + bounds.y1) as f32 * 0.5,
+                    )
+                })
+            })
+        });
+        let close_center =
+            close_center.ok_or_else(|| "Close was not in the accessibility tree".to_owned())?;
+        let mut outcome = Outcome::Open;
+        frame(&ctx, click(close_center), |ui| {
+            outcome = draw(ui, true);
+        });
+        if outcome != Outcome::Open {
+            return Err("Close does not run while shortcuts are suppressed".into());
+        }
+        outcome = Outcome::Open;
+        frame(&ctx, click(close_center), |ui| {
+            outcome = draw(ui, false);
+        });
+        if outcome != Outcome::Cancel {
+            return Err(
+                "Close runs when shortcuts are not suppressed and the button is clicked".into(),
+            );
+        }
+        Ok(())
+    }
+
+    /// Cancel stays off while another overlay owns the keyboard.
+    #[test]
+    fn cancel_stays_off_while_shortcuts_are_suppressed() -> Result<(), String> {
+        use crate::ui_kit::testing::{click, frame};
+        use egui::pos2;
+
+        let ctx = context(true);
+        let mut tab = 0;
+        let tabs = [TabItem::new("Board", "Board and stackup")];
+        let spec = Dialog {
+            id: "overlay-cancel",
+            title: "Settings",
+            width: 560.0,
+            tabs: &tabs,
+            note: None,
+            cancel: Some(("Cancel", "Close without saving")),
+            primary: ("Save", "Save"),
+        };
+        let mut draw = |ui: &mut Ui, suppress: bool| {
+            show_with_extra(ui.ctx(), &spec, &mut tab, None, suppress, |ui| {
+                ui.label("Body");
+            })
+            .0
+        };
+        frame(&ctx, vec![], |ui| {
+            let _ = draw(ui, true);
+        });
+        let out = frame(&ctx, vec![], |ui| {
+            let _ = draw(ui, true);
+        });
+        let cancel_center = out.platform_output.accesskit_update.and_then(|update| {
+            update.nodes.iter().find_map(|(_, node)| {
+                if node.label() != Some("Cancel") {
+                    return None;
+                }
+                node.bounds().map(|bounds| {
+                    pos2(
+                        (bounds.x0 + bounds.x1) as f32 * 0.5,
+                        (bounds.y0 + bounds.y1) as f32 * 0.5,
+                    )
+                })
+            })
+        });
+        let cancel_center =
+            cancel_center.ok_or_else(|| "Cancel was not in the accessibility tree".to_owned())?;
+        let mut outcome = Outcome::Open;
+        frame(&ctx, click(cancel_center), |ui| {
+            outcome = draw(ui, true);
+        });
+        if outcome != Outcome::Open {
+            return Err("Cancel does not run while shortcuts are suppressed".into());
+        }
+        outcome = Outcome::Open;
+        frame(&ctx, click(cancel_center), |ui| {
+            outcome = draw(ui, false);
+        });
+        if outcome != Outcome::Cancel {
+            return Err(
+                "Cancel runs when shortcuts are not suppressed and the button is clicked".into(),
             );
         }
         Ok(())

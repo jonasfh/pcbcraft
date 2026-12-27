@@ -674,14 +674,17 @@ fn a_newcomer_adds_a_library_source_in_preferences() -> Result<(), String> {
         app.preferences.fetch_open_library_3d,
         "Fetch 3D models is on before the chooser layering check"
     );
-    tap_id(&ctx, &mut app, "button:Reset to defaults")?;
     assert!(
         app.chooser_open(),
-        "the folder chooser stays open when Reset to defaults is pressed"
+        "the folder chooser stays open during the reset check"
+    );
+    assert!(
+        !on_screen(&ctx, &mut app, "button:Reset to defaults"),
+        "Reset to defaults is not pressable while the folder chooser is open"
     );
     assert!(
         app.preferences.fetch_open_library_3d,
-        "Reset to defaults is disabled while the folder chooser is open"
+        "Reset to defaults did not run while the folder chooser is open"
     );
     tap_id(&ctx, &mut app, "button:Add this folder")?;
     let listed = waits_until(&ctx, &mut app, |app| {
