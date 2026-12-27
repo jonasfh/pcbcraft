@@ -28,6 +28,7 @@ mod doc_issue_refs;
 mod e2e;
 mod i18n;
 mod lint;
+mod packaging_id;
 mod registry_check;
 mod showcase;
 mod status_data;
@@ -944,6 +945,7 @@ fn lint_stage(args: &[String]) -> Result<(), String> {
         lint::timed("releasing-guide", || lint::releasing_guide(&root)),
         lint::timed("fmt", fmt),
         lint::timed("policy", lint_policy),
+        lint::timed("packaging-id", || packaging_id::run(&root)),
         lint::timed("layers", layers),
         lint::timed("docs-check", || doc_check::run(&[])),
         lint::timed("strings-check", || strings(Some("check"))),

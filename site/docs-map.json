@@ -60,6 +60,9 @@
     "ci.md": {
       "section": "contributing"
     },
+    "craft-launcher.md": {
+      "section": "contributing"
+    },
     "releasing.md": {
       "section": "contributing"
     },
