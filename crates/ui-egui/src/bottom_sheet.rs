@@ -455,24 +455,30 @@ impl App {
                 // keeps the row on one line beside its buttons.
                 t!("library.library_checks_section.fix_hint", hint = row.hint)
             };
-            let message_clicked = ui
-                .allocate_ui_with_layout(
-                    egui::vec2(message_width, area.height()),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.add(
-                            egui::Button::new(crate::fonts::text(
-                                crate::fonts::Role::Body,
-                                row.message.clone(),
-                            ))
-                            .frame(false)
-                            .truncate(),
-                        )
-                        .on_hover_text(tip)
-                        .clicked()
-                    },
-                )
-                .inner;
+            // The message opens the finding on click but stays out of the tab order,
+            // so Tab moves along the row (Show, Hide, Mute) without jumping back left.
+            let (message_rect, message_response) = ui.allocate_exact_size(
+                egui::vec2(message_width, area.height()),
+                egui::Sense::click(),
+            );
+            message_response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &row.message)
+            });
+            message_response.on_hover_text(tip);
+            let mut message_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(message_rect)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            message_ui.set_clip_rect(message_rect.intersect(ui.clip_rect()));
+            message_ui.add(
+                egui::Label::new(crate::fonts::text(
+                    crate::fonts::Role::Body,
+                    row.message.clone(),
+                ))
+                .truncate(),
+            );
+            let message_clicked = message_response.clicked();
             if message_clicked {
                 self.show_finding(&row);
             }

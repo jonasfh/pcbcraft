@@ -356,10 +356,10 @@ fn a_newcomer_jumps_from_a_finding_to_the_copper_it_names() -> Result<(), String
         app.open_sheet(SheetTab::Findings);
         app.selected = None;
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        tap_id(
+        authoring::tests::tap(
             &ctx,
             &mut app,
-            &format!("button:{name} has disconnected copper islands"),
+            &format!("{name} has disconnected copper islands"),
         )?;
         assert_eq!(app.tab, Tab::Pcb, "{name}: the finding opens the board");
         assert!(
