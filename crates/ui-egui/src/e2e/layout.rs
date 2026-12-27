@@ -380,7 +380,6 @@ fn each_reflow_screen(
         Tab::Board3d,
         Tab::Analyze,
         Tab::Rules,
-        Tab::Checks,
         Tab::Settings,
         Tab::PlotFiles,
         Tab::Library,
@@ -389,6 +388,10 @@ fn each_reflow_screen(
         app.change_tab(tab);
         collect(&format!("{tab:?} dock"), &ctx, &mut app);
     }
+    let (ctx, mut app) = practice();
+    app.change_tab(Tab::Pcb);
+    app.open_sheet(crate::bottom_sheet::SheetTab::Findings);
+    collect("Findings sheet", &ctx, &mut app);
     let (ctx, mut app) = practice();
     app.change_tab(Tab::Pcb);
     app.preferences.aside_lower_tab = 1;
