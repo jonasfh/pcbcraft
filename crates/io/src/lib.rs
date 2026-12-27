@@ -2179,9 +2179,9 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
 }
 
 /// A minimal AP214 (STEP) writer. The board outline and every placed pad
-/// outline become closed prisms (two caps and one planar side face per edge)
-/// in one shape representation. Coordinates are millimetres on the board
-/// plane; Z spans the board thickness. Written by hand, no dependency.
+/// outline become closed prism solids (each in its own closed shell) in one
+/// shape representation. Coordinates are millimetres on the board plane; Z
+/// spans the board thickness. Written by hand, no dependency.
 const STEP_MAX_ENTITIES: u32 = 60_000;
 /// Polygon rings are thinned to at most this many corners so rounded pads
 /// stay affordable in one file.
@@ -2443,8 +2443,8 @@ fn step_path_is_exchange(path: &str) -> bool {
 }
 
 /// Export the board as an AP214 STEP file: one solid for the board outline,
-/// pad prisms as faces on the same shape, plus one box solid per placed part,
-/// in millimetres.
+/// one solid per placed pad prism, plus one box solid per placed part, in
+/// millimetres.
 pub fn step_board(p: &Project) -> Result<String, String> {
     Ok(step_board_with_models(p, &|_| None)?.text)
 }
@@ -2485,6 +2485,8 @@ pub fn step_board_with_models(
         "AXIS2_PLACEMENT_3D('',#{origin},#{axis},#{reference})"
     ))?;
     doc.add("SHAPE_DEFINITION_REPRESENTATION(#5,#6)")?;
+    let refs: BTreeMap<u64, &pcbcraft_doc::Component> =
+        p.components.iter().map(|c| (c.id, c)).collect();
     let mut items = vec![base];
     let outline_faces = doc.prism(&outline, depth)?;
     if !outline_faces.is_empty() {
@@ -2493,18 +2495,31 @@ pub fn step_board_with_models(
         items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('BOARD',#{shell})"))?);
     }
     for footprint in &p.board.footprints {
+        let part_name = refs
+            .get(&footprint.component)
+            .map(|c| c.reference.as_str())
+            .unwrap_or("?");
         for pad in &footprint.pads {
             let ring: Vec<Point> = pad
                 .outline_points()
                 .into_iter()
                 .map(|pos| footprint.position.offset(pos.rotate(-footprint.rotation)))
                 .collect();
-            items.extend(doc.prism(&ring, depth)?);
+            let faces = doc.prism(&ring, depth)?;
+            if faces.is_empty() {
+                continue;
+            }
+            let listed: Vec<String> = faces.iter().map(|f| format!("#{f}")).collect();
+            let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
+            let label = format!(
+                "PAD_{}_{}",
+                part_name.replace('\'', "''"),
+                pad.number.replace('\'', "''")
+            );
+            items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('{label}',#{shell})"))?);
         }
     }
     let mut notes = Vec::new();
-    let refs: BTreeMap<u64, &pcbcraft_doc::Component> =
-        p.components.iter().map(|c| (c.id, c)).collect();
     for body in part_bodies::part_boxes(p) {
         let mut placed_vendor = false;
         if let Some(fp) = p.board.footprints.iter().find(|f| {
@@ -10501,6 +10516,18 @@ mod tests {
             faces >= 18,
             "the outline and both pads close at least six faces each"
         );
+        assert_eq!(
+            data.matches("MANIFOLD_SOLID_BREP(").count(),
+            4,
+            "board solid, part box, and one solid per pad"
+        );
+        assert_eq!(
+            data.matches("CLOSED_SHELL(").count(),
+            4,
+            "every manifold solid has its own closed shell"
+        );
+        assert!(data.contains("MANIFOLD_SOLID_BREP('PAD_R1_1',"));
+        assert!(data.contains("MANIFOLD_SOLID_BREP('PAD_R1_2',"));
         assert!(data.contains("CARTESIAN_POINT('',(0.0000,0.0000,0.0000))"));
         let ring = vec![Point::new(0.0, 0.0); 100];
         assert!(
@@ -10732,8 +10759,8 @@ mod tests {
         let export = step_board_with_models(&project, &|_| None)?;
         assert_eq!(
             export.text.matches("MANIFOLD_SOLID_BREP(").count(),
-            3,
-            "board solid plus both parts stay boxes when no file loads"
+            7,
+            "board solid, one solid per pad, and both parts stay boxes when no file loads"
         );
         assert!(
             export.notes.iter().any(|n| n.starts_with("R2:")),
@@ -10794,8 +10821,8 @@ mod tests {
         );
         assert_eq!(
             export.text.matches("MANIFOLD_SOLID_BREP(").count(),
-            3,
-            "board solid, R1 box, and the vendor solid for R2"
+            8,
+            "board solid, pad solids, R1 box, and the vendor solid for R2"
         );
         let matrix = model_matrix(
             &model,
@@ -10828,10 +10855,14 @@ mod tests {
         let step = step_board(&project)?;
         assert_eq!(
             step.matches("MANIFOLD_SOLID_BREP(").count(),
-            3,
-            "board solid plus one solid for each placed part"
+            7,
+            "board solid, one solid per pad, and one solid for each placed part"
         );
         assert!(step.contains("MANIFOLD_SOLID_BREP('BOARD',"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('PAD_R1_1',"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('PAD_R1_2',"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('PAD_R2_1',"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('PAD_R2_2',"));
         assert!(step.contains("MANIFOLD_SOLID_BREP('R1',"));
         assert!(step.contains("MANIFOLD_SOLID_BREP('R2',"));
         let boxes = part_bodies::part_boxes(&project);
@@ -10908,9 +10939,12 @@ mod tests {
         );
         let top = project.board.thickness + part_bodies::DEFAULT_BODY_HEIGHT_MM;
         assert!(with.contains(&f64s(top)), "body tops are written");
-        // The parts' pads are the only other solids besides the bodies.
         let step = step_board(&project)?;
-        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 3);
+        assert_eq!(
+            step.matches("MANIFOLD_SOLID_BREP(").count(),
+            7,
+            "board solid, pad solids, and one part box per reference"
+        );
         Ok(())
     }
 
