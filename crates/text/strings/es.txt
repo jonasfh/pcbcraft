@@ -2542,6 +2542,7 @@ props.testpoint_coverage.all_ok = Las {total} redes enrutadas tienen un pad de s
 props.testpoint_coverage.gaps_label = Algunas redes aún necesitan un pad
 props.testpoint_coverage.uncovered_row.tip = Esta red no tiene un pad que cumpla el mínimo de sonda.
 props.testpoint_add_pad = Añadir pad
+props.testpoint_add_pad.name = Añadir pad en {name}
 props.testpoint_add_pad.tip = Abre Diseño con la herramienta Pad en esta red para colocar un pad de sonda.
 props.testpoint_add_pad.message = Herramienta Pad en Diseño para la red {name}; haz clic en la placa para colocar el pad.
 

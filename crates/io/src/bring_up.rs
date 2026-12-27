@@ -89,6 +89,7 @@ fn dc_volts_by_net(project: &Project) -> BTreeMap<Id, f64> {
 
 enum VoltageSource {
     Dc,
+    Ground,
     NetName,
 }
 
@@ -127,7 +128,11 @@ fn expected_rail(id: Id, name: &str, kind: PowerKind, dc: &BTreeMap<Id, f64>) ->
     if kind == PowerKind::Ground {
         return RailExpectation {
             volts: "0".into(),
-            source: VoltageSource::Dc,
+            source: if dc.is_empty() {
+                VoltageSource::Ground
+            } else {
+                VoltageSource::Dc
+            },
         };
     }
     if let Some(v) = dc.get(&id) {
@@ -145,6 +150,7 @@ fn expected_rail(id: Id, name: &str, kind: PowerKind, dc: &BTreeMap<Id, f64>) ->
 fn source_label(source: VoltageSource) -> &'static str {
     match source {
         VoltageSource::Dc => "dc solution",
+        VoltageSource::Ground => "ground reference",
         VoltageSource::NetName => "net name estimate",
     }
 }
@@ -165,6 +171,22 @@ fn what_to_check_missing_pad(settings: ProbeSettings) -> String {
         settings.min_pad_mm, settings.min_spacing_mm
     )
 }
+
+fn what_to_check_header(row: &HeaderPin) -> String {
+    format!(
+        "If the programmer does not connect, check pin {} of {} for an open joint or a solder bridge.",
+        row.pin, row.reference
+    )
+}
+
+fn what_to_check_continuity(a: &str, b: &str) -> String {
+    format!(
+        "If there is no continuity from {a} to {b}, inspect the net tie and the copper on both sides."
+    )
+}
+
+const WHAT_TO_CHECK_SENSOR: &str =
+    "If the read fails, check the sensor supply, the bus pull-ups and the address.";
 
 fn is_header_component(c: &Component) -> bool {
     let reference = c.reference.to_ascii_uppercase();
@@ -279,7 +301,7 @@ fn write_rails(
         ));
     }
     if rails.is_empty() {
-        out.push_str("| (none detected) | | |\n");
+        out.push_str("| (none detected) | | | |\n");
     }
     out.push('\n');
 }
@@ -290,12 +312,15 @@ fn write_headers(out: &mut String, pins: &[HeaderPin]) {
         out.push_str("No connector headers were detected on the schematic.\n\n");
         return;
     }
-    out.push_str("| Reference | Pin | Net |\n");
-    out.push_str("| --- | --- | --- |\n");
+    out.push_str("| Reference | Pin | Net | What to check if wrong |\n");
+    out.push_str("| --- | --- | --- | --- |\n");
     for row in pins {
         out.push_str(&format!(
-            "| {} | {} | {} |\n",
-            row.reference, row.pin, row.net
+            "| {} | {} | {} | {} |\n",
+            row.reference,
+            row.pin,
+            row.net,
+            what_to_check_header(row)
         ));
     }
     out.push('\n');
@@ -307,10 +332,11 @@ fn write_continuity(out: &mut String, pairs: &[(String, String)]) {
         out.push_str("No net ties were recorded on the board.\n\n");
         return;
     }
-    out.push_str("| Net A | Net B |\n");
-    out.push_str("| --- | --- |\n");
+    out.push_str("| Net A | Net B | What to check if wrong |\n");
+    out.push_str("| --- | --- | --- |\n");
     for (a, b) in pairs {
-        out.push_str(&format!("| {a} | {b} |\n"));
+        let check = what_to_check_continuity(a, b);
+        out.push_str(&format!("| {a} | {b} | {check} |\n"));
     }
     out.push('\n');
 }
@@ -322,9 +348,7 @@ fn write_sensors(out: &mut String, notes: &[String]) {
         return;
     }
     for note in notes {
-        out.push_str("- ");
-        out.push_str(note);
-        out.push('\n');
+        out.push_str(&format!("- {note}. {WHAT_TO_CHECK_SENSOR}\n"));
     }
     out.push('\n');
 }
@@ -382,7 +406,7 @@ pub fn bring_up_plan_csv(project: &Project) -> Result<String, String> {
     let rails = power_nets(project);
     let pins = header_pins(project);
     let pairs = continuity_pairs(project);
-    let mut out = String::from("SECTION,FIELD1,FIELD2,FIELD3,FIELD4,FIELD5\n");
+    let mut out = String::from("SECTION,FIELD1,FIELD2,FIELD3,FIELD4\n");
     out.push_str(&format!(
         "meta,probe_min_pad_mm,{:.3},probe_min_spacing_mm,{:.3}\n",
         settings.min_pad_mm, settings.min_spacing_mm
@@ -392,7 +416,7 @@ pub fn bring_up_plan_csv(project: &Project) -> Result<String, String> {
         let rail = expected_rail(*id, name, *kind, &dc);
         let check = what_to_check_rail(*kind, &rail.volts);
         out.push_str(&format!(
-            "rail,{},{},{},{},\n",
+            "rail,{},{},{},{}\n",
             csv_cell(name),
             csv_cell(&rail.volts),
             csv_cell(source_label(rail.source)),
@@ -401,27 +425,34 @@ pub fn bring_up_plan_csv(project: &Project) -> Result<String, String> {
     }
     for row in &pins {
         out.push_str(&format!(
-            "header,{},{},{},\n",
+            "header,{},{},{},{}\n",
             csv_cell(&row.reference),
             csv_cell(&row.pin),
-            csv_cell(&row.net)
+            csv_cell(&row.net),
+            csv_cell(&what_to_check_header(row))
         ));
     }
     for (a, b) in &pairs {
-        out.push_str(&format!("continuity,{},{},,\n", csv_cell(a), csv_cell(b)));
+        out.push_str(&format!(
+            "continuity,{},{},,{}\n",
+            csv_cell(a),
+            csv_cell(b),
+            csv_cell(&what_to_check_continuity(a, b))
+        ));
     }
     for c in &project.components {
         if let Some(note) = sensor_note(c) {
             out.push_str(&format!(
-                "sensor,{},{},,\n",
+                "sensor,{},{},,{}\n",
                 csv_cell(&c.reference),
-                csv_cell(&note)
+                csv_cell(&note),
+                csv_cell(WHAT_TO_CHECK_SENSOR)
             ));
         }
     }
     for net in &report.uncovered {
         out.push_str(&format!(
-            "missing_testpoint,{},{},{},\n",
+            "missing_testpoint,{},{},,{}\n",
             csv_cell(project.net_name(*net)),
             csv_cell(&format!(
                 "min pad {:.3} mm, spacing {:.3} mm",
@@ -558,6 +589,63 @@ mod tests {
             csv.contains("If the reading is not near"),
             "each rail names what to check when wrong: {csv}"
         );
+        Ok(())
+    }
+
+    fn field_count(row: &str) -> usize {
+        let mut quoted = false;
+        1 + row
+            .chars()
+            .filter(|c| {
+                quoted ^= *c == '"';
+                *c == ',' && !quoted
+            })
+            .count()
+    }
+
+    #[test]
+    fn every_csv_row_has_the_header_field_count() -> Result<(), String> {
+        let mut p = divider_with_source();
+        p.board.netties.push(NetTie {
+            id: 30,
+            net_a: 2,
+            net_b: 3,
+            ..Default::default()
+        });
+        if let Some(c) = p.components.iter_mut().find(|c| c.reference == "R1") {
+            c.reference = "J1".into();
+        }
+        if let Some(c) = p.components.iter_mut().find(|c| c.reference == "R2") {
+            c.value = "IMU".into();
+        }
+        let csv = bring_up_plan_csv(&p)?;
+        let wanted = csv.lines().next().map(field_count).ok_or("no header row")?;
+        for section in ["rail,", "header,", "continuity,", "sensor,"] {
+            assert!(
+                csv.lines().any(|row| row.starts_with(section)),
+                "the {section} rows are present: {csv}"
+            );
+        }
+        for row in csv.lines() {
+            assert_eq!(field_count(row), wanted, "ragged row: {row}");
+        }
+        for row in csv.lines().skip(2) {
+            assert!(
+                row.contains("If "),
+                "each step names what to check when wrong: {row}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn ground_is_not_called_a_dc_solution_without_one() -> Result<(), String> {
+        let mut p = divider_with_source();
+        for c in &mut p.components {
+            c.fields.clear();
+        }
+        let csv = bring_up_plan_csv(&p)?;
+        assert!(csv.contains("rail,GND,0,ground reference,"), "{csv}");
         Ok(())
     }
 

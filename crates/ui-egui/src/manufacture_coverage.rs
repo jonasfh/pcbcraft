@@ -79,16 +79,20 @@ impl App {
                         None,
                         Some(&t!("props.testpoint_coverage.uncovered_row.tip")),
                         |ui| {
-                            if ghost_button(
+                            let button = ghost_button(
                                 ui,
                                 None,
                                 &t!("props.testpoint_add_pad"),
                                 &t!("props.testpoint_add_pad.tip"),
                                 Size::Small,
                                 true,
-                            )
-                            .clicked()
-                            {
+                            );
+                            // Every row paints the same word, so the name carries the net.
+                            let spoken = t!("props.testpoint_add_pad.name", name = &name);
+                            button.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &spoken)
+                            });
+                            if button.clicked() {
                                 self.begin_probe_pad_for_net(net_id);
                             }
                         },

@@ -2802,6 +2802,7 @@ props.testpoint_coverage.all_ok = Alle {total} gerouteten Netze haben ein Prüfp
 props.testpoint_coverage.gaps_label = Einige Netze brauchen noch ein Pad
 props.testpoint_coverage.uncovered_row.tip = Dieses Netz hat kein Pad, das die Prüfmindestgröße erfüllt.
 props.testpoint_add_pad = Pad hinzufügen
+props.testpoint_add_pad.name = Pad für Netz {name} hinzufügen
 props.testpoint_add_pad.tip = Layout mit dem Pad-Werkzeug für dieses Netz öffnen, um ein Prüfpad zu setzen.
 props.testpoint_add_pad.message = Pad-Werkzeug auf Layout für Netz {name}; auf die Platine klicken zum Platzieren.
 props.datasheet = Datenblatt

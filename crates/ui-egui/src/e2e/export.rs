@@ -565,6 +565,11 @@ fn a_newcomer_adds_a_test_point_for_an_uncovered_net() -> Result<(), String> {
         paints_text(&ctx, &mut app, "I2C_SDA")?,
         "the uncovered net is named in Properties"
     );
+    let ids = super::support::controls_tall(&ctx, &mut app);
+    assert!(
+        ids.iter().any(|id| id.contains("Add pad on I2C_SDA")),
+        "the button says which net it adds a pad to: {ids:?}"
+    );
     authoring::tests::tap(&ctx, &mut app, "Add pad")?;
     assert_eq!(app.tab, Tab::Pcb, "Add pad opens the Layout tab");
     assert!(matches!(app.tool, Tool::Pad), "Add pad arms the Pad tool");

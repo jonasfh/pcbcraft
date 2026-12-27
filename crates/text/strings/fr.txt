@@ -2731,6 +2731,7 @@ props.testpoint_coverage.all_ok = Les {total} réseaux routés ont une pastille 
 props.testpoint_coverage.gaps_label = Certains réseaux manquent encore d'une pastille
 props.testpoint_coverage.uncovered_row.tip = Ce réseau n'a pas de pastille qui respecte le minimum de sonde.
 props.testpoint_add_pad = Ajouter une pastille
+props.testpoint_add_pad.name = Ajouter une pastille sur {name}
 props.testpoint_add_pad.tip = Ouvrir la disposition avec l'outil Pastille sur ce réseau pour poser une pastille de sonde.
 props.testpoint_add_pad.message = Outil Pastille sur la disposition pour le réseau {name} ; cliquez sur la carte pour placer la pastille.
 props.datasheet = Fiche technique
