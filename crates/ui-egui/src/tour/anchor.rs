@@ -24,7 +24,7 @@ pub(crate) fn anchor_response(ctx: &Context, id: &str, response: &Response) {
         return;
     }
     let rect = response.rect;
-    let clip = rect.intersect(response.clip_rect());
+    let clip = rect.intersect(response.interact_rect);
     if clip.width() <= 0.0 || clip.height() <= 0.0 {
         return;
     }

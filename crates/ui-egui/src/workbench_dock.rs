@@ -158,7 +158,7 @@ impl TabViewer for Viewer<'_> {
 
     fn on_tab_button(&mut self, tab: &mut Self::Tab, response: &egui::Response) {
         response.clone().on_hover_text(doc_tip(*tab));
-        crate::tour::anchor::anchor_response(response.ctx(), stable_doc_id(*tab), response);
+        crate::tour::anchor::anchor_response(&response.ctx, stable_doc_id(*tab), response);
     }
 
     fn on_close(&mut self, tab: &mut Self::Tab) -> OnCloseResponse {
