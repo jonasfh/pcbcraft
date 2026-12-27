@@ -125,13 +125,27 @@ impl App {
             };
             if let Some(url) = attach_url {
                 match HayroRenderer.open(bytes) {
-                    Ok(()) => match crate::browser::store_pdf(bytes.to_vec(), Some(url.as_str())) {
-                        Err(reason) => self.message = reason,
-                        Ok(()) => {
-                            self.open_datasheet(ctx, url);
-                            self.message = t!("webfs.datasheet_attached");
+                    Ok(_) => {
+                        self.open_library_collections();
+                        self.library.editor.mode = 1;
+                        match crate::browser::store_pdf(bytes.to_vec(), Some(url.as_str())) {
+                            Ok(()) => {
+                                self.datasheet.open_source(ctx, url);
+                                self.message = t!("webfs.datasheet_attached");
+                            }
+                            Err(reason) => {
+                                if let Err(e) = self.datasheet.open_attached_bytes(&url, bytes) {
+                                    self.message =
+                                        t!("webfs.open_failed", name = name, reason = e);
+                                } else {
+                                    self.message = t!(
+                                        "webfs.datasheet_open_not_saved",
+                                        reason = reason
+                                    );
+                                }
+                            }
                         }
-                    },
+                    }
                     Err(e) => {
                         self.message = t!("webfs.open_failed", name = name, reason = e.to_string());
                     }

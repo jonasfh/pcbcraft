@@ -4538,6 +4538,7 @@
   "datasheet.pane.extract_done": "Found {rows} rows to review.",
   "webfs.pdf_opened": "Opened {name} in the datasheet reader.",
   "webfs.datasheet_attached": "Saved that PDF as the datasheet for the open link.",
+  "webfs.datasheet_open_not_saved": "Opened the PDF. It was not saved for next time: {reason}.",
   "export.package.mine": "{name} (this project)",
   "export.package.name": "Copy name",
   "export.package.name.tip": "Name this copy of the package.",

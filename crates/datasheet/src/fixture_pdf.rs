@@ -7,8 +7,7 @@ pub fn one_page_text() -> Vec<u8> {
 }
 
 /// One-page PDF whose byte length is at least `min_raw_bytes`.
-#[cfg(test)]
-pub(crate) fn padded_one_page(min_raw_bytes: usize) -> Vec<u8> {
+pub fn padded_one_page(min_raw_bytes: usize) -> Vec<u8> {
     padded_one_page_labeled(min_raw_bytes, "")
 }
 

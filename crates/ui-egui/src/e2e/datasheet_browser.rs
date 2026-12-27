@@ -2,11 +2,15 @@
 
 use super::super::browser::{
     clear_test_page_store, load_by_digest, load_by_url, store_pdf, use_test_page_store,
+    yield_storage_for_recovery,
 };
 use super::super::*;
 use super::support::{frame, waits_for_text};
 use super::workbench::centre_of;
-use pcbcraft_datasheet::gate;
+use pcbcraft_datasheet::{
+    browser_cache::{CACHE_CAP_BYTES, PAGE_STORAGE_SHARED_BUDGET_CHARS},
+    fixture_pdf, gate,
+};
 use pcbcraft_mcp::MemHost;
 use std::collections::BTreeMap;
 
@@ -143,6 +147,46 @@ fn a_newcomer_attaches_a_dropped_pdf_to_a_blocked_datasheet_link() -> Result<(),
     assert!(
         waits_for_text(&ctx, &mut app, "of 1")?,
         "after the drop the cached link should render page one in the library reader"
+    );
+    clear_test_page_store();
+    Ok(())
+}
+
+#[test]
+fn an_oversize_attach_still_opens_in_the_library_reader() -> Result<(), String> {
+    let (ctx, mut app) = browser_app();
+    use_test_page_store(BTreeMap::new());
+    let url = "https://example.com/maker.pdf";
+    let border = (CACHE_CAP_BYTES * 3).div_ceil(4) as usize + 4096;
+    let bytes = fixture_pdf::padded_one_page(border);
+    app.open_datasheet(&ctx, url.to_owned());
+    app.webfs_open_bytes("big.pdf", &bytes, &ctx);
+    assert!(
+        load_by_url(url)?.is_none(),
+        "an oversize attach should not be written to page storage"
+    );
+    assert!(
+        app.datasheet.has_document(),
+        "the library reader should still open an oversize dropped PDF"
+    );
+    assert!(
+        waits_for_text(&ctx, &mut app, "of 1")?,
+        "the oversize attach should render page one in the library reader"
+    );
+    clear_test_page_store();
+    Ok(())
+}
+
+#[test]
+fn design_recovery_uses_the_same_yield_hook_as_autosave() -> Result<(), String> {
+    use_test_page_store(BTreeMap::new());
+    let url = "https://example.com/part.pdf";
+    store_pdf(fixture_pdf::one_page_text(), Some(url))?;
+    load_by_url(url)?.ok_or("the cache should hold the PDF before recovery yield")?;
+    yield_storage_for_recovery(PAGE_STORAGE_SHARED_BUDGET_CHARS)?;
+    assert!(
+        load_by_url(url)?.is_none(),
+        "recovery yield must free datasheet cache when the design no longer fits"
     );
     clear_test_page_store();
     Ok(())

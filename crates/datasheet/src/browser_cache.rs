@@ -116,19 +116,36 @@ pub fn clear_all(store: &mut dyn StringStore) -> Result<(), String> {
     clear_datasheet_blobs(store)
 }
 
-/// Drop the datasheet cache when recovery would not fit beside it in page storage.
+fn evict_one_lru(store: &mut dyn StringStore) -> Result<bool, String> {
+    let mut index = read_index(store)?;
+    if index.is_empty() {
+        return Ok(false);
+    }
+    index.sort_by(|a, b| a.last_used_at.cmp(&b.last_used_at));
+    let oldest = index.remove(0);
+    let digest = oldest.sha256;
+    let still_used = index.iter().any(|r| r.sha256 == digest);
+    write_index(store, &index)?;
+    if !still_used {
+        store.remove(&bytes_key(&digest))?;
+    }
+    Ok(true)
+}
+
+/// Drop least-recently-used cache entries until recovery fits beside them in page storage.
 pub fn yield_for_recovery(
     store: &mut dyn StringStore,
     recovery_chars: usize,
 ) -> Result<(), String> {
     const SLACK: usize = 250_000;
-    let cache_chars = datasheet_storage_weight(store)?;
-    if recovery_chars
-        .saturating_add(cache_chars)
+    while recovery_chars
+        .saturating_add(datasheet_storage_weight(store)?)
         .saturating_add(SLACK)
         > PAGE_STORAGE_SHARED_BUDGET_CHARS
     {
-        clear_all(store)?;
+        if !evict_one_lru(store)? {
+            break;
+        }
     }
     Ok(())
 }
@@ -561,7 +578,7 @@ mod tests {
         load_by_url(&mut store.inner, url_a, "2026-01-05T00:00:00Z")?
             .ok_or("eviction rollback should keep the touched entry")?;
         load_by_url(&mut store.inner, url_b, "2026-01-05T00:00:00Z")?
-            .ok_or("eviction rollback should keep entries that were not evicted")?;
+            .ok_or("eviction rollback should restore the entry that was evicted")?;
         Ok(())
     }
 
@@ -670,7 +687,44 @@ mod tests {
     }
 
     #[test]
-    fn yielding_for_recovery_clears_a_full_datasheet_cache() -> Result<(), String> {
+    fn yielding_for_recovery_evicts_least_recent_entries_first() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let url_a = "https://example.com/a.pdf";
+        let url_b = "https://example.com/b.pdf";
+        store_pdf(
+            &mut store,
+            crate::fixture_pdf::padded_one_page_labeled(512 * 1024, "a"),
+            Some(url_a.to_owned()),
+            "2026-01-01T00:00:00Z",
+        )?;
+        store_pdf(
+            &mut store,
+            crate::fixture_pdf::padded_one_page_labeled(512 * 1024, "b"),
+            Some(url_b.to_owned()),
+            "2026-01-02T00:00:00Z",
+        )?;
+        load_by_url(&mut store, url_a, "2026-01-03T00:00:00Z")?
+            .ok_or("touch the older URL so it survives one eviction")?;
+        let cache_chars = datasheet_storage_weight(&store)?;
+        const SLACK: usize = 250_000;
+        let recovery_chars = PAGE_STORAGE_SHARED_BUDGET_CHARS
+            .saturating_sub(SLACK)
+            .saturating_sub(cache_chars)
+            .saturating_add(1);
+        yield_for_recovery(&mut store, recovery_chars)?;
+        assert!(
+            load_by_url(&mut store, url_a, "2026-01-04T00:00:00Z")?.is_some(),
+            "yield should drop the least recently used entry, not the whole cache"
+        );
+        assert!(
+            load_by_url(&mut store, url_b, "2026-01-04T00:00:00Z")?.is_none(),
+            "the untouched entry should be evicted first for recovery"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn yielding_for_recovery_keeps_the_cache_when_recovery_fits() -> Result<(), String> {
         let mut store = MapStore(BTreeMap::new());
         let url = "https://example.com/part.pdf";
         store_pdf(
@@ -679,21 +733,15 @@ mod tests {
             Some(url.to_owned()),
             "2026-01-01T00:00:00Z",
         )?;
-        assert!(
-            datasheet_storage_weight(&store)? > 0,
-            "the cache should use page storage before yield"
-        );
-        let recovery_chars = PAGE_STORAGE_SHARED_BUDGET_CHARS;
+        let cache_chars = datasheet_storage_weight(&store)?;
+        const SLACK: usize = 250_000;
+        let recovery_chars = PAGE_STORAGE_SHARED_BUDGET_CHARS
+            .saturating_sub(SLACK)
+            .saturating_sub(cache_chars);
         yield_for_recovery(&mut store, recovery_chars)?;
-        assert_eq!(
-            store.get(INDEX_KEY)?,
-            None,
-            "yield should remove the index when recovery needs the space"
-        );
-        assert_eq!(
-            datasheet_storage_weight(&store)?,
-            0,
-            "yield should remove datasheet blobs when recovery needs the space"
+        assert!(
+            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_some(),
+            "yield should leave cached datasheets when recovery already fits"
         );
         Ok(())
     }

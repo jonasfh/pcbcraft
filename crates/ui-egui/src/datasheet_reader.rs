@@ -100,6 +100,33 @@ impl State {
         }
     }
 
+    /// Show a dropped PDF in the library reader when it could not be cached.
+    pub(crate) fn open_attached_bytes(
+        &mut self,
+        source: &str,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        self.open = true;
+        self.source = source.to_owned();
+        self.error.clear();
+        self.link_out_url = None;
+        self.status.clear();
+        self.document = None;
+        self.textures.clear();
+        self.lru.clear();
+        self.inflight.clear();
+        self.render_rx.clear();
+        self.load_rx = None;
+        self.jump_draft = "1".into();
+        self.pending_scroll_y = Some(0.0);
+        let doc = HayroRenderer
+            .open(bytes)
+            .map_err(|e| e.to_string())?;
+        self.document = Some(Arc::new(doc));
+        self.status = t!("library.datasheet_reader.ready");
+        Ok(())
+    }
+
     /// True while a PDF document is loaded in the library reader.
     #[cfg(test)]
     pub(crate) fn has_document(&self) -> bool {
@@ -434,7 +461,7 @@ impl State {
                 .on_hover_text(t!("library.datasheet_reader.of_pages.tip"));
             }
         });
-        if !self.source.is_empty() {
+        if !self.source.is_empty() && self.link_out_url.is_none() && self.document.is_some() {
             ui.label(crate::fonts::caption(&self.source).color(muted))
                 .on_hover_text(t!("library.datasheet_reader.source.tip"));
         }
