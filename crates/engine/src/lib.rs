@@ -55,6 +55,8 @@ mod route_auto;
 pub mod scope;
 mod selection_clip;
 mod sim;
+pub mod sim_cache;
+mod sim_tran;
 mod snapmaker;
 pub mod source_cache;
 mod summary;
@@ -176,6 +178,7 @@ fn pin_schema() -> Value {
 /// - crates/engine/src/layout.rs
 /// - crates/engine/src/publication.rs
 /// - crates/engine/src/sim.rs
+/// - crates/engine/src/sim_tran.rs
 /// - crates/engine/src/probe.rs
 ///
 /// # Do not
@@ -3124,6 +3127,7 @@ pub fn commands() -> Vec<CommandSpec> {
         .chain(power_port::commands())
         .chain(tuning::commands())
         .chain(sim::commands())
+        .chain(sim_tran::commands())
         .chain(probe::commands())
         .chain(datasheet_annotations::commands())
         .chain(datasheet_extract::commands())
@@ -10077,6 +10081,10 @@ fn command_never_edits(command: &str) -> bool {
             | "pinmap.check"
             | "plugins.list"
             | "bom.export"
+            | "gerber.files"
+            | "netlist.export"
+            | "components.table.export"
+            | "laser_job.export"
     ) || machines::writes_folder_only(command)
         || collab::reads_the_design(command)
 }
@@ -11539,6 +11547,7 @@ fn run_read_only(p: &Project, command: &str, params: &Value) -> Result<Value, Er
         "cam.isolation" => cam_isolation(p, params).map_err(Error::Invalid),
         "cam.isolation_paths" => cam_isolation_paths(p, params).map_err(Error::Invalid),
         "sim.dc" => sim::run_read(p, params),
+        "sim.tran" => sim_tran::run_read(p, params),
         c if probe::handles_read(c) => probe::run_read(p, c, params),
         c if snapmaker::handles(c) => snapmaker::run(p, c, params).map_err(Error::Invalid),
         c if layout::handles(c) => layout::run(p, c, params),
@@ -11792,6 +11801,7 @@ fn run_command(
         || snapmaker::handles(command)
         || layout::handles(command)
         || command == "sim.dc"
+        || command == "sim.tran"
         || probe::handles_read(command)
         || publication::handles(command)
         || firmware_plugin_handles(command)
@@ -42242,6 +42252,56 @@ mod tests {
     }
 
     #[test]
+    fn mask_plot_goes_stale_when_via_covering_default_changes_and_undo_clears_it()
+    -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute(
+            "via.place",
+            json!({"net": 4, "position": {"x": 20.0, "y": 20.0}, "diameter": 0.8, "drill": 0.4}),
+            None,
+        )?;
+        let directory = std::env::temp_dir().join(format!(
+            "pcbcraft-mask-via-covering-stale-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
+        let dir = directory.to_string_lossy().into_owned();
+        let mask = s.execute(
+            "artifact.add",
+            json!({"name":"mask","kind":"mask_plot","path":"pcb-F.Mask.gbr","layers":["F.Mask"]}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "artifact.export",
+            json!({"id": mask, "directory": dir}),
+            None,
+        )?;
+        assert!(
+            stale_ids(&s)?.is_empty(),
+            "a fresh export should leave no stale artifacts"
+        );
+        s.execute(
+            "board.set_via_covering_default",
+            json!({"covering": "tented"}),
+            None,
+        )?;
+        assert_eq!(
+            stale_ids(&s)?,
+            vec![mask],
+            "tented vias change the mask plot, so the record is stale"
+        );
+        s.undo()?;
+        assert!(
+            stale_ids(&s)?.is_empty(),
+            "undoing the default covering restores the exported bytes"
+        );
+        let _ = std::fs::remove_dir_all(&directory);
+        Ok(())
+    }
+
+    #[test]
     fn legacy_project_with_output_jobs_loads_with_artifacts_and_same_files() -> Result<(), Error> {
         let mut s = Session::sample()?;
         s.execute(
@@ -47290,6 +47350,32 @@ mod tests {
                 .any(|p| p.geometry.as_ref().is_some_and(|g| g.polygon.len() == 3))
         );
         s.project.validate()?;
+        Ok(())
+    }
+
+    #[test]
+    fn exports_that_only_read_the_design_leave_revision_and_history_alone() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        let revision = s.revision;
+        let can_undo = s.can_undo();
+        s.execute("netlist.export", json!({}), None)?;
+        s.execute("components.table.export", json!({}), None)?;
+        s.execute(
+            "laser_job.export",
+            json!({
+                "side":"front",
+                "profile_id":"commarker-b6-mopa",
+                "format":"svg",
+                "operations":["isolation-cut"],
+                "margin_mm":1.0
+            }),
+            None,
+        )?;
+        assert_eq!(s.revision, revision);
+        assert_eq!(s.can_undo(), can_undo);
+        s.execute("net.create", json!({"name":"SPARE"}), Some(revision))?;
+        let after_edit = s.revision;
+        assert_eq!(after_edit, revision + 1);
         Ok(())
     }
 
