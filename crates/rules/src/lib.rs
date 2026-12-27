@@ -2058,8 +2058,7 @@ fn copper_findings(
         }
         for cut in &board.cutouts {
             let clearance = if let Some(points) = &a.outline {
-                region_point_distance(points, &a.cutouts, cut.center) - cut.radius
-                    - a.outline_error
+                region_point_distance(points, &a.cutouts, cut.center) - cut.radius - a.outline_error
             } else {
                 point_segment(cut.center, a.start, a.end) - cut.radius - a.radius
             };
@@ -6888,9 +6887,7 @@ mod pour_tests {
         });
         p.validate()?;
         assert!(
-            !drc(&p)
-                .iter()
-                .any(|f| f.code == "cutout_clearance"),
+            !drc(&p).iter().any(|f| f.code == "cutout_clearance"),
             "a filled pour with a clearance hole round the cutout should not fail cutout clearance"
         );
         Ok(())
