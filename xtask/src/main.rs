@@ -7,6 +7,7 @@
 //! # Dependencies
 //! - .github/workflows/ci.yml
 //! - docs/ci.md
+//! - xtask/src/ci_contract.rs
 //! - xtask/src/coverage.rs
 //! - xtask/src/doc_check.rs
 //! - xtask/src/tooltips.rs
@@ -19,6 +20,7 @@
 //! - Add a CI step with no matching `cargo xtask` subcommand.
 mod a11y;
 mod changeset;
+mod ci_contract;
 mod compliance_lists;
 mod coverage;
 mod doc_check;
@@ -41,7 +43,7 @@ use std::time::Duration;
 const USAGE: &str = "usage: cargo xtask <command>
 
   ci           policy, fmt, clippy, test, wasm and docs (run before committing)
-  lint         stage 1: conflict markers, workflow files, fmt, policy, layers, docs check, strings check [--json]
+  lint         stage 1: conflict markers, workflow files, ci-contract, fmt, policy, layers, docs check, strings check [--json]
   policy       dependency layers and lint configuration
   layers       dependency layers only
   fmt          rustfmt check
@@ -938,6 +940,7 @@ fn lint_stage(args: &[String]) -> Result<(), String> {
     let results = vec![
         lint::timed("conflict-markers", || lint::conflict_markers(&root)),
         lint::timed("workflows", || lint::workflows(&root)),
+        lint::timed("ci-contract", || ci_contract::check(&root)),
         lint::timed("releasing-guide", || lint::releasing_guide(&root)),
         lint::timed("fmt", fmt),
         lint::timed("policy", lint_policy),
