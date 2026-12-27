@@ -34,7 +34,7 @@ fn six_hundred_parts_render_stays_within_the_baseline() -> Result<(), String> {
 #[test]
 fn small_board_picture_is_unchanged_between_serial_and_parallel() -> Result<(), String> {
     let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
-    let basis = bench_camera();
+    let basis = centred_default_board_camera();
     let serial = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 200, 150, 1);
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -64,5 +64,9 @@ fn regression_limit_ms() -> u64 {
 }
 
 fn bench_camera() -> pcbcraft_ui_egui::board3d::BenchBasis {
+    pcbcraft_ui_egui::board3d::BenchBasis::isometric([100.0, 100.0, 0.0], 280.0)
+}
+
+fn centred_default_board_camera() -> pcbcraft_ui_egui::board3d::BenchBasis {
     pcbcraft_ui_egui::board3d::BenchBasis::isometric([30.0, 20.0, 0.0], 280.0)
 }
