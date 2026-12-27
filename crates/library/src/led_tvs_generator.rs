@@ -463,10 +463,10 @@ fn sym_rect(a: (f64, f64), b: (f64, f64)) -> UnitGraphic {
 }
 
 fn led_diode_graphics(cathode_left: bool) -> Vec<UnitGraphic> {
-    let (tip_x, bar_x, tri_a, tri_b) = if cathode_left {
-        (-1.27, -1.27, 1.27, 1.27)
+    let (tip_x, bar_x, tri_a) = if cathode_left {
+        (-1.27, -1.27, 1.27)
     } else {
-        (1.27, 1.27, -1.27, -1.27)
+        (1.27, 1.27, -1.27)
     };
     let mut out = vec![
         UnitGraphic {
@@ -573,13 +573,11 @@ mod tests {
             if let Graphic::Line {
                 start, end, width, ..
             } = &g.primitive
+                && (width - 0.254).abs() < 1e-6
+                && (start.x - end.x).abs() < 1e-6
+                && (start.y - end.y).abs() > 1.0
             {
-                if (width - 0.254).abs() < 1e-6
-                    && (start.x - end.x).abs() < 1e-6
-                    && (start.y - end.y).abs() > 1.0
-                {
-                    return Some(start.x);
-                }
+                return Some(start.x);
             }
         }
         None
