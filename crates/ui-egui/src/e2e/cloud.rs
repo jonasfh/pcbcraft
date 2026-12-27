@@ -2,9 +2,9 @@
 
 use super::super::{App, Preferences};
 use super::support::{TallScope, frame, tap_named_holding, type_into};
-use craft_cloud::{Capability, Entry, EntryKind, Permission, Share, ShareTarget};
+use craft_cloud::{Capability, Entry, EntryKind, Share, ShareTarget};
 use craft_ui::cloud::{
-    Account, CloudBackend, Event, Fault, Job, Post, load_shared, open_entry, pump, save,
+    Account, CloudBackend, Event, Fault, Job, Post, load_shared, open_entry, save,
 };
 use craft_ui::share::{Answer, Replier, Request, ShareBackend};
 use pcbcraft_io::save_bytes;
@@ -23,9 +23,6 @@ struct CloudLog(Arc<Mutex<Vec<Job>>>);
 
 impl CloudBackend for CloudLog {
     fn submit(&self, job: Job, post: Post) {
-        if let Ok(mut log) = self.0.lock() {
-            log.push(job.clone());
-        }
         let answer = match &job {
             Job::Account => Some(Event::Account(Ok(Account {
                 display: "Owner".to_owned(),
@@ -37,6 +34,7 @@ impl CloudBackend for CloudLog {
                     Capability::ShareNotify,
                 ],
                 provider_linked: true,
+                git: None,
             }))),
             Job::List(_) => Some(Event::Listed {
                 path: String::new(),
@@ -54,6 +52,9 @@ impl CloudBackend for CloudLog {
             }),
             _ => None,
         };
+        if let Ok(mut log) = self.0.lock() {
+            log.push(job);
+        }
         if let Some(event) = answer {
             post.send(event);
         }
@@ -112,8 +113,9 @@ impl ShareBackend for ShareLog {
                 });
                 if let Ok(mut list) = self.access.lock() {
                     for target in grant.targets {
+                        let id = format!("share-{}", list.len() + 1);
                         list.push(Share {
-                            id: format!("share-{}", list.len() + 1),
+                            id,
                             target: target.clone(),
                             display: None,
                             permission: grant.permission,
@@ -200,9 +202,8 @@ fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), Stri
     drop(requests);
     load_shared(&mut app);
     pumped(&mut app, &ctx);
-    let shared = app.cloud_report()["shared"]
-        .as_array()
-        .ok_or("shared list missing")?;
+    let report = app.cloud_report();
+    let shared = report["shared"].as_array().ok_or("shared list missing")?;
     if shared.is_empty() {
         return Err("the invited person should see the design under Shared with me".into());
     }

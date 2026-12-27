@@ -13,7 +13,7 @@ use craft_cloud::EntryKind;
 
 pub use craft_ui::cloud::{
     CloudApp, CloudBackend, CloudFiles, CloudStyle, Destination, DocumentKind, conflict_modal,
-    has_target, load_shared, open_entry, open_page, pump, report, save, save_page, start, who,
+    has_target, open_page, pump, save, save_page, start, who,
 };
 
 use craft_ui::share::{ShareBackend, ShareDialog, ShareLabels};
@@ -37,14 +37,15 @@ pub type Sent = HashMap<u64, u64>;
 
 /// Labels for the share dialog. English defaults are filled from the catalog where present.
 pub(crate) fn share_labels() -> ShareLabels {
-    let mut labels = ShareLabels::default();
-    labels.title = t!("cloud.share.title");
-    labels.share = t!("cloud.share.share");
-    labels.shared_with = t!("cloud.share.shared_with");
-    labels.recipients = t!("cloud.share.recipients");
-    labels.recipient_hint = t!("cloud.share.recipient_hint");
-    labels.save_first = t!("cloud.share.save_first");
-    labels
+    ShareLabels {
+        title: t!("cloud.share.title"),
+        share: t!("cloud.share.share"),
+        shared_with: t!("cloud.share.shared_with"),
+        recipients: t!("cloud.share.recipients"),
+        recipient_hint: t!("cloud.share.recipient_hint"),
+        save_first: t!("cloud.share.save_first"),
+        ..Default::default()
+    }
 }
 
 impl App {
@@ -71,7 +72,7 @@ impl App {
     /// Cloud state snapshot for e2e assertions.
     #[cfg(test)]
     pub(crate) fn cloud_report(&self) -> serde_json::Value {
-        report(self)
+        craft_ui::cloud::report(self)
     }
 
     fn next_document_uid(&mut self) -> u64 {
@@ -199,7 +200,7 @@ impl CloudApp for App {
         }
     }
 
-    fn encode(&mut self, uid: u64, into: Destination<'_>) -> Result<Vec<u8>, String> {
+    fn encode(&mut self, uid: u64, _into: Destination<'_>) -> Result<Vec<u8>, String> {
         if self.edit.rename.is_some() {
             return Err(t!("cloud.save.finish_typing"));
         }
@@ -286,7 +287,7 @@ impl CloudApp for App {
         Some(t!("cloud.save.note"))
     }
 
-    fn style(&self, ui: &Ui) -> CloudStyle {
+    fn style(&self, _ui: &Ui) -> CloudStyle {
         let palette = self.colours();
         CloudStyle {
             surface: palette.surface,
