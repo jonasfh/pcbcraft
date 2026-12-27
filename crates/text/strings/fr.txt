@@ -1,4 +1,4 @@
-# Catalogue français, traduit depuis strings/en.txt.
+# Catalogue français, traduit depuis strings/en.json.
 # Les clés restent identiques ; seules les valeurs sont traduites.
 chooser.empty.import = Aucun fichier de ce type dans ce dossier.
 chooser.title.import = Choisir un fichier à importer
