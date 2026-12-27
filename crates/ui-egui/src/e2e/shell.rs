@@ -1262,12 +1262,7 @@ fn a_newcomer_widens_the_right_dock_and_the_canvas_buttons_move_with_it() -> Res
 }
 
 /// Space-drag on the canvas, matching the pan gesture in `canvas.rs`.
-fn pan_canvas_drag(
-    ctx: &egui::Context,
-    app: &mut App,
-    from: egui::Pos2,
-    to: egui::Pos2,
-) {
+fn pan_canvas_drag(ctx: &egui::Context, app: &mut App, from: egui::Pos2, to: egui::Pos2) {
     let space = |pressed: bool| egui::Event::Key {
         key: egui::Key::Space,
         physical_key: Some(egui::Key::Space),
