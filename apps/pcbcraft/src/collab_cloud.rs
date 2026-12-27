@@ -9,21 +9,15 @@
 use collabcraft_share::CollabCraft;
 use craft_cloud_client::{Client, Error};
 use pcbcraft_engine::user_config::UserConfig;
-use pcbcraft_ui_egui::cloud::{Account, CloudBackend, Event, Fault, GitView, Job, Post};
+use pcbcraft_ui_egui::cloud::{
+    Account, CloudBackend, Event, Fault, GitView, Job, Post, service_url_from,
+};
 
 const TOKEN_FILE: &str = "collabcraft_session";
 
 /// Service base URL from the process environment, if any.
 pub fn service_url_from_env() -> Option<String> {
-    for key in ["COLLABCRAFT_URL", "PCBCRAFT_CLOUD_URL", "CRAFT_CLOUD_URL"] {
-        if let Ok(value) = std::env::var(key) {
-            let trimmed = value.trim().to_owned();
-            if !trimmed.is_empty() {
-                return Some(trimmed);
-            }
-        }
-    }
-    None
+    service_url_from(|key| std::env::var(key).ok())
 }
 
 fn read_token(config: &UserConfig) -> Option<String> {
@@ -97,6 +91,7 @@ impl CloudBackend for DesktopCloud {
         let base = self.base.clone();
         let config = self.config.clone();
         let spare = post.dup();
+        let unstarted = failed(&job, "no thread to run cloud work");
         let started = std::thread::Builder::new()
             .name("pcbcraft-cloud".to_owned())
             .spawn(move || match run_job(&config, &base, job) {
@@ -108,10 +103,33 @@ impl CloudBackend for DesktopCloud {
                 Err(event) => post.send(*event),
             });
         if let Err(e) = started {
-            spare.send(Event::Account(Err(Fault::Refused(format!(
-                "no thread to run cloud work: {e}"
-            )))));
+            eprintln!("cloud worker did not start: {e}");
+            spare.send(unstarted);
         }
+    }
+}
+
+/// The answer a job gets when it never ran, so the page waiting on it stops waiting.
+fn failed(job: &Job, why: &str) -> Event {
+    let fault = Fault::Refused(why.to_owned());
+    match job {
+        Job::Account | Job::SignOut | Job::LinkStart => Event::Account(Err(fault)),
+        Job::LinkPoll(_) => Event::Linked(Err(fault)),
+        Job::List(path) => Event::Listed {
+            path: path.clone(),
+            entries: Err(fault),
+        },
+        Job::SharedWithMe => Event::Shared(Err(fault)),
+        Job::Read { entry, into } => Event::Read {
+            entry: entry.clone(),
+            into: *into,
+            bytes: Err(fault),
+        },
+        Job::Write { uid, .. } | Job::Create { uid, .. } => Event::Saved {
+            uid: *uid,
+            entry: Err(fault),
+        },
+        Job::Conversation(_) => Event::Conversation(Err(fault)),
     }
 }
 

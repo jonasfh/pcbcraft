@@ -60,6 +60,15 @@ pub fn copies() -> Vec<CopyFormat> {
     Vec::new()
 }
 
+/// The service base URL: the first non-blank cloud variable, in one order for every caller.
+pub fn service_url_from(read: impl Fn(&str) -> Option<String>) -> Option<String> {
+    ["COLLABCRAFT_URL", "PCBCRAFT_CLOUD_URL", "CRAFT_CLOUD_URL"]
+        .into_iter()
+        .filter_map(read)
+        .map(|value| value.trim().to_owned())
+        .find(|value| !value.is_empty())
+}
+
 fn service_host() -> String {
     #[cfg(target_arch = "wasm32")]
     {
@@ -69,13 +78,10 @@ fn service_host() -> String {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        ["PCBCRAFT_CLOUD_URL", "CRAFT_CLOUD_URL", "COLLABCRAFT_URL"]
-            .into_iter()
-            .filter_map(|key| std::env::var(key).ok())
-            .map(|value| value.trim().trim_end_matches('/').to_owned())
-            .find(|value| !value.is_empty())
+        service_url_from(|key| std::env::var(key).ok())
             .map(|value| {
                 value
+                    .trim_end_matches('/')
                     .trim_start_matches("https://")
                     .trim_start_matches("http://")
                     .to_owned()
@@ -125,6 +131,12 @@ impl App {
         self.share.connect(share);
         start(&mut self);
         self
+    }
+
+    /// The open design was replaced by one from elsewhere. A new uid leaves the
+    /// old cloud entry behind, so Save can never write this design over it.
+    pub(crate) fn cloud_document_replaced(&mut self) {
+        self.design_uid = self.design_uid.saturating_add(1).max(1);
     }
 
     /// Open the share dialog on the open cloud document.
@@ -363,6 +375,18 @@ mod tests {
                 .is_some_and(|a| a.provider_linked)
         );
         Ok(())
+    }
+
+    #[test]
+    fn the_first_set_cloud_variable_wins() {
+        let set = [("PCBCRAFT_CLOUD_URL", "b"), ("COLLABCRAFT_URL", " a ")];
+        let read = |key: &str| {
+            set.iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| (*v).to_owned())
+        };
+        assert_eq!(service_url_from(read), Some("a".to_owned()));
+        assert_eq!(service_url_from(|_| Some("  ".to_owned())), None);
     }
 
     #[test]

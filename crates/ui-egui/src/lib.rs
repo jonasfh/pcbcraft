@@ -2989,6 +2989,7 @@ impl App {
             self.saved_revision = Some(self.revision);
         }
         if success && (name == "open" || name == "new_design" || name == "sample_design") {
+            self.cloud_document_replaced();
             self.assistant_design_opened(name);
             self.needs_fit = true;
         }
