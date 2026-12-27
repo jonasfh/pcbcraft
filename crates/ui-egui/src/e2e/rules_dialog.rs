@@ -228,6 +228,40 @@ fn a_newcomer_is_told_how_to_fix_a_hole_too_close_to_copper() -> Result<(), Stri
     Ok(())
 }
 
+/// Issue #939: at 320 points wide, Show on a finding stays inside the dialog.
+#[test]
+fn a_newcomer_uses_show_on_a_finding_in_a_narrow_window() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let ctx = egui::Context::default();
+    let size = egui::Vec2::new(320.0, 640.0);
+    for _ in 0..4 {
+        frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
+    }
+    open_from_menu(&ctx, &mut app)?;
+    tap_id(&ctx, &mut app, "button:Run checks")?;
+    for _ in 0..4 {
+        frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        paints_text(&ctx, &mut app, "Show")?,
+        "a finding row still offers Show: {}",
+        app.message
+    );
+    let tapped = ["button:Show", "secondary:Show"]
+        .iter()
+        .any(|id| tap_id(&ctx, &mut app, id).is_ok())
+        || authoring::tests::tap(&ctx, &mut app, "Show").is_ok();
+    assert!(
+        tapped,
+        "Show stays on screen and responds at 320 points: {}",
+        app.message
+    );
+    Ok(())
+}
+
 /// Issue #110: a check added to the engine after this window shipped must appear
 /// in the strictness rows. The window reads the engine's published codes, so
 /// turning the new check off makes it visible in the Off filter.

@@ -339,7 +339,6 @@ const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Command palette: \"kind (one of resistor or capac\" ends at 323",
     "Compare dialog: \"Legend: green tint means added\" ends at 340",
     "Compare dialog: \"Stop comparing\" ends at 359",
-    "Rules and checks dialog: \"Show\" ends at 346",
     "Preferences, Appearance: \"Changes apply at once.\" ends at 393",
     "Preferences, Language and units: \"Changes apply at once.\" ends at 393",
     "Preferences, Language and units: \"English, Español, Deutsch, Fra\" ends at 424",

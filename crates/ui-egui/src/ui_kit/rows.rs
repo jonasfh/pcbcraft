@@ -31,6 +31,8 @@ pub const TREE_ROW_HEIGHT: f32 = 28.0;
 pub const FINDING_ROW_HEIGHT: f32 = 48.0;
 /// Height of a compact finding row.
 pub const FINDING_COMPACT_HEIGHT: f32 = 36.0;
+/// Extra height when Show, Hide and Mute sit on their own line under the text.
+const FINDING_ACTIONS_BAND: f32 = 32.0;
 /// Indent per tree level.
 pub const TREE_INDENT: f32 = 16.0;
 /// Width of the lock cell and the eye cell.
@@ -433,6 +435,8 @@ pub struct Finding<'a> {
     pub selected: bool,
     /// The 36 high one-line variant used in the bottom sheet.
     pub compact: bool,
+    /// Show, Hide and Mute on a second line when the row is too narrow for one.
+    pub stack_actions: bool,
 }
 
 /// What happened in a finding row this frame.
@@ -453,7 +457,8 @@ pub struct FindingResponse {
 /// Why: check results read the same in the sheet and on a page.
 ///
 /// # Rules
-/// - 48 high, or 36 compact with one line.
+/// - 48 high, or 36 compact with one line, or the same plus 32 points when
+///   [`Finding::stack_actions`] is set.
 /// - Severity is shown by icon shape and by the title text, never by colour alone.
 ///
 /// # Dependencies
@@ -464,10 +469,15 @@ pub struct FindingResponse {
 /// - Hide the Show, Hide and Mute actions; every finding has all three.
 pub fn finding_row(ui: &mut Ui, finding: &Finding<'_>) -> FindingResponse {
     let t = theme::tokens(ui.ctx());
-    let height = if finding.compact {
+    let text_height = if finding.compact {
         FINDING_COMPACT_HEIGHT
     } else {
         FINDING_ROW_HEIGHT
+    };
+    let height = if finding.stack_actions {
+        text_height + FINDING_ACTIONS_BAND
+    } else {
+        text_height
     };
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
@@ -486,52 +496,75 @@ pub fn finding_row(ui: &mut Ui, finding: &Finding<'_>) -> FindingResponse {
         Severity::Error => (icons::ERROR, t.red),
         Severity::Ok => (icons::OK, t.mask),
     };
+    let text_band = if finding.stack_actions {
+        Rect::from_min_max(rect.min, pos2(rect.max.x, rect.min.y + text_height))
+    } else {
+        rect
+    };
     let icon_rect = Rect::from_min_size(
-        pos2(rect.min.x + 12.0, rect.center().y - ICON_SIZE / 2.0),
+        pos2(
+            text_band.min.x + 12.0,
+            text_band.center().y - ICON_SIZE / 2.0,
+        ),
         Vec2::splat(ICON_SIZE),
     );
     (icon.0)(ui.painter(), icon_rect, colour);
-    let mut actions = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect.shrink2(Vec2::new(12.0, 0.0)))
-            .layout(Layout::right_to_left(egui::Align::Center)),
-    );
-    actions.spacing_mut().item_spacing.x = 4.0;
-    let mute = button::ghost_button(
-        &mut actions,
-        None,
-        "Mute",
-        "Stop reporting this finding until the next run",
-        Size::Small,
-        true,
-    )
-    .clicked();
-    let hide = button::ghost_button(
-        &mut actions,
-        None,
-        "Hide",
-        "Take this finding out of the list",
-        Size::Small,
-        true,
-    )
-    .clicked();
-    let show = button::secondary_button(
-        &mut actions,
-        None,
-        "Show",
-        "Select the item on the board",
-        Size::Small,
-        true,
-    )
-    .clicked();
-    if let Some(text) = finding.chip {
-        actions.add_space(8.0);
-        chip::chip(&mut actions, text, "The net or part this finding is about");
-    }
-    let used = actions.min_rect().width();
+    let mut draw_actions = |actions_ui: &mut Ui| {
+        actions_ui.spacing_mut().item_spacing.x = 4.0;
+        let mute = button::ghost_button(
+            actions_ui,
+            None,
+            "Mute",
+            "Stop reporting this finding until the next run",
+            Size::Small,
+            true,
+        )
+        .clicked();
+        let hide = button::ghost_button(
+            actions_ui,
+            None,
+            "Hide",
+            "Take this finding out of the list",
+            Size::Small,
+            true,
+        )
+        .clicked();
+        let show = button::secondary_button(
+            actions_ui,
+            None,
+            "Show",
+            "Select the item on the board",
+            Size::Small,
+            true,
+        )
+        .clicked();
+        if let Some(text) = finding.chip {
+            actions_ui.add_space(8.0);
+            chip::chip(actions_ui, text, "The net or part this finding is about");
+        }
+        (show, hide, mute)
+    };
+    let (show, hide, mute, used) = if finding.stack_actions {
+        let action_rect = Rect::from_min_max(pos2(rect.min.x, text_band.max.y), rect.max);
+        let mut actions = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(action_rect.shrink2(Vec2::new(12.0, 0.0)))
+                .layout(Layout::right_to_left(egui::Align::Center)),
+        );
+        let acts = draw_actions(&mut actions);
+        (acts.0, acts.1, acts.2, 0.0)
+    } else {
+        let mut actions = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect.shrink2(Vec2::new(12.0, 0.0)))
+                .layout(Layout::right_to_left(egui::Align::Center)),
+        );
+        let acts = draw_actions(&mut actions);
+        (acts.0, acts.1, acts.2, actions.min_rect().width())
+    };
     let text_rect = Rect::from_min_max(
-        pos2(rect.min.x + 12.0 + ICON_SIZE + 8.0, rect.min.y),
-        pos2(rect.max.x - 12.0 - used - 8.0, rect.max.y),
+        pos2(text_band.min.x + 12.0 + ICON_SIZE + 8.0, text_band.min.y),
+        pos2(text_band.max.x - 12.0 - used - 8.0, text_band.max.y),
     );
     let mut text_ui = ui.new_child(egui::UiBuilder::new().max_rect(text_rect).layout(
         if finding.compact {
@@ -594,6 +627,7 @@ mod tests {
                 chip: Some("VCC"),
                 selected: false,
                 compact: false,
+                stack_actions: false,
             };
             got.push(finding_row(ui, &f).row.rect.height());
             got.push(
@@ -602,8 +636,21 @@ mod tests {
                     .rect
                     .height(),
             );
+            got.push(
+                finding_row(
+                    ui,
+                    &Finding {
+                        compact: true,
+                        stack_actions: true,
+                        ..f
+                    },
+                )
+                .row
+                .rect
+                .height(),
+            );
         });
-        assert_eq!(got, vec![36.0, 28.0, 48.0, 36.0]);
+        assert_eq!(got, vec![36.0, 28.0, 48.0, 36.0, 68.0]);
     }
 
     /// Eye and lock cells are named for the row and reported when pressed.

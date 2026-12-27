@@ -106,6 +106,15 @@ fn rule_codes() -> Vec<&'static str> {
 /// Most findings drawn at once; the rest are counted in a line under the list.
 const LIST_CAP: usize = 200;
 
+/// Below this body width, finding rows stack Show, Hide and Mute under the text.
+const STACK_FINDING_ACTIONS_BELOW: f32 = 400.0;
+
+/// Side inset for the dialog at narrow window sizes.
+const DIALOG_SIDE_INSET: f32 = 80.0;
+
+/// Narrowest dialog width in points.
+const DIALOG_MIN_WIDTH: f32 = 240.0;
+
 /// What the window remembers between frames and between openings.
 #[derive(Default)]
 pub(crate) struct State {
@@ -168,7 +177,7 @@ impl App {
         let title = t!("rules.dialog.title");
         let note = t!("rules.dialog.note");
         let done = (t!("rules.dialog.done"), t!("rules.dialog.done.tip"));
-        let width = (ctx.content_rect().width() - 80.0).clamp(640.0, 980.0);
+        let width = (ctx.content_rect().width() - DIALOG_SIDE_INSET).clamp(DIALOG_MIN_WIDTH, 980.0);
         let spec = Dialog {
             id: "rules-and-checks",
             title: &title,
@@ -294,6 +303,7 @@ impl App {
                     chip,
                     selected: false,
                     compact: true,
+                    stack_actions: ui.available_width() < STACK_FINDING_ACTIONS_BELOW,
                 },
             );
             if answer.show {
