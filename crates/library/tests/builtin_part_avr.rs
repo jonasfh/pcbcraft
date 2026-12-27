@@ -85,10 +85,10 @@ fn atmega328p_pins_carry_the_datasheet_names_per_package() -> Result<(), String>
 fn tqfp32_pads_run_counterclockwise_on_the_land_pattern() -> Result<(), String> {
     // C04-2074B: rows 8.50 apart, pads 0.55 by 1.60 at 0.80 pitch.
     let part = make("atmega328p", "tqfp32")?;
-    assert_at(&part, "1", -4.25, 2.8)?;
-    assert_at(&part, "9", -2.8, -4.25)?;
-    assert_at(&part, "17", 4.25, -2.8)?;
-    assert_at(&part, "25", 2.8, 4.25)?;
+    assert_at(&part, "1", -4.25, -2.8)?;
+    assert_at(&part, "9", -2.8, 4.25)?;
+    assert_at(&part, "17", 4.25, 2.8)?;
+    assert_at(&part, "25", 2.8, -4.25)?;
     let size = pad(&part, "1")?.size;
     assert_eq!((size.x, size.y), (1.6, 0.55));
     Ok(())
@@ -97,6 +97,6 @@ fn tqfp32_pads_run_counterclockwise_on_the_land_pattern() -> Result<(), String> 
 #[test]
 fn attiny85_soic_is_the_wide_body_the_maker_ships() -> Result<(), String> {
     let part = make("attiny85", "soic8_208")?;
-    assert_at(&part, "1", -1.905, -3.715)?;
-    assert_at(&part, "8", -1.905, 3.715)
+    assert_at(&part, "1", -3.715, -1.905)?;
+    assert_at(&part, "8", 3.715, -1.905)
 }

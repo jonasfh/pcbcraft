@@ -65,11 +65,11 @@ fn lm317_pins_are_adjust_output_input() -> Result<(), String> {
 fn lm1117_33_pins_include_the_output_tab() -> Result<(), String> {
     assert_pinout("lm1117-33", "sot223", "ADJ/GND VOUT VIN VOUT")?;
     let part = make("lm1117-33", "sot223")?;
-    assert_at(&part, "1", -2.3, -2.9)?;
-    assert_at(&part, "3", 2.3, -2.9)?;
-    assert_at(&part, "4", 0.0, 2.9)?;
+    assert_at(&part, "1", -2.9, -2.3)?;
+    assert_at(&part, "3", -2.9, 2.3)?;
+    assert_at(&part, "4", 2.9, 0.0)?;
     let tab = pad(&part, "4")?.size;
-    assert_eq!((tab.x, tab.y), (3.25, 2.15));
+    assert_eq!((tab.x, tab.y), (2.15, 3.25));
     Ok(())
 }
 
@@ -78,10 +78,10 @@ fn lm1117_33_pins_include_the_output_tab() -> Result<(), String> {
 fn ap2112k_33_pins_put_output_above_input() -> Result<(), String> {
     assert_pinout("ap2112k-33", "sot235", "VIN GND EN NC VOUT")?;
     let part = make("ap2112k-33", "sot235")?;
-    assert_at(&part, "1", -0.95, -1.2)?;
-    assert_at(&part, "3", 0.95, -1.2)?;
-    assert_at(&part, "4", 0.95, 1.2)?;
-    assert_at(&part, "5", -0.95, 1.2)
+    assert_at(&part, "1", -1.2, -0.95)?;
+    assert_at(&part, "3", -1.2, 0.95)?;
+    assert_at(&part, "4", 1.2, 0.95)?;
+    assert_at(&part, "5", 1.2, -0.95)
 }
 
 #[test]

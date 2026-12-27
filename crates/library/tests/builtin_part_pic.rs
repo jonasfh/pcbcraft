@@ -86,22 +86,22 @@ fn pic18f2550_pins_carry_the_datasheet_names() -> Result<(), String> {
 fn dip_pads_run_counterclockwise_on_the_narrow_row_spacing() -> Result<(), String> {
     let part = make("pic12f675", "dip8")?;
     assert_at(&part, "1", -3.81, -3.81)?;
-    assert_at(&part, "4", 3.81, -3.81)?;
+    assert_at(&part, "4", -3.81, 3.81)?;
     assert_at(&part, "5", 3.81, 3.81)?;
-    assert_at(&part, "8", -3.81, 3.81)?;
+    assert_at(&part, "8", 3.81, -3.81)?;
     let wide = make("pic18f2550", "dip28")?;
-    assert_at(&wide, "1", -16.51, -3.81)?;
-    assert_at(&wide, "28", -16.51, 3.81)
+    assert_at(&wide, "1", -3.81, -16.51)?;
+    assert_at(&wide, "28", 3.81, -16.51)
 }
 
 #[test]
 fn soic_pads_follow_the_land_pattern() -> Result<(), String> {
     // C04-2057A: rows 5.40 apart, pads 0.60 by 1.55.
     let part = make("pic12f675", "soic8")?;
-    assert_at(&part, "1", -1.905, -2.7)?;
-    assert_at(&part, "8", -1.905, 2.7)?;
+    assert_at(&part, "1", -2.7, -1.905)?;
+    assert_at(&part, "8", 2.7, -1.905)?;
     let size = pad(&part, "1")?.size;
-    assert_eq!((size.x, size.y), (0.6, 1.55));
+    assert_eq!((size.x, size.y), (1.55, 0.6));
     Ok(())
 }
 
@@ -116,7 +116,7 @@ fn a_part_file_without_a_datasheet_url_is_refused() {
 }
 
 /// Pads 1, 2, 3 and on must turn counterclockwise seen from the top of the
-/// board (+y up), or the part only fits from underneath.
+/// made board. Footprint coordinates are y down, so the signed area is negative.
 #[test]
 fn no_footprint_is_mirrored_on_the_board() -> Result<(), String> {
     for id in pcbcraft_library::builtin_ids() {
@@ -132,7 +132,7 @@ fn no_footprint_is_mirrored_on_the_board() -> Result<(), String> {
                 .zip(pads.iter().cycle().skip(1))
                 .map(|(a, b)| a.position.x * b.position.y - b.position.x * a.position.y)
                 .sum();
-            assert!(twice_area > 0.0, "{id} {} is mirrored", pkg.id);
+            assert!(twice_area < 0.0, "{id} {} is mirrored", pkg.id);
         }
     }
     Ok(())

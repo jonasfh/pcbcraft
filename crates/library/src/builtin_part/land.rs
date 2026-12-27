@@ -4,8 +4,10 @@
 //! - Lay pads out with `generate_footprint`; its pads do not follow these datasheets.
 //!
 //! # Rules
-//! - Pad numbering is counterclockwise seen from the top of the board, where
-//!   +y points up as in the board view and the fabrication files.
+//! - Footprint coordinates are y down, as `FootprintPad::position` is; the
+//!   fabrication files flip them.
+//! - Pad numbering is counterclockwise seen from the top of the made board, and
+//!   pad 1 is in the top left quadrant. Two row packages have their rows along y.
 //! - Sizes and spacing come only from the part file.
 //!
 //! # Dependencies
@@ -29,11 +31,18 @@ pub(crate) fn footprint_for_package(
     let pads = pads_for_package(pkg)?;
     let density = LandPatternDensity::Nominal;
     let (half_x, half_y) = bounds_from_pads(&pads, MARK_GAP + 0.35);
+    // Body length runs along the pin rows, which two row packages lay along y.
+    let (body_x, body_y) = match pkg.land.style {
+        LandStyle::Single | LandStyle::Quad => (pkg.body_length_mm, pkg.body_width_mm),
+        LandStyle::Dip | LandStyle::Dual | LandStyle::Sot223 | LandStyle::Sot25 => {
+            (pkg.body_width_mm, pkg.body_length_mm)
+        }
+    };
     let mut footprint = base_footprint(
         density,
         pads,
-        pkg.body_length_mm,
-        pkg.body_width_mm,
+        body_x,
+        body_y,
         half_x,
         half_y,
         name.to_owned(),
@@ -83,14 +92,14 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
             let row = count / 2;
             for i in 0..count {
                 let (x, y) = if i < row {
-                    (at(i, row), off)
+                    (-off, at(i, row))
                 } else {
-                    (-at(i - row, row), -off)
+                    (off, -at(i - row, row))
                 };
                 pads.push(if through {
                     th_pad(&(i + 1).to_string(), x, y, wide, land.drill_mm)
                 } else {
-                    smd(i + 1, x, y, wide, long)
+                    smd(i + 1, x, y, long, wide)
                 });
             }
         }
@@ -114,24 +123,20 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                 return wrong_count();
             }
             for i in 0..3 {
-                pads.push(smd(i + 1, at(i, 3), off, wide, long));
+                pads.push(smd(i + 1, -off, at(i, 3), long, wide));
             }
-            pads.push(smd(4, 0.0, -off, land.tab_width_mm, land.tab_length_mm));
+            pads.push(smd(4, off, 0.0, land.tab_length_mm, land.tab_width_mm));
         }
         LandStyle::Sot25 => {
             if count != 5 {
                 return wrong_count();
             }
             for i in 0..3 {
-                pads.push(smd(i + 1, at(i, 3), off, wide, long));
+                pads.push(smd(i + 1, -off, at(i, 3), long, wide));
             }
-            pads.push(smd(4, pitch, -off, wide, long));
-            pads.push(smd(5, -pitch, -off, wide, long));
+            pads.push(smd(4, off, pitch, long, wide));
+            pads.push(smd(5, off, -pitch, long, wide));
         }
-    }
-    // Rows are laid out above with y down; the board and its files are y up.
-    for pad in &mut pads {
-        pad.position.y = -pad.position.y;
     }
     Ok(pads)
 }
@@ -143,8 +148,8 @@ fn mark_pin_one(footprint: &mut FootprintDefinition, style: LandStyle) {
     };
     let (at, size) = (first.position, first.size);
     let mark = match style {
-        LandStyle::Quad => Point::new(at.x - size.x / 2.0 - MARK_GAP, at.y),
-        _ => Point::new(at.x, at.y - size.y / 2.0 - MARK_GAP),
+        LandStyle::Single => Point::new(at.x, at.y - size.y / 2.0 - MARK_GAP),
+        _ => Point::new(at.x - size.x / 2.0 - MARK_GAP, at.y),
     };
     for graphic in &mut footprint.graphics {
         if let Graphic::Circle { center, .. } = graphic {
