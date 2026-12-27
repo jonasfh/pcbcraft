@@ -422,6 +422,10 @@ fn builtin_part_open(row_id: &str) -> Result<(egui::Context, App), String> {
         app.dock.builtin.open_for_test().is_some(),
         "tapping {row_id} opens its package choices"
     );
+    assert!(
+        !app.dock.builtin.package_for_test().is_empty(),
+        "opening a cited part selects its first package by default"
+    );
     Ok((ctx, app))
 }
 

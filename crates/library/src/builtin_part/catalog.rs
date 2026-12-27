@@ -25,10 +25,15 @@ struct CatalogFile {
 /// One row shown in the Library dock for a cited part family.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuiltinPartRow {
+    /// Stable id matching the embedded part file name.
     pub id: String,
+    /// Manufacturer part number.
     pub mpn: String,
+    /// Manufacturer name from the part file.
     pub manufacturer: String,
+    /// Short description for the Library dock row.
     pub summary: String,
+    /// Package labels and catalog verify note for the expanded row.
     pub detail: String,
 }
 

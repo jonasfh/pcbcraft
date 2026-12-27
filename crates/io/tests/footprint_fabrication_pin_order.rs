@@ -71,12 +71,9 @@ fn place(project: &mut Project, def: &FootprintDefinition, at: Point) {
 fn fab_polygon(project: &Project, footprint: &Footprint) -> Result<Vec<Point>, String> {
     let mut pads: Vec<_> = footprint.pads.iter().collect();
     fn pin_rank(number: &str) -> u32 {
-        match number.parse::<u32>() {
-            Ok(n) => n,
-            Err(_) => u32::MAX,
-        }
+        number.parse::<u32>().unwrap_or(u32::MAX)
     }
-    pads.sort_by(|a, b| pin_rank(&a.number).cmp(&pin_rank(&b.number)));
+    pads.sort_by_key(|a| pin_rank(&a.number));
     Ok(pads
         .iter()
         .map(|pad| {

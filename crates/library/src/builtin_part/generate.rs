@@ -8,11 +8,17 @@ use pcbcraft_geom::Point;
 /// Footprint, symbol and names for one placed builtin part.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeneratedBuiltinPart {
+    /// Manufacturer part number from the cited file.
     pub mpn: String,
+    /// Label of the package variant that was generated.
     pub package_label: String,
+    /// Footprint for the chosen package.
     pub footprint: crate::FootprintDefinition,
+    /// Symbol with pins mapped to the footprint.
     pub symbol: SymbolDefinition,
+    /// Datasheet URL from the part file.
     pub datasheet_url: String,
+    /// Datasheet edition string from the part file.
     pub datasheet_edition: String,
 }
 
