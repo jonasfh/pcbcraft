@@ -185,120 +185,75 @@ fn a_newcomer_leaves_footprints_when_a_search_hides_every_footprint() -> Result<
     Ok(())
 }
 
+fn library_view_key(ctx: &egui::Context, app: &mut App, key: egui::Key) {
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        egui::Modifiers::NONE,
+    );
+}
+
 #[test]
 fn a_newcomer_uses_the_arrow_keys_on_the_filter() -> Result<(), String> {
     let (ctx, mut app) = library_open();
-    // Tab moves the keys onto the strip; it changes nothing by itself.
-    ctx.memory_mut(|m| m.request_focus(egui::Id::new("library-view")));
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::Key {
-            key: egui::Key::ArrowRight,
-            physical_key: Some(egui::Key::ArrowRight),
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        egui::Modifiers::NONE,
-    );
     assert_eq!(
         app.dock.view,
-        library_dock::ViewKind::Footprints,
-        "Right should move to Footprints"
+        library_dock::ViewKind::Both,
+        "the Library tab opens with Both selected"
     );
-    frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::Key {
-            key: egui::Key::Home,
-            physical_key: Some(egui::Key::Home),
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        egui::Modifiers::NONE,
+    ctx.memory_mut(|m| m.request_focus(egui::Id::new("library-view")));
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    library_view_key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Both,
+        "Right cannot move past the last enabled segment"
     );
+    library_view_key(&ctx, &mut app, egui::Key::Home);
     assert_eq!(
         app.dock.view,
         library_dock::ViewKind::Symbols,
         "Home should jump back to Symbols"
     );
-    frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::Key {
-            key: egui::Key::End,
-            physical_key: Some(egui::Key::End),
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        egui::Modifiers::NONE,
-    );
+    library_view_key(&ctx, &mut app, egui::Key::End);
     assert_eq!(
         app.dock.view,
         library_dock::ViewKind::Both,
         "End should jump to Both"
     );
-    frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::Key {
-            key: egui::Key::Home,
-            physical_key: Some(egui::Key::Home),
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        egui::Modifiers::NONE,
-    );
-    frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::Key {
-            key: egui::Key::ArrowRight,
-            physical_key: Some(egui::Key::ArrowRight),
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        egui::Modifiers::NONE,
-    );
-    frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::Key {
-            key: egui::Key::Space,
-            physical_key: Some(egui::Key::Space),
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        egui::Modifiers::NONE,
-    );
+    library_view_key(&ctx, &mut app, egui::Key::Home);
+    library_view_key(&ctx, &mut app, egui::Key::ArrowRight);
     assert_eq!(
         app.dock.view,
         library_dock::ViewKind::Footprints,
-        "Space should leave the choice on Footprints"
+        "Right should move to Footprints when it is enabled"
     );
-    frame(
+    type_into(
         &ctx,
         &mut app,
-        vec![egui::Event::Key {
-            key: egui::Key::Enter,
-            physical_key: Some(egui::Key::Enter),
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        egui::Modifiers::NONE,
-    );
+        "textinput:Keyword or part number",
+        "zzzznomatch",
+    )?;
+    settle(&ctx, &mut app);
     assert_eq!(
         app.dock.view,
-        library_dock::ViewKind::Footprints,
-        "Enter should leave the choice on Footprints"
+        library_dock::ViewKind::Symbols,
+        "empty footprints drop the filter off Footprints before the keys run"
+    );
+    ctx.memory_mut(|m| m.request_focus(egui::Id::new("library-view")));
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    library_view_key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Both,
+        "Right should skip a disabled Footprints segment"
     );
     Ok(())
 }
