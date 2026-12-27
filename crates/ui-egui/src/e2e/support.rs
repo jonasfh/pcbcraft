@@ -179,7 +179,8 @@ pub(crate) fn painted_quality_errors_badge_at(
                     && !digits.is_empty()
                     && digits.chars().all(|c| c.is_ascii_digit())
                 {
-                    return Ok(Some(text.pos));
+                    let size = text.galley.size();
+                    return Ok(Some(text.pos + size * 0.5));
                 }
             }
         }
@@ -189,11 +190,21 @@ pub(crate) fn painted_quality_errors_badge_at(
 
 /// Make tooltips show on the next frame, for stories that assert hover help.
 pub(crate) fn show_tooltips_immediately(ctx: &egui::Context) {
-    ctx.style_mut_of(ctx.theme(), |style| {
+    ctx.all_styles_mut(|style| {
         style.interaction.tooltip_delay = 0.0;
         style.interaction.tooltip_grace_time = 0.0;
         style.interaction.show_tooltips_only_when_still = false;
     });
+}
+
+fn output_paints_needle(output: &egui::FullOutput, needle: &str) -> bool {
+    output.shapes.iter().any(|shape| {
+        if let egui::Shape::Text(text) = &shape.shape {
+            text.galley.text().contains(needle)
+        } else {
+            false
+        }
+    })
 }
 
 /// True when `needle` is painted after the pointer rests on `at` long enough
@@ -213,15 +224,18 @@ pub(crate) fn paints_while_hovering(
             egui::Modifiers::NONE,
         );
     }
-    for _ in 0..4 {
-        frame(
+    for _ in 0..6 {
+        let output = frame(
             ctx,
             app,
             vec![egui::Event::PointerMoved(at)],
             egui::Modifiers::NONE,
         );
+        if output_paints_needle(&output, needle) {
+            return Ok(true);
+        }
     }
-    paints_text(ctx, app, needle)
+    Ok(false)
 }
 
 /// Default width of the left aside (`browser` panel) in the 1440 point test window.

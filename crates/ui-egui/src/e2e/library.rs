@@ -637,9 +637,8 @@ fn a_newcomer_sees_a_quality_badge_beside_each_project_footprint() -> Result<(),
             }
         }
     }
-    let badge_at = badge_at
+    let hover = badge_at
         .ok_or("the project footprint list should show a badge with how many errors to fix")?;
-    let hover = badge_at + egui::vec2(8.0, 6.0);
     assert!(
         paints_while_hovering(
             &ctx,
