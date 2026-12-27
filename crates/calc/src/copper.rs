@@ -192,8 +192,9 @@ pub struct ViaCurrentOut {
 /// # Rules
 /// - IPC-2221 internal constant on the plating annulus; same model as
 ///   [`via_current_resistance`].
-/// - Treat the ampacity as within about 10 % of that IPC-2221 curve;
-///   pad spreading and actual plating thickness are not modelled.
+/// - IPC-2221 internal-conductor k on the barrel annulus (usual via convention);
+///   the standard gives no measured via ampacity tolerance; pad spreading and
+///   plating variance are not modelled.
 /// # Dependencies
 /// - `crates/calc/src/copper.rs` for [`via_current_resistance`].
 /// # Do not
@@ -207,8 +208,8 @@ pub fn via_current_capacity(a: ViaCurrent) -> Result<f64, Error> {
 /// # Rules
 /// - Barrel area is the plating annulus; current uses the IPC-2221
 ///   internal constant, the usual via convention.
-/// - Treat ampacity as within about 10 % of IPC-2221; resistance is exact
-///   for the modelled cylinder only.
+/// - Same IPC-2221 via convention as [`via_current_capacity`]; no published
+///   via ampacity tolerance; resistance is exact for the modelled cylinder only.
 /// - count = ceil(target_current / current), present only when asked.
 /// # Dependencies
 /// - `crates/calc/src/lib.rs` for `crate::consts` (RHO_CU, MIL_MM), `crate::num`, `crate::finite`.

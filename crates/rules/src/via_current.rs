@@ -4,9 +4,8 @@
 use pcbcraft_calc::copper::{self, ViaCurrent};
 use pcbcraft_doc::{Project, Via};
 
-/// How far IPC-2221 ampacity on the barrel may diverge from a real via.
-pub const UNCERTAINTY_NOTE: &str =
-    "IPC-2221 on the barrel annulus; treat ampacity as within about 10 % of that curve.";
+/// Plain-language limits on IPC-2221 ampacity for a plated via barrel.
+pub const UNCERTAINTY_NOTE: &str = "IPC-2221 internal-conductor k on the barrel annulus; no published via ampacity tolerance; pad and plating effects not modelled.";
 
 /// Advice for the current a via can carry.
 #[derive(Clone, Debug, PartialEq)]
