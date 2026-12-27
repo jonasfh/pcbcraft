@@ -241,3 +241,15 @@ fn a_newcomer_sees_every_picked_symbol_and_its_wires_move_while_dragging() -> Re
     assert_eq!(app.project.drawn_wires, wires);
     Ok(())
 }
+
+#[test]
+fn a_newcomer_clicks_empty_schematic_space() -> Result<(), String> {
+    let mut app = sample()?;
+    let ctx = settle(&mut app, Tab::Schematic);
+    let empty = Point::new(-40.0, -40.0);
+    assert!(app.pick_object(empty, 10.0).is_none());
+    let at = screen(&app, empty);
+    tap_at(&ctx, &mut app, at)?;
+    assert!(app.selected.is_none());
+    Ok(())
+}
