@@ -935,8 +935,12 @@ mod pin_graphical_tests {
         assert!(!pin.decoration_paths().is_empty());
     }
 }
+pub mod inductor_generator;
 pub mod passive_generator;
 pub mod passive_series;
 #[cfg(feature = "vendor-integrations")]
 pub mod vendor_integrations;
+pub use inductor_generator::{
+    GeneratedInductor, InductorPinout, INDUCTOR_PINOUTS, generate_inductor,
+};
 pub use passive_generator::{GeneratedPassive, generate_passive};

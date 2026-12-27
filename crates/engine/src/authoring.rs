@@ -37,7 +37,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         ("library.import_footprint_dir","Read every footprint library text file in a library folder on disk and add or replace them in the project library as one undoable transaction, so a whole vendor folder arrives in one step",schema(json!({"path":{"type":"string","minLength":1,"maxLength":1024}}),&["path"])),
         ("library.import_symbol_dir","Read every symbol library text file in a library folder on disk and add or replace them in the project library as one undoable transaction, so a whole vendor symbol folder arrives in one step",schema(json!({"path":{"type":"string","minLength":1,"maxLength":1024}}),&["path"])),
         ("library.import_part","Copy a part's symbol and, when it has one, its footprint into the project library as one undoable step, keeping the licence notice; the symbol is linked to the footprint by name",schema(json!({"symbol":{"type":"object","description":"a symbol definition as library readers emit it"},"footprint":{"type":"object","description":"a footprint definition as library readers emit it"},"notice":{"type":"string","description":"licence or attribution line kept with the project library"}}),&["symbol"])),
-        ("part.place","Import a part if it is not in the project library yet and place it as one undoable step. On the schematic the symbol goes at the position; on the board the footprint goes at the position and the part joins the schematic parked below the drawing, not yet wired",schema(json!({"target":{"type":"string","enum":["schematic","board"]},"position":point_schema(),"name":{"type":"string","description":"a symbol already in the project library"},"kind":{"type":"string","description":"a built-in part kind such as resistor"},"symbol":{"type":"object"},"footprint":{"type":"object"},"notice":{"type":"string"},"reference":{"type":"string"},"value":{"type":"string"},"sheet":id_schema()}),&["target","position"])),
+        ("part.place","Import a part if it is not in the project library yet and place it as one undoable step. On the schematic the symbol goes at the position; on the board the footprint goes at the position and the part joins the schematic parked below the drawing, not yet wired",schema(json!({"target":{"type":"string","enum":["schematic","board"]},"position":point_schema(),"name":{"type":"string","description":"a symbol already in the project library"},"kind":{"type":"string","description":"a built-in part kind such as resistor"},"symbol":{"type":"object"},"footprint":{"type":"object"},"notice":{"type":"string"},"reference":{"type":"string"},"value":{"type":"string"},"fields":{"type":"array","maxItems":8,"items":{"type":"object","properties":{"key":{"type":"string","maxLength":64},"value":{"type":"string","maxLength":256}},"required":["key","value"],"additionalProperties":false}},"sheet":id_schema()}),&["target","position"])),
         ("component.place_custom","Place a symbol from the editable project library, optionally turned to a starting rotation",schema(json!({"name":{"type":"string"},"position":point_schema(),"reference":{"type":"string"},"value":{"type":"string"},"rotation":{"type":"number","description":"starting rotation in degrees"},"sheet":id_schema()}),&["name","position"])),
         ("footprint.assign_custom","Assign a project-library footprint whose pad numbers match the component pins",schema(json!({"id":id_schema(),"name":{"type":"string"}}),&["id","name"])),
         ("library.footprint.set_model","Attach or replace a 3D model reference on a project-library footprint: a file path with an optional offset, scale and rotation in millimetres and degrees; placed instances keep their embedded copy",schema(json!({"name":{"type":"string"},"path":{"type":"string","maxLength":1024},"offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"scale":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"rotate":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}}),&["name","path"])),
@@ -134,8 +134,17 @@ struct PlacePartParams {
     notice: Option<String>,
     reference: Option<String>,
     value: Option<String>,
+    #[serde(default)]
+    fields: Vec<PlaceField>,
     /// The schematic page the part goes on; Main when absent.
     sheet: Option<Id>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlaceField {
+    key: String,
+    value: String,
 }
 /// Parameters of `library.symbol.upsert`: create or replace one project-library symbol.
 ///
@@ -3881,6 +3890,11 @@ pub(super) fn run(
             if a.target != "schematic" && a.target != "board" {
                 return Err(Error::Invalid("target must be schematic or board".into()));
             }
+            if a.fields.len() > 8 {
+                return Err(Error::Invalid(
+                    "at most 8 fields can come with a part".into(),
+                ));
+            }
             check_sheet(p, a.sheet)?;
             let at = if a.target == "board" {
                 parked_position(p)
@@ -3946,6 +3960,14 @@ pub(super) fn run(
                 }
                 id
             };
+            for field in &a.fields {
+                let component = p
+                    .components
+                    .iter_mut()
+                    .find(|c| c.id == id)
+                    .ok_or_else(missing)?;
+                set_component_field(component, &field.key, Some(&field.value))?;
+            }
             let mut out = json!({"id":id});
             if a.target == "board" {
                 let pads = p

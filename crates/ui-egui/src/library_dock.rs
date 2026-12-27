@@ -1,5 +1,5 @@
 //! Searches built-in, project, installed and online parts. Shows a card per part.
-//! Connector series and the resistor and capacitor generators are entries of the same list;
+//! Connector series and the resistor, capacitor and inductor generators are entries of the same list;
 //! choosing one opens its form under the row.
 //!
 //! # Rules
@@ -129,6 +129,8 @@ pub(crate) struct Dock {
     pub(crate) series: crate::library_dock_series::SeriesState,
     /// The resistor or capacitor generator being configured, if any.
     pub(crate) passive: crate::library_dock_passive::PassiveState,
+    /// The chip inductor generator being configured, if any.
+    pub(crate) inductor: crate::library_dock_inductor::InductorState,
     /// Frames left in which the row whose form was just opened scrolls to the top.
     reveal: u8,
     /// The "Add a downloaded file" area.
@@ -220,6 +222,7 @@ impl Default for Dock {
             tag: None,
             series: Default::default(),
             passive: Default::default(),
+            inductor: Default::default(),
             reveal: 0,
             drop: Default::default(),
             roots: None,
@@ -278,6 +281,7 @@ enum Entry {
     Part(Card),
     Series(SeriesRow),
     Generator(PassiveKind),
+    InductorGenerator,
 }
 
 impl Entry {
@@ -288,13 +292,14 @@ impl Entry {
             Entry::Series(row) => format!("series/{}", row.id),
             Entry::Generator(PassiveKind::Resistor) => "generator/resistor".into(),
             Entry::Generator(PassiveKind::Capacitor) => "generator/capacitor".into(),
+            Entry::InductorGenerator => "generator/inductor".into(),
         }
     }
 
     fn has_footprint(&self) -> bool {
         match self {
             Entry::Part(card) => card_has_footprint(card),
-            Entry::Series(_) | Entry::Generator(_) => true,
+            Entry::Series(_) | Entry::Generator(_) | Entry::InductorGenerator => true,
         }
     }
 }
@@ -326,6 +331,21 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
             ),
             Entry::Generator(kind) => {
                 let name = generator_words(*kind).0;
+                found_for(
+                    &CardFacts {
+                        source: ListingSource::Generated,
+                        source_id: "generator",
+                        source_ref: &name,
+                        mpn: &name,
+                        manufacturer: "",
+                        description: "",
+                        package: "",
+                    },
+                    None,
+                )
+            }
+            Entry::InductorGenerator => {
+                let name = t!("library.dock.inductor.row");
                 found_for(
                     &CardFacts {
                         source: ListingSource::Generated,
@@ -691,6 +711,7 @@ impl App {
         let open = cards.iter().position(|e| match e {
             Entry::Series(row) => self.dock.series.is_open(&row.id),
             Entry::Generator(kind) => self.dock.passive.is_open(*kind),
+            Entry::InductorGenerator => self.dock.inductor.is_open(),
             Entry::Part(_) => false,
         });
         let split = open.map_or(cards.len(), |at| at + 1);
@@ -701,6 +722,7 @@ impl App {
             match entry {
                 Entry::Series(row) => self.dock_series_panel(ui, &row.id),
                 Entry::Generator(kind) => self.dock_passive_panel(ui, *kind),
+                Entry::InductorGenerator => self.dock_inductor_panel(ui),
                 Entry::Part(_) => {}
             }
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -848,6 +870,9 @@ impl App {
                     .into_iter()
                     .map(Entry::Generator),
             );
+            if self.dock_inductor_wanted(query) {
+                cards.push(Entry::InductorGenerator);
+            }
         }
         if !self.dock.hide_installed && self.dock.tag.is_none() {
             for item in &self.dock.items {
@@ -1278,7 +1303,9 @@ impl App {
         for entry in &entries[first..last] {
             match entry {
                 Entry::Part(card) => self.dock_card(ui, card),
-                Entry::Series(_) | Entry::Generator(_) => self.dock_form_card(ui, entry),
+                Entry::Series(_) | Entry::Generator(_) | Entry::InductorGenerator => {
+                    self.dock_form_card(ui, entry);
+                }
             }
         }
         ui.add_space((entries.len() - last) as f32 * ROW_HEIGHT);
@@ -1314,6 +1341,16 @@ impl App {
                     self.dock.passive.is_open(*kind),
                 )
             }
+            Entry::InductorGenerator => (
+                t!("library.dock.inductor.row"),
+                t!("library.dock.inductor.row.tip"),
+                t!("library.dock.inductor.row"),
+                t!("library.dock.inductor.summary"),
+                t!("library.dock.note.built_in"),
+                String::new(),
+                "omega",
+                self.dock.inductor.is_open(),
+            ),
             Entry::Part(_) => return,
         };
         let key = entry.key();
@@ -1362,6 +1399,7 @@ impl App {
             match entry {
                 Entry::Series(row) => self.dock_series_toggle(&row.id),
                 Entry::Generator(kind) => self.dock_passive_toggle(*kind),
+                Entry::InductorGenerator => self.dock_inductor_toggle(),
                 Entry::Part(_) => {}
             }
         }

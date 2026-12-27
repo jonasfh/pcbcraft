@@ -1,10 +1,12 @@
-//! Stories for the Resistor and Capacitor generator cards in the Library dock (issue #757): a
+//! Stories for the Resistor, Capacitor and Inductor generator cards in the Library dock: a
 //! card opens a form with the series, the size, a range and a value, the form says the part it
 //! makes, and Place puts that part with its symbol and footprint in the project as one undo step.
 use super::super::*;
 use super::support::*;
+use pcbcraft_library::generate_inductor;
 use pcbcraft_library::generate_passive;
-use pcbcraft_library::passive_series::PassiveKind;
+use pcbcraft_library::passive_series::{ESeries, PassiveKind};
+use pcbcraft_library::InductorPinout;
 
 const PASSIVE_CHIP: &str =
     "Show only resistors, capacitors, inductors, diodes and similar parts. Click again to clear.";
@@ -128,5 +130,47 @@ fn a_newcomer_places_a_100_nanofarad_capacitor_on_the_board_in_one_undo_step() -
     undo(&mut app)?;
     assert_eq!(app.project.components.len(), parts);
     assert_eq!(app.project.board.footprints.len(), feet);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_makes_a_chip_inductor_from_its_card_and_places_it_on_the_schematic()
+-> Result<(), String> {
+    let (ctx, mut app) = dock();
+    open_card(&ctx, &mut app, "Inductor generator")?;
+    assert!(
+        paints_text(&ctx, &mut app, "Pin 1 goes to pad 1")?,
+        "the pin map is visible before place"
+    );
+    press(&ctx, &mut app, "Button E24")?;
+    press(&ctx, &mut app, "Button 10 uH")?;
+    let made = generate_inductor(
+        ESeries::E24,
+        10e-6,
+        "0603",
+        5,
+        "1 A",
+        InductorPinout::Pin1AtPad1,
+    )?;
+    assert!(
+        paints_text(
+            &ctx,
+            &mut app,
+            &format!("Makes {}, 10 uH, 1 A", made.mpn)
+        )?,
+        "the form shows the generic part number, value and current rating"
+    );
+    let before = app.project.components.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(app.project.components.len(), before + 1, "{}", app.message);
+    let placed = app.project.components.last().ok_or("a part was placed")?;
+    assert_eq!(placed.value, "10 uH");
+    let field = placed
+        .fields
+        .iter()
+        .find(|f| f.key == "Current rating")
+        .ok_or("current rating field was stored")?;
+    assert_eq!(field.value, "1 A");
     Ok(())
 }
