@@ -42655,6 +42655,65 @@ mod tests {
     }
 
     #[test]
+    fn machine_set_list_and_remove_leave_the_design_unchanged_on_refusal() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
+        let mut profile = s
+            .project
+            .machine_profiles
+            .iter()
+            .find(|p| p.id == "commarker-b6-mopa")
+            .cloned()
+            .ok_or_else(|| Error::Invalid("preset was not added".into()))?;
+        profile.name = "Renamed galvo".into();
+        let value = serde_json::to_value(&profile).map_err(|e| Error::Invalid(e.to_string()))?;
+        let set = s.execute("machine.set", json!({"profile": value.clone()}), None)?;
+        assert_eq!(set["result"]["replaced"], true);
+        let list = s.execute("machine.list", json!({}), None)?;
+        let listed = list["result"]["profiles"]
+            .as_array()
+            .ok_or_else(|| Error::Invalid("machine.list should return profiles".into()))?;
+        assert!(
+            listed.iter().any(|row| {
+                row.get("id").and_then(Value::as_str) == Some("commarker-b6-mopa")
+                    && row.get("name").and_then(Value::as_str) == Some("Renamed galvo")
+            }),
+            "machine.list should show the renamed profile"
+        );
+        let after_rename = s.project.machine_profiles.clone();
+        let mut invalid = profile.clone();
+        invalid.work_area.x = -5.0;
+        let bad = serde_json::to_value(&invalid).map_err(|e| Error::Invalid(e.to_string()))?;
+        assert!(
+            s.execute("machine.set", json!({"profile": bad}), None)
+                .is_err(),
+            "an invalid set is refused"
+        );
+        assert_eq!(
+            s.project.machine_profiles, after_rename,
+            "an invalid set leaves machine_profiles unchanged"
+        );
+        assert!(
+            s.execute("machine.remove", json!({"id":"missing-slug"}), None)
+                .is_err(),
+            "removing an unknown id is refused"
+        );
+        assert_eq!(
+            s.project.machine_profiles, after_rename,
+            "an unknown remove leaves machine_profiles unchanged"
+        );
+        s.execute("machine.remove", json!({"id":"commarker-b6-mopa"}), None)?;
+        assert!(
+            s.project
+                .machine_profiles
+                .iter()
+                .all(|p| p.id != "commarker-b6-mopa"),
+            "remove drops the profile"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn machine_add_from_preset_refuses_duplicate_id() -> Result<(), Error> {
         let mut s = Session::sample()?;
         s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
