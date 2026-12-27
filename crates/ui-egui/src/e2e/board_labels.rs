@@ -5,9 +5,15 @@
 use super::super::*;
 use super::support::*;
 
+fn settle_board_shell(ctx: &egui::Context, app: &mut App) {
+    for _ in 0..4 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
+}
+
 fn board_output(app: &mut App, ctx: &egui::Context, zoom: f32) -> egui::FullOutput {
-    app.needs_fit = false;
     app.pcb.zoom = zoom;
+    pin_board_view(app, ctx);
     frame(ctx, app, vec![], egui::Modifiers::NONE)
 }
 
@@ -70,8 +76,8 @@ fn fill_dense_board(app: &mut App) -> Result<(), String> {
     }
     app.run("board.sync", json!({}));
     app.refresh();
-    app.needs_fit = false;
-    app.pcb.zoom = 10.0;
+    app.pcb.center = Point::new(14.0, 12.0);
+    app.pcb.zoom = 12.0;
     if app.project.board.footprints.len() < 55 {
         return Err(format!(
             "expected at least 55 footprints, got {}",
@@ -93,34 +99,35 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
     );
     app.run("board.sync", json!({}));
     app.change_tab(Tab::Pcb);
-    app.needs_fit = false;
-    app.pcb.zoom = 10.0;
+    app.pcb.center = Point::new(20.0, 20.0);
+    settle_board_shell(&ctx, &mut app);
+    pin_board_view(&mut app, &ctx);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let near = board_output(&mut app, &ctx, 12.0);
-    let far = board_output(&mut app, &ctx, 6.0);
+    let near = board_output(&mut app, &ctx, 18.0);
+    let far = board_output(&mut app, &ctx, 7.0);
     let near_h = near
         .shapes
         .iter()
         .find_map(|shape| match &shape.shape {
             egui::Shape::Text(text) if text.galley.text() == "R_SCALE" => {
-                Some(text.galley.size().y)
+                Some(text_screen_rect(text).height())
             }
             _ => None,
         })
-        .ok_or("the reference is not painted at 12")?;
+        .ok_or("the reference is not painted at 18")?;
     let far_h = far
         .shapes
         .iter()
         .find_map(|shape| match &shape.shape {
             egui::Shape::Text(text) if text.galley.text() == "R_SCALE" => {
-                Some(text.galley.size().y)
+                Some(text_screen_rect(text).height())
             }
             _ => None,
         })
-        .ok_or("the reference is not painted at 6")?;
+        .ok_or("the reference is not painted at 7")?;
     assert!(
         near_h > far_h * 1.3,
-        "the reference grows with zoom: {near_h} at 12 and {far_h} at 6"
+        "the reference grows with zoom: {near_h} at 18 and {far_h} at 7"
     );
     Ok(())
 }
@@ -131,9 +138,9 @@ fn a_newcomer_sees_no_label_collisions_on_dense_board() -> Result<(), String> {
     let mut app = App::create(shared, Preferences::default(), None, None);
     let ctx = egui::Context::default();
     fill_dense_board(&mut app)?;
-    app.needs_fit = false;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let output = board_output(&mut app, &ctx, 10.0);
+    settle_board_shell(&ctx, &mut app);
+    pin_board_view(&mut app, &ctx);
+    let output = board_output(&mut app, &ctx, 12.0);
     let refs = board_reference_shapes(&app, &output);
     assert!(
         refs.len() >= 55,
@@ -151,9 +158,9 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     let mut app = App::create(shared, Preferences::default(), None, None);
     let ctx = egui::Context::default();
     fill_dense_board(&mut app)?;
-    app.needs_fit = false;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let output = board_output(&mut app, &ctx, 10.0);
+    settle_board_shell(&ctx, &mut app);
+    pin_board_view(&mut app, &ctx);
+    let output = board_output(&mut app, &ctx, 12.0);
     let canvas = app.canvas_rect;
     let values: Vec<_> = output
         .shapes
