@@ -17,10 +17,11 @@ labels. The small jobs (change detection, the site checks, the final result) use
 `pcbcraft`. The Rust jobs and the deploy use `pcbcraft-laptop`. Unit tests
 and E2E use `pcbcraft-heavy`, the runners with the most processors, because
 their run time falls as processors are added. On
-`refs/heads/main`, change detection and the final result use `pcbcraft-main`, a
-runner reserved for `main`, so a run on `main` never waits behind pull requests to
-start or to report. If that runner is offline, those two jobs queue until it
-returns.
+`refs/heads/main` no job uses the labels pull requests use: change detection and
+the final result use `pcbcraft-main`, and every other job uses
+`pcbcraft-main-heavy`. Both labels belong to runners reserved for `main`, so a run
+on `main` never waits behind pull requests. If those runners are offline, the jobs
+of `main` queue until they return.
 The gate runs on pull requests, on pushes to `main`, in the merge queue and on
 manual dispatch. A new push to a pull request cancels its older run. Runs on
 `main`, in the merge queue and by hand are never cancelled. Every commit on
