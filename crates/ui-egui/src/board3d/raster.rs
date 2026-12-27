@@ -610,7 +610,7 @@ fn collect_depth_tris(
                 let world = flip(*p);
                 let rel = sub(world, basis.eye);
                 let z = dot(rel, basis.fwd);
-                (z > NEAR).then(|| {
+                (z > NEAR).then_some({
                     let x = dot(rel, basis.right);
                     let y = dot(rel, basis.up);
                     (cx + x / z * focal, cy - y / z * focal, 1.0 / z, world)
@@ -647,9 +647,7 @@ fn collect_depth_tris(
                 if facing >= 0.0 {
                     continue;
                 }
-                if facing < 0.0 {
-                    n = [-n[0], -n[1], -n[2]];
-                }
+                n = [-n[0], -n[1], -n[2]];
             } else if facing < 0.0 {
                 n = [-n[0], -n[1], -n[2]];
             }
@@ -787,7 +785,6 @@ fn raster_depth(
             raster_depth_tris(&planned, sw, depth, ids, flags, 0, sh);
             return;
         }
-        let planned = planned;
         run_raster_parallel(band_threads, || {
             depth
                 .par_chunks_mut(band_px)
@@ -1153,9 +1150,77 @@ fn blur(map: &mut [u8], w: usize, h: usize) {
 #[cfg(test)]
 mod mark_tests {
     use super::*;
+    use super::scene::Drawable;
     use crate::board3d::View3d;
     use pcbcraft_doc::Project;
     use pcbcraft_io::{MeshLayers, PartKind, board_mesh};
+
+    /// How many board solids enter the depth plan under the same rules as [`collect_depth_tris`].
+    fn count_board_solids_planned(
+        scene: &scene::Scene<'_>,
+        basis: &Basis,
+        sw: usize,
+        sh: usize,
+        focal: f64,
+        cx: f64,
+        cy: f64,
+        ss: usize,
+        cull_backfaces: bool,
+    ) -> usize {
+        let mut n = 0usize;
+        for draw in &scene.drawables {
+            let Drawable::Tris { part, slice } = *draw else {
+                continue;
+            };
+            if part.kind != PartKind::Board {
+                continue;
+            }
+            let cam: Vec<Option<(f64, f64, f64, V)>> = slice
+                .positions
+                .iter()
+                .map(|p| {
+                    let world = flip(*p);
+                    let rel = sub(world, basis.eye);
+                    let z = dot(rel, basis.fwd);
+                    (z > NEAR).then_some({
+                        let x = dot(rel, basis.right);
+                        let y = dot(rel, basis.up);
+                        (cx + x / z * focal, cy - y / z * focal, 1.0 / z, world)
+                    })
+                })
+                .collect();
+            for tri in slice.indices.as_chunks::<3>().0.iter() {
+                let (Some(Some(a)), Some(Some(b)), Some(Some(c))) = (
+                    cam.get(tri[0] as usize),
+                    cam.get(tri[1] as usize),
+                    cam.get(tri[2] as usize),
+                ) else {
+                    continue;
+                };
+                let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+                if area.abs() < 1e-12 {
+                    continue;
+                }
+                let x0 = a.0.min(b.0).min(c.0).floor().max(0.0) as usize;
+                let x1 = (a.0.max(b.0).max(c.0).ceil().max(0.0) as usize).min(sw.saturating_sub(1));
+                let y0 = a.1.min(b.1).min(c.1).floor().max(0.0) as usize;
+                let y1 = (a.1.max(b.1).max(c.1).ceil().max(0.0) as usize).min(sh.saturating_sub(1));
+                if x0 > x1 || y0 > y1 {
+                    continue;
+                }
+                if ss == 1 && x1 - x0 <= 1 && y1 - y0 <= 1 {
+                    continue;
+                }
+                let nvec = unit(cross(sub(b.3, a.3), sub(c.3, a.3)));
+                let facing = dot(nvec, sub(basis.eye, a.3));
+                if cull_backfaces && facing >= 0.0 {
+                    continue;
+                }
+                n += 1;
+            }
+        }
+        n
+    }
 
     #[test]
     fn backface_culling_skips_outward_faces_aimed_at_the_camera() -> Result<(), String> {
@@ -1196,55 +1261,96 @@ mod mark_tests {
             &mut flags,
             &mut table,
         );
-        let mut culled_board = 0usize;
-        let mut faces_camera = 0usize;
+        let board_in_table = table
+            .iter()
+            .filter(|&&(pi, _)| mesh.parts[pi as usize].kind == PartKind::Board)
+            .count();
+        let culled_expected = count_board_solids_planned(
+            &scene, &basis, sw, sh, focal, cx, cy, ss, true,
+        );
+        let uncull_expected = count_board_solids_planned(
+            &scene, &basis, sw, sh, focal, cx, cy, ss, false,
+        );
+        assert_eq!(
+            board_in_table, culled_expected,
+            "the production depth pass must plan the same board triangles as outward solid culling"
+        );
+        assert!(
+            uncull_expected > culled_expected,
+            "viewing the slab from below must drop back faces that would still project"
+        );
         for &(pi, nf) in &table {
-            let part = &mesh.parts[pi as usize];
-            if part.kind != PartKind::Board {
+            if mesh.parts[pi as usize].kind != PartKind::Board {
                 continue;
             }
-            culled_board += 1;
             assert!(
                 dot(nf, toward_eye) > 0.05,
                 "board solid normals left in the depth plan face the camera"
             );
         }
-        assert!(culled_board > 0, "some board solids still face the camera");
-        for draw in &scene.drawables {
-            let Drawable::Tris { part, slice } = *draw else {
+        let board = mesh
+            .parts
+            .iter()
+            .find(|p| p.kind == PartKind::Board)
+            .ok_or_else(|| "default mesh has a board slab".to_string())?;
+        let z_top = board
+            .positions
+            .iter()
+            .fold(f64::NEG_INFINITY, |m, v| m.max(v[2]));
+        let mut top_faces_culled = 0usize;
+        let cam: Vec<Option<(f64, f64, f64, V)>> = board
+            .positions
+            .iter()
+            .map(|p| {
+                let world = flip(*p);
+                let rel = sub(world, basis.eye);
+                let z = dot(rel, basis.fwd);
+                (z > NEAR).then_some({
+                    let x = dot(rel, basis.right);
+                    let y = dot(rel, basis.up);
+                    (cx + x / z * focal, cy - y / z * focal, 1.0 / z, world)
+                })
+            })
+            .collect();
+        for tri in board.indices.as_chunks::<3>().0.iter() {
+            let on_top = tri.iter().all(|&i| {
+                (board.positions[i as usize][2] - z_top).abs() < 1e-6
+            });
+            if !on_top {
+                continue;
+            }
+            let (Some(Some(a)), Some(Some(b)), Some(Some(c))) = (
+                cam.get(tri[0] as usize),
+                cam.get(tri[1] as usize),
+                cam.get(tri[2] as usize),
+            ) else {
                 continue;
             };
-            if part.kind != PartKind::Board {
+            let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+            if area.abs() < 1e-12 {
                 continue;
             }
-            let cam: Vec<Option<V>> = slice
-                .positions
-                .iter()
-                .map(|p| {
-                    let world = flip(*p);
-                    let rel = sub(world, basis.eye);
-                    let z = dot(rel, basis.fwd);
-                    (z > NEAR).then(|| world)
-                })
-                .collect();
-            for tri in slice.indices.as_chunks::<3>().0.iter() {
-                let (Some(a), Some(b), Some(c)) = (
-                    cam[tri[0] as usize],
-                    cam[tri[1] as usize],
-                    cam[tri[2] as usize],
-                ) else {
-                    continue;
-                };
-                let n = unit(cross(sub(b, a), sub(c, a)));
-                let facing = dot(n, sub(basis.eye, a));
-                if facing >= 0.0 {
-                    faces_camera += 1;
-                }
+            let x0 = a.0.min(b.0).min(c.0).floor().max(0.0) as usize;
+            let x1 = (a.0.max(b.0).max(c.0).ceil().max(0.0) as usize).min(sw.saturating_sub(1));
+            let y0 = a.1.min(b.1).min(c.1).floor().max(0.0) as usize;
+            let y1 = (a.1.max(b.1).max(c.1).ceil().max(0.0) as usize).min(sh.saturating_sub(1));
+            if x0 > x1 || y0 > y1 {
+                continue;
             }
+            if ss == 1 && x1 - x0 <= 1 && y1 - y0 <= 1 {
+                continue;
+            }
+            let nvec = unit(cross(sub(b.3, a.3), sub(c.3, a.3)));
+            let facing = dot(nvec, sub(basis.eye, a.3));
+            assert!(
+                facing >= 0.0,
+                "the top face projects from below and must be dropped as a back face"
+            );
+            top_faces_culled += 1;
         }
         assert!(
-            faces_camera > 0,
-            "the view still sees back faces on the board slab that culling must drop"
+            top_faces_culled > 0,
+            "at least one top-face triangle must project from this view"
         );
         Ok(())
     }

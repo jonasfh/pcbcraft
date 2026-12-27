@@ -291,12 +291,25 @@ mod tests {
     fn lod_selects_full_body_for_close_parts() -> Result<(), String> {
         let (mesh, basis) = scene_at(120.0)?;
         let scene = prepare(&mesh, &basis, 800, 600, 400.0, 400.0, 300.0, 2);
-        assert!(
-            scene
-                .drawables
-                .iter()
-                .any(|d| { matches!(d, Drawable::Instanced { index_len, .. } if *index_len > 36) }),
-            "near bodies keep full instanced meshes"
+        let mut full = None;
+        for draw in &scene.drawables {
+            let Drawable::Instanced { part, index_len } = *draw else {
+                continue;
+            };
+            let Some(proto) = &part.prototype else {
+                continue;
+            };
+            if part.kind != PartKind::Body {
+                continue;
+            }
+            full = Some((proto.indices.len(), index_len));
+        }
+        let Some((proto_len, index_len)) = full else {
+            return Err("expected a near body at full instanced detail".into());
+        };
+        assert_eq!(
+            index_len, proto_len,
+            "full LOD must draw every prototype triangle"
         );
         Ok(())
     }

@@ -64,5 +64,5 @@ fn regression_limit_ms() -> u64 {
 }
 
 fn bench_camera() -> pcbcraft_ui_egui::board3d::BenchBasis {
-    pcbcraft_ui_egui::board3d::BenchBasis::isometric([100.0, 100.0, 0.0], 280.0)
+    pcbcraft_ui_egui::board3d::BenchBasis::isometric([30.0, 20.0, 0.0], 280.0)
 }
