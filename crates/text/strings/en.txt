@@ -2647,6 +2647,17 @@ props.manufacturing.include_in_bom = Include in parts list
 props.manufacturing.include_in_bom.tip = When ticked this part is listed in the bill of materials. Unticking it keeps the part on the board but drops it from the parts list.
 props.manufacturing.include_in_placement = Include in placement file
 props.manufacturing.include_in_placement.tip = When ticked this part is listed in the pick-and-place and machine placement files. Unticking it leaves the part on the board but drops it from the placement run.
+props.testpoint_coverage = Test-point coverage
+props.testpoint_coverage.tip = Which routed nets have a probe pad large enough to meet the probe minimums.
+props.testpoint_coverage.count = Coverage
+props.testpoint_coverage.count.tip = Routed nets with at least one qualifying probe site.
+props.testpoint_coverage.summary = {covered} of {total} nets have a probe pad
+props.testpoint_coverage.all_ok = All {total} routed nets have a probe pad
+props.testpoint_coverage.gaps_label = Some nets still need a pad
+props.testpoint_coverage.uncovered_row.tip = This net has no pad that meets the probe minimums.
+props.testpoint_add_pad = Add pad
+props.testpoint_add_pad.tip = Open Layout with the Pad tool on this net so you can drop a probe pad.
+props.testpoint_add_pad.message = Pad tool on Layout for net {name}; click the board to place the pad.
 
 props.datasheet = Datasheet
 props.sourcing = Sourcing

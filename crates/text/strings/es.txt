@@ -2533,6 +2533,17 @@ props.manufacturing.include_in_bom = Incluir en lista de piezas
 props.manufacturing.include_in_bom.tip = Si está marcado, la pieza aparece en la lista de materiales. Si lo quitas, la pieza sigue en la placa pero no en la lista.
 props.manufacturing.include_in_placement = Incluir en archivo de colocación
 props.manufacturing.include_in_placement.tip = Si está marcado, la pieza aparece en los archivos pick-and-place y de colocación de la máquina. Si lo quitas, sigue en la placa pero no en la ejecución de colocación.
+props.testpoint_coverage = Cobertura de puntos de prueba
+props.testpoint_coverage.tip = Qué redes enrutadas tienen un pad de sonda del tamaño mínimo exigido.
+props.testpoint_coverage.count = Cobertura
+props.testpoint_coverage.count.tip = Redes enrutadas con al menos un sitio de sonda válido.
+props.testpoint_coverage.summary = {covered} de {total} redes tienen un pad de sonda
+props.testpoint_coverage.all_ok = Las {total} redes enrutadas tienen un pad de sonda
+props.testpoint_coverage.gaps_label = Algunas redes aún necesitan un pad
+props.testpoint_coverage.uncovered_row.tip = Esta red no tiene un pad que cumpla el mínimo de sonda.
+props.testpoint_add_pad = Añadir pad
+props.testpoint_add_pad.tip = Abre Diseño con la herramienta Pad en esta red para colocar un pad de sonda.
+props.testpoint_add_pad.message = Herramienta Pad en Diseño para la red {name}; haz clic en la placa para colocar el pad.
 
 props.datasheet = Hoja de datos
 props.sourcing = Abastecimiento

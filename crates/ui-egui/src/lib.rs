@@ -72,6 +72,7 @@ mod library_online;
 mod library_quality;
 mod library_rank;
 mod library_workspace;
+mod manufacture_coverage;
 mod minimap;
 mod model_transform;
 mod modifier_ui;
@@ -7454,6 +7455,7 @@ impl App {
                 .show(ui, |ui| self.analyze_properties(ui));
             return;
         }
+        let manufacture_tab = self.tab == Tab::PlotFiles;
         if self.tab == Tab::Files {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
@@ -7477,6 +7479,9 @@ impl App {
                 {
                     let ui = &mut padded.content_ui;
                     ui.spacing_mut().item_spacing.y = theme::ASIDE_ROW_GAP;
+                    if manufacture_tab {
+                        self.manufacture_probe_coverage_section(ui);
+                    }
                     if matches!(self.tool, Tool::DrawLayer | Tool::Hole | Tool::Fiducial) {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::ZERO)
