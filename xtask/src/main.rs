@@ -1,9 +1,6 @@
 //! CI `cargo xtask` subcommands. Replay any workflow job locally.
-//!
 //! # Rules
-//! - One subcommand per CI job. Add the subcommand before the job.
-//! - Print the command and exit non-zero on failure.
-//!
+//! - One subcommand per CI job, added before the job. Print the command and exit non-zero on failure.
 //! # Dependencies
 //! - .github/workflows/ci.yml
 //! - docs/ci.md
@@ -15,7 +12,6 @@
 //! - xtask/src/status_git.rs
 //! - xtask/src/i18n.rs
 //! - xtask/src/a11y.rs
-//!
 //! # Do not
 //! - Add a CI step with no matching `cargo xtask` subcommand.
 mod a11y;
@@ -28,6 +24,7 @@ mod doc_issue_refs;
 mod e2e;
 mod i18n;
 mod lint;
+mod packaging_id;
 mod registry_check;
 mod showcase;
 mod status_data;
@@ -944,6 +941,7 @@ fn lint_stage(args: &[String]) -> Result<(), String> {
         lint::timed("releasing-guide", || lint::releasing_guide(&root)),
         lint::timed("fmt", fmt),
         lint::timed("policy", lint_policy),
+        lint::timed("packaging-id", || packaging_id::run(&root)),
         lint::timed("layers", layers),
         lint::timed("docs-check", || doc_check::run(&[])),
         lint::timed("strings-check", || strings(Some("check"))),

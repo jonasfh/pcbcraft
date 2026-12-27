@@ -117,28 +117,40 @@ fn soic8_pitch_and_row_span() -> Result<(), String> {
     p.body_width = 3.9;
     let def = generate_footprint("soic", LandPatternDensity::Nominal, &p)?;
     assert_eq!(def.pads.len(), 8);
-    let row_y = def.pads[0].position.y.abs();
-    assert!(near(row_y, 3.9 / 2.0 + p.pitch * 0.35 / 2.0));
-    let xs: Vec<f64> = def.pads.iter().take(4).map(|pad| pad.position.x).collect();
-    assert!(near(xs[1] - xs[0], 1.27));
+    let row_x = def.pads[0].position.x.abs();
+    assert!(near(row_x, 2.7));
+    let ys: Vec<f64> = def.pads.iter().take(4).map(|pad| pad.position.y).collect();
+    assert!(near(ys[1] - ys[0], 1.27));
     Ok(())
 }
 
 #[test]
-fn soic8_wide_body_keeps_pitch_derived_pad_length() -> Result<(), String> {
+fn soic8_wide_body_keeps_separate_row_pads() -> Result<(), String> {
     let mut p = nominal_params();
     p.pitch = 1.27;
     p.pin_count = 8;
-    p.body_length = 5.24;
     p.body_width = 5.29;
     let def = generate_footprint("soic", LandPatternDensity::Nominal, &p)?;
-    let pad_w = p.pitch * 0.35;
+    let pad = &def.pads[0];
+    let opposite_row = &def.pads[def.pads.len() / 2];
+    let row_gap = (opposite_row.position.y - pad.position.y).abs();
+    assert!(row_gap > pad.size.y);
+    Ok(())
+}
+
+#[test]
+fn soic_honours_optional_pad_length_along_the_lead() -> Result<(), String> {
+    let mut p = nominal_params();
+    p.pitch = 2.5;
+    p.pin_count = 4;
+    p.body_width = 4.5;
+    p.lead_width = 1.0;
+    p.pad_length = 1.5;
+    let def = generate_footprint("soic", LandPatternDensity::Nominal, &p)?;
     for pad in &def.pads {
-        assert!(near(pad.size.y, pad_w));
+        assert!(near(pad.size.y, 1.5));
+        assert!(near(pad.size.x, 1.0));
     }
-    let bottom = def.pads[0].position.y;
-    let top = def.pads[def.pads.len() / 2].position.y;
-    assert!(top - bottom > pad_w);
     Ok(())
 }
 
@@ -151,7 +163,7 @@ fn qfp48_pad_count_and_pitch() -> Result<(), String> {
     p.body_width = 7.0;
     let def = generate_footprint("qfp", LandPatternDensity::Nominal, &p)?;
     assert_eq!(def.pads.len(), 48);
-    assert!(near(def.pads[0].size.x, 0.5 * 0.55));
+    assert!(near(def.pads[0].size.x, 1.2));
     Ok(())
 }
 
@@ -252,7 +264,7 @@ fn tssop16_matches_soic_style_row_count() -> Result<(), String> {
     p.body_width = 4.4;
     let def = generate_footprint("tssop", LandPatternDensity::Nominal, &p)?;
     assert_eq!(def.pads.len(), 16);
-    assert!(near(def.pads[0].size.y, 0.65 * 0.28));
+    assert!(near(def.pads[0].size.y, 0.45));
     Ok(())
 }
 
