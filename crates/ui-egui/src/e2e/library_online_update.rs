@@ -35,6 +35,10 @@ fn a_newcomer_sees_an_update_badge_and_keeps_placed_parts_until_confirming() -> 
         .map(|s| s.definition.description.clone())
         .unwrap_or_default();
     app.online_update_force_available("R", "Device/R");
+    assert!(
+        waits_until(&ctx, &mut app, |app| app.online_update_settled()),
+        "the online update check finishes before the badge story continues"
+    );
     frame(&ctx, &mut app, vec![], none);
     assert!(
         paints_text(&ctx, &mut app, "Update available")?,

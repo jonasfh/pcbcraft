@@ -387,7 +387,7 @@ impl App {
     }
 
     #[cfg(test)]
-    pub(super) fn online_update_settled(&self) -> bool {
+    pub(crate) fn online_update_settled(&self) -> bool {
         self.dock.online_update.rx.is_none()
             && !self
                 .dock

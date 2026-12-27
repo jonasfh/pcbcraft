@@ -2228,14 +2228,14 @@ impl App {
                 self.muted(),
                 self.muted().gamma_multiply(0.7),
             ))
-        } else if let Some(text) = update_badge {
-            Some((
-                text.to_owned(),
-                Color32::from_rgb(230, 180, 60),
-                Color32::from_rgb(230, 180, 60).gamma_multiply(0.8),
-            ))
         } else {
-            None
+            update_badge.map(|text| {
+                (
+                    text.to_owned(),
+                    Color32::from_rgb(230, 180, 60),
+                    Color32::from_rgb(230, 180, 60).gamma_multiply(0.8),
+                )
+            })
         };
         if let Some((label, ink, stroke)) = pill_text {
             let badge = painter.layout_no_wrap(label, crate::fonts::Role::Caption.font(), ink);
