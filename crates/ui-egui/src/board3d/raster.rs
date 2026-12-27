@@ -1,7 +1,7 @@
 //! Deferred triangle raster for the 3D tab with studio lighting for egui.
 //!
 //! `board3d.rs` calls [`render`] when the picture changes. Mesh input comes from
-//! `pcbcraft_io::board_mesh`. This file never edits the mesh.
+//! `pcbcraft_io::board_mesh`. The outline edge band is built here for drawing only.
 //!
 //! # Rules
 //! - Depth pass then shade, average, exposure, ACES filmic, sRGB. Order-independent.
@@ -13,7 +13,7 @@
 //!
 //! # Do not
 //! - Use the GPU or any thread; it runs in headless tests and the browser build.
-use super::scene::{Drawable, box_corners, box_indices, prepare};
+use super::scene::{Drawable, TriSlice, box_corners, box_indices, prepare};
 use super::{Basis, FOV_TAN, NEAR, V, cross, dot, flip, sub, unit};
 use pcbcraft_io::{BoardMesh, MeshPart, PartKind, apply_matrix};
 
@@ -292,8 +292,7 @@ struct Mats {
 
 /// Light one visible triangle: its material, the light on its face, and the
 /// colour it shows under mask. Called once per triangle that wins a sample.
-fn make_tri(mesh: &BoardMesh, part: usize, nf: F3, look: &Look, mats: &Mats, rig: &Rig) -> Tri {
-    let part = &mesh.parts[part];
+fn make_tri(part: &MeshPart, nf: F3, look: &Look, mats: &Mats, rig: &Rig) -> Tri {
     let is_mask = matches!(part.kind, PartKind::MaskTop | PartKind::MaskBottom);
     let picked = part.component.is_some() && part.component == look.selected;
     let solid_outward = !matches!(part.kind, PartKind::Body | PartKind::Lead);
@@ -319,6 +318,79 @@ fn make_tri(mesh: &BoardMesh, part: usize, nf: F3, look: &Look, mats: &Mats, rig
         covered,
         ground: solid_outward && nf[2] > 0.5,
     }
+}
+
+/// Millimetres of gold-coloured rim the 3D view draws above the board outline.
+const EDGE_BAND_MM: f64 = 0.08;
+
+/// Top outline perimeter, extruded for the view. Not part of the engine mesh.
+fn outline_edge_band(board: &MeshPart) -> MeshPart {
+    let mut part = MeshPart {
+        kind: PartKind::Board,
+        name: "outline".into(),
+        component: None,
+        family: None,
+        height_source: None,
+        model: None,
+        color: None,
+        prototype: None,
+        instance: None,
+        materials: vec![],
+        authored_colors: vec![],
+        positions: vec![],
+        indices: vec![],
+    };
+    if board.indices.len() < 3 || board.positions.is_empty() {
+        return part;
+    }
+    const Z_EPS: f64 = 1e-4;
+    let z_top = board
+        .positions
+        .iter()
+        .map(|p| p[2])
+        .fold(f64::NEG_INFINITY, f64::max);
+    let edge_key = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
+    let mut edge_use: std::collections::HashMap<(u32, u32), u32> = std::collections::HashMap::new();
+    for tri in board.indices.chunks_exact(3) {
+        let verts = [tri[0], tri[1], tri[2]];
+        let pts = verts.map(|i| board.positions[i as usize]);
+        if pts.iter().any(|p| p[2] < z_top - Z_EPS) {
+            continue;
+        }
+        let e1 = sub(pts[1], pts[0]);
+        let e2 = sub(pts[2], pts[0]);
+        let mut n = cross(e1, e2);
+        let len = dot(n, n).sqrt();
+        if len < 1e-12 {
+            continue;
+        }
+        n = [n[0] / len, n[1] / len, n[2] / len];
+        if n[2] < 0.7 {
+            continue;
+        }
+        for pair in [
+            (verts[0], verts[1]),
+            (verts[1], verts[2]),
+            (verts[2], verts[0]),
+        ] {
+            *edge_use.entry(edge_key(pair.0, pair.1)).or_default() += 1;
+        }
+    }
+    for ((a, b), count) in edge_use {
+        if count != 1 {
+            continue;
+        }
+        let pa = board.positions[a as usize];
+        let pb = board.positions[b as usize];
+        let base = part.positions.len() as u32;
+        part.positions.push(pa);
+        part.positions.push(pb);
+        part.positions.push([pb[0], pb[1], pb[2] + EDGE_BAND_MM]);
+        part.positions.push([pa[0], pa[1], pa[2] + EDGE_BAND_MM]);
+        part.indices
+            .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    part
 }
 
 /// Draw the mesh at `w` by `h` pixels.
@@ -387,10 +459,27 @@ pub(super) fn render(
         }
     };
 
-    let mut table: Vec<(u32, F3)> = Vec::new();
-    let scene = prepare(mesh, basis, sw, sh, focal, cx, cy, ss);
-    let part_size = std::mem::size_of::<MeshPart>().max(1);
-    let parts_at = mesh.parts.as_ptr() as usize;
+    let mut table: Vec<(usize, F3)> = Vec::new();
+    let edge_part = mesh
+        .parts
+        .iter()
+        .find(|p| p.kind == PartKind::Board && p.name == "board")
+        .map(outline_edge_band)
+        .filter(|p| !p.indices.is_empty());
+    let mut part_list: Vec<&MeshPart> = mesh.parts.iter().collect();
+    if let Some(ref edge) = edge_part {
+        part_list.push(edge);
+    }
+    let mut scene = prepare(mesh, basis, sw, sh, focal, cx, cy, ss);
+    if let Some(ref edge) = edge_part {
+        scene.drawables.push(Drawable::Tris {
+            part: edge,
+            slice: TriSlice {
+                positions: &edge.positions,
+                indices: &edge.indices,
+            },
+        });
+    }
     for draw in &scene.drawables {
         // Instanced bodies and level-of-detail boxes become world-space triangles here.
         let owned_positions: Vec<[f64; 3]>;
@@ -417,7 +506,9 @@ pub(super) fn render(
                 (part, &owned_positions[..], &owned_indices[..])
             }
         };
-        let pi = (part as *const MeshPart as usize - parts_at) / part_size;
+        let Some(pi) = part_list.iter().position(|p| std::ptr::eq(*p, part)) else {
+            continue;
+        };
         let is_mask = matches!(part.kind, PartKind::MaskTop | PartKind::MaskBottom);
         let is_copper = matches!(
             part.kind,
@@ -474,7 +565,7 @@ pub(super) fn render(
             }
             let nf = v3(n);
             let id = table.len() as u32 + 1;
-            table.push((pi as u32, nf));
+            table.push((pi, nf));
             // Depth is linear in screen space once taken as 1/z: a plane.
             let dx = ((b.2 - a.2) * (c.1 - a.1) - (c.2 - a.2) * (b.1 - a.1)) / area;
             let dy = ((c.2 - a.2) * (b.0 - a.0) - (b.2 - a.2) * (c.0 - a.0)) / area;
@@ -580,7 +671,7 @@ pub(super) fn render(
                     } else {
                         if slot[id - 1] == 0 {
                             let (pi, nf) = table[id - 1];
-                            lit.push(make_tri(mesh, pi as usize, nf, look, &mats, &rig));
+                            lit.push(make_tri(part_list[pi], nf, look, &mats, &rig));
                             slot[id - 1] = lit.len() as u32;
                         }
                         let t = &lit[slot[id - 1] as usize - 1];
@@ -873,7 +964,21 @@ mod mark_tests {
                 canvas.board_edge.g(),
                 canvas.board_edge.b(),
             ];
-            let part = MeshPart::new(PartKind::Board, "outline".into());
+            let part = MeshPart {
+                kind: PartKind::Board,
+                name: "outline".into(),
+                component: None,
+                family: None,
+                height_source: None,
+                model: None,
+                color: None,
+                prototype: None,
+                instance: None,
+                materials: vec![],
+                authored_colors: vec![],
+                positions: vec![],
+                indices: vec![],
+            };
             let look = Look {
                 gold: false,
                 edge,

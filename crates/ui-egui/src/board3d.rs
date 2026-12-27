@@ -568,7 +568,7 @@ impl View3d {
             *t += m;
         }
     }
-    fn zoom(&mut self, scroll: f64) {
+    pub(crate) fn zoom(&mut self, scroll: f64) {
         self.dist = (self.dist * (-scroll * 0.002).exp()).clamp(1.0, 5000.0);
     }
 }
@@ -672,7 +672,7 @@ fn picture(
     };
     let mask = project_colour(env.project, "mask_colour", raster::MASK_SRGB);
     let silk = project_colour(env.project, "silk_colour", raster::SILK_SRGB);
-    let dark = ctx.style().visuals.dark_mode;
+    let dark = ctx.global_style().visuals.dark_mode;
     let canvas = if dark {
         crate::theme::CanvasColors::DARK
     } else {

@@ -719,7 +719,7 @@ impl App {
     /// - crates/ui-egui/src/ui_kit/checkbox.rs
     /// - crates/ui-egui/src/icons.rs (`icon_button`; icon `text` for part marking)
     fn view3d_controls(&mut self, ui: &mut egui::Ui) {
-        use crate::ui_kit::checkbox;
+        use crate::ui_kit::checkbox::checkbox;
         egui::ScrollArea::horizontal()
             .auto_shrink([false, true])
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
