@@ -18,6 +18,7 @@ use super::*;
 use crate::library_builtin;
 use crate::library_dock_series::SeriesRow;
 use crate::library_workspace::Active;
+use pcbcraft_library::led_tvs_generator::LedTvsKind;
 use pcbcraft_library::passive_series::PassiveKind;
 use pcbcraft_library::sources::PartResult;
 use pcbcraft_library::{FootprintDefinition, SymbolDefinition};
@@ -129,6 +130,8 @@ pub(crate) struct Dock {
     pub(crate) series: crate::library_dock_series::SeriesState,
     /// The resistor or capacitor generator being configured, if any.
     pub(crate) passive: crate::library_dock_passive::PassiveState,
+    /// The LED or TVS generator being configured, if any.
+    pub(crate) led_tvs: crate::library_dock_led_tvs::LedTvsState,
     /// Frames left in which the row whose form was just opened scrolls to the top.
     reveal: u8,
     /// The "Add a downloaded file" area.
@@ -220,6 +223,7 @@ impl Default for Dock {
             tag: None,
             series: Default::default(),
             passive: Default::default(),
+            led_tvs: Default::default(),
             reveal: 0,
             drop: Default::default(),
             roots: None,
@@ -278,6 +282,7 @@ enum Entry {
     Part(Card),
     Series(SeriesRow),
     Generator(PassiveKind),
+    LedTvsGenerator(LedTvsKind),
 }
 
 impl Entry {
@@ -288,13 +293,15 @@ impl Entry {
             Entry::Series(row) => format!("series/{}", row.id),
             Entry::Generator(PassiveKind::Resistor) => "generator/resistor".into(),
             Entry::Generator(PassiveKind::Capacitor) => "generator/capacitor".into(),
+            Entry::LedTvsGenerator(LedTvsKind::Led) => "generator/led".into(),
+            Entry::LedTvsGenerator(LedTvsKind::Tvs) => "generator/tvs".into(),
         }
     }
 
     fn has_footprint(&self) -> bool {
         match self {
             Entry::Part(card) => card_has_footprint(card),
-            Entry::Series(_) | Entry::Generator(_) => true,
+            Entry::Series(_) | Entry::Generator(_) | Entry::LedTvsGenerator(_) => true,
         }
     }
 }
@@ -326,6 +333,21 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
             ),
             Entry::Generator(kind) => {
                 let name = generator_words(*kind).0;
+                found_for(
+                    &CardFacts {
+                        source: ListingSource::Generated,
+                        source_id: "generator",
+                        source_ref: &name,
+                        mpn: &name,
+                        manufacturer: "",
+                        description: "",
+                        package: "",
+                    },
+                    None,
+                )
+            }
+            Entry::LedTvsGenerator(kind) => {
+                let (name, ..) = led_tvs_words(*kind);
                 found_for(
                     &CardFacts {
                         source: ListingSource::Generated,
@@ -519,6 +541,23 @@ fn generator_words(kind: PassiveKind) -> (String, String, String, &'static str) 
     }
 }
 
+fn led_tvs_words(kind: LedTvsKind) -> (String, String, String, &'static str) {
+    match kind {
+        LedTvsKind::Led => (
+            t!("library.dock.led_tvs.led.row"),
+            t!("library.dock.led_tvs.led.row.tip"),
+            t!("library.dock.led_tvs.led.summary"),
+            "circle",
+        ),
+        LedTvsKind::Tvs => (
+            t!("library.dock.led_tvs.tvs.row"),
+            t!("library.dock.led_tvs.tvs.row.tip"),
+            t!("library.dock.led_tvs.tvs.summary"),
+            "omega",
+        ),
+    }
+}
+
 fn card_has_footprint(card: &Card) -> bool {
     match card {
         Card::BuiltIn(..) | Card::Online(..) => true,
@@ -691,6 +730,7 @@ impl App {
         let open = cards.iter().position(|e| match e {
             Entry::Series(row) => self.dock.series.is_open(&row.id),
             Entry::Generator(kind) => self.dock.passive.is_open(*kind),
+            Entry::LedTvsGenerator(kind) => self.dock.led_tvs.is_open(*kind),
             Entry::Part(_) => false,
         });
         let split = open.map_or(cards.len(), |at| at + 1);
@@ -701,6 +741,7 @@ impl App {
             match entry {
                 Entry::Series(row) => self.dock_series_panel(ui, &row.id),
                 Entry::Generator(kind) => self.dock_passive_panel(ui, *kind),
+                Entry::LedTvsGenerator(kind) => self.dock_led_tvs_panel(ui, *kind),
                 Entry::Part(_) => {}
             }
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -847,6 +888,11 @@ impl App {
                 self.dock_passive_wanted(query)
                     .into_iter()
                     .map(Entry::Generator),
+            );
+            cards.extend(
+                self.dock_led_tvs_wanted(query)
+                    .into_iter()
+                    .map(Entry::LedTvsGenerator),
             );
         }
         if !self.dock.hide_installed && self.dock.tag.is_none() {
@@ -1278,7 +1324,9 @@ impl App {
         for entry in &entries[first..last] {
             match entry {
                 Entry::Part(card) => self.dock_card(ui, card),
-                Entry::Series(_) | Entry::Generator(_) => self.dock_form_card(ui, entry),
+                Entry::Series(_) | Entry::Generator(_) | Entry::LedTvsGenerator(_) => {
+                    self.dock_form_card(ui, entry)
+                }
             }
         }
         ui.add_space((entries.len() - last) as f32 * ROW_HEIGHT);
@@ -1312,6 +1360,19 @@ impl App {
                     String::new(),
                     icon,
                     self.dock.passive.is_open(*kind),
+                )
+            }
+            Entry::LedTvsGenerator(kind) => {
+                let (name, tip, summary, icon) = led_tvs_words(*kind);
+                (
+                    name.clone(),
+                    tip,
+                    name,
+                    summary,
+                    t!("library.dock.note.built_in"),
+                    String::new(),
+                    icon,
+                    self.dock.led_tvs.is_open(*kind),
                 )
             }
             Entry::Part(_) => return,
@@ -1362,6 +1423,7 @@ impl App {
             match entry {
                 Entry::Series(row) => self.dock_series_toggle(&row.id),
                 Entry::Generator(kind) => self.dock_passive_toggle(*kind),
+                Entry::LedTvsGenerator(kind) => self.dock_led_tvs_toggle(*kind),
                 Entry::Part(_) => {}
             }
         }

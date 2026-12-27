@@ -935,8 +935,14 @@ mod pin_graphical_tests {
         assert!(!pin.decoration_paths().is_empty());
     }
 }
+pub mod led_tvs_generator;
 pub mod passive_generator;
 pub mod passive_series;
 #[cfg(feature = "vendor-integrations")]
 pub mod vendor_integrations;
+pub use led_tvs_generator::{
+    GeneratedLedTvs, LED_PACKAGES, LedTvsKind, POLAR_PINOUTS, PolarPinout, SYMMETRIC_PINOUT,
+    TVS_PACKAGES, TvsTopology, generate_led, generate_tvs, offered_pinouts, pinout_by_id,
+    pins_match_pads,
+};
 pub use passive_generator::{GeneratedPassive, generate_passive};
