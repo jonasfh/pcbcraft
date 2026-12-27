@@ -1011,7 +1011,7 @@ pub(crate) fn painted_text_blob(ctx: &egui::Context, app: &mut App) -> String {
         .iter()
         .filter_map(|shape| {
             if let egui::Shape::Text(text) = &shape.shape {
-                Some(text.galley.text().as_str())
+                Some(text.galley.text().to_owned())
             } else {
                 None
             }
