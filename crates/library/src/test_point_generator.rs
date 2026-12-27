@@ -12,7 +12,7 @@
 //! - Add paste to a surface-mount test pad.
 
 use crate::footprint_generate::{LandPatternDensity, LandPatternParams, generate_footprint};
-use crate::pin_pad_map::{PinPadMap, auto_fill, validate_pin_pad_map};
+use crate::pin_pad_map::{PinPadMap, auto_fill};
 use crate::{FootprintDefinition, Graphic, SymbolDefinition, SymbolPin, UnitGraphic};
 use pcbcraft_geom::Point;
 
@@ -197,7 +197,8 @@ fn test_point_symbol(
         unsupported: Vec::new(),
         retained: Vec::new(),
     };
-    symbol.validate().map_err(|e| e.to_string())
+    symbol.validate().map_err(|e| e.to_string())?;
+    Ok(symbol)
 }
 
 /// Pin-to-pad map for a generated part (pin number equals pad number).
@@ -209,6 +210,7 @@ pub fn pin_pad_map_for(part: &GeneratedTestPoint) -> PinPadMap {
 mod tests {
     use super::*;
     use crate::check_footprint;
+    use crate::pin_pad_map::validate_pin_pad_map;
 
     #[test]
     fn every_pinout_maps_pins_to_pads_for_both_styles() -> Result<(), String> {

@@ -171,11 +171,14 @@ impl App {
             let made = state.make(kind);
             match &made {
                 Ok(part) => {
-                    ui.label(fonts::body(t!(
-                        "library.dock.test_point.makes",
-                        number = part.id.clone(),
-                        map = pin_map_line(state.pinout)
-                    )));
+                    ui.label(fonts::text(
+                        fonts::Role::Body,
+                        t!(
+                            "library.dock.test_point.makes",
+                            number = part.id.clone(),
+                            map = pin_map_line(state.pinout)
+                        ),
+                    ));
                 }
                 Err(said) => {
                     ui.label(

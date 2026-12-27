@@ -726,7 +726,7 @@ fn test_point_smd(
     params: &LandPatternParams,
 ) -> Result<FootprintDefinition, String> {
     let diameter = require_finite_positive(params.body_length, "pad diameter")?;
-    if diameter < 0.3 || diameter > 5.0 {
+    if !(0.3..=5.0).contains(&diameter) {
         return Err("pad diameter must be 0.3 to 5.0 mm".into());
     }
     let pad_number = test_point_pad_number(params)?;
@@ -783,7 +783,7 @@ fn test_point_thru(
     } else {
         require_finite_positive(params.body_length, "drill diameter")?
     };
-    if drill < 0.3 || drill > 3.0 {
+    if !(0.3..=3.0).contains(&drill) {
         return Err("drill diameter must be 0.3 to 3.0 mm".into());
     }
     let annular = (drill + 0.6).min(drill * 2.0 + 0.2);
