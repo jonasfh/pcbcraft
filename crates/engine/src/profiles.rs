@@ -651,10 +651,8 @@ fn apply_limits_override(
                 class.max_stub = Some(stub);
             }
         }
-        if let Some(vias) = lim.max_vias {
-            if vias > 0 {
-                class.max_vias = Some(vias);
-            }
+        if let Some(vias) = lim.max_vias.filter(|&v| v > 0) {
+            class.max_vias = Some(vias);
         }
     }
     for pair in p.board.diff_pairs.iter_mut() {

@@ -11,6 +11,7 @@
 //!
 //! # Do not
 //! - Open from programmatic command paths.
+use crate::a11y::Named;
 use crate::ui_kit::button::{self, Size};
 use crate::ui_kit::chip::{self, BadgeKind};
 use crate::ui_kit::dialog::{self, Dialog, Outcome};
