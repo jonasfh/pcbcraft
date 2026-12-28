@@ -4,7 +4,8 @@
 //! holds one optional arc midpoint per segment, the same midpoint form tracks
 //! use. Everything here is pure geometry on those two lists; no project state.
 //! Rules: an empty arc list means every segment is straight; arcs sweep under
-//! 180 degrees; the flattened ring must be simple.
+//! 180 degrees; the flattened ring must be simple; outline edits keep every
+//! vertex in the first quadrant, matching board commit rules.
 //!
 //! # Dependencies
 //! - crates/geom/src/lib.rs#arc_through
@@ -210,6 +211,9 @@ fn checked(points: Vec<Point>, mut arcs: Vec<Option<Point>>) -> Result<ShapeEdge
     if arcs.iter().all(Option::is_none) {
         arcs.clear();
     }
+    if !points.iter().all(|p| p.valid() && p.x >= 0.0 && p.y >= 0.0) {
+        return Err("that would make the shape cross itself".into());
+    }
     if !polygon_is_simple(&flatten_outline(&points, &arcs, VALIDATION_CHORD_ERROR)) {
         return Err("that would make the shape cross itself".into());
     }
@@ -313,6 +317,10 @@ mod tests {
         let out = side_offset(&square(), 1, 3.0).ok_or("no offset")?;
         assert!((out.x - 3.0).abs() < 1e-9 && out.y.abs() < 1e-9, "{out:?}");
         assert!(move_side(&square(), &[], 0, Point::new(0.0, 25.0)).is_err());
+        assert!(
+            move_side(&square(), &[], 0, Point::new(0.0, -1.0)).is_err(),
+            "vertices cannot leave the first quadrant"
+        );
         Ok(())
     }
 
