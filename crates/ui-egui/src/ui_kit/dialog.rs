@@ -174,11 +174,18 @@ fn footer_plan(
         wrapped_caption_size(ctx, note, beside_note_w)
     };
     let button_row = theme::CONTROL_HEIGHT;
-    let vertical_pad = ((FOOTER_HEIGHT - button_row) * 0.5).max(0.0);
+    let default_pad = ((FOOTER_HEIGHT - button_row) * 0.5).max(0.0);
+    let row_content = note_size.y.max(button_row);
     let height = if stack {
-        vertical_pad + note_size.y + FOOTER_ITEM_GAP + button_row + vertical_pad
+        default_pad + note_size.y + FOOTER_ITEM_GAP + button_row + default_pad
     } else {
-        note_size.y.max(button_row) + vertical_pad * 2.0
+        row_content + default_pad * 2.0
+    };
+    let height = height.max(FOOTER_HEIGHT);
+    let vertical_pad = if stack {
+        default_pad
+    } else {
+        ((height - row_content) * 0.5).max(0.0)
     };
     let placement = if stack {
         FooterNotePlacement::Above
@@ -187,7 +194,7 @@ fn footer_plan(
             note_width: beside_note_w,
         }
     };
-    (placement, height.max(FOOTER_HEIGHT), vertical_pad)
+    (placement, height, vertical_pad)
 }
 
 /// Show a modal dialog for one frame and report what happened.
@@ -350,7 +357,6 @@ pub fn show_with_extra(
                 Stroke::new(theme::BORDER, t.line),
             );
             let inner = footer.shrink2(Vec2::new(FOOTER_HPAD, 0.0));
-            let inner_height = inner.height();
             let mut paint_reset = |ui: &mut Ui| {
                 if let Some((label, tip)) = extra {
                     let reset = button::secondary_button(
@@ -431,9 +437,14 @@ pub fn show_with_extra(
                     });
                 }
                 FooterNotePlacement::Beside { note_width } => {
+                    let beside_inner = egui::Rect::from_min_max(
+                        egui::pos2(inner.min.x, inner.min.y + footer_vertical_pad),
+                        egui::pos2(inner.max.x, inner.max.y - footer_vertical_pad),
+                    );
+                    let beside_row_height = beside_inner.height();
                     let mut footer_ui = ui.new_child(
                         egui::UiBuilder::new()
-                            .max_rect(inner)
+                            .max_rect(beside_inner)
                             .layout(Layout::left_to_right(egui::Align::Center)),
                     );
                     footer_ui.spacing_mut().item_spacing.x = FOOTER_ITEM_GAP;
@@ -442,7 +453,7 @@ pub fn show_with_extra(
                         && note_width > 0.0
                     {
                         footer_ui.allocate_ui_with_layout(
-                            Vec2::new(note_width, inner_height),
+                            Vec2::new(note_width, beside_row_height),
                             Layout::left_to_right(egui::Align::Center),
                             |ui| {
                                 let r = ui.add(
@@ -590,7 +601,7 @@ mod tests {
     /// Reset to defaults stays off while another overlay owns the keyboard.
     #[test]
     fn reset_stays_off_while_shortcuts_are_suppressed() -> Result<(), String> {
-        use crate::ui_kit::testing::{click, frame};
+        use crate::ui_kit::testing::{frame, tap};
 
         let ctx = context(true);
         let mut tab = 0;
@@ -624,14 +635,14 @@ mod tests {
             .ok_or_else(|| "Reset to defaults was not painted in the footer".to_owned())?
             .center();
         let mut reset_pressed = false;
-        frame(&ctx, click(reset_center), |ui| {
+        tap(&ctx, reset_center, |ui| {
             (_, reset_pressed) = draw(ui, true);
         });
         if reset_pressed {
             return Err("Reset does not run while shortcuts are suppressed".into());
         }
         reset_pressed = false;
-        frame(&ctx, click(reset_center), |ui| {
+        tap(&ctx, reset_center, |ui| {
             (_, reset_pressed) = draw(ui, false);
         });
         if !reset_pressed {
@@ -646,7 +657,7 @@ mod tests {
     #[test]
     fn reset_stays_off_with_stacked_footer_note_while_shortcuts_are_suppressed()
     -> Result<(), String> {
-        use crate::ui_kit::testing::{click, frame};
+        use crate::ui_kit::testing::{frame, tap};
 
         let ctx = context(true);
         let mut tab = 0;
@@ -680,7 +691,7 @@ mod tests {
             .ok_or_else(|| "Reset to defaults was not painted in the stacked footer".to_owned())?
             .center();
         let mut reset_pressed = false;
-        frame(&ctx, click(reset_center), |ui| {
+        tap(&ctx, reset_center, |ui| {
             (_, reset_pressed) = draw(ui, true);
         });
         if reset_pressed {
@@ -689,7 +700,7 @@ mod tests {
             );
         }
         reset_pressed = false;
-        frame(&ctx, click(reset_center), |ui| {
+        tap(&ctx, reset_center, |ui| {
             (_, reset_pressed) = draw(ui, false);
         });
         if !reset_pressed {
@@ -703,7 +714,7 @@ mod tests {
     /// Done stays off while another overlay owns the keyboard.
     #[test]
     fn done_stays_off_while_shortcuts_are_suppressed() -> Result<(), String> {
-        use crate::ui_kit::testing::{click, frame};
+        use crate::ui_kit::testing::{frame, tap};
 
         let ctx = context(true);
         let mut tab = 0;
@@ -737,14 +748,14 @@ mod tests {
             .ok_or_else(|| "Done was not painted in the footer".to_owned())?
             .center();
         let mut outcome = Outcome::Open;
-        frame(&ctx, click(done_center), |ui| {
+        tap(&ctx, done_center, |ui| {
             outcome = draw(ui, true);
         });
         if outcome != Outcome::Open {
             return Err("Done does not run while shortcuts are suppressed".into());
         }
         outcome = Outcome::Open;
-        frame(&ctx, click(done_center), |ui| {
+        tap(&ctx, done_center, |ui| {
             outcome = draw(ui, false);
         });
         if outcome != Outcome::Primary {
@@ -758,7 +769,7 @@ mod tests {
     /// The header close control stays off while another overlay owns the keyboard.
     #[test]
     fn close_stays_off_while_shortcuts_are_suppressed() -> Result<(), String> {
-        use crate::ui_kit::testing::{click, frame};
+        use crate::ui_kit::testing::{frame, tap};
 
         let ctx = context(true);
         let mut tab = 0;
@@ -792,14 +803,14 @@ mod tests {
             .ok_or_else(|| "Close was not painted in the header".to_owned())?
             .center();
         let mut outcome = Outcome::Open;
-        frame(&ctx, click(close_center), |ui| {
+        tap(&ctx, close_center, |ui| {
             outcome = draw(ui, true);
         });
         if outcome != Outcome::Open {
             return Err("Close does not run while shortcuts are suppressed".into());
         }
         outcome = Outcome::Open;
-        frame(&ctx, click(close_center), |ui| {
+        tap(&ctx, close_center, |ui| {
             outcome = draw(ui, false);
         });
         if outcome != Outcome::Cancel {
@@ -813,7 +824,7 @@ mod tests {
     /// Cancel stays off while another overlay owns the keyboard.
     #[test]
     fn cancel_stays_off_while_shortcuts_are_suppressed() -> Result<(), String> {
-        use crate::ui_kit::testing::{click, frame};
+        use crate::ui_kit::testing::{frame, tap};
 
         let ctx = context(true);
         let mut tab = 0;
@@ -847,14 +858,14 @@ mod tests {
             .ok_or_else(|| "Cancel was not painted in the footer".to_owned())?
             .center();
         let mut outcome = Outcome::Open;
-        frame(&ctx, click(cancel_center), |ui| {
+        tap(&ctx, cancel_center, |ui| {
             outcome = draw(ui, true);
         });
         if outcome != Outcome::Open {
             return Err("Cancel does not run while shortcuts are suppressed".into());
         }
         outcome = Outcome::Open;
-        frame(&ctx, click(cancel_center), |ui| {
+        tap(&ctx, cancel_center, |ui| {
             outcome = draw(ui, false);
         });
         if outcome != Outcome::Cancel {
