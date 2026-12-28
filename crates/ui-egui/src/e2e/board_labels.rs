@@ -60,9 +60,9 @@ fn courtyard_top_screen_y(footprint: &pcbcraft_doc::Footprint, app: &App) -> Res
         hi = Point::new(hi.x.max(q.x), hi.y.max(q.y));
     }
     let top_local = if camera.up {
-        lo.y - COURTYARD_MARGIN_MM
-    } else {
         hi.y + COURTYARD_MARGIN_MM
+    } else {
+        lo.y - COURTYARD_MARGIN_MM
     };
     let mid_x = (lo.x + hi.x) / 2.0;
     Ok(camera
@@ -215,7 +215,7 @@ fn place_hidden_value_board(app: &mut App) -> Result<Point, String> {
             "position": {"x": at.x, "y": at.y},
         }),
     );
-    for index in 2..=6 {
+    for index in 2..=11 {
         app.run(
             "component.add",
             json!({
@@ -443,13 +443,13 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
         values.iter().map(|(v, _)| v).collect::<Vec<_>>()
     );
     assert!(
-        !values.iter().any(|(value, _)| value == "6R"),
+        !values.iter().any(|(value, _)| value == "11R"),
         "the last stacked value hides when every candidate is blocked: got {:?}",
         values.iter().map(|(v, _)| v).collect::<Vec<_>>()
     );
     assert!(
-        values.len() < 6,
-        "some stacked values hide when every candidate is blocked; six cannot all paint: got {:?}",
+        values.len() < 11,
+        "some stacked values hide when every candidate is blocked; eleven cannot all paint: got {:?}",
         values.iter().map(|(v, _)| v).collect::<Vec<_>>()
     );
     let overlap = painted_values_overlap(&values);

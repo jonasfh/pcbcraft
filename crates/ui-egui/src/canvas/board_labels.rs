@@ -594,16 +594,43 @@ mod tests {
     #[test]
     fn a_colliding_value_is_left_out() -> Result<(), String> {
         let ctx = test_fonts();
-        let pad_block = Rect::from_min_max(Pos2::new(-500.0, 100.0), Pos2::new(500.0, 500.0));
+        let gap = edge_gap_px(10.0);
+        let val_natural = Pos2::new(50.0, 100.0 + gap);
+        let pad_block = Rect::from_min_max(Pos2::new(-500.0, 88.0), Pos2::new(500.0, 500.0));
         let tight = vec![PartLabelDraft {
             footprint_id: 9,
             mount_side: SIDE,
             reference: "R9".into(),
             value: "long_value".into(),
             ref_natural: Pos2::new(50.0, 40.0),
-            val_natural: Pos2::new(50.0, 120.0),
+            val_natural,
             own_body: Rect::NOTHING,
         }];
+        let mut measured = |body: &str, slot: LabelSlot, role: TextRole| {
+            ctx.fonts_mut(|fonts| {
+                let galley = fonts.layout_no_wrap(
+                    body.to_owned(),
+                    role_font(role, 10.0),
+                    egui::Color32::PLACEHOLDER,
+                );
+                slot.align
+                    .anchor_size(slot.at, galley.size())
+                    .expand(LABEL_CLEARANCE_PAD_PX)
+            })
+        };
+        for at in value_candidates(&tight[0], &mut measured) {
+            let rect = measured(
+                &tight[0].value,
+                val_slot(at),
+                TextRole::BoardValue,
+            );
+            assert!(
+                rect.intersects(pad_block),
+                "every value candidate must start on the blocking pad before layout: {:?} on {:?}",
+                rect,
+                pad_block
+            );
+        }
         let footprint_pads = pads(&[(9, vec![pad_rect(pad_block)])]);
         let plans = layout(&ctx, &tight, &footprint_pads, &[], 10.0);
         assert!(
