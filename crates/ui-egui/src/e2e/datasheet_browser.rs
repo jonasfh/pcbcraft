@@ -435,7 +435,25 @@ fn a_newcomer_cannot_attach_a_drop_while_the_import_window_is_open() -> Result<(
         !app.library_link_out_on_screen(),
         "an open import window should block link-out attach"
     );
-    drop_pdf_on_app(&ctx, &mut app, bytes);
+    drop_pdf_on_app(&ctx, &mut app, bytes.clone());
+    assert!(
+        !app.datasheet_pane.has_document(),
+        "the reader pane should not open a PDF taken by the import window"
+    );
+    let picked = app
+        .edit
+        .dialog
+        .picked
+        .as_ref()
+        .ok_or("the import window should hold the dropped PDF")?;
+    assert_eq!(
+        picked.0, "dropped.pdf",
+        "the import window should keep the dropped file name"
+    );
+    assert_eq!(
+        picked.1, bytes,
+        "the import window should keep the dropped bytes"
+    );
     assert!(
         map_cache_err(load_by_url(url))?.is_none(),
         "a PDF dropped while import is open should not cache under the link behind the window"
