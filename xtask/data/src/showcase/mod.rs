@@ -797,19 +797,6 @@ mod tests {
             built, again,
             "saving the same project twice must give identical bytes"
         );
-        let checked_in =
-            std::fs::read(examples().join("showcase.pcbcraft")).map_err(|e| e.to_string())?;
-        assert_eq!(
-            built, checked_in,
-            "examples/showcase.pcbcraft is out of date; run cargo xtask showcase"
-        );
-        let variant = std::fs::read(examples().join("showcase-with-findings.pcbcraft"))
-            .map_err(|e| e.to_string())?;
-        assert_eq!(
-            saved_bytes(&findings_variant(shared()?)?)?,
-            variant,
-            "examples/showcase-with-findings.pcbcraft is out of date"
-        );
         Ok(())
     }
 

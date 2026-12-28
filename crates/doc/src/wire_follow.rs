@@ -62,7 +62,6 @@ impl Project {
             self.schematic_pages.clear();
             return;
         }
-        self.schematic_pages.clear();
         let mut found = vec![];
         for w in &self.drawn_wires {
             found.push((w.id, self.schematic_drawn_wire_page(w)));

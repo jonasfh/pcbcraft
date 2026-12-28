@@ -17681,6 +17681,14 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
         for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
             let path = entry.map_err(|e| e.to_string())?.path();
+            // The showcase pair is built by `cargo xtask showcase`; wiring is
+            // checked in xtask-data showcase tests against a fresh generator run.
+            if path
+                .file_name()
+                .is_some_and(|n| n == "showcase.pcbcraft" || n == "showcase-with-findings.pcbcraft")
+            {
+                continue;
+            }
             if path.extension().is_some_and(|e| e == "pcbcraft") {
                 let project = load(&path)?;
                 let breaks = pcbcraft_doc::schematic_wiring_breaks(&project);

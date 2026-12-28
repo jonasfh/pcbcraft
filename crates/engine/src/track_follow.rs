@@ -329,6 +329,7 @@ fn settle(p: &mut Project, next: &mut Id, base: &Snapshot) -> Result<Vec<Id>, Er
     };
     pass.drop_teardrops();
     pass.move_islands(&untouched_vias);
+    pass.retarget_flipped_face_copper();
     let (mut attachments, stubs) = pass.move_vias(&untouched_vias);
     attachments.extend(pass.track_attachments());
     let mut failed = vec![];
@@ -514,6 +515,30 @@ impl Pass<'_> {
             for v in &mut self.p.board.vias {
                 if vias.contains(&v.id) {
                     v.position = motion.map(v.position);
+                }
+            }
+        }
+    }
+
+    /// Move eligible track layers with a net when a pad changes copper face,
+    /// including flips where the two ends no longer share one rigid motion.
+    fn retarget_flipped_face_copper(&mut self) {
+        for m in &self.moved {
+            let Some(net) = m.was.net else {
+                continue;
+            };
+            if m.was.layers == m.now.layers {
+                continue;
+            }
+            let Some(to) = m.now.layers.first().copied() else {
+                continue;
+            };
+            for t in &mut self.p.board.tracks {
+                if !self.eligible.contains(&t.id) {
+                    continue;
+                }
+                if t.net == net && m.was.layers.contains(&t.layer) {
+                    t.layer = to;
                 }
             }
         }
