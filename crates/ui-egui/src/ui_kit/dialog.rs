@@ -62,7 +62,7 @@ const FOOTER_ITEM_GAP: f32 = 8.0;
 /// When less than this width remains beside the buttons, the note moves above them.
 const FOOTER_NOTE_MIN_BESIDE: f32 = 64.0;
 
-/// Last footer `Rect` from [`show_with_extra`], for unit tests that assert layout.
+// Last footer `Rect` from `show_with_extra`, for unit tests that assert layout.
 #[cfg(test)]
 thread_local! {
     static LAST_FOOTER_RECT: std::cell::RefCell<Option<egui::Rect>> =
@@ -378,7 +378,7 @@ pub fn show_with_extra(
                     );
                     footer_ui.spacing_mut().item_spacing.y = FOOTER_ITEM_GAP;
                     if let Some(note) = dialog.note {
-                        footer_ui.label(fonts::caption(note).color(t.muted).wrap());
+                        footer_ui.add(egui::Label::new(fonts::caption(note).color(t.muted)).wrap());
                     }
                     footer_ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = FOOTER_ITEM_GAP;
