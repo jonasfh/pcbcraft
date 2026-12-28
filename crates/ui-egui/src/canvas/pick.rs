@@ -54,7 +54,7 @@ impl App {
                 board
                     .cutouts
                     .iter()
-                    .filter(|c| (c.center.distance(pos) - c.radius).abs() * (zoom as f64) < 10.0)
+                    .filter(|c| c.edge_distance(pos) * (zoom as f64) < 10.0)
                     .map(|c| c.id),
             );
         }
