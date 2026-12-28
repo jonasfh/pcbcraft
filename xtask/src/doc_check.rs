@@ -666,6 +666,20 @@ fn trait_listed_impl_paths(text: &str, file: &str, trait_name: &str) -> Vec<Stri
         .collect()
 }
 
+const CONTRACTS_HEADING: &str = "## Contracts in PCBCraft";
+
+/// Body of docs/doc-standard.md under `## Contracts in PCBCraft`, up to the next `## ` heading.
+fn doc_standard_contracts_section(standard: &str) -> &str {
+    let Some(idx) = standard.find(CONTRACTS_HEADING) else {
+        return "";
+    };
+    let rest = &standard[idx + CONTRACTS_HEADING.len()..];
+    match rest.find("\n## ") {
+        Some(end) => &rest[..end],
+        None => rest,
+    }
+}
+
 /// README and docs index link the standard; its Contracts section names every path
 /// listed on `PartSource` and `ChatBackend` in the trait doc blocks.
 pub fn check_doc_standard_markdown(
@@ -682,14 +696,20 @@ pub fn check_doc_standard_markdown(
     if !docs_index.contains("doc-standard.md") {
         errors.push(format!("{DOCS_README_MD}: does not link doc-standard.md"));
     }
+    let contracts = doc_standard_contracts_section(standard);
+    if contracts.is_empty() {
+        errors.push(format!(
+            "{DOC_STANDARD_MD}: missing `{CONTRACTS_HEADING}` section"
+        ));
+    }
     for (name, text, file) in [
         ("PartSource", sources_rs, SOURCES_RS),
         ("ChatBackend", backend_rs, BACKEND_RS),
     ] {
         for path in trait_listed_impl_paths(text, file, name) {
-            if !standard.contains(&path) {
+            if !contracts.contains(&path) {
                 errors.push(format!(
-                    "{DOC_STANDARD_MD}: missing {path} listed under `{name}` # Implementations in {file}"
+                    "{DOC_STANDARD_MD}: Contracts section missing {path} listed under `{name}` # Implementations in {file}"
                 ));
             }
         }
@@ -1076,6 +1096,59 @@ mod tests {
             "",
         );
         assert!(ok.is_empty());
+    }
+
+    #[test]
+    fn doc_standard_markdown_flags_missing_contracts_path() {
+        let sources = fx(
+            "|/// Trait.\n|///\n|/// # Implementations\n|/// - crates/a/src/lib.rs (`X`)\n|/// - crates/a/src/digikey.rs (`Y`)\n|pub trait PartSource {}",
+        );
+        let standard = "\
+Contract layer example with crates/a/src/digikey.rs in a fenced block only.
+
+## Contracts in PCBCraft
+
+- `PartSource`, crates/a/src/lib.rs. Implementations: `X` (same file).
+";
+        let bad =
+            check_doc_standard_markdown(DOC_STANDARD_MD, "doc-standard.md", standard, &sources, "");
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains("Contracts section missing crates/a/src/digikey.rs"));
+        let fixed = "\
+## Contracts in PCBCraft
+
+- `PartSource`, crates/a/src/lib.rs. Implementations: `X` (same file), `Y` in crates/a/src/digikey.rs.
+";
+        assert!(
+            check_doc_standard_markdown(DOC_STANDARD_MD, "doc-standard.md", fixed, &sources, "",)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn doc_standard_markdown_flags_missing_docs_index_link() {
+        let sources = fx(
+            "|/// Trait.\n|///\n|/// # Implementations\n|/// - crates/a/src/lib.rs (`X`)\n|pub trait PartSource {}",
+        );
+        let bad = check_doc_standard_markdown(
+            DOC_STANDARD_MD,
+            "no doc-standard link",
+            "## Contracts in PCBCraft\n- `PartSource` crates/a/src/lib.rs\n",
+            &sources,
+            "",
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains(DOCS_README_MD));
+        assert!(
+            check_doc_standard_markdown(
+                DOC_STANDARD_MD,
+                "[doc-standard.md](doc-standard.md)",
+                "## Contracts in PCBCraft\n- crates/a/src/lib.rs\n",
+                &sources,
+                "",
+            )
+            .is_empty()
+        );
     }
 
     #[test]
