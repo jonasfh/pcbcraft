@@ -99,9 +99,9 @@ impl App {
                 // Closed until asked for, so it does not push the rest of the
                 // outputs off the panel.
                 let open_id = ui.id().with(("kit-section", "laser-output"));
-                if ui.data(|d| d.get_persisted::<bool>(open_id)).is_none() {
-                    ui.data_mut(|d| d.insert_persisted(open_id, false));
-                }
+                ui.data_mut(|d| {
+                    let _ = d.get_persisted_mut_or(open_id, false);
+                });
                 let title = t!("laser.output");
                 let header = section(ui, "laser-output", &title, &t!("laser.output.tip"), |ui| {
                     let mut pick = panel
