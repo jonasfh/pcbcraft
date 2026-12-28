@@ -478,7 +478,12 @@ fn a_read_only_share_on_close_offers_save_as_a_copy() -> Result<(), String> {
     app.saved_revision = Some(app.revision - 1);
     app.files_run(Command::Close);
     pumped(&mut app, &ctx);
-    tap_named_holding(&ctx, &mut app, "Save and close", egui::Modifiers::NONE)?;
+    tap_named_holding(
+        &ctx,
+        &mut app,
+        "Button Save and close",
+        egui::Modifiers::NONE,
+    )?;
     for _ in 0..8 {
         pumped(&mut app, &ctx);
     }
