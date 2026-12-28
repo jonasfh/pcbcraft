@@ -14,6 +14,7 @@
 //! - Add a File menu item for one format. Mark the registry row `common` instead.
 //! - Invent packages. `packages()` reads the bundled records from the io crate.
 use crate::App;
+use crate::a11y::Named;
 use crate::bom_export;
 use crate::ui_kit::button::{self, Size};
 use pcbcraft_doc::{BOM_EXCLUDE_FIELD, Id, PackageDef, Project};
@@ -32,14 +33,8 @@ type Pick = (Option<String>, Option<Values>);
 pub(crate) const RECENT_MAX: usize = 5;
 /// Rows the preview shows inside the dialog.
 const PREVIEW_ROWS: usize = 8;
-/// Width of the format list when it sits beside the detail column.
-const FILE_DIALOG_LIST_WIDTH: f32 = 220.0;
-/// Narrowest detail column that still fits the path field and wrapped tips.
-pub(crate) const FILE_DIALOG_MIN_DETAIL_WIDTH: f32 = 160.0;
-/// Space below the stacked scroll body for the Close row and its margins.
-const FILE_DIALOG_FOOTER_HEIGHT: f32 = 44.0;
 
-/// Layout facts the e2e walk reads after painting the file dialog.
+/// Layout facts the stories read after painting the file dialog.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct FileDialogLayoutProbe {
     pub stacked: bool,
@@ -54,47 +49,29 @@ pub(crate) fn file_dialog_probe_key() -> egui::Id {
     egui::Id::new("file-dialog-layout-probe")
 }
 
-/// When `inner` is below this width, the list stacks above the detail column.
-fn file_dialog_stack_panels(inner: f32, item_spacing: f32) -> bool {
-    let gutter = 12.0 + 12.0 + 1.0 + item_spacing;
-    inner < FILE_DIALOG_LIST_WIDTH + gutter + FILE_DIALOG_MIN_DETAIL_WIDTH
-}
-
-fn note_file_dialog_inner(ctx: &egui::Context, inner_width: f32) {
+fn note_probe(ctx: &egui::Context, write: impl FnOnce(&mut FileDialogLayoutProbe)) {
     ctx.data_mut(|d| {
-        let mut probe: FileDialogLayoutProbe =
-            d.get_temp(file_dialog_probe_key()).unwrap_or_default();
-        probe.inner_width = inner_width;
-        d.insert_temp(file_dialog_probe_key(), probe);
+        write(d.get_temp_mut_or_default::<FileDialogLayoutProbe>(file_dialog_probe_key()));
     });
 }
 
-fn note_file_dialog_layout(ctx: &egui::Context, stacked: bool, detail_width: f32) {
-    ctx.data_mut(|d| {
-        let mut probe: FileDialogLayoutProbe =
-            d.get_temp(file_dialog_probe_key()).unwrap_or_default();
-        probe.stacked = stacked;
-        probe.detail_width = detail_width;
-        d.insert_temp(file_dialog_probe_key(), probe);
-    });
-}
-
-fn note_file_dialog_control(
-    ctx: &egui::Context,
-    path: Option<egui::Rect>,
-    primary: Option<egui::Rect>,
+/// A column that scrolls on its own, or, with no height, one that leaves the scrolling to
+/// the body around it.
+fn column_scroll(
+    ui: &mut egui::Ui,
+    salt: &str,
+    height: Option<f32>,
+    add: impl FnOnce(&mut egui::Ui),
 ) {
-    ctx.data_mut(|d| {
-        let mut probe: FileDialogLayoutProbe =
-            d.get_temp(file_dialog_probe_key()).unwrap_or_default();
-        if let Some(rect) = path {
-            probe.path = Some(rect);
+    match height {
+        Some(height) => {
+            egui::ScrollArea::vertical()
+                .id_salt(salt)
+                .max_height(height)
+                .show(ui, add);
         }
-        if let Some(rect) = primary {
-            probe.primary = Some(rect);
-        }
-        d.insert_temp(file_dialog_probe_key(), probe);
-    });
+        None => add(ui),
+    }
 }
 
 /// Which dialog is open.
@@ -255,6 +232,14 @@ pub(crate) struct DialogState {
     pub values: BTreeMap<String, String>,
     /// File to read or write for Import and Save as.
     pub path: String,
+    /// File chosen with the picker or dropped on the Import window: name and bytes.
+    pub picked: Option<(String, Vec<u8>)>,
+    /// Why the last import did not work, shown in the window.
+    pub error: String,
+    /// Set for a frame when the user pressed Choose file.
+    pub choose_file: bool,
+    /// Dropped files waiting to be read.
+    pub drop_inbox: std::sync::Arc<std::sync::Mutex<Vec<crate::library_drop::Read>>>,
     /// Component ids a bill lists; empty lists every part.
     pub only: Vec<Id>,
     /// The read-only Manufacture preview window.
@@ -383,6 +368,41 @@ impl App {
         d.format = chosen.map(|f| f.id.to_owned()).unwrap_or_default();
         d.values = values.or(fresh).unwrap_or_default();
         d.path = path;
+        d.picked = None;
+        d.error.clear();
+        if let Ok(mut inbox) = d.drop_inbox.lock() {
+            inbox.clear();
+        }
+    }
+
+    /// True while the Import window is on screen.
+    pub(crate) fn import_window_open(&self) -> bool {
+        self.edit.dialog.open && self.edit.dialog.mode == Mode::Import
+    }
+
+    /// Hold a chosen or dropped file for Import, moving to the entry that reads it.
+    pub(crate) fn import_take(&mut self, name: String, bytes: Vec<u8>) {
+        let project = &self.project;
+        let d = &mut self.edit.dialog;
+        d.error.clear();
+        if let Some(found) = entry_for(&d.format, &name)
+            && found.id != d.format
+        {
+            d.format = found.id.to_owned();
+            d.values = defaults(project, found);
+        }
+        d.path.clear();
+        d.picked = Some((name, bytes));
+    }
+
+    /// Choose file: the host picker where files are bytes, else the in-app chooser.
+    fn choose_import_file(&mut self, format: &str) {
+        let Some(f) = spec(format) else { return };
+        if self.host.takes_bytes() {
+            self.webfs_pick_import(&accept(f));
+        } else if let Some(ext) = f.extensions.first().copied() {
+            self.open_chooser(crate::path_chooser::Purpose::ImportFile(ext));
+        }
     }
 
     /// The path Save as starts with for a project format.
@@ -529,6 +549,9 @@ impl App {
         if !self.edit.dialog.open {
             return;
         }
+        if self.edit.dialog.mode == Mode::Import {
+            self.import_dropped_files(ctx);
+        }
         let mut d = std::mem::take(&mut self.edit.dialog);
         let mut open = true;
         let mut go = false;
@@ -537,7 +560,6 @@ impl App {
         let project = self.project.clone();
         let make_dir = self.make_directory();
         let browser = self.host.takes_bytes();
-        let window_w = (ctx.content_rect().width() - 16.0).clamp(260.0, 780.0);
         egui::Window::new(d.mode.title())
             .id(egui::Id::new("file-dialog"))
             .open(&mut open)
@@ -545,59 +567,176 @@ impl App {
             .resizable(false)
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .default_width(window_w)
+            .default_width(780.0)
             .show(ctx, |ui| {
                 ui.add_space(6.0);
                 ui.ctx()
                     .data_mut(|d| d.remove_temp::<FileDialogLayoutProbe>(file_dialog_probe_key()));
                 let inner = ui.available_width();
-                note_file_dialog_inner(ui.ctx(), inner);
-                let item_spacing = ui.spacing().item_spacing.x;
-                let stacked = file_dialog_stack_panels(inner, item_spacing);
-                let list_w = if stacked {
-                    inner
+                note_probe(ui.ctx(), |p| p.inner_width = inner);
+                // The window fits its content: no child may claim the whole height.
+                let screen = ctx.content_rect().size();
+                let tallest = (screen.y - 170.0).max(240.0);
+                // Too narrow for two columns: the list goes above the options.
+                let narrow = screen.x < 560.0;
+                let column = (screen.x - 32.0).max(200.0);
+                let list_width = if narrow { column } else { 220.0 };
+                let detail_width = if narrow {
+                    column
                 } else {
-                    inner.min(FILE_DIALOG_LIST_WIDTH)
+                    (screen.x - 300.0).clamp(240.0, 520.0)
                 };
-                let scroll_h = (ctx.content_rect().height() - 170.0).max(240.0);
-                if stacked {
-                    let body_h = (ui.available_height() - FILE_DIALOG_FOOTER_HEIGHT).max(120.0);
-                    egui::ScrollArea::vertical()
-                        .id_salt("file-dialog-stacked-body")
-                        .max_height(body_h)
-                        .show(ui, |ui| {
-                            ui.set_width(inner);
+                // Stacked, the two share one scroll so the buttons stay reachable in a short
+                // window; side by side, each column scrolls by itself.
+                let column_height = (!narrow).then_some(tallest);
+                note_probe(ui.ctx(), |p| {
+                    p.stacked = narrow;
+                    p.detail_width = detail_width;
+                });
+                let mut divider = None;
+                let columns = |ui: &mut egui::Ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(list_width);
+                        column_scroll(ui, "file-dialog-formats", column_height, |ui| {
                             format_list(ui, &mut d, &project, muted);
-                            ui.add_space(8.0);
-                            ui.separator();
-                            ui.add_space(8.0);
-                            note_file_dialog_layout(ui.ctx(), stacked, inner);
-                            ui.set_width(inner);
-                            file_dialog_detail_panel(
-                                ui, &mut d, &project, &make_dir, muted, browser, &mut go,
-                            );
-                        });
-                } else {
-                    ui.horizontal_top(|ui| {
-                        ui.vertical(|ui| {
-                            ui.set_width(list_w);
-                            egui::ScrollArea::vertical()
-                                .id_salt("file-dialog-formats")
-                                .max_height(scroll_h)
-                                .show(ui, |ui| format_list(ui, &mut d, &project, muted));
-                        });
-                        ui.add_space(12.0);
-                        ui.separator();
-                        ui.add_space(12.0);
-                        let detail_w = ui.available_width();
-                        ui.vertical(|ui| {
-                            note_file_dialog_layout(ui.ctx(), stacked, detail_w);
-                            ui.set_width(detail_w);
-                            file_dialog_detail_panel(
-                                ui, &mut d, &project, &make_dir, muted, browser, &mut go,
-                            );
                         });
                     });
+                    if narrow {
+                        ui.separator();
+                    } else {
+                        ui.add_space(12.0);
+                        divider = Some(ui.cursor().left());
+                        ui.add_space(13.0);
+                    }
+                    ui.vertical(|ui| {
+                        ui.set_width(detail_width);
+                        column_scroll(ui, "file-dialog-options", column_height, |ui| {
+                            match spec(&d.format) {
+                                None => {
+                                    if !d.package_pick.is_empty() {
+                                        let pkgs = packages(&project);
+                                        let pkg = pkgs.iter().find(|p| p.id == d.package_pick);
+                                        if let Some(p) = pkg {
+                                            ui.label(crate::fonts::title(&p.label));
+                                            ui.label(egui::RichText::new(&p.tip).color(muted));
+                                            if !browser {
+                                                ui.add_space(8.0);
+                                                previous_package_row(ui, &mut d, muted);
+                                            }
+                                            ui.add_space(8.0);
+                                            ui.label(
+                                                crate::fonts::caption(t!("export.package.files"))
+                                                    .color(muted),
+                                            )
+                                            .on_hover_text(t!("export.package.files.tip"));
+                                            if let Some(def) =
+                                                pcbcraft_io::find_package(&project, &p.id)
+                                            {
+                                                match pcbcraft_io::preview_package_files(
+                                                    &project, &def, None,
+                                                ) {
+                                                    Ok(names) => {
+                                                        for name in names {
+                                                            ui.label(name);
+                                                        }
+                                                    }
+                                                    Err(e) => {
+                                                        ui.label(
+                                                            egui::RichText::new(e)
+                                                                .color(ui.visuals().error_fg_color),
+                                                        );
+                                                    }
+                                                }
+                                                let opt_lines = package_option_lines(&def);
+                                                if !opt_lines.is_empty() {
+                                                    ui.add_space(8.0);
+                                                    ui.label(
+                                                        crate::fonts::caption(t!(
+                                                            "export.package.options"
+                                                        ))
+                                                        .color(muted),
+                                                    )
+                                                    .on_hover_text(t!("export.package.option.tip"));
+                                                    for pair in &opt_lines {
+                                                        ui.label(pair.0.clone())
+                                                            .on_hover_text(pair.1.clone());
+                                                    }
+                                                }
+                                            }
+                                            ui.add_space(8.0);
+                                            ui.horizontal(|ui| {
+                                                let tip = t!("export.package.name.tip");
+                                                ui.label(t!("export.package.name"))
+                                                    .on_hover_text(tip.as_str());
+                                                ui.add(crate::targets::text_field(
+                                                    &mut d.package_name,
+                                                ))
+                                                .on_hover_text(tip.as_str());
+                                                if ui
+                                                    .button(t!("export.package.duplicate"))
+                                                    .on_hover_text(t!(
+                                                        "export.package.duplicate.tip"
+                                                    ))
+                                                    .clicked()
+                                                {
+                                                    let name = d.package_name.trim().to_owned();
+                                                    let slug = name
+                                                        .to_lowercase()
+                                                        .chars()
+                                                        .filter(|c| c.is_alphanumeric())
+                                                        .collect::<String>();
+                                                    let id = if slug.is_empty() {
+                                                        "my_".to_owned()
+                                                    } else {
+                                                        slug
+                                                    };
+                                                    d.duplicate =
+                                                        Some((d.package_pick.clone(), id, name));
+                                                }
+                                            });
+                                            ui.add_space(4.0);
+                                            let primary = ui
+                                                .button(t!("export.package.go"))
+                                                .on_hover_text(t!("export.package.go.tip"));
+                                            note_probe(ui.ctx(), |p| {
+                                                p.primary = Some(primary.rect);
+                                            });
+                                            if primary.clicked() {
+                                                d.package = d.package_pick.clone();
+                                            }
+                                        }
+                                    } else {
+                                        ui.label(
+                                            egui::RichText::new(match d.mode {
+                                                Mode::Import => "Pick what you want to bring in.",
+                                                _ => "Pick a format on the left.",
+                                            })
+                                            .color(muted),
+                                        );
+                                    }
+                                }
+                                Some(f) => detail(
+                                    ui, &mut d, f, &project, &make_dir, muted, browser, &mut go,
+                                ),
+                            }
+                        });
+                    });
+                };
+                let row = if narrow {
+                    egui::ScrollArea::vertical()
+                        .id_salt("file-dialog-stacked-body")
+                        .max_height((screen.y - 100.0).max(96.0))
+                        .show(ui, |ui| ui.vertical(columns).response.rect)
+                        .inner
+                } else {
+                    ui.horizontal_top(columns).response.rect
+                };
+                if let Some(x) = divider {
+                    ui.painter().vline(
+                        x,
+                        row.y_range(),
+                        ui.visuals().widgets.noninteractive.bg_stroke,
+                    );
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
@@ -621,6 +760,7 @@ impl App {
             d.package_name = String::new();
             self.message = t!("export.package.duplicated");
         }
+        let choose = std::mem::take(&mut d.choose_file).then(|| d.format.clone());
         if std::mem::take(&mut d.choose_previous) {
             self.open_chooser(crate::path_chooser::Purpose::PreviousPackage);
         }
@@ -638,6 +778,8 @@ impl App {
             let ok = self.run_dialog(ctx, &d);
             if ok {
                 close = true;
+            } else if d.mode == Mode::Import {
+                d.error = self.message.clone();
             }
         }
         if !open || close {
@@ -646,6 +788,29 @@ impl App {
         let preview = self.edit.dialog.preview_open;
         self.edit.dialog = d;
         self.edit.dialog.preview_open |= preview;
+        if let Some(format) = choose {
+            self.choose_import_file(&format);
+        }
+    }
+
+    /// Files dropped on the window while Import is open.
+    fn import_dropped_files(&mut self, ctx: &egui::Context) {
+        let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        for file in dropped {
+            crate::library_drop::read(file, self.edit.dialog.drop_inbox.clone(), ctx.clone());
+        }
+        let ready = match self.edit.dialog.drop_inbox.lock() {
+            Ok(mut inbox) => std::mem::take(&mut *inbox),
+            Err(_) => return,
+        };
+        for (name, bytes) in ready {
+            match bytes {
+                Ok(bytes) => self.import_take(name, bytes),
+                Err(why) => {
+                    self.edit.dialog.error = t!("library.drop.unreadable", file = name, why = why);
+                }
+            }
+        }
     }
 
     /// Do what the open dialog says; true when it worked.
@@ -694,14 +859,29 @@ impl App {
 
     fn import_file(&mut self, f: &FormatSpec, d: &DialogState) -> bool {
         let path = d.path.trim();
-        if path.is_empty() {
-            self.message = "Type the file to bring in.".into();
+        let (name, mut params) = if let Some((name, bytes)) = &d.picked {
+            let Ok(text) = std::str::from_utf8(bytes) else {
+                self.message = t!("import.not_text", name = name);
+                return false;
+            };
+            let mut params = json!({"text": text});
+            // A sheet with no name of its own takes its file's name.
+            if f.id == "sheet" {
+                params["path"] = json!(name);
+            }
+            (name.clone(), params)
+        } else if path.is_empty() || self.host.takes_bytes() {
+            self.message = t!("import.choose_first");
             return false;
-        }
+        } else {
+            let name = std::path::Path::new(path)
+                .file_name()
+                .map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned());
+            (name, json!({"path": path}))
+        };
         let Some(Run::Engine(command)) = f.import else {
             return false;
         };
-        let mut params = json!({"path": path});
         if f.id == "board_interchange" {
             params["format"] = json!("board");
         }
@@ -714,7 +894,15 @@ impl App {
                 params[param] = json!(on);
             }
         }
-        self.tool_call(command, params)
+        if !self.tool_call(command, params) {
+            return false;
+        }
+        if command == "project.import" {
+            self.select(None);
+            self.needs_fit = true;
+        }
+        self.message = t!("import.done", name = name);
+        true
     }
 
     fn export_output(&mut self, ctx: &egui::Context, f: &FormatSpec, d: &DialogState) -> bool {
@@ -1009,104 +1197,6 @@ fn preview_grid(ui: &mut egui::Ui, table: &bom_export::Table, limit: usize, id: 
         });
 }
 
-/// The detail column under or beside the format list.
-#[allow(clippy::too_many_arguments)]
-fn file_dialog_detail_panel(
-    ui: &mut egui::Ui,
-    d: &mut DialogState,
-    project: &Project,
-    make_dir: &str,
-    muted: egui::Color32,
-    browser: bool,
-    go: &mut bool,
-) {
-    match spec(&d.format) {
-        None => {
-            if !d.package_pick.is_empty() {
-                let pkgs = packages(project);
-                let pkg = pkgs.iter().find(|p| p.id == d.package_pick);
-                if let Some(p) = pkg {
-                    ui.label(crate::fonts::title(&p.label));
-                    ui.add(egui::Label::new(egui::RichText::new(&p.tip).color(muted)).wrap());
-                    if !browser {
-                        ui.add_space(8.0);
-                        previous_package_row(ui, d, muted);
-                    }
-                    ui.add_space(8.0);
-                    ui.label(crate::fonts::caption(t!("export.package.files")).color(muted))
-                        .on_hover_text(t!("export.package.files.tip"));
-                    if let Some(def) = pcbcraft_io::find_package(project, &p.id) {
-                        match pcbcraft_io::preview_package_files(project, &def, None) {
-                            Ok(names) => {
-                                for name in names {
-                                    ui.label(name);
-                                }
-                            }
-                            Err(e) => {
-                                ui.label(egui::RichText::new(e).color(ui.visuals().error_fg_color));
-                            }
-                        }
-                        let opt_lines = package_option_lines(&def);
-                        if !opt_lines.is_empty() {
-                            ui.add_space(8.0);
-                            ui.label(
-                                crate::fonts::caption(t!("export.package.options")).color(muted),
-                            )
-                            .on_hover_text(t!("export.package.option.tip"));
-                            for pair in &opt_lines {
-                                ui.label(pair.0.clone()).on_hover_text(pair.1.clone());
-                            }
-                        }
-                    }
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        let tip = t!("export.package.name.tip");
-                        ui.label(t!("export.package.name"))
-                            .on_hover_text(tip.as_str());
-                        ui.add(crate::targets::text_field(&mut d.package_name))
-                            .on_hover_text(tip.as_str());
-                        if ui
-                            .button(t!("export.package.duplicate"))
-                            .on_hover_text(t!("export.package.duplicate.tip"))
-                            .clicked()
-                        {
-                            let name = d.package_name.trim().to_owned();
-                            let slug = name
-                                .to_lowercase()
-                                .chars()
-                                .filter(|c| c.is_alphanumeric())
-                                .collect::<String>();
-                            let id = if slug.is_empty() {
-                                "my_".to_owned()
-                            } else {
-                                slug
-                            };
-                            d.duplicate = Some((d.package_pick.clone(), id, name));
-                        }
-                    });
-                    ui.add_space(4.0);
-                    let primary = ui
-                        .button(t!("export.package.go"))
-                        .on_hover_text(t!("export.package.go.tip"));
-                    note_file_dialog_control(ui.ctx(), None, Some(primary.rect));
-                    if primary.clicked() {
-                        d.package = d.package_pick.clone();
-                    }
-                }
-            } else {
-                ui.label(
-                    egui::RichText::new(match d.mode {
-                        Mode::Import => "Pick what you want to bring in.",
-                        _ => "Pick a format on the left.",
-                    })
-                    .color(muted),
-                );
-            }
-        }
-        Some(f) => detail(ui, d, f, project, make_dir, muted, browser, go),
-    }
-}
-
 /// The left column: formats grouped under headings, then Packages for Export.
 fn format_list(ui: &mut egui::Ui, d: &mut DialogState, project: &Project, muted: egui::Color32) {
     let groups: Vec<(String, Vec<&'static FormatSpec>)> = if d.mode == Mode::SaveAs {
@@ -1133,6 +1223,10 @@ fn format_list(ui: &mut egui::Ui, d: &mut DialogState, project: &Project, muted:
                 d.format = f.id.to_owned();
                 d.values = defaults(project, f);
                 d.package_pick = String::new();
+                d.error.clear();
+                if d.picked.as_ref().is_some_and(|(name, _)| !takes(f, name)) {
+                    d.picked = None;
+                }
                 if d.mode == Mode::SaveAs {
                     d.path = String::new();
                 }
@@ -1179,7 +1273,7 @@ fn format_list(ui: &mut egui::Ui, d: &mut DialogState, project: &Project, muted:
 ///
 /// # Dependencies
 /// - crates/ui-egui/src/path_chooser.rs (`Purpose::PreviousPackage`)
-/// - crates/text/strings/en.txt (`export.package.previous*`)
+/// - crates/text/strings/en.json (`export.package.previous*`)
 ///
 /// # Do not
 /// - Read or list files here; the engine reads the package when it exports.
@@ -1237,7 +1331,7 @@ fn detail(
     go: &mut bool,
 ) {
     ui.label(crate::fonts::title(f.label));
-    ui.add(egui::Label::new(egui::RichText::new(f.tip).color(muted)).wrap());
+    ui.label(egui::RichText::new(f.tip).color(muted));
     ui.add_space(8.0);
     for o in f.options {
         option_row(ui, d, f, o, project);
@@ -1251,39 +1345,16 @@ fn detail(
             ui.label(crate::fonts::caption(format!("Saves into {make_dir}")).color(muted))
                 .on_hover_text("The make folder. Change it in Settings under Make files.");
         }
-        Mode::SaveAs | Mode::Import => {
-            let before = d.path.clone();
-            let path_rect = ui.horizontal(|ui| {
-                ui.label(if d.mode == Mode::Import {
-                    "File"
-                } else {
-                    "Save to"
-                });
-                ui.add(
-                    crate::targets::text_field(&mut d.path)
-                        .desired_width((ui.available_width() - 8.0).clamp(0.0, 340.0)),
-                )
-                .on_hover_text(match d.mode {
-                    Mode::Import => format!(
-                        "The file to bring in. Accepts {}.",
-                        formats::accept_list(Direction::Import)
-                    ),
-                    _ => "Where to write the whole project.".to_owned(),
-                });
-                ui.min_rect()
+        Mode::SaveAs => {
+            let row = ui.horizontal(|ui| {
+                ui.label("Save to");
+                let width = ui.available_width().min(340.0);
+                ui.add(crate::targets::text_field(&mut d.path).desired_width(width))
+                    .on_hover_text("Where to write the whole project.");
             });
-            if d.mode == Mode::SaveAs {
-                note_file_dialog_control(ui.ctx(), Some(path_rect.inner), None);
-            }
-            if d.mode == Mode::Import
-                && d.path != before
-                && let Some(found) = formats::for_path(&d.path, Direction::Import)
-                && found.id != d.format
-            {
-                d.format = found.id.to_owned();
-                d.values = defaults(project, found);
-            }
+            note_probe(ui.ctx(), |p| p.path = Some(row.response.rect));
         }
+        Mode::Import => file_row(ui, d, f, project, muted, browser),
     }
     if f.id == "bom" && d.mode == Mode::Export {
         ui.add_space(8.0);
@@ -1315,10 +1386,84 @@ fn detail(
         Mode::SaveAs => ("Save", "Write the whole project to this file."),
     };
     let primary = ui.button(label).on_hover_text(tip);
-    note_file_dialog_control(ui.ctx(), None, Some(primary.rect));
+    note_probe(ui.ctx(), |p| p.primary = Some(primary.rect));
     if primary.clicked() {
         *go = true;
     }
+    if d.mode == Mode::Import && !d.error.is_empty() {
+        ui.add_space(6.0);
+        ui.colored_label(ui.visuals().error_fg_color, &d.error);
+    }
+}
+
+/// True when the entry reads files with this name's ending.
+fn takes(f: &FormatSpec, name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    f.extensions
+        .iter()
+        .any(|ext| lower.ends_with(&format!(".{ext}")))
+}
+
+/// The entry that reads `name`: the chosen one when it can, else the first that does.
+fn entry_for(chosen: &str, name: &str) -> Option<&'static FormatSpec> {
+    match spec(chosen) {
+        Some(f) if takes(f, name) => Some(f),
+        _ => formats::for_path(name, Direction::Import),
+    }
+}
+
+/// The endings a picker offers for an entry.
+fn accept(f: &FormatSpec) -> String {
+    let endings: Vec<String> = f.extensions.iter().map(|e| format!(".{e}")).collect();
+    endings.join(",")
+}
+
+/// The File line of Import: a typed path on the desktop, and a button that picks a file.
+///
+/// # Rules
+/// - Pressing the button only sets `choose_file`; the caller opens the picker.
+/// - A browser has no paths, so it shows the chosen name and no text box.
+fn file_row(
+    ui: &mut egui::Ui,
+    d: &mut DialogState,
+    f: &'static FormatSpec,
+    project: &Project,
+    muted: egui::Color32,
+    browser: bool,
+) {
+    let accepted = accept(f);
+    ui.horizontal(|ui| {
+        ui.label(t!("import.file"));
+        if !browser {
+            let before = d.path.clone();
+            let width = (ui.available_width() - 90.0).clamp(60.0, 220.0);
+            ui.add(crate::targets::text_field(&mut d.path).desired_width(width))
+                .named(&t!("import.file"))
+                .on_hover_text(t!("import.path.tip", types = accepted.clone()));
+            if d.path != before {
+                d.picked = None;
+                d.error.clear();
+                if let Some(found) = entry_for(&d.format, &d.path)
+                    && found.id != d.format
+                {
+                    d.format = found.id.to_owned();
+                    d.values = defaults(project, found);
+                }
+            }
+        }
+        if ui
+            .button(t!("import.choose"))
+            .on_hover_text(t!("import.choose.tip", types = accepted.clone()))
+            .clicked()
+        {
+            d.choose_file = true;
+        }
+    });
+    let shown = match &d.picked {
+        Some((name, _)) => name.clone(),
+        None => t!("import.drop_hint"),
+    };
+    ui.add(egui::Label::new(egui::RichText::new(shown).color(muted)).wrap());
 }
 
 /// Say, before anything is written, which parts lack a field the flavour needs and
@@ -1442,6 +1587,7 @@ fn option_row(
                         }
                     })
                     .response
+                    .named(o.label)
                     .on_hover_text(o.tip);
             });
             let current = bom_export::flavour_of(&d.values);
