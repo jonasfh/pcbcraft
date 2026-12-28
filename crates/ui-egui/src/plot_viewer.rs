@@ -15,6 +15,7 @@ use crate::a11y::Named;
 use egui::{Color32, Pos2, Rect, Stroke, Vec2};
 use pcbcraft_geom::Point;
 use pcbcraft_io::{PlotPackage, distance_mm, layer_bounds, load_plot_folder};
+use pcbcraft_text::Catalog;
 
 /// Camera for the plot canvas: a world centre in millimetres and a zoom.
 ///
@@ -67,6 +68,8 @@ pub struct State {
     hidden_layers: Vec<String>,
     measure_mode: bool,
     measure_pts: Vec<Point>,
+    /// Set by `ui` when the viewer is drawn, cleared by `end_frame`.
+    shown: bool,
     camera: Camera,
     needs_fit: bool,
     hint_banner: Option<String>,
@@ -81,6 +84,7 @@ impl Default for State {
             hidden_layers: Vec::new(),
             measure_mode: false,
             measure_pts: Vec::new(),
+            shown: false,
             camera: Camera {
                 center: Point::new(30.0, 20.0),
                 zoom: 8.0,
@@ -92,6 +96,18 @@ impl Default for State {
 }
 
 impl State {
+    /// Close the frame: a viewer that was not drawn leaves measure mode and
+    /// drops its marks. True when that dismissed something.
+    pub(crate) fn end_frame(&mut self) -> bool {
+        if std::mem::take(&mut self.shown) {
+            return false;
+        }
+        let dropped = self.measure_mode || !self.measure_pts.is_empty();
+        self.measure_mode = false;
+        self.measure_pts.clear();
+        dropped
+    }
+
     /// True when `id` is not in the hidden-layer list.
     pub fn layer_visible(&self, id: &str) -> bool {
         !self.hidden_layers.iter().any(|h| h == id)
@@ -135,9 +151,11 @@ pub fn ui(
     state: &mut State,
     ui: &mut egui::Ui,
     theme: Theme,
+    catalog: &Catalog,
     message: &mut String,
     make_dir: &str,
 ) {
+    state.shown = true;
     ui.ctx().input(|i| {
         if i.key_pressed(egui::Key::Escape) && state.measure_mode {
             state.measure_mode = false;
@@ -182,10 +200,14 @@ pub fn ui(
                                 .iter()
                                 .find_map(|l| l.hints.first().map(|h| h.message.clone()))
                         });
-                    *message = format!(
-                        "Loaded {} layer file(s) from {}",
-                        pkg.layers.len(),
-                        state.folder_path.trim()
+                    let count = pkg.layers.len() as u64;
+                    let count_s = count.to_string();
+                    let suffix =
+                        pcbcraft_text::plural_category(catalog.number_tag(), count).suffix();
+                    let key = format!("manufacture.plot_viewer.loaded.{suffix}");
+                    *message = catalog.format(
+                        &key,
+                        &[("count", &count_s), ("folder", state.folder_path.trim())],
                     );
                     state.package = Some(pkg);
                 }
@@ -320,9 +342,19 @@ pub fn ui(
             )
             .on_hover_text("Excellon tool table: diameter and hit counts.");
             for tool in &package.drill_tools {
-                ui.label(format!(
-                    "T{} · {:.3} mm · {} hit(s)",
-                    tool.number, tool.diameter_mm, tool.hit_count
+                let count = tool.hit_count as u64;
+                let count_s = count.to_string();
+                let diameter = format!("{:.3}", tool.diameter_mm);
+                let tool_s = tool.number.to_string();
+                let suffix = pcbcraft_text::plural_category(catalog.number_tag(), count).suffix();
+                let key = format!("manufacture.plot_viewer.drill_tool.{suffix}");
+                ui.label(catalog.format(
+                    &key,
+                    &[
+                        ("tool", &tool_s),
+                        ("diameter", &diameter),
+                        ("count", &count_s),
+                    ],
                 ));
             }
         });

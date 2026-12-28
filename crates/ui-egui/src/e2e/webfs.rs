@@ -18,6 +18,8 @@ struct Shared {
     host: Rc<RefCell<MemHost>>,
     /// Files the "user" will choose; they reach the app only once it asks for a picker.
     staged: Rc<RefCell<Vec<Picked>>>,
+    /// When true, the next `take_open_cancelled` reports a dismissed picker.
+    pick_cancelled: Rc<RefCell<bool>>,
 }
 
 /// Contract: crates/mcp/src/project_host.rs
@@ -31,6 +33,9 @@ impl ProjectHost for Shared {
     }
     fn pick_open(&mut self) -> Option<(String, Vec<u8>)> {
         self.host.borrow_mut().pick_open()
+    }
+    fn take_open_cancelled(&mut self) -> bool {
+        std::mem::take(&mut *self.pick_cancelled.borrow_mut())
     }
     fn save_download(&mut self, filename: &str, bytes: &[u8]) -> Result<(), String> {
         self.host.borrow_mut().save_download(filename, bytes)
@@ -136,6 +141,144 @@ fn a_newcomer_downloads_a_bill_of_materials_in_the_browser() -> Result<(), Strin
     let (name, bytes) = downloads.last().ok_or("nothing was downloaded")?;
     assert!(name.ends_with(".csv"), "a table file: {name}");
     assert!(!bytes.is_empty(), "the file has rows: {}", app.message);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_compares_with_a_picked_file_in_the_browser() -> Result<(), String> {
+    let host = Shared::default();
+    let (ctx, mut app) = browser_app(&host);
+    app.tool_call("sample_design", json!({}));
+    let baseline = pcbcraft_io::save_bytes(&app.project)?;
+    let r1_id = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "R1")
+        .ok_or("the worked example should include R1")?
+        .id;
+    app.run("component.value", json!({"id": r1_id, "value": "470"}));
+    host.staged
+        .borrow_mut()
+        .push(("yesterday.pcbcraft".into(), baseline));
+    authoring::tests::tap(&ctx, &mut app, "File")?;
+    authoring::tests::tap(&ctx, &mut app, "Compare with another design\u{2026}")?;
+    let edited = app.project.clone();
+    authoring::tests::tap(&ctx, &mut app, "Choose baseline file\u{2026}")?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        app.compare_tint.contains_key(&r1_id),
+        "the edited part is highlighted: {}",
+        app.message
+    );
+    assert_eq!(app.project, edited, "the open design is not replaced");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_opens_a_dropped_design_after_cancelled_baseline_pick() -> Result<(), String> {
+    let host = Shared::default();
+    let (ctx, mut app) = browser_app(&host);
+    app.tool_call("sample_design", json!({}));
+    let sample = pcbcraft_engine::Session::sample()
+        .map_err(|e| e.to_string())?
+        .project;
+    app.run(
+        "component.value",
+        json!({"id": app.project.components.iter().find(|c| c.reference == "R1").ok_or("R1")?.id, "value": "470"}),
+    );
+    authoring::tests::tap(&ctx, &mut app, "File")?;
+    authoring::tests::tap(&ctx, &mut app, "Compare with another design\u{2026}")?;
+    authoring::tests::tap(&ctx, &mut app, "Choose baseline file\u{2026}")?;
+    *host.pick_cancelled.borrow_mut() = true;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    host.host
+        .borrow_mut()
+        .open_queue
+        .push(("board.pcbcraft".into(), sample_bytes()?));
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        app.project, sample,
+        "a dropped design should open normally after cancel: {}",
+        app.message
+    );
+    assert!(
+        app.compare_tint.is_empty(),
+        "cancelled baseline pick must not compare the drop: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_opens_a_dropped_design_after_closing_compare_while_waiting() -> Result<(), String> {
+    let host = Shared::default();
+    let (ctx, mut app) = browser_app(&host);
+    app.tool_call("sample_design", json!({}));
+    let sample = pcbcraft_engine::Session::sample()
+        .map_err(|e| e.to_string())?
+        .project;
+    app.run(
+        "component.value",
+        json!({"id": app.project.components.iter().find(|c| c.reference == "R1").ok_or("R1")?.id, "value": "470"}),
+    );
+    authoring::tests::tap(&ctx, &mut app, "File")?;
+    authoring::tests::tap(&ctx, &mut app, "Compare with another design\u{2026}")?;
+    authoring::tests::tap(&ctx, &mut app, "Choose baseline file\u{2026}")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Stop comparing")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    host.host
+        .borrow_mut()
+        .open_queue
+        .push(("board.pcbcraft".into(), sample_bytes()?));
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        app.project, sample,
+        "a dropped design should open after compare closes: {}",
+        app.message
+    );
+    assert!(
+        app.compare_tint.is_empty(),
+        "closing compare must not leave baseline routing on the drop: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_opens_a_dropped_design_after_cancelled_library_pick() -> Result<(), String> {
+    let host = Shared::default();
+    let (ctx, mut app) = browser_app(&host);
+    app.tool_call("sample_design", json!({}));
+    let sample = pcbcraft_engine::Session::sample()
+        .map_err(|e| e.to_string())?
+        .project;
+    app.open_library_collections();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    tap_id(&ctx, &mut app, "button:Load library")?;
+    *host.pick_cancelled.borrow_mut() = true;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    host.host
+        .borrow_mut()
+        .open_queue
+        .push(("board.pcbcraft".into(), sample_bytes()?));
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        app.project, sample,
+        "a dropped design should open after a cancelled library pick: {}",
+        app.message
+    );
     Ok(())
 }
 
@@ -277,6 +420,159 @@ fn a_newcomer_opens_a_design_from_the_browser_start_screen() -> Result<(), Strin
     assert!(
         !app.home_open,
         "opening the file should leave the start screen"
+    );
+    Ok(())
+}
+
+/// A dropped file as the browser window hands it over.
+#[derive(Debug)]
+struct DroppedBytes {
+    path: std::path::PathBuf,
+    bytes: Vec<u8>,
+}
+
+impl egui::DroppedFile for DroppedBytes {
+    fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Ok(self.bytes.clone())
+    }
+}
+
+fn drop_on_window(ctx: &egui::Context, app: &mut App, name: &str, bytes: Vec<u8>) {
+    let file: egui::DroppedFileHandle = std::sync::Arc::new(DroppedBytes {
+        path: std::path::PathBuf::from(name),
+        bytes,
+    });
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440.0, 940.0),
+            )),
+            dropped_files: vec![file],
+            ..Default::default()
+        },
+        |ui| app.show(ui),
+    );
+    output.textures_delta.clear();
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+}
+
+#[test]
+fn a_newcomer_opens_a_design_by_dropping_it_in_the_browser() -> Result<(), String> {
+    let host = Shared::default();
+    let (ctx, mut app) = browser_app(&host);
+    app.home_open = true;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+
+    let sample = pcbcraft_engine::Session::sample()
+        .map_err(|e| e.to_string())?
+        .project;
+    assert_ne!(app.project, sample, "starts on a different design");
+
+    // Dropping a design onto the start screen opens it and enters the schematic.
+    drop_on_window(&ctx, &mut app, "board.pcbcraft", sample_bytes()?);
+    assert_eq!(
+        app.project, sample,
+        "the dropped design opens: {}",
+        app.message
+    );
+    assert!(!app.home_open, "dropping a design leaves the start screen");
+    assert!(
+        app.message.contains("Opened board.pcbcraft"),
+        "{}",
+        app.message
+    );
+
+    // Dropping a footprint onto the Library aside in the browser still imports it.
+    app.region().left_tab = "library".to_owned();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let footprint = br#"(footprint "BrowserDrop_R" (layer "F.Cu")
+  (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu" "F.Mask" "F.Paste")))"#;
+    drop_on_window(
+        &ctx,
+        &mut app,
+        "BrowserDrop_R.kicad_mod",
+        footprint.to_vec(),
+    );
+    assert!(
+        app.project
+            .library
+            .footprints
+            .iter()
+            .any(|f| f.name == "BrowserDrop_R"),
+        "library drop still works in the browser: {}",
+        app.message
+    );
+
+    // Dropping a design while the Library aside is open still opens the design.
+    app.tool_call("new_design", json!({}));
+    assert_ne!(app.project, sample);
+    drop_on_window(&ctx, &mut app, "again.pcbcraft", sample_bytes()?);
+    assert_eq!(
+        app.project, sample,
+        "design drop wins over library drop for design files: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_a_drop_overlay_when_dragging_a_file_over_the_browser() -> Result<(), String> {
+    let host = Shared::default();
+    let (ctx, mut app) = browser_app(&host);
+
+    assert!(
+        !paints_text(&ctx, &mut app, "Drop file here")?,
+        "no drop overlay when nothing is hovered"
+    );
+
+    app.region().left_tab = "library".to_owned();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+
+    let mut shows_overlay = false;
+    let mut shows_library_hint = false;
+    for _ in 0..2 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1440.0, 940.0),
+                )),
+                hovered_files: vec![egui::HoveredFile::default()],
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        output.textures_delta.clear();
+        shows_overlay = output.shapes.iter().any(|shape| {
+            if let egui::Shape::Text(text) = &shape.shape {
+                return text.galley.text().contains("Drop file here");
+            }
+            false
+        });
+        shows_library_hint = output.shapes.iter().any(|shape| {
+            if let egui::Shape::Text(text) = &shape.shape {
+                return text.galley.text().contains("part file");
+            }
+            false
+        });
+    }
+    assert!(
+        shows_overlay,
+        "drop overlay appears while dragging a file over the browser"
+    );
+    assert!(
+        shows_library_hint,
+        "drop overlay mentions part files when the Library aside is open"
+    );
+
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        !paints_text(&ctx, &mut app, "Drop file here")?,
+        "drop overlay disappears once the drag leaves"
     );
     Ok(())
 }
