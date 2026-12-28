@@ -394,7 +394,7 @@ pub fn write_occurrence(
         &append_shape_representation_item(&vendor_shape_body, vendor_origin)?,
     )?;
     let transform = doc.add(&format!(
-        "ITEM_DEFINED_TRANSFORMATION('','',#{vendor_origin},#{board_placement})"
+        "ITEM_DEFINED_TRANSFORMATION('','',#{board_placement},#{vendor_origin})"
     ))?;
     let vendor_shape = links.shape_representation;
     let relation = doc.add(&format!(
@@ -680,20 +680,41 @@ mod tests {
             axis: 3,
             reference: 4,
         };
-        let placement = write_occurrence(&mut doc, &board, &links, &matrix, "R3")?;
+        let board_placement = write_occurrence(&mut doc, &board, &links, &matrix, "R3")?;
         let rep_after = doc
             .entity_body(links.shape_representation)
             .ok_or("vendor representation missing")?;
-        assert!(
-            rep_after.contains(&format!("#{placement}")),
-            "placement transform must be added to the vendor representation: {rep_after}"
-        );
         let full = doc
             .lines
             .iter()
             .map(|(_, body)| body.as_str())
             .collect::<Vec<_>>()
             .join("\n");
+        let transform_line = full
+            .lines()
+            .find(|line| line.contains("ITEM_DEFINED_TRANSFORMATION("))
+            .ok_or("item defined transformation missing")?;
+        let mut transform_refs = Vec::new();
+        for fragment in transform_line.split('#').skip(1) {
+            let digits: String = fragment
+                .chars()
+                .take_while(|ch| ch.is_ascii_digit())
+                .collect();
+            if let Ok(id) = digits.parse::<u32>() {
+                transform_refs.push(id);
+            }
+        }
+        if transform_refs.len() != 2 {
+            return Err("transform must name two placements".into());
+        }
+        assert_eq!(
+            transform_refs[0], board_placement,
+            "the board footprint placement is the first transform item"
+        );
+        assert!(
+            rep_after.contains(&format!("#{}", transform_refs[1])),
+            "the vendor representation must list its identity placement: {rep_after}"
+        );
         let relation = full
             .lines()
             .find(|line| line.contains("REPRESENTATION_RELATIONSHIP("))

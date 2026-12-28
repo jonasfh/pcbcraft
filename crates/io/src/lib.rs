@@ -11248,7 +11248,7 @@ mod tests {
         if refs.len() != 2 {
             return Err("item defined transformation must name two placements".into());
         }
-        step_axis2_placement(&map, refs[1])
+        step_axis2_placement(&map, refs[0])
     }
 
     fn step_occurrence_representation_placements(
@@ -11407,6 +11407,37 @@ mod tests {
         Ok(())
     }
 
+    fn assert_step_board_cap_normals_point_outward(step: &str) -> Result<(), String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let board_body = map
+            .values()
+            .find(|body| body.starts_with("MANIFOLD_SOLID_BREP('BOARD',"))
+            .ok_or("board solid missing")?;
+        let shell = step_entity_refs(board_body)
+            .first()
+            .copied()
+            .ok_or("board shell missing")?;
+        let shell_body = map.get(&shell).ok_or("board shell missing")?;
+        let mut saw_bottom = false;
+        let mut saw_top = false;
+        for face_id in step_entity_refs(shell_body) {
+            let normal = step_advanced_face_normal(&map, face_id)?;
+            if normal[2] < -0.9 {
+                saw_bottom = true;
+            } else if normal[2] > 0.9 {
+                saw_top = true;
+            }
+        }
+        if !saw_bottom {
+            return Err("the board bottom cap normal does not point down".into());
+        }
+        if !saw_top {
+            return Err("the board top cap normal does not point up".into());
+        }
+        Ok(())
+    }
+
     fn normalize3(v: [f64; 3]) -> [f64; 3] {
         let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         if len < 1e-12 {
@@ -11535,6 +11566,30 @@ mod tests {
         if !board_items.contains(&board_placement) {
             return Err("board shape representation must list the footprint placement".into());
         }
+        let (origin, z_axis, x_axis) = step_axis2_placement(
+            &step_entity_map(step_data_section(&export.text)?),
+            board_placement,
+        )?;
+        let want_origin = apply_matrix(&matrix, [0.0, 0.0, 0.0]);
+        assert_close3("board placement origin", origin, want_origin)?;
+        let want_z = normalize3([
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[0] - want_origin[0],
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[1] - want_origin[1],
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[2] - want_origin[2],
+        ]);
+        let want_x = normalize3([
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[0] - want_origin[0],
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[1] - want_origin[1],
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[2] - want_origin[2],
+        ]);
+        assert_close3("board placement z axis", z_axis, want_z)?;
+        assert_close3("board placement x axis", x_axis, want_x)?;
+        let vendor_map = step_entity_map(step_data_section(&export.text)?);
+        let (vendor_origin_pt, vendor_z, vendor_x) =
+            step_axis2_placement(&vendor_map, vendor_origin)?;
+        assert_close3("vendor identity origin", vendor_origin_pt, [0.0, 0.0, 0.0])?;
+        assert_close3("vendor identity z axis", vendor_z, [0.0, 0.0, 1.0])?;
+        assert_close3("vendor identity x axis", vendor_x, [1.0, 0.0, 0.0])?;
         Ok(())
     }
 
@@ -11698,6 +11753,7 @@ mod tests {
         );
         assert_step_shell_edges_balanced(&step)?;
         assert_step_board_side_normals_point_outward(&step)?;
+        assert_step_board_cap_normals_point_outward(&step)?;
         Ok(())
     }
 
