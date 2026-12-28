@@ -322,9 +322,19 @@ impl App {
         let tint = self.ghost_tint();
         match card {
             Card::BuiltIn(kind, _) => {
-                if let Some(part) = pcbcraft_doc::component_template(kind, 0, String::new(), at) {
+                if let Some(part) =
+                    pcbcraft_doc::component_template(kind, 0, String::new(), Point::new(0.0, 0.0))
+                {
                     for view in part.schematic_views() {
-                        self.symbol(painter, rect, camera, &view, false, true);
+                        if let Some(lib) = &view.library_symbol {
+                            let unit = lib.unit.max(1);
+                            let paths = library_geometry_paths(Some(&lib.definition), None, unit);
+                            let moved: Vec<Vec<Point>> = paths
+                                .iter()
+                                .map(|path| path.iter().map(|p| p.offset(at)).collect())
+                                .collect();
+                            paint_library_paths(painter, rect, camera, &moved, tint);
+                        }
                     }
                 }
             }
