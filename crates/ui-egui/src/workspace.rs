@@ -597,7 +597,6 @@ impl App {
                                     group_name: Some(&group),
                                     none_selected: Some(NO_VIEW_PRESET),
                                     reselectable: true,
-                                    ..Default::default()
                                 },
                             );
                             angle_preset_changed = r.changed();
