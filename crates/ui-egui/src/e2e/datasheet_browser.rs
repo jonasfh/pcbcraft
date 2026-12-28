@@ -89,6 +89,7 @@ impl egui::DroppedFile for DroppedPdf {
 }
 
 fn drop_pdf_on_app(ctx: &egui::Context, app: &mut App, bytes: Vec<u8>) {
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
     let file: egui::DroppedFileHandle = Arc::new(DroppedPdf(bytes));
     let mut output = ctx.run_ui(
         egui::RawInput {
@@ -232,6 +233,36 @@ fn a_blocked_fetch_with_a_spaced_url_still_shows_the_link() -> Result<(), String
     assert!(
         load_by_url(url)?.is_none(),
         "a spaced URL must not be cached until a PDF is attached with a gated address"
+    );
+    clear_test_page_store();
+    Ok(())
+}
+
+#[test]
+fn a_spaced_url_drop_opens_the_pdf_without_caching() -> Result<(), String> {
+    let (ctx, mut app) = browser_app();
+    use_test_page_store(BTreeMap::new());
+    let url = "https://example.com/my part.pdf";
+    let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
+        .map_err(|e| format!("read fixture pdf: {e}"))?;
+    app.open_datasheet(&ctx, url.to_owned());
+    app.webfs_open_bytes("maker.pdf", &bytes, &ctx);
+    assert!(
+        load_by_url(url)?.is_none(),
+        "a spaced URL must not receive a cache entry even after a drop"
+    );
+    assert!(
+        app.datasheet.has_document(),
+        "the dropped PDF should still open in the library reader"
+    );
+    assert!(
+        app.message.contains("not saved"),
+        "attach on a spaced URL should explain the PDF was not cached, got: {}",
+        app.message
+    );
+    assert!(
+        waits_for_text(&ctx, &mut app, "of 1")?,
+        "the library reader should render page one after a spaced-url drop"
     );
     clear_test_page_store();
     Ok(())

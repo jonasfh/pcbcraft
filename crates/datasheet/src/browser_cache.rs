@@ -217,6 +217,9 @@ pub fn store_pdf(
     now: &str,
 ) -> Result<CacheRecord, String> {
     let url = gate::http_url(source_url.as_deref());
+    if source_url.as_ref().is_some_and(|s| !s.trim().is_empty()) && url.is_none() {
+        return Err("That datasheet link cannot be saved in the cache.".to_owned());
+    }
     gate::validate_pdf_bytes(&bytes)?;
     let sha256 = gate::sha256_hex(&bytes);
     let mut record = CacheRecord::new(sha256, url, None, bytes.len() as u64, now);
@@ -426,6 +429,27 @@ mod tests {
 
     fn sample_pdf() -> Vec<u8> {
         crate::fixture_pdf::one_page_text()
+    }
+
+    #[test]
+    fn an_ungated_link_is_not_stored_in_the_cache() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let pdf = sample_pdf();
+        assert!(
+            store_pdf(
+                &mut store,
+                pdf,
+                Some("https://example.com/my part.pdf".to_owned()),
+                "2026-01-01T00:00:00Z",
+            )
+            .is_err(),
+            "whitespace in a link should refuse cache storage"
+        );
+        assert!(
+            store.get(INDEX_KEY)?.is_none(),
+            "a refused store should leave the index empty"
+        );
+        Ok(())
     }
 
     #[test]
