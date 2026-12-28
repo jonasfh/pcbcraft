@@ -32,12 +32,12 @@ basis = "derived"
 
 [[package.pin]]
 number = "1"
-name = "PB5/PCINT5/RESET/ADC0/dW"
+name = "PB5/PCINT5/~RESET/ADC0/dW"
 kind = "bidirectional"
 
 [[package.pin]]
 number = "2"
-name = "PB3/PCINT3/XTAL1/CLKI/OC1B/ADC3"
+name = "PB3/PCINT3/XTAL1/CLKI/~OC1B/ADC3"
 kind = "bidirectional"
 
 [[package.pin]]
@@ -52,7 +52,7 @@ kind = "power_in"
 
 [[package.pin]]
 number = "5"
-name = "PB0/MOSI/DI/SDA/AIN0/OC0A/OC1A/AREF/PCINT0"
+name = "PB0/MOSI/DI/SDA/AIN0/OC0A/~OC1A/AREF/PCINT0"
 kind = "bidirectional"
 
 [[package.pin]]
@@ -89,12 +89,12 @@ basis = "derived"
 
 [[package.pin]]
 number = "1"
-name = "PB5/PCINT5/RESET/ADC0/dW"
+name = "PB5/PCINT5/~RESET/ADC0/dW"
 kind = "bidirectional"
 
 [[package.pin]]
 number = "2"
-name = "PB3/PCINT3/XTAL1/CLKI/OC1B/ADC3"
+name = "PB3/PCINT3/XTAL1/CLKI/~OC1B/ADC3"
 kind = "bidirectional"
 
 [[package.pin]]
@@ -109,7 +109,7 @@ kind = "power_in"
 
 [[package.pin]]
 number = "5"
-name = "PB0/MOSI/DI/SDA/AIN0/OC0A/OC1A/AREF/PCINT0"
+name = "PB0/MOSI/DI/SDA/AIN0/OC0A/~OC1A/AREF/PCINT0"
 kind = "bidirectional"
 
 [[package.pin]]

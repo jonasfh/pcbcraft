@@ -1,6 +1,8 @@
 //! Every built-in part, in every package, places on a schematic with accepted pin types.
 
 use pcbcraft_engine::Session;
+use pcbcraft_engine::library::read_tool;
+use pcbcraft_engine::user_config::UserConfig;
 use pcbcraft_library::{PinKind, builtin_ids, generate_builtin_part, load_builtin};
 use serde_json::json;
 
@@ -59,6 +61,21 @@ fn every_built_in_part_places_in_every_package_with_its_pin_types() -> Result<()
                 "{at}: the placed part has no footprint"
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn library_list_names_every_built_in_part() -> Result<(), String> {
+    let config = UserConfig::detached();
+    for id in builtin_ids() {
+        let mpn = load_builtin(id)?.part.mpn;
+        let out = read_tool(&config, "library.list", &json!({"filter": {"text": mpn}}))
+            .map_err(|e| format!("{id}: {e}"))?;
+        assert!(
+            out.to_string().contains(&format!("\"{mpn}\"")),
+            "{id} is not listed: {out}"
+        );
     }
     Ok(())
 }
