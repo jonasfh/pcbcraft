@@ -619,11 +619,7 @@ mod tests {
             })
         };
         for at in value_candidates(&tight[0], &mut measured) {
-            let rect = measured(
-                &tight[0].value,
-                val_slot(at),
-                TextRole::BoardValue,
-            );
+            let rect = measured(&tight[0].value, val_slot(at), TextRole::BoardValue);
             assert!(
                 rect.intersects(pad_block),
                 "every value candidate must start on the blocking pad before layout: {:?} on {:?}",

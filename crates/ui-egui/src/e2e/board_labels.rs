@@ -231,6 +231,38 @@ fn place_hidden_value_board(app: &mut App) -> Result<Point, String> {
     Ok(at)
 }
 
+fn fill_hidden_reference_board(app: &mut App) -> Result<(Point, Id), String> {
+    let at = Point::new(BOARD_SPOT.0, BOARD_SPOT.1);
+    app.change_tab(Tab::Pcb);
+    app.refresh();
+    for index in 1..=11 {
+        app.run(
+            "component.add",
+            json!({
+                "kind": "resistor",
+                "reference": format!("R{index}"),
+                "value": format!("{index}R"),
+                "position": {"x": at.x, "y": at.y},
+            }),
+        );
+    }
+    app.run("board.sync", json!({}));
+    move_board_footprints(app, at)?;
+    let last = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find_map(|f| {
+            app.project
+                .component(f.component)
+                .filter(|c| c.reference == "R11")
+                .map(|_| f.id)
+        })
+        .ok_or("R11 footprint exists on the board")?;
+    Ok((at, last))
+}
+
 fn fill_stacked_reference_board(app: &mut App) -> Result<Point, String> {
     let at = Point::new(BOARD_SPOT.0, BOARD_SPOT.1);
     app.change_tab(Tab::Pcb);
@@ -336,9 +368,9 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
     app.change_tab(Tab::Pcb);
     app.refresh();
     let main_at = Point::new(22.0, 20.0);
-    // The blocker sits south-east so its courtyard overlaps R_MAIN's reference band, but pan can
-    // leave it off the canvas while R_MAIN stays in view.
-    let block_at = Point::new(28.0, 32.0);
+    // East by one courtyard width so the neighbour body overlaps R_MAIN's reference box. Pan west
+    // until the blocker label is off the canvas while R_MAIN stays in view.
+    let block_at = Point::new(30.0, 20.0);
     app.run(
         "component.add",
         json!({
@@ -375,7 +407,7 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
         .clone();
     let zoom = 16.0_f32;
     let near_center = main_at;
-    let panned_center = Point::new(22.0, 48.0);
+    let panned_center = Point::new(14.0, 20.0);
     let near = board_output(&mut app, &ctx, zoom, near_center);
     let near_offset = reference_offset_from_footprint(&app, &near, &main_fp, "R_MAIN")?;
     assert!(
@@ -424,6 +456,27 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
         "panning must not change how R_MAIN sits on its footprint: {:?} vs {:?}",
         near_offset,
         panned_offset
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_selected_reference_when_layout_hides_it() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    let ctx = egui::Context::default();
+    let (center, hidden_id) = fill_hidden_reference_board(&mut app)?;
+    settle_board_shell(&ctx, &mut app);
+    let unselected = board_output(&mut app, &ctx, 20.0, center);
+    assert!(
+        board_text_rect(&app, &unselected, "R11").is_none(),
+        "the last stacked reference hides when every candidate is blocked"
+    );
+    app.select(Some(hidden_id));
+    let selected = board_output(&mut app, &ctx, 20.0, center);
+    assert!(
+        board_text_rect(&app, &selected, "R11").is_some(),
+        "selecting a footprint paints its reference at the natural anchor when layout hides it"
     );
     Ok(())
 }
