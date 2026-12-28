@@ -415,6 +415,35 @@ fn profile_apply_uses_canonical_usb_legs_when_pcie_d_plus_is_also_in_scope() -> 
 }
 
 #[test]
+fn profile_apply_rejects_pcie_tx_dp_with_usb_dm_without_canonical_usb_legs() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.execute("net.create", json!({"name":"PCIE_TX_DP"}), None)?;
+    s.execute("net.create", json!({"name":"USB_DM"}), None)?;
+    let err = match s.execute(
+        "rules.profile_apply",
+        json!({
+            "id": "usb2",
+            "nets_override": ["PCIE_TX_DP", "USB_DM"],
+        }),
+        None,
+    ) {
+        Ok(_) => {
+            return Err(Error::Invalid(
+                "PCIE_TX_DP must not stand in for the USB_D+ profile leg".into(),
+            ));
+        }
+        Err(e) => e,
+    };
+    let msg = err.to_string();
+    assert!(
+        msg.contains("pair needs net USB_D+"),
+        "missing canonical leg error was: {msg}"
+    );
+    assert_eq!(s.project.board.diff_pairs.len(), 0);
+    Ok(())
+}
+
+#[test]
 fn profile_apply_rejects_pcie_d_plus_with_usb_d_minus_without_usb_d_plus() -> Result<(), Error> {
     let mut s = Session::default();
     s.execute("net.create", json!({"name":"PCIE_D+"}), None)?;

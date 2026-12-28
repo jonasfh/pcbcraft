@@ -204,10 +204,13 @@ fn pair_leg_matches(leg: &str, net_name: &str) -> bool {
     }
     let leg_u = leg.to_ascii_uppercase();
     let net_u = net_name.to_ascii_uppercase();
-    if leg_u.contains("D+") && net_u.ends_with("DP") {
-        return true;
+    if leg_u.contains("D+") {
+        return net_u == leg_u.replace("D+", "DP");
     }
-    leg_u.contains("D-") && net_u.ends_with("DM")
+    if leg_u.contains("D-") {
+        return net_u == leg_u.replace("D-", "DM");
+    }
+    false
 }
 
 fn resolve_pair_leg_on_board(leg: &str, pool: &[&str]) -> Result<Option<String>, String> {
@@ -1093,6 +1096,23 @@ mod tests {
             names.iter().any(|n| n == "USB_DM"),
             "alias partner is pulled from the board net list"
         );
+    }
+
+    #[test]
+    fn pair_partners_ignore_pcie_tx_dp_on_the_board() -> Result<(), String> {
+        let anchor = vec!["USB_DP".to_owned()];
+        let board = vec![
+            "PCIE_TX_DP".to_owned(),
+            "USB_DP".to_owned(),
+            "USB_DM".to_owned(),
+        ];
+        let names = nets_with_pair_partners("usb2", &anchor, &board)?;
+        assert!(
+            !names.iter().any(|n| n == "PCIE_TX_DP"),
+            "PCIE_TX_DP must not join the USB template scope: {names:?}"
+        );
+        assert!(names.iter().any(|n| n == "USB_DM"), "USB_DM partner stays");
+        Ok(())
     }
 
     #[test]

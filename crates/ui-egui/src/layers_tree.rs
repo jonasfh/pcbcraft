@@ -4072,7 +4072,7 @@ fn layer_of(all: &[Row], index: usize) -> Option<LayerControls> {
         .and_then(|r| r.controls.clone())
 }
 
-/// Collect net names for Apply protocol template: the row, the tree selection, and a canvas multi pick.
+/// Collect net names for Apply protocol template: context-menu row nets, the canvas net subject, and canvas selection nets.
 fn merge_protocol_net_names(app: &crate::App, row_names: &[String]) -> Vec<String> {
     use std::collections::BTreeSet;
     let mut names: BTreeSet<String> = row_names.iter().cloned().collect();
