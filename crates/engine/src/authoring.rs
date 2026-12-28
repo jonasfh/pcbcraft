@@ -1603,8 +1603,7 @@ pub(super) fn run(
                     !model.embedded.is_empty(),
                 )
             };
-            let path =
-                pcbcraft_io::resolve_model_path(p, &stored_path, None, design_dir);
+            let path = pcbcraft_io::resolve_model_path(p, &stored_path, None, design_dir);
             let mut bytes = pcbcraft_io::read_companion_project_file(&path).map_err(|_| {
                 Error::Invalid("the companion project file could not be read".into())
             })?;

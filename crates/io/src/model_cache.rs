@@ -257,9 +257,7 @@ impl ModelCache {
                         } else {
                             h.sidecar_recheck_paths.clone()
                         };
-                        paths
-                            .iter()
-                            .all(|candidate| !candidate.is_file())
+                        paths.iter().all(|candidate| !candidate.is_file())
                     }
                     _ => false,
                 }

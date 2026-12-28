@@ -158,8 +158,7 @@ pub use companion_cad::{
     companion_integrity_hash, companion_step_sidecar_recheck_paths, content_sha256_hex,
     is_companion_interop_stub, is_companion_project_path, load_companion_stub_model,
     model_reference, parse_stub, read_companion_project_file, resolve_step_bytes,
-    restamp_companion_integrity, write_board_sink,
-    write_footprint_body,
+    restamp_companion_integrity, write_board_sink, write_footprint_body,
 };
 pub use compliance_list::{
     EntityMatch, EntityMatchConfidence, ListUpdateSummary, builtin_compliance_list,

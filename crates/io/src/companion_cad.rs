@@ -40,29 +40,78 @@ pub fn is_companion_project_path(path: &str) -> bool {
 ///
 /// Native board exports share [`COMPANION_SCHEMA`] but use `kind: footprint_body` only on stubs.
 ///
-/// A stub carries metadata only. Once the CAD app saves geometry into the project file,
-/// treat it as a native design instead.
+/// A stub carries metadata only. Once the CAD app saves display geometry into the project file,
+/// treat it as a native design instead. Root components or parameters alone do not count.
 pub fn is_companion_interop_stub(bytes: &[u8]) -> bool {
-    let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+    if !companion_footprint_body_marker(bytes) {
         return false;
+    }
+    !companion_project_has_saved_geometry(bytes)
+}
+
+fn companion_footprint_body_marker(bytes: &[u8]) -> bool {
+    let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+        return bytes.starts_with(b"PK\x03\x04")
+            && crate::solidcraft_format::read_solidcraft(bytes)
+                .ok()
+                .is_some_and(|design| {
+                    design
+                        .metadata
+                        .get(COMPANION_METADATA_KEY)
+                        .and_then(Value::as_object)
+                        .and_then(|meta| meta.get("kind"))
+                        .and_then(Value::as_str)
+                        == Some("footprint_body")
+                });
     };
-    let kind_ok = value
+    value
         .get("metadata")
         .and_then(|m| m.get(COMPANION_METADATA_KEY))
         .and_then(Value::as_object)
         .and_then(|meta| meta.get("kind"))
         .and_then(Value::as_str)
-        .is_some_and(|k| k == "footprint_body");
-    if !kind_ok {
-        return false;
+        .is_some_and(|k| k == "footprint_body")
+}
+
+/// True when the companion project file already holds mesh or STEP geometry for display.
+fn companion_project_has_saved_geometry(bytes: &[u8]) -> bool {
+    if bytes.starts_with(b"PK\x03\x04") {
+        return crate::solidcraft_model::load_solidcraft_model(bytes, None)
+            .ok()
+            .is_some_and(|loaded| !loaded.indices.is_empty());
     }
-    let empty_list = |key: &str| {
-        value
-            .get(key)
-            .and_then(Value::as_array)
-            .is_none_or(|items| items.is_empty())
+    let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+        return false;
     };
-    empty_list("features") && empty_list("components") && empty_list("params")
+    let Some(features) = value.get("features").and_then(Value::as_array) else {
+        return false;
+    };
+    features.iter().any(companion_feature_has_display_geometry)
+}
+
+fn companion_feature_has_display_geometry(feature: &Value) -> bool {
+    let kind = feature.get("type").and_then(Value::as_str).unwrap_or("");
+    match kind {
+        "mesh_import" => feature
+            .get("meshes")
+            .and_then(Value::as_array)
+            .is_some_and(|meshes| {
+                meshes.iter().any(|mesh| {
+                    mesh.get("positions")
+                        .and_then(Value::as_array)
+                        .is_some_and(|p| !p.is_empty())
+                        && mesh
+                            .get("triangles")
+                            .and_then(Value::as_array)
+                            .is_some_and(|t| !t.is_empty())
+                })
+            }),
+        "import" => feature
+            .get("step")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty()),
+        _ => false,
+    }
 }
 
 /// Hex SHA-256 of `bytes`.
@@ -530,12 +579,13 @@ pub fn write_footprint_body(
                 let old_step = std::fs::read(&step_path)
                     .map_err(|_| "The STEP sidecar could not be read.".to_string())?;
                 let old_step_hash = content_sha256_hex(&old_step);
-                let step_edited_in_cad = stub
-                    .export_step_sha256
-                    .as_deref()
-                    .or(stub.step_sha256.as_deref())
-                    .map(|baseline| old_step_hash != baseline)
-                    .unwrap_or_else(|| old_step.as_slice() != step_text.as_bytes());
+                let step_edited_in_cad = match stub.export_step_sha256.as_deref() {
+                    Some(export_baseline) => old_step_hash != export_baseline,
+                    None => stub
+                        .step_sha256
+                        .as_deref()
+                        .is_some_and(|baseline| old_step_hash != baseline),
+                };
                 if step_edited_in_cad {
                     return Err(
                         "This folder already has a companion CAD project with an edited STEP sidecar. \
@@ -1148,6 +1198,76 @@ mod tests {
     }
 
     #[test]
+    fn cad_saved_design_with_components_only_is_still_an_interop_stub() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let mut value: Value =
+            serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        value.as_object_mut().ok_or("object")?.insert(
+            "components".into(),
+            json!([{"id": 0, "name": "Part", "parent": 0}]),
+        );
+        rewrite_stub_integrity(&mut value)?;
+        let edited = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
+        assert!(
+            is_companion_interop_stub(&edited),
+            "a root component without mesh geometry keeps using the STEP sidecar"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn cad_saved_design_with_params_only_is_still_an_interop_stub() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let mut value: Value =
+            serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        value
+            .as_object_mut()
+            .ok_or("object")?
+            .insert("params".into(), json!([{"name": "height", "value": 1.0}]));
+        rewrite_stub_integrity(&mut value)?;
+        let edited = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
+        assert!(
+            is_companion_interop_stub(&edited),
+            "parameters without mesh geometry keep using the STEP sidecar"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn cad_saved_design_with_geometry_is_not_an_interop_stub() -> Check {
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
         let def = pcbcraft_library::FootprintDefinition {
@@ -1351,8 +1471,6 @@ mod tests {
         rewrite_stub_integrity(&mut value)?;
         let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
         std::fs::write(&project, &out).map_err(|e| e.to_string())?;
-        let path = project.to_str().ok_or("path")?;
-        restamp_companion_integrity(path, None)?;
         let step_before = std::fs::read(dir.path().join("pkg.step")).map_err(|e| e.to_string())?;
         def.pads[0].position.x = 0.5;
         def.validate().map_err(|e| e.to_string())?;
@@ -1392,7 +1510,6 @@ mod tests {
             .and_then(|m| m.get_mut(COMPANION_METADATA_KEY))
             .and_then(Value::as_object_mut)
         {
-            meta.remove("step_sha256");
             meta.remove("export_step_sha256");
         }
         rewrite_stub_integrity(&mut value)?;

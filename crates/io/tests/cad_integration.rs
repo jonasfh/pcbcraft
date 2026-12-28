@@ -691,6 +691,12 @@ fn a_newcomer_reimports_embedded_native_solidcraft_without_a_step_sidecar() -> C
         !before.embedded.is_empty(),
         "embed stores a compact copy on the footprint"
     );
+    let before_positions = pcbcraft_io::decode_compact_base64(&before.embedded)
+        .map_err(|e| e.0)?
+        .positions;
+    let other_fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/solidcraft/assembly_two_occurrences.solidcraft");
+    std::fs::copy(&other_fixture, &path_buf).map_err(|e| e.to_string())?;
     session
         .execute(
             "library.footprint.reimport_companion_cad",
@@ -706,9 +712,16 @@ fn a_newcomer_reimports_embedded_native_solidcraft_without_a_step_sidecar() -> C
         .find(|f| f.name == "R_native_embed")
         .and_then(|f| f.model.as_ref())
         .ok_or("model missing after reimport")?;
-    assert!(
-        !after.embedded.is_empty(),
-        "reimport refreshes an embedded native design without a STEP sidecar"
+    let bytes_after = std::fs::read(&path_buf).map_err(|e| e.to_string())?;
+    let reloaded = pcbcraft_io::load_model_with_part(path, &bytes_after, None).map_err(|e| e.0)?;
+    assert_ne!(
+        before_positions, reloaded.positions,
+        "reimport picks up geometry from the edited native design file"
+    );
+    let decoded = pcbcraft_io::decode_compact_base64(&after.embedded).map_err(|e| e.0)?;
+    assert_eq!(
+        decoded.positions, reloaded.positions,
+        "the embedded copy matches the refreshed native geometry"
     );
     Ok(())
 }
@@ -780,8 +793,8 @@ fn a_newcomer_reimports_companion_cad_using_a_relative_path_and_design_folder() 
             None,
         )
         .map_err(|e| e.to_string())?;
-    let stub_bytes = std::fs::read(dir.path().join("R_rel_pkg.solidcraft"))
-        .map_err(|e| e.to_string())?;
+    let stub_bytes =
+        std::fs::read(dir.path().join("R_rel_pkg.solidcraft")).map_err(|e| e.to_string())?;
     let stub = pcbcraft_io::parse_stub(&stub_bytes)?;
     let on_disk_step =
         pcbcraft_io::content_sha256_hex(&std::fs::read(&step_path).map_err(|e| e.to_string())?);
@@ -1046,8 +1059,11 @@ fn a_newcomer_replace_refuses_when_export_files_survive_a_cad_stub_edit() -> Che
         .and_then(|m| m.get_mut(pcbcraft_io::COMPANION_METADATA_KEY))
         .and_then(Value::as_object_mut)
         .map(|meta| meta.insert("cad_part".into(), Value::String("edited".into())));
-    std::fs::write(project_path, serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
+    std::fs::write(
+        project_path,
+        serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
     session
         .execute(
             "library.footprint.clear_model",

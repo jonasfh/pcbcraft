@@ -413,9 +413,8 @@ impl App {
                                     .as_ref()
                                     .and_then(|m| m.body_id.clone().filter(|id| !id.is_empty()))
                                     .or_else(|| {
-                                        read_stub(&resolved).and_then(|s| {
-                                            s.body_id.filter(|id| !id.is_empty())
-                                        })
+                                        read_stub(&resolved)
+                                            .and_then(|s| s.body_id.filter(|id| !id.is_empty()))
                                     })
                                     .unwrap_or_else(|| format!("{}-body", def.name))
                             } else {
@@ -503,7 +502,11 @@ impl App {
                 ui.horizontal(|ui| {
                     let footprint_name = def.name.clone();
                     crate::model_transform::companion_cad_actions(
-                        ui, self, &footprint_name, def, editable,
+                        ui,
+                        self,
+                        &footprint_name,
+                        def,
+                        editable,
                     );
                     if let Some(live) = def.model.clone() {
                         *model = Some(live);
