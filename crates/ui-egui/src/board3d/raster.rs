@@ -1353,7 +1353,10 @@ mod mark_tests {
         let mut project = Project::default();
         project.board.width = 40.0;
         project.board.height = 30.0;
-        project.board.cutouts.push(Cutout::circle(1, Point::new(20.0, 15.0), 4.0));
+        project
+            .board
+            .cutouts
+            .push(Cutout::circle(1, Point::new(20.0, 15.0), 4.0));
         let rings = board_carved_outline_rings(&project)?;
         assert_eq!(
             rings.len(),
@@ -1421,7 +1424,10 @@ mod mark_tests {
             let mut project = Project::default();
             project.board.width = 40.0;
             project.board.height = 20.0;
-            project.board.cutouts.push(Cutout::circle(1, Point::new(20.0, 2.99), 3.0));
+            project
+                .board
+                .cutouts
+                .push(Cutout::circle(1, Point::new(20.0, 2.99), 3.0));
             let rings = board_carved_outline_rings(&project)?;
             let ring = rings.first().ok_or("carved outer ring")?.clone();
             let band = outline_edge_band_from_ring(&ring, project.board.thickness);
@@ -1456,7 +1462,10 @@ mod mark_tests {
             .map(|(x, y)| Point::new(x, y))
             .to_vec(),
         );
-        project.board.cutouts.push(Cutout::circle(1, Point::new(20.0, 25.0), 3.0));
+        project
+            .board
+            .cutouts
+            .push(Cutout::circle(1, Point::new(20.0, 25.0), 3.0));
         let rings = board_carved_outline_rings(&project)?;
         let ring = rings.first().ok_or("carved outline")?;
         assert!(

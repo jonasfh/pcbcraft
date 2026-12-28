@@ -1315,25 +1315,13 @@ mod tests {
             message: None,
         };
         crate::theme::apply(&ctx, &crate::theme::Tokens::DARK);
-        let dark_img = render_picture_image(
-            &view,
-            &ctx,
-            &env,
-            [200, 160],
-            1,
-            OutlinePaint::default(),
-        )
-        .ok_or("render dark")?;
+        let dark_img =
+            render_picture_image(&view, &ctx, &env, [200, 160], 1, OutlinePaint::default())
+                .ok_or("render dark")?;
         crate::theme::apply(&ctx, &crate::theme::Tokens::LIGHT);
-        let light_img = render_picture_image(
-            &view,
-            &ctx,
-            &env,
-            [200, 160],
-            1,
-            OutlinePaint::default(),
-        )
-        .ok_or("render light")?;
+        let light_img =
+            render_picture_image(&view, &ctx, &env, [200, 160], 1, OutlinePaint::default())
+                .ok_or("render light")?;
         let changed = dark_img
             .pixels
             .iter()
