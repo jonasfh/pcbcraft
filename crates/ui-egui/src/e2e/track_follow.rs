@@ -152,9 +152,11 @@ fn a_newcomer_drags_a_routed_part_and_its_tracks_come_along() -> Result<(), Stri
             .pad_position(number)
             .ok_or_else(|| format!("pad {number}"))?;
         assert!(
-            app.project.board.tracks.iter().any(|t| {
-                t.start.distance(pad_at) < 1e-6 || t.end.distance(pad_at) < 1e-6
-            }),
+            app.project
+                .board
+                .tracks
+                .iter()
+                .any(|t| { t.start.distance(pad_at) < 1e-6 || t.end.distance(pad_at) < 1e-6 }),
             "VCC and GND each have a track end on pad {number}: {:?}",
             app.project.board.tracks
         );
