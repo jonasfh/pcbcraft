@@ -216,6 +216,28 @@ impl<'a> NeighbourSpatialIndex<'a> {
         }
         false
     }
+
+    #[cfg(test)]
+    fn neighbour_body_checks(&self, draft: &PartLabelDraft, candidate: Rect) -> usize {
+        let inv = 1.0 / NEIGHBOUR_GRID_CELL_PX;
+        let x0 = (candidate.min.x * inv).floor() as i32;
+        let x1 = (candidate.max.x * inv).floor() as i32;
+        let y0 = (candidate.min.y * inv).floor() as i32;
+        let y1 = (candidate.max.y * inv).floor() as i32;
+        let mut checks = 0usize;
+        for cx in x0..=x1 {
+            for cy in y0..=y1 {
+                let Some(list) = self.buckets.get(&(cx, cy)) else {
+                    continue;
+                };
+                checks += list.len();
+                for &bi in list {
+                    let _ = neighbour_courtyard_blocks(&self.bodies[bi], draft, candidate);
+                }
+            }
+        }
+        checks
+    }
 }
 
 fn overlaps_neighbour_bodies(
@@ -297,12 +319,12 @@ fn value_candidates<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
     let dy = rect.height().max(MIN_VERTICAL_NUDGE_PX) + NUDGE_STEP_GAP_PX;
     vec![
         n,
-        n - Vec2::new(0.0, dy),
-        n - Vec2::new(0.0, dy * 2.0),
+        n - Vec2::new(dx, 0.0),
+        n - Vec2::new(dx, dy),
         n + Vec2::new(dx, 0.0),
         n + Vec2::new(0.0, dy),
         n + Vec2::new(0.0, dy * 2.0),
-        n + Vec2::new(dx, 0.0) + Vec2::new(0.0, dy),
+        n + Vec2::new(dx, dy),
     ]
 }
 
@@ -1355,9 +1377,8 @@ mod tests {
             "the bench must force nudges or hides, got {adjusted} of {}",
             drafts.len()
         );
-        // Release bench on CI (cargo xtask bench): with spatial neighbour and pad grids this
-        // finishes well under half a second; a linear scan of every neighbour courtyard per
-        // candidate on 192 parts is roughly two million rectangle checks and exceeds this.
+        // Release bench (cargo xtask bench): crowded nudging guard; do not use as proof that a
+        // linear courtyard scan would exceed this wall clock on 192 parts.
         eprintln!(
             "bench: {} crowded label drafts with pads and courtyards laid out in {elapsed:?}",
             drafts.len()
@@ -1410,6 +1431,88 @@ mod tests {
             "the nudged wide value must leave the distant pad: {:?} on {:?}",
             rect,
             pad_far
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn value_uses_left_when_right_is_blocked() -> Result<(), String> {
+        let ctx = test_fonts();
+        let gap = edge_gap_px(10.0);
+        let val_natural = Pos2::new(50.0, 100.0 + gap);
+        let own_body = Rect::from_center_size(Pos2::new(50.0, 100.0), Vec2::new(14.0, 10.0));
+        let right_block = Rect::from_min_max(Pos2::new(48.0, 106.0), Pos2::new(200.0, 140.0));
+        let drafts = vec![PartLabelDraft {
+            footprint_id: 1,
+            mount_side: SIDE,
+            reference: "R1".into(),
+            value: "10k".into(),
+            ref_natural: Pos2::new(50.0, 40.0),
+            val_natural,
+            own_body,
+        }];
+        let footprint_pads = pads(&[(1, vec![pad_rect(right_block)])]);
+        let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
+        let value = plans[0]
+            .value
+            .ok_or_else(|| "a value paints when the left slot stays clear".to_owned())?;
+        assert!(
+            value.at.x < val_natural.x - 4.0,
+            "the value must nudge left when right and natural slots hit a pad: {:?} vs {:?}",
+            value.at,
+            val_natural
+        );
+        let rect = label_rect(&ctx, &drafts[0].value, value, TextRole::BoardValue, 10.0);
+        assert!(
+            !rect.intersects(right_block),
+            "the left value must leave the right-blocking pad: {:?}",
+            rect
+        );
+        assert!(
+            !own_body.intersects(rect),
+            "the left value must stay outside its own courtyard: {:?}",
+            rect
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn neighbour_obstacle_grid_skips_far_courtyards() -> Result<(), String> {
+        let near = NeighbourBody {
+            footprint_id: 2,
+            mount_side: SIDE,
+            rect: Rect::from_center_size(Pos2::new(110.0, 100.0), Vec2::new(24.0, 20.0)),
+        };
+        let mut bodies = vec![near];
+        for index in 3..=40 {
+            bodies.push(NeighbourBody {
+                footprint_id: index,
+                mount_side: SIDE,
+                rect: Rect::from_center_size(
+                    Pos2::new(6000.0 + index as f32 * 8.0, 6000.0),
+                    Vec2::new(20.0, 20.0),
+                ),
+            });
+        }
+        let index = NeighbourSpatialIndex::new(&bodies);
+        let gap = edge_gap_px(10.0);
+        let draft = draft(1, "R1", "", 50.0, gap, Rect::NOTHING);
+        let candidate = label_rect(
+            &test_fonts(),
+            "R1",
+            ref_slot(draft.ref_natural),
+            TextRole::BoardReference,
+            10.0,
+        );
+        let checks = index.neighbour_body_checks(&draft, candidate);
+        assert!(
+            checks < bodies.len(),
+            "the neighbour grid must not scan every courtyard on the board: {checks} of {}",
+            bodies.len()
+        );
+        assert_eq!(
+            checks, 1,
+            "only the nearby courtyard bucket should be consulted: {checks}"
         );
         Ok(())
     }

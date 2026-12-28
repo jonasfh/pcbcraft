@@ -629,6 +629,11 @@ fn a_newcomer_sees_no_label_collisions_on_dense_board() -> Result<(), String> {
         hit
     );
     let values = painted_resistor_values(&app, &output);
+    assert!(
+        !values.is_empty(),
+        "at least one stacked value must paint on the dense board: got {}",
+        values.len()
+    );
     let value_hit = references_overlap(&values);
     assert!(
         value_hit.is_none(),
