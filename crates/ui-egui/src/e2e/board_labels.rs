@@ -78,12 +78,7 @@ fn courtyard_corners_screen(
     let courtyard = pad_courtyard_board_corners(footprint)?;
     Ok(courtyard
         .into_iter()
-        .map(|q| {
-            camera.screen(
-                footprint.position.offset(q.rotate(-footprint.rotation)),
-                canvas,
-            )
-        })
+        .map(|q| camera.screen(footprint.place(q), canvas))
         .collect())
 }
 
@@ -316,10 +311,7 @@ fn footprint_pad_screen_bounds(app: &App, footprint: &pcbcraft_doc::Footprint) -
         .filter_map(|pad| {
             let mut bounds = Rect::NOTHING;
             for q in pad.outline_points() {
-                let screen = camera.screen(
-                    footprint.position.offset(q.rotate(-footprint.rotation)),
-                    rect,
-                );
+                let screen = camera.screen(footprint.place(q), rect);
                 bounds = bounds.union(Rect::from_center_size(screen, egui::Vec2::ZERO));
             }
             (bounds.width() > 0.0 && bounds.height() > 0.0).then_some(bounds.expand(PAD_CLEARANCE))
@@ -426,7 +418,7 @@ fn references_overlap(shapes: &[(String, Rect)]) -> Option<(String, String)> {
 }
 
 /// Indicator row on the showcase board, where references used to stack at medium zoom.
-const SHOWCASE_LABEL_SPOT: (f64, f64) = (42.0, 47.0);
+const SHOWCASE_LABEL_SPOT: (f64, f64) = (42.0, 13.0);
 
 fn painted_component_reference(
     app: &App,
@@ -1052,7 +1044,7 @@ fn a_newcomer_sees_front_reference_clear_of_back_through_pad() -> Result<(), Str
         }),
     );
     app.run("board.sync", json!({}));
-    equip_library_thru_hole_footprint(&mut app, "J_THRU", 1.4)?;
+    equip_library_thru_hole_footprint(&mut app, "J_THRU", -1.4)?;
     move_one_footprint(&mut app, "R_FRONT", at)?;
     move_one_footprint(&mut app, "J_THRU", at)?;
     let thru_id = footprint_id_for_reference(&app, "J_THRU")?;
@@ -1167,7 +1159,7 @@ fn a_newcomer_sees_wide_value_nudge_clear_of_neighbour_pad() -> Result<(), Strin
         }),
     );
     app.run("board.sync", json!({}));
-    equip_library_thru_hole_footprint(&mut app, "J_THRU", -1.4)?;
+    equip_library_thru_hole_footprint(&mut app, "J_THRU", 1.4)?;
     move_one_footprint(&mut app, "R_WIDE", at)?;
     move_one_footprint(&mut app, "J_THRU", at)?;
     let thru_id = footprint_id_for_reference(&app, "J_THRU")?;
