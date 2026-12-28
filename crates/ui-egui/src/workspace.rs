@@ -487,7 +487,7 @@ impl App {
             .fill(tokens.panel)
             .stroke(Stroke::new(crate::theme::BORDER, tokens.line));
         let on_3d = self.tab == Tab::Board3d;
-        let mut panel = egui::TopBottomPanel::top("tool-bar").frame(frame);
+        let mut panel = egui::Panel::top("tool-bar").frame(frame);
         if !on_3d {
             panel = panel.exact_size(crate::theme::BAR_HEIGHT);
         }
