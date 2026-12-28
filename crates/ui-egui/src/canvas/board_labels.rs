@@ -1586,7 +1586,7 @@ mod tests {
             5,
             vec![pad_rect(Rect::from_min_max(
                 Pos2::new(-500.0, ref_natural.y - 8.0),
-                Pos2::new(own_body.left() - 2.0, ref_natural.y + 8.0),
+                Pos2::new(own_body.left() - 2.0, ref_natural.y + 4.0),
             ))],
         )]);
         let plans = layout(&ctx, &drafts, &side_blocks, &obstacles, 10.0);

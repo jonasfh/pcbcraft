@@ -133,8 +133,9 @@ fn courtyard_reference_edge_screen_y(
     Ok(corners.iter().fold(f32::INFINITY, |m, q| m.min(q.y)))
 }
 
+/// The box the layout measures: the whole line, not only the inked glyphs.
 fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
-    text.visual_bounding_rect()
+    text.galley.rect.translate(text.pos.to_vec2())
 }
 
 fn footprint_screen_center(app: &App, footprint: &pcbcraft_doc::Footprint) -> Pos2 {
