@@ -3041,11 +3041,15 @@ impl App {
     /// # Do not
     /// - Prefer `select_subject` when the tree row must move too.
     fn select(&mut self, id: Option<Id>) {
+        let changed = self.selected != id;
         self.selected = id;
         self.edit.extra.clear();
         self.selected_unit = 1;
         if id.is_some() {
             self.outline_ui.clear_pick();
+        }
+        if changed {
+            self.view3d.invalidate_picture();
         }
         self.adopt_legacy_selection();
         self.load_properties();
@@ -3069,11 +3073,16 @@ impl App {
             _ => None,
         };
         let key = sel.legacy_key(self.tree.selected_key.as_deref());
-        self.selected = sel.object();
+        let next = sel.object();
+        let changed = self.selected != next;
+        self.selected = next;
         self.edit.extra.clear();
         self.selected_unit = 1;
         if self.selected.is_some() {
             self.outline_ui.clear_pick();
+        }
+        if changed {
+            self.view3d.invalidate_picture();
         }
         self.tree.selected_key = key;
         match &sel {

@@ -538,7 +538,14 @@ impl App {
             let mut angle_idx = self.view3d.view_angle_preset().unwrap_or(NO_VIEW_PRESET);
             let was_angle = angle_idx;
             let mut angle_preset_changed = false;
-            let viewport = self.view3d.rect;
+            let viewport = {
+                let r = self.view3d.rect;
+                if r.is_finite() && r.width() > 1.0 && r.height() > 1.0 {
+                    r
+                } else {
+                    rect
+                }
+            };
             egui::Area::new(egui::Id::new(ANGLE_AREA))
                 .pivot(egui::Align2::LEFT_TOP)
                 .fixed_pos(viewport.left_top() + egui::vec2(inset, inset))
@@ -587,6 +594,7 @@ impl App {
                                     },
                                 ],
                                 SegmentedStyle {
+                                    full_width: true,
                                     group_name: Some(&group),
                                     none_selected: Some(NO_VIEW_PRESET),
                                     reselectable: true,
@@ -834,6 +842,9 @@ impl App {
     /// - crates/ui-egui/src/icons.rs
     fn view3d_viewport_chrome(&mut self, ctx: &egui::Context, rect: Rect) {
         use std::f64::consts::FRAC_PI_2;
+        if !rect.is_finite() || rect.width() < 1.0 || rect.height() < 1.0 {
+            return;
+        }
         let tokens = crate::theme::tokens(ctx);
         if !self.view3d.hint_seen {
             let hint = t!("board.board3d.drag_to_turn_the_board");

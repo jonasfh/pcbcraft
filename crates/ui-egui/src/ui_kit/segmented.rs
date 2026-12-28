@@ -380,32 +380,28 @@ pub fn segmented_styled(
     if outer.has_focus() {
         focus::paint_ring(ui.painter(), track, theme::RADIUS_CONTROL, &t);
     }
-    let mut over: Option<(Response, &str)> = None;
-    for (i, (rect, item)) in rects.iter().zip(items).enumerate() {
-        let hover = ui.interact(*rect, id.with(("segment", i)), Sense::hover());
-        if hover.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            over = Some((hover, segment_tip(item)));
-        }
+    let segment_tip_at = pointer.and_then(|pos| {
+        rects
+            .iter()
+            .zip(items)
+            .find(|(rect, _)| rect.contains(pos))
+            .map(|(_, item)| segment_tip(item))
+    });
+    if pointer.is_some_and(|pos| rects.iter().any(|r| r.contains(pos))) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     // The group itself carries the tip, so a reader that hovers the whole track
     // (the middle of it, or one segment) gets the words of the segment under the
     // pointer, or of the one shown when the pointer is between them.
     if outer.hovered() {
-        let tip = over.as_ref().map_or_else(
-            || {
-                if highlighting {
-                    segment_tip(&items[*selected])
-                } else {
-                    items.first().map(segment_tip).unwrap_or("")
-                }
-            },
-            |(_, tip)| tip,
-        );
+        let tip = segment_tip_at.unwrap_or_else(|| {
+            if highlighting {
+                segment_tip(&items[*selected])
+            } else {
+                items.first().map(segment_tip).unwrap_or("")
+            }
+        });
         return outer.on_hover_text(tip);
-    }
-    if let Some((hover, tip)) = over {
-        hover.on_hover_text(tip);
     }
     outer
 }

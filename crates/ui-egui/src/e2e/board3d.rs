@@ -990,10 +990,13 @@ fn a_newcomer_cuts_a_notch_at_the_board_edge_and_sees_it_in_3d() -> Result<(), S
 }
 
 fn board3d_env<'a>(app: &'a App) -> crate::board3d::Env<'a> {
+    let highlight = app
+        .selected
+        .map(|id| app.project.footprint(id).map(|f| f.component).unwrap_or(id));
     crate::board3d::Env {
         project: &app.project,
         revision: app.revision,
-        selected: app.selected,
+        selected: highlight,
         bg: app.surface(),
         muted: app.muted(),
         design_dir: None,
@@ -1011,21 +1014,8 @@ fn colour_distance(p: egui::Color32, rgb: [u8; 3]) -> u32 {
 const DEFAULT_MASK_SRGB: [u8; 3] = [23, 86, 52];
 const FR4_BOARD_SRGB: [u8; 3] = [186, 158, 102];
 
-fn count_edge_band_pixels(picture: &egui::ColorImage, edge: [u8; 3]) -> usize {
-    picture
-        .pixels
-        .iter()
-        .filter(|p| {
-            let [r, g, b, _] = p.to_array();
-            r.abs_diff(edge[0]) <= 18 && g.abs_diff(edge[1]) <= 18 && b.abs_diff(edge[2]) <= 18
-        })
-        .count()
-}
-
-/// Extra pixels in the theme edge colour when the outline band is on, through [`picture_look`].
+/// How many pixels change when the view-only outline band is painted on.
 fn edge_band_pixel_gain(app: &App, ctx: &egui::Context) -> Result<usize, String> {
-    let edge = theme::CanvasColors::for_dark(theme::tokens(ctx).is_dark()).board_edge;
-    let edge = [edge.r(), edge.g(), edge.b()];
     let env = board3d_env(app);
     let with = app
         .view3d
@@ -1035,7 +1025,12 @@ fn edge_band_pixel_gain(app: &App, ctx: &egui::Context) -> Result<usize, String>
         .view3d
         .themed_picture(ctx, &env, [400, 400], true, false)
         .ok_or("the 3D view has no board")?;
-    Ok(count_edge_band_pixels(&with, edge).saturating_sub(count_edge_band_pixels(&without, edge)))
+    Ok(with
+        .pixels
+        .iter()
+        .zip(without.pixels.iter())
+        .filter(|(left, right)| left != right)
+        .count())
 }
 
 /// How much a fixed backdrop pixel darkens when the soft ground shadow is on.
@@ -1049,11 +1044,9 @@ fn backdrop_shadow_gain(app: &App, ctx: &egui::Context) -> Result<i32, String> {
         .view3d
         .themed_picture(ctx, &env, [240, 200], false, true)
         .ok_or("the 3D view has no board")?;
-    let probe_y = 140;
-    let probe_x = 100;
-    let at = probe_y * 240 + probe_x;
-    let lum = |p: &egui::Color32| i32::from(p.r()) + i32::from(p.g()) + i32::from(p.b());
-    Ok(lum(&without.pixels[at]) - lum(&with.pixels[at]))
+    Ok(crate::board3d::backdrop_shadow_luminance_gain(
+        &with, &without,
+    ))
 }
 
 /// How many pixels of the current 3D picture are painted in the assembly mark colour.

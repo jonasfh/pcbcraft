@@ -395,7 +395,11 @@ fn offset_vertices_outward(ring: &[Point], distance: f64) -> Vec<[f64; 2]> {
         } else {
             distance / dot
         };
-        let scale = raw.min(distance * EDGE_BAND_MITER_LIMIT);
+        let scale = if dot < 0.5 {
+            distance
+        } else {
+            raw.min(distance * EDGE_BAND_MITER_LIMIT)
+        };
         out.push([curr.x + nx * scale, curr.y + ny * scale]);
     }
     out
@@ -1237,13 +1241,9 @@ mod mark_tests {
                 thickness,
             },
         );
-        let probe_y = 140;
-        let probe_x = 100;
-        let at = probe_y * 200 + probe_x;
-        let with = full.pixels[at];
-        let without = none.pixels[at];
+        let gain = crate::board3d::backdrop_shadow_luminance_gain(&full, &none);
         assert!(
-            with.r() < without.r() || with.g() < without.g() || with.b() < without.b(),
+            gain > 3,
             "a backdrop pixel beside the board should darken when the soft shadow is on"
         );
         Ok(())

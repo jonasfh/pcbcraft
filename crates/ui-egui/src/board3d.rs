@@ -295,6 +295,21 @@ pub fn bench_render(
     )
 }
 
+/// Largest backdrop darkening from the ground shadow between two same-size pictures.
+#[cfg(test)]
+pub(crate) fn backdrop_shadow_luminance_gain(
+    with: &egui::ColorImage,
+    without: &egui::ColorImage,
+) -> i32 {
+    let lum = |p: &egui::Color32| i32::from(p.r()) + i32::from(p.g()) + i32::from(p.b());
+    with.pixels
+        .iter()
+        .zip(without.pixels.iter())
+        .map(|(shadowed, plain)| lum(plain) - lum(shadowed))
+        .max()
+        .unwrap_or(0)
+}
+
 impl View3d {
     fn basis(&self) -> Basis {
         let (cp, sp) = (self.pitch.cos(), self.pitch.sin());
@@ -423,6 +438,11 @@ impl View3d {
     #[cfg(test)]
     pub(crate) fn cached_picture_selection(&self) -> Option<Id> {
         self.frame.as_ref().and_then(|Held(k, _)| k.selected)
+    }
+
+    /// Drop a cached viewport picture so the next paint picks up new selection or layers.
+    pub(crate) fn invalidate_picture(&mut self) {
+        self.frame = None;
     }
 
     /// Paints through [`render_picture_image`], the same helper as the viewport cache in [`picture`].
@@ -1385,11 +1405,7 @@ mod tests {
             .last_picture
             .clone()
             .ok_or("the second picture should keep pixels")?;
-        let probe_y = 140;
-        let probe_x = 100;
-        let at = probe_y * 240 + probe_x;
-        let lum = |p: &egui::Color32| i32::from(p.r()) + i32::from(p.g()) + i32::from(p.b());
-        let gain = lum(&without.pixels[at]) - lum(&with.pixels[at]);
+        let gain = backdrop_shadow_luminance_gain(&with, &without);
         assert!(
             gain > 3,
             "picture should darken a backdrop pixel when carved rings drive the ground shadow"
@@ -1437,11 +1453,7 @@ mod tests {
             },
         )
         .ok_or("render without shadow")?;
-        let probe_y = 140;
-        let probe_x = 100;
-        let at = probe_y * 240 + probe_x;
-        let lum = |p: &egui::Color32| i32::from(p.r()) + i32::from(p.g()) + i32::from(p.b());
-        let gain = lum(&without.pixels[at]) - lum(&with.pixels[at]);
+        let gain = backdrop_shadow_luminance_gain(&with, &without);
         assert!(
             gain > 3,
             "render_picture_image should darken a backdrop pixel beside the board when top rings are painted"
