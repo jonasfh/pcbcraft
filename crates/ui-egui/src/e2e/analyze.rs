@@ -681,10 +681,10 @@ fn reach_toolbar_button(
 ) -> Result<super::audit::Control, String> {
     settled_narrow(ctx, app);
     let bar = analyze_tool_bar(ctx)?;
-    if let Ok(control) = control_named(ctx, app, label) {
-        if bar.contains_rect(control.rect) {
-            return Ok(control);
-        }
+    if let Ok(control) = control_named(ctx, app, label)
+        && bar.contains_rect(control.rect)
+    {
+        return Ok(control);
     }
     press_narrow(ctx, app, "More")?;
     settled_narrow(ctx, app);
