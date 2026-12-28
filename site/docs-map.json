@@ -39,6 +39,9 @@
     "localization.md": {
       "section": "use"
     },
+    "fiber-laser.md": {
+      "section": "use"
+    },
     "mcp.md": {
       "section": "connect"
     },
@@ -52,6 +55,9 @@
       "section": "connect"
     },
     "architecture.md": {
+      "section": "reference"
+    },
+    "platform-providers.md": {
       "section": "reference"
     },
     "validation.md": {
@@ -76,9 +82,6 @@
       "section": "contributing"
     },
     "design-system.md": {
-      "section": "contributing"
-    },
-    "workbench-patterns.md": {
       "section": "contributing"
     },
     "agents/README.md": {

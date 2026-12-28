@@ -320,6 +320,7 @@ impl Workspace for ManufactureWorkspace {
                 app.bom_outputs_ui(ui);
                 app.placement_outputs_ui(ui);
                 app.plugins_outputs_ui(ui);
+                app.fiber_laser_outputs_ui(ui);
             }
             "machines" => app.machines_left(ui),
             _ => {}
@@ -347,6 +348,7 @@ impl Workspace for ManufactureWorkspace {
                     &mut app.plot_viewer,
                     ui,
                     theme,
+                    &app.catalog,
                     &mut app.message,
                     app.make_dir.trim(),
                 );
@@ -403,8 +405,8 @@ pub(crate) fn migrate_layouts(layouts: &mut std::collections::BTreeMap<String, R
     }
 }
 
-/// The workspace that owns a tab, or `None` for the pages (Rules, Settings,
-/// Checks) that are not work areas.
+/// The workspace that owns a tab, or `None` for the pages (Rules, Settings) that
+/// are not work areas.
 pub(crate) fn workspace_for(tab: Tab) -> Option<&'static dyn Workspace> {
     match tab {
         Tab::Files => Some(&FILES),
