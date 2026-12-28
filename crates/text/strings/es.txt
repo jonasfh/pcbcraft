@@ -5300,7 +5300,7 @@ cloud.share.recipients = Compartir con
 cloud.share.recipient_hint = Añada un nombre, grupo o correo
 cloud.share.save_first = Guarde este diseño en la nube antes de compartirlo.
 menu.file.share = Compartir…
-menu.file.share.tip = Invite a alguien a ver o editar este diseño en la nube.
+menu.file.share.tip = Invita a alguien a ver o editar este diseño en la nube.
 
 chooser.export_symbol.file.tip = Un archivo de biblioteca de símbolos. Haz clic para elegirlo; doble clic para tomarlo.
 chooser.export_symbol.empty = No hay carpetas ni archivos de biblioteca de símbolos aquí.

@@ -10,7 +10,7 @@ pub use craft_ui::cloud::{
     DocumentKind, Event, Fault, Folder, GitView, Job, Link, Origin, Post, Source, UNAVAILABLE,
     available, browse, can_converse, conflict_modal, destination_name, has_target, link,
     open_entry, open_page, origin, parent_of, prefers_cloud, progress, pump, reload_active, save,
-    save_as, save_page, share_button, shares, sign_in, sign_out, start, who, work_together,
+    save_as, save_page, share_button, shares, sign_in, sign_out, start, who,
 };
 
 use std::collections::HashMap;
