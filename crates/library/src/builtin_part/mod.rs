@@ -71,6 +71,14 @@ pub fn library_listings() -> Result<Vec<PartListing>, String> {
     Ok(catalog_listings()?.into_iter().map(part_listing).collect())
 }
 
+/// Word placed on symbol keywords so project cards match Library kind filters.
+pub(crate) fn dock_kind_keyword(dock_category: &str) -> &'static str {
+    match dock_category {
+        "ic_regulator" => "regulator",
+        _ => "microcontroller",
+    }
+}
+
 fn part_listing(row: BuiltinPartListing) -> PartListing {
     let (category, source_category) = match row.dock_category.as_str() {
         "ic_regulator" => (Category::IcRegulator, "regulator"),

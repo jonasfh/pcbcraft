@@ -72,16 +72,26 @@ fn symbol_for_package(
     } else {
         file.part.description.clone()
     };
+    let base_keywords = if file.part.keywords.is_empty() {
+        file.part.mpn.clone()
+    } else {
+        format!("{} {}", file.part.keywords, file.part.mpn)
+    };
+    let kind_word = super::dock_kind_keyword(&file.part.dock_category);
+    let keywords = if base_keywords
+        .split_whitespace()
+        .any(|w| w.eq_ignore_ascii_case(kind_word))
+    {
+        base_keywords
+    } else {
+        format!("{base_keywords} {kind_word}")
+    };
     let symbol = SymbolDefinition {
         name: footprint.name.clone(),
         reference: "U".into(),
         value: file.part.mpn.clone(),
         description,
-        keywords: if file.part.keywords.is_empty() {
-            file.part.mpn.clone()
-        } else {
-            format!("{} {}", file.part.keywords, file.part.mpn)
-        },
+        keywords,
         footprint: footprint.name.clone(),
         set: String::new(),
         pins,
