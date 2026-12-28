@@ -860,6 +860,32 @@ pub(crate) fn flips_to(
 /// Screen column right of which the Properties dock sits.
 pub(crate) const PROPERTIES_LEFT: f32 = 1000.0;
 
+/// Centre of the top visible row in an open combo popup and that row's clip
+/// rect, used to aim wheel scrolling at the list instead of the page behind it.
+fn combo_popup_wheel_site(
+    output: &egui::FullOutput,
+    combo_center: egui::Pos2,
+) -> Option<(egui::Pos2, egui::Rect)> {
+    let below = combo_center.y + 8.0;
+    let mut top: Option<(f32, egui::Pos2, egui::Rect)> = None;
+    for shape in &output.shapes {
+        if let egui::Shape::Text(text) = &shape.shape {
+            let center = text.pos + text.galley.size() * 0.5;
+            let clip = shape.clip_rect;
+            if clip.contains(center) && center.y > below {
+                match &top {
+                    None => top = Some((center.y, center, clip)),
+                    Some((best_y, ..)) if center.y < *best_y => {
+                        top = Some((center.y, center, clip));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    top.map(|(_, pos, clip)| (pos, clip))
+}
+
 /// Pick a labeled row in a drop-down, scrolling the list when the option
 /// sits below the visible fold of the popup.
 pub(crate) fn choose_combo_option(
@@ -870,7 +896,7 @@ pub(crate) fn choose_combo_option(
 ) -> Result<(), String> {
     tap_id(ctx, app, combo_id)?;
     frame(ctx, app, vec![], egui::Modifiers::NONE);
-    let anchor = control_center(ctx, app, combo_id)?;
+    let combo_center = control_center(ctx, app, combo_id)?;
     let find = |output: &egui::FullOutput| -> Option<egui::Pos2> {
         let mut found = None;
         for shape in &output.shapes {
@@ -885,13 +911,16 @@ pub(crate) fn choose_combo_option(
         }
         found
     };
-    let witness = |output: &egui::FullOutput| -> Vec<(i32, i32)> {
+    let witness = |output: &egui::FullOutput, list_clip: egui::Rect| -> Vec<(i32, i32)> {
         let mut marks: Vec<(i32, i32)> = output
             .shapes
             .iter()
             .filter_map(|shape| match &shape.shape {
                 egui::Shape::Text(text) => {
-                    Some((text.pos.x.round() as i32, text.pos.y.round() as i32))
+                    let center = text.pos + text.galley.size() * 0.5;
+                    list_clip
+                        .contains(center)
+                        .then_some((text.pos.x.round() as i32, text.pos.y.round() as i32))
                 }
                 _ => None,
             })
@@ -910,7 +939,16 @@ pub(crate) fn choose_combo_option(
                 frame(ctx, app, vec![], egui::Modifiers::NONE);
                 return Ok(());
             }
-            let before = witness(&output);
+            let wheel_at;
+            let list_clip;
+            if let Some((at, clip)) = combo_popup_wheel_site(&output, combo_center) {
+                wheel_at = at;
+                list_clip = clip;
+            } else {
+                wheel_at = combo_center + egui::vec2(0.0, 40.0);
+                list_clip = egui::Rect::from_center_size(wheel_at, egui::vec2(240.0, 200.0));
+            }
+            let before = witness(&output, list_clip);
             let wheel = egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, direction),
@@ -920,10 +958,10 @@ pub(crate) fn choose_combo_option(
             let after = frame(
                 ctx,
                 app,
-                vec![egui::Event::PointerMoved(anchor), wheel],
+                vec![egui::Event::PointerMoved(wheel_at), wheel],
                 egui::Modifiers::NONE,
             );
-            if witness(&after) == before {
+            if witness(&after, list_clip) == before {
                 stills += 1;
             } else {
                 stills = 0;
