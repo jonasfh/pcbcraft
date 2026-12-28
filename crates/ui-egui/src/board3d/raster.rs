@@ -568,7 +568,7 @@ impl ShadeBand<'_> {
             let id0 = self.ids[first];
             if (uniform || self.ss == 1)
                 && id0 != 0
-                && let Some((pid, pfl, px)) = flat
+                && let Some((pid, pfl, px)) = *flat
                 && pid == id0
                 && pfl == self.flags[first]
                 && self.shadow[y * self.w + x] == 0
