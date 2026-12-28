@@ -15,7 +15,7 @@
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`place_local`)
 //! - crates/io/src/migrate.rs (calls this once)
-use pcbcraft_doc::{ArtShape, Footprint, Id, Project};
+use pcbcraft_doc::{ArtShape, CutoutShape, Footprint, Id, Project};
 use pcbcraft_geom::Point;
 
 const TOLERANCE: f64 = 1e-6;
@@ -145,7 +145,15 @@ fn mirror_board(project: &mut Project) {
         zone.outline.iter_mut().for_each(flip);
         zone.cutouts.iter_mut().flatten().for_each(flip);
     }
-    board.cutouts.iter_mut().for_each(|c| flip(&mut c.center));
+    for cutout in &mut board.cutouts {
+        match &mut cutout.shape {
+            CutoutShape::Circle { center, .. } => flip(center),
+            CutoutShape::Path { points, arcs } => {
+                points.iter_mut().for_each(flip);
+                arcs.iter_mut().flatten().for_each(flip);
+            }
+        }
+    }
     for text in &mut board.texts {
         flip(&mut text.position);
         text.rotation = normal(-text.rotation);
