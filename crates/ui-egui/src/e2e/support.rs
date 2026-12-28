@@ -326,7 +326,7 @@ pub(crate) fn scrolled_to_exact_at(
     needle: &str,
     x: f32,
 ) -> Result<bool, String> {
-    scroll_panel_until_text(ctx, app, needle, x, |label| label == needle)
+    scroll_panel_until_text(ctx, app, x, |label| label == needle)
 }
 
 /// Scroll one panel until `needle` appears as a substring in visible text.
@@ -339,13 +339,12 @@ pub(crate) fn scrolled_to_at(
     needle: &str,
     x: f32,
 ) -> Result<bool, String> {
-    scroll_panel_until_text(ctx, app, needle, x, |label| label.contains(needle))
+    scroll_panel_until_text(ctx, app, x, |label| label.contains(needle))
 }
 
 fn scroll_panel_until_text(
     ctx: &egui::Context,
     app: &mut App,
-    needle: &str,
     x: f32,
     matches: impl Fn(&str) -> bool,
 ) -> Result<bool, String> {
