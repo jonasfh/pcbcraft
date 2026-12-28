@@ -223,6 +223,7 @@ impl App {
             self.dock.series.open = None;
         } else {
             self.dock.inductor.close();
+            self.dock.led_tvs.close();
             self.dock.network.close();
             self.dock.series.start(id);
         }

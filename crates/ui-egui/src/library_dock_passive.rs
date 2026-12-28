@@ -219,6 +219,7 @@ impl App {
             self.dock.passive.open = None;
         } else {
             self.dock.inductor.close();
+            self.dock.led_tvs.close();
             self.dock.network.close();
             self.dock.passive.start(kind);
         }

@@ -150,6 +150,7 @@ impl App {
             self.dock.passive.close();
             self.dock.series.close();
             self.dock.network.close();
+            self.dock.led_tvs.close();
             self.dock.inductor.start();
         }
     }

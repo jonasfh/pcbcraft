@@ -19,6 +19,7 @@ use crate::library_builtin;
 use crate::library_dock_series::SeriesRow;
 use crate::library_workspace::Active;
 use crate::targets::TapLink;
+use pcbcraft_library::led_tvs_generator::LedTvsKind;
 use pcbcraft_library::passive_series::PassiveKind;
 use pcbcraft_library::sources::PartResult;
 use pcbcraft_library::{FootprintDefinition, SymbolDefinition};
@@ -132,6 +133,8 @@ pub(crate) struct Dock {
     pub(crate) passive: crate::library_dock_passive::PassiveState,
     /// The chip inductor generator being configured, if any.
     pub(crate) inductor: crate::library_dock_inductor::InductorState,
+    /// The LED or TVS generator being configured, if any.
+    pub(crate) led_tvs: crate::library_dock_led_tvs::LedTvsState,
     /// Resistor network and bridge rectifier generators.
     pub(crate) network: crate::library_dock_network::NetworkDockState,
     /// Frames left in which the row whose form was just opened scrolls to the top.
@@ -237,6 +240,7 @@ impl Default for Dock {
             series: Default::default(),
             passive: Default::default(),
             inductor: Default::default(),
+            led_tvs: Default::default(),
             network: Default::default(),
             reveal: 0,
             drop: Default::default(),
@@ -310,6 +314,7 @@ enum Entry {
     Series(SeriesRow),
     Generator(PassiveKind),
     InductorGenerator,
+    LedTvsGenerator(LedTvsKind),
     ResistorNetworkGenerator,
     BridgeGenerator,
 }
@@ -323,6 +328,8 @@ impl Entry {
             Entry::Generator(PassiveKind::Resistor) => "generator/resistor".into(),
             Entry::Generator(PassiveKind::Capacitor) => "generator/capacitor".into(),
             Entry::InductorGenerator => "generator/inductor".into(),
+            Entry::LedTvsGenerator(LedTvsKind::Led) => "generator/led".into(),
+            Entry::LedTvsGenerator(LedTvsKind::Tvs) => "generator/tvs".into(),
             Entry::ResistorNetworkGenerator => "generator/resistor-network".into(),
             Entry::BridgeGenerator => "generator/bridge".into(),
         }
@@ -334,6 +341,7 @@ impl Entry {
             Entry::Series(_)
             | Entry::Generator(_)
             | Entry::InductorGenerator
+            | Entry::LedTvsGenerator(_)
             | Entry::ResistorNetworkGenerator
             | Entry::BridgeGenerator => true,
         }
@@ -382,6 +390,21 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
             }
             Entry::InductorGenerator => {
                 let name = t!("library.dock.inductor.row");
+                found_for(
+                    &CardFacts {
+                        source: ListingSource::Generated,
+                        source_id: "generator",
+                        source_ref: &name,
+                        mpn: &name,
+                        manufacturer: "",
+                        description: "",
+                        package: "",
+                    },
+                    None,
+                )
+            }
+            Entry::LedTvsGenerator(kind) => {
+                let (name, ..) = led_tvs_words(*kind);
                 found_for(
                     &CardFacts {
                         source: ListingSource::Generated,
@@ -612,6 +635,23 @@ fn generator_words(kind: PassiveKind) -> (String, String, String, &'static str) 
     }
 }
 
+fn led_tvs_words(kind: LedTvsKind) -> (String, String, String, &'static str) {
+    match kind {
+        LedTvsKind::Led => (
+            t!("library.dock.led_tvs.led.row"),
+            t!("library.dock.led_tvs.led.row.tip"),
+            t!("library.dock.led_tvs.led.summary"),
+            "circle",
+        ),
+        LedTvsKind::Tvs => (
+            t!("library.dock.led_tvs.tvs.row"),
+            t!("library.dock.led_tvs.tvs.row.tip"),
+            t!("library.dock.led_tvs.tvs.summary"),
+            "omega",
+        ),
+    }
+}
+
 fn card_has_footprint(card: &Card) -> bool {
     match card {
         Card::BuiltIn(..) | Card::Online(..) => true,
@@ -795,6 +835,7 @@ impl App {
             Entry::Series(row) => self.dock.series.is_open(&row.id),
             Entry::Generator(kind) => self.dock.passive.is_open(*kind),
             Entry::InductorGenerator => self.dock.inductor.is_open(),
+            Entry::LedTvsGenerator(kind) => self.dock.led_tvs.is_open(*kind),
             Entry::ResistorNetworkGenerator => self.dock.network.resistor.is_open(),
             Entry::BridgeGenerator => self.dock.network.bridge.is_open(),
             Entry::Part(_) => false,
@@ -808,6 +849,7 @@ impl App {
                 Entry::Series(row) => self.dock_series_panel(ui, &row.id),
                 Entry::Generator(kind) => self.dock_passive_panel(ui, *kind),
                 Entry::InductorGenerator => self.dock_inductor_panel(ui),
+                Entry::LedTvsGenerator(kind) => self.dock_led_tvs_panel(ui, *kind),
                 Entry::ResistorNetworkGenerator => self.dock_resistor_network_panel(ui),
                 Entry::BridgeGenerator => self.dock_bridge_panel(ui),
                 Entry::Part(_) => {}
@@ -960,6 +1002,11 @@ impl App {
             if self.dock_inductor_wanted(query) {
                 cards.push(Entry::InductorGenerator);
             }
+            cards.extend(
+                self.dock_led_tvs_wanted(query)
+                    .into_iter()
+                    .map(Entry::LedTvsGenerator),
+            );
             for card in self.dock_network_wanted(query) {
                 cards.push(match card {
                     crate::library_dock_network::NetworkCard::ResistorNetwork => {
@@ -1404,6 +1451,7 @@ impl App {
                 Entry::Series(_)
                 | Entry::Generator(_)
                 | Entry::InductorGenerator
+                | Entry::LedTvsGenerator(_)
                 | Entry::ResistorNetworkGenerator
                 | Entry::BridgeGenerator => self.dock_form_card(ui, entry),
             }
@@ -1451,6 +1499,19 @@ impl App {
                 "omega",
                 self.dock.inductor.is_open(),
             ),
+            Entry::LedTvsGenerator(kind) => {
+                let (name, tip, summary, icon) = led_tvs_words(*kind);
+                (
+                    name.clone(),
+                    tip,
+                    name,
+                    summary,
+                    t!("library.dock.note.built_in"),
+                    String::new(),
+                    icon,
+                    self.dock.led_tvs.is_open(*kind),
+                )
+            }
             Entry::ResistorNetworkGenerator => (
                 t!("library.dock.network.row"),
                 t!("library.dock.network.row.tip"),
@@ -1521,6 +1582,7 @@ impl App {
                 Entry::Series(row) => self.dock_series_toggle(&row.id),
                 Entry::Generator(kind) => self.dock_passive_toggle(*kind),
                 Entry::InductorGenerator => self.dock_inductor_toggle(),
+                Entry::LedTvsGenerator(kind) => self.dock_led_tvs_toggle(*kind),
                 Entry::ResistorNetworkGenerator => self.dock_resistor_network_toggle(),
                 Entry::BridgeGenerator => self.dock_bridge_toggle(),
                 Entry::Part(_) => {}

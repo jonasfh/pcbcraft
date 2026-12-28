@@ -939,6 +939,7 @@ mod pin_graphical_tests {
 pub mod bridge_generator;
 pub mod bridge_pinout;
 pub mod inductor_generator;
+pub mod led_tvs_generator;
 pub mod passive_generator;
 pub mod passive_series;
 pub mod resistor_network_generator;
@@ -953,6 +954,11 @@ pub use bridge_pinout::{
 };
 pub use inductor_generator::{
     GeneratedInductor, INDUCTOR_PINOUTS, InductorPinout, generate_inductor,
+};
+pub use led_tvs_generator::{
+    GeneratedLedTvs, LED_PACKAGES, LedTvsKind, POLAR_PINOUTS, PolarPinout, SYMMETRIC_PINOUT,
+    TVS_PACKAGES, TvsTopology, generate_led, generate_tvs, offered_pinouts, pinout_by_id,
+    pins_match_pads,
 };
 pub use passive_generator::{GeneratedPassive, generate_passive};
 pub use resistor_network_generator::{

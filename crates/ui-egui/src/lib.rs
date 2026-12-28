@@ -70,6 +70,7 @@ mod library_builtin;
 mod library_collection_file;
 mod library_dock;
 mod library_dock_inductor;
+mod library_dock_led_tvs;
 mod library_dock_network;
 mod library_dock_passive;
 mod library_dock_series;
