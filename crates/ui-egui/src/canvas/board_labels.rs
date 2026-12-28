@@ -219,6 +219,8 @@ fn reference_candidates<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
         n + Vec2::new(dx, -dy),
         n - Vec2::new(dx, dy * 2.0),
         n + Vec2::new(dx, -dy * 2.0),
+        n - Vec2::new(dx, -dy),
+        n + Vec2::new(dx, dy),
     ]
 }
 
@@ -897,7 +899,7 @@ mod tests {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
         let line = 100.0_f32;
-        let second_ref_y = line + gap * 3.0;
+        let second_ref_x = 130.0_f32;
         let drafts = vec![
             PartLabelDraft {
                 footprint_id: 1,
@@ -905,7 +907,7 @@ mod tests {
                 reference: "R1".into(),
                 value: "VAL".into(),
                 ref_natural: Pos2::new(50.0, line - gap),
-                val_natural: Pos2::new(50.0, second_ref_y),
+                val_natural: Pos2::new(second_ref_x, line - gap),
                 own_body: Rect::NOTHING,
             },
             PartLabelDraft {
@@ -913,8 +915,8 @@ mod tests {
                 mount_side: SIDE,
                 reference: "R2".into(),
                 value: "2k".into(),
-                ref_natural: Pos2::new(50.0, second_ref_y),
-                val_natural: Pos2::new(50.0, line + gap * 5.0),
+                ref_natural: Pos2::new(second_ref_x, line - gap),
+                val_natural: Pos2::new(second_ref_x, line + gap * 3.0),
                 own_body: Rect::NOTHING,
             },
         ];
@@ -990,21 +992,64 @@ mod tests {
     fn blocked_reference_hides_instead_of_overlapping() -> Result<(), String> {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
-        let pad_below = Rect::from_min_max(Pos2::new(-500.0, 160.0), Pos2::new(500.0, 500.0));
-        let drafts: Vec<_> = (1u64..=11)
+        let ref_natural = Pos2::new(50.0, 100.0 - gap);
+        let mut measured = |body: &str, slot: LabelSlot, role: TextRole| {
+            ctx.fonts_mut(|fonts| {
+                let galley = fonts.layout_no_wrap(
+                    body.to_owned(),
+                    role_font(role, 10.0),
+                    egui::Color32::PLACEHOLDER,
+                );
+                slot.align
+                    .anchor_size(slot.at, galley.size())
+                    .expand(LABEL_CLEARANCE_PAD_PX)
+            })
+        };
+        let pad_block = Rect::from_min_max(Pos2::new(-500.0, 95.0), Pos2::new(500.0, 500.0));
+        let natural_rect =
+            measured("R0", ref_slot(ref_natural), TextRole::BoardReference);
+        assert!(
+            natural_rect.intersects(pad_block),
+            "the pad must cover the natural reference slot before layout: {:?} on {:?}",
+            natural_rect,
+            pad_block
+        );
+        for at in reference_candidates(
+            &PartLabelDraft {
+                footprint_id: 0,
+                mount_side: SIDE,
+                reference: "R0".into(),
+                value: String::new(),
+                ref_natural,
+                val_natural: Pos2::new(50.0, 100.0 + gap),
+                own_body: Rect::NOTHING,
+            },
+            &mut measured,
+        ) {
+            if at.y + 0.01 >= ref_natural.y {
+                let rect = measured("R0", ref_slot(at), TextRole::BoardReference);
+                assert!(
+                    rect.intersects(pad_block),
+                    "every downward or natural candidate must start on the pad before layout: {:?} on {:?}",
+                    rect,
+                    pad_block
+                );
+            }
+        }
+        let drafts: Vec<_> = (1u64..=8)
             .map(|id| draft(id, &format!("R{id}"), "", 50.0, gap, Rect::NOTHING))
             .collect();
-        let footprint_pads = pads(&[(1, vec![pad_rect(pad_below)])]);
+        let footprint_pads = pads(&[(1, vec![pad_rect(pad_block)])]);
         let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
-        for (index, plan) in plans.iter().enumerate().take(10) {
+        for (index, plan) in plans.iter().enumerate().take(6) {
             plan.reference.ok_or_else(|| {
-                format!("reference R{} paints before every slot is taken", index + 1)
+                format!("reference R{} paints before every upward slot is taken", index + 1)
             })?;
         }
         assert!(
-            plans[10].reference.is_none(),
-            "the eleventh stacked reference hides when every candidate is blocked: {:?}",
-            plans[10]
+            plans[6].reference.is_none(),
+            "the seventh stacked reference hides when only six upward slots stay clear: {:?}",
+            plans[6]
         );
         Ok(())
     }
