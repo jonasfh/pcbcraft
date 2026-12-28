@@ -158,12 +158,10 @@ fn recovery_shares_page_storage_with_index(
             storage_weight(raw_len) as usize
         }
     })?;
-    Ok(
-        recovery_chars
-            .saturating_add(cache_chars)
-            .saturating_add(SLACK)
-            <= PAGE_STORAGE_SHARED_BUDGET_CHARS,
-    )
+    Ok(recovery_chars
+        .saturating_add(cache_chars)
+        .saturating_add(SLACK)
+        <= PAGE_STORAGE_SHARED_BUDGET_CHARS)
 }
 
 fn evict_one_lru_index_row(index: &mut Vec<CacheRecord>) -> Option<String> {
@@ -212,17 +210,18 @@ pub fn recovery_shares_page_storage_with_cache(recovery_chars: usize) -> bool {
 
 /// Drop least-recently-used cache entries until recovery fits beside them in page storage.
 ///
-/// Design recovery takes priority over cached PDFs. When recovery cannot share the budget
-/// with cache slack, the whole cache is cleared so recovery can use the full estimate. When
-/// recovery fits alone but not with the current cache, eviction then a full clear if needed
-/// lets the recovery write succeed.
+/// Design recovery takes priority over cached PDFs when recovery can share the budget estimate
+/// with cache slack. When recovery is already too large to fit even with an empty cache, the
+/// cache is left alone because clearing it cannot help the recovery write. When recovery fits
+/// alone but not with the current cache, eviction then a full clear if needed lets recovery
+/// succeed.
 pub fn yield_for_recovery(
     store: &mut dyn StringStore,
     recovery_chars: usize,
 ) -> Result<(), BrowserCacheError> {
     const SLACK: usize = 250_000;
     if !recovery_shares_page_storage_with_cache(recovery_chars) {
-        return clear_all(store);
+        return Ok(());
     }
     while recovery_chars
         .saturating_add(datasheet_storage_weight(store)?)
@@ -483,6 +482,33 @@ mod tests {
     struct RefuseIndexWriteStore {
         inner: MapStore,
         index_writes: usize,
+    }
+
+    struct RefuseIndexWriteAfterEvictionStore {
+        inner: MapStore,
+        index_writes: usize,
+    }
+
+    /// Contract: crates/datasheet/src/browser_cache.rs
+    impl StringStore for RefuseIndexWriteAfterEvictionStore {
+        fn get(&self, key: &str) -> Result<Option<String>, PageStoreError> {
+            self.inner.get(key)
+        }
+        fn set(&mut self, key: &str, value: &str) -> Result<(), PageStoreError> {
+            if key == INDEX_KEY {
+                self.index_writes += 1;
+                if self.index_writes == 3 {
+                    return Err(PageStoreError::Message("page storage is full".into()));
+                }
+            }
+            self.inner.set(key, value)
+        }
+        fn remove(&mut self, key: &str) -> Result<(), PageStoreError> {
+            self.inner.remove(key)
+        }
+        fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, PageStoreError> {
+            self.inner.keys_with_prefix(prefix)
+        }
     }
 
     /// Contract: crates/datasheet/src/browser_cache.rs
@@ -1005,6 +1031,7 @@ mod tests {
             .sum()
     }
 
+    /// Contract: crates/datasheet/src/browser_cache.rs
     impl StringStore for CharBudgetStore {
         fn get(&self, key: &str) -> Result<Option<String>, PageStoreError> {
             self.inner.get(key)
@@ -1026,7 +1053,7 @@ mod tests {
     }
 
     #[test]
-    fn yielding_for_recovery_clears_the_cache_when_recovery_cannot_share() -> Result<(), String> {
+    fn yielding_for_recovery_keeps_the_cache_when_recovery_cannot_share() -> Result<(), String> {
         let mut store = MapStore(BTreeMap::new());
         let url = "https://example.com/part.pdf";
         store_pdf(
@@ -1039,14 +1066,14 @@ mod tests {
         let recovery_chars = PAGE_STORAGE_SHARED_BUDGET_CHARS;
         yield_for_recovery(&mut store, recovery_chars)?;
         assert!(
-            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_none(),
-            "yield should clear cached PDFs when recovery cannot share page storage with cache"
+            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_some(),
+            "yield should keep cached PDFs when recovery cannot share page storage even with an empty cache"
         );
         Ok(())
     }
 
     #[test]
-    fn yielding_for_recovery_clears_the_cache_when_recovery_leaves_no_slack_beside_budget()
+    fn yielding_for_recovery_keeps_the_cache_when_recovery_leaves_no_slack_beside_budget()
     -> Result<(), String> {
         let mut store = MapStore(BTreeMap::new());
         let url = "https://example.com/part.pdf";
@@ -1063,8 +1090,8 @@ mod tests {
             .saturating_add(1);
         yield_for_recovery(&mut store, recovery_chars)?;
         assert!(
-            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_none(),
-            "yield should clear cached PDFs when recovery leaves no slack beside the budget"
+            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_some(),
+            "yield should keep cached PDFs when recovery alone cannot fit beside the budget slack"
         );
         Ok(())
     }
@@ -1109,6 +1136,8 @@ mod tests {
         };
         let url_a = "https://example.com/a.pdf";
         let url_b = "https://example.com/b.pdf";
+        let bytes_b = crate::fixture_pdf::padded_one_page(8192);
+        let digest_b = gate::sha256_hex(&bytes_b);
         store_pdf(
             &mut store,
             sample_pdf(),
@@ -1119,7 +1148,7 @@ mod tests {
         assert!(
             store_pdf(
                 &mut store,
-                crate::fixture_pdf::padded_one_page(8192),
+                bytes_b,
                 Some(url_b.to_owned()),
                 "2026-01-02T00:00:00Z",
                 0,
@@ -1132,6 +1161,58 @@ mod tests {
         assert!(
             load_by_url(&mut store.inner, url_b, "2026-01-03T00:00:00Z")?.is_none(),
             "the second file must not remain indexed when the index write failed"
+        );
+        assert!(
+            store.inner.get(&bytes_key(&digest_b))?.is_none(),
+            "a rolled-back blob key must not remain in page storage when the index write failed"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_index_write_after_eviction_restores_evicted_blobs() -> Result<(), String> {
+        let mut store = RefuseIndexWriteAfterEvictionStore {
+            inner: MapStore(BTreeMap::new()),
+            index_writes: 0,
+        };
+        let raw_each = 1024 * 1024;
+        let url_a = "https://example.com/a.pdf";
+        let url_b = "https://example.com/b.pdf";
+        let url_c = "https://example.com/c.pdf";
+        store_pdf(
+            &mut store,
+            crate::fixture_pdf::padded_one_page_labeled(raw_each, "a"),
+            Some(url_a.to_owned()),
+            "2026-01-01T00:00:00Z",
+            0,
+        )?;
+        store_pdf(
+            &mut store,
+            crate::fixture_pdf::padded_one_page_labeled(raw_each, "b"),
+            Some(url_b.to_owned()),
+            "2026-01-02T00:00:00Z",
+            0,
+        )?;
+        load_by_url(&mut store, url_a, "2026-01-03T00:00:00Z")?
+            .ok_or("touch the first entry before forcing eviction")?;
+        assert!(
+            store_pdf(
+                &mut store,
+                crate::fixture_pdf::padded_one_page_labeled(raw_each, "c"),
+                Some(url_c.to_owned()),
+                "2026-01-04T00:00:00Z",
+                0,
+            )
+            .is_err(),
+            "the third index write should fail once eviction made room"
+        );
+        load_by_url(&mut store.inner, url_a, "2026-01-05T00:00:00Z")?
+            .ok_or("eviction rollback should keep the touched entry")?;
+        load_by_url(&mut store.inner, url_b, "2026-01-05T00:00:00Z")?
+            .ok_or("eviction rollback should restore the evicted entry")?;
+        assert!(
+            load_by_url(&mut store.inner, url_c, "2026-01-05T00:00:00Z")?.is_none(),
+            "the failed store must not leave the third link indexed"
         );
         Ok(())
     }

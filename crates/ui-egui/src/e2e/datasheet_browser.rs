@@ -4,6 +4,7 @@ use super::super::browser::{
     clear_test_page_store, load_by_digest, load_by_url, store_pdf, test_datasheet_cache_keys,
     use_test_page_store,
 };
+use super::super::library_workspace::Page;
 use super::super::*;
 use super::support::{WORKER_ANSWER_LIMIT, frame, waits_for_text};
 use super::workbench::centre_of;
@@ -286,7 +287,7 @@ fn a_spaced_url_drop_opens_the_pdf_without_caching() -> Result<(), String> {
 }
 
 #[test]
-fn a_pdf_dropped_after_leaving_the_reader_is_not_attached() -> Result<(), String> {
+fn a_pdf_dropped_after_leaving_the_library_reader_is_not_attached() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/maker.pdf";
@@ -294,21 +295,73 @@ fn a_pdf_dropped_after_leaving_the_reader_is_not_attached() -> Result<(), String
         .map_err(|e| format!("read fixture pdf: {e}"))?;
     app.open_datasheet(&ctx, url.to_owned());
     assert!(
-        app.datasheet.link_out_url().is_some(),
-        "link-out should be active before leaving the datasheet page"
+        app.library_link_out_on_screen(),
+        "link-out attach should be allowed before leaving the reader"
     );
     app.library.editor.mode = 0;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        app.datasheet.link_out_url().is_none(),
-        "leaving the datasheet page should suspend link-out attach"
+        !app.library_link_out_on_screen(),
+        "leaving the library reader should stop link-out attach"
     );
-    app.library.editor.mode = 1;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.webfs_open_bytes("maker.pdf", &bytes, &ctx);
     assert!(
         map_cache_err(load_by_url(url))?.is_none(),
-        "a PDF dropped after link-out attach was suspended should not cache under the old link"
+        "a PDF dropped after the library reader closes should not cache under the old link"
+    );
+    clear_test_page_store();
+    Ok(())
+}
+
+#[test]
+fn a_pdf_dropped_after_switching_to_schematic_is_not_attached() -> Result<(), String> {
+    let (ctx, mut app) = browser_app();
+    use_test_page_store(BTreeMap::new());
+    let url = "https://example.com/maker.pdf";
+    let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
+        .map_err(|e| format!("read fixture pdf: {e}"))?;
+    app.open_datasheet(&ctx, url.to_owned());
+    assert!(
+        app.library_link_out_on_screen(),
+        "link-out attach should be allowed on the library tab"
+    );
+    app.change_tab(Tab::Schematic);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        !app.library_link_out_on_screen(),
+        "switching to schematic should stop link-out attach"
+    );
+    app.webfs_open_bytes("maker.pdf", &bytes, &ctx);
+    assert!(
+        map_cache_err(load_by_url(url))?.is_none(),
+        "a PDF dropped on another tab should not attach to a blocked link behind the library tab"
+    );
+    clear_test_page_store();
+    Ok(())
+}
+
+#[test]
+fn a_pdf_dropped_after_switching_library_page_is_not_attached() -> Result<(), String> {
+    let (ctx, mut app) = browser_app();
+    use_test_page_store(BTreeMap::new());
+    let url = "https://example.com/maker.pdf";
+    let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
+        .map_err(|e| format!("read fixture pdf: {e}"))?;
+    app.open_datasheet(&ctx, url.to_owned());
+    assert!(
+        app.library_link_out_on_screen(),
+        "link-out attach should be allowed on the collections reader"
+    );
+    app.libws.page = Page::Overview;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        !app.library_link_out_on_screen(),
+        "switching library page should stop link-out attach"
+    );
+    app.webfs_open_bytes("maker.pdf", &bytes, &ctx);
+    assert!(
+        map_cache_err(load_by_url(url))?.is_none(),
+        "a PDF dropped after leaving collections should not cache under the old link"
     );
     clear_test_page_store();
     Ok(())
