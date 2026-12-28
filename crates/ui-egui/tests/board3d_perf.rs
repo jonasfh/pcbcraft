@@ -24,7 +24,7 @@ fn assert_render_within_baseline(
     basis: &pcbcraft_ui_egui::board3d::BenchBasis,
     band_threads: usize,
     label: &str,
-) -> Result<(), String> {
+) -> Result<u64, String> {
     let start = pcbcraft_clock::instant_now();
     let _ = pcbcraft_ui_egui::board3d::bench_render(mesh, basis, 800, 600, band_threads);
     let elapsed = start.elapsed().as_millis() as u64;
@@ -35,22 +35,25 @@ fn assert_render_within_baseline(
             "{label} took {elapsed} ms, above the {limit} ms gate (baseline {BASELINE_MS} ms + 30%)"
         ));
     }
-    Ok(())
+    Ok(elapsed)
 }
 
 #[test]
 fn six_hundred_parts_render_stays_within_the_baseline() -> Result<(), String> {
     let mesh = six_hundred_part_mesh()?;
     let basis = bench_camera();
-    assert_render_within_baseline(&mesh, &basis, 1, "single-threaded 3D render")?;
+    let single_ms = assert_render_within_baseline(&mesh, &basis, 1, "single-threaded 3D render")?;
     #[cfg(not(target_arch = "wasm32"))]
     {
         let start = pcbcraft_clock::instant_now();
         let _ = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 800, 600, 0);
-        let elapsed = start.elapsed().as_millis();
-        println!(
-            "default-thread 3D render: {elapsed} ms (informational; only the single-thread run is gated)"
-        );
+        let default_ms = start.elapsed().as_millis() as u64;
+        println!("default-thread 3D render: {default_ms} ms (must not be slower than single-thread)");
+        if default_ms > single_ms {
+            return Err(format!(
+                "default-thread render took {default_ms} ms, slower than single-thread {single_ms} ms; parallel bands should not regress wall time on this bench"
+            ));
+        }
     }
     Ok(())
 }
