@@ -228,7 +228,7 @@ impl ViewerState {
         self.textures
             .get(&page)
             .and_then(|slot| slot.as_ref())
-            .map(|handle| handle.id().to_string())
+            .map(|handle| format!("{:?}", handle.id()))
     }
 
     /// Show another page and drop the text selection.

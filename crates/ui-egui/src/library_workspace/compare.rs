@@ -99,6 +99,10 @@ impl Compare3dSlots {
     }
 
     /// Draw one matched-scale 3D preview after refreshing the slot for `part_key`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "preview paint needs project, theme colours and layout size at the call site"
+    )]
     pub(crate) fn paint_matched_viewport(
         &mut self,
         part_key: &str,
