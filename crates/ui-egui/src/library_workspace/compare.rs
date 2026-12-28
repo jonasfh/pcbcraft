@@ -45,14 +45,14 @@ impl Compare3dSlots {
         self.span_ratio.remove(part_key);
     }
 
-    /// View and revision for one compared part at matched physical scale.
+    /// Refresh the matched-scale preview slot for one part and return its revision.
     fn prepare(
         &mut self,
         part_key: &str,
         footprint_key: &str,
         span_ratio: f64,
         config: &pcbcraft_engine::user_config::UserConfig,
-    ) -> (&mut board3d::View3d, u64) {
+    ) -> u64 {
         let part_key = part_key.to_owned();
         let footprint_changed = self
             .footprint_keys
@@ -84,17 +84,15 @@ impl Compare3dSlots {
             view.dist = base * span_ratio;
             self.span_ratio.insert(part_key.clone(), span_ratio);
         }
-        let rev = self.revisions.get(&part_key).copied().unwrap_or(1);
-        let view = self.view_for_part(&part_key);
-        (view, rev)
+        self.revisions.get(&part_key).copied().unwrap_or(1)
     }
 
-    /// The view for an open part after [`Self::prepare`] seeds the map.
+    /// The preview view for one part after [`Self::prepare`].
     #[expect(
         clippy::expect_used,
         reason = "prepare inserts a view before every call"
     )]
-    fn view_for_part(&mut self, part_key: &str) -> &mut board3d::View3d {
+    fn view_mut(&mut self, part_key: &str) -> &mut board3d::View3d {
         self.views
             .get_mut(part_key)
             .expect("compare preview view exists after prepare")
@@ -239,12 +237,12 @@ impl App {
                             let span_ratio = f64::from(scale / span.max(0.1));
                             let config = self.user_config();
                             let bg = self.surface();
-                            let (view, rev) = self.libws.compare_3d.prepare(
-                                &card.key(),
-                                &fp_key,
-                                span_ratio,
-                                &config,
-                            );
+                            let part_key = card.key();
+                            let rev = self
+                                .libws
+                                .compare_3d
+                                .prepare(&part_key, &fp_key, span_ratio, &config);
+                            let view = self.libws.compare_3d.view_mut(&part_key);
                             let mut env = board3d::Env {
                                 project: &project,
                                 revision: rev,
