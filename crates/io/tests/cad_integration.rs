@@ -536,3 +536,91 @@ fn a_newcomer_replaces_model_with_cad_part() -> Check {
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_reexporting_companion_keeps_alignment() -> Check {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut session = pcbcraft_engine::Session::default();
+    let mut def = resistor_footprint();
+    def.name = "R_keep".into();
+    def.validate().map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.upsert",
+            serde_json::json!({"definition": def}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let directory = dir.path().to_str().ok_or("dir")?;
+    let base_name = "R_keep_pkg";
+    let first = session
+        .execute(
+            "library.footprint.export_companion_cad",
+            serde_json::json!({
+                "name": "R_keep",
+                "directory": directory,
+                "base_name": base_name,
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let project_path = first
+        .pointer("/result/path")
+        .and_then(Value::as_str)
+        .ok_or("export path")?;
+    let attached = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "R_keep")
+        .and_then(|f| f.model.as_ref())
+        .ok_or("model attached")?;
+    let want_offset = [1.0, -2.0, 0.5];
+    let want_scale = [1.0, 1.0, 1.0];
+    let want_rotate = [0.0, 0.0, 30.0];
+    session
+        .execute(
+            "library.footprint.set_model",
+            serde_json::json!({
+                "name": "R_keep",
+                "path": project_path,
+                "offset": want_offset,
+                "scale": want_scale,
+                "rotate": want_rotate,
+                "body_id": attached.body_id,
+                "cad_part": attached.cad_part,
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.export_companion_cad",
+            serde_json::json!({
+                "name": "R_keep",
+                "directory": directory,
+                "base_name": base_name,
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let stored = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "R_keep")
+        .and_then(|f| f.model.as_ref())
+        .ok_or("model still attached")?;
+    assert_eq!(
+        stored.offset, want_offset,
+        "re-export keeps companion offset"
+    );
+    assert_eq!(stored.scale, want_scale, "re-export keeps companion scale");
+    assert_eq!(
+        stored.rotate, want_rotate,
+        "re-export keeps companion rotation"
+    );
+    Ok(())
+}
