@@ -71,6 +71,10 @@ impl WasmHost {
                 .and_then(|transfer| transfer.files())
                 .and_then(|list| list.get(0))
             {
+                let name = file.name();
+                if name.to_ascii_lowercase().ends_with(".pdf") {
+                    return;
+                }
                 read_into_pending(&file);
             }
         }) as Box<dyn FnMut(_)>);

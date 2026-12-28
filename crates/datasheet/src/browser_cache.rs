@@ -133,12 +133,16 @@ fn evict_one_lru(store: &mut dyn StringStore) -> Result<bool, String> {
 }
 
 /// Drop least-recently-used cache entries until recovery fits beside them in page storage.
+///
+/// When recovery alone leaves no room beside the slack allowance, the whole cache is
+/// cleared so the design recovery write is not blocked by PDFs that cannot help it fit.
 pub fn yield_for_recovery(
     store: &mut dyn StringStore,
     recovery_chars: usize,
 ) -> Result<(), String> {
     const SLACK: usize = 250_000;
     if recovery_chars.saturating_add(SLACK) > PAGE_STORAGE_SHARED_BUDGET_CHARS {
+        clear_all(store)?;
         return Ok(());
     }
     while recovery_chars
@@ -801,7 +805,7 @@ mod tests {
     }
 
     #[test]
-    fn yielding_for_recovery_keeps_the_cache_when_recovery_cannot_fit() -> Result<(), String> {
+    fn yielding_for_recovery_clears_the_cache_when_recovery_cannot_fit() -> Result<(), String> {
         let mut store = MapStore(BTreeMap::new());
         let url = "https://example.com/part.pdf";
         store_pdf(
@@ -813,8 +817,31 @@ mod tests {
         let recovery_chars = PAGE_STORAGE_SHARED_BUDGET_CHARS;
         yield_for_recovery(&mut store, recovery_chars)?;
         assert!(
-            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_some(),
-            "yield should not wipe the cache when eviction cannot make recovery fit"
+            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_none(),
+            "yield should clear cached PDFs when recovery cannot share page storage"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn yielding_for_recovery_clears_the_cache_when_recovery_is_just_over_the_fit_threshold(
+    ) -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let url = "https://example.com/part.pdf";
+        store_pdf(
+            &mut store,
+            sample_pdf(),
+            Some(url.to_owned()),
+            "2026-01-01T00:00:00Z",
+        )?;
+        const SLACK: usize = 250_000;
+        let recovery_chars = PAGE_STORAGE_SHARED_BUDGET_CHARS
+            .saturating_sub(SLACK)
+            .saturating_add(1);
+        yield_for_recovery(&mut store, recovery_chars)?;
+        assert!(
+            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_none(),
+            "yield should clear cached PDFs when recovery leaves no slack beside the budget"
         );
         Ok(())
     }

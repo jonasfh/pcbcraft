@@ -105,6 +105,7 @@ impl State {
 
     /// Show a dropped PDF in the library reader when it could not be cached.
     pub(crate) fn open_attached_bytes(&mut self, source: &str, bytes: &[u8]) -> Result<(), String> {
+        gate::validate_pdf_bytes(bytes)?;
         self.open = true;
         self.source = source.to_owned();
         self.saved_in_page_storage = false;

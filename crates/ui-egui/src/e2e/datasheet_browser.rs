@@ -337,6 +337,27 @@ fn an_oversize_attach_still_opens_in_the_library_reader() -> Result<(), String> 
 }
 
 #[test]
+fn a_drop_over_the_pdf_byte_limit_is_not_opened() -> Result<(), String> {
+    let (ctx, mut app) = browser_app();
+    use_test_page_store(BTreeMap::new());
+    let url = "https://example.com/maker.pdf";
+    let mut bytes = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n".to_vec();
+    bytes.resize(gate::MAX_PDF_BYTES + 1, 0);
+    app.open_datasheet(&ctx, url.to_owned());
+    app.webfs_open_bytes("huge.pdf", &bytes, &ctx);
+    assert!(
+        load_by_url(url)?.is_none(),
+        "a PDF over the byte limit should not be cached"
+    );
+    assert!(
+        !app.datasheet.has_document(),
+        "a PDF over the byte limit should not open in the library reader"
+    );
+    clear_test_page_store();
+    Ok(())
+}
+
+#[test]
 fn a_pdf_dropped_on_the_home_screen_is_not_attached() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());
