@@ -239,6 +239,32 @@ fn reference_clear_of_footprint_pads(
     Ok(pads.iter().all(|pad| !label.intersects(*pad)))
 }
 
+fn value_clear_of_footprint_pads(
+    app: &App,
+    output: &egui::FullOutput,
+    footprint: &pcbcraft_doc::Footprint,
+    value: &str,
+) -> Result<bool, String> {
+    let label = board_text_rect(app, output, value)
+        .ok_or_else(|| format!("the value {value} is not painted"))?;
+    let pads = footprint_pad_screen_bounds(app, footprint);
+    Ok(pads.iter().all(|pad| !label.intersects(*pad)))
+}
+
+fn footprint_screen_obstacles_off_canvas(
+    app: &App,
+    footprint: &pcbcraft_doc::Footprint,
+) -> Result<bool, String> {
+    let canvas = app.canvas_rect;
+    let pads_off = footprint_pad_screen_bounds(app, footprint)
+        .iter()
+        .all(|pad| !canvas.intersects(*pad));
+    let courtyard_off = courtyard_top_screen_y(footprint, app)
+        .map(|y| y < canvas.min.y || y > canvas.max.y)
+        .unwrap_or(true);
+    Ok(pads_off && courtyard_off)
+}
+
 fn board_text_rect(app: &App, output: &egui::FullOutput, label: &str) -> Option<Rect> {
     let canvas = app.canvas_rect;
     output.shapes.iter().find_map(|shape| {
@@ -500,9 +526,9 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
     app.change_tab(Tab::Pcb);
     app.refresh();
     let main_at = Point::new(22.0, 20.0);
-    // Close on the east so the neighbour courtyard overlaps R_MAIN's natural reference box. Pan
-    // west until the blocker label is off the canvas while R_MAIN stays in view.
-    let block_at = Point::new(25.5, 20.0);
+    // One millimetre east so the neighbour courtyard overlaps R_MAIN's natural reference box. Pan
+    // west until the blocker's pads leave the canvas while R_MAIN stays in view.
+    let block_at = Point::new(23.0, 20.0);
     app.run(
         "component.add",
         json!({
@@ -537,9 +563,9 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
         })
         .ok_or("R_MAIN footprint exists on the board")?
         .clone();
-    let zoom = 16.0_f32;
+    let zoom = 20.0_f32;
     let near_center = main_at;
-    let panned_center = Point::new(14.0, 20.0);
+    let panned_center = Point::new(8.0, 20.0);
     let near = board_output(&mut app, &ctx, zoom, near_center);
     let near_offset = reference_offset_from_footprint(&app, &near, &main_fp, "R_MAIN")?;
     assert!(
@@ -577,9 +603,21 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
         board_text_rect(&app, &panned, "R_MAIN").is_some(),
         "R_MAIN must stay on the canvas after pan"
     );
+    let block_fp = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| {
+            app.project
+                .component(f.component)
+                .is_some_and(|c| c.reference == "R_BLOCK")
+        })
+        .ok_or("R_BLOCK footprint exists on the board")?
+        .clone();
     assert!(
-        board_text_rect(&app, &panned, "R_BLOCK").is_none(),
-        "the blocker must leave the canvas after pan so viewport obstacle culling would change layout"
+        footprint_screen_obstacles_off_canvas(&app, &block_fp)?,
+        "the blocker pads and courtyard must leave the canvas after pan so viewport obstacle culling would change layout"
     );
     let panned_offset = reference_offset_from_footprint(&app, &panned, &main_fp, "R_MAIN")?;
     assert!(
@@ -747,7 +785,6 @@ fn a_newcomer_sees_wide_value_nudge_clear_of_neighbour_pad() -> Result<(), Strin
     let mut app = App::create(shared, Preferences::default(), None, None);
     let ctx = egui::Context::default();
     let at = Point::new(BOARD_SPOT.0, BOARD_SPOT.1);
-    let east = Point::new(at.x + 3.0, at.y);
     app.change_tab(Tab::Pcb);
     app.refresh();
     app.run(
@@ -763,14 +800,18 @@ fn a_newcomer_sees_wide_value_nudge_clear_of_neighbour_pad() -> Result<(), Strin
         "component.add",
         json!({
             "kind": "resistor",
-            "reference": "R_EAST",
-            "value": "2k",
-            "position": {"x": east.x, "y": east.y},
+            "reference": "J_THRU",
+            "value": "HDR",
+            "position": {"x": at.x, "y": at.y},
         }),
     );
     app.run("board.sync", json!({}));
+    equip_library_thru_hole_footprint(&mut app, "J_THRU")?;
     move_one_footprint(&mut app, "R_WIDE", at)?;
-    move_one_footprint(&mut app, "R_EAST", east)?;
+    move_one_footprint(&mut app, "J_THRU", at)?;
+    let thru_id = footprint_id_for_reference(&app, "J_THRU")?;
+    app.run("footprint.flip", json!({"id": thru_id}));
+    app.refresh();
     settle_board_shell(&ctx, &mut app);
     let wide_fp = app
         .project
@@ -813,11 +854,11 @@ fn a_newcomer_sees_wide_value_nudge_clear_of_neighbour_pad() -> Result<(), Strin
     };
     assert!(
         (nudged.x - solo.x).abs() > 0.5 || (nudged.y - solo.y).abs() > 0.5,
-        "the neighbour pad must nudge the wide value off its natural slot: solo {:?} nudged {:?}",
+        "a back-side drilled pad must nudge the wide value off its natural slot: solo {:?} nudged {:?}",
         solo,
         nudged
     );
-    let east_fp = app
+    let thru_fp = app
         .project
         .board
         .footprints
@@ -825,11 +866,11 @@ fn a_newcomer_sees_wide_value_nudge_clear_of_neighbour_pad() -> Result<(), Strin
         .find(|f| {
             app.project
                 .component(f.component)
-                .is_some_and(|c| c.reference == "R_EAST")
+                .is_some_and(|c| c.reference == "J_THRU")
         })
-        .ok_or("R_EAST footprint exists on the board")?
+        .ok_or("J_THRU footprint exists on the board")?
         .clone();
-    let east_pads = footprint_pad_screen_bounds(&app, &east_fp);
+    let thru_pads = footprint_pad_screen_bounds(&app, &thru_fp);
     let nudged_rect = board_text_rect(&app, &stacked, LONG_VALUE)
         .ok_or_else(|| format!("the value {LONG_VALUE} is not painted"))?;
     let solo_rect = {
@@ -854,12 +895,114 @@ fn a_newcomer_sees_wide_value_nudge_clear_of_neighbour_pad() -> Result<(), Strin
             .ok_or_else(|| format!("the solo value {LONG_VALUE} is not painted"))?
     };
     assert!(
-        east_pads.iter().any(|pad| solo_rect.intersects(*pad)),
-        "the fixture must place a neighbour pad through the natural wide value box"
+        thru_pads.iter().any(|pad| solo_rect.intersects(*pad)),
+        "the fixture must place a through pad through the natural wide value box"
     );
     assert!(
-        east_pads.iter().all(|pad| !nudged_rect.intersects(*pad)),
-        "the nudged wide value must clear every neighbour pad"
+        thru_pads.iter().all(|pad| !nudged_rect.intersects(*pad)),
+        "the nudged wide value must clear every through pad"
+    );
+    assert!(
+        value_clear_of_footprint_pads(&app, &stacked, &thru_fp, LONG_VALUE)?,
+        "the wide value must leave the drilled pad outline clear after nudging"
+    );
+    Ok(())
+}
+
+fn four_layer_board(app: &mut App) -> Result<(), String> {
+    app.run("board.stackup_add_pair", json!({"after": "F.Cu"}));
+    app.refresh();
+    if app.project.copper_layer_count() != 4 {
+        return Err(format!(
+            "the board should have four copper layers: {}",
+            app.message
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_near_side_reference_keep_anchor_when_mirrored_on_four_layers(
+) -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    let ctx = egui::Context::default();
+    let at = Point::new(BOARD_SPOT.0, BOARD_SPOT.1);
+    app.change_tab(Tab::Pcb);
+    app.refresh();
+    four_layer_board(&mut app)?;
+    app.run(
+        "component.add",
+        json!({
+            "kind": "resistor",
+            "reference": "R_TOP",
+            "value": "1k",
+            "position": {"x": at.x, "y": at.y},
+        }),
+    );
+    app.run(
+        "component.add",
+        json!({
+            "kind": "resistor",
+            "reference": "R_BOT",
+            "value": "2k",
+            "position": {"x": at.x, "y": at.y},
+        }),
+    );
+    app.run("board.sync", json!({}));
+    move_one_footprint(&mut app, "R_TOP", at)?;
+    move_one_footprint(&mut app, "R_BOT", at)?;
+    let bot_id = footprint_id_for_reference(&app, "R_BOT")?;
+    app.run("footprint.flip", json!({"id": bot_id}));
+    app.refresh();
+    authoring::tests::tap(&ctx, &mut app, "Bottom")?;
+    settle_board_shell(&ctx, &mut app);
+    assert!(app.pcb.mirror, "the bottom view mirrors the board");
+    let bot_fp = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| {
+            app.project
+                .component(f.component)
+                .is_some_and(|c| c.reference == "R_BOT")
+        })
+        .ok_or("R_BOT footprint exists on the board")?
+        .clone();
+    let zoom = 18.0_f32;
+    let stacked = board_output(&mut app, &ctx, zoom, at);
+    let stacked_bot = reference_offset_from_footprint(&app, &stacked, &bot_fp, "R_BOT")?;
+    let solo_bot = {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut solo_app = App::create(shared, Preferences::default(), None, None);
+        solo_app.change_tab(Tab::Pcb);
+        solo_app.refresh();
+        four_layer_board(&mut solo_app)?;
+        solo_app.run(
+            "component.add",
+            json!({
+                "kind": "resistor",
+                "reference": "R_BOT",
+                "value": "2k",
+                "position": {"x": at.x, "y": at.y},
+            }),
+        );
+        solo_app.run("board.sync", json!({}));
+        move_one_footprint(&mut solo_app, "R_BOT", at)?;
+        let solo_id = footprint_id_for_reference(&solo_app, "R_BOT")?;
+        solo_app.run("footprint.flip", json!({"id": solo_id}));
+        solo_app.refresh();
+        authoring::tests::tap(&ctx, &mut solo_app, "Bottom")?;
+        settle_board_shell(&ctx, &mut solo_app);
+        let output = board_output(&mut solo_app, &ctx, zoom, at);
+        reference_offset_from_footprint(&solo_app, &output, &bot_fp, "R_BOT")?
+    };
+    assert!(
+        (stacked_bot.x - solo_bot.x).abs() < 0.5 && (stacked_bot.y - solo_bot.y).abs() < 0.5,
+        "on four layers the near-side back reference keeps its solo anchor when mirrored: solo {:?} stacked {:?}",
+        solo_bot,
+        stacked_bot
     );
     Ok(())
 }

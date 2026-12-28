@@ -688,33 +688,24 @@ mod tests {
     #[test]
     fn reference_rejects_candidate_on_own_courtyard() -> Result<(), String> {
         let ctx = test_fonts();
+        let zoom = 10.0;
         let own_body = Rect::from_min_max(Pos2::new(10.0, 88.0), Pos2::new(90.0, 102.0));
-        let ref_natural = Pos2::new(50.0, 70.0);
+        let gap = edge_gap_px(zoom);
+        let ref_natural = Pos2::new(50.0, 100.0 - gap);
         let drafts = vec![PartLabelDraft {
             footprint_id: 1,
             mount_side: SIDE,
             reference: "R1".into(),
             value: String::new(),
             ref_natural,
-            val_natural: Pos2::new(50.0, 130.0),
+            val_natural: Pos2::new(50.0, 100.0 + gap),
             own_body,
         }];
-        let natural_rect = label_rect(
-            &ctx,
-            &drafts[0].reference,
-            ref_slot(ref_natural),
-            TextRole::BoardReference,
-            10.0,
-        );
-        assert!(
-            !natural_rect.intersects(own_body),
-            "the natural slot must sit clear of the own courtyard"
-        );
         let measured = |body: &str, slot: LabelSlot, role: TextRole| {
             ctx.fonts_mut(|fonts| {
                 let galley = fonts.layout_no_wrap(
                     body.to_owned(),
-                    role_font(role, 10.0),
+                    role_font(role, zoom),
                     egui::Color32::PLACEHOLDER,
                 );
                 slot.align
@@ -722,10 +713,46 @@ mod tests {
                     .expand(LABEL_CLEARANCE_PAD_PX)
             })
         };
-        let down = reference_candidates(&drafts[0], &mut measured)
-            .into_iter()
-            .find(|at| at.y > ref_natural.y)
-            .ok_or_else(|| "fixture needs a downward reference candidate".to_owned())?;
+        let natural_rect =
+            measured(&drafts[0].reference, ref_slot(ref_natural), TextRole::BoardReference);
+        assert!(
+            !natural_rect.intersects(own_body),
+            "the natural slot must sit clear of the own courtyard"
+        );
+        let dy = natural_rect.height().max(MIN_VERTICAL_NUDGE_PX) + NUDGE_STEP_GAP_PX;
+        let dx = natural_rect.width().max(MIN_HORIZONTAL_NUDGE_PX) + NUDGE_STEP_GAP_PX;
+        let up1 = Pos2::new(ref_natural.x, ref_natural.y - dy);
+        let up2 = Pos2::new(ref_natural.x, ref_natural.y - dy * 2.0);
+        let left = Pos2::new(ref_natural.x - dx, ref_natural.y);
+        let right = Pos2::new(ref_natural.x + dx, ref_natural.y);
+        let neighbours = vec![
+            NeighbourBody {
+                footprint_id: 90,
+                mount_side: SIDE,
+                rect: measured(&drafts[0].reference, ref_slot(ref_natural), TextRole::BoardReference),
+            },
+            NeighbourBody {
+                footprint_id: 91,
+                mount_side: SIDE,
+                rect: measured(&drafts[0].reference, ref_slot(up1), TextRole::BoardReference),
+            },
+            NeighbourBody {
+                footprint_id: 92,
+                mount_side: SIDE,
+                rect: measured(&drafts[0].reference, ref_slot(up2), TextRole::BoardReference),
+            },
+            NeighbourBody {
+                footprint_id: 93,
+                mount_side: SIDE,
+                rect: measured(&drafts[0].reference, ref_slot(left), TextRole::BoardReference),
+            },
+            NeighbourBody {
+                footprint_id: 94,
+                mount_side: SIDE,
+                rect: measured(&drafts[0].reference, ref_slot(right), TextRole::BoardReference),
+            },
+        ];
+        let down = Pos2::new(ref_natural.x, ref_natural.y + dy);
         let down_rect = measured(
             &drafts[0].reference,
             ref_slot(down),
@@ -735,25 +762,25 @@ mod tests {
             down_rect.intersects(own_body),
             "the downward candidate must land on the own courtyard before layout"
         );
-        let plans = layout(&ctx, &drafts, &[], &[], 10.0);
+        let plans = layout(&ctx, &drafts, &[], &neighbours, zoom);
         let reference = plans[0]
             .reference
             .ok_or_else(|| "a reference paints after skipping the own courtyard".to_owned())?;
-        let rect = label_rect(
+        let painted = label_rect(
             &ctx,
             &drafts[0].reference,
             reference,
             TextRole::BoardReference,
-            10.0,
+            zoom,
         );
         assert!(
             reference.at.y < ref_natural.y,
             "layout must reject the downward candidate on the own courtyard"
         );
         assert!(
-            !rect.intersects(own_body),
+            !painted.intersects(own_body),
             "the painted reference must stay off the own courtyard: {:?} on {:?}",
-            rect,
+            painted,
             own_body
         );
         Ok(())

@@ -3186,11 +3186,12 @@ impl App {
                 })
             })
             .collect();
-        let near_mount = if self.pcb.mirror {
+        let near_view = if self.pcb.mirror {
             pcbcraft_doc::Layer::Back
         } else {
             pcbcraft_doc::Layer::Front
         };
+        let near_mount = crate::stack_view::mount_copper(copper_count, near_view);
         label_work.sort_by(|a, b| {
             let rank = |side: Layer| usize::from(side != near_mount);
             rank(a.mount_side)
