@@ -2881,7 +2881,11 @@ impl App {
     }
 
     /// Run `library.import_online`, or ask what to do when the name is taken.
-    fn dock_run_import_online(&mut self, sku: &str, params: Value) {
+    fn dock_run_import_online(&mut self, sku: &str, mut params: Value) {
+        if let Some(map) = params.as_object_mut() {
+            // `import_open` shapes place params; only `library.place_online` reads `fields`.
+            map.remove("fields");
+        }
         if self.main_refuses("library.import_online", &params) {
             return;
         }
