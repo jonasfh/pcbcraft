@@ -39,6 +39,7 @@ mod bus_entry_tool;
 mod canvas;
 pub mod cloud;
 mod contrast;
+mod cutout_edit;
 mod datasheet;
 mod datasheet_reader;
 mod datums;
@@ -46,6 +47,7 @@ mod distributors;
 mod draw_target;
 mod drill_table;
 mod editing;
+mod fiber_laser_ui;
 mod file_dialogs;
 mod files_home;
 mod finding_set;
@@ -54,6 +56,7 @@ mod footprint_wizard;
 mod hover_affordance;
 mod icons;
 mod impedance_panel;
+mod keyboard_cursor;
 mod keymap;
 mod label_edit;
 mod layer_picker;
@@ -70,10 +73,13 @@ mod library_dock_passive;
 mod library_dock_series;
 mod library_drop;
 mod library_online;
+mod library_online_update;
 mod library_quality;
 mod library_rank;
 mod library_workspace;
+mod mcu_pin_table;
 mod minimap;
+mod mixed_line;
 mod model_transform;
 mod modifier_ui;
 mod motion;
@@ -819,11 +825,31 @@ enum Tab {
     Board3d,
     Analyze,
     Rules,
-    Checks,
     Settings,
     PlotFiles,
     Library,
 }
+
+/// A View menu entry that switches tabs or opens the Findings sheet.
+enum ViewMenuAct {
+    Tab(Tab),
+    Findings,
+}
+
+/// Rejects `--tab` values that no longer map to a page.
+///
+/// # Rules
+/// Findings live in the bottom sheet; use `--tab pcb` with `--sheet` instead of `--tab checks`.
+/// `App::create` still maps `checks` to Layout with the Findings sheet for non-CLI launchers.
+pub fn reject_retired_startup_tab(tab: Option<&str>) -> Result<(), String> {
+    if tab == Some("checks") {
+        return Err(
+            "the checks page is gone: open Layout and use --sheet for the Findings panel".into(),
+        );
+    }
+    Ok(())
+}
+
 /// What the board canvas draws at each pad centre.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
 enum PadLabels {
@@ -1526,6 +1552,8 @@ pub struct App {
     net_editor: Option<pcbcraft_doc::Id>,
     pin_pick: Option<String>,
     net_draft: Option<(pcbcraft_doc::Id, String)>,
+    net_split_prompt: Option<properties::NetSplitPrompt>,
+    net_join_prompt: Option<properties::NetJoinPrompt>,
     wire_route: Vec<Point>,
     wire_place_pending: Option<wire_canvas::WirePlacePending>,
     bus_draft: Vec<Point>,
@@ -1572,10 +1600,15 @@ pub struct App {
     drag: Option<(Id, Point)>,
     route_drag: route_drag::State,
     outline_ui: outline_arcs::OutlineUi,
+    cutout_ui: cutout_edit::CutoutUi,
     /// The symbol corner handle being dragged, and the part it belongs to.
     symbol_resize: Option<symbol_resize::SymbolGrab>,
     drag_offset: Point,
     cursor: Option<Point>,
+    /// Grid-step pointer on the board tab when the person routes without a mouse.
+    key_cursor: Option<Point>,
+    /// The board canvas response id this frame, for keyboard focus checks.
+    layout_board_key_id: Option<egui::Id>,
     /// What the armed Add tool shows under the pointer this frame.
     ghost: Option<canvas::ghost::PlacementGhost>,
     /// The armed library part's outline paths: the library path, the part name
@@ -2298,7 +2331,8 @@ impl App {
         capture: Option<String>,
         tab: Option<&str>,
     ) -> Self {
-        Self::create_with_recovery(session, preferences, capture, tab, recovery_dir())
+        let recovery = pcbcraft_engine::recovery::folder(session.config()).ok();
+        Self::create_with_recovery(session, preferences, capture, tab, recovery)
     }
 
     pub(crate) fn create_with_recovery(
@@ -2321,6 +2355,13 @@ impl App {
             editor: authoring::initial_editor(tab, &project),
             ..Default::default()
         };
+        // The old checks page is gone; embedded launchers still pass "checks" here.
+        let open_findings_sheet = tab == Some("checks");
+        let tab = if open_findings_sheet {
+            Some("pcb")
+        } else {
+            tab
+        };
         let mut app = Self {
             session,
             assistant: assistant::State::default(),
@@ -2328,7 +2369,7 @@ impl App {
             revision: u64::MAX,
             checks: json!({}),
             tab: match tab {
-                Some("pcb" | "layout" | "checks") => Tab::Pcb,
+                Some("pcb" | "layout") => Tab::Pcb,
                 Some("files") => Tab::Files,
                 Some("library") => Tab::Library,
                 Some("analyze") => Tab::Analyze,
@@ -2448,6 +2489,8 @@ impl App {
             net_editor: None,
             pin_pick: None,
             net_draft: None,
+            net_split_prompt: None,
+            net_join_prompt: None,
             wire_route: Vec::new(),
             wire_place_pending: None,
             bus_draft: Vec::new(),
@@ -2500,9 +2543,12 @@ impl App {
             drag: None,
             route_drag: route_drag::State::default(),
             outline_ui: outline_arcs::OutlineUi::default(),
+            cutout_ui: cutout_edit::CutoutUi::default(),
             symbol_resize: None,
             drag_offset: Point::default(),
             cursor: None,
+            key_cursor: None,
+            layout_board_key_id: None,
             ghost: None,
             ghost_paths: None,
             capture_ghost: false,
@@ -2541,8 +2587,7 @@ impl App {
             capture_select: None,
             capture_menu: false,
             capture_menu_tag: None,
-            // `--tab checks` is Layout with the Findings sheet expanded.
-            capture_sheet: tab == Some("checks"),
+            capture_sheet: open_findings_sheet,
             capture_schematic_sheet: None,
             frames: 0,
             binding_capture: None,
@@ -2893,7 +2938,9 @@ impl App {
                         len = skipped.len()
                     );
                 }
-                if let Some(id) = v.pointer("/result/id").and_then(Value::as_u64) {
+                if command != "net.set_private"
+                    && let Some(id) = v.pointer("/result/id").and_then(Value::as_u64)
+                {
                     if self.selected != Some(id) {
                         self.selected_unit = 1;
                     }
@@ -3104,13 +3151,9 @@ impl App {
     }
     /// Switches the main tab, normalizes selection across schematic and board, resets the tool.
     ///
-    /// # Rules
-    /// - `Tab::Checks` opens the bottom sheet instead of changing `tab`.
     fn change_tab(&mut self, tab: Tab) {
-        if tab == Tab::Checks {
-            // Checks live in the bottom sheet, not on a page of their own.
-            self.open_sheet(bottom_sheet::SheetTab::Findings);
-            return;
+        if tab != Tab::Pcb {
+            self.key_cursor = None;
         }
         if tab == Tab::Pcb
             && let Some(c) = self.selected.and_then(|id| self.project.component(id))
@@ -3129,9 +3172,9 @@ impl App {
             self.selected = Some(f.component);
         }
         self.closed_tabs.retain(|t| *t != tab);
-        // Rules, Checks and Settings are pages, not canvases: going to one or
-        // coming back from one keeps the user's zoom and pan.
-        let page = |t: Tab| matches!(t, Tab::Rules | Tab::Checks | Tab::Settings);
+        // Rules and Settings are pages, not canvases: going to one or coming
+        // back from one keeps the user's zoom and pan.
+        let page = |t: Tab| matches!(t, Tab::Rules | Tab::Settings);
         if !page(tab) && !page(self.tab) {
             self.needs_fit = true;
         }
@@ -3957,9 +4000,15 @@ impl App {
             });
             return;
         }
-        if ctx.egui_wants_keyboard_input() || self.prefs_ui.open {
+        if self.prefs_ui.open {
             return;
         }
+        if self.field_has_keyboard(ctx) {
+            return;
+        }
+        // The cursor goes first and consumes what it takes; a focused board
+        // still answers every other shortcut.
+        self.keyboard_cursor_input(ctx);
         let map = self.preferences.active_keymap().clone();
         let tab = self.tab;
         let command_open = self.command_open;
@@ -4086,8 +4135,8 @@ impl App {
             });
     }
     /// The tab row: Files, Schematic, Layout, Analyze, Manufacture and Library, left-aligned
-    /// with the active tab underlined. Rules, Checks and Settings are reached
-    /// from the File, Edit and View menus and the status bar.
+    /// with the active tab underlined. Rules and Settings are reached from the
+    /// File, Edit and View menus; Findings from View and the status bar counts.
     fn workbench_tabs(&mut self, ui: &mut egui::Ui) {
         const TAB_ANCHORS: [&str; 6] = [
             "shell.tab.files",
@@ -4413,81 +4462,194 @@ impl App {
             self.home_open = false;
         }
     }
-    /// The File menu: new, open, save, import, export and copy picture.
+    /// The File menu: new, open, save, compare, import, export and copy picture.
     ///
     /// # Rules
     /// - Save and export use the same engine tools as non-interactive callers; the browser uses webfs where needed.
     fn file_menu(&mut self, ui: &mut egui::Ui) {
+        let save_shortcut = self
+            .preferences
+            .active_keymap()
+            .chord_for(keymap::KeyAction::Save)
+            .map(keymap::format_chord)
+            .unwrap_or_default();
+        let muted = self.muted();
         let file = ui.menu_button(t!("menu.file"), |ui| {
-            if ui
-                .button(t!("menu.file.new"))
-                .on_hover_text(t!("menu.file.new.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.new"),
+                "",
+                &t!("menu.file.new.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.tool_call("new_design", json!({}));
                 self.select(None);
             }
-            if ui
-                .button(t!("menu.file.open"))
-                .on_hover_text(t!("menu.file.open.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.open"),
+                "",
+                &t!("menu.file.open.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
-                if !self.webfs_open() {
-                    self.show_files(files_home::Page::Open);
-                }
+                self.files_run(files_home::Command::Open);
                 ui.close();
             }
-            if ui
-                .button(t!("menu.file.save"))
-                .on_hover_text(t!("menu.file.save.tip"))
-                .clicked()
+            let recent_ready = !self.recent_designs.is_empty();
+            let recent_tip = if recent_ready {
+                t!("menu.file.open_recent.tip")
+            } else {
+                t!("menu.file.open_recent.none")
+            };
+            let recent = ui
+                .add_enabled_ui(recent_ready, |ui| {
+                    ui.menu_button(t!("menu.file.open_recent"), |ui| {
+                        for path in self.recent_designs.clone() {
+                            if Self::menubar_row(
+                                ui,
+                                muted,
+                                &path,
+                                "",
+                                &t!("menu.file.open_recent.entry.tip"),
+                                true,
+                                "",
+                            )
+                            .clicked()
+                            {
+                                self.path = path;
+                                if self.tool_call("open", json!({"path": self.path})) {
+                                    self.select(None);
+                                    self.home_open = false;
+                                    self.change_tab(Tab::Schematic);
+                                }
+                                ui.close();
+                            }
+                        }
+                    })
+                })
+                .inner;
+            recent
+                .response
+                .on_hover_text(recent_tip)
+                .on_disabled_hover_text(t!("menu.file.open_recent.none"));
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.save"),
+                &save_shortcut,
+                &t!("menu.file.save.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.save_or_ask();
                 ui.close();
             }
-            if ui
-                .button(t!("menu.file.compare"))
-                .on_hover_text(t!("menu.file.compare.tip"))
-                .clicked()
-            {
-                self.compare_open = true;
-            }
-            if ui
-                .button(t!("menu.file.save_as"))
-                .on_hover_text(t!("menu.file.save_as.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.save_as"),
+                "",
+                &t!("menu.file.save_as.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 if !self.webfs_save() {
                     self.open_dialog(file_dialogs::Mode::SaveAs, None, None, vec![]);
                 }
                 ui.close();
             }
-            if ui
-                .button(t!("menu.file.project_settings"))
-                .on_hover_text(t!("menu.file.project_settings.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.compare"),
+                "",
+                &t!("menu.file.compare.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
-                self.open_project_settings(project_settings::TAB_BOARD);
-                ui.close();
-            }
-            if ui
-                .button(t!("menu.file.close"))
-                .on_hover_text(t!("menu.file.close.tip"))
-                .clicked()
-            {
-                self.files_run(files_home::Command::Close);
+                self.compare_open = true;
                 ui.close();
             }
             ui.separator();
             self.import_submenu(ui);
             self.export_submenu(ui);
-            if ui
-                .button(t!("menu.file.copy_picture"))
-                .on_hover_text(t!("menu.file.copy_picture.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.copy_picture"),
+                "",
+                &t!("menu.file.copy_picture.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 let ctx = ui.ctx().clone();
                 self.copy_plot_to_clipboard(&ctx);
+                ui.close();
+            }
+            ui.separator();
+            let artifacts = !self.project.artifacts.is_empty();
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.generate_fabrication"),
+                "",
+                &if artifacts {
+                    t!("menu.file.generate_fabrication.tip")
+                } else {
+                    t!("menu.file.generate_fabrication.none")
+                },
+                artifacts,
+                &t!("menu.file.generate_fabrication.none"),
+            )
+            .clicked()
+            {
+                self.generate_fabrication_files();
+                ui.close();
+            }
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.project_settings"),
+                "",
+                &t!("menu.file.project_settings.tip"),
+                true,
+                "",
+            )
+            .clicked()
+            {
+                self.open_project_settings(project_settings::TAB_BOARD);
+                ui.close();
+            }
+            ui.separator();
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.close"),
+                "",
+                &t!("menu.file.close.tip"),
+                true,
+                "",
+            )
+            .clicked()
+            {
+                self.files_run(files_home::Command::Close);
+                ui.close();
             }
         });
         if self.capture.is_some() {
@@ -4504,118 +4666,158 @@ impl App {
     /// # Rules
     /// - Design edits use `tool_call` or `run`; undo and redo call `tool_call("undo", …)` and `tool_call("redo", …)` with empty JSON (no revision).
     fn edit_menu(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let map = self.preferences.active_keymap().clone();
+        let shortcut = |action: keymap::KeyAction| {
+            map.chord_for(action)
+                .map(keymap::format_chord)
+                .unwrap_or_default()
+        };
+        let chord = |key: egui::Key| ui_kit::menu::chord(&ctx, key);
+        let muted = self.muted();
+        let selected = self.selection_nonempty();
         ui.menu_button(t!("menu.edit"), |ui| {
             let (can_undo, can_redo) = self
                 .session
                 .lock()
                 .map(|s| (s.can_undo(), s.can_redo()))
                 .unwrap_or((false, false));
-            if ui
-                .add_enabled(can_undo, egui::Button::new(t!("menu.edit.undo")))
-                .on_hover_text(if can_undo {
-                    t!("menu.edit.undo.tip")
-                } else {
-                    t!("menu.edit.undo.none")
-                })
-                .on_disabled_hover_text(t!("menu.edit.undo.none"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.undo"),
+                &shortcut(keymap::KeyAction::Undo),
+                &t!("menu.edit.undo.tip"),
+                can_undo,
+                &t!("menu.edit.undo.none"),
+            )
+            .clicked()
             {
                 self.tool_call("undo", json!({}));
             }
-            if ui
-                .add_enabled(can_redo, egui::Button::new(t!("menu.edit.redo")))
-                .on_hover_text(t!("menu.edit.redo.tip"))
-                .on_disabled_hover_text(t!("menu.edit.redo.none"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.redo"),
+                &shortcut(keymap::KeyAction::Redo),
+                &t!("menu.edit.redo.tip"),
+                can_redo,
+                &t!("menu.edit.redo.none"),
+            )
+            .clicked()
             {
                 self.tool_call("redo", json!({}));
             }
             ui.separator();
-            if ui
-                .button(t!("menu.edit.copy"))
-                .on_hover_text(t!("menu.edit.copy.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.cut"),
+                &chord(egui::Key::X),
+                &t!("menu.edit.cut.tip"),
+                selected,
+                &t!("menu.edit.cut.none"),
+            )
+            .clicked()
             {
-                let ctx = ui.ctx().clone();
+                self.cut_selection(&ctx);
+            }
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.copy"),
+                &chord(egui::Key::C),
+                &t!("menu.edit.copy.tip"),
+                selected,
+                &t!("menu.edit.copy.none"),
+            )
+            .clicked()
+            {
                 self.copy_selection(&ctx);
             }
-            if ui
-                .button(t!("menu.edit.paste"))
-                .on_hover_text(t!("menu.edit.paste.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.paste"),
+                &chord(egui::Key::V),
+                &t!("menu.edit.paste.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.paste_last_copy();
             }
-            if ui
-                .button(t!("menu.edit.preferences"))
-                .on_hover_text(t!("menu.edit.preferences.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.delete"),
+                &shortcut(keymap::KeyAction::DeleteSelection),
+                &t!("menu.edit.delete.tip"),
+                selected,
+                &t!("menu.edit.delete.none"),
+            )
+            .clicked()
             {
-                self.open_preferences(preferences::TAB_APPEARANCE);
-                ui.close();
+                self.delete_selection();
             }
-            if ui
-                .button(t!("menu.edit.rules_checks"))
-                .on_hover_text(t!("menu.edit.rules_checks.tip"))
-                .clicked()
-            {
-                self.open_rules_dialog();
-                ui.close();
-            }
-            if ui
-                .button(t!("menu.edit.renumber"))
-                .on_hover_text(t!("menu.edit.renumber.tip"))
-                .clicked()
+            ui.separator();
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.renumber"),
+                "",
+                &t!("menu.edit.renumber.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.renumber_open = true;
                 ui.close();
             }
-            if self.tab == Tab::Pcb
-                && ui
-                    .button(t!("menu.edit.cleanup"))
-                    .on_hover_text(t!("menu.edit.cleanup.tip"))
-                    .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.rules_checks"),
+                &shortcut(keymap::KeyAction::RulesAndChecks),
+                &t!("menu.edit.rules_checks.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
-                self.cleanup_tracks();
+                self.open_rules_dialog();
+                ui.close();
             }
-            ui.separator();
-            self.arrange_menu(ui);
-            ui.separator();
-            if ui
-                .button(t!("menu.edit.sync"))
-                .on_hover_text(t!("menu.edit.sync.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.sync"),
+                &shortcut(keymap::KeyAction::UpdateBoardFromSchematic),
+                &t!("menu.edit.sync.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.run("board.sync", json!({}));
                 self.change_tab(Tab::Pcb);
             }
-            let mut auto = self.project.auto_sync;
-            if ui
-                .checkbox(&mut auto, t!("menu.edit.auto_sync"))
-                .on_hover_text(t!("menu.edit.auto_sync.tip"))
-                .changed()
-            {
-                self.run("project.set_auto_sync", json!({"auto_sync": auto}));
-            }
             ui.separator();
-            if let Some(lit) = self.highlight_net
-                && let Some(net) = self.project.nets.iter().find(|n| n.id == lit)
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.preferences"),
+                "",
+                &t!("menu.edit.preferences.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
-                let name = net.name.clone();
-                if ui
-                    .button(t!("menu.edit.clear_net", name = name))
-                    .on_hover_text(t!("menu.edit.clear_net.tip"))
-                    .clicked()
-                {
-                    self.run("net.unroute", json!({"net": lit}));
-                }
-            }
-            if ui
-                .button(t!("menu.edit.clear_all"))
-                .on_hover_text(t!("menu.edit.clear_all.tip"))
-                .clicked()
-            {
-                self.run("board.unroute", json!({}));
+                self.open_preferences(preferences::TAB_APPEARANCE);
+                ui.close();
             }
         })
         .response
@@ -4666,29 +4868,39 @@ impl App {
     pub fn report_missing_font(&mut self, file: &str) {
         self.message = pcbcraft_text::lookup("font.the_font_file_for_this", &[("file", file)]);
     }
+
     /// The View menu: pages that are not tabs.
     fn view_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button(t!("menu.view"), |ui| {
-            for (tab, label, tip) in [
+            for (label, tip, act) in [
                 (
-                    Tab::Analyze,
                     t!("menu.view.analyze"),
                     t!("menu.view.analyze.tip"),
+                    ViewMenuAct::Tab(Tab::Analyze),
                 ),
                 (
-                    Tab::Checks,
                     t!("menu.view.checks"),
                     t!("menu.view.checks.tip"),
+                    ViewMenuAct::Findings,
                 ),
-                (Tab::Rules, t!("menu.view.rules"), t!("menu.view.rules.tip")),
                 (
-                    Tab::Settings,
+                    t!("menu.view.rules"),
+                    t!("menu.view.rules.tip"),
+                    ViewMenuAct::Tab(Tab::Rules),
+                ),
+                (
                     t!("menu.view.board_settings"),
                     t!("menu.view.board_settings.tip"),
+                    ViewMenuAct::Tab(Tab::Settings),
                 ),
             ] {
                 if ui.button(label).on_hover_text(tip).clicked() {
-                    self.change_tab(tab);
+                    match act {
+                        ViewMenuAct::Tab(tab) => self.change_tab(tab),
+                        ViewMenuAct::Findings => {
+                            self.open_sheet(bottom_sheet::SheetTab::Findings);
+                        }
+                    }
                     ui.close();
                 }
             }
@@ -5240,6 +5452,14 @@ impl App {
                     {
                         self.highlight_net = if lit { None } else { Some(net.id) };
                     }
+                    if net.private {
+                        ui.label(
+                            egui::RichText::new(t!("schematic.nets_tab.private_badge"))
+                                .small()
+                                .color(self.muted()),
+                        )
+                        .on_hover_text(t!("schematic.nets_tab.private_badge.tip"));
+                    }
                     if ui
                         .tap_button(t!("schematic.nets_tab.rename"))
                         .on_hover_text(t!("schematic.nets_tab.rename.tip"))
@@ -5394,13 +5614,13 @@ impl App {
         if let Some(lit) = self.highlight_net
             && let Some(net) = self.project.nets.iter().find(|n| n.id == lit)
         {
-            ui.label(
-                egui::RichText::new(t!(
-                    "schematic.nets_tab.spotlighting_name_on_the_board",
-                    name = net.name
-                ))
-                .size(10.0)
-                .color(self.accent()),
+            let accent = self.accent();
+            mixed_line::show_styled(
+                ui,
+                &self.catalog,
+                "schematic.nets_tab.spotlighting_name_on_the_board",
+                &[("name", net.name.as_str())],
+                move |text| egui::RichText::new(text).size(10.0).color(accent),
             );
         }
     }
@@ -5470,7 +5690,13 @@ impl App {
             return Err("pick a baseline design file to compare against".into());
         }
         let baseline = pcbcraft_io::load(std::path::Path::new(path))?;
-        let diff = pcbcraft_io::project_diff(&baseline, &self.project);
+        self.compare_with(&baseline);
+        Ok(())
+    }
+
+    /// Diff the open design against `baseline`, tint what changed and report the count.
+    pub(crate) fn compare_with(&mut self, baseline: &Project) {
+        let diff = pcbcraft_io::project_diff(baseline, &self.project);
         let count = diff.changes.len();
         self.compare_diff = Some(diff);
         self.refresh_compare_tints();
@@ -5480,10 +5706,10 @@ impl App {
             self.catalog
                 .plural("menu.file.compare.changes", count as u64)
         };
-        Ok(())
     }
 
     fn compare_window(&mut self, ctx: &egui::Context) {
+        let was_open = self.compare_open;
         let mut open = self.compare_open;
         egui::Window::new("Compare design")
             .open(&mut open)
@@ -5492,7 +5718,17 @@ impl App {
                 ui.label(
                     "Compare the open design against an older saved file. Changed parts highlight on the schematic and board.",
                 );
-                ui.horizontal(|ui| {
+                let picks = self.host.takes_bytes();
+                if picks
+                    && ui
+                        .button(t!("menu.file.compare.choose"))
+                        .on_hover_text(t!("menu.file.compare.choose.tip"))
+                        .clicked()
+                {
+                    self.webfs_pick_baseline();
+                }
+                if !picks {
+                    ui.horizontal(|ui| {
                     ui.label("Baseline file");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.compare_baseline_path)
@@ -5502,9 +5738,10 @@ impl App {
                     .on_hover_text(
                         "The saved design you want to diff against; your open design is the newer side.",
                     );
-                });
+                    });
+                }
                 ui.horizontal(|ui| {
-                    if ui
+                    if !picks && ui
                         .button("Run compare")
                         .on_hover_text(
                             "Load the baseline file and highlight what changed in the open design.",
@@ -5532,6 +5769,7 @@ impl App {
                         self.compare_tint.clear();
                         self.compare_open = false;
                         self.compare_report_open = false;
+                        self.webfs_clear_pick_wait();
                         self.message = "Compare ended.".into();
                     }
                 });
@@ -5547,6 +5785,9 @@ impl App {
                 }
             });
         self.compare_open = open;
+        if was_open && !self.compare_open {
+            self.webfs_clear_pick_wait();
+        }
         if self.compare_report_open {
             let mut report_open = self.compare_report_open;
             egui::Window::new("Compare report")
@@ -5919,34 +6160,50 @@ impl App {
                 self.run("board.clear_outline", json!({}));
             }
         }
-        ui.horizontal(|ui| {
-            ui.add(
-                crate::targets::text_field(&mut self.svg_path)
-                    .hint_text(t!("settings.settings_tab.drawing_file_path_svg"))
-                    .desired_width(150.0),
-            )
-            .named("drawing file path (.svg)")
-            .on_hover_text(t!("settings.settings_tab.drawing_file_path_svg.tip"));
-        });
-        if ui
-            .button(t!("settings.settings_tab.import_drawing"))
-            .on_hover_text(t!("settings.settings_tab.import_drawing.tip"))
-            .clicked()
-        {
-            self.run(
-                "svg.import",
-                json!({"path": self.svg_path.clone(), "use_outline": false}),
-            );
-        }
-        if ui
-            .button(t!("settings.settings_tab.import_as_board_edge"))
-            .on_hover_text(t!("settings.settings_tab.import_as_board_edge.tip"))
-            .clicked()
-        {
-            self.run(
-                "svg.import",
-                json!({"path": self.svg_path.clone(), "use_outline": true}),
-            );
+        // A browser has no paths to type: the Import window picks the drawing.
+        if self.host.takes_bytes() {
+            if ui
+                .button(t!("settings.settings_tab.choose_drawing"))
+                .on_hover_text(t!("settings.settings_tab.choose_drawing.tip"))
+                .clicked()
+            {
+                self.open_dialog(
+                    file_dialogs::Mode::Import,
+                    Some("svg_drawing"),
+                    None,
+                    vec![],
+                );
+            }
+        } else {
+            ui.horizontal(|ui| {
+                ui.add(
+                    crate::targets::text_field(&mut self.svg_path)
+                        .hint_text(t!("settings.settings_tab.drawing_file_path_svg"))
+                        .desired_width(150.0),
+                )
+                .named("drawing file path (.svg)")
+                .on_hover_text(t!("settings.settings_tab.drawing_file_path_svg.tip"));
+            });
+            if ui
+                .button(t!("settings.settings_tab.import_drawing"))
+                .on_hover_text(t!("settings.settings_tab.import_drawing.tip"))
+                .clicked()
+            {
+                self.run(
+                    "svg.import",
+                    json!({"path": self.svg_path.clone(), "use_outline": false}),
+                );
+            }
+            if ui
+                .button(t!("settings.settings_tab.import_as_board_edge"))
+                .on_hover_text(t!("settings.settings_tab.import_as_board_edge.tip"))
+                .clicked()
+            {
+                self.run(
+                    "svg.import",
+                    json!({"path": self.svg_path.clone(), "use_outline": true}),
+                );
+            }
         }
         ui.horizontal(|ui| {
             ui.label(t!("settings.settings_tab.cutout_radius"));
@@ -5989,7 +6246,7 @@ impl App {
             .on_hover_text(t!("settings.settings_tab.erc_electrical_drc_board.tip"))
             .clicked()
         {
-            self.change_tab(Tab::Checks);
+            self.open_sheet(bottom_sheet::SheetTab::Findings);
         }
         ui.label(
             egui::RichText::new(t!("settings.settings_tab.initial_checks_full_erc_drc"))
@@ -7425,7 +7682,7 @@ impl App {
         }
     }
     /// The folder make files land in: the typed one, or "outputs" beside the design.
-    fn make_directory(&self) -> String {
+    pub(crate) fn make_directory(&self) -> String {
         if !self.make_dir.trim().is_empty() {
             return self.make_dir.trim().to_owned();
         }
@@ -7637,7 +7894,10 @@ impl App {
                 {
                     let ui = &mut padded.content_ui;
                     ui.spacing_mut().item_spacing.y = theme::ASIDE_ROW_GAP;
-                    if matches!(self.tool, Tool::DrawLayer | Tool::Hole | Tool::Fiducial) {
+                    if matches!(
+                        self.tool,
+                        Tool::DrawLayer | Tool::Hole | Tool::Fiducial | Tool::Cutout
+                    ) {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::ZERO)
                             .show(ui, |ui| self.draw_tool_options(ui));
@@ -7705,6 +7965,8 @@ impl App {
                             self.part_properties(ui, id, &c);
                         } else {
                             self.object_general(ui, id);
+                            self.cutout_properties(ui, id);
+                            self.make_cutout_button(ui, id);
                             self.via_span_controls(ui, id);
                             self.via_covering_controls(ui, id);
                             self.via_backdrill_controls(ui, id);
@@ -7980,6 +8242,12 @@ impl App {
                             &t!("shape.status.tip"),
                             false,
                         );
+                    } else if let Some(text) = self.keyboard_cursor_status() {
+                        let layer = self.route_layer_status();
+                        let tip = t!("board.footer.key_cursor_xy_mm.tip");
+                        let cursor = status_item(ui, None, &text, &tip, false);
+                        status_item(ui, None, &layer, &t!("view.layer_status.tip"), false);
+                        a11y::announce_status(ui.ctx(), &cursor, &text);
                     } else if !matches!(self.tool, Tool::Select) {
                         status_item(
                             ui,
@@ -8040,7 +8308,7 @@ impl App {
                             false,
                         );
                         if fix_btn.clicked() || warn_btn.clicked() {
-                            self.change_tab(Tab::Checks);
+                            self.open_sheet(bottom_sheet::SheetTab::Findings);
                         }
                     });
                 });
@@ -8061,97 +8329,118 @@ impl App {
                                 || fuzzy_match(&query, spec.description)
                         })
                         .collect();
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(t!("board.footer.search"))
-                                .small()
-                                .color(self.accent()),
-                        );
-                        let search = ui
-                            .add(
-                                crate::targets::text_field(&mut self.command_query)
-                                    .hint_text(t!(
-                                        "board.footer.filter_command_names_and_descriptions"
-                                    ))
-                                    .desired_width(300.0),
-                            )
-                            .named("filter command names and descriptions");
-                        if self.command_focus {
-                            search.request_focus();
-                            self.command_focus = false;
-                        }
-                        ui.label(
-                            egui::RichText::new(t!("board.footer.parameters"))
-                                .small()
-                                .color(self.accent()),
-                        );
-                        let fields = ui
-                            .add(
-                                egui::TextEdit::multiline(&mut self.params)
-                                    .hint_text(t!("board.footer.parameters_as_json_one_line"))
-                                    .desired_width(380.0)
-                                    .desired_rows(3)
-                                    .interactive(true),
-                            )
-                            .named(&t!("board.footer.parameters_as_json_one_line"))
-                            .on_hover_text(t!("board.footer.parameters_as_json_one_line.tip"));
-                        if ui
-                            .button(t!("board.footer.execute"))
-                            .on_hover_text(t!("board.footer.execute.tip"))
-                            .clicked()
-                        {
-                            self.execute_palette_params();
-                        }
-                        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        if query != self.command_query {
-                            self.command_index = 0;
-                        }
-                        let stepped = ui.input(|i| {
-                            i.key_pressed(egui::Key::ArrowDown) as isize
-                                - i.key_pressed(egui::Key::ArrowUp) as isize
-                        });
-                        if stepped != 0 {
-                            self.command_index =
-                                step_index(self.command_index, matches.len(), stepped);
-                            self.command_scroll = true;
-                            if !search.has_focus() {
-                                search.request_focus();
-                            }
-                        }
-                        if enter
-                            && search.lost_focus()
-                            && let Some(spec) =
-                                matches.get(step_index(self.command_index, matches.len(), 0))
-                        {
-                            self.command = spec.id.into();
-                            self.params = params_template(spec);
-                            fields.request_focus();
-                        } else if enter
-                            && ((tool_modifiers::held_now(ui.ctx()).primary && fields.has_focus())
-                                || fields.lost_focus())
-                        {
-                            self.execute_palette_params();
-                        }
-                    });
+                    ui.set_width(ui.available_width());
+                    let row_w = ui.available_width();
                     ui.label(
-                        egui::RichText::new(t!(
-                            "board.footer.len_of_len2_commands_match",
-                            len = matches.len(),
-                            len2 = pcbcraft_engine::commands().len()
-                        ))
-                        .small()
-                        .color(self.muted()),
+                        egui::RichText::new(t!("board.footer.search"))
+                            .small()
+                            .color(self.accent()),
+                    );
+                    let search = ui
+                        .add(
+                            crate::targets::text_field(&mut self.command_query)
+                                .hint_text(t!("board.footer.filter_command_names_and_descriptions"))
+                                .desired_width(row_w),
+                        )
+                        .named("filter command names and descriptions");
+                    if self.command_focus {
+                        search.request_focus();
+                        self.command_focus = false;
+                    }
+                    ui.label(
+                        egui::RichText::new(t!("board.footer.parameters"))
+                            .small()
+                            .color(self.accent()),
+                    );
+                    let fields = ui
+                        .add(
+                            egui::TextEdit::multiline(&mut self.params)
+                                .hint_text(t!("board.footer.parameters_as_json_one_line"))
+                                .desired_width(row_w)
+                                .desired_rows(3)
+                                .interactive(true),
+                        )
+                        .named(&t!("board.footer.parameters_as_json_one_line"))
+                        .on_hover_text(t!("board.footer.parameters_as_json_one_line.tip"));
+                    if ui
+                        .button(t!("board.footer.execute"))
+                        .on_hover_text(t!("board.footer.execute.tip"))
+                        .clicked()
+                    {
+                        self.execute_palette_params();
+                    }
+                    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if query != self.command_query {
+                        self.command_index = 0;
+                    }
+                    let stepped = ui.input(|i| {
+                        i.key_pressed(egui::Key::ArrowDown) as isize
+                            - i.key_pressed(egui::Key::ArrowUp) as isize
+                    });
+                    if stepped != 0 {
+                        self.command_index = step_index(self.command_index, matches.len(), stepped);
+                        self.command_scroll = true;
+                        if !search.has_focus() {
+                            search.request_focus();
+                        }
+                    }
+                    if enter
+                        && search.lost_focus()
+                        && let Some(spec) =
+                            matches.get(step_index(self.command_index, matches.len(), 0))
+                    {
+                        self.command = spec.id.into();
+                        self.params = params_template(spec);
+                        fields.request_focus();
+                    } else if enter
+                        && ((tool_modifiers::held_now(ui.ctx()).primary && fields.has_focus())
+                            || fields.lost_focus())
+                    {
+                        self.execute_palette_params();
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(t!(
+                                "board.footer.len_of_len2_commands_match",
+                                len = matches.len(),
+                                len2 = pcbcraft_engine::commands().len()
+                            ))
+                            .small()
+                            .color(self.muted()),
+                        )
+                        .wrap(),
                     );
                     egui::ScrollArea::vertical()
                         .max_height(180.0)
                         .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
                             if let Some(spec) = pcbcraft_engine::commands()
                                 .into_iter()
                                 .find(|spec| spec.id == self.command)
                             {
                                 for line in param_help(&spec) {
-                                    ui.label(egui::RichText::new(line).small().color(self.muted()));
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(line).small().color(self.muted()),
+                                        )
+                                        .wrap(),
+                                    );
                                 }
+                            }
+                            if self.tab == Tab::Pcb {
+                                ui.add_space(8.0);
+                                ui.label(
+                                    egui::RichText::new(t!(
+                                        "board.footer.keyboard_on_board_heading"
+                                    ))
+                                    .strong(),
+                                )
+                                .on_hover_text(t!("board.footer.keyboard_on_board_heading.tip"));
+                                ui.label(
+                                    egui::RichText::new(t!("board.footer.keyboard_on_board_line"))
+                                        .small()
+                                        .color(self.muted()),
+                                );
                             }
                             for (cmd, list_key) in self.tour.command_entries() {
                                 let label = pcbcraft_text::lookup(&list_key, &[]);
@@ -8163,7 +8452,7 @@ impl App {
                                 }
                                 let row_text = t!("tour.command.row", label = label);
                                 if ui
-                                    .selectable_label(false, row_text)
+                                    .add(egui::Button::selectable(false, row_text).wrap())
                                     .on_hover_text(t!("tour.command.row.tip"))
                                     .clicked()
                                 {
@@ -8184,7 +8473,7 @@ impl App {
                                 let on_row = self.command == spec.id
                                     || row == step_index(self.command_index, matches.len(), 0);
                                 let response = ui
-                                    .selectable_label(on_row, row_text)
+                                    .add(egui::Button::selectable(on_row, row_text).wrap())
                                     .on_hover_text(t!("board.footer.id_description.tip"));
                                 if row == self.command_index && self.command_scroll {
                                     response.scroll_to_me(Some(egui::Align::Center));
@@ -8203,6 +8492,7 @@ impl App {
         brand::about_window(ui, &mut self.about_open, about_muted);
         self.array_window(ui.ctx());
         self.file_dialog_window(ui.ctx());
+        self.net_privacy_prompts(ui.ctx());
         let chooser_was_open = self.chooser_open();
         if let Some(pick) = self.chooser_window(ui.ctx()) {
             self.chooser_done(ui.ctx(), pick);
@@ -8624,6 +8914,9 @@ impl App {
             }
             ui.separator();
         }
+        if matches!(self.tool, Tool::Cutout) {
+            self.cutout_tool_options(ui);
+        }
         if matches!(self.tool, Tool::Hole) {
             ui.label(t!("board.draw_tool_options.mounting_hole_size"));
             ui.add(crate::number_entry::localized_active(
@@ -8723,6 +9016,7 @@ impl App {
         self.footer(ui);
         self.renumber_window(&ctx);
         self.rules_dialog_window(&ctx);
+        self.online_update_dialog_window(&ctx);
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);
         if self.home_open {
@@ -8745,7 +9039,6 @@ impl App {
                                 egui::ScrollArea::vertical()
                                     .show(ui, |ui| Self::margined(ui, |ui| self.rules_tab(ui)));
                             }
-                            Tab::Checks => {}
                             Tab::Settings => {
                                 egui::ScrollArea::vertical()
                                     .show(ui, |ui| Self::margined(ui, |ui| self.settings_tab(ui)));
@@ -8826,21 +9119,6 @@ impl Drop for App {
             Err(_) => slot.discard(),
         }
     }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn recovery_dir() -> Option<std::path::PathBuf> {
-    let pointed = pcbcraft_engine::recovery::override_dir();
-    if cfg!(test) {
-        pointed
-    } else {
-        pointed.or_else(|| pcbcraft_engine::recovery::default_dir().ok())
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn recovery_dir() -> Option<std::path::PathBuf> {
-    None
 }
 
 fn recovery_slots(
@@ -9036,6 +9314,27 @@ mod tests {
         assert!(
             !saved.contains(&shelf),
             "the forgotten folder is out of the config file"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn copy_plot_renders_the_current_view_for_the_clipboard() -> Result<(), String> {
+        let session =
+            pcbcraft_mcp::shared(pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?);
+        let mut app = App::create(session, Preferences::default(), None, None);
+        app.refresh();
+        let ctx = egui::Context::default();
+        app.copy_plot_to_clipboard(&ctx);
+        assert_eq!(
+            app.message,
+            t!("status.copy_plot_to_clipboard.plot_copied_to_the_clipboard")
+        );
+        app.tab = Tab::Schematic;
+        app.copy_plot_to_clipboard(&ctx);
+        assert_eq!(
+            app.message,
+            t!("status.copy_plot_to_clipboard.plot_copied_to_the_clipboard")
         );
         Ok(())
     }
@@ -9976,7 +10275,7 @@ mod tests {
                 "second pad",
             ),
             (Tool::Move, "drop"),
-            (Tool::Cutout, "cutout"),
+            (Tool::Cutout, "shape"),
             (Tool::Hole, "mounting hole"),
             (Tool::Keepout, "keepout"),
             (Tool::NoConnect, "unused"),
@@ -10428,7 +10727,7 @@ mod tests {
         );
 
         // Step 3: every tab paints, and each one shows something useful.
-        for tab in [Tab::Pcb, Tab::Library, Tab::Checks, Tab::Schematic] {
+        for tab in [Tab::Pcb, Tab::Library, Tab::Schematic] {
             app.change_tab(tab);
             let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
             assert_eq!(
@@ -10437,9 +10736,11 @@ mod tests {
                 "the tab a beginner just clicked must paint, not throw"
             );
         }
+        app.open_sheet(bottom_sheet::SheetTab::Findings);
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         assert!(
             app.checks.get("erc").is_some() && app.checks.get("drc").is_some(),
-            "the checks tab has real results to show"
+            "the Findings sheet has real results to show"
         );
         Ok(())
     }
@@ -10463,21 +10764,6 @@ mod tests {
             .board
             .width;
         assert!(width > 70.0, "the outline from the box sized the board");
-        Ok(())
-    }
-
-    #[test]
-    fn copy_plot_renders_the_current_view_for_the_clipboard() -> Result<(), String> {
-        let session =
-            pcbcraft_mcp::shared(pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?);
-        let mut app = App::create(session, Preferences::default(), None, None);
-        app.refresh();
-        let ctx = egui::Context::default();
-        app.copy_plot_to_clipboard(&ctx);
-        assert_eq!(app.message, "plot copied to the clipboard");
-        app.tab = Tab::Schematic;
-        app.copy_plot_to_clipboard(&ctx);
-        assert_eq!(app.message, "plot copied to the clipboard");
         Ok(())
     }
 
@@ -10827,6 +11113,227 @@ mod tests {
             s1.x,
             s1.y
         );
+    }
+
+    #[test]
+    fn keyboard_cursor_steps_by_the_grid() {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.key_cursor = Some(Point::new(0.0, 0.0));
+        app.keyboard_cursor_move(1, 0);
+        assert_eq!(app.key_cursor, Some(Point::new(0.5, 0.0)));
+        app.keyboard_cursor_move(0, 2);
+        assert_eq!(app.key_cursor, Some(Point::new(0.5, 1.0)));
+    }
+
+    #[test]
+    fn escape_cancels_a_half_route() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.tab = Tab::Pcb;
+        let from = app
+            .project
+            .footprint(10)
+            .and_then(|f| f.pad_position("1"))
+            .ok_or("missing pad")?;
+        let to = app
+            .project
+            .footprint(11)
+            .and_then(|f| f.pad_position("1"))
+            .ok_or("missing second pad")?;
+        let before = app.project.board.tracks.len();
+        app.key_cursor = Some(from);
+        let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(
+            matches!(app.tool, Tool::Route(Some(_))),
+            "Enter on the first pad should start a route"
+        );
+        app.key_cursor = Some(to);
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(matches!(app.tool, Tool::Select));
+        assert!(
+            !app.route_drag.active(),
+            "Escape should clear the half-made route drag state"
+        );
+        assert_eq!(app.project.board.tracks.len(), before);
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert_eq!(
+            app.project.board.tracks.len(),
+            before,
+            "Enter after Escape must not finish the cancelled route"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn keys_do_nothing_while_the_command_palette_is_open() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tab = Tab::Pcb;
+        app.command_open = true;
+        app.command_focus = true;
+        let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::K,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(
+            app.key_cursor.is_none(),
+            "K must not arm the keyboard cursor while the command palette is open"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn arrow_keys_do_not_nudge_while_the_layers_tree_has_focus() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.change_tab(Tab::Pcb);
+        app.select(Some(10));
+        let before = app
+            .project
+            .footprint(10)
+            .map(|f| f.position)
+            .ok_or("footprint 10 should exist")?;
+        app.region().left_tab = "layers".to_owned();
+        let ctx = egui::Context::default();
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let row_key = "side:top";
+        let row_id = egui::Id::new(("layers-tree-row", row_key));
+        for _ in 0..12 {
+            app.tree.focus_row(row_key);
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            if app.tree.keyboard_focused() || ctx.memory(|m| m.has_focus(row_id)) {
+                break;
+            }
+        }
+        assert!(
+            app.tree.keyboard_focused() || ctx.memory(|m| m.has_focus(row_id)),
+            "the Layers tree should hold keyboard focus before arrows are tested"
+        );
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::ArrowRight,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        let after = app
+            .project
+            .footprint(10)
+            .map(|f| f.position)
+            .ok_or("footprint 10 should still exist")?;
+        assert_eq!(
+            after, before,
+            "arrows must not nudge a part while the Layers tree has focus"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn k_and_l_follow_the_single_key_shortcuts_preference() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tab = Tab::Pcb;
+        app.preferences.single_key_shortcuts = false;
+        let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::K,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(
+            app.key_cursor.is_none(),
+            "K must not toggle the keyboard cursor when single-key shortcuts are off"
+        );
+        let press = |app: &mut App, key: egui::Key| {
+            frame(
+                &ctx,
+                app,
+                vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                egui::Modifiers::NONE,
+            );
+        };
+        let layer = app.route_layer;
+        press(&mut app, egui::Key::L);
+        assert_eq!(app.route_layer, layer, "L is a single-key shortcut too");
+        app.preferences.single_key_shortcuts = true;
+        press(&mut app, egui::Key::L);
+        assert_ne!(app.route_layer, layer, "L changes the route layer");
+        press(&mut app, egui::Key::K);
+        assert!(app.key_cursor.is_some(), "K arms the keyboard cursor");
+        app.change_tab(Tab::Schematic);
+        assert!(
+            app.key_cursor.is_none(),
+            "the cursor stays on the Layout tab"
+        );
+        Ok(())
     }
 
     #[test]

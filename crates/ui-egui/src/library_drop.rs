@@ -13,14 +13,14 @@ use super::*;
 use std::sync::{Arc, Mutex};
 
 /// One dropped file after reading: its name and contents, or why it failed.
-pub(crate) type DroppedRead = (String, Result<Vec<u8>, String>);
+pub(crate) type Read = (String, Result<Vec<u8>, String>);
 
 /// What the drop area keeps between frames.
 #[derive(Default)]
 pub(crate) struct DropState {
     /// The licence note as typed; the default note until the person edits it.
     note: Option<String>,
-    inbox: Arc<Mutex<Vec<DroppedRead>>>,
+    inbox: Arc<Mutex<Vec<Read>>>,
 }
 
 /// The import command for a file name, or `None` when it is no library file.
@@ -48,10 +48,10 @@ pub(crate) fn dropped_file_name(file: &egui::DroppedFileHandle) -> String {
     )
 }
 
-/// Read a dropped file into an inbox; a browser read finishes later.
-pub(crate) fn read_dropped_file(
+/// Read a dropped file into the inbox; a browser read finishes later.
+pub(crate) fn read(
     file: egui::DroppedFileHandle,
-    inbox: Arc<Mutex<Vec<DroppedRead>>>,
+    inbox: Arc<Mutex<Vec<Read>>>,
     ctx: egui::Context,
 ) {
     let name = dropped_file_name(&file);
@@ -74,11 +74,12 @@ impl App {
         let (dropped, hovering) =
             ui.input(|i| (i.raw.dropped_files.clone(), !i.raw.hovered_files.is_empty()));
         let host_takes_bytes = self.host.takes_bytes();
-        for file in dropped {
+        // An open Import window takes dropped files itself.
+        for file in dropped.into_iter().filter(|_| !self.import_window_open()) {
             if host_takes_bytes && !is_library_file(&dropped_file_name(&file)) {
                 continue;
             }
-            read_dropped_file(file, self.dock.drop.inbox.clone(), ui.ctx().clone());
+            read(file, self.dock.drop.inbox.clone(), ui.ctx().clone());
         }
         let default_note = t!("library.drop.default_note");
         egui::CollapsingHeader::new(t!("library.drop.title"))
