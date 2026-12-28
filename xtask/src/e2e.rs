@@ -205,4 +205,17 @@ mod tests {
         assert_eq!(report.stale, vec!["story | button:Gone"]);
         Ok(())
     }
+
+    #[test]
+    fn repository_e2e_exemptions_lists_no_gaps() -> Result<(), String> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../e2e-exemptions.txt");
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let file = Exemptions::parse(&text)?;
+        assert!(
+            file.stale(&[]).is_empty(),
+            "e2e-exemptions.txt must hold only comments"
+        );
+        Ok(())
+    }
 }
