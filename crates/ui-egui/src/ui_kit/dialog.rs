@@ -319,7 +319,7 @@ pub fn show_with_extra(
             );
             let inner = footer.shrink2(Vec2::new(FOOTER_HPAD, 0.0));
             let inner_height = inner.height();
-            let paint_reset = |ui: &mut Ui| {
+            let mut paint_reset = |ui: &mut Ui| {
                 if let Some((label, tip)) = extra {
                     extra_pressed = button::secondary_button(
                         ui,
@@ -332,7 +332,7 @@ pub fn show_with_extra(
                     .clicked();
                 }
             };
-            let paint_primary_and_cancel = |ui: &mut Ui| {
+            let mut paint_primary_and_cancel = |ui: &mut Ui| {
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if button::primary_button(
                         ui,
@@ -361,7 +361,7 @@ pub fn show_with_extra(
                     }
                 });
             };
-            let paint_footer_actions = |ui: &mut Ui| {
+            let mut paint_footer_actions = |ui: &mut Ui| {
                 paint_reset(ui);
                 paint_primary_and_cancel(ui);
             };
