@@ -113,6 +113,10 @@ jobs:
         with:
           shared-key: lint
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Before the first xtask step: the xtask alias builds without --locked and would rewrite a
+      # stale Cargo.lock, hiding it from every later --locked command.
+      - name: Cargo.lock is up to date
+        run: cargo update --workspace --locked
       - name: Lint
         run: cargo xtask lint --json
       # A pull request that changes the app, the engine or the site needs a change file, unless it
@@ -344,6 +348,12 @@ jobs:
       # optimized bundle is built by the nightly, release and deploy workflows),
       # and the headless browser first-frame smoke.
       - run: cargo xtask wasm-bundle
+      # The simulation engine must run as wasm, not only compile. The version
+      # matches the wasm-bindgen pinned in Cargo.lock.
+      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+        with:
+          tool: wasm-bindgen-cli@0.2.131
+      - run: cargo xtask sim-wasm
       - name: Upload the web bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
