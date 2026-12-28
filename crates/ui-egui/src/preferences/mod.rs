@@ -15,6 +15,7 @@
 //! - crates/ui-egui/src/ui_kit/form_row.rs, card.rs, segmented.rs, select.rs, swatch.rs, table.rs
 //! - crates/ui-egui/src/lib.rs (`Preferences`, `App::set_language`)
 //! - crates/ui-egui/src/assistant/settings.rs (connection cards)
+//! - crates/ui-egui/src/preferences/libraries_tab.rs (Libraries tab body)
 //!
 //! # Do not
 //! - Write the project; nothing here is part of a design.
@@ -24,6 +25,7 @@ mod appearance;
 mod keys;
 mod language;
 mod libraries;
+mod libraries_tab;
 
 use crate::ui_kit::dialog::{self, Dialog, Outcome};
 use crate::ui_kit::tab_bar::TabItem;
