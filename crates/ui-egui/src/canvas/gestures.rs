@@ -122,14 +122,37 @@ impl App {
 
     /// Resolve a gesture on a hit for the active tool.
     fn resolved(&self, hit: &Hit, held: Held, gesture: Gesture) -> ClickAction {
-        tm::resolve(
+        let action = tm::resolve(
             &self.preferences.modifiers,
             self.tool.kind(),
             self.modifier_workspace(),
             held,
             hit.target(),
             gesture,
-        )
+        );
+        if gesture != Gesture::Drag || self.selection().len() < 2 {
+            return action;
+        }
+        let ids = self.selection();
+        match (action, hit) {
+            (ClickAction::StartWire, Hit::Pin(p)) if ids.contains(&p.component) => {
+                ClickAction::MovePart
+            }
+            (ClickAction::StartRoute, Hit::Pad(id, _)) if ids.contains(id) => ClickAction::MovePart,
+            _ => action,
+        }
+    }
+
+    /// Start a part drag from a press on the part body or on one of its pins or pads.
+    fn begin_part_drag(&mut self, hit_id: Id, pos: Point, zoom: f32) {
+        if !self.promote_member(hit_id) {
+            self.select_at(pos, zoom);
+        }
+        if let Some(id) = self.selected {
+            let original = self.drag_origin(id).unwrap_or(pos);
+            self.drag_offset = Point::new(original.x - pos.x, original.y - pos.y);
+            self.drag = Some((id, original));
+        }
     }
 
     /// The pin, label, port or drawn wire under `pos` on the schematic. It
@@ -534,14 +557,21 @@ impl App {
                     .map_or(pos, |v| v.position);
             }
             (ClickAction::MovePart, Hit::Part(hit_id)) => {
-                if !self.promote_member(*hit_id) {
-                    self.select_at(pos, zoom);
+                self.begin_part_drag(*hit_id, pos, zoom);
+                if let Some((_, at)) = self.drag {
+                    press.origin = at;
                 }
-                if let Some(id) = self.selected {
-                    let original = self.drag_origin(id).unwrap_or(pos);
-                    self.drag_offset = Point::new(original.x - pos.x, original.y - pos.y);
-                    self.drag = Some((id, original));
-                    press.origin = original;
+            }
+            (ClickAction::MovePart, Hit::Pin(pin)) => {
+                self.begin_part_drag(pin.component, pos, zoom);
+                if let Some((_, at)) = self.drag {
+                    press.origin = at;
+                }
+            }
+            (ClickAction::MovePart, Hit::Pad(hit_id, _)) => {
+                self.begin_part_drag(*hit_id, pos, zoom);
+                if let Some((_, at)) = self.drag {
+                    press.origin = at;
                 }
             }
             (ClickAction::MovePart, Hit::NetLabel(id)) => {
