@@ -834,6 +834,12 @@ fn decoupling_placement_session() -> Result<(pcbcraft_engine::Session, u64, u64)
     }
     s.execute("board.sync", json!({}), None)
         .map_err(|e| e.to_string())?;
+    s.execute(
+        "rules.decoupling_set",
+        json!({"max_distance_mm": 5.0}),
+        None,
+    )
+    .map_err(|e| e.to_string())?;
     let fp_c1 = s
         .project
         .board
