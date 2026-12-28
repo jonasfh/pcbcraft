@@ -4048,12 +4048,6 @@ pub(super) fn run(
                 });
                 out["footprint"] = json!(footprint_id);
             }
-            if let Some(c) = p.components.iter_mut().find(|c| c.id == id)
-                && c.kind == "test_point"
-            {
-                c.include_in_bom = false;
-                c.include_in_placement = false;
-            }
             Ok(out)
         }
         "component.place_custom" => {
