@@ -208,7 +208,7 @@ pub(crate) fn bounds(p: &Project) -> (Point, Point) {
 ///
 /// # Rules
 /// - One grown octagon around the whole opening; concave voids stay blocked.
-pub(super) fn cutout_hulls(cut: &Cutout, keep: f64) -> Vec<Vec<Point>> {
+pub(crate) fn cutout_hulls(cut: &Cutout, keep: f64) -> Vec<Vec<Point>> {
     if let Some((center, radius)) = cut.as_circle() {
         return vec![octagon(&[center], radius + keep)];
     }

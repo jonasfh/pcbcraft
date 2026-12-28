@@ -901,11 +901,11 @@ impl Pass<'_> {
                 net: o.net,
             })
             .collect();
+        let keep = width / 2.0 + 1e-4;
         for c in &self.p.board.cutouts {
-            hulls.push(Hull {
-                pts: octagon(&[c.center], width / 2.0 + c.radius + 1e-4),
-                net: 0,
-            });
+            for pts in crate::route::cutout_hulls(c, keep) {
+                hulls.push(Hull { pts, net: 0 });
+            }
         }
         // An end already inside other copper is a matter of placement; a path
         // that could not start there would leave the track behind.
@@ -1103,10 +1103,7 @@ impl Pass<'_> {
             .vias
             .iter()
             .all(|v| v.position.distance(at) >= r + v.diameter / 2.0 + gap);
-        let off_marks = board
-            .cutouts
-            .iter()
-            .all(|c| c.center.distance(at) >= r + c.radius + gap)
+        let off_marks = board.cutouts.iter().all(|c| c.edge_distance(at) >= r + gap)
             && board
                 .fiducials
                 .iter()
