@@ -89,8 +89,17 @@ fn footprint_courtyard_screen_rect(
     Ok(bounds)
 }
 
-fn courtyard_top_screen_y(footprint: &pcbcraft_doc::Footprint, app: &App) -> Result<f32, String> {
-    Ok(footprint_courtyard_screen_rect(footprint, app)?.min.y)
+/// Screen y of the courtyard edge beside the reference label; matches `board_part_label_anchors`.
+fn courtyard_reference_edge_screen_y(
+    footprint: &pcbcraft_doc::Footprint,
+    app: &App,
+) -> Result<f32, String> {
+    let rect = footprint_courtyard_screen_rect(footprint, app)?;
+    if board_camera(app).up {
+        Ok(rect.min.y)
+    } else {
+        Ok(rect.max.y)
+    }
 }
 
 fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
@@ -298,10 +307,10 @@ fn reference_gap_above_courtyard(
     footprint: &pcbcraft_doc::Footprint,
     reference: &str,
 ) -> Result<f32, String> {
-    let courtyard_top = courtyard_top_screen_y(footprint, app)?;
+    let courtyard_edge = courtyard_reference_edge_screen_y(footprint, app)?;
     let rect = board_text_rect(app, output, reference)
         .ok_or_else(|| format!("the reference {reference} is not painted"))?;
-    Ok(courtyard_top - rect.max.y)
+    Ok(courtyard_edge - rect.max.y)
 }
 
 fn board_reference_shapes(app: &App, output: &egui::FullOutput) -> Vec<(String, Rect)> {
@@ -335,6 +344,22 @@ fn references_overlap(shapes: &[(String, Rect)]) -> Option<(String, String)> {
         }
     }
     None
+}
+
+fn painted_equal_width_values(app: &App, output: &egui::FullOutput) -> Vec<(String, Rect)> {
+    let canvas = app.canvas_rect;
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if canvas.intersects(text_screen_rect(text)) => {
+                let body = text.galley.text();
+                (body.len() == 4 && body.chars().all(|c| c.is_ascii_digit()))
+                    .then(|| (body.to_owned(), text_screen_rect(text)))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 fn painted_resistor_values(app: &App, output: &egui::FullOutput) -> Vec<(String, Rect)> {
@@ -371,22 +396,13 @@ fn place_hidden_value_board(app: &mut App) -> Result<Point, String> {
     let at = Point::new(BOARD_SPOT.0, BOARD_SPOT.1);
     app.change_tab(Tab::Pcb);
     app.refresh();
-    app.run(
-        "component.add",
-        json!({
-            "kind": "resistor",
-            "reference": "R_SHOW",
-            "value": "01R",
-            "position": {"x": at.x, "y": at.y},
-        }),
-    );
-    for index in 2..=11 {
+    for index in 1..=11 {
         app.run(
             "component.add",
             json!({
                 "kind": "resistor",
                 "reference": format!("R{index}"),
-                "value": format!("{index:02}R"),
+                "value": format!("{index:04}"),
                 "position": {"x": at.x, "y": at.y},
             }),
         );
@@ -721,20 +737,22 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     let center = place_hidden_value_board(&mut app)?;
     settle_board_shell(&ctx, &mut app);
     let output = board_output(&mut app, &ctx, 20.0, center);
-    let values = painted_resistor_values(&app, &output);
+    let values = painted_equal_width_values(&app, &output);
+    const VALUE_SLOTS: usize = 7;
     assert!(
-        values.iter().any(|(value, _)| value == "01R"),
+        values.iter().any(|(value, _)| value == "0001"),
         "the first stacked value paints: got {:?}",
         values.iter().map(|(v, _)| v).collect::<Vec<_>>()
     );
     assert!(
-        !values.iter().any(|(value, _)| value == "11R"),
+        !values.iter().any(|(value, _)| value == "0011"),
         "the last stacked value hides when equal-width values fill every nudge slot: got {:?}",
         values.iter().map(|(v, _)| v).collect::<Vec<_>>()
     );
-    assert!(
-        values.len() < 11,
-        "some stacked values hide when every candidate is blocked; eleven cannot all paint: got {:?}",
+    assert_eq!(
+        values.len(),
+        VALUE_SLOTS,
+        "only seven nudge slots exist for stacked equal-width values: got {:?}",
         values.iter().map(|(v, _)| v).collect::<Vec<_>>()
     );
     let overlap = painted_values_overlap(&values);

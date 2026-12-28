@@ -81,8 +81,17 @@ fn board_part_label_anchors(
     gap: f32,
 ) -> (Pos2, Pos2) {
     if let Some((_, courtyard)) = boxes {
-        let top = courtyard.iter().fold(f32::INFINITY, |m, q| m.min(q.y));
-        let bottom = courtyard.iter().fold(f32::NEG_INFINITY, |m, q| m.max(q.y));
+        let (top, bottom) = if camera.up {
+            (
+                courtyard.iter().fold(f32::INFINITY, |m, q| m.min(q.y)),
+                courtyard.iter().fold(f32::NEG_INFINITY, |m, q| m.max(q.y)),
+            )
+        } else {
+            (
+                courtyard.iter().fold(f32::NEG_INFINITY, |m, q| m.max(q.y)),
+                courtyard.iter().fold(f32::INFINITY, |m, q| m.min(q.y)),
+            )
+        };
         let mid = courtyard.iter().map(|q| q.x).sum::<f32>() / courtyard.len().max(1) as f32;
         return (Pos2::new(mid, top - gap), Pos2::new(mid, bottom + gap));
     }

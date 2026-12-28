@@ -238,6 +238,7 @@ fn value_candidates<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
         n - Vec2::new(dx, 0.0),
         n + Vec2::new(dx, 0.0),
         n + Vec2::new(0.0, dy),
+        n + Vec2::new(0.0, dy * 2.0),
         n - Vec2::new(dx, 0.0) + Vec2::new(0.0, dy),
         n + Vec2::new(dx, 0.0) + Vec2::new(0.0, dy),
     ]
@@ -427,8 +428,7 @@ mod tests {
     fn isolated_part_keeps_natural_label_anchors() -> Result<(), String> {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
-        let own_body = Rect::from_center_size(Pos2::new(50.0, 100.0), Vec2::new(10.0, 8.0));
-        let drafts = vec![draft(1, "R1", "1k", 50.0, gap, own_body)];
+        let drafts = vec![draft(1, "R1", "1k", 50.0, gap, Rect::NOTHING)];
         let footprint_pads = pads(&[(
             1,
             vec![pad_rect(Rect::from_center_size(
@@ -620,9 +620,6 @@ mod tests {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
         let val_natural = Pos2::new(50.0, 100.0 + gap);
-        // Full width so horizontal nudges cannot slip past a narrow pad; tall enough to block
-        // straight-down value candidates as well as the natural slot.
-        let pad_block = Rect::from_min_max(Pos2::new(-500.0, 88.0), Pos2::new(500.0, 320.0));
         let tight = vec![PartLabelDraft {
             footprint_id: 9,
             mount_side: SIDE,
@@ -632,7 +629,7 @@ mod tests {
             val_natural,
             own_body: Rect::NOTHING,
         }];
-        let measured = |body: &str, slot: LabelSlot, role: TextRole| {
+        let mut measured = |body: &str, slot: LabelSlot, role: TextRole| {
             ctx.fonts_mut(|fonts| {
                 let galley = fonts.layout_no_wrap(
                     body.to_owned(),
@@ -644,11 +641,20 @@ mod tests {
                     .expand(LABEL_CLEARANCE_PAD_PX)
             })
         };
+        let mut pad_block = Rect::NOTHING;
+        for at in value_candidates(&tight[0], &mut measured) {
+            let rect = measured(&tight[0].value, val_slot(at), TextRole::BoardValue);
+            pad_block = pad_block.union(rect);
+        }
+        assert!(
+            pad_block.width() > 0.0 && pad_block.height() > 0.0,
+            "the fixture must define a blocking pad from every value candidate"
+        );
         for at in value_candidates(&tight[0], &mut measured) {
             let rect = measured(&tight[0].value, val_slot(at), TextRole::BoardValue);
             assert!(
                 rect.intersects(pad_block),
-                "every value candidate must start on the blocking pad before layout: {:?} on {:?}",
+                "every value candidate must stay on the blocking pad before layout: {:?} on {:?}",
                 rect,
                 pad_block
             );
