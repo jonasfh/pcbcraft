@@ -315,7 +315,7 @@ mod tests {
         role: TextRole,
         zoom: f32,
     ) -> Rect {
-        let mut measured = |body: &str, slot: LabelSlot, role: TextRole| {
+        let measured = |body: &str, slot: LabelSlot, role: TextRole| {
             ctx.fonts_mut(|fonts| {
                 let galley = fonts.layout_no_wrap(
                     body.to_owned(),
@@ -676,6 +676,80 @@ mod tests {
         assert!(
             natural_rect.intersects(own_pad),
             "the fixture must place the natural slot on the footprint pads"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reference_rejects_candidate_on_own_courtyard() -> Result<(), String> {
+        let ctx = test_fonts();
+        let own_body = Rect::from_min_max(Pos2::new(10.0, 88.0), Pos2::new(90.0, 102.0));
+        let ref_natural = Pos2::new(50.0, 70.0);
+        let drafts = vec![PartLabelDraft {
+            footprint_id: 1,
+            mount_side: SIDE,
+            reference: "R1".into(),
+            value: String::new(),
+            ref_natural,
+            val_natural: Pos2::new(50.0, 130.0),
+            own_body,
+        }];
+        let natural_rect = label_rect(
+            &ctx,
+            &drafts[0].reference,
+            ref_slot(ref_natural),
+            TextRole::BoardReference,
+            10.0,
+        );
+        assert!(
+            !natural_rect.intersects(own_body),
+            "the natural slot must sit clear of the own courtyard"
+        );
+        let mut measured = |body: &str, slot: LabelSlot, role: TextRole| {
+            ctx.fonts_mut(|fonts| {
+                let galley = fonts.layout_no_wrap(
+                    body.to_owned(),
+                    role_font(role, 10.0),
+                    egui::Color32::PLACEHOLDER,
+                );
+                slot.align
+                    .anchor_size(slot.at, galley.size())
+                    .expand(LABEL_CLEARANCE_PAD_PX)
+            })
+        };
+        let down = reference_candidates(&drafts[0], &mut measured)
+            .into_iter()
+            .find(|at| at.y > ref_natural.y)
+            .ok_or_else(|| "fixture needs a downward reference candidate".to_owned())?;
+        let down_rect = measured(
+            &drafts[0].reference,
+            ref_slot(down),
+            TextRole::BoardReference,
+        );
+        assert!(
+            down_rect.intersects(own_body),
+            "the downward candidate must land on the own courtyard before layout"
+        );
+        let plans = layout(&ctx, &drafts, &[], &[], 10.0);
+        let reference = plans[0]
+            .reference
+            .ok_or_else(|| "a reference paints after skipping the own courtyard".to_owned())?;
+        let rect = label_rect(
+            &ctx,
+            &drafts[0].reference,
+            reference,
+            TextRole::BoardReference,
+            10.0,
+        );
+        assert!(
+            reference.at.y < ref_natural.y,
+            "layout must reject the downward candidate on the own courtyard"
+        );
+        assert!(
+            !rect.intersects(own_body),
+            "the painted reference must stay off the own courtyard: {:?} on {:?}",
+            rect,
+            own_body
         );
         Ok(())
     }

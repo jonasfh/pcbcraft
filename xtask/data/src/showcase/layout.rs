@@ -1,7 +1,8 @@
 //! Showcase part placement by block, plus a reference and value label audit.
 //! The audit flags overlap with another label, a part or the board edge without opening the app.
 //! Gaps and font sizes match the fitted-board canvas scale; courtyard margins follow pad outlines.
-//! Part-to-part overlap uses library drawing bounds; label-to-part checks use the pad courtyard union.
+//! Part-to-part overlap uses library drawing bounds. Label anchors use the pad courtyard when pads
+//! exist, as the canvas does; label-to-part checks use the courtyard union with library artwork.
 //! Runtime nudging and hidden values are not modelled here; see `board_labels.rs` and its e2e stories.
 //!
 //! # Rules
@@ -129,6 +130,10 @@ fn pad_courtyard_mm(f: &pcbcraft_doc::Footprint) -> Option<(f64, f64, f64, f64)>
     Some((x0, y0, x1, y1))
 }
 
+fn label_anchor_mm(f: &pcbcraft_doc::Footprint, p: &pcbcraft_doc::Project) -> (f64, f64, f64, f64) {
+    pad_courtyard_mm(f).unwrap_or_else(|| drawing_outline_mm(f, p))
+}
+
 fn footprint_courtyard_mm(
     f: &pcbcraft_doc::Footprint,
     p: &pcbcraft_doc::Project,
@@ -173,7 +178,6 @@ fn drawing_outline_mm(
 pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
     let s = scale();
     let ref_font_px = BOARD_REFERENCE_MM * s;
-    let val_font_px = BOARD_VALUE_MM * s;
     let edge_gap_mm = ((ref_font_px * 0.35).clamp(3.0, 18.0)) / s;
     let ref_height_mm = BOARD_REFERENCE_MM * 1.15;
     let val_height_mm = BOARD_VALUE_MM * 1.15;
@@ -187,28 +191,29 @@ pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
         let Some(c) = p.component(f.component) else {
             continue;
         };
+        let anchor = label_anchor_mm(f, p);
         let courtyard = footprint_courtyard_mm(f, p);
         placement_bodies.push((c.reference.clone(), drawing_outline_mm(f, p)));
         courtyard_bodies.push((c.reference.clone(), courtyard));
-        let cx = (courtyard.0 + courtyard.2) / 2.0;
+        let cx = (anchor.0 + anchor.2) / 2.0;
         let rw = c.reference.chars().count() as f64 * ref_char_mm;
         let vw = c.value.chars().count() as f64 * val_char_mm;
         labels.push((
             format!("{} label", c.reference),
             (
                 cx - rw / 2.0,
-                courtyard.1 - edge_gap_mm - ref_height_mm,
+                anchor.1 - edge_gap_mm - ref_height_mm,
                 cx + rw / 2.0,
-                courtyard.1 - edge_gap_mm,
+                anchor.1 - edge_gap_mm,
             ),
         ));
         labels.push((
             format!("{} value", c.reference),
             (
                 cx - vw / 2.0,
-                courtyard.3 + edge_gap_mm,
+                anchor.3 + edge_gap_mm,
                 cx + vw / 2.0,
-                courtyard.3 + edge_gap_mm + val_height_mm,
+                anchor.3 + edge_gap_mm + val_height_mm,
             ),
         ));
     }
