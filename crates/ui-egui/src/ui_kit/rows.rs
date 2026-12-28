@@ -509,49 +509,87 @@ pub fn finding_row(ui: &mut Ui, finding: &Finding<'_>) -> FindingResponse {
         Vec2::splat(ICON_SIZE),
     );
     (icon.0)(ui.painter(), icon_rect, colour);
-    let draw_actions = |actions_ui: &mut Ui| {
+    let draw_actions = |actions_ui: &mut Ui, include_chip: bool, left_to_right: bool| {
         actions_ui.spacing_mut().item_spacing.x = 4.0;
-        let mute = button::ghost_button(
-            actions_ui,
-            None,
-            "Mute",
-            "Stop reporting this finding until the next run",
-            Size::Small,
-            true,
-        )
-        .clicked();
-        let hide = button::ghost_button(
-            actions_ui,
-            None,
-            "Hide",
-            "Take this finding out of the list",
-            Size::Small,
-            true,
-        )
-        .clicked();
-        let show = button::secondary_button(
-            actions_ui,
-            None,
-            "Show",
-            "Select the item on the board",
-            Size::Small,
-            true,
-        )
-        .clicked();
-        if let Some(text) = finding.chip {
-            actions_ui.add_space(8.0);
-            chip::chip(actions_ui, text, "The net or part this finding is about");
+        let mut press_show = false;
+        let mut press_hide = false;
+        let mut press_mute = false;
+        let add = |actions_ui: &mut Ui, left_to_right: bool| {
+            if left_to_right {
+                press_show = button::secondary_button(
+                    actions_ui,
+                    None,
+                    "Show",
+                    "Select the item on the board",
+                    Size::Small,
+                    true,
+                )
+                .clicked();
+                press_hide = button::ghost_button(
+                    actions_ui,
+                    None,
+                    "Hide",
+                    "Take this finding out of the list",
+                    Size::Small,
+                    true,
+                )
+                .clicked();
+                press_mute = button::ghost_button(
+                    actions_ui,
+                    None,
+                    "Mute",
+                    "Stop reporting this finding until the next run",
+                    Size::Small,
+                    true,
+                )
+                .clicked();
+            } else {
+                press_mute = button::ghost_button(
+                    actions_ui,
+                    None,
+                    "Mute",
+                    "Stop reporting this finding until the next run",
+                    Size::Small,
+                    true,
+                )
+                .clicked();
+                press_hide = button::ghost_button(
+                    actions_ui,
+                    None,
+                    "Hide",
+                    "Take this finding out of the list",
+                    Size::Small,
+                    true,
+                )
+                .clicked();
+                press_show = button::secondary_button(
+                    actions_ui,
+                    None,
+                    "Show",
+                    "Select the item on the board",
+                    Size::Small,
+                    true,
+                )
+                .clicked();
+            }
+        };
+        add(actions_ui, left_to_right);
+        if include_chip {
+            if let Some(text) = finding.chip {
+                actions_ui.add_space(8.0);
+                chip::chip(actions_ui, text, "The net or part this finding is about");
+            }
         }
-        (show, hide, mute)
+        (press_show, press_hide, press_mute)
     };
     let (show, hide, mute, used) = if finding.stack_actions {
         let action_rect = Rect::from_min_max(pos2(rect.min.x, text_band.max.y), rect.max);
         let mut actions = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(action_rect.shrink2(Vec2::new(12.0, 0.0)))
-                .layout(Layout::right_to_left(egui::Align::Center)),
+                .layout(Layout::left_to_right(egui::Align::Center)),
         );
-        let acts = draw_actions(&mut actions);
+        let acts = draw_actions(&mut actions, false, true);
         (acts.0, acts.1, acts.2, 0.0)
     } else {
         let mut actions = ui.new_child(
@@ -559,7 +597,7 @@ pub fn finding_row(ui: &mut Ui, finding: &Finding<'_>) -> FindingResponse {
                 .max_rect(rect.shrink2(Vec2::new(12.0, 0.0)))
                 .layout(Layout::right_to_left(egui::Align::Center)),
         );
-        let acts = draw_actions(&mut actions);
+        let acts = draw_actions(&mut actions, true, false);
         (acts.0, acts.1, acts.2, actions.min_rect().width())
     };
     let text_rect = Rect::from_min_max(
@@ -581,6 +619,12 @@ pub fn finding_row(ui: &mut Ui, finding: &Finding<'_>) -> FindingResponse {
     text_ui.add(egui::Label::new(fonts::strong(finding.title).color(t.text)).truncate());
     text_ui
         .add(egui::Label::new(fonts::text(Role::Body, finding.detail).color(t.muted)).truncate());
+    if finding.stack_actions {
+        if let Some(text) = finding.chip {
+            text_ui.add_space(8.0);
+            chip::chip(&mut text_ui, text, "The net or part this finding is about");
+        }
+    }
     FindingResponse {
         row: response,
         show,
