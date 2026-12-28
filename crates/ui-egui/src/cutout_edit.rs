@@ -915,10 +915,18 @@ mod tests {
     }
 
     #[test]
-    fn part_at_picks_the_curve_marker_just_off_the_edge() {
+    fn part_at_misses_when_the_probe_is_too_far_from_edge_and_marker() {
+        let shape = box_shape();
+        // Side 1 is x = 30; chord midpoint is (30, 16). At zoom 10 neither the 6 px
+        // side band nor the 8 px curve band reaches here.
+        assert_eq!(part_at(&shape, Point::new(31.0, 13.5), 10.0), None);
+    }
+
+    #[test]
+    fn part_at_picks_the_curve_marker_beside_a_straight_side() {
         let shape = box_shape();
         assert_eq!(
-            part_at(&shape, Point::new(31.0, 13.5), 10.0),
+            part_at(&shape, Point::new(30.7, 16.0), 10.0),
             Some(CutoutHandle::Curve(1))
         );
     }

@@ -1,5 +1,5 @@
 ---
-type: fix
+type: feat
 area: layout
 issues: [1228]
 user_visible: true
