@@ -409,138 +409,140 @@ impl App {
         words.set_right((split - ui.spacing().item_spacing.x).max(area.left()));
         let mut buttons = area;
         buttons.set_left(split);
-        let mut inner = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(words)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        let (colour, word) = match row.loudness {
+            Loudness::Error => (Color32::from_rgb(225, 90, 80), t!("sheet.severity_error")),
+            Loudness::Warning => (
+                Color32::from_rgb(230, 170, 60),
+                t!("sheet.severity_warning"),
+            ),
+            Loudness::Note => (self.muted(), t!("sheet.severity_note")),
+        };
+        let net = row
+            .objects
+            .first()
+            .map(|&first| self.project.net_name(first).to_owned())
+            .filter(|net| net != "unassigned");
+        let chip_width = net.as_ref().map_or(0.0, |net| {
+            ui.painter()
+                .layout_no_wrap(
+                    net.clone(),
+                    crate::fonts::Role::Caption.font(),
+                    Color32::PLACEHOLDER,
+                )
+                .size()
+                .x
+                + ui.spacing().item_spacing.x
+        });
+        let tip = if row.hint.is_empty() {
+            t!("sheet.show.tip")
+        } else {
+            // Library findings carry their fix in the tooltip, which
+            // keeps the row on one line beside its buttons.
+            t!("library.library_checks_section.fix_hint", hint = row.hint)
+        };
+        let gap = ui.spacing().item_spacing.x;
+        let dot_rect = egui::Rect::from_center_size(
+            egui::pos2(words.min.x + 7.0, words.center().y),
+            egui::vec2(14.0, 14.0),
         );
-        {
-            let ui = &mut inner;
-            let (colour, word) = match row.loudness {
-                Loudness::Error => (Color32::from_rgb(225, 90, 80), t!("sheet.severity_error")),
-                Loudness::Warning => (
-                    Color32::from_rgb(230, 170, 60),
-                    t!("sheet.severity_warning"),
-                ),
-                Loudness::Note => (self.muted(), t!("sheet.severity_note")),
-            };
-            let (dot, response) =
-                ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-            ui.painter().circle_filled(dot.center(), 5.0, colour);
-            response.on_hover_text(format!(
-                "{word} {}",
-                custom_heading(&self.project, &row.code)
-            ));
-            let net = row
-                .objects
-                .first()
-                .map(|&first| self.project.net_name(first).to_owned())
-                .filter(|net| net != "unassigned");
-            let chip_width = net.as_ref().map_or(0.0, |net| {
-                ui.painter()
-                    .layout_no_wrap(
-                        net.clone(),
-                        crate::fonts::Role::Caption.font(),
-                        Color32::PLACEHOLDER,
-                    )
-                    .size()
-                    .x
-                    + ui.spacing().item_spacing.x
-            });
-            let message_width = (ui.available_width() - chip_width).max(0.0);
-            let tip = if row.hint.is_empty() {
-                t!("sheet.show.tip")
-            } else {
-                // Library findings carry their fix in the tooltip, which
-                // keeps the row on one line beside its buttons.
-                t!("library.library_checks_section.fix_hint", hint = row.hint)
-            };
-            // The message opens the finding on click but stays out of the tab order,
-            // so Tab moves along the row (Show, Hide, Mute) without jumping back left.
-            let (message_rect, message_response) = ui.allocate_exact_size(
-                egui::vec2(message_width, area.height()),
-                egui::Sense::click(),
+        let dot_response = ui.allocate_rect(dot_rect, egui::Sense::hover());
+        ui.painter().circle_filled(dot_rect.center(), 5.0, colour);
+        dot_response.on_hover_text(format!(
+            "{word} {}",
+            custom_heading(&self.project, &row.code)
+        ));
+        let chip_left = (words.right() - chip_width).max(words.left());
+        let message_rect = egui::Rect::from_min_max(
+            egui::pos2((dot_rect.right() + gap).min(chip_left), words.top()),
+            egui::pos2(chip_left, words.bottom()),
+        );
+        // The message opens the finding on click but stays out of the tab order,
+        // so Tab moves along the row (Show, Hide, Mute) without jumping back left.
+        let message_response = ui.allocate_rect(message_rect, egui::Sense::click());
+        message_response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Label, true, row.message.clone())
+        });
+        let ink = ui.style().visuals.text_color();
+        let galley =
+            ui.painter()
+                .layout_no_wrap(row.message.clone(), crate::fonts::Role::Body.font(), ink);
+        let clip = message_rect.intersect(ui.clip_rect());
+        let cy = message_rect.center().y;
+        ui.painter().with_clip_rect(clip).galley(
+            egui::pos2(message_rect.min.x, cy - galley.size().y / 2.0),
+            galley,
+            ink,
+        );
+        message_response.on_hover_text(tip);
+        if message_response.clicked() {
+            self.show_finding(&row);
+        }
+        if let Some(net) = net {
+            let chip_rect = egui::Rect::from_min_max(
+                egui::pos2(chip_left, words.top()),
+                egui::pos2(words.right(), words.bottom()),
             );
-            message_response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Label, true, row.message.clone())
-            });
-            let ink = ui.style().visuals.text_color();
-            let galley = ui.painter().layout_no_wrap(
-                row.message.clone(),
-                crate::fonts::Role::Body.font(),
-                ink,
+            let mut chip_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(chip_rect)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
             );
-            let clip = message_rect.intersect(ui.clip_rect());
-            let cy = message_rect.center().y;
-            ui.painter().with_clip_rect(clip).galley(
-                egui::pos2(message_rect.min.x, cy - galley.size().y / 2.0),
-                galley,
-                ink,
-            );
-            message_response.on_hover_text(tip);
-            let message_clicked = message_response.clicked();
-            if message_clicked {
-                self.show_finding(&row);
-            }
-            if let Some(net) = net {
-                ui.label(
+            chip_ui
+                .label(
                     egui::RichText::new(net)
                         .size(Self::CAPTION)
                         .background_color(self.colours().icon_fill),
                 )
                 .on_hover_text(t!("sheet.net_chip.tip"));
-            }
         }
         // Added left to right, so Tab visits Show, Hide, Mute as they read.
-        let mut inner = ui.new_child(
+        let mut buttons_ui = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(buttons)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         {
-            let ui = &mut inner;
+            let ui = &mut buttons_ui;
+            let has = !row.objects.is_empty();
+            use crate::ui_kit::button::{Size, ghost_button, secondary_button};
+            if secondary_button(
+                ui,
+                None,
+                &t!("sheet.show"),
+                &t!("sheet.show.tip"),
+                Size::Small,
+                has,
+            )
+            .clicked()
             {
-                let has = !row.objects.is_empty();
-                use crate::ui_kit::button::{Size, ghost_button, secondary_button};
-                if secondary_button(
-                    ui,
-                    None,
-                    &t!("sheet.show"),
-                    &t!("sheet.show.tip"),
-                    Size::Small,
-                    has,
-                )
-                .clicked()
-                {
-                    self.show_finding(&row);
-                }
-                if ghost_button(
-                    ui,
-                    None,
-                    &t!("sheet.hide"),
-                    &t!("sheet.hide.tip"),
-                    Size::Small,
-                    has,
-                )
-                .clicked()
-                {
-                    self.run(
-                        "rules.exclude",
-                        json!({"code": row.code, "ids": row.objects.clone()}),
-                    );
-                }
-                if ghost_button(
-                    ui,
-                    None,
-                    &t!("sheet.mute"),
-                    &t!("sheet.mute.tip"),
-                    Size::Small,
-                    has,
-                )
-                .clicked()
-                {
-                    self.mute_area(&row);
-                }
+                self.show_finding(&row);
+            }
+            if ghost_button(
+                ui,
+                None,
+                &t!("sheet.hide"),
+                &t!("sheet.hide.tip"),
+                Size::Small,
+                has,
+            )
+            .clicked()
+            {
+                self.run(
+                    "rules.exclude",
+                    json!({"code": row.code, "ids": row.objects.clone()}),
+                );
+            }
+            if ghost_button(
+                ui,
+                None,
+                &t!("sheet.mute"),
+                &t!("sheet.mute.tip"),
+                Size::Small,
+                has,
+            )
+            .clicked()
+            {
+                self.mute_area(&row);
             }
         }
     }
