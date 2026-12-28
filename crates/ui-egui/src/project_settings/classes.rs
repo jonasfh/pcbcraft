@@ -322,9 +322,10 @@ impl App {
         card(
             ui,
             &t!("settings.project.pairs"),
-            Some(&t!("settings.project.pairs.caption")),
+            None,
             |_| {},
             |ui| {
+                note(ui, t!("settings.project.pairs.caption"));
                 if self.project.class_pairs.is_empty() {
                     note(ui, t!("settings.project.pairs.empty"));
                 }
