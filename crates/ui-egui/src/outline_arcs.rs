@@ -158,34 +158,33 @@ pub(crate) fn pick_at(
         return None;
     }
     let n = points.len();
-    let mut best: Option<(f64, OutlineHit)> = None;
-    #[allow(clippy::needless_range_loop)]
-    for i in 0..n {
-        let d = points[i].distance(pos);
-        if near(zoom, d, 8.0) && best.as_ref().is_none_or(|(known, _)| d < *known) {
-            best = Some((d, OutlineHit::Vertex(i)));
+    for (i, p) in points.iter().enumerate() {
+        if near(zoom, p.distance(pos), 8.0) {
+            return Some(OutlineHit::Vertex(i));
         }
     }
-    if best.is_some() {
-        return best.map(|(_, h)| h);
+    // Match cut-out hit order: straight edges before curve markers, then arced edges.
+    for i in 0..n {
+        if arcs.get(i).and_then(|m| *m).is_none()
+            && near(zoom, distance_to_segment(points, arcs, i, pos), 6.0)
+        {
+            return Some(OutlineHit::Segment(i));
+        }
     }
     for i in 0..n {
-        if arcs.get(i).and_then(|m| *m).is_none() {
-            continue;
-        }
         let mid = arc_mid_display(points, arcs, i);
-        let d = mid.distance(pos);
-        if near(zoom, d, 7.0) && best.as_ref().is_none_or(|(known, _)| d < *known) {
-            best = Some((d, OutlineHit::ArcMid(i)));
+        if near(zoom, mid.distance(pos), 7.0) {
+            return Some(OutlineHit::ArcMid(i));
         }
     }
     for i in 0..n {
-        let d = distance_to_segment(points, arcs, i, pos);
-        if near(zoom, d, 6.0) && best.as_ref().is_none_or(|(known, _)| d < *known) {
-            best = Some((d, OutlineHit::Segment(i)));
+        if arcs.get(i).and_then(|m| *m).is_some()
+            && near(zoom, distance_to_segment(points, arcs, i, pos), 6.0)
+        {
+            return Some(OutlineHit::Segment(i));
         }
     }
-    best.map(|(_, h)| h)
+    None
 }
 
 /// Screen polyline for one outline edge (straight or sampled arc).
@@ -555,6 +554,33 @@ mod tests {
         let arcs = vec![Some(Point::new(20.0, -3.0)), None, None, None];
         let hit = pick_at(&points, &arcs, Point::new(20.0, -3.0), 10.0).ok_or("no hit")?;
         assert_eq!(hit, OutlineHit::ArcMid(0));
+        Ok(())
+    }
+
+    #[test]
+    fn pick_finds_the_curve_marker_beside_a_straight_side() -> Result<(), String> {
+        let points = vec![
+            Point::new(10.0, 10.0),
+            Point::new(30.0, 10.0),
+            Point::new(30.0, 22.0),
+            Point::new(10.0, 22.0),
+        ];
+        let arcs = vec![None; 4];
+        let hit = pick_at(&points, &arcs, Point::new(30.7, 16.0), 10.0).ok_or("no hit")?;
+        assert_eq!(hit, OutlineHit::ArcMid(1));
+        Ok(())
+    }
+
+    #[test]
+    fn pick_misses_when_the_probe_is_too_far_from_edge_and_marker() -> Result<(), String> {
+        let points = vec![
+            Point::new(10.0, 10.0),
+            Point::new(30.0, 10.0),
+            Point::new(30.0, 22.0),
+            Point::new(10.0, 22.0),
+        ];
+        let arcs = vec![None; 4];
+        assert_eq!(pick_at(&points, &arcs, Point::new(31.0, 13.5), 10.0), None);
         Ok(())
     }
 }
