@@ -6159,8 +6159,8 @@ impl Project {
         let to = self.component(wire.to.component)?.sheet;
         if from == to { Some(from) } else { None }
     }
-    /// The page a label shows on: the recorded page, else the page of the nearest part pin or port on its net,
-    /// the Main page when none is found.
+    /// The page a label shows on: the recorded page, else the page of the nearest part pin
+    /// or port on its net, the Main page when none is found.
     pub fn schematic_label_page(&self, label: &Label) -> Id {
         if let Some(page) = self.recorded_page(label.id) {
             return page;

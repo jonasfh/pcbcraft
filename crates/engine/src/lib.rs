@@ -1017,6 +1017,7 @@ pub fn commands() -> Vec<CommandSpec> {
                 json!({
                     "points":{"type":"array","items":point_schema(),"minItems":2,"maxItems":256},
                     "pins":{"type":"array","items":pin_schema(),"maxItems":2},
+                    "labels":{"type":"array","items":id_schema(),"maxItems":2,"description":"power or global symbols at wire endpoints, used when resolving the net"},
                     "net":id_schema(),
                     "tee":{"type":"object","properties":{"wire":id_schema(),"at":point_schema()},"required":["wire","at"],"additionalProperties":false},
                     "junction":{"type":"boolean"},
@@ -3417,8 +3418,9 @@ impl Session {
                 .iter()
                 .any(|c| command_triggers_board_sync(&c.command));
         let manual_sync = commands.iter().any(|c| c.command == "board.sync");
-        let mut results = apply_edits(
+        let mut results = follow::apply(
             &self.config,
+            &self.project,
             &mut candidate,
             &mut next,
             commands,
@@ -3452,8 +3454,9 @@ impl Session {
     pub fn preview(&self, commands: &[Command]) -> Result<Project, Error> {
         let mut candidate = self.project.clone();
         let mut next = self.next_id;
-        apply_edits(
+        follow::apply(
             &self.config,
+            &self.project,
             &mut candidate,
             &mut next,
             commands,
@@ -3727,52 +3730,6 @@ fn import_source(path: &str, text: Option<String>) -> Result<String, Error> {
         Some(_) => Err(Error::Invalid("the file exceeds 8 MiB".into())),
         None => pcbcraft_io::read_text(std::path::Path::new(path)).map_err(Error::Invalid),
     }
-}
-
-/// Run editing commands on `candidate` in order, settling the schematic wiring
-/// and the board copper after each move.
-///
-/// # Rules
-/// - The result of a command whose copper could not all follow lists those
-///   objects in `unfollowed`.
-///
-/// # Dependencies
-/// - crates/engine/src/follow.rs
-/// - crates/engine/src/track_follow.rs
-/// - crates/engine/src/dry_run.rs (previews through the same pass)
-fn apply_edits(
-    config: &user_config::UserConfig,
-    candidate: &mut Project,
-    next: &mut Id,
-    commands: &[Command],
-    revision: u64,
-) -> Result<Vec<Value>, Error> {
-    let mut results = vec![];
-    let mut wiring = follow::Follow::start(candidate);
-    let mut copper = track_follow::Follow::start(candidate);
-    for (at, command) in commands.iter().enumerate() {
-        let drawn = follow::Follow::drawn(candidate);
-        results.push(run(
-            config,
-            candidate,
-            next,
-            &command.command,
-            &command.params,
-            revision,
-            true,
-        )?);
-        let following = commands.get(at + 1).map(|c| c.command.as_str());
-        wiring.after(candidate, next, command, &drawn, following)?;
-        let left = copper.after(candidate, next, &command.command, following)?;
-        if !left.is_empty()
-            && let Some(Value::Object(result)) = results.last_mut()
-        {
-            result.insert("unfollowed".into(), json!(left));
-        }
-        candidate.prune_object_refs();
-        candidate.validate()?;
-    }
-    Ok(results)
 }
 
 /// Deserialize command parameters from JSON into a typed struct.
@@ -5640,7 +5597,7 @@ struct WireParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DrawnWireParams {
-    /// Schematic page the new object sits on; read when the edit is recorded.
+    /// Schematic page the new object sits on; read by `follow` when it is added.
     #[serde(default, rename = "sheet")]
     _sheet: Option<Id>,
     points: Vec<Point>,
@@ -5671,12 +5628,14 @@ struct WirePlaceTeeParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WirePlaceParams {
-    /// Schematic page the new object sits on; read when the edit is recorded.
+    /// Schematic page the new object sits on; read by `follow` when it is added.
     #[serde(default, rename = "sheet")]
     _sheet: Option<Id>,
     points: Vec<Point>,
     #[serde(default)]
     pins: Vec<PinRef>,
+    #[serde(default)]
+    labels: Vec<Id>,
     #[serde(default)]
     net: Option<Id>,
     #[serde(default)]
@@ -5917,7 +5876,7 @@ struct LabelParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BusWireParams {
-    /// Schematic page the new object sits on; read when the edit is recorded.
+    /// Schematic page the new object sits on; read by `follow` when it is added.
     #[serde(default, rename = "sheet")]
     _sheet: Option<Id>,
     points: Vec<Point>,
@@ -11859,6 +11818,22 @@ fn pin_on_wire_endpoint(p: &Project, pin: &PinRef, point: Point) -> Result<(), E
     Ok(())
 }
 
+fn label_on_wire_endpoint(p: &Project, label: Id, first: Point, last: Point) -> Result<(), Error> {
+    let label = p
+        .labels
+        .iter()
+        .find(|l| l.id == label)
+        .ok_or_else(missing)?;
+    if label.position.distance(first) > WIRE_ENDPOINT_SNAP
+        && label.position.distance(last) > WIRE_ENDPOINT_SNAP
+    {
+        return Err(Error::Invalid(
+            "label must lie on the first or last wire vertex".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn allocate_auto_net(p: &mut Project, next: &mut Id) -> Result<Id, Error> {
     let id = allocate(next)?;
     let mut index = p.nets.len() + 1;
@@ -11878,6 +11853,7 @@ fn resolve_wire_place_net(
     next: &mut Id,
     explicit: Option<Id>,
     pins: &[PinRef],
+    labels: &[Id],
     tee_net: Option<Id>,
 ) -> Result<Option<Id>, Error> {
     if explicit.is_some_and(|net| !p.nets.iter().any(|n| n.id == net)) {
@@ -11888,6 +11864,10 @@ fn resolve_wire_place_net(
         if let Some(net) = p.pin(pin).ok_or_else(missing)?.net {
             assigned.insert(net);
         }
+    }
+    for id in labels {
+        let label = p.labels.iter().find(|l| l.id == *id).ok_or_else(missing)?;
+        assigned.insert(label.net);
     }
     if assigned.len() > 1 && explicit.is_none() {
         return Err(wire_place_net_conflict(p, &assigned));
@@ -16649,6 +16629,11 @@ fn run_command_part_7(
                 pin_on_wire_endpoint(p, &a.pins[0], a.points[0])?;
                 pin_on_wire_endpoint(p, &a.pins[1], *a.points.last().ok_or_else(missing)?)?;
             }
+            let first = *a.points.first().ok_or_else(missing)?;
+            let last = *a.points.last().ok_or_else(missing)?;
+            for label in &a.labels {
+                label_on_wire_endpoint(p, *label, first, last)?;
+            }
             let tee_net = a.tee.as_ref().and_then(|tee| {
                 p.drawn_wires
                     .iter()
@@ -16671,7 +16656,7 @@ fn run_command_part_7(
                     .then_some(())
                     .ok_or_else(missing)?;
             }
-            let net = resolve_wire_place_net(p, next, a.net, &a.pins, tee_net)?;
+            let net = resolve_wire_place_net(p, next, a.net, &a.pins, &a.labels, tee_net)?;
             if a.pins.is_empty() && net.is_none() && a.tee.is_none() {
                 return Err(Error::Invalid(
                     "wire needs a net, endpoint pins, or a tee into an existing wire".into(),

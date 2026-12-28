@@ -132,13 +132,38 @@ fn component(app: &App, reference: &str) -> Result<Id, String> {
         .ok_or_else(|| format!("the sample should have {reference}"))
 }
 
-fn net_named(app: &App, name: &str) -> Result<Id, String> {
-    app.project
+fn net_named(project: &pcbcraft_doc::Project, name: &str) -> Result<Id, String> {
+    project
         .nets
         .iter()
         .find(|n| n.name == name)
         .map(|n| n.id)
         .ok_or_else(|| format!("the sample should have net {name}"))
+}
+
+fn component_pin(
+    project: &pcbcraft_doc::Project,
+    reference: &str,
+    pin: &str,
+) -> Result<Point, String> {
+    let id = project
+        .components
+        .iter()
+        .find(|c| c.reference == reference)
+        .map(|c| c.id)
+        .ok_or_else(|| format!("the sample should have {reference}"))?;
+    project
+        .component(id)
+        .and_then(|c| c.pin_position(pin))
+        .ok_or_else(|| format!("{reference} pin {pin}"))
+}
+
+fn wire_joins_pins(points: &[Point], a: Point, b: Point) -> bool {
+    let ends = [points.first().copied(), points.last().copied()];
+    [a, b].iter().all(|q| {
+        ends.iter()
+            .any(|e| e.is_some_and(|e| e.distance(*q) < 0.05))
+    })
 }
 
 /// Square drawn wires on the LED sample so schematic drag preview can settle them.
@@ -176,7 +201,7 @@ fn draw_sample_schematic_wires(app: &mut App) -> Result<(), String> {
                     {"component": from_id, "pin": from.1},
                     {"component": to_id, "pin": to.1},
                 ],
-                "net": net_named(app, net)?,
+                "net": net_named(&app.project, net)?,
             }),
         );
         Ok(())
@@ -311,7 +336,27 @@ fn a_newcomer_sees_every_picked_symbol_and_its_wires_move_while_dragging() -> Re
     );
     let view = app.drag_view().ok_or("a drag is shown")?;
     assert_ne!(view.drawn_wires, wires, "the wires move too");
-    assert!(pcbcraft_doc::schematic_wiring_breaks(&view).is_empty());
+    let vcc = net_named(&view, "VCC")?;
+    let led = net_named(&view, "LED")?;
+    let gnd = net_named(&view, "GND")?;
+    let j1_1 = component_pin(&view, "J1", "1")?;
+    let r1_1 = component_pin(&view, "R1", "1")?;
+    let r1_2 = component_pin(&view, "R1", "2")?;
+    let d1_1 = component_pin(&view, "D1", "1")?;
+    let d1_2 = component_pin(&view, "D1", "2")?;
+    let j1_2 = component_pin(&view, "J1", "2")?;
+    for (net, a, b) in [(vcc, j1_1, r1_1), (led, r1_2, d1_1), (gnd, j1_2, d1_2)] {
+        let wire = view
+            .drawn_wires
+            .iter()
+            .find(|w| w.net == Some(net))
+            .ok_or("each net should keep its wire")?;
+        assert!(
+            wire_joins_pins(&wire.points, a, b),
+            "preview wire for {net} stays on its pins: {:?}",
+            wire.points
+        );
+    }
     key(&ctx, &mut app, egui::Key::Escape);
     let after = drawn(&ctx, &mut app, "R1");
     assert!(

@@ -402,11 +402,39 @@ impl App {
         if dx == 0.0 && dy == 0.0 {
             return;
         }
-        let commands = self.selection_moves(dx, dy);
-        let moved = commands.len();
-        // One batch holds at most 128 commands; their undo steps become one.
+        let ids = self.selection();
+        let moved = ids.len();
+        // Symbols picked together move as one edit, so the wiring between them
+        // follows once. A picked wire follows the parts it is joined to.
+        let mut parts = vec![];
+        for id in &ids {
+            if let Some(c) = self.project.component(*id) {
+                let to = Point::new(c.position.x + dx, c.position.y + dy);
+                parts.push(pcbcraft_engine::Command {
+                    command: "component.move".into(),
+                    params: json!({"id":id,"position":to}),
+                });
+            }
+        }
+        let had_parts = !parts.is_empty();
+        if had_parts {
+            self.move_parts_together(parts);
+        }
+        let nudges: Vec<_> = self
+            .selection_moves(dx, dy)
+            .into_iter()
+            .filter(|c| {
+                let Some(id) = c.params.get("id").and_then(Value::as_u64) else {
+                    return false;
+                };
+                if self.project.component(id).is_some() {
+                    return false;
+                }
+                !(self.tab == Tab::Schematic && self.project.drawn_wires.iter().any(|w| w.id == id))
+            })
+            .collect();
         let mut steps = 0;
-        let all = commands.chunks(128).all(|some| {
+        let all = nudges.chunks(128).all(|some| {
             let done = self.run_together(some);
             steps += usize::from(done);
             done
@@ -416,7 +444,7 @@ impl App {
         {
             session.squash_last_undo(steps);
         }
-        if !all {
+        if !had_parts && !all {
             return;
         }
         self.message = t!(
@@ -425,9 +453,48 @@ impl App {
         );
     }
 
+    /// Run several part moves as one batch, so one undo step and one wiring pass.
+    fn move_parts_together(&mut self, parts: Vec<pcbcraft_engine::Command>) {
+        if parts
+            .iter()
+            .any(|c| self.main_refuses(&c.command, &c.params))
+        {
+            return;
+        }
+        for batch in parts.chunks(128) {
+            let done = self
+                .session
+                .lock()
+                .map_err(|_| t!("dialogs.run.session_unavailable"))
+                .and_then(|mut s| {
+                    let revision = s.revision;
+                    s.batch(batch, Some(revision)).map_err(|e| e.to_string())
+                });
+            if let Err(e) = done {
+                self.message = e;
+                break;
+            }
+            self.refresh();
+        }
+    }
+
+    /// Clears a wire-lit net when those wires are about to be deleted.
+    pub(crate) fn clear_wire_highlight_before_delete(&mut self, ids: &[Id]) {
+        let lit = self.highlight_net;
+        let lit_by_one = self
+            .project
+            .drawn_wires
+            .iter()
+            .any(|w| ids.contains(&w.id) && w.net.is_some() && w.net == lit);
+        if lit_by_one {
+            self.highlight_net = None;
+        }
+    }
+
     /// Delete every selected object.
     pub(super) fn delete_selection(&mut self) {
         let ids = self.selection();
+        self.clear_wire_highlight_before_delete(&ids);
         for id in &ids {
             if self.project.component(*id).is_some() || self.project_has(*id) {
                 self.run("object.delete", json!({"id":id}));
