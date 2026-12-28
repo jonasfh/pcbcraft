@@ -38,18 +38,23 @@ fn rgb(c: Color32) -> [u8; 3] {
     [c.r(), c.g(), c.b()]
 }
 
+/// Names and tooltips for a dock width number field and its step buttons.
+struct DockWidthCopy<'a> {
+    name: &'a str,
+    field_tip: &'a str,
+    wider: &'a str,
+    wider_tip: &'a str,
+    narrower: &'a str,
+    narrower_tip: &'a str,
+}
+
 fn dock_width_controls(
     ui: &mut egui::Ui,
     field_id: &str,
     value: &mut f64,
     min: f32,
     max: f32,
-    name: &str,
-    field_tip: &str,
-    wider: &str,
-    wider_tip: &str,
-    narrower: &str,
-    narrower_tip: &str,
+    copy: DockWidthCopy<'_>,
 ) {
     let spec = NumberSpec {
         unit: "pt",
@@ -62,13 +67,13 @@ fn dock_width_controls(
     let step = f64::from(DOCK_WIDTH_STEP);
     let draw_step_buttons = |ui: &mut egui::Ui, value: &mut f64| {
         ui.horizontal(|ui| {
-            let wider_btn = ui.button(wider).on_hover_text(wider_tip);
-            a11y::name_control(&wider_btn, wider, None);
+            let wider_btn = ui.button(copy.wider).on_hover_text(copy.wider_tip);
+            a11y::name_control(&wider_btn, copy.wider, None);
             if wider_btn.clicked() {
                 *value += step;
             }
-            let narrow_btn = ui.button(narrower).on_hover_text(narrower_tip);
-            a11y::name_control(&narrow_btn, narrower, None);
+            let narrow_btn = ui.button(copy.narrower).on_hover_text(copy.narrower_tip);
+            a11y::name_control(&narrow_btn, copy.narrower, None);
             if narrow_btn.clicked() {
                 *value -= step;
             }
@@ -76,12 +81,12 @@ fn dock_width_controls(
     };
     if ui.available_width() < DOCK_CONTROLS_STACK_BELOW {
         ui.vertical(|ui| {
-            number_field(ui, field_id, value, &spec, name, field_tip);
+            number_field(ui, field_id, value, &spec, copy.name, copy.field_tip);
             draw_step_buttons(ui, value);
         });
     } else {
         ui.horizontal(|ui| {
-            number_field(ui, field_id, value, &spec, name, field_tip);
+            number_field(ui, field_id, value, &spec, copy.name, copy.field_tip);
             draw_step_buttons(ui, value);
         });
     }
@@ -304,12 +309,14 @@ impl App {
                             &mut right,
                             rule.right_min,
                             rule.right_max,
-                            &name,
-                            &t!("prefs.docks.right.tip"),
-                            &t!("prefs.docks.right.wider"),
-                            &t!("prefs.docks.right.wider.tip"),
-                            &t!("prefs.docks.right.narrower"),
-                            &t!("prefs.docks.right.narrower.tip"),
+                            DockWidthCopy {
+                                name: &name,
+                                field_tip: &t!("prefs.docks.right.tip"),
+                                wider: &t!("prefs.docks.right.wider"),
+                                wider_tip: &t!("prefs.docks.right.wider.tip"),
+                                narrower: &t!("prefs.docks.right.narrower"),
+                                narrower_tip: &t!("prefs.docks.right.narrower.tip"),
+                            },
                         );
                     },
                 );
@@ -327,12 +334,14 @@ impl App {
                             &mut left,
                             rule.left_min,
                             rule.left_max,
-                            &name,
-                            &t!("prefs.docks.left.tip"),
-                            &t!("prefs.docks.left.wider"),
-                            &t!("prefs.docks.left.wider.tip"),
-                            &t!("prefs.docks.left.narrower"),
-                            &t!("prefs.docks.left.narrower.tip"),
+                            DockWidthCopy {
+                                name: &name,
+                                field_tip: &t!("prefs.docks.left.tip"),
+                                wider: &t!("prefs.docks.left.wider"),
+                                wider_tip: &t!("prefs.docks.left.wider.tip"),
+                                narrower: &t!("prefs.docks.left.narrower"),
+                                narrower_tip: &t!("prefs.docks.left.narrower.tip"),
+                            },
                         );
                     },
                 );
