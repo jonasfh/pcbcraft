@@ -603,8 +603,9 @@ fn a_newcomer_lets_two_outputs_share_a_net() -> Result<(), String> {
     let column = leftmost_painted_text_center(&ctx, &mut app, "Out")?
         .ok_or("the output column header is on screen")?;
     hover_grid_tip(&ctx, &mut app, column, "fight each other")?;
-    let row = leftmost_painted_text_center_filtered(&ctx, &mut app, "Output", |c| c.y < 700.0)?
-        .ok_or("the output row header is on screen")?;
+    let row =
+        leftmost_painted_text_center_filtered(&ctx, &mut app, "Output", |c| c.x < column.x - 4.0)?
+            .ok_or("the output row header is on screen")?;
     hover_grid_tip(&ctx, &mut app, row, "drives a signal")?;
     Ok(())
 }
