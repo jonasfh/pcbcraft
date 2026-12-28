@@ -549,6 +549,57 @@ struct ShadeBand<'a> {
     lit: &'a [Tri],
 }
 
+struct ShadeFramebuffer<'a> {
+    w: usize,
+    ss: usize,
+    sw: usize,
+    sh: usize,
+    fw: f32,
+    fh: f32,
+    inv: f32,
+    tan: f32,
+    right: F3,
+    up: F3,
+    fwd: F3,
+    ids: &'a [u32],
+    flags: &'a [u8],
+    shadow: &'a [u8],
+    rig: &'a Rig,
+    slot: &'a [u32],
+    lit: &'a [Tri],
+}
+
+impl ShadeFramebuffer<'_> {
+    /// Shades one output row. The flat reuse cache stays within the row so serial and parallel paths match.
+    fn row_pixels(
+        &self,
+        y: usize,
+        flat: &mut Option<(u32, u8, egui::Color32)>,
+    ) -> Vec<egui::Color32> {
+        ShadeBand {
+            w: self.w,
+            y,
+            ss: self.ss,
+            sw: self.sw,
+            sh: self.sh,
+            fw: self.fw,
+            fh: self.fh,
+            inv: self.inv,
+            tan: self.tan,
+            right: self.right,
+            up: self.up,
+            fwd: self.fwd,
+            ids: self.ids,
+            flags: self.flags,
+            shadow: self.shadow,
+            rig: self.rig,
+            slot: self.slot,
+            lit: self.lit,
+        }
+        .row(flat)
+    }
+}
+
 impl ShadeBand<'_> {
     fn row(&self, flat: &mut Option<(u32, u8, egui::Color32)>) -> Vec<egui::Color32> {
         let mut out = Vec::with_capacity(self.w);
@@ -1136,32 +1187,31 @@ fn render_picture(
     let inv = 1.0 / (ss * ss) as f32;
     let (fw, fh) = (w as f32, h as f32);
     let threads = raster_threads(band_threads);
+    let shade = ShadeFramebuffer {
+        w,
+        ss,
+        sw,
+        sh,
+        fw,
+        fh,
+        inv,
+        tan,
+        right,
+        up,
+        fwd,
+        ids: &ids,
+        flags: &flags,
+        shadow: &shadow,
+        rig: &rig,
+        slot: &slot,
+        lit: &lit,
+    };
     // Shade: one pass over the samples, averaged into pixels in linear light.
     let rows: Vec<Vec<egui::Color32>> = if threads <= 1 {
         (0..h)
             .map(|y| {
-                let mut flat: Option<(u32, u8, egui::Color32)> = None;
-                ShadeBand {
-                    w,
-                    y,
-                    ss,
-                    sw,
-                    sh,
-                    fw,
-                    fh,
-                    inv,
-                    tan,
-                    right,
-                    up,
-                    fwd,
-                    ids: &ids,
-                    flags: &flags,
-                    shadow: &shadow,
-                    rig: &rig,
-                    slot: &slot,
-                    lit: &lit,
-                }
-                .row(&mut flat)
+                let mut flat = None;
+                shade.row_pixels(y, &mut flat)
             })
             .collect()
     } else {
@@ -1169,28 +1219,8 @@ fn render_picture(
         {
             (0..h)
                 .map(|y| {
-                    let mut flat: Option<(u32, u8, egui::Color32)> = None;
-                    ShadeBand {
-                        w,
-                        y,
-                        ss,
-                        sw,
-                        sh,
-                        fw,
-                        fh,
-                        inv,
-                        tan,
-                        right,
-                        up,
-                        fwd,
-                        ids: &ids,
-                        flags: &flags,
-                        shadow: &shadow,
-                        rig: &rig,
-                        slot: &slot,
-                        lit: &lit,
-                    }
-                    .row(&mut flat)
+                    let mut flat = None;
+                    shade.row_pixels(y, &mut flat)
                 })
                 .collect()
         }
@@ -1202,28 +1232,8 @@ fn render_picture(
                     .into_par_iter()
                     .map(|y| {
                         probe.record_shade_row();
-                        let mut flat: Option<(u32, u8, egui::Color32)> = None;
-                        ShadeBand {
-                            w,
-                            y,
-                            ss,
-                            sw,
-                            sh,
-                            fw,
-                            fh,
-                            inv,
-                            tan,
-                            right,
-                            up,
-                            fwd,
-                            ids: &ids,
-                            flags: &flags,
-                            shadow: &shadow,
-                            rig: &rig,
-                            slot: &slot,
-                            lit: &lit,
-                        }
-                        .row(&mut flat)
+                        let mut flat = None;
+                        shade.row_pixels(y, &mut flat)
                     })
                     .collect()
             })
@@ -1384,82 +1394,50 @@ mod mark_tests {
     use pcbcraft_doc::Project;
     use pcbcraft_io::{MeshLayers, PartKind, board_mesh};
 
+    struct DepthCullCamera {
+        sw: usize,
+        sh: usize,
+        focal: f64,
+        cx: f64,
+        cy: f64,
+        ss: usize,
+    }
+
     /// How many board solids enter the depth plan under the same rules as [`collect_depth_tris`].
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "reference count mirrors collect_depth_tris camera and cull toggles"
-    )]
     fn count_board_solids_planned(
         scene: &Scene<'_>,
         basis: &Basis,
-        sw: usize,
-        sh: usize,
-        focal: f64,
-        cx: f64,
-        cy: f64,
-        ss: usize,
+        cam: DepthCullCamera,
         cull_backfaces: bool,
     ) -> usize {
-        count_board_triangles_planned(
-            scene,
-            basis,
-            sw,
-            sh,
-            focal,
-            cx,
-            cy,
-            ss,
-            cull_backfaces,
-            |_| true,
-        )
+        count_board_triangles_planned(scene, basis, cam, cull_backfaces, |_| true)
     }
 
     /// Board triangles whose geometric normal points toward +Z before culling.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "reference walk mirrors collect_depth_tris camera setup"
-    )]
     fn count_board_top_faces_planned(
         scene: &Scene<'_>,
         basis: &Basis,
-        sw: usize,
-        sh: usize,
-        focal: f64,
-        cx: f64,
-        cy: f64,
-        ss: usize,
+        cam: DepthCullCamera,
         cull_backfaces: bool,
     ) -> usize {
-        count_board_triangles_planned(
-            scene,
-            basis,
+        count_board_triangles_planned(scene, basis, cam, cull_backfaces, |nvec| nvec[2] > 0.9)
+    }
+
+    fn count_board_triangles_planned(
+        scene: &Scene<'_>,
+        basis: &Basis,
+        cam: DepthCullCamera,
+        cull_backfaces: bool,
+        include: impl Fn(V) -> bool,
+    ) -> usize {
+        let DepthCullCamera {
             sw,
             sh,
             focal,
             cx,
             cy,
             ss,
-            cull_backfaces,
-            |nvec| nvec[2] > 0.9,
-        )
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "reference walk mirrors collect_depth_tris camera setup"
-    )]
-    fn count_board_triangles_planned(
-        scene: &Scene<'_>,
-        basis: &Basis,
-        sw: usize,
-        sh: usize,
-        focal: f64,
-        cx: f64,
-        cy: f64,
-        ss: usize,
-        cull_backfaces: bool,
-        include: impl Fn(V) -> bool,
-    ) -> usize {
+        } = cam;
         let mut n = 0usize;
         for draw in &scene.drawables {
             let Drawable::Tris { part, slice } = *draw else {
@@ -1651,25 +1629,31 @@ mod mark_tests {
             dot(basis.right, basis.right) > 0.25,
             "the camera basis stays usable below the clamped quarter turn"
         );
-        let (sw, sh) = (128usize, 128usize);
-        let ss = 1usize;
-        let focal = sh as f64 / 2.0 / FOV_TAN;
-        let (cx, cy) = (sw as f64 / 2.0, sh as f64 / 2.0);
-        let scene = prepare(&mesh, &basis, sw, sh, focal, cx, cy, ss);
-        let mut depth = vec![0.0f32; sw * sh];
-        let mut ids = vec![0u32; sw * sh];
-        let mut flags = vec![0u8; sw * sh];
+        let cam = DepthCullCamera {
+            sw: 128,
+            sh: 128,
+            focal: 128.0 / 2.0 / FOV_TAN,
+            cx: 64.0,
+            cy: 64.0,
+            ss: 1,
+        };
+        let scene = prepare(
+            &mesh, &basis, cam.sw, cam.sh, cam.focal, cam.cx, cam.cy, cam.ss,
+        );
+        let mut depth = vec![0.0f32; cam.sw * cam.sh];
+        let mut ids = vec![0u32; cam.sw * cam.sh];
+        let mut flags = vec![0u8; cam.sw * cam.sh];
         let mut table = Vec::new();
         raster_depth(
             &scene,
             &mesh,
             &basis,
-            sw,
-            sh,
-            focal,
-            cx,
-            cy,
-            ss,
+            cam.sw,
+            cam.sh,
+            cam.focal,
+            cam.cx,
+            cam.cy,
+            cam.ss,
             Some(1),
             &RenderProbeSlot::none(),
             &mut depth,
@@ -1681,10 +1665,8 @@ mod mark_tests {
             .iter()
             .filter(|&&(pi, _)| mesh.parts[pi as usize].kind == PartKind::Board)
             .count();
-        let culled_expected =
-            count_board_solids_planned(&scene, &basis, sw, sh, focal, cx, cy, ss, true);
-        let uncull_expected =
-            count_board_solids_planned(&scene, &basis, sw, sh, focal, cx, cy, ss, false);
+        let culled_expected = count_board_solids_planned(&scene, &basis, cam, true);
+        let uncull_expected = count_board_solids_planned(&scene, &basis, cam, false);
         assert_eq!(
             board_in_table, culled_expected,
             "the production depth pass must plan the same board triangles as outward solid culling"
@@ -1697,10 +1679,8 @@ mod mark_tests {
             board_in_table > 0,
             "the underside of the slab should still project board solids"
         );
-        let top_with_cull =
-            count_board_top_faces_planned(&scene, &basis, sw, sh, focal, cx, cy, ss, true);
-        let top_without_cull =
-            count_board_top_faces_planned(&scene, &basis, sw, sh, focal, cx, cy, ss, false);
+        let top_with_cull = count_board_top_faces_planned(&scene, &basis, cam, true);
+        let top_without_cull = count_board_top_faces_planned(&scene, &basis, cam, false);
         assert_eq!(
             top_with_cull, 0,
             "outward culling must drop every +Z board top face when the camera looks from below"

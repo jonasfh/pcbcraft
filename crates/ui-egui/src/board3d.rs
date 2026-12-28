@@ -617,6 +617,10 @@ fn project_colour(project: &Project, key: &str, default: [u8; 3]) -> [u8; 3] {
 /// Largest side of the rendered picture in pixels; 2048 is the smallest texture limit in use.
 const MAX_PICTURE_SIDE: usize = 2048;
 
+/// Process environment variable that caps native 3D raster worker threads.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const PCBCRAFT_3D_THREADS_ENV: &str = "PCBCRAFT_3D_THREADS";
+
 /// Parses the optional `PCBCRAFT_3D_THREADS` cap for native picture renders.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn picture_band_threads_from_env(raw: Option<&str>) -> Option<usize> {
@@ -689,7 +693,7 @@ fn read_pcbcraft_3d_threads_env() -> Option<String> {
     if let Some(scripted) = PICTURE_BAND_THREADS_ENV_OVERRIDE.with(|o| o.borrow().clone()) {
         return scripted;
     }
-    std::env::var("PCBCRAFT_3D_THREADS").ok()
+    std::env::var(PCBCRAFT_3D_THREADS_ENV).ok()
 }
 
 /// Optional worker cap from an environment lookup for live 3D pictures.
@@ -1202,6 +1206,16 @@ mod tests {
                 None
             );
         }
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn picture_env_thread_cap_reads_the_documented_var_name() {
+        assert_eq!(
+            super::PCBCRAFT_3D_THREADS_ENV,
+            "PCBCRAFT_3D_THREADS",
+            "the live picture path must look up this exact variable name in the process environment"
+        );
     }
 
     #[test]

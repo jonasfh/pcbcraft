@@ -22,9 +22,11 @@ fn small_board_picture_is_unchanged_between_serial_and_parallel() -> Result<(), 
 #[test]
 fn serial_and_parallel_match_when_a_flat_face_spans_the_picture_width() -> Result<(), String> {
     let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
-    let basis = edge_on_board_camera();
-    let serial = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 320, 120, 1);
-    let parallel = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 320, 120, 4);
+    let basis = flat_top_face_fills_frame_camera();
+    let w = 320usize;
+    let h = 120usize;
+    let serial = pcbcraft_ui_egui::board3d::bench_render_supersample(&mesh, &basis, w, h, 1, 1);
+    let parallel = pcbcraft_ui_egui::board3d::bench_render_supersample(&mesh, &basis, w, h, 4, 1);
     if serial.pixels != parallel.pixels {
         return Err(
             "serial and parallel must match when a flat board face spans the frame width".into(),
@@ -54,6 +56,7 @@ fn centred_default_board_camera() -> pcbcraft_ui_egui::board3d::BenchBasis {
     pcbcraft_ui_egui::board3d::BenchBasis::isometric([30.0, 20.0, 0.0], 280.0)
 }
 
-fn edge_on_board_camera() -> pcbcraft_ui_egui::board3d::BenchBasis {
-    pcbcraft_ui_egui::board3d::BenchBasis::angled(0.0, 0.06, [30.0, 20.0, 0.0], 420.0)
+/// Top-down camera so the solder-mask face overfills the frame width (ss 1 moving path).
+fn flat_top_face_fills_frame_camera() -> pcbcraft_ui_egui::board3d::BenchBasis {
+    pcbcraft_ui_egui::board3d::BenchBasis::angled(0.0, 1.52, [30.0, 20.0, 0.0], 38.0)
 }
