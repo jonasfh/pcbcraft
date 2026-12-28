@@ -40,7 +40,6 @@ fn assert_render_within_baseline(
 }
 
 #[test]
-#[cfg(not(debug_assertions))]
 fn six_hundred_parts_render_stays_within_the_baseline() -> Result<(), String> {
     let mesh = six_hundred_part_mesh()?;
     let basis = bench_camera();
