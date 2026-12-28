@@ -460,11 +460,6 @@ impl App {
             (CanvasAct::PickItem(id), _) => {
                 self.select(Some(id));
                 if let Some(at) = self.edit.menu_at {
-                    let zoom = if self.tab == Tab::Pcb {
-                        self.pcb.zoom
-                    } else {
-                        self.schematic.zoom
-                    };
                     self.note_stack_click(at);
                 }
             }
