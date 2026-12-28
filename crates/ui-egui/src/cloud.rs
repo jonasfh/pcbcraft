@@ -149,10 +149,11 @@ impl App {
 
     /// Open the share dialog on the open cloud document.
     pub(crate) fn open_share_dialog(&mut self) {
-        let Some(id) = self.cloud_share_document_id() else {
+        let Some(id) = self.cloud_share_document_id().map(str::to_owned) else {
             return;
         };
-        self.share.open(id, &self.project.name);
+        let name = self.project.name.clone();
+        self.share.open(&id, &name);
     }
 
     /// Draw the share dialog, with its recipient field named for screen readers.
