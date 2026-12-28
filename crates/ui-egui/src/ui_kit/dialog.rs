@@ -38,7 +38,7 @@ pub struct Dialog<'a> {
     pub width: f32,
     /// Tabs at the top of the dialog; empty for none.
     pub tabs: &'a [TabItem<'a>],
-    /// Muted note at the left of the footer.
+    /// Muted note beside the primary button in the footer.
     pub note: Option<&'a str>,
     /// The secondary button as (label, tooltip); `None` for a single-button dialog.
     pub cancel: Option<(&'a str, &'a str)>,
@@ -201,7 +201,7 @@ pub fn show_with_extra(
                             body(ui);
                         });
                 });
-            // Footer: note left, buttons right, rule above.
+            // Footer: optional extra left; note beside primary; rule above.
             let (footer, _) =
                 ui.allocate_exact_size(Vec2::new(dialog.width, FOOTER_HEIGHT), Sense::hover());
             ui.painter().hline(
@@ -210,59 +210,65 @@ pub fn show_with_extra(
                 Stroke::new(theme::BORDER, t.line),
             );
             let inner = footer.shrink2(Vec2::new(16.0, 0.0));
-            let mut left = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(inner)
-                    .layout(Layout::left_to_right(egui::Align::Center)),
-            );
-            if let Some((label, tip)) = extra {
-                extra_pressed = button::secondary_button(
-                    &mut left,
-                    Some(icons::REFRESH),
-                    label,
-                    tip,
-                    Size::Normal,
-                    !suppress_shortcuts,
-                )
-                .clicked();
-            }
-            if let Some(note) = dialog.note {
-                if extra.is_some() {
-                    left.add_space(8.0);
-                }
-                left.add(egui::Label::new(fonts::caption(note).color(t.muted)).wrap());
-            }
-            let mut buttons = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(inner)
-                    .layout(Layout::right_to_left(egui::Align::Center)),
-            );
-            buttons.spacing_mut().item_spacing.x = 8.0;
-            if button::primary_button(
-                &mut buttons,
-                None,
-                dialog.primary.0,
-                dialog.primary.1,
-                Size::Normal,
-                footer_actions_enabled,
-            )
-            .clicked()
-            {
-                outcome = Outcome::Primary;
-            }
-            if let Some((label, tip)) = dialog.cancel
-                && button::secondary_button(
-                    &mut buttons,
-                    None,
-                    label,
-                    tip,
-                    Size::Normal,
-                    footer_actions_enabled,
-                )
-                .clicked()
-            {
-                outcome = Outcome::Cancel;
-            }
+            let inner_height = inner.height();
+            ui.allocate_ui_at_rect(inner, |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.horizontal(|ui| {
+                    if let Some((label, tip)) = extra {
+                        extra_pressed = button::secondary_button(
+                            ui,
+                            Some(icons::REFRESH),
+                            label,
+                            tip,
+                            Size::Normal,
+                            !suppress_shortcuts,
+                        )
+                        .clicked();
+                    }
+                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                        if button::primary_button(
+                            ui,
+                            None,
+                            dialog.primary.0,
+                            dialog.primary.1,
+                            Size::Normal,
+                            footer_actions_enabled,
+                        )
+                        .clicked()
+                        {
+                            outcome = Outcome::Primary;
+                        }
+                        if let Some(note) = dialog.note {
+                            let note_width = ui.available_width();
+                            if note_width > 0.0 {
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(note_width, inner_height),
+                                    Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.add(
+                                            egui::Label::new(fonts::caption(note).color(t.muted))
+                                                .wrap(),
+                                        );
+                                    },
+                                );
+                            }
+                        }
+                        if let Some((label, tip)) = dialog.cancel
+                            && button::secondary_button(
+                                ui,
+                                None,
+                                label,
+                                tip,
+                                Size::Normal,
+                                footer_actions_enabled,
+                            )
+                            .clicked()
+                        {
+                            outcome = Outcome::Cancel;
+                        }
+                    });
+                });
+            });
         });
     if outcome == Outcome::Open && !Popup::is_any_open(ctx) && !suppress_shortcuts {
         let typing = typing_at_start || ctx.egui_wants_keyboard_input();
@@ -656,6 +662,63 @@ mod tests {
             return Err(
                 "Cancel runs when shortcuts are not suppressed and the button is clicked".into(),
             );
+        }
+        Ok(())
+    }
+
+    fn accesskit_bounds(
+        out: &egui::FullOutput,
+        label: &str,
+    ) -> Result<egui::accesskit::Rect, String> {
+        let update = out
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .ok_or_else(|| "accessibility tree was missing".to_owned())?;
+        update
+            .nodes
+            .iter()
+            .find_map(|(_, node)| {
+                if node.label() == Some(label) {
+                    node.bounds()
+                } else {
+                    None
+                }
+            })
+            .ok_or_else(|| format!("{label} was not in the accessibility tree"))
+    }
+
+    fn rects_overlap(a: egui::accesskit::Rect, b: egui::accesskit::Rect) -> bool {
+        a.x1 > b.x0 && b.x1 > a.x0 && a.y1 > b.y0 && b.y1 > a.y0
+    }
+
+    /// The footer note must not paint over Done when the dialog is at its narrowest width.
+    #[test]
+    fn note_does_not_overlap_done_at_narrow_width() -> Result<(), String> {
+        use crate::ui_kit::testing::frame;
+
+        let ctx = context(true);
+        let mut tab = 0;
+        let tabs = [TabItem::new("Libraries", "Library sources")];
+        let spec = Dialog {
+            id: "preferences-narrow",
+            title: "Preferences",
+            width: 280.0,
+            tabs: &tabs,
+            note: Some("Changes apply at once."),
+            cancel: None,
+            primary: ("Done", "Close preferences"),
+        };
+        let extra = Some(("Reset to defaults", "Reset the tab"));
+        let out = frame(&ctx, vec![], |ui| {
+            let _ = show_with_extra(ui.ctx(), &spec, &mut tab, extra, false, |ui| {
+                ui.label("Body");
+            });
+        });
+        let done = accesskit_bounds(&out, "Done")?;
+        let note = accesskit_bounds(&out, "Changes apply at once.")?;
+        if rects_overlap(done, note) {
+            return Err("The footer note overlaps Done at narrow width".into());
         }
         Ok(())
     }
