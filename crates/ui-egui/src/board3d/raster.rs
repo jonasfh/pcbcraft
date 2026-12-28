@@ -1621,81 +1621,6 @@ mod mark_tests {
         n
     }
 
-    /// Board solids whose geometric normal points up (+Z), under the same screen rules as production.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "reference count mirrors collect_depth_tris camera and cull toggles"
-    )]
-    fn count_board_upward_faces_planned(
-        scene: &Scene<'_>,
-        basis: &Basis,
-        sw: usize,
-        sh: usize,
-        focal: f64,
-        cx: f64,
-        cy: f64,
-        ss: usize,
-        cull_backfaces: bool,
-    ) -> usize {
-        let up = [0.0, 0.0, 1.0];
-        let mut n = 0usize;
-        for draw in &scene.drawables {
-            let Drawable::Tris { part, slice } = *draw else {
-                continue;
-            };
-            if part.kind != PartKind::Board {
-                continue;
-            }
-            let cam: Vec<Option<(f64, f64, f64, V)>> = slice
-                .positions
-                .iter()
-                .map(|p| {
-                    let world = flip(*p);
-                    let rel = sub(world, basis.eye);
-                    let z = dot(rel, basis.fwd);
-                    (z > NEAR).then_some({
-                        let x = dot(rel, basis.right);
-                        let y = dot(rel, basis.up);
-                        (cx + x / z * focal, cy - y / z * focal, 1.0 / z, world)
-                    })
-                })
-                .collect();
-            for tri in slice.indices.as_chunks::<3>().0.iter() {
-                let (Some(Some(a)), Some(Some(b)), Some(Some(c))) = (
-                    cam.get(tri[0] as usize),
-                    cam.get(tri[1] as usize),
-                    cam.get(tri[2] as usize),
-                ) else {
-                    continue;
-                };
-                let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
-                if area.abs() < 1e-12 {
-                    continue;
-                }
-                let nvec = unit(cross(sub(b.3, a.3), sub(c.3, a.3)));
-                if dot(nvec, up) < 0.5 {
-                    continue;
-                }
-                let x0 = a.0.min(b.0).min(c.0).floor().max(0.0) as usize;
-                let x1 = (a.0.max(b.0).max(c.0).ceil().max(0.0) as usize).min(sw.saturating_sub(1));
-                let y0 = a.1.min(b.1).min(c.1).floor().max(0.0) as usize;
-                let y1 = (a.1.max(b.1).max(c.1).ceil().max(0.0) as usize).min(sh.saturating_sub(1));
-                if x0 > x1 || y0 > y1 {
-                    continue;
-                }
-                if ss == 1 && x1 - x0 <= 1 && y1 - y0 <= 1 {
-                    continue;
-                }
-                let facing = dot(nvec, sub(basis.eye, a.3));
-                if cull_backfaces && facing >= 0.0 {
-                    continue;
-                }
-                n += 1;
-            }
-        }
-        n
-    }
-
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
     fn render_forwards_band_threads_to_depth_schedule() -> Result<(), String> {
@@ -1886,17 +1811,26 @@ mod mark_tests {
             board_in_table > 0,
             "the underside of the slab should still project board solids"
         );
-        let upward_when_culled =
-            count_board_upward_faces_planned(&scene, &basis, sw, sh, focal, cx, cy, ss, true);
-        let upward_without_cull =
-            count_board_upward_faces_planned(&scene, &basis, sw, sh, focal, cx, cy, ss, false);
+        let toward_eye = unit([-basis.fwd[0], -basis.fwd[1], -basis.fwd[2]]);
+        let mut upward_in_table = 0usize;
+        for &(pi, nf) in &table {
+            if mesh.parts[pi as usize].kind != PartKind::Board {
+                continue;
+            }
+            let n = [nf[0], nf[1], nf[2]];
+            if dot(n, toward_eye) <= 0.05 {
+                return Err(
+                    "every board triangle in the production depth table must face the camera"
+                        .into(),
+                );
+            }
+            if nf[2] > 0.85 {
+                upward_in_table += 1;
+            }
+        }
         assert_eq!(
-            upward_when_culled, 0,
-            "outward culling must drop upward board faces when the camera looks from below"
-        );
-        assert!(
-            upward_without_cull > 0,
-            "the default slab still has upward faces that would plan without back face culling"
+            upward_in_table, 0,
+            "the production depth pass must not plan upward board faces when the camera looks from below"
         );
         Ok(())
     }
