@@ -3043,7 +3043,7 @@ impl App {
                     }
                 });
             });
-        if !open || picked == Some("cancel") {
+        if picked == Some("cancel") {
             self.dock.import_conflict = None;
         } else if let Some(mode) = picked {
             let mut retry = params;

@@ -8,6 +8,7 @@
 //! # Dependencies
 //! - crates/ui-egui/src/e2e/support.rs
 use super::super::*;
+use super::board::right_click;
 use super::support::*;
 use crate::authoring::Draft;
 use pcbcraft_library::Graphic;
@@ -2040,30 +2041,15 @@ fn wait_online_worker(ctx: &egui::Context, app: &mut App) {
 
 const R_SMALL_CARD: &str = "button:R_Small, Open library \u{b7} CC-BY-SA #.#";
 
-/// Hover an open-library card and press Import, as a person does from the part browser.
+/// Import an open-library card from its context menu.
 fn import_open_library_card(
     ctx: &egui::Context,
     app: &mut App,
     card_gate_id: &str,
 ) -> Result<(), String> {
     let pos = control_center(ctx, app, card_gate_id)?;
-    frame(
-        ctx,
-        app,
-        vec![egui::Event::PointerMoved(pos)],
-        egui::Modifiers::NONE,
-    );
-    for _ in 0..4 {
-        frame(
-            ctx,
-            app,
-            vec![egui::Event::PointerMoved(pos)],
-            egui::Modifiers::NONE,
-        );
-    }
-    let import =
-        control_center_holding_pointer(ctx, app, "button:Import", pos, 0.0, PROPERTIES_LEFT)?;
-    tap_at(ctx, app, import)
+    right_click(ctx, app, pos);
+    authoring::tests::tap(ctx, app, "Import")
 }
 
 fn search_open_library(ctx: &egui::Context, app: &mut App, query: &str) -> Result<(), String> {
