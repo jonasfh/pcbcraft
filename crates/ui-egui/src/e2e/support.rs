@@ -1126,16 +1126,6 @@ fn painted_strings_from_shape(shape: &egui::Shape, out: &mut Vec<String>) {
     }
 }
 
-/// Every label painted on screen this frame, joined for substring checks.
-pub(crate) fn painted_text_blob(ctx: &egui::Context, app: &mut App) -> String {
-    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
-    let mut lines = Vec::new();
-    for clipped in &output.shapes {
-        painted_strings_from_shape(&clipped.shape, &mut lines);
-    }
-    lines.join("\n")
-}
-
 /// Alpha of every line, outline or text painted inside the board on the Layout canvas in one
 /// colour (red, green and blue within three steps of `rgb`). Each entry is one
 /// painted mark, so a story can count what a person would see and how strongly.
