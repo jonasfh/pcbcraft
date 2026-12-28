@@ -1353,8 +1353,15 @@ mod tests {
             "the bench must force nudges or hides, got {adjusted} of {}",
             drafts.len()
         );
+        // Release bench on CI (cargo xtask bench): with spatial neighbour and pad grids this
+        // finishes well under half a second; a linear scan of every neighbour courtyard per
+        // candidate on 192 parts is roughly two million rectangle checks and exceeds this.
+        eprintln!(
+            "bench: {} crowded label drafts with pads and courtyards laid out in {elapsed:?}",
+            drafts.len()
+        );
         assert!(
-            elapsed < Duration::from_secs(3),
+            elapsed < Duration::from_millis(500),
             "{} crowded labels with pads and courtyards laid out in {elapsed:?}",
             drafts.len()
         );

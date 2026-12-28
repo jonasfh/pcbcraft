@@ -618,6 +618,47 @@ fn a_newcomer_sees_no_label_collisions_on_dense_board() -> Result<(), String> {
         "stacked references must nudge apart instead of overlapping: {:?}",
         hit
     );
+    let values = painted_resistor_values(&app, &output);
+    let value_hit = references_overlap(&values);
+    assert!(
+        value_hit.is_none(),
+        "stacked values must not overlap each other: {:?}",
+        value_hit
+    );
+    for (reference, _) in &refs {
+        let footprint = app
+            .project
+            .board
+            .footprints
+            .iter()
+            .find(|fp| {
+                app.project
+                    .component(fp.component)
+                    .is_some_and(|c| c.reference == *reference)
+            })
+            .ok_or_else(|| format!("footprint for {reference} exists on the board"))?;
+        assert!(
+            reference_clear_of_footprint_pads(&app, &output, footprint, reference)?,
+            "reference {reference} must stay off its own pads"
+        );
+    }
+    for (value, _) in &values {
+        let footprint = app
+            .project
+            .board
+            .footprints
+            .iter()
+            .find(|fp| {
+                app.project
+                    .component(fp.component)
+                    .is_some_and(|c| c.value == *value)
+            })
+            .ok_or_else(|| format!("footprint with value {value} exists on the board"))?;
+        assert!(
+            value_clear_of_footprint_pads(&app, &output, footprint, value)?,
+            "value {value} must stay off its own pads"
+        );
+    }
     Ok(())
 }
 
