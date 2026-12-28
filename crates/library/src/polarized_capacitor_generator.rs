@@ -15,7 +15,7 @@
 //! # Do not
 //! - Guess voltage rating or pick a pinout when the caller did not name one.
 
-use crate::footprint_check::{FindingSeverity, check_footprint, expand_courtyard_to_fit};
+use crate::footprint_check::expand_courtyard_to_fit;
 use crate::footprint_generate::{LandPatternDensity, LandPatternParams, generate_footprint};
 use crate::ipc7351::generate_footprint_from_key;
 use crate::passive_series::{PassiveKind, value_code};
@@ -448,6 +448,7 @@ pub fn pins_match_pads(part: &GeneratedPolarCap) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::footprint_check::{FindingSeverity, check_footprint};
 
     fn positive_pad_marked(footprint: &FootprintDefinition, positive_pad: &str) -> bool {
         footprint
