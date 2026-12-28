@@ -293,28 +293,55 @@ fn val_slot(natural: Pos2) -> LabelSlot {
     }
 }
 
+fn courtyard_reference_slots(draft: &PartLabelDraft) -> Vec<LabelSlot> {
+    let body = draft.own_body;
+    if body.width() <= 0.0 || body.height() <= 0.0 {
+        return Vec::new();
+    }
+    let below_gap = (draft.val_natural.y - body.bottom()).max(MIN_EDGE_GAP_PX);
+    let side_gap = (body.top() - draft.ref_natural.y).max(MIN_EDGE_GAP_PX);
+    let cy = body.center().y;
+    let cx = body.center().x;
+    vec![
+        LabelSlot {
+            at: Pos2::new(cx, body.bottom() + below_gap),
+            align: Align2::CENTER_TOP,
+        },
+        LabelSlot {
+            at: Pos2::new(body.left() - side_gap, cy),
+            align: Align2::CENTER_RIGHT,
+        },
+        LabelSlot {
+            at: Pos2::new(body.right() + side_gap, cy),
+            align: Align2::CENTER_LEFT,
+        },
+    ]
+}
+
 fn reference_candidates<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
     draft: &PartLabelDraft,
     measure: &mut M,
-) -> Vec<Pos2> {
+) -> Vec<LabelSlot> {
     let n = draft.ref_natural;
     let rect = measure(&draft.reference, ref_slot(n), TextRole::BoardReference);
     let dx = rect.width().max(MIN_HORIZONTAL_NUDGE_PX) + NUDGE_STEP_GAP_PX;
     let dy = rect.height().max(MIN_VERTICAL_NUDGE_PX) + NUDGE_STEP_GAP_PX;
-    vec![
-        n,
-        n - Vec2::new(0.0, dy),
-        n - Vec2::new(0.0, dy * 2.0),
-        n + Vec2::new(0.0, dy),
-        n - Vec2::new(dx, 0.0),
-        n + Vec2::new(dx, 0.0),
-        n - Vec2::new(dx, dy),
-        n + Vec2::new(dx, -dy),
-        n - Vec2::new(dx, dy * 2.0),
-        n + Vec2::new(dx, -dy * 2.0),
-        n - Vec2::new(dx, -dy),
-        n + Vec2::new(dx, dy),
-    ]
+    let mut slots = vec![
+        ref_slot(n),
+        ref_slot(n - Vec2::new(0.0, dy)),
+        ref_slot(n - Vec2::new(0.0, dy * 2.0)),
+        ref_slot(n + Vec2::new(0.0, dy)),
+        ref_slot(n - Vec2::new(dx, 0.0)),
+        ref_slot(n + Vec2::new(dx, 0.0)),
+        ref_slot(n - Vec2::new(dx, dy)),
+        ref_slot(n + Vec2::new(dx, -dy)),
+        ref_slot(n - Vec2::new(dx, dy * 2.0)),
+        ref_slot(n + Vec2::new(dx, -dy * 2.0)),
+        ref_slot(n - Vec2::new(dx, -dy)),
+        ref_slot(n + Vec2::new(dx, dy)),
+    ];
+    slots.extend(courtyard_reference_slots(draft));
+    slots
 }
 
 fn value_candidates<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
@@ -359,8 +386,7 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
         for index in start..end {
             let draft = &drafts[index];
             let mut reference = None;
-            for at in reference_candidates(draft, measure) {
-                let slot = ref_slot(at);
+            for slot in reference_candidates(draft, measure) {
                 let rect = measure(&draft.reference, slot, TextRole::BoardReference);
                 if slot_clear(draft, &pad_index, &neighbour_index, &blocked, rect) {
                     reference = Some(slot);
@@ -1446,6 +1472,138 @@ mod tests {
             "the nudged wide value must leave the distant pad: {:?} on {:?}",
             rect,
             pad_far
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reference_uses_courtyard_below_when_above_is_blocked() -> Result<(), String> {
+        let ctx = test_fonts();
+        let gap = edge_gap_px(10.0);
+        let own_body = Rect::from_center_size(Pos2::new(50.0, 100.0), Vec2::new(70.0, 22.0));
+        let ref_natural = Pos2::new(50.0, own_body.top() - gap);
+        let val_natural = Pos2::new(50.0, own_body.bottom() + gap);
+        let drafts = vec![PartLabelDraft {
+            footprint_id: 1,
+            mount_side: SIDE,
+            reference: "R1".into(),
+            value: String::new(),
+            ref_natural,
+            val_natural,
+            own_body,
+        }];
+        let above = NeighbourBody {
+            footprint_id: 2,
+            mount_side: SIDE,
+            rect: Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(200.0, ref_natural.y - 1.0)),
+        };
+        let side_blocks = pads(&[(
+            3,
+            vec![
+                pad_rect(Rect::from_min_max(
+                    Pos2::new(-500.0, 70.0),
+                    Pos2::new(18.0, 130.0),
+                )),
+                pad_rect(Rect::from_min_max(
+                    Pos2::new(82.0, 70.0),
+                    Pos2::new(500.0, 130.0),
+                )),
+            ],
+        )]);
+        let plans = layout(&ctx, &drafts, &side_blocks, &[above], 10.0);
+        let reference = plans[0].reference.ok_or_else(|| {
+            "the reference paints below the part when slots above and beside are blocked".to_owned()
+        })?;
+        assert_eq!(
+            reference.align,
+            Align2::CENTER_TOP,
+            "only the courtyard below should stay clear"
+        );
+        assert!(
+            reference.at.y > own_body.bottom(),
+            "the reference must sit below the courtyard: {:?}",
+            reference.at
+        );
+        let rect = label_rect(
+            &ctx,
+            &drafts[0].reference,
+            reference,
+            TextRole::BoardReference,
+            10.0,
+        );
+        assert!(
+            !rect.intersects(own_body),
+            "the below reference must stay outside its own courtyard: {:?}",
+            rect
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reference_uses_courtyard_left_when_other_sides_are_blocked() -> Result<(), String> {
+        let ctx = test_fonts();
+        let gap = edge_gap_px(10.0);
+        let own_body = Rect::from_center_size(Pos2::new(50.0, 100.0), Vec2::new(40.0, 20.0));
+        let ref_natural = Pos2::new(50.0, own_body.top() - gap);
+        let val_natural = Pos2::new(50.0, own_body.bottom() + gap);
+        let drafts = vec![PartLabelDraft {
+            footprint_id: 1,
+            mount_side: SIDE,
+            reference: "R1".into(),
+            value: String::new(),
+            ref_natural,
+            val_natural,
+            own_body,
+        }];
+        let obstacles = vec![
+            NeighbourBody {
+                footprint_id: 2,
+                mount_side: SIDE,
+                rect: Rect::from_min_max(
+                    Pos2::new(0.0, 0.0),
+                    Pos2::new(200.0, ref_natural.y - 1.0),
+                ),
+            },
+            NeighbourBody {
+                footprint_id: 3,
+                mount_side: SIDE,
+                rect: Rect::from_min_max(Pos2::new(62.0, 70.0), Pos2::new(200.0, 130.0)),
+            },
+            NeighbourBody {
+                footprint_id: 4,
+                mount_side: SIDE,
+                rect: Rect::from_min_max(
+                    Pos2::new(0.0, own_body.bottom() + 2.0),
+                    Pos2::new(200.0, 200.0),
+                ),
+            },
+        ];
+        let plans = layout(&ctx, &drafts, &[], &obstacles, 10.0);
+        let reference = plans[0].reference.ok_or_else(|| {
+            "the reference paints to the left of the part when other courtyard sides are blocked"
+                .to_owned()
+        })?;
+        assert_eq!(
+            reference.align,
+            Align2::CENTER_RIGHT,
+            "only the courtyard left should stay clear"
+        );
+        assert!(
+            reference.at.x < own_body.left(),
+            "the reference anchor must sit left of the courtyard: {:?}",
+            reference.at
+        );
+        let rect = label_rect(
+            &ctx,
+            &drafts[0].reference,
+            reference,
+            TextRole::BoardReference,
+            10.0,
+        );
+        assert!(
+            !rect.intersects(own_body),
+            "the left reference must stay outside its own courtyard: {:?}",
+            rect
         );
         Ok(())
     }
