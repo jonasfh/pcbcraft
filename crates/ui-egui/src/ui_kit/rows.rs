@@ -574,11 +574,9 @@ pub fn finding_row(ui: &mut Ui, finding: &Finding<'_>) -> FindingResponse {
             }
         };
         add(actions_ui, left_to_right);
-        if include_chip {
-            if let Some(text) = finding.chip {
-                actions_ui.add_space(8.0);
-                chip::chip(actions_ui, text, "The net or part this finding is about");
-            }
+        if include_chip && let Some(text) = finding.chip {
+            actions_ui.add_space(8.0);
+            chip::chip(actions_ui, text, "The net or part this finding is about");
         }
         (press_show, press_hide, press_mute)
     };
@@ -619,11 +617,11 @@ pub fn finding_row(ui: &mut Ui, finding: &Finding<'_>) -> FindingResponse {
     text_ui.add(egui::Label::new(fonts::strong(finding.title).color(t.text)).truncate());
     text_ui
         .add(egui::Label::new(fonts::text(Role::Body, finding.detail).color(t.muted)).truncate());
-    if finding.stack_actions {
-        if let Some(text) = finding.chip {
-            text_ui.add_space(8.0);
-            chip::chip(&mut text_ui, text, "The net or part this finding is about");
-        }
+    if finding.stack_actions
+        && let Some(text) = finding.chip
+    {
+        text_ui.add_space(8.0);
+        chip::chip(&mut text_ui, text, "The net or part this finding is about");
     }
     FindingResponse {
         row: response,
