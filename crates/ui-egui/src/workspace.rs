@@ -304,10 +304,10 @@ impl Workspace for LayoutWorkspace {
             }
             app.view3d_viewport_chrome(&ctx, app.view3d.rect);
         } else {
-            let ctx = ui.ctx();
+            let ctx = ui.ctx().clone();
             app.canvas(ui);
-            let chrome_rect = app.drawing_rect_for_layout_chrome(ctx);
-            app.layout_view_toggles(ctx, chrome_rect);
+            let chrome_rect = app.drawing_rect_for_layout_chrome(&ctx);
+            app.layout_view_toggles(&ctx, chrome_rect);
         }
     }
     fn default_layout(&self) -> RegionLayout {
