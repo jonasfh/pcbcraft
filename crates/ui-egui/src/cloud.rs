@@ -110,6 +110,7 @@ pub(crate) fn share_labels() -> ShareLabels {
     ShareLabels {
         title: t!("cloud.share.title"),
         share: t!("cloud.share.share"),
+        send: t!("cloud.share.share"),
         shared_with: t!("cloud.share.shared_with"),
         recipients: t!("cloud.share.recipients"),
         recipient_hint: t!("cloud.share.recipient_hint"),
