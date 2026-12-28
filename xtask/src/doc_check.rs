@@ -1081,13 +1081,7 @@ mod tests {
         );
         let standard = "## Contracts in PCBCraft\n\n- `PartSource` crates/a/src/lib.rs\n";
         let docs_index = "[doc-standard.md](doc-standard.md)";
-        let bad = check_doc_standard_markdown(
-            "no link here",
-            docs_index,
-            standard,
-            &sources,
-            "",
-        );
+        let bad = check_doc_standard_markdown("no link here", docs_index, standard, &sources, "");
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains(README_MD));
         let ok = check_doc_standard_markdown(DOC_STANDARD_MD, docs_index, standard, &sources, "");
