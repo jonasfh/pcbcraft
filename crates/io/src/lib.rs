@@ -2188,7 +2188,7 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
 /// spans the board thickness. Written by hand, no dependency.
 const STEP_MAX_ENTITIES: u32 = 60_000;
 /// Polygon rings are thinned to at most this many corners so rounded pads
-/// stay affordable in one file.
+/// stay affordable in one file. The board outline is never thinned.
 const STEP_MAX_RING: usize = 32;
 
 type Coords = (f64, f64, f64);
@@ -2220,6 +2220,18 @@ impl step_merge::StepWriter for StepDoc {
         }
         self.lines.push(line);
         self.next = id + 1;
+        Ok(())
+    }
+    fn entity_body(&self, id: u32) -> Option<String> {
+        let line = self.lines.get(id as usize - 1)?;
+        let body = line.split_once('=')?.1.trim();
+        Some(body.trim_end_matches(';').to_string())
+    }
+    fn set_entity(&mut self, id: u32, body: &str) -> Result<(), String> {
+        if id == 0 || id as usize > self.lines.len() {
+            return Err("entity id is out of range".into());
+        }
+        self.set(id, body);
         Ok(())
     }
     fn point(&mut self, c: (f64, f64, f64)) -> Result<u32, String> {
@@ -2349,7 +2361,6 @@ impl StepDoc {
         if count < 3 {
             return Ok(Vec::new());
         }
-        let ccw = true;
         let mut bottom_pt = Vec::with_capacity(count);
         let mut top_pt = Vec::with_capacity(count);
         let mut bottom_v = Vec::with_capacity(count);
@@ -2408,7 +2419,7 @@ impl StepDoc {
             }
             let ux = dx / length;
             let uy = dy / length;
-            let (nx, ny) = if ccw { (uy, -ux) } else { (-uy, ux) };
+            let (nx, ny) = (uy, -ux);
             let bi = bottom_v[index];
             let bj = bottom_v[next];
             let ti = top_v[index];
@@ -2430,11 +2441,7 @@ impl StepDoc {
                 (ux, uy, 0.0),
             )?);
         }
-        let bottom_walk: Vec<usize> = if ccw {
-            (0..count).rev().collect()
-        } else {
-            (0..count).collect()
-        };
+        let bottom_walk: Vec<usize> = (0..count).rev().collect();
         let mut bottom_oriented = Vec::with_capacity(count);
         for walk in 0..count {
             let i = bottom_walk[walk];
@@ -2456,11 +2463,7 @@ impl StepDoc {
             (0.0, 0.0, -1.0),
             (1.0, 0.0, 0.0),
         )?);
-        let top_walk: Vec<usize> = if ccw {
-            (0..count).collect()
-        } else {
-            (0..count).rev().collect()
-        };
+        let top_walk: Vec<usize> = (0..count).collect();
         let mut top_oriented = Vec::with_capacity(count);
         for walk in 0..count {
             let i = top_walk[walk];
@@ -2698,7 +2701,7 @@ pub fn step_board_with_models(
                             );
                             match step_merge::append_body(&mut doc, exchange, &body.name) {
                                 Ok(links) => {
-                                    if step_merge::write_occurrence(
+                                    match step_merge::write_occurrence(
                                         &mut doc,
                                         board_product_definition,
                                         shape,
@@ -2707,15 +2710,17 @@ pub fn step_board_with_models(
                                         &body.name,
                                         axis,
                                         reference,
-                                    )
-                                    .is_ok()
-                                    {
-                                        placed_vendor = true;
-                                    } else {
-                                        notes.push(format!(
-                                            "{}: the model could not be placed on the board",
-                                            body.name
-                                        ));
+                                    ) {
+                                        Ok(board_placement) => {
+                                            items.push(board_placement);
+                                            placed_vendor = true;
+                                        }
+                                        Err(_) => {
+                                            notes.push(format!(
+                                                "{}: the model could not be placed on the board",
+                                                body.name
+                                            ));
+                                        }
                                     }
                                 }
                                 Err(reason) => {
@@ -11068,11 +11073,167 @@ mod tests {
         if !transform_body.starts_with("ITEM_DEFINED_TRANSFORMATION(") {
             return Err("transform entity is not an item defined transformation".into());
         }
-        let local = step_entity_refs(transform_body)
+        let refs = step_entity_refs(transform_body);
+        if refs.len() != 2 {
+            return Err("item defined transformation must name two placements".into());
+        }
+        step_axis2_placement(&map, refs[1])
+    }
+
+    fn step_occurrence_representation_placements(
+        step: &str,
+        part: &str,
+    ) -> Result<(Vec<u32>, Vec<u32>, u32, u32), String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let marker = format!("NEXT_ASSEMBLY_USAGE_OCCURRENCE('{part}'");
+        let (occurrence_id, _) = map
+            .iter()
+            .find(|(_, body)| body.starts_with(&marker))
+            .map(|(id, body)| (*id, body.as_str()))
+            .ok_or("occurrence missing")?;
+        let occurrence_shape_id = map
+            .iter()
+            .find(|(_, body)| {
+                body.starts_with("PRODUCT_DEFINITION_SHAPE(")
+                    && step_entity_refs(body) == vec![occurrence_id]
+            })
+            .map(|(id, _)| *id)
+            .ok_or("occurrence product definition shape missing")?;
+        let context_body = map
+            .values()
+            .find(|body| {
+                body.starts_with("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(")
+                    && step_entity_refs(body)
+                        .last()
+                        .is_some_and(|pds| *pds == occurrence_shape_id)
+            })
+            .ok_or("context dependent shape representation missing")?;
+        let context_refs = step_entity_refs(context_body);
+        let relation = *context_refs
+            .first()
+            .ok_or("representation relation missing")?;
+        let relation_body = map.get(&relation).ok_or("relation entity missing")?;
+        let rel_refs = step_entity_refs(relation_body);
+        if rel_refs.len() < 2 {
+            return Err("representation relation must name two representations".into());
+        }
+        let vendor_rep = rel_refs[0];
+        let board_rep = rel_refs[1];
+        let marker = "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#";
+        let transform_pos = relation_body
+            .find(marker)
+            .ok_or("transform in relation missing")?
+            + marker.len();
+        let transform_digits: String = relation_body[transform_pos..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        let transform: u32 = transform_digits
+            .parse()
+            .map_err(|_| "bad transform reference")?;
+        let transform_body = map.get(&transform).ok_or("transform entity missing")?;
+        let placement_refs = step_entity_refs(transform_body);
+        if placement_refs.len() != 2 {
+            return Err("item defined transformation must name two placements".into());
+        }
+        let vendor_items = step_shape_representation_items_for_id(&map, vendor_rep)?;
+        let board_items = step_shape_representation_items_for_id(&map, board_rep)?;
+        Ok((
+            vendor_items,
+            board_items,
+            placement_refs[0],
+            placement_refs[1],
+        ))
+    }
+
+    fn step_shape_representation_items_for_id(
+        map: &BTreeMap<u32, String>,
+        id: u32,
+    ) -> Result<Vec<u32>, String> {
+        let body = map.get(&id).ok_or("shape representation missing")?;
+        let open = body
+            .find(",(")
+            .ok_or("shape representation items are missing")?;
+        let close = body[open + 2..]
+            .find(')')
+            .ok_or("shape representation items are missing")?
+            + open
+            + 2;
+        Ok(step_entity_refs(&body[open + 1..close]))
+    }
+
+    fn step_advanced_face_normal(
+        map: &BTreeMap<u32, String>,
+        face_id: u32,
+    ) -> Result<[f64; 3], String> {
+        let face = map.get(&face_id).ok_or("face missing")?;
+        let plane = step_entity_refs(face)
+            .get(1)
+            .copied()
+            .ok_or("face plane missing")?;
+        let plane_body = map.get(&plane).ok_or("plane missing")?;
+        let placement = step_entity_refs(plane_body)
             .first()
             .copied()
-            .ok_or("local placement missing")?;
-        step_axis2_placement(&map, local)
+            .ok_or("plane placement missing")?;
+        let (_, z_axis, _) = step_axis2_placement(map, placement)?;
+        Ok(z_axis)
+    }
+
+    fn assert_step_board_side_normals_point_outward(step: &str) -> Result<(), String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let board_body = map
+            .values()
+            .find(|body| body.starts_with("MANIFOLD_SOLID_BREP('BOARD',"))
+            .ok_or("board solid missing")?;
+        let shell = step_entity_refs(board_body)
+            .first()
+            .copied()
+            .ok_or("board shell missing")?;
+        let shell_body = map.get(&shell).ok_or("board shell missing")?;
+        let face_ids = step_entity_refs(shell_body);
+        let mut centroid = [0.0f64; 2];
+        let mut count = 0usize;
+        for body in map.values() {
+            if !body.starts_with("CARTESIAN_POINT('',(") {
+                continue;
+            }
+            let coords = step_coords_triple(body)?;
+            if coords[2].abs() < 1e-6 {
+                centroid[0] += coords[0];
+                centroid[1] += coords[1];
+                count += 1;
+            }
+        }
+        if count == 0 {
+            return Err("board footprint has no bottom points".into());
+        }
+        centroid[0] /= count as f64;
+        centroid[1] /= count as f64;
+        for face_id in face_ids {
+            let normal = step_advanced_face_normal(&map, face_id)?;
+            if normal[2].abs() > 0.5 {
+                continue;
+            }
+            let plane = step_entity_refs(map.get(&face_id).ok_or("face missing")?)
+                .get(1)
+                .copied()
+                .ok_or("face plane missing")?;
+            let plane_body = map.get(&plane).ok_or("plane missing")?;
+            let placement = step_entity_refs(plane_body)
+                .first()
+                .copied()
+                .ok_or("plane placement missing")?;
+            let (origin, _, _) = step_axis2_placement(&map, placement)?;
+            let outward = [origin[0] - centroid[0], origin[1] - centroid[1]];
+            let dot = normal[0] * outward[0] + normal[1] * outward[1];
+            if dot <= 0.0 {
+                return Err("a board side face normal points inward".into());
+            }
+        }
+        Ok(())
     }
 
     fn normalize3(v: [f64; 3]) -> [f64; 3] {
@@ -11195,6 +11356,14 @@ mod tests {
         ]);
         assert_close3("occurrence z axis", z_axis, want_z)?;
         assert_close3("occurrence x axis", x_axis, want_x)?;
+        let (vendor_items, board_items, vendor_origin, board_placement) =
+            step_occurrence_representation_placements(&export.text, "R2")?;
+        if !vendor_items.contains(&vendor_origin) {
+            return Err("vendor shape representation must list the identity placement".into());
+        }
+        if !board_items.contains(&board_placement) {
+            return Err("board shape representation must list the footprint placement".into());
+        }
         Ok(())
     }
 
@@ -11357,6 +11526,7 @@ mod tests {
             "only the board solid is written"
         );
         assert_step_shell_edges_balanced(&step)?;
+        assert_step_board_side_normals_point_outward(&step)?;
         Ok(())
     }
 

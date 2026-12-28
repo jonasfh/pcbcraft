@@ -305,24 +305,27 @@ pub fn append_body(
 }
 
 /// Write one placed-part occurrence under the board assembly.
+///
+/// Returns the board-side placement entity id so the caller can list it in the
+/// board shape representation items.
 pub fn write_occurrence(
     doc: &mut impl StepWriter,
     board_product_definition: u32,
-    board_shape_representation: u32,
+    _board_shape_representation: u32,
     links: &VendorLinks,
     matrix: &[f64; 16],
     part_name: &str,
     board_axis: u32,
     board_reference: u32,
-) -> Result<(), String> {
+) -> Result<u32, String> {
     let safe = part_name.replace('\'', "''");
-    let local = placement_from_matrix(doc, matrix)?;
+    let board_placement = placement_from_matrix(doc, matrix)?;
     let global_origin = doc.point((0.0, 0.0, 0.0))?;
-    let global = doc.add(&format!(
+    let vendor_origin = doc.add(&format!(
         "AXIS2_PLACEMENT_3D('',#{global_origin},#{board_axis},#{board_reference})"
     ))?;
     let transform = doc.add(&format!(
-        "ITEM_DEFINED_TRANSFORMATION('','',#{local},#{global})"
+        "ITEM_DEFINED_TRANSFORMATION('','',#{vendor_origin},#{board_placement})"
     ))?;
     let relation = doc.add(&format!(
         "(REPRESENTATION_RELATIONSHIP('','',#{},#{board_shape_representation}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{transform}) SHAPE_REPRESENTATION_RELATIONSHIP())",
@@ -338,7 +341,34 @@ pub fn write_occurrence(
     doc.add(&format!(
         "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{relation},#{occurrence_shape})"
     ))?;
-    Ok(())
+    let vendor_shape_body = doc
+        .entity_body(links.shape_representation)
+        .ok_or("vendor shape representation is missing")?;
+    doc.set_entity(
+        links.shape_representation,
+        &append_shape_representation_item(&vendor_shape_body, vendor_origin)?,
+    )?;
+    Ok(board_placement)
+}
+
+fn append_shape_representation_item(body: &str, item: u32) -> Result<String, String> {
+    let open = body
+        .find(",(")
+        .ok_or("shape representation items are missing")?;
+    let close = body[open + 2..]
+        .find(')')
+        .ok_or("shape representation items are missing")?
+        + open
+        + 2;
+    let before = &body[..open + 2];
+    let inside = body[open + 2..close].trim();
+    let after = &body[close..];
+    let inside = if inside.is_empty() {
+        format!("#{item}")
+    } else {
+        format!("{inside},#{item}")
+    };
+    Ok(format!("{before}{inside}{after}"))
 }
 
 fn placement_from_matrix(doc: &mut impl StepWriter, matrix: &[f64; 16]) -> Result<u32, String> {
@@ -374,6 +404,8 @@ pub trait StepWriter {
     fn next_id(&self) -> u32;
     fn add(&mut self, body: &str) -> Result<u32, String>;
     fn push_entity(&mut self, id: u32, body: &str) -> Result<(), String>;
+    fn entity_body(&self, id: u32) -> Option<String>;
+    fn set_entity(&mut self, id: u32, body: &str) -> Result<(), String>;
     fn point(&mut self, c: (f64, f64, f64)) -> Result<u32, String>;
     fn direction(&mut self, d: (f64, f64, f64)) -> Result<u32, String>;
 }
