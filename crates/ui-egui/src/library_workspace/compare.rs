@@ -76,12 +76,12 @@ impl Compare3dSlots {
             .span_ratio
             .get(&part_key)
             .is_none_or(|r| (*r - span_ratio).abs() > f64::EPSILON)
-            && let (Some(view), Some(base)) = (
-                self.views.get_mut(&part_key),
-                self.fit_dist.get(&part_key).copied(),
-            )
+            && let Some(base) = self.fit_dist.get(&part_key).copied()
         {
-            view.dist = base * span_ratio;
+            let dist = base * span_ratio;
+            if let Some(view) = self.views.get_mut(&part_key) {
+                view.dist = dist;
+            }
             self.span_ratio.insert(part_key.clone(), span_ratio);
         }
         self.revisions.get(&part_key).copied().unwrap_or(1)
