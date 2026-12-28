@@ -8947,7 +8947,7 @@ impl App {
         }
     }
 
-    /// Record a control rectangle for scripted screenshots (e2e tests only).
+    /// Record a control rectangle for scripted screenshots (e2e tests and shots).
     fn record_icon(&mut self, _id: &str, _rect: Rect) {
         #[cfg(any(test, feature = "shots"))]
         self.icon_rects.insert(_id.to_owned(), _rect);
