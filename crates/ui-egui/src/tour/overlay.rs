@@ -50,14 +50,9 @@ fn return_focus_key() -> Id {
     Id::new("tour-return-focus")
 }
 
-fn tour_modal_clear_layer() -> LayerId {
-    LayerId::new(Order::Background, Id::new("tour-modal-clear"))
-}
-
-/// Spotlight steps keep the shell clickable; full-screen steps modal only the card layer.
-fn sync_tour_modal_layer(ctx: &Context, full_screen_card: Option<LayerId>) {
-    let layer = full_screen_card.unwrap_or_else(tour_modal_clear_layer);
-    ctx.memory_mut(|mem| mem.set_modal_layer(layer));
+/// Full-screen dim steps claim the modal layer for the tour card only while that step paints.
+fn set_full_screen_tour_modal(ctx: &Context, card_layer: LayerId) {
+    ctx.memory_mut(|mem| mem.set_modal_layer(card_layer));
 }
 
 /// Paint the overlay and card for the running tour step.
@@ -74,15 +69,12 @@ pub(crate) fn paint_step_overlay(
 ) -> bool {
     apply_pending_focus_return(ctx);
     let Some((meta, index)) = ctrl.active().map(|(m, s)| (m.clone(), s as usize)) else {
-        sync_tour_modal_layer(ctx, None);
         return false;
     };
     let Some(tour) = tours.tour.iter().find(|t| t.id == meta.id) else {
-        sync_tour_modal_layer(ctx, None);
         return false;
     };
     let Some(step) = tour.steps.get(index) else {
-        sync_tour_modal_layer(ctx, None);
         return false;
     };
     let screen = ctx.content_rect();
@@ -93,9 +85,11 @@ pub(crate) fn paint_step_overlay(
     let shown = Shown { tour, step, index };
     let modal_layer = paint_card(ctx, ctrl, progress, &shown, &layout, muted, accent);
     handle_keyboard(ctx, ctrl, progress, &step.target);
-    if ctrl.active().is_some() {
-        let full_screen = layout.hole.is_none().then_some(modal_layer).flatten();
-        sync_tour_modal_layer(ctx, full_screen);
+    if ctrl.active().is_some()
+        && layout.hole.is_none()
+        && let Some(card_layer) = modal_layer
+    {
+        set_full_screen_tour_modal(ctx, card_layer);
     }
     true
 }
