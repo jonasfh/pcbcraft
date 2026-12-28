@@ -6,7 +6,7 @@
 //! - Load installed libraries on a worker. Debounce typing. Drop stale replies.
 //! - Show built-in and project parts until the person types or picks a category.
 //! - Keep filters in `App::dock`. Hide a set from this list only.
-//! - Dragging a card places the symbol or footprint as one undo step (`part.place`). An installed part is copied into the project library.
+//! - Dragging a card places the symbol or footprint as one undo step (`part.place`). An installed part is copied into the project library. While the pointer is over the schematic canvas during the drag, `canvas.rs` paints a ghost outline at the snapped drop point; elsewhere a name pill follows the pointer.
 //! - Cache footprint cards as top-view textures. Store favourites in preferences. Rank typed searches with `library_rank`.
 //!
 //! # Dependencies
@@ -18,6 +18,7 @@ use super::*;
 use crate::library_builtin;
 use crate::library_dock_series::SeriesRow;
 use crate::library_workspace::Active;
+use crate::targets::TapLink;
 use pcbcraft_library::passive_series::PassiveKind;
 use pcbcraft_library::sources::PartResult;
 use pcbcraft_library::{FootprintDefinition, SymbolDefinition};
@@ -155,6 +156,7 @@ pub(crate) struct Dock {
     /// The card being dragged toward the drawing.
     dragged: Option<Card>,
     pending: Option<Pending>,
+    pub(super) online_update: crate::library_online_update::OnlineUpdateState,
 }
 
 /// What the cards draw.
@@ -168,7 +170,7 @@ pub(crate) enum ViewKind {
 
 /// What to do with a part once its definitions are read.
 #[derive(Clone)]
-enum Intent {
+pub(crate) enum Intent {
     Place {
         target: String,
         at: Point,
@@ -183,6 +185,11 @@ enum Intent {
         /// The schematic page that was open when the card was picked.
         sheet: Option<Id>,
     },
+    /// Replace a project-library part with a freshly fetched online copy.
+    ReplaceOnline {
+        symbol_name: String,
+        footprint_name: Option<String>,
+    },
 }
 
 /// Add the schematic page a part is placed on to the parameters of a placement.
@@ -194,10 +201,15 @@ pub(crate) fn with_sheet(mut params: Value, sheet: Option<Id>) -> Value {
 }
 
 /// A read of an installed part's definitions on a worker.
-struct Pending {
-    intent: Intent,
-    name: String,
-    rx: Reply,
+pub(crate) struct Pending {
+    pub(crate) intent: Intent,
+    pub(crate) name: String,
+    pub(crate) rx: Reply,
+}
+
+/// Queue a library read for [`App::dock_poll`] from another dock module.
+pub(crate) fn dock_set_pending(app: &mut App, pending: Pending) {
+    app.dock.pending = Some(pending);
 }
 
 impl Default for Dock {
@@ -241,7 +253,20 @@ impl Default for Dock {
             thumb_theme: [Color32::TRANSPARENT; 3],
             dragged: None,
             pending: None,
+            online_update: Default::default(),
         }
+    }
+}
+
+impl Dock {
+    /// Cached schematic paths for a library card key.
+    pub(crate) fn drawing(&self, key: &str) -> Option<&[Vec<Point>]> {
+        self.drawings.get(key).map(Vec::as_slice)
+    }
+
+    /// The library card being dragged toward the canvas, if any.
+    pub(crate) fn dragged_card(&self) -> Option<&Card> {
+        self.dragged.as_ref()
     }
 }
 
@@ -464,6 +489,11 @@ enum CardAction {
     OpenInLibrary,
     /// Add the part to the compare list and open the Library tab.
     Compare,
+    /// Replace a project part with the current upstream file.
+    UpdateOnline {
+        symbol_name: String,
+        footprint_name: Option<String>,
+    },
     /// Arm the placement tool; the next click on the drawing places the part.
     Arm,
 }
@@ -590,6 +620,7 @@ impl App {
     /// - Call `pcbcraft_engine::library` on the frame thread.
     pub(crate) fn library_dock_body(&mut self, ui: &mut egui::Ui, viewport: Rect) {
         let now = ui.input(|i| i.time);
+        self.dock_drag_clear_stale(ui.ctx());
         self.dock_poll(ui.ctx());
         self.dock_follow_tab();
         let field = egui::Margin {
@@ -639,6 +670,15 @@ impl App {
         self.dock_chips(ui);
         ui.add_space(4.0);
         self.dock_file_drop(ui);
+        // Above the cards: under a long list nobody would see why no badge shows.
+        self.maybe_start_online_update_check(ui.ctx());
+        if self.show_online_update_offline_note() {
+            ui.label(
+                egui::RichText::new(t!("library.dock.online_update.offline"))
+                    .font(crate::fonts::Role::Caption.font())
+                    .color(self.muted()),
+            );
+        }
         let want_installed =
             !self.dock.hide_installed && (!query.is_empty() || !self.dock.kinds.is_empty());
         let signature = if want_installed {
@@ -769,7 +809,7 @@ impl App {
         self.dock_library_notices(ui);
         ui.add_space(6.0);
         if ui
-            .link(t!("library.browser.browse_component_libraries"))
+            .tap_link(t!("library.browser.browse_component_libraries"))
             .on_hover_text(t!("library.browser.browse_component_libraries.tip"))
             .clicked()
         {
@@ -920,9 +960,9 @@ impl App {
         if self.dock.favourites_only {
             cards.retain(|c| favourites.contains(&c.key()));
         }
-        let both = cards.len();
+        let total = cards.len();
         let footprints = cards.iter().filter(|c| c.has_footprint()).count();
-        (cards, sets, [both, footprints, both])
+        (cards, sets, [total, footprints, total])
     }
 
     /// Full-width Symbols | Footprints | Both control under the search.
@@ -941,6 +981,9 @@ impl App {
             t!("library.dock.view.footprints.tip"),
             t!("library.dock.view.both.tip"),
         );
+        let footprints_empty = counts[1] == 0;
+        let fp_disabled_reason = footprints_empty.then(|| t!("library.dock.view.footprints.empty"));
+        let fp_disabled = fp_disabled_reason.as_deref();
         let items = [
             Segment {
                 label: &symbols,
@@ -954,7 +997,7 @@ impl App {
                 tip: &fp_tip,
                 icon: Some("footprint"),
                 count: Some(counts[1]),
-                disabled: None,
+                disabled: fp_disabled,
             },
             Segment {
                 label: &both,
@@ -976,12 +1019,13 @@ impl App {
             },
         )
         .changed();
-        if changed {
-            self.dock.view = match selected {
-                1 => ViewKind::Footprints,
-                2 => ViewKind::Both,
-                _ => ViewKind::Symbols,
-            };
+        let view = match selected {
+            1 => ViewKind::Footprints,
+            2 => ViewKind::Both,
+            _ => ViewKind::Symbols,
+        };
+        if changed || self.dock.view != view {
+            self.dock.view = view;
             self.dock.view_saved[view_tab_bucket(self.tab)] = Some(self.dock.view);
         }
     }
@@ -1093,18 +1137,16 @@ impl App {
     fn dock_sets(&mut self, ui: &mut egui::Ui, sets: &BTreeMap<String, usize>) {
         for (set, count) in sets {
             let mut shown = !self.hidden_sets.contains(set);
+            let parts = self
+                .catalog
+                .plural("library.browser.set_len.parts", *count as u64);
             let row = ui
                 .checkbox(
                     &mut shown,
-                    egui::RichText::new(t!(
-                        "library.browser.set_len_part_v1",
-                        set = set,
-                        len = count,
-                        v1 = if *count == 1 { "" } else { "s" }
-                    ))
-                    .strong(),
+                    egui::RichText::new(t!("library.browser.set_len", set = set, parts = parts))
+                        .strong(),
                 )
-                .on_hover_text(t!("library.browser.set_len_part_v1.tip"));
+                .on_hover_text(t!("library.browser.set_len.tip"));
             if row.changed() {
                 if shown {
                     self.hidden_sets.retain(|h| h != set);
@@ -1159,6 +1201,7 @@ impl App {
     /// Take in finished reads: a list answer only when it is newer than what
     /// is shown, a drawing for the cache, a part ready to place.
     fn dock_poll(&mut self, ctx: &egui::Context) {
+        self.poll_online_update_check(ctx);
         let mut done: Vec<(u64, Result<Value, String>)> = Vec::new();
         self.dock.inflight.retain(|(seq, rx)| match rx.try_recv() {
             Ok(result) => {
@@ -1420,6 +1463,7 @@ impl App {
             &what,
             &source,
             false,
+            None,
             std::iter::once(meta),
         );
         // The form opens under the row, so bring the row up to where the form can be seen.
@@ -1766,6 +1810,49 @@ impl App {
         false
     }
 
+    /// True while a library card drag payload is in flight.
+    pub(crate) fn dock_part_dnd_active(ctx: &egui::Context) -> bool {
+        egui::DragAndDrop::payload::<Value>(ctx)
+            .is_some_and(|p| p.get("kind").and_then(Value::as_str) == Some("dock_part"))
+    }
+
+    /// Clears a card left over from a drag that did not land on the drawing.
+    pub(crate) fn dock_drag_clear_stale(&mut self, ctx: &egui::Context) {
+        if self.dock.dragged.is_some() && !Self::dock_part_dnd_active(ctx) {
+            self.dock.dragged = None;
+        }
+    }
+
+    /// A small name pill that follows the pointer while a library card is
+    /// dragged where the schematic does not paint its symbol ghost.
+    fn paint_library_dock_drag_pill(&self, ui: &egui::Ui, name: &str, accent: Color32) {
+        let Some(pointer) = ui.input(|i| i.pointer.interact_pos()) else {
+            return;
+        };
+        let layer = egui::LayerId::new(
+            egui::Order::Tooltip,
+            egui::Id::new("library-dock-drag-ghost"),
+        );
+        let ghost = ui.ctx().layer_painter(layer);
+        let galley = ghost.layout_no_wrap(
+            name.to_owned(),
+            crate::fonts::Role::Body.font(),
+            ui.visuals().strong_text_color(),
+        );
+        let pill = Rect::from_min_size(
+            pointer + egui::vec2(12.0, 12.0),
+            galley.size() + egui::vec2(16.0, 8.0),
+        );
+        ghost.rect_filled(pill, 6.0, self.surface());
+        ghost.rect_stroke(
+            pill,
+            6.0,
+            Stroke::new(1.0, accent),
+            egui::StrokeKind::Inside,
+        );
+        ghost.galley(pill.min + egui::vec2(8.0, 4.0), galley, Color32::WHITE);
+    }
+
     /// Draw the card's footprint picture inside `rect`. Returns false while
     /// the footprint is unknown or still being looked up.
     ///
@@ -1777,10 +1864,25 @@ impl App {
         rect: Rect,
         card: &Card,
     ) -> bool {
+        self.dock_paint_footprint_sized(ui, rect, card)
+    }
+
+    /// Draw the footprint picture inside `rect` without expanding past its size.
+    pub(crate) fn dock_paint_footprint_sized(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: Rect,
+        card: &Card,
+    ) -> bool {
         match self.footprint_art(ui.ctx(), card) {
             Some(texture) => {
-                let side = rect.width().min(rect.height());
-                let at = Rect::from_center_size(rect.center(), egui::Vec2::splat(side));
+                let at = Rect::from_center_size(
+                    rect.center(),
+                    egui::Vec2::new(
+                        rect.width().min(rect.height()),
+                        rect.height().min(rect.width()),
+                    ),
+                );
                 ui.painter_at(rect).image(
                     texture,
                     at,
@@ -1811,6 +1913,12 @@ impl App {
     /// a star and an Add to project button on hover.
     fn dock_card(&mut self, ui: &mut egui::Ui, card: &Card) {
         let facts = self.card_facts(ui, card);
+        let update_badge = match card {
+            Card::Project(d) if self.symbol_has_online_update(&d.name) => {
+                Some(t!("library.dock.online_update.badge"))
+            }
+            _ => None,
+        };
         let key = card.key();
         let starred = self.preferences.library_favourites.contains(&key);
         let width = ui.available_width();
@@ -1830,6 +1938,9 @@ impl App {
             Card::Online(_, credit) if !credit.is_empty() => response
                 .on_hover_text(t!("library.dock.pick.tip"))
                 .on_hover_text(t!("library.dock.licence.online", credit = credit)),
+            Card::Project(_) if update_badge.is_some() => response
+                .on_hover_text(t!("library.dock.pick.tip"))
+                .on_hover_text(t!("library.dock.online_update.badge.tip")),
             _ => response.on_hover_text(t!("library.dock.pick.tip")),
         };
         let hovered = ui.rect_contains_pointer(rect);
@@ -1987,6 +2098,7 @@ impl App {
             &facts.what,
             &facts.source,
             facts.outside,
+            update_badge.as_deref(),
             [facts.meta.clone()]
                 .into_iter()
                 .chain(facts.licence.clone()),
@@ -2097,6 +2209,23 @@ impl App {
                     .into(),
                 );
             }
+            if let Card::Project(d) = card
+                && self.symbol_has_online_update(&d.name)
+            {
+                let footprint_name = self.resolve_refresh_footprint_name(&d.name);
+                edit.push(
+                    Item::new(
+                        CardAction::UpdateOnline {
+                            symbol_name: d.name.clone(),
+                            footprint_name,
+                        },
+                        t!("library.dock.online_update.action"),
+                        t!("library.dock.online_update.action.tip"),
+                    )
+                    .icon(glyph::IMPORT)
+                    .into(),
+                );
+            }
             let (star, tip) = if starred {
                 (t!("library.dock.unstar"), t!("library.dock.unstar.tip"))
             } else {
@@ -2167,29 +2296,17 @@ impl App {
         }
         if response.dragged() {
             response.dnd_set_drag_payload(json!({"kind": "dock_part", "name": facts.name}));
-            if let Some(pointer) = ui.input(|i| i.pointer.interact_pos()) {
-                let layer = egui::LayerId::new(
-                    egui::Order::Tooltip,
-                    egui::Id::new("library-dock-drag-ghost"),
-                );
-                let ghost = ui.ctx().layer_painter(layer);
-                let galley = ghost.layout_no_wrap(
-                    facts.name.clone(),
-                    crate::fonts::Role::Body.font(),
-                    ui.visuals().strong_text_color(),
-                );
-                let pill = Rect::from_min_size(
-                    pointer + egui::vec2(12.0, 12.0),
-                    galley.size() + egui::vec2(16.0, 8.0),
-                );
-                ghost.rect_filled(pill, 6.0, self.surface());
-                ghost.rect_stroke(
-                    pill,
-                    6.0,
-                    Stroke::new(1.0, accent),
-                    egui::StrokeKind::Inside,
-                );
-                ghost.galley(pill.min + egui::vec2(8.0, 4.0), galley, Color32::WHITE);
+            let on_schematic_canvas = self.tab == Tab::Schematic
+                && ui
+                    .ctx()
+                    .input(|i| i.pointer.interact_pos())
+                    .is_some_and(|p| {
+                        self.canvas_rect.is_positive() && self.canvas_rect.contains(p)
+                    });
+            let ghost_on_schematic =
+                on_schematic_canvas && self.library_dock_schematic_ghost_will_paint(card);
+            if !ghost_on_schematic {
+                self.paint_library_dock_drag_pill(ui, &facts.name, accent);
             }
         }
         if action.is_none() && response.double_clicked() && self.tab == Tab::Library {
@@ -2227,6 +2344,7 @@ impl App {
         what: &str,
         source: &str,
         outside: bool,
+        update_badge: Option<&str>,
         lines: impl Iterator<Item = String>,
     ) {
         let accent = self.accent();
@@ -2266,12 +2384,23 @@ impl App {
         let h = source_galley.size().y;
         let source_width = source_galley.size().x;
         painter.galley(egui::pos2(text_left, y), source_galley, Color32::WHITE);
-        if outside {
-            let badge = painter.layout_no_wrap(
+        let pill_text = if outside {
+            Some((
                 t!("library.dock.not_in_project"),
-                crate::fonts::Role::Caption.font(),
                 self.muted(),
-            );
+                self.muted().gamma_multiply(0.7),
+            ))
+        } else {
+            update_badge.map(|text| {
+                (
+                    text.to_owned(),
+                    Color32::from_rgb(230, 180, 60),
+                    Color32::from_rgb(230, 180, 60).gamma_multiply(0.8),
+                )
+            })
+        };
+        if let Some((label, ink, stroke)) = pill_text {
+            let badge = painter.layout_no_wrap(label, crate::fonts::Role::Caption.font(), ink);
             let left = text_left + source_width + 6.0;
             if left + badge.size().x + 8.0 < rect.right() - 6.0 {
                 let pill = Rect::from_min_size(
@@ -2281,7 +2410,7 @@ impl App {
                 painter.rect_stroke(
                     pill,
                     7.0,
-                    Stroke::new(1.0, self.muted().gamma_multiply(0.7)),
+                    Stroke::new(1.0, stroke),
                     egui::StrokeKind::Inside,
                 );
                 painter.galley(pill.min + egui::vec2(4.0, 1.0), badge, Color32::WHITE);
@@ -2425,6 +2554,10 @@ impl App {
                 self.library_open_part(ctx, card);
                 self.libws.active = Active::Compare;
             }
+            CardAction::UpdateOnline {
+                symbol_name,
+                footprint_name,
+            } => self.start_online_part_update(ctx, &symbol_name, footprint_name.as_deref()),
             CardAction::Arm => {}
         }
     }
@@ -2693,6 +2826,47 @@ impl App {
         self.dock_fetch_online(ctx, part, target, at, sheet);
     }
 
+    #[cfg(test)]
+    pub(crate) fn dock_worker_busy(&self) -> bool {
+        self.dock.pending.is_some()
+    }
+
+    /// Commits a fetched upstream copy as `library.import_online` replace, then
+    /// optionally offers to refresh placed parts.
+    fn finish_replace_online_import(
+        &mut self,
+        value: Value,
+        symbol_name: &str,
+        footprint_name: Option<String>,
+    ) {
+        let from_fetch = Self::footprint_name_from_import_params(&value);
+        let mut params = value;
+        if let Some(map) = params.as_object_mut() {
+            // `import_open` shapes place params; only `library.place_online` reads `fields`.
+            map.remove("fields");
+        }
+        params["on_conflict"] = json!("replace");
+        let ok = !self.run_and_keep("library.import_online", params).is_null();
+        self.refresh();
+        let known = board_side::footprint_ids(&self.project);
+        self.adopt_active_layer(&known);
+        if ok {
+            let footprint_name = from_fetch.or(footprint_name);
+            self.online_update_replace_done(symbol_name, footprint_name);
+        }
+    }
+
+    /// Test hook: same replace path as `dock_finish` after a worker fetch.
+    #[cfg(test)]
+    pub(crate) fn replace_online_import_for_test(
+        &mut self,
+        value: Value,
+        symbol_name: &str,
+        footprint_name: Option<String>,
+    ) {
+        self.finish_replace_online_import(value, symbol_name, footprint_name);
+    }
+
     /// A worker read finished: import or place the part.
     fn dock_finish(&mut self, intent: Intent, name: &str, result: Result<Value, String>) {
         let value = match result {
@@ -2714,6 +2888,14 @@ impl App {
             self.dock_after_place(&target);
             return;
         }
+        if let Intent::ReplaceOnline {
+            symbol_name,
+            footprint_name,
+        } = intent
+        {
+            self.finish_replace_online_import(value, &symbol_name, footprint_name);
+            return;
+        }
         let mut params = json!({"symbol": value["symbol"], "notice": value["notice"]});
         if !value["footprint"].is_null() {
             params["footprint"] = value["footprint"].clone();
@@ -2726,7 +2908,7 @@ impl App {
                 self.run("part.place", params);
                 self.dock_after_place(&target);
             }
-            Intent::Online { .. } => {}
+            Intent::Online { .. } | Intent::ReplaceOnline { .. } => {}
             Intent::Import => {
                 self.run("library.import_part", params);
                 self.message = t!("library.dock.added", name = name);

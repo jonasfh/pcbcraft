@@ -14,6 +14,7 @@
     windows_subsystem = "windows"
 )]
 
+mod collab_cloud;
 mod distributor_http;
 mod host;
 // The transport behind the Library tab's Online source. Its background read and
@@ -116,7 +117,7 @@ fn main() -> eframe::Result {
     let project = |key: &str| option(key).or_else(|| first_bare_word(&args));
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "PCBCraft — one-window Rust EDA\n\n--sample | --project FILE\n--control 127.0.0.1:7991\n--size WxH\n--tab files|schematic|pcb|analyze|rules|settings|libraries|project-library|symbol-editor|footprint-editor|checks|3d\n--light\n--capture /absolute/path.png\n--select REFERENCE\n--search WORDS\n--place-first-online\n--left library|layers\n--context-menu\n--show file-export|export-dialog|export-documentation-package|export-flavour|settings-board|settings-rules|settings-classes|settings-electrical|settings-machines|settings-title\n--menu tree-layer|tree-part|tree-net|library-card|finding|page-tab\n--sheet | --sheet PAGE\n--target silk|edge\n--add-tool part|label|power|port|noconnect|pad|via|hole\n--view3d top|front|side|bottom\n--assistant run|run-done|run-open|review|applied|next\n--presence-roster id:Name,id:Name"
+            "PCBCraft — one-window Rust EDA\n\n--sample | --project FILE\n--control 127.0.0.1:7991\n--size WxH\n--tab files|schematic|pcb|analyze|rules|settings|libraries|project-library|symbol-editor|footprint-editor|3d\n--light\n--capture /absolute/path.png\n--select REFERENCE\n--search WORDS\n--place-first-online\n--left library|layers\n--context-menu\n--show file-export|export-dialog|export-documentation-package|export-flavour|settings-board|settings-rules|settings-classes|settings-electrical|settings-machines|settings-title\n--menu tree-layer|tree-part|tree-net|library-card|finding|page-tab\n--sheet | --sheet PAGE\n--target silk|edge\n--add-tool part|label|power|port|noconnect|pad|via|hole\n--view3d top|front|side|bottom\n--assistant run|run-done|run-open|review|applied|next\n--presence-roster id:Name,id:Name"
         );
         return Ok(());
     }
@@ -169,6 +170,12 @@ fn main() -> eframe::Result {
     }
     let capture = option("--capture");
     let tab = option("--tab");
+    if let Some(ref name) = tab
+        && let Err(reason) = pcbcraft_ui_egui::reject_retired_startup_tab(Some(name.as_str()))
+    {
+        eprintln!("{reason}");
+        std::process::exit(1);
+    }
     let light = args.iter().any(|a| a == "--light");
     let project_path = project("--project");
     let select = option("--select");
@@ -204,9 +211,10 @@ fn main() -> eframe::Result {
         args.iter().any(|a| a == "--offline"),
     ));
     let distributors_offline = offline.clone();
-    let keys_file = pcbcraft_engine::user_config::UserConfig::from_environment()
-        .file("part-source-keys.json")
-        .ok();
+    let user_config = pcbcraft_engine::user_config::UserConfig::from_environment();
+    let keys_file = user_config.file("part-source-keys.json").ok();
+    let collab_url = collab_cloud::service_url_from_env();
+    let collab_config = user_config.clone();
     let options = eframe::NativeOptions {
         viewport: egui_viewport(option("--size").as_deref()),
         wgpu_options: wgpu_options(),
@@ -253,6 +261,15 @@ fn main() -> eframe::Result {
             };
             if !presence_roster.is_empty() {
                 app.set_room_presence(presence_roster);
+            }
+            if let Some(url) = collab_url.clone() {
+                let (cloud, share) = collab_cloud::backends(&collab_config, &url);
+                let ctx = cc.egui_ctx.clone();
+                app = app
+                    .with_cloud_open_url(Box::new(move |url: &str| {
+                        ctx.open_url(eframe::egui::OpenUrl::new_tab(url));
+                    }))
+                    .with_cloud_service(cloud, share);
             }
             Ok(Box::new(app.with_host(host::host())))
         }),
