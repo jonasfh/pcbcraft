@@ -2597,12 +2597,14 @@ impl App {
         let at = |p: Point| camera.screen(c.position.offset(p.rotate(-c.rotation)), rect);
         let color = if let Some(kind) = self.compare_tint.get(&c.id).copied() {
             self.compare_kind_color(kind)
-        } else if selected || ghost {
+        } else if selected {
             self.accent()
+        } else if ghost {
+            self.ghost_tint()
         } else {
             sc.body
         };
-        let text_colour = if ghost { self.accent() } else { sc.text };
+        let text_colour = if ghost { self.ghost_tint() } else { sc.text };
         let stroke = Stroke::new(2.2, color);
         let is_connector = c.library_symbol.is_none() && c.kind == "connector";
         // Half extent of the body across the pin axis, in millimetres.
