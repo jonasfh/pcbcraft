@@ -309,16 +309,15 @@ fn pair_matches(
     doc.pair
         .iter()
         .filter_map(|pair| {
-            if let Some(names) = nets_override {
-                if !names
+            if let Some(names) = nets_override
+                && !names
                     .iter()
                     .any(|n| n == &pair.net_p || pair_leg_matches_net(&pair.net_p, n))
-                    && !names
-                        .iter()
-                        .any(|n| n == &pair.net_n || pair_leg_matches_net(&pair.net_n, n))
-                {
-                    return None;
-                }
+                && !names
+                    .iter()
+                    .any(|n| n == &pair.net_n || pair_leg_matches_net(&pair.net_n, n))
+            {
+                return None;
             }
             let missing: Vec<String> = [&pair.net_p, &pair.net_n]
                 .into_iter()
@@ -713,13 +712,13 @@ pub fn profile_apply(
             }
         }
         for pair in &doc.pair {
-            if let Some(names) = override_slice {
-                if matches!(
+            if let Some(names) = override_slice
+                && matches!(
                     pair_override_apply(&pair.net_p, &pair.net_n, names),
                     PairOverrideApply::Skip
-                ) {
-                    continue;
-                }
+                )
+            {
+                continue;
             }
             let leg_p = resolve_pair_leg_name(p, &pair.net_p, override_slice)?;
             let leg_n = resolve_pair_leg_name(p, &pair.net_n, override_slice)?;
@@ -787,13 +786,13 @@ pub fn profile_apply(
             }
         }
         for rule in &doc.pair_rule {
-            if let Some(names) = override_slice {
-                if matches!(
+            if let Some(names) = override_slice
+                && matches!(
                     pair_override_apply(&rule.net_a, &rule.net_b, names),
                     PairOverrideApply::Skip
-                ) {
-                    continue;
-                }
+                )
+            {
+                continue;
             }
             let leg_a = resolve_pair_leg_name(p, &rule.net_a, override_slice)?;
             let leg_b = resolve_pair_leg_name(p, &rule.net_b, override_slice)?;
