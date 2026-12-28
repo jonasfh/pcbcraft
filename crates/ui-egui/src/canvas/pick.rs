@@ -40,7 +40,13 @@ impl App {
             .footprints
             .iter()
             .filter(|f| self.part_shown(f))
-            .filter(|f| inside_box(f.position, f.rotation, &f.drawing_points(&self.project)))
+            .filter(|f| {
+                let mut points = f.drawing_points(&self.project);
+                if points.is_empty() {
+                    points.extend([Point::new(-3.75, -1.5), Point::new(3.75, 1.5)]);
+                }
+                inside_box(f.position, f.rotation, &points)
+            })
             .map(|f| f.id)
             .collect();
         if self.board_edge_shown() {

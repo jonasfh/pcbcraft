@@ -172,7 +172,10 @@ fn a_newcomer_drags_a_via() -> Result<(), String> {
         Tab::Pcb,
         &[
             net("GND"),
-            ("via.place", json!({"net":gnd,"position":pt(20.0, 15.0)})),
+            (
+                "via.place",
+                json!({"net":gnd,"position":pt(20.0, 15.0),"diameter":0.6,"drill":0.3}),
+            ),
         ],
     )?;
     dragged(&ctx, &mut app, pt(20.0, 15.0), |p| {
@@ -268,7 +271,7 @@ fn a_newcomer_drags_a_pour_only_once_it_is_picked() -> Result<(), String> {
             (
                 "zone.place",
                 json!({"net":gnd,"outline":[pt(10.0, 10.0), pt(30.0, 10.0),
-                                            pt(30.0, 26.0), pt(10.0, 26.0)]}),
+                                            pt(30.0, 26.0), pt(10.0, 26.0), pt(10.0, 10.0)]}),
             ),
         ],
     )?;
@@ -360,6 +363,10 @@ fn a_newcomer_drags_a_junction() -> Result<(), String> {
         Tab::Schematic,
         &[
             net("SDA"),
+            (
+                "wire.draw",
+                json!({"net":sda,"points":[pt(10.0, 15.0), pt(30.0, 15.0)]}),
+            ),
             (
                 "label.place",
                 json!({"kind":"junction","net":sda,"position":pt(20.0, 15.0)}),

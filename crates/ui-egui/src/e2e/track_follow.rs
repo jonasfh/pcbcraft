@@ -214,8 +214,25 @@ fn a_newcomer_sees_every_picked_symbol_and_its_wires_move_while_dragging() -> Re
     };
     let (j1, from) = part(&app, "J1")?;
     let (r1, _) = part(&app, "R1")?;
+    if app.sheet_view().drawn_wires.is_empty() {
+        let j1_pin = app
+            .project
+            .component(j1)
+            .and_then(|c| c.pin_position("1"))
+            .ok_or("J1 pin 1")?;
+        let r1_pin = app
+            .project
+            .component(r1)
+            .and_then(|c| c.pin_position("1"))
+            .ok_or("R1 pin 1")?;
+        app.run(
+            "wire.draw",
+            app.on_current_page(json!({"points": [j1_pin, r1_pin]})),
+        );
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
     app.set_selection(vec![j1, r1]);
-    let wires = app.project.drawn_wires.clone();
+    let wires = app.sheet_view().drawn_wires.clone();
     assert!(!wires.is_empty(), "the sample is wired");
     let before = drawn(&ctx, &mut app, "R1");
     assert!(!before.is_empty(), "R1 is drawn");

@@ -100,8 +100,12 @@ fn a_newcomer_hides_only_the_top_silkscreen_and_keeps_top_copper() -> Result<(),
 fn a_newcomer_hides_every_layer_and_no_silkscreen_stays_on_the_board() -> Result<(), String> {
     let (ctx, mut app) = showcase()?;
     let hidden = &mut app.preferences.hidden_layers;
-    for path in ["side:top", "side:bottom", "inner:1", "inner:2"] {
-        lv::set_group_stored(hidden, path, false);
+    let n = usize::from(app.project.copper_layer_count());
+    for i in 0..n {
+        if let Ok(layer) = Layer::from_index(i as u16) {
+            lv::set_group_stored(hidden, &app.layer_path(layer), false);
+            lv::set_sub_stored(hidden, &app.layer_path(layer), lv::SubLayer::Silk, false);
+        }
     }
     let marks = silk_marks(&ctx, &mut app);
     assert!(marks.is_empty(), "silk marks still painted: {marks:?}");

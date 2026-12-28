@@ -1792,7 +1792,11 @@ impl App {
                 })
                 .or_else(|| self.sheet_graphic_at(pos, zoom))
         } else {
-            self.board_items_at(pos, zoom).into_iter().next()
+            self.board_items_at(pos, zoom).into_iter().find(|id| {
+                !crate::layers_tree::is_locked(&self.project, &self.tree.locked, *id)
+                    && !self.sheet_row_hidden(*id)
+                    && self.pcb_object_shown(*id)
+            })
         }
     }
     pub(super) fn select_hover(&mut self) {
