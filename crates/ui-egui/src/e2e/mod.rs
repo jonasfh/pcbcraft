@@ -30,6 +30,7 @@ mod connector_series;
 mod context_menus;
 mod copper_layers;
 mod cutout_holes;
+mod cutout_shapes;
 mod datasheet;
 #[cfg(not(target_arch = "wasm32"))]
 mod digikey;
@@ -40,6 +41,7 @@ mod export;
 mod export_packages;
 
 mod a_newcomer_types_a_rise_time_in_nanoseconds;
+mod fiber_laser;
 mod files_home;
 mod files_shape;
 mod findings_counts;
