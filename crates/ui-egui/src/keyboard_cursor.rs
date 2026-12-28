@@ -151,7 +151,8 @@ impl App {
         if matches!(self.tool, Tool::Route(_)) {
             return None;
         }
-        if self.selected_footprint_for_nudge().is_some() || self.selected_object_for_nudge().is_some()
+        if self.selected_footprint_for_nudge().is_some()
+            || self.selected_object_for_nudge().is_some()
         {
             return Some(KeyStep::Move(dx, dy));
         }
