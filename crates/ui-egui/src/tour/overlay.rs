@@ -94,7 +94,7 @@ pub(crate) fn paint_step_overlay(
     let modal_layer = paint_card(ctx, ctrl, progress, &shown, &layout, muted, accent);
     handle_keyboard(ctx, ctrl, progress, &step.target);
     if ctrl.active().is_some() {
-        let full_screen = layout.hole.is_none().then(|| modal_layer).flatten();
+        let full_screen = layout.hole.is_none().then_some(modal_layer).flatten();
         sync_tour_modal_layer(ctx, full_screen);
     }
     true
