@@ -679,7 +679,7 @@ mod tests {
             json!([{"x":5.0,"y":5.0},{"x":12.0,"y":9.0}]),
         )?;
         let out = s.execute("board.cutout.from_shape", json!({"ids":[rect]}), None)?;
-        near(extent(&s, id_of(&out))?, (5.0, 5.0, 12.0, 9.0));
+        near(extent(&s, id_of(&out)?)?, (5.0, 5.0, 12.0, 9.0));
         assert!(s.project.graphics.is_empty());
         let a = draw(
             &mut s,
@@ -696,7 +696,7 @@ mod tests {
                 .is_err()
         );
         let out = s.execute("board.cutout.from_shape", json!({"ids":[a,b]}), None)?;
-        assert!(find(&s.project, id_of(&out))?.contains(Point::new(25.0, 14.0)));
+        assert!(find(&s.project, id_of(&out)?)?.contains(Point::new(25.0, 14.0)));
         s.undo()?;
         assert_eq!(s.project.graphics.len(), 2);
         assert_eq!(s.project.board.cutouts.len(), 1);
