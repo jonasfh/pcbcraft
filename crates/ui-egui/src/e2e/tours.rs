@@ -262,6 +262,54 @@ fn a_newcomer_clicks_the_highlighted_control_while_a_tour_step_is_open() -> Resu
 }
 
 #[test]
+fn a_newcomer_tries_the_highlighted_control_from_the_tour_card() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.change_tab(Tab::Schematic);
+    let target = "shell.tab.layout";
+    app.tours = data::Doc {
+        tour: vec![data::Tour {
+            id: "try_it_focus_probe".into(),
+            version: 1,
+            workspace: "schematic".into(),
+            trigger: "manual".into(),
+            steps: vec![probe_step_wait(
+                "layout_tab",
+                target,
+                Some("click:shell.tab.layout"),
+                "tour.card.first_launch.title",
+                "tour.card.first_launch.body",
+            )],
+        }],
+    };
+    app.tour = tour::Controller::new(vec![tour::state::TourMeta {
+        id: "try_it_focus_probe".into(),
+        version: 1,
+        trigger: tour::state::Trigger::Manual,
+        workspace: tour::WorkspaceId::Schematic,
+        step_count: 1,
+    }]);
+    app.tour.start_from_menu(
+        &mut app.preferences.tour_progress,
+        "try_it_focus_probe",
+        tour::state::MenuAction::Start,
+    );
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Try it")?;
+    for _ in 0..2 {
+        let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let focus = a11y::audit::focused_name(&ctx, &out).unwrap_or_default();
+        assert_eq!(
+            focus, "Layout",
+            "Try it leaves keyboard focus on the highlighted control while the step stays open"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_cannot_press_the_dimmed_app_behind_a_tour_step() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);

@@ -299,18 +299,24 @@ fn paint_card(
                     }
                     buttons.push(next.id);
                 });
-                keep_focus_in_card(ui, &buttons);
+                let try_target = step.wait_for.is_some().then_some(step.target.as_str());
+                keep_focus_in_card(ui, &buttons, try_target);
             });
     });
     if spotlight_step { None } else { Some(layer) }
 }
 
-fn keep_focus_in_card(ui: &mut egui::Ui, buttons: &[Id]) {
+fn keep_focus_in_card(ui: &mut egui::Ui, buttons: &[Id], try_target: Option<&str>) {
     let Some(&first) = buttons.first() else {
         return;
     };
     let ctx = ui.ctx();
     let focused = ctx.memory(|m| m.focused());
+    if let (Some(id), Some(target)) = (focused, try_target) {
+        if super::anchor::lookup_focus(ctx, target) == Some(id) {
+            return;
+        }
+    }
     let Some((focused, at)) =
         focused.and_then(|id| buttons.iter().position(|b| *b == id).map(|at| (id, at)))
     else {
