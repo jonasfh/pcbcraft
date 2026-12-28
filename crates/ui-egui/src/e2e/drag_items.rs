@@ -112,7 +112,7 @@ fn a_newcomer_drags_a_cut_out() -> Result<(), String> {
         )],
     )?;
     dragged(&ctx, &mut app, pt(23.0, 15.0), |p| {
-        p.board.cutouts.first().map(|c| c.center)
+        p.board.cutouts.first().map(|c| c.center())
     })
 }
 
