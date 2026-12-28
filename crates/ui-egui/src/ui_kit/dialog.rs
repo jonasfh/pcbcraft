@@ -210,22 +210,12 @@ pub fn show_with_extra(
                 Stroke::new(theme::BORDER, t.line),
             );
             let inner = footer.shrink2(Vec2::new(16.0, 0.0));
-            if let Some(note) = dialog.note
-                && extra.is_none()
-            {
-                let mut note_ui = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(inner)
-                        .layout(Layout::left_to_right(egui::Align::Center)),
-                );
-                note_ui.label(fonts::caption(note).color(t.muted));
-            }
+            let mut left = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(inner)
+                    .layout(Layout::left_to_right(egui::Align::Center)),
+            );
             if let Some((label, tip)) = extra {
-                let mut left = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(inner)
-                        .layout(Layout::left_to_right(egui::Align::Center)),
-                );
                 extra_pressed = button::secondary_button(
                     &mut left,
                     Some(icons::REFRESH),
@@ -235,6 +225,12 @@ pub fn show_with_extra(
                     !suppress_shortcuts,
                 )
                 .clicked();
+            }
+            if let Some(note) = dialog.note {
+                if extra.is_some() {
+                    left.add_space(8.0);
+                }
+                left.add(egui::Label::new(fonts::caption(note).color(t.muted)).wrap());
             }
             let mut buttons = ui.new_child(
                 egui::UiBuilder::new()
@@ -253,12 +249,6 @@ pub fn show_with_extra(
             .clicked()
             {
                 outcome = Outcome::Primary;
-            }
-            if let Some(note) = dialog.note
-                && extra.is_some()
-            {
-                buttons.add_space(8.0);
-                buttons.label(fonts::text(fonts::Role::Body, note).color(t.text));
             }
             if let Some((label, tip)) = dialog.cancel
                 && button::secondary_button(

@@ -2029,7 +2029,7 @@
   "menu.view.rules": "Rules",
   "menu.view.rules.tip": "Set the clearances, widths and other rules the board is checked against.",
   "menu.edit.preferences": "Preferences",
-  "menu.edit.preferences.tip": "Appearance, language, units and the settings for the whole project.",
+  "menu.edit.preferences.tip": "Appearance, language, units, libraries and the settings for the whole project.",
   "tree.tab.layers": "Layers",
   "tree.tab.layers.tip": "The board as one tree of layers, parts and nets. Click a row to select it on the drawing.",
   "tree.tab.library": "Library",
