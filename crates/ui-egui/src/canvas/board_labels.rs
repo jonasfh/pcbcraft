@@ -599,7 +599,9 @@ mod tests {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
         let val_natural = Pos2::new(50.0, 100.0 + gap);
-        let pad_block = Rect::from_min_max(Pos2::new(-500.0, 88.0), Pos2::new(500.0, 500.0));
+        // Full width so horizontal nudges cannot slip past a narrow pad; tall enough to block
+        // straight-down value candidates as well as the natural slot.
+        let pad_block = Rect::from_min_max(Pos2::new(-500.0, 88.0), Pos2::new(500.0, 320.0));
         let tight = vec![PartLabelDraft {
             footprint_id: 9,
             mount_side: SIDE,

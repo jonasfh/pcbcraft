@@ -5,8 +5,10 @@
 use super::super::*;
 use super::support::*;
 
-const COURTYARD_MARGIN_MM: f64 = 0.9;
 const BOARD_SPOT: (f64, f64) = (22.0, 22.0);
+
+/// Matches `layout_art::footprint_boxes` courtyard margin so gap stories track painted layout.
+const LAYOUT_COURTYARD_MARGIN_MM: f64 = 0.9;
 
 fn settle_board_shell(ctx: &egui::Context, app: &mut App) {
     app.needs_fit = false;
@@ -59,18 +61,23 @@ fn courtyard_top_screen_y(footprint: &pcbcraft_doc::Footprint, app: &App) -> Res
         lo = Point::new(lo.x.min(q.x), lo.y.min(q.y));
         hi = Point::new(hi.x.max(q.x), hi.y.max(q.y));
     }
-    let top_local = if camera.up {
-        hi.y + COURTYARD_MARGIN_MM
-    } else {
-        lo.y - COURTYARD_MARGIN_MM
-    };
-    let mid_x = (lo.x + hi.x) / 2.0;
-    Ok(camera
-        .screen(
-            footprint.position.offset(Point::new(mid_x, top_local)),
-            rect,
-        )
-        .y)
+    let m = LAYOUT_COURTYARD_MARGIN_MM;
+    let courtyard = [
+        Point::new(lo.x - m, lo.y - m),
+        Point::new(hi.x + m, lo.y - m),
+        Point::new(hi.x + m, hi.y + m),
+        Point::new(lo.x - m, hi.y + m),
+    ];
+    Ok(courtyard
+        .iter()
+        .map(|q| {
+            camera.screen(
+                footprint.position.offset(q.rotate(-footprint.rotation)),
+                rect,
+            )
+        })
+        .map(|p| p.y)
+        .fold(f32::INFINITY, f32::min))
 }
 
 fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
@@ -330,7 +337,7 @@ fn place_hidden_value_board(app: &mut App) -> Result<Point, String> {
         json!({
             "kind": "resistor",
             "reference": "R_SHOW",
-            "value": "1R",
+            "value": "01R",
             "position": {"x": at.x, "y": at.y},
         }),
     );
@@ -340,7 +347,7 @@ fn place_hidden_value_board(app: &mut App) -> Result<Point, String> {
             json!({
                 "kind": "resistor",
                 "reference": format!("R{index}"),
-                "value": format!("{index}R"),
+                "value": format!("{index:02}R"),
                 "position": {"x": at.x, "y": at.y},
             }),
         );
@@ -441,9 +448,15 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
         anchor_near > anchor_far,
         "the layout gap grows with zoom: {anchor_near} vs {anchor_far}"
     );
+    let gap_delta = gap_near - gap_far;
+    let anchor_delta = anchor_near - anchor_far;
     assert!(
-        gap_near > gap_far + 4.0 && gap_near > gap_far * 1.2,
-        "the painted courtyard gap grows with zoom, not a fixed offset: near {gap_near} far {gap_far}"
+        gap_delta > anchor_delta * 0.65,
+        "painted gap must track the zoom-scaled anchor gap, not courtyard height alone: gap_delta {gap_delta} anchor_delta {anchor_delta}"
+    );
+    assert!(
+        gap_delta < anchor_delta + 6.0,
+        "painted gap should stay near the anchor gap, not swallow the courtyard: gap_delta {gap_delta} anchor_delta {anchor_delta}"
     );
     assert!(
         (gap_near - anchor_near).abs() < 3.0,
@@ -610,13 +623,13 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     let output = board_output(&mut app, &ctx, 20.0, center);
     let values = painted_resistor_values(&app, &output);
     assert!(
-        values.iter().any(|(value, _)| value == "1R"),
+        values.iter().any(|(value, _)| value == "01R"),
         "the first stacked value paints: got {:?}",
         values.iter().map(|(v, _)| v).collect::<Vec<_>>()
     );
     assert!(
         !values.iter().any(|(value, _)| value == "11R"),
-        "the last stacked value hides when every candidate is blocked: got {:?}",
+        "the last stacked value hides when equal-width values fill every nudge slot: got {:?}",
         values.iter().map(|(v, _)| v).collect::<Vec<_>>()
     );
     assert!(
