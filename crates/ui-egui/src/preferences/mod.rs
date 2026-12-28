@@ -3,8 +3,8 @@
 //!
 //! Context: issue #1690 and the approved mockups `dialog-preferences`, `prefs-appearance`,
 //! `prefs-language-units`, `prefs-keys` and `prefs-assistant` in the
-//! design folder. The tabs are Appearance, Language and units, Keys and
-//! Assistant. Library sources live in the Library tab (issue #1799). Project rules, stackup and outputs live in File > Project settings.
+//! design folder. The tabs are Appearance, Language and units, Libraries, Keys and
+//! Assistant. Project rules, stackup and outputs live in File > Project settings.
 //! Local rules: changes apply at once and are saved with the other preferences when the
 //! window saves its state. Done and Escape only close the dialog. Reset to defaults puts
 //! back the settings of the tab in view and never deletes a saved connection or its key.
@@ -15,6 +15,7 @@
 //! - crates/ui-egui/src/ui_kit/form_row.rs, card.rs, segmented.rs, select.rs, swatch.rs, table.rs
 //! - crates/ui-egui/src/lib.rs (`Preferences`, `App::set_language`)
 //! - crates/ui-egui/src/assistant/settings.rs (connection cards)
+//! - crates/ui-egui/src/preferences/libraries_tab.rs (Libraries tab body)
 //!
 //! # Do not
 //! - Write the project; nothing here is part of a design.
@@ -24,6 +25,7 @@ mod appearance;
 mod keys;
 mod language;
 mod libraries;
+mod libraries_tab;
 
 use crate::ui_kit::dialog::{self, Dialog, Outcome};
 use crate::ui_kit::tab_bar::TabItem;
@@ -34,10 +36,12 @@ use pcbcraft_text::t;
 pub(crate) const TAB_APPEARANCE: usize = 0;
 /// Tab index of Language and units.
 pub(crate) const TAB_LANGUAGE: usize = 1;
+/// Tab index of Libraries.
+pub(crate) const TAB_LIBRARIES: usize = 2;
 /// Tab index of Keys.
-pub(crate) const TAB_KEYS: usize = 2;
+pub(crate) const TAB_KEYS: usize = 3;
 /// Tab index of Assistant.
-pub(crate) const TAB_ASSISTANT: usize = 3;
+pub(crate) const TAB_ASSISTANT: usize = 4;
 
 /// What the open dialog remembers between frames.
 #[derive(Default)]
@@ -94,6 +98,7 @@ impl App {
         let labels = [
             (t!("prefs.tab.appearance"), t!("prefs.tab.appearance.tip")),
             (t!("prefs.tab.language"), t!("prefs.tab.language.tip")),
+            (t!("prefs.tab.libraries"), t!("prefs.tab.libraries.tip")),
             (t!("prefs.tab.keys"), t!("prefs.tab.keys.tip")),
             (t!("prefs.tab.assistant"), t!("prefs.tab.assistant.tip")),
         ];
@@ -118,10 +123,15 @@ impl App {
         };
         let mut tab = self.prefs_ui.tab;
         let shown = tab;
-        let (outcome, reset_pressed) =
-            dialog::show_with_extra(ctx, &spec, &mut tab, Some((&reset.0, &reset.1)), |ui| {
-                self.preferences_body(ui, shown)
-            });
+        let block_shortcuts = self.chooser_open();
+        let (outcome, reset_pressed) = dialog::show_with_extra(
+            ctx,
+            &spec,
+            &mut tab,
+            Some((&reset.0, &reset.1)),
+            block_shortcuts,
+            |ui| self.preferences_body(ui, shown),
+        );
         self.prefs_ui.tab = tab;
         if reset_pressed {
             self.reset_preferences_tab(ctx, shown);
@@ -137,6 +147,7 @@ impl App {
         match tab {
             TAB_APPEARANCE => self.prefs_appearance(ui),
             TAB_LANGUAGE => self.prefs_language(ui),
+            TAB_LIBRARIES => self.prefs_libraries(ui),
             TAB_KEYS => self.prefs_keys(ui),
             TAB_ASSISTANT => {
                 assistant::settings::connections_card(self, ui);
@@ -197,6 +208,11 @@ impl App {
                 p.number_format = fresh.number_format;
                 self.set_language(ctx, &fresh.language);
             }
+            TAB_LIBRARIES => {
+                p.library_sources_off = fresh.library_sources_off.clone();
+                p.fetch_open_library_3d = fresh.fetch_open_library_3d;
+                self.apply_library_source_prefs();
+            }
             TAB_KEYS => {
                 p.active_keymap_mut().reset_to_default();
                 p.modifiers.reset_all();
@@ -223,6 +239,7 @@ impl App {
         let tab = match stem {
             "appearance" => TAB_APPEARANCE,
             "language" => TAB_LANGUAGE,
+            "libraries" => TAB_LIBRARIES,
             "keys" => TAB_KEYS,
             "assistant" => TAB_ASSISTANT,
             _ => return false,

@@ -321,18 +321,10 @@ fn spill_line(text: &str, end: f32) -> String {
 const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Findings sheet: \"40\" ends at 327",
     "Analyze dock: \"Cursors\" ends at 352",
-    "PlotFiles dock: \"Load a folder of plot files to\" ends at 370",
-    "PlotFiles dock: \"Load\" ends at 340",
-    "PlotFiles dock: \"middle-drag: pan · scroll: zoo\" ends at 436",
     "Compare dialog: \"Legend: green tint means added\" ends at 340",
     "Compare dialog: \"Stop comparing\" ends at 359",
     "Rules and checks dialog: \"Show\" ends at 346",
-    "Project settings, Board: \"60.0 × 40.0 mm\" ends at 406",
-    "Project settings, Board: \"Rectangle, 4 corners\" ends at 425",
     "Project settings, Board: \"Title block\" ends at 367",
-    "Project settings, Design rules: \"0.250\" ends at 327",
-    "Project settings, Design rules: \"0.300\" ends at 327",
-    "Project settings, Design rules: \"0.500\" ends at 327",
     "Project settings, Design rules: \"mm\" ends at 327",
     "Project settings, Net classes: \"Make one for power or fast sig\" ends at 418",
     "Project settings, Electrical rules: \"Each cell is what happens when\" ends at 427",
@@ -399,6 +391,7 @@ fn each_reflow_screen(
     for (screen, tab) in [
         ("Preferences, Appearance", preferences::TAB_APPEARANCE),
         ("Preferences, Language and units", preferences::TAB_LANGUAGE),
+        ("Preferences, Libraries", preferences::TAB_LIBRARIES),
         ("Preferences, Keys", preferences::TAB_KEYS),
         ("Preferences, Assistant", preferences::TAB_ASSISTANT),
     ] {
