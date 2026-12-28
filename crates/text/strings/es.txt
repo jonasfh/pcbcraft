@@ -4430,6 +4430,9 @@ webfs.not_a_design = {name} es un archivo de biblioteca o de componente, no un d
 webfs.save_failed = No se pudo guardar el diseño: {reason}
 webfs.exported = Se descargó {format}.
 webfs.export_unavailable = {format} aún no se puede descargar desde el navegador.
+webfs.drop.title = Suelta el archivo aquí
+webfs.drop.hint = Suelta aquí un diseño (.pcbcraft) o PDF para abrirlo.
+webfs.drop.hint.with_library = Suelta aquí un diseño (.pcbcraft), PDF o archivo de símbolo o huella.
 
 status.project.name.tip = El proyecto en el que trabajas.
 status.project.unsaved = Cambios sin guardar
