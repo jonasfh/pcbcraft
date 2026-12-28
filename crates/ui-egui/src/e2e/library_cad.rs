@@ -131,7 +131,10 @@ fn a_newcomer_model_page_leaves_mirrored_scale_unchanged() -> Result<(), String>
     app.refresh();
     let file = tmp
         .path()
-        .join(format!("pcbcraft-e2e-mirror-{}.pcbcraft", std::process::id()))
+        .join(format!(
+            "pcbcraft-e2e-mirror-{}.pcbcraft",
+            std::process::id()
+        ))
         .to_string_lossy()
         .into_owned();
     app.path = file;
@@ -185,10 +188,7 @@ fn a_newcomer_model_page_leaves_mirrored_scale_unchanged() -> Result<(), String>
         "the mirror preset flips the model scale on X"
     );
     assert!(
-        app.tool_call(
-            "library.footprint.embed_model",
-            json!({"name": fp_name}),
-        ),
+        app.tool_call("library.footprint.embed_model", json!({"name": fp_name}),),
         "the footprint carries an embedded mesh copy"
     );
     let (want_scale, want_embedded) = {

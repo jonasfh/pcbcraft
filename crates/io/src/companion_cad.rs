@@ -910,7 +910,8 @@ mod tests {
         def.validate().map_err(|e| e.to_string())?;
         let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
         let mut value: Value =
-            serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)?;
+            serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
         value
             .as_object_mut()
             .ok_or("object")?

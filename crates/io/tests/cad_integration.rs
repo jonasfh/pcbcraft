@@ -2,7 +2,7 @@
 use pcbcraft_doc::{Component, Footprint, Layer, LibraryFootprint, Pad, Project};
 use pcbcraft_geom::Point;
 use pcbcraft_io::{
-    ImportCache, MeshLayers, SolidcraftLayers, board_mesh, companion_model_cache_key,
+    ImportCache, MeshLayers, ModelLookup, SolidcraftLayers, board_mesh, companion_model_cache_key,
     load_model_with_part, model_cache_key_solidcraft_path, model_reference, solidcraft_board,
     source_digest, write_footprint_body,
 };
@@ -17,7 +17,6 @@ fn model_cache_ready(
     path: &str,
     cad_part: Option<&str>,
 ) -> Result<std::sync::Arc<pcbcraft_io::LoadedModel>, String> {
-    use pcbcraft_io::board_mesh::ModelLookup;
     use std::thread;
     use std::time::Duration;
     for _ in 0..2000 {

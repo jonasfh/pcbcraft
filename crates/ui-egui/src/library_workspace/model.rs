@@ -346,10 +346,9 @@ impl App {
         model: &mut Option<Model3D>,
     ) {
         let t = theme::tokens(ui.ctx());
-        let key = ui.id().with("library-model-path");
-        let mut path: String = ui
-            .data_mut(|d| d.get_temp(key))
-            .unwrap_or_else(|| model.as_ref().map(|m| m.path.clone()).unwrap_or_default());
+        let bound_path = model.as_ref().map(|m| m.path.clone()).unwrap_or_default();
+        let key = ui.id().with(("library-model-path", bound_path.as_str()));
+        let mut path: String = ui.data_mut(|d| d.get_temp(key)).unwrap_or(bound_path);
         card(
             ui,
             &t!("libws.model.file"),
@@ -630,7 +629,9 @@ impl App {
                     );
                     if scale_field_changed {
                         let magnitude = (percent / 100.0).abs();
-                        m.scale = m.scale.map(|s| if s < 0.0 { -magnitude } else { magnitude });
+                        m.scale = m
+                            .scale
+                            .map(|s| if s < 0.0 { -magnitude } else { magnitude });
                     }
                 });
                 if *m != before {
