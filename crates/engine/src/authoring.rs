@@ -47,7 +47,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         ("library.footprint.export_body_step","Write the parametric body of a project-library footprint as an AP214 STEP file on disk without changing the design; the solid is the axis-aligned bounding box of the body",schema(json!({"name":{"type":"string"},"directory":{"type":"string","maxLength":1024}}),&["name","directory"])),
         ("library.footprint.clear_model","Remove the 3D model reference from a project-library footprint",schema(json!({"name":{"type":"string"}}),&["name"])),
         ("library.footprint.model_auto_align","Fit a footprint's 3D model to its pads from a triangle list in model space: tries quarter turns and an optional mirror, reports the residual in millimetres, and when apply is true writes the new offset, rotation and scale as one undoable step",schema(json!({"name":{"type":"string"},"positions":{"type":"array","items":{"type":"number"},"description":"model vertex positions as x,y,z triples in millimetres"},"indices":{"type":"array","items":{"type":"integer"},"description":"triangle corner indices, three per face"},"allow_flip":{"type":"boolean","description":"when true, also try mirroring the model about Y"},"apply":{"type":"boolean","description":"when false, preview only; default true"}}),&["name","positions"])),
-        ("library.footprint.export_companion_cad","Write a footprint package body as a companion CAD project with a STEP sidecar in a folder on disk, then attach the project as the footprint 3D model",schema(json!({"name":{"type":"string"},"directory":{"type":"string","maxLength":1024},"base_name":{"type":"string","maxLength":128},"height_mm":{"type":"number","minimum":0.05,"maximum":100}}),&["name","directory","base_name"])),
+        ("library.footprint.export_companion_cad","Write a footprint package body as a companion CAD project with a STEP sidecar in a folder on disk, then attach the project as the footprint 3D model; optional design_path stores a model path relative to the saved design folder",schema(json!({"name":{"type":"string"},"directory":{"type":"string","maxLength":1024},"base_name":{"type":"string","maxLength":128},"height_mm":{"type":"number","minimum":0.05,"maximum":100},"design_path":{"type":"string","maxLength":1024}}),&["name","directory","base_name"])),
         ("library.footprint.link_companion_cad","Attach a companion CAD project as the footprint 3D model, keeping an optional part name, stable body id and model transform for reimport alignment",schema(json!({"name":{"type":"string"},"path":{"type":"string","maxLength":1024},"cad_part":{"type":"string","maxLength":128},"body_id":{"type":"string","maxLength":128},"offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"scale":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"rotate":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}}),&["name","path"])),
         ("library.footprint.reimport_companion_cad","For a companion export stub, restamp integrity hashes from the STEP sidecar on disk and ask the 3D view to reload; native `.solidcraft` designs only set reload and refresh any embedded copy from the project bytes; optional design_path resolves companion paths relative to the saved design folder",schema(json!({"name":{"type":"string"},"design_path":{"type":"string","maxLength":1024}}),&["name"])),
         ("library.companion.open_project","Open a companion CAD project file with the desktop CAD app configured on this machine; optional design_path resolves relative companion paths against the saved design folder",schema(json!({"path":{"type":"string","maxLength":1024},"design_path":{"type":"string","maxLength":1024}}),&["path"])),
@@ -832,6 +832,8 @@ struct CompanionExportParams {
     base_name: String,
     #[serde(default)]
     height_mm: Option<f64>,
+    #[serde(default)]
+    design_path: Option<String>,
 }
 /// Input of `library.footprint.reimport_companion_cad`.
 #[derive(Deserialize)]
@@ -857,6 +859,26 @@ fn companion_design_dir(design_path: Option<&str>) -> Option<&std::path::Path> {
         .filter(|p| !p.is_empty())
         .and_then(|p| std::path::Path::new(p).parent())
         .filter(|p| !p.as_os_str().is_empty())
+}
+
+fn companion_stored_model_path(
+    absolute: &std::path::Path,
+    design_path: Option<&str>,
+) -> Result<String, Error> {
+    let fallback = absolute
+        .to_str()
+        .ok_or_else(|| Error::Invalid("the export path is not valid text".into()))?
+        .to_owned();
+    let Some(dir) = companion_design_dir(design_path) else {
+        return Ok(fallback);
+    };
+    let Ok(relative) = absolute.strip_prefix(dir) else {
+        return Ok(fallback);
+    };
+    relative
+        .to_str()
+        .ok_or_else(|| Error::Invalid("the export path is not valid text".into()))
+        .map(|s| s.replace('\\', "/"))
 }
 /// Input of `library.footprint.set_model_transform`.
 /// Give a `preset` or explicit values, not both.
@@ -1521,20 +1543,28 @@ pub(super) fn run(
                 height,
             )
             .map_err(Error::Invalid)?;
-            let path = project
+            let absolute = project
                 .to_str()
                 .ok_or_else(|| Error::Invalid("the export path is not valid text".into()))?
                 .to_owned();
+            let path = companion_stored_model_path(&project, a.design_path.as_deref())?;
             let prior = p
                 .library
                 .footprints
                 .iter()
                 .find(|s| s.name == a.name)
                 .and_then(|s| s.model.as_ref());
+            let design_dir = companion_design_dir(a.design_path.as_deref());
             let keep_transform = prior.is_some_and(|m| {
-                pcbcraft_io::is_companion_project_path(&m.path)
-                    && m.body_id.as_deref() == Some(body_id.as_str())
-                    && m.path == path
+                if !pcbcraft_io::is_companion_project_path(&m.path)
+                    || m.body_id.as_deref() != Some(body_id.as_str())
+                {
+                    return false;
+                }
+                if m.path == path {
+                    return true;
+                }
+                pcbcraft_io::resolve_model_path(p, &m.path, None, design_dir) == absolute
             });
             let model = build_model(&ModelParams {
                 name: a.name.clone(),
@@ -1633,7 +1663,7 @@ pub(super) fn run(
                     .find(|s| s.name == a.name)
                     .ok_or_else(missing)?;
                 let pcbcraft_step = pcbcraft_io::step_footprint_package(
-                    &def,
+                    def,
                     pcbcraft_io::part_bodies::DEFAULT_BODY_HEIGHT_MM,
                 )
                 .map_err(|e| Error::Invalid(e.to_string()))?;

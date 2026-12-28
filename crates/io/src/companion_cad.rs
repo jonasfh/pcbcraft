@@ -252,14 +252,6 @@ fn companion_integrity_document(value: &Value) -> Result<Value, String> {
             "metadata": metadata,
         }));
     }
-    let format = root
-        .get("format")
-        .cloned()
-        .ok_or_else(|| "The companion project stub is missing its format.".to_string())?;
-    let name = root
-        .get("name")
-        .cloned()
-        .ok_or_else(|| "The companion project stub is missing its name.".to_string())?;
     let units = root
         .get("units")
         .cloned()
@@ -277,8 +269,6 @@ fn companion_integrity_document(value: &Value) -> Result<Value, String> {
         }
     }
     Ok(json!({
-        "format": format,
-        "name": name,
         "units": units,
         "metadata": { COMPANION_METADATA_KEY: meta },
     }))
@@ -1411,6 +1401,48 @@ mod tests {
         );
         let path = project.to_str().ok_or("path")?;
         resolve_step_bytes(path, &after, Some("pkg"), None)?;
+        restamp_companion_integrity(path, None)?;
+        Ok(())
+    }
+
+    #[test]
+    fn stub_survives_cad_owned_name_and_format_changes() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let (project, _step) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let before = std::fs::read(&project).map_err(|e| e.to_string())?;
+        let stored = parse_stub(&before)?
+            .content_sha256
+            .clone()
+            .ok_or("export wrote a content_sha256 field")?;
+        let mut value: Value = serde_json::from_slice(&before).map_err(|e| e.to_string())?;
+        if let Some(root) = value.as_object_mut() {
+            root.insert("name".into(), Value::String("renamed-in-cad".into()));
+            root.insert("format".into(), Value::String("solidcraft/99".into()));
+        }
+        let edited = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
+        assert_eq!(
+            companion_integrity_hash(&edited)?,
+            stored,
+            "CAD-owned top-level name and format stamps must not break integrity"
+        );
+        let path = project.to_str().ok_or("path")?;
+        resolve_step_bytes(path, &edited, Some("pkg"), None)?;
+        std::fs::write(&project, &edited).map_err(|e| e.to_string())?;
         restamp_companion_integrity(path, None)?;
         Ok(())
     }

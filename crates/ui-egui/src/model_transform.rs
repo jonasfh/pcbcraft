@@ -132,6 +132,9 @@ pub(super) fn companion_cad_actions(
     def: &mut FootprintDefinition,
     editable: bool,
 ) {
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
     let model_path = match def.model.as_ref() {
         None => {
             if ghost_button(
@@ -149,14 +152,15 @@ pub(super) fn companion_cad_actions(
                     app.message = companion_export_failure_message(app);
                     return;
                 };
-                app.run(
-                    "library.footprint.export_companion_cad",
-                    json!({
-                        "name": footprint_name,
-                        "directory": directory,
-                        "base_name": companion_export_slug(footprint_name),
-                    }),
-                );
+                let mut export = json!({
+                    "name": footprint_name,
+                    "directory": directory,
+                    "base_name": companion_export_slug(footprint_name),
+                });
+                if let Some(design_path) = optional_design_path(app) {
+                    export["design_path"] = json!(design_path);
+                }
+                app.run("library.footprint.export_companion_cad", export);
                 sync_model_from_project(app, footprint_name, def);
             }
             return;
@@ -180,14 +184,15 @@ pub(super) fn companion_cad_actions(
             app.message = companion_export_failure_message(app);
             return;
         };
-        app.run(
-            "library.footprint.export_companion_cad",
-            json!({
-                "name": footprint_name,
-                "directory": directory,
-                "base_name": companion_export_slug(footprint_name),
-            }),
-        );
+        let mut export = json!({
+            "name": footprint_name,
+            "directory": directory,
+            "base_name": companion_export_slug(footprint_name),
+        });
+        if let Some(design_path) = optional_design_path(app) {
+            export["design_path"] = json!(design_path);
+        }
+        app.run("library.footprint.export_companion_cad", export);
         sync_model_from_project(app, footprint_name, def);
     }
     if companion

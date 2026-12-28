@@ -7,6 +7,28 @@ use std::path::Path;
 
 const RESISTOR_CARD: &str = "button:Resistor, Built in \u{b7} MIT OR Apache-#.#";
 
+struct CompanionLauncherOverrideGuard;
+
+impl Drop for CompanionLauncherOverrideGuard {
+    fn drop(&mut self) {
+        pcbcraft_engine::set_companion_cad_launcher_override(None);
+    }
+}
+
+fn resolved_companion_path(app: &App, model_path: &str) -> Result<String, String> {
+    let session = app
+        .session
+        .lock()
+        .map_err(|_| "session unavailable".to_string())?;
+    let design_dir = Path::new(&app.path).parent();
+    Ok(pcbcraft_io::resolve_model_path(
+        &session.project,
+        model_path,
+        None,
+        design_dir,
+    ))
+}
+
 #[test]
 fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), String> {
     let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -88,14 +110,14 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
             .map(|m| m.path.clone())
             .ok_or("export attaches a companion model to the footprint")?
     };
-    let stub_before =
-        pcbcraft_io::parse_stub(&std::fs::read(&model_path).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
+    let on_disk = resolved_companion_path(&app, &model_path)?;
+    let stub_before = pcbcraft_io::parse_stub(&std::fs::read(&on_disk).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
     let sidecar = stub_before
         .step_sidecar
         .as_deref()
         .ok_or("companion stub names its STEP sidecar")?;
-    let step_path = Path::new(&model_path)
+    let step_path = Path::new(&on_disk)
         .parent()
         .ok_or("companion project has a parent folder")?
         .join(sidecar);
@@ -109,8 +131,10 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
     for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    let stub = pcbcraft_io::parse_stub(&std::fs::read(&model_path).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
+    let stub = pcbcraft_io::parse_stub(
+        &std::fs::read(resolved_companion_path(&app, &model_path)?).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
     assert_eq!(
         stub.step_sha256.as_deref(),
         Some(want_step.as_str()),
@@ -149,6 +173,7 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
         pcbcraft_io::resolve_model_path(&session.project, &model_path, None, design_dir)
     };
     pcbcraft_engine::set_companion_cad_launcher_override(Some(launcher_text));
+    let _launcher_guard = CompanionLauncherOverrideGuard;
     tap_named_holding(
         &ctx,
         &mut app,
@@ -157,16 +182,15 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
     )?;
     let mut opened = String::new();
     for _ in 0..100 {
-        if let Ok(text) = std::fs::read_to_string(&marker) {
-            if text == resolved {
-                opened = text;
-                break;
-            }
+        if let Ok(text) = std::fs::read_to_string(&marker)
+            && text == resolved
+        {
+            opened = text;
+            break;
         }
         app.refresh();
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
-    pcbcraft_engine::set_companion_cad_launcher_override(None);
     assert_eq!(
         opened, resolved,
         "Open in the CAD app passes the resolved companion project path to the launcher"
