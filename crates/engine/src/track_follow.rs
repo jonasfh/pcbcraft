@@ -1708,7 +1708,7 @@ mod tests {
             })
             .collect();
         let previewed = s.preview(&commands)?.board.tracks.clone();
-        let history = s.history_len();
+        let before_moves = s.project.board.clone();
         for chunk in commands.chunks(128) {
             s.batch(chunk, None)?;
         }
@@ -1723,7 +1723,10 @@ mod tests {
             "VCC still reaches J1 after a large move"
         );
         s.undo()?;
-        assert_eq!(s.history_len(), history);
+        assert_eq!(
+            s.project.board, before_moves,
+            "one undo puts the board back"
+        );
         Ok(())
     }
 
@@ -1745,7 +1748,7 @@ mod tests {
         run(
             &mut s,
             "zone.place",
-            json!({"net":gnd,"layer":"F.Cu","outline":outline,"filled":true}),
+            json!({"net":gnd,"layer":"F.Cu","outline":outline}),
         )?;
         let zone = s.project.board.zones.last().ok_or_else(missing)?.clone();
         let before = pcbcraft_doc::zone_fill(&s.project, &zone).map_err(Error::Invalid)?;

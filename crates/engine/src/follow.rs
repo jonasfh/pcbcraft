@@ -661,7 +661,7 @@ mod tests {
         let net = id_of(&run(&mut s, "net.create", json!({"name":"SIG"}))?)?;
         let port = id_of(&run(
             &mut s,
-            "schematic.add_port",
+            "schematic.place_port",
             json!({"name":"SIG","net":net,"sheet":0,"position":at}),
         )?)?;
         let wire = id_of(&run(
@@ -708,7 +708,7 @@ mod tests {
         for sheet in [0, page] {
             run(
                 &mut s,
-                "schematic.add_port",
+                "schematic.place_port",
                 json!({"name":"SIG","net":net,"sheet":sheet,"position":at}),
             )?;
         }
