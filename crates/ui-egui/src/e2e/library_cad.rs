@@ -75,6 +75,7 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
         paints_text(&ctx, &mut app, "Replace with part")?,
         "the Library model page offers Replace with part"
     );
+    let rev_before_export = app.libws.model_rev;
     tap_named_holding(
         &ctx,
         &mut app,
@@ -82,10 +83,13 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
         egui::Modifiers::NONE,
     )?;
     app.refresh();
-    app.libws.model_rev += 1;
     for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
+    assert!(
+        app.libws.model_rev > rev_before_export,
+        "Replace with part bumps the model revision so the viewport reloads"
+    );
     assert_eq!(
         app.libws.model_view.model_status(1),
         Some(pcbcraft_io::ModelStatus::Loaded),
@@ -131,11 +135,21 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
     std::fs::write(&step_path, &step_bytes).map_err(|e| e.to_string())?;
     let want_step =
         pcbcraft_io::content_sha256_hex(&std::fs::read(&step_path).map_err(|e| e.to_string())?);
+    let rev_before_reimport = app.libws.model_rev;
     tap_named_holding(&ctx, &mut app, "Button Reimport", egui::Modifiers::NONE)?;
-    app.libws.model_rev += 1;
+    app.refresh();
     for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
+    assert!(
+        app.libws.model_rev > rev_before_reimport,
+        "Reimport bumps the model revision so the viewport reloads"
+    );
+    assert_eq!(
+        app.libws.model_view.model_status(1),
+        Some(pcbcraft_io::ModelStatus::Loaded),
+        "the viewport stays on the reimported companion mesh"
+    );
     let stub = pcbcraft_io::parse_stub(
         &std::fs::read(resolved_companion_path(&app, &model_path)?).map_err(|e| e.to_string())?,
     )
@@ -289,7 +303,6 @@ fn a_newcomer_attaches_a_companion_project_through_use_file() -> Result<(), Stri
         egui::Modifiers::NONE,
     )?;
     app.refresh();
-    app.libws.model_rev += 1;
     for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
@@ -315,13 +328,11 @@ fn a_newcomer_attaches_a_companion_project_through_use_file() -> Result<(), Stri
     };
     type_into(&ctx, &mut app, "spinbutton:Offset X", "0.25")?;
     app.refresh();
-    app.libws.model_rev += 1;
     for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     tap_id(&ctx, &mut app, "button:Use file")?;
     app.refresh();
-    app.libws.model_rev += 1;
     for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
@@ -408,7 +419,6 @@ fn a_newcomer_alignment_edit_keeps_companion_body_id_and_part() -> Result<(), St
         egui::Modifiers::NONE,
     )?;
     app.refresh();
-    app.libws.model_rev += 1;
     for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
@@ -430,7 +440,6 @@ fn a_newcomer_alignment_edit_keeps_companion_body_id_and_part() -> Result<(), St
     };
     type_into(&ctx, &mut app, "spinbutton:Offset X", "0.25")?;
     app.refresh();
-    app.libws.model_rev += 1;
     for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
@@ -513,7 +522,6 @@ fn a_newcomer_model_page_leaves_mirrored_scale_unchanged() -> Result<(), String>
         egui::Modifiers::NONE,
     )?;
     app.refresh();
-    app.libws.model_rev += 1;
     for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }

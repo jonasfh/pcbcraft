@@ -162,6 +162,7 @@ pub(super) fn companion_cad_actions(
                 }
                 app.run("library.footprint.export_companion_cad", export);
                 sync_model_from_project(app, footprint_name, def);
+                app.libws.model_rev += 1;
             }
             return;
         }
@@ -194,6 +195,7 @@ pub(super) fn companion_cad_actions(
         }
         app.run("library.footprint.export_companion_cad", export);
         sync_model_from_project(app, footprint_name, def);
+        app.libws.model_rev += 1;
     }
     if companion
         && ghost_button(

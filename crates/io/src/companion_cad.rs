@@ -655,7 +655,7 @@ pub fn write_footprint_body(
             );
         }
     }
-    std::fs::write(&step_path, step_text.as_bytes())
+    crate::atomic_write(&step_path, step_text.as_bytes())
         .map_err(|_| "The STEP sidecar could not be written.".to_string())?;
     let stamped_meta = json!({
         "schema": COMPANION_SCHEMA,
@@ -690,7 +690,7 @@ pub fn write_footprint_body(
     });
     let project_bytes = serde_json::to_vec_pretty(&doc)
         .map_err(|_| "The companion project stub could not be encoded.".to_string())?;
-    std::fs::write(&project_path, &project_bytes)
+    crate::atomic_write(&project_path, &project_bytes)
         .map_err(|_| "The companion project file could not be written.".to_string())?;
     Ok((project_path, step_path))
 }
