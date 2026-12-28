@@ -16,8 +16,8 @@ use super::tab_bar::{self, TabItem, TabSize};
 use crate::fonts;
 use crate::theme::{self, RADIUS_CARD};
 use egui::{
-    Context, CornerRadius, Frame, Id, Key, Layout, Margin, Modal, Modifiers, Popup, ScrollArea,
-    Sense, Stroke, Ui, Vec2,
+    Color32, Context, CornerRadius, Frame, Id, Key, Layout, Margin, Modal, Modifiers, Popup,
+    ScrollArea, Sense, Stroke, Ui, Vec2,
 };
 
 /// Header height in points.
@@ -38,7 +38,7 @@ pub struct Dialog<'a> {
     pub width: f32,
     /// Tabs at the top of the dialog; empty for none.
     pub tabs: &'a [TabItem<'a>],
-    /// Muted note beside the primary button in the footer.
+    /// Muted note in the footer, left of or above the action buttons.
     pub note: Option<&'a str>,
     /// The secondary button as (label, tooltip); `None` for a single-button dialog.
     pub cancel: Option<(&'a str, &'a str)>,
@@ -55,6 +55,100 @@ pub enum Outcome {
     Primary,
     /// Cancelled (Cancel, the close button or Escape).
     Cancel,
+}
+
+const FOOTER_HPAD: f32 = 16.0;
+const FOOTER_ITEM_GAP: f32 = 8.0;
+/// When less than this width remains beside the buttons, the note moves above them.
+const FOOTER_NOTE_MIN_BESIDE: f32 = 64.0;
+
+enum FooterNotePlacement {
+    Beside { note_width: f32 },
+    Above,
+}
+
+/// Width in points for one footer button label.
+fn button_width(ctx: &Context, label: &str, with_icon: bool) -> f32 {
+    let font = fonts::Role::Button.font();
+    let text_w = ctx.fonts(|f| {
+        f.layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER)
+            .size()
+            .x
+    });
+    let icon_w = if with_icon { icons::ICON_SIZE } else { 0.0 };
+    let gap = if with_icon && text_w > 0.0 { 6.0 } else { 0.0 };
+    text_w + icon_w + gap + 2.0 * Size::Normal.padding()
+}
+
+/// Width in points for every footer action button in reading order.
+fn footer_actions_width(ctx: &Context, dialog: &Dialog<'_>, extra: Option<(&str, &str)>) -> f32 {
+    let mut w = 0.0;
+    let mut first = true;
+    let mut add = |chunk: f32| {
+        if !first {
+            w += FOOTER_ITEM_GAP;
+        }
+        w += chunk;
+        first = false;
+    };
+    if let Some((label, _)) = extra {
+        add(button_width(ctx, label, true));
+    }
+    add(button_width(ctx, dialog.primary.0, false));
+    if let Some((label, _)) = dialog.cancel {
+        add(button_width(ctx, label, false));
+    }
+    w
+}
+
+/// Size of a wrapped caption at `width`.
+fn wrapped_caption_size(ctx: &Context, text: &str, width: f32) -> Vec2 {
+    if width <= 0.0 {
+        return Vec2::ZERO;
+    }
+    let font = fonts::Role::Caption.font();
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, Color32::PLACEHOLDER, width);
+    job.wrap.max_width = width;
+    ctx.fonts(|f| f.layout_job(job)).size()
+}
+
+/// How the footer lays out its note and how tall the footer row must be.
+fn footer_plan(
+    ctx: &Context,
+    dialog: &Dialog<'_>,
+    extra: Option<(&str, &str)>,
+    inner_width: f32,
+) -> (FooterNotePlacement, f32) {
+    let note = dialog.note.unwrap_or("");
+    let actions_w = footer_actions_width(ctx, dialog, extra);
+    let beside_note_w = (inner_width - actions_w - FOOTER_ITEM_GAP).max(0.0);
+    if note.is_empty() {
+        return (
+            FooterNotePlacement::Beside { note_width: 0.0 },
+            FOOTER_HEIGHT,
+        );
+    }
+    let stack = beside_note_w < FOOTER_NOTE_MIN_BESIDE;
+    let note_size = if stack {
+        wrapped_caption_size(ctx, note, inner_width)
+    } else {
+        wrapped_caption_size(ctx, note, beside_note_w)
+    };
+    let button_row = theme::CONTROL_HEIGHT;
+    let vertical_pad = ((FOOTER_HEIGHT - button_row) * 0.5).max(0.0);
+    let height = if stack {
+        vertical_pad + note_size.y + FOOTER_ITEM_GAP + button_row + vertical_pad
+    } else {
+        note_size.y.max(button_row) + vertical_pad * 2.0
+    };
+    let placement = if stack {
+        FooterNotePlacement::Above
+    } else {
+        FooterNotePlacement::Beside {
+            note_width: beside_note_w,
+        }
+    };
+    (placement, height.max(FOOTER_HEIGHT))
 }
 
 /// Show a modal dialog for one frame and report what happened.
@@ -108,6 +202,8 @@ pub fn show_with_extra(
     // press the primary button, so what was focused at the start counts as typing.
     let typing_at_start = ctx.egui_wants_keyboard_input();
     let footer_actions_enabled = !suppress_shortcuts;
+    let inner_footer_w = dialog.width - 2.0 * FOOTER_HPAD;
+    let (note_placement, footer_height) = footer_plan(ctx, dialog, extra, inner_footer_w);
     let frame = Frame::new()
         .fill(t.panel)
         .stroke(Stroke::new(theme::BORDER, t.edge))
@@ -115,7 +211,7 @@ pub fn show_with_extra(
         .inner_margin(Margin::ZERO);
     let max_body = (ctx.content_rect().height() * 0.8
         - HEADER_HEIGHT
-        - FOOTER_HEIGHT
+        - footer_height
         - if dialog.tabs.is_empty() {
             0.0
         } else {
@@ -200,23 +296,17 @@ pub fn show_with_extra(
                             body(ui);
                         });
                 });
-            // Footer: optional extra left; note beside primary; rule above.
+            // Footer: optional extra left; note left of or above the action buttons.
             let (footer, _) =
-                ui.allocate_exact_size(Vec2::new(dialog.width, FOOTER_HEIGHT), Sense::hover());
+                ui.allocate_exact_size(Vec2::new(dialog.width, footer_height), Sense::hover());
             ui.painter().hline(
                 footer.x_range(),
                 footer.min.y + 0.5,
                 Stroke::new(theme::BORDER, t.line),
             );
-            let inner = footer.shrink2(Vec2::new(16.0, 0.0));
+            let inner = footer.shrink2(Vec2::new(FOOTER_HPAD, 0.0));
             let inner_height = inner.height();
-            let mut footer_ui = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(inner)
-                    .layout(Layout::left_to_right(egui::Align::Center)),
-            );
-            footer_ui.spacing_mut().item_spacing.x = 8.0;
-            footer_ui.horizontal(|ui| {
+            let paint_footer_actions = |ui: &mut Ui| {
                 if let Some((label, tip)) = extra {
                     extra_pressed = button::secondary_button(
                         ui,
@@ -254,9 +344,46 @@ pub fn show_with_extra(
                     {
                         outcome = Outcome::Cancel;
                     }
+                });
+            };
+            match note_placement {
+                FooterNotePlacement::Above => {
+                    let mut footer_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(inner)
+                            .layout(Layout::top_down(egui::Align::Center)),
+                    );
+                    footer_ui.spacing_mut().item_spacing.y = FOOTER_ITEM_GAP;
                     if let Some(note) = dialog.note {
-                        let note_width = ui.available_width();
-                        if note_width > 0.0 {
+                        footer_ui.label(fonts::caption(note).color(t.muted).wrap());
+                    }
+                    footer_ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = FOOTER_ITEM_GAP;
+                        paint_footer_actions(ui);
+                    });
+                }
+                FooterNotePlacement::Beside { note_width } => {
+                    let mut footer_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(inner)
+                            .layout(Layout::left_to_right(egui::Align::Center)),
+                    );
+                    footer_ui.spacing_mut().item_spacing.x = FOOTER_ITEM_GAP;
+                    footer_ui.horizontal(|ui| {
+                        if let Some((label, tip)) = extra {
+                            extra_pressed = button::secondary_button(
+                                ui,
+                                Some(icons::REFRESH),
+                                label,
+                                tip,
+                                Size::Normal,
+                                !suppress_shortcuts,
+                            )
+                            .clicked();
+                        }
+                        if let Some(note) = dialog.note
+                            && note_width > 0.0
+                        {
                             ui.allocate_ui_with_layout(
                                 Vec2::new(note_width, inner_height),
                                 Layout::left_to_right(egui::Align::Center),
@@ -268,9 +395,36 @@ pub fn show_with_extra(
                                 },
                             );
                         }
-                    }
-                });
-            });
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                            if button::primary_button(
+                                ui,
+                                None,
+                                dialog.primary.0,
+                                dialog.primary.1,
+                                Size::Normal,
+                                footer_actions_enabled,
+                            )
+                            .clicked()
+                            {
+                                outcome = Outcome::Primary;
+                            }
+                            if let Some((label, tip)) = dialog.cancel
+                                && button::secondary_button(
+                                    ui,
+                                    None,
+                                    label,
+                                    tip,
+                                    Size::Normal,
+                                    footer_actions_enabled,
+                                )
+                                .clicked()
+                            {
+                                outcome = Outcome::Cancel;
+                            }
+                        });
+                    });
+                }
+            }
         });
     if outcome == Outcome::Open && !Popup::is_any_open(ctx) && !suppress_shortcuts {
         let typing = typing_at_start || ctx.egui_wants_keyboard_input();
@@ -721,6 +875,54 @@ mod tests {
         let note = accesskit_bounds(&out, "Changes apply at once.")?;
         if rects_overlap(done, note) {
             return Err("The footer note overlaps Done at narrow width".into());
+        }
+        let reset = accesskit_bounds(&out, "Reset to defaults")?;
+        if note.y1 > reset.y0 + 1.0 {
+            return Err("The footer note spills into the button row at narrow width".into());
+        }
+        let footer_bottom = done.y1.max(reset.y1);
+        if note.y1 > footer_bottom + 2.0 {
+            return Err("The footer note extends below the footer at narrow width".into());
+        }
+        Ok(())
+    }
+
+    /// A long locale string still fits above the buttons when the dialog is at its narrowest width.
+    #[test]
+    fn note_stays_inside_the_footer_with_a_long_locale_string() -> Result<(), String> {
+        use crate::ui_kit::testing::frame;
+
+        let ctx = context(true);
+        let mut tab = 0;
+        let tabs = [TabItem::new("Libraries", "Library sources")];
+        let note = "Änderungen gelten sofort.";
+        let spec = Dialog {
+            id: "preferences-narrow-de",
+            title: "Preferences",
+            width: 280.0,
+            tabs: &tabs,
+            note: Some(note),
+            cancel: None,
+            primary: ("Done", "Close preferences"),
+        };
+        let extra = Some(("Reset to defaults", "Reset the tab"));
+        let out = frame(&ctx, vec![], |ui| {
+            let _ = show_with_extra(ui.ctx(), &spec, &mut tab, extra, false, |ui| {
+                ui.label("Body");
+            });
+        });
+        let note_bounds = accesskit_bounds(&out, note)?;
+        let done = accesskit_bounds(&out, "Done")?;
+        let reset = accesskit_bounds(&out, "Reset to defaults")?;
+        if rects_overlap(done, note_bounds) {
+            return Err("The German footer note overlaps Done at narrow width".into());
+        }
+        if note_bounds.y1 > reset.y0 + 1.0 {
+            return Err("The German footer note spills into the button row".into());
+        }
+        let footer_bottom = done.y1.max(reset.y1);
+        if note_bounds.y1 > footer_bottom + 2.0 {
+            return Err("The German footer note extends below the footer".into());
         }
         Ok(())
     }

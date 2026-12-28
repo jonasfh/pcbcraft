@@ -1788,7 +1788,10 @@ fn a_newcomer_closes_the_load_chooser_with_escape_from_the_path_field() -> Resul
     tap_id(&ctx, &mut app, "tab:Collections")?;
     waits_for_collections(&ctx, &mut app)?;
     tap_id(&ctx, &mut app, "button:Load library")?;
-    assert!(app.chooser_open(), "Load library opens the chooser outside settings");
+    assert!(
+        app.chooser_open(),
+        "Load library opens the chooser outside settings"
+    );
     tap_id(&ctx, &mut app, "textinput:Folder path")?;
     frame(
         &ctx,
