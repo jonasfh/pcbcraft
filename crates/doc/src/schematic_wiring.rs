@@ -310,10 +310,7 @@ mod tests {
         p.validate()?;
         let breaks = schematic_wiring_breaks(&p);
         assert_eq!(
-            breaks
-                .iter()
-                .filter(|b| b.code == "pin_not_joined")
-                .count(),
+            breaks.iter().filter(|b| b.code == "pin_not_joined").count(),
             2,
             "both pins need a drawn wire or symbol, not only netlist wires: {breaks:?}"
         );
