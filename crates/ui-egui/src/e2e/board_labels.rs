@@ -936,8 +936,8 @@ fn four_layer_board(app: &mut App) -> Result<(), String> {
 }
 
 #[test]
-fn a_newcomer_sees_near_side_reference_keep_anchor_when_mirrored_on_four_layers(
-) -> Result<(), String> {
+fn a_newcomer_sees_near_side_reference_keep_anchor_when_mirrored_on_four_layers()
+-> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     let ctx = egui::Context::default();

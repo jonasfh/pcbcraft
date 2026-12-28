@@ -4,7 +4,8 @@
 //! avoid overlapping neighbours or pads. Values hide when no side stays clear.
 //!
 //! # Rules
-//! - Reference labels keep priority; place every reference before any value.
+//! - Callers sort drafts with the viewed near mount side first; each side is laid out as its own block.
+//! - Within a mount side, place every reference before any value on that side.
 //! - Value labels hide rather than collide; references hide when no candidate stays clear.
 //!
 //! # Dependencies
@@ -18,7 +19,7 @@
 //! - Neighbour avoidance uses pad courtyards and measured labels, not library silk or board text.
 //! - Pad checks use a fixed-size spatial grid; neighbour courtyards and placed labels are scanned linearly per candidate.
 //! - Courtyard obstacles use axis-aligned pad bounds; large footprints or rotation can hide labels on small parts inside them.
-//! - Placed labels block later candidates on every mount side; callers sort drafts with the near side first.
+//! - Placed labels block later candidates on every mount side.
 //! - Callers may still paint a selected footprint's reference at its natural anchor when layout hides it.
 use std::collections::HashMap;
 
@@ -251,39 +252,57 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
 ) -> Vec<PartLabelPlan> {
     let pad_index = PadSpatialIndex::new(footprint_pads);
     let mut blocked: Vec<(Layer, Rect)> = Vec::new();
-    let mut references: Vec<Option<LabelSlot>> = Vec::with_capacity(drafts.len());
+    let mut references = vec![None; drafts.len()];
+    let mut values = vec![None; drafts.len()];
 
-    for draft in drafts {
-        let mut reference = None;
-        for at in reference_candidates(draft, measure) {
-            let slot = ref_slot(at);
-            let rect = measure(&draft.reference, slot, TextRole::BoardReference);
-            if slot_clear(draft, &pad_index, neighbour_bodies, &blocked, rect) {
-                reference = Some(slot);
-                blocked.push((draft.mount_side, rect));
-                break;
-            }
+    let mut start = 0;
+    while start < drafts.len() {
+        let side = drafts[start].mount_side;
+        let mut end = start + 1;
+        while end < drafts.len() && drafts[end].mount_side == side {
+            end += 1;
         }
-        references.push(reference);
-    }
-
-    let mut out = Vec::with_capacity(drafts.len());
-    for (draft, reference) in drafts.iter().zip(references) {
-        let mut value = None;
-        if !draft.value.is_empty() {
-            for at in value_candidates(draft, measure) {
-                let slot = val_slot(at);
-                let rect = measure(&draft.value, slot, TextRole::BoardValue);
+        for index in start..end {
+            let draft = &drafts[index];
+            let mut reference = None;
+            for at in reference_candidates(draft, measure) {
+                let slot = ref_slot(at);
+                let rect = measure(&draft.reference, slot, TextRole::BoardReference);
                 if slot_clear(draft, &pad_index, neighbour_bodies, &blocked, rect) {
-                    value = Some(slot);
+                    reference = Some(slot);
                     blocked.push((draft.mount_side, rect));
                     break;
                 }
             }
+            references[index] = reference;
         }
-        out.push(PartLabelPlan { reference, value });
+        for index in start..end {
+            let draft = &drafts[index];
+            let mut value = None;
+            if !draft.value.is_empty() {
+                for at in value_candidates(draft, measure) {
+                    let slot = val_slot(at);
+                    let rect = measure(&draft.value, slot, TextRole::BoardValue);
+                    if slot_clear(draft, &pad_index, neighbour_bodies, &blocked, rect) {
+                        value = Some(slot);
+                        blocked.push((draft.mount_side, rect));
+                        break;
+                    }
+                }
+            }
+            values[index] = value;
+        }
+        start = end;
     }
-    out
+
+    drafts
+        .iter()
+        .enumerate()
+        .map(|(index, _)| PartLabelPlan {
+            reference: references[index],
+            value: values[index],
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -715,8 +734,11 @@ mod tests {
                     .expand(LABEL_CLEARANCE_PAD_PX)
             })
         };
-        let natural_rect =
-            measured(&drafts[0].reference, ref_slot(ref_natural), TextRole::BoardReference);
+        let natural_rect = measured(
+            &drafts[0].reference,
+            ref_slot(ref_natural),
+            TextRole::BoardReference,
+        );
         assert!(
             !natural_rect.intersects(own_body),
             "the natural slot must sit clear of the own courtyard"
@@ -731,27 +753,47 @@ mod tests {
             NeighbourBody {
                 footprint_id: 90,
                 mount_side: SIDE,
-                rect: measured(&drafts[0].reference, ref_slot(ref_natural), TextRole::BoardReference),
+                rect: measured(
+                    &drafts[0].reference,
+                    ref_slot(ref_natural),
+                    TextRole::BoardReference,
+                ),
             },
             NeighbourBody {
                 footprint_id: 91,
                 mount_side: SIDE,
-                rect: measured(&drafts[0].reference, ref_slot(up1), TextRole::BoardReference),
+                rect: measured(
+                    &drafts[0].reference,
+                    ref_slot(up1),
+                    TextRole::BoardReference,
+                ),
             },
             NeighbourBody {
                 footprint_id: 92,
                 mount_side: SIDE,
-                rect: measured(&drafts[0].reference, ref_slot(up2), TextRole::BoardReference),
+                rect: measured(
+                    &drafts[0].reference,
+                    ref_slot(up2),
+                    TextRole::BoardReference,
+                ),
             },
             NeighbourBody {
                 footprint_id: 93,
                 mount_side: SIDE,
-                rect: measured(&drafts[0].reference, ref_slot(left), TextRole::BoardReference),
+                rect: measured(
+                    &drafts[0].reference,
+                    ref_slot(left),
+                    TextRole::BoardReference,
+                ),
             },
             NeighbourBody {
                 footprint_id: 94,
                 mount_side: SIDE,
-                rect: measured(&drafts[0].reference, ref_slot(right), TextRole::BoardReference),
+                rect: measured(
+                    &drafts[0].reference,
+                    ref_slot(right),
+                    TextRole::BoardReference,
+                ),
             },
         ];
         let down = Pos2::new(ref_natural.x, ref_natural.y + dy);
@@ -848,6 +890,70 @@ mod tests {
         assert_ne!(
             back.at, natural,
             "the far-side reference must move off the front label box"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn near_side_value_places_before_far_side_reference() -> Result<(), String> {
+        let ctx = test_fonts();
+        let gap = edge_gap_px(10.0);
+        let line = 120.0_f32;
+        let shared = Pos2::new(90.0, line + gap);
+        let drafts = vec![
+            PartLabelDraft {
+                footprint_id: 1,
+                mount_side: Layer::Front,
+                reference: "R_NEAR".into(),
+                value: "10k".into(),
+                ref_natural: Pos2::new(50.0, line - gap),
+                val_natural: shared,
+                own_body: Rect::NOTHING,
+            },
+            PartLabelDraft {
+                footprint_id: 2,
+                mount_side: Layer::Back,
+                reference: "R_FAR".into(),
+                value: String::new(),
+                ref_natural: shared,
+                val_natural: Pos2::new(50.0, line + gap * 3.0),
+                own_body: Rect::NOTHING,
+            },
+        ];
+        let plans = layout(&ctx, &drafts, &[], &[], 10.0);
+        let near_value = plans[0]
+            .value
+            .ok_or_else(|| "the near-side value paints at its natural anchor".to_owned())?;
+        let far_ref = plans[1].reference.ok_or_else(|| {
+            "the far-side reference paints after nudging off the near value".to_owned()
+        })?;
+        let near_value_rect = label_rect(
+            &ctx,
+            &drafts[0].value,
+            near_value,
+            TextRole::BoardValue,
+            10.0,
+        );
+        let far_ref_rect = label_rect(
+            &ctx,
+            &drafts[1].reference,
+            far_ref,
+            TextRole::BoardReference,
+            10.0,
+        );
+        assert_eq!(
+            near_value.at, shared,
+            "the near-side value keeps its anchor before the far-side reference is placed"
+        );
+        assert!(
+            !near_value_rect.intersects(far_ref_rect),
+            "the far-side reference must leave the near value clear: {:?} vs {:?}",
+            near_value_rect,
+            far_ref_rect
+        );
+        assert_ne!(
+            far_ref.at, shared,
+            "the far-side reference must nudge off the near-side value box"
         );
         Ok(())
     }
@@ -1006,8 +1112,7 @@ mod tests {
             })
         };
         let pad_block = Rect::from_min_max(Pos2::new(-500.0, 95.0), Pos2::new(500.0, 500.0));
-        let natural_rect =
-            measured("R0", ref_slot(ref_natural), TextRole::BoardReference);
+        let natural_rect = measured("R0", ref_slot(ref_natural), TextRole::BoardReference);
         assert!(
             natural_rect.intersects(pad_block),
             "the pad must cover the natural reference slot before layout: {:?} on {:?}",
@@ -1043,7 +1148,10 @@ mod tests {
         let plans = layout(&ctx, &drafts, &footprint_pads, &[], 10.0);
         for (index, plan) in plans.iter().enumerate().take(6) {
             plan.reference.ok_or_else(|| {
-                format!("reference R{} paints before every upward slot is taken", index + 1)
+                format!(
+                    "reference R{} paints before every upward slot is taken",
+                    index + 1
+                )
             })?;
         }
         assert!(
