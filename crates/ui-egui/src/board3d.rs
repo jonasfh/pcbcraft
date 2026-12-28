@@ -685,10 +685,12 @@ fn picture_band_threads_with_env(read: impl FnOnce() -> Option<String>) -> Optio
 fn picture_band_threads() -> Option<usize> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        return picture_band_threads_with_env(read_pcbcraft_3d_threads_env);
+        picture_band_threads_with_env(read_pcbcraft_3d_threads_env)
     }
     #[cfg(target_arch = "wasm32")]
-    None
+    {
+        None
+    }
 }
 
 /// Colours and selection passed into one tab picture redraw.
