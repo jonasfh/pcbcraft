@@ -3985,15 +3985,13 @@ fn check_export_kinds(kinds: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Artifact id when a loaded project migrated one record for this job kind.
-fn linked_artifact_id_for_job_kind(p: &Project, job_name: &str, kind: &str) -> Option<Id> {
-    let (artifact_kind, path) = pcbcraft_doc::legacy_output_kind_to_artifact(kind)?;
-    p.artifacts
-        .iter()
-        .find(|art| {
-            art.job.as_deref() == Some(job_name) && art.kind == artifact_kind && art.path == path
-        })
-        .map(|art| art.id)
+/// True when a linked artifact record stands in for a job kind, so the run does not render
+/// that kind a second time. A record keeps standing in after its path is edited, except a
+/// package, where the path names the format.
+fn artifact_covers_job_kind(art: &pcbcraft_doc::Artifact, kind: &str) -> bool {
+    pcbcraft_doc::legacy_output_kind_to_artifact(kind).is_some_and(|(artifact_kind, path)| {
+        art.kind == artifact_kind && (artifact_kind != "package" || art.path == path)
+    })
 }
 
 /// Render one export kind in memory: every file it writes, under the name it
@@ -5987,7 +5985,7 @@ struct OutputJobAddParams {
 ///
 /// # Rules
 /// - The command cannot run as a read-only call; the job name must exist; the directory path is 1 to 4096 bytes.
-/// - Each kind runs on its own; linked artifact records export when present, and kinds without a record still render.
+/// - Every linked artifact record exports; job kinds that no record covers render directly.
 /// - A kind that fails is listed in `failed` with a plain reason; the command fails only when nothing was written.
 ///
 /// # Dependencies
@@ -23335,7 +23333,26 @@ fn run_command_part_19(
             let mut written: Vec<String> = vec![];
             let mut skipped: Vec<String> = vec![];
             let mut failed: Vec<Value> = vec![];
+            // Every record linked to the job is exported, whatever its kind or path.
+            let linked: Vec<(Id, String, String)> = p
+                .artifacts
+                .iter()
+                .filter(|art| art.job.as_deref() == Some(job_name.as_str()))
+                .map(|art| {
+                    let kind = job_kinds
+                        .iter()
+                        .find(|kind| artifact_covers_job_kind(art, kind))
+                        .unwrap_or(&art.kind);
+                    (art.id, art.name.clone(), kind.clone())
+                })
+                .collect();
             for kind in &job_kinds {
+                if p.artifacts.iter().any(|art| {
+                    art.job.as_deref() == Some(job_name.as_str())
+                        && artifact_covers_job_kind(art, kind)
+                }) {
+                    continue;
+                }
                 if kind == "uv_print" {
                     let uv_result = (|| -> Result<Vec<String>, Error> {
                         let fallback: UvPrintJobParams = serde_json::from_value(json!({}))
@@ -23380,15 +23397,6 @@ fn run_command_part_19(
                     }
                     continue;
                 }
-                if let Some(id) = linked_artifact_id_for_job_kind(p, &job_name, kind) {
-                    match artifacts::export_artifact_record(p, id, directory, record_revision) {
-                        Ok((files, _hash)) => written.extend(files),
-                        Err(error) => {
-                            failed.push(json!({"kind": kind, "reason": error.to_string()}));
-                        }
-                    }
-                    continue;
-                }
                 match render_kind(p, kind, None, None, &mut skipped, Some(directory)) {
                     Ok(rendered) => {
                         for (name, bytes) in rendered {
@@ -23404,6 +23412,19 @@ fn run_command_part_19(
                     }
                     Err(error) => {
                         failed.push(json!({"kind": kind, "reason": error.to_string()}));
+                    }
+                }
+            }
+            // Records go last: where one writes the same file as a direct render, it wins.
+            for (id, name, kind) in linked {
+                match artifacts::export_artifact_record(p, id, directory, record_revision) {
+                    Ok((files, _hash)) => written.extend(files),
+                    Err(error) => {
+                        failed.push(json!({
+                            "kind": kind,
+                            "artifact": name,
+                            "reason": error.to_string(),
+                        }));
                     }
                 }
             }
@@ -43222,6 +43243,57 @@ mod tests {
         session.execute("output_job.remove", json!({"name":"look"}), None)?;
         session.project.validate().map_err(Error::Invalid)?;
         let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir_all(&directory);
+        Ok(())
+    }
+
+    #[test]
+    fn a_job_run_exports_every_linked_record_and_the_uncovered_kinds() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute(
+            "output_job.add",
+            json!({"name":"look","kinds":["bom","netlist"]}),
+            None,
+        )?;
+        for record in [
+            json!({"name":"parts","kind":"bom","path":"parts/list.csv","job":"look"}),
+            json!({"name":"each part","kind":"bom","path":"parts/each.csv",
+                "settings":{"group":false},"job":"look"}),
+            json!({"name":"holes","kind":"drill_map","path":"holes/tools.csv","job":"look"}),
+            json!({"name":"bad placement","kind":"placement","path":"parts/place.txt",
+                "settings":{"flavour":"no-such-flavour"},"job":"look"}),
+        ] {
+            s.execute("artifact.add", record, None)?;
+        }
+        let directory =
+            std::env::temp_dir().join(format!("pcbcraft-output-job-linked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
+        let out = s.execute(
+            "output_job.run",
+            json!({"name":"look","directory":directory.to_string_lossy()}),
+            None,
+        )?["result"]
+            .clone();
+        assert_eq!(
+            out["files"],
+            json!([
+                "holes/tools.csv",
+                "parts/each.csv",
+                "parts/list.csv",
+                "pcb-netlist.net"
+            ]),
+            "every linked record exports, and netlist has no record so it renders"
+        );
+        for file in ["holes/tools.csv", "parts/each.csv", "parts/list.csv"] {
+            assert!(directory.join(file).exists(), "{file} should be on disk");
+        }
+        assert!(
+            !directory.join("bom.csv").exists(),
+            "the bom records stand in for the default bom file"
+        );
+        assert_eq!(out["failed"][0]["artifact"], json!("bad placement"));
+        assert_eq!(out["failed"].as_array().map(Vec::len), Some(1));
         let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }
