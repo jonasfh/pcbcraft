@@ -1,8 +1,10 @@
 //! Anchor registry: where a tour step points on screen this frame.
 //!
-//! Controls call [`anchor`] once per frame when they are painted. The map holds
-//! one entry per id until the next frame; when no tour is running the cost is
-//! only those inserts.
+//! Controls call [`anchor`] once per frame when they are painted. Canvas
+//! sub-targets (`canvas.{workspace}.part:first`, `.net:first`) are filled from
+//! board or sheet units in `canvas.rs`, not from pixel rects alone. The map
+//! holds one entry per id until the next frame; when no tour is running the
+//! cost is only those inserts.
 
 use egui::{Context, Rect, Response, Ui};
 
@@ -10,6 +12,7 @@ use egui::{Context, Rect, Response, Ui};
 struct Record {
     rect: Rect,
     clip: Rect,
+    focus: egui::Id,
 }
 
 fn key(id: &str) -> egui::Id {
@@ -26,8 +29,16 @@ pub(crate) fn anchor(ui: &Ui, id: &str, response: &Response) {
     if clip.width() <= 0.0 || clip.height() <= 0.0 {
         return;
     }
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(key(id), Record { rect, clip }));
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(
+            key(id),
+            Record {
+                rect,
+                clip,
+                focus: response.id,
+            },
+        )
+    });
 }
 
 /// Remember a rectangle when the caller has no [`Response`].
@@ -39,8 +50,16 @@ pub(crate) fn anchor_rect(ui: &Ui, id: &str, rect: Rect) {
     if clip.width() <= 0.0 || clip.height() <= 0.0 {
         return;
     }
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(key(id), Record { rect, clip }));
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(
+            key(id),
+            Record {
+                rect,
+                clip,
+                focus: egui::Id::new(("tour-anchor-focus", id)),
+            },
+        )
+    });
 }
 
 /// The visible rectangle published for this anchor, if any.
@@ -55,6 +74,14 @@ pub(crate) fn lookup(ctx: &Context, id: &str) -> Option<Rect> {
     })
 }
 
+/// The widget id to focus when returning keyboard focus to this anchor.
+pub(crate) fn lookup_focus(ctx: &Context, id: &str) -> Option<egui::Id> {
+    if id.is_empty() || id == "none" {
+        return None;
+    }
+    ctx.data(|d| d.get_temp::<Record>(key(id)).map(|r| r.focus))
+}
+
 /// Tool bar anchor id: `{workspace}.tool.{name}`.
 pub(crate) fn tool_id(workspace: &str, item_id: &str) -> String {
     let name = item_id
@@ -67,6 +94,21 @@ pub(crate) fn tool_id(workspace: &str, item_id: &str) -> String {
 /// Region tab anchor id: `region.{workspace}.{tab}`.
 pub(crate) fn region_tab_id(workspace: &str, tab: &str) -> String {
     format!("region.{workspace}.{tab}")
+}
+
+/// Whole canvas anchor id: `canvas.{workspace}`.
+pub(crate) fn canvas_id(workspace: &str) -> String {
+    format!("canvas.{workspace}")
+}
+
+/// First part on the canvas, located in board or sheet units each frame.
+pub(crate) fn canvas_part_id(workspace: &str) -> String {
+    format!("canvas.{workspace}.part:first")
+}
+
+/// First net that has geometry on the canvas, in board or sheet units.
+pub(crate) fn canvas_net_id(workspace: &str) -> String {
+    format!("canvas.{workspace}.net:first")
 }
 
 #[cfg(test)]
