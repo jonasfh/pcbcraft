@@ -3,8 +3,8 @@
 //! Context: issue #1421 (SIM-3-01) approves a sixth main tab named Analyze, placed after Layout; the
 //! simulation epic is #1360. The left aside lists the analyses in groups (Checks, Signal integrity,
 //! Power integrity, Protocols, Instruments, Rules), the centre shows the page of the picked entry,
-//! and the right aside is that page's Properties. The ten pages are Scope, Checks, Net classes,
-//! PDN impedance, Reflections and levels, RF, Antenna, Firmware, Hardware link and IDE link.
+//! and the right aside is that page's Properties. Pages include Scope, Checks, Net classes,
+//! Eye diagram, PDN impedance, Reflections and levels, RF, Antenna, Firmware, Hardware link and IDE link.
 //!
 //! Local rules: this module holds view state only and draws nothing it cannot back. The Checks and
 //! Net classes pages read the design's own findings and net classes. Every other page draws its
@@ -18,6 +18,7 @@
 //! - crates/ui-egui/src/analyze/checks.rs (the Checks page)
 //! - crates/ui-egui/src/analyze/net_classes.rs (the Net classes page; add and remove)
 //! - crates/ui-egui/src/analyze/pending.rs (the pages with no data source yet)
+//! - crates/ui-egui/src/analyze/eye_diagram.rs (the Eye diagram page)
 //! - crates/ui-egui/src/analyze/probes.rs (the Probes card of the Scope page)
 //! - crates/ui-egui/src/ui_kit/rows.rs (`list_row`)
 //!
@@ -27,14 +28,19 @@
 use super::*;
 use crate::fonts;
 use crate::theme;
-use crate::ui_kit::button::{Size, ghost_button, primary_button, secondary_button};
+use crate::ui_kit::button::{
+    self, Kind, Look, Size, State, ghost_button, primary_button, secondary_button,
+};
+use crate::ui_kit::icons as kit_icons;
+use egui::{Rect, Sense, Vec2, pos2};
 
 mod checks;
+mod eye_diagram;
 mod net_classes;
 mod pending;
 mod probes;
 
-/// The ten pages of the tab, plus the one plain page shared by entries that have no page yet.
+/// The main pages of the tab, plus the plain page shared by entries that have no page yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Page {
     /// Oscilloscope view with channels, trigger, decoders and measurements.
@@ -59,6 +65,8 @@ pub(crate) enum Page {
     IdeLink,
     /// An entry the list names that has no page yet.
     Pending,
+    /// Folded eye with a teaching mask.
+    EyeDiagram,
 }
 
 /// One row of the left aside.
@@ -219,6 +227,7 @@ impl Entry {
             Entry::DesignRules | Entry::ElectricalChecks => Page::Checks,
             Entry::NetClasses => Page::NetClasses,
             Entry::Reflections => Page::Reflections,
+            Entry::EyeDiagram => Page::EyeDiagram,
             Entry::PdnImpedance | Entry::LoadStep => Page::Pdn,
             Entry::Uart | Entry::Spi | Entry::I2c | Entry::Can | Entry::Scope => Page::Scope,
             Entry::Firmware => Page::Firmware,
@@ -230,7 +239,6 @@ impl Entry {
             | Entry::ImpedanceTargets
             | Entry::ReturnPath
             | Entry::Crosstalk
-            | Entry::EyeDiagram
             | Entry::Rails
             | Entry::RuleSets => Page::Pending,
         }
@@ -250,6 +258,8 @@ pub(crate) struct State {
     pub(crate) shown: Option<finding_set::Row>,
     /// Index of the picked class on the Net classes page.
     pub(crate) class: usize,
+    /// Eye diagram fields and the last estimate.
+    pub(crate) eye: eye_diagram::EyeState,
     /// Plain sentence after a remove when nets went back to the project rules.
     pub(crate) class_notice: Option<String>,
     /// Revision when `class_notice` was set; cleared when the revision moves.
@@ -264,6 +274,7 @@ impl Default for State {
             severity: 0,
             shown: None,
             class: 0,
+            eye: eye_diagram::EyeState::default(),
             class_notice: None,
             class_notice_revision: None,
         }
@@ -333,60 +344,143 @@ impl App {
         }
     }
 
-    /// The tool bar of the Analyze tab; buttons follow the showing page and scroll sideways when narrow.
+    /// The tool bar of the Analyze tab; buttons follow the showing page and overflow into More when narrow.
     ///
     /// # Rules
     /// - Only Run on the Checks pages does anything; every other button is disabled and its
     ///   tooltip names what is missing.
+    /// - The row never scrolls or clips; tools that do not fit go into More like the Layout strip.
     pub(crate) fn analyze_toolbar(&mut self, ui: &mut egui::Ui) {
         let page = self.analyze.entry.page();
         let checks = page == Page::Checks;
-        // Like the Layout 3D strip: one row inside the fixed bar height, scroll when it does not fit.
-        egui::ScrollArea::horizontal()
-            .auto_shrink([false, true])
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_space(Self::PAGE_GUTTER);
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let sets: &[&[(&str, bool)]] = match page {
-                        Page::Scope => &[
-                            &[("run", false), ("stop", false), ("single", false)],
-                            &[("probe", false), ("cursors", false), ("fft", false)],
-                            &[("export_csv", false), ("export_image", false)],
-                        ],
-                        Page::Firmware => {
-                            &[&[("run", false), ("stop", false)], &[("export_csv", false)]]
-                        }
-                        _ => &[
-                            &[("run_selected", checks), ("stop", false)],
-                            &[("export_csv", false)],
-                        ],
-                    };
-                    for (n, set) in sets.iter().enumerate() {
-                        if n > 0 {
-                            ui.separator();
-                        }
-                        for (name, enabled) in *set {
-                            let label = pcbcraft_text::lookup(&format!("analyze.tool.{name}"), &[]);
-                            let tip_key = if *enabled {
-                                format!("analyze.tool.{name}.tip")
-                            } else if checks {
-                                format!("analyze.tool.{name}.checks_tip")
-                            } else {
-                                format!("analyze.tool.{name}.off_tip")
-                            };
-                            let tip = pcbcraft_text::lookup(&tip_key, &[]);
-                            if secondary_button(ui, None, &label, &tip, Size::Normal, *enabled)
-                                .clicked()
-                                && *name == "run_selected"
-                            {
-                                self.analyze_run_checks();
+        let sets: &[&[(&str, bool)]] = match page {
+            Page::Scope => &[
+                &[("run", false), ("stop", false), ("single", false)],
+                &[("probe", false), ("cursors", false), ("fft", false)],
+                &[("export_csv", false), ("export_image", false)],
+            ],
+            Page::Firmware => &[&[("run", false), ("stop", false)], &[("export_csv", false)]],
+            _ => &[
+                &[("run_selected", checks), ("stop", false)],
+                &[("export_csv", false)],
+            ],
+        };
+        let mut tools: Vec<(&str, bool, bool)> = Vec::new();
+        for (n, set) in sets.iter().enumerate() {
+            for (i, (name, enabled)) in set.iter().enumerate() {
+                tools.push((*name, *enabled, n > 0 && i == 0));
+            }
+        }
+        let t = theme::tokens(ui.ctx());
+        let more_label = t!("toolbar.more");
+        let more_look = Look {
+            kind: Kind::Ghost,
+            size: Size::Normal,
+            icon: None,
+            label: &more_label,
+        };
+        let more_w = button::measure(ui, &more_look).x + 16.0 + 8.0;
+        let avail = ui.available_width() - Self::PAGE_GUTTER;
+        const GROUP_GAP: f32 = 8.0;
+        let tool_width = |ui: &egui::Ui, label: &str, divider: bool| {
+            let look = Look {
+                kind: Kind::Secondary,
+                size: Size::Normal,
+                icon: None,
+                label,
+            };
+            let gap = if divider { 2.0 * GROUP_GAP + 1.0 } else { 0.0 };
+            button::measure(ui, &look).x + gap + 8.0
+        };
+        let mut used = 0.0;
+        let mut shown = tools.len();
+        for (i, (name, _, divider)) in tools.iter().enumerate() {
+            let label = pcbcraft_text::lookup(&format!("analyze.tool.{name}"), &[]);
+            used += tool_width(ui, &label, *divider);
+            let reserve = if i + 1 < tools.len() { more_w } else { 0.0 };
+            if used + reserve > avail {
+                shown = i;
+                break;
+            }
+        }
+        let mut run_checks = false;
+        ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.add_space(Self::PAGE_GUTTER);
+            for (name, enabled, divider) in tools.iter().take(shown) {
+                if *divider {
+                    ui.separator();
+                }
+                let label = pcbcraft_text::lookup(&format!("analyze.tool.{name}"), &[]);
+                let tip_key = if *enabled {
+                    format!("analyze.tool.{name}.tip")
+                } else if checks {
+                    format!("analyze.tool.{name}.checks_tip")
+                } else {
+                    format!("analyze.tool.{name}.off_tip")
+                };
+                let tip = pcbcraft_text::lookup(&tip_key, &[]);
+                if secondary_button(ui, None, &label, &tip, Size::Normal, *enabled).clicked()
+                    && *name == "run_selected"
+                {
+                    run_checks = true;
+                }
+            }
+            if shown < tools.len() {
+                let rest = &tools[shown..];
+                let look = Look {
+                    kind: Kind::Ghost,
+                    size: Size::Normal,
+                    icon: None,
+                    label: &more_label,
+                };
+                let size = button::measure(ui, &look) + Vec2::new(16.0, 0.0);
+                let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+                let state = if resp.hovered() {
+                    State::Hover
+                } else {
+                    State::Rest
+                };
+                button::paint_button(ui, rect, &look, state, &t);
+                let chev = Rect::from_center_size(
+                    pos2(rect.max.x - 14.0, rect.center().y),
+                    Vec2::splat(16.0),
+                );
+                (kit_icons::CHEVRON_DOWN.0)(ui.painter(), chev, t.muted);
+                crate::a11y::name_control(&resp, &more_label, None);
+                let resp = resp.on_hover_text(t!("toolbar.more.tip"));
+                egui::Popup::menu(&resp).show(|ui| {
+                    ui.set_min_width(200.0);
+                    for (name, enabled, _) in rest {
+                        let label = pcbcraft_text::lookup(&format!("analyze.tool.{name}"), &[]);
+                        let tip_key = if *enabled {
+                            format!("analyze.tool.{name}.tip")
+                        } else if checks {
+                            format!("analyze.tool.{name}.checks_tip")
+                        } else {
+                            format!("analyze.tool.{name}.off_tip")
+                        };
+                        let tip = pcbcraft_text::lookup(&tip_key, &[]);
+                        if ui
+                            .selectable_label(
+                                *enabled,
+                                fonts::text(fonts::Role::Body, label.clone()),
+                            )
+                            .on_hover_text(&tip)
+                            .clicked()
+                        {
+                            if *name == "run_selected" {
+                                run_checks = true;
                             }
+                            ui.close();
                         }
                     }
                 });
-            });
+            }
+        });
+        if run_checks {
+            self.analyze_run_checks();
+        }
     }
 
     /// Run the design's checks again, as the Findings tab does.
@@ -556,6 +650,7 @@ impl App {
                     .show(ui, |ui| match self.analyze.entry.page() {
                         Page::Checks => self.analyze_checks_center(ui),
                         Page::NetClasses => self.analyze_classes_center(ui),
+                        Page::EyeDiagram => self.analyze_eye_center(ui),
                         page => {
                             if page == Page::Scope {
                                 self.analyze_probes_card(ui);
@@ -576,6 +671,7 @@ impl App {
                 match self.analyze.entry.page() {
                     Page::Checks => self.analyze_checks_properties(ui),
                     Page::NetClasses => self.analyze_classes_properties(ui),
+                    Page::EyeDiagram => self.analyze_eye_properties(ui),
                     page => self.analyze_pending_properties(ui, page),
                 }
             });

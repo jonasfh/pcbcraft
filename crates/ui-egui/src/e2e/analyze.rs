@@ -153,7 +153,7 @@ fn a_newcomer_opens_every_analyze_page_from_the_aside() -> Result<(), String> {
             analyze::Entry::Reflections,
             "Noise margin",
         ),
-        ("Eye diagram", analyze::Entry::EyeDiagram, "No page yet"),
+        ("Eye diagram", analyze::Entry::EyeDiagram, "Eye plot"),
         ("Rails", analyze::Entry::Rails, "No page yet"),
         (
             "PDN impedance",
@@ -610,7 +610,8 @@ const NARROW_TOOLBAR: Vec2 = Vec2::new(320.0, 640.0);
 
 /// The fixed tool bar panel under the tab nav on the Analyze tab.
 fn analyze_tool_bar(ctx: &egui::Context) -> Result<Rect, String> {
-    ctx.memory(|m| m.area_rect(egui::Id::new("tool-bar")))
+    egui::containers::panel::PanelState::load(ctx, egui::Id::new("tool-bar"))
+        .map(|s| s.outer_rect)
         .ok_or_else(|| "the Analyze tool bar should be on screen".to_string())
 }
 
@@ -672,41 +673,22 @@ fn last_analyze_tool(entry: analyze::Entry) -> &'static str {
     }
 }
 
-/// Scroll the tool bar sideways until `label` sits fully inside the bar at 320 points wide.
+/// Open the tool bar row or its More menu until `label` is on screen at 320 points wide.
 fn reach_toolbar_button(
     ctx: &egui::Context,
     app: &mut App,
     label: &str,
 ) -> Result<super::audit::Control, String> {
+    settled_narrow(ctx, app);
     let bar = analyze_tool_bar(ctx)?;
-    let pointer_y = bar.center().y;
-    for step in 0..80 {
-        settled_narrow(ctx, app);
-        if let Ok(control) = control_named(ctx, app, label)
-            && bar.contains_rect(control.rect)
-        {
+    if let Ok(control) = control_named(ctx, app, label) {
+        if bar.contains_rect(control.rect) {
             return Ok(control);
         }
-        let sideways = if step < 40 { -40.0 } else { 40.0 };
-        frame_at(
-            ctx,
-            app,
-            NARROW_TOOLBAR,
-            vec![
-                egui::Event::PointerMoved(egui::pos2(bar.center().x, pointer_y)),
-                egui::Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Point,
-                    delta: egui::vec2(sideways, 0.0),
-                    phase: egui::TouchPhase::Move,
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-            egui::Modifiers::NONE,
-        );
     }
-    Err(format!(
-        "{label} never sat inside the tool bar at 320 points wide"
-    ))
+    press_narrow(ctx, app, "More")?;
+    settled_narrow(ctx, app);
+    control_named(ctx, app, label)
 }
 
 #[test]
@@ -743,9 +725,10 @@ fn a_newcomer_reaches_the_last_analyze_toolbar_button_at_three_twenty_points() -
         let last = last_analyze_tool(entry);
         let control = reach_toolbar_button(&ctx, &mut app, last)?;
         let bar = analyze_tool_bar(&ctx)?;
+        let on_row = bar.contains_rect(control.rect);
         assert!(
-            bar.contains_rect(control.rect),
-            "the last tool on {aside} ({last}) sits inside the bar, not in a clipped second row"
+            on_row || paints_text(&ctx, &mut app, last)?,
+            "the last tool on {aside} ({last}) is on the row or in the More menu at 320 points"
         );
         tap_at_narrow(&ctx, &mut app, control.rect.center())?;
         if entry.page() == analyze::Page::Checks {
@@ -760,9 +743,46 @@ fn a_newcomer_reaches_the_last_analyze_toolbar_button_at_three_twenty_points() -
             assert_eq!(
                 app.message,
                 t!("sheet.checks_ran"),
-                "Run selected on {aside} still runs the checks when the bar scrolls"
+                "Run selected on {aside} still runs the checks when tools overflow into More"
             );
         }
     }
     Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_the_usb_eye_against_its_mask() -> Result<(), String> {
+    let _tall = TallScope::enter();
+    let (ctx, mut app) = analyze_open();
+    press(&ctx, &mut app, "Eye diagram")?;
+    assert!(
+        paints_text(&ctx, &mut app, "Eye plot")?,
+        "the eye page paints the plot card: {}",
+        painted(&ctx, &mut app)
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Teaching mask")?,
+        "the plot names the mask outline: {}",
+        painted(&ctx, &mut app)
+    );
+    let shown = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let gold = crate::theme::tokens(&ctx).gold;
+    assert!(
+        shown.shapes.iter().any(|s| matches!(&s.shape,
+            egui::Shape::Rect(r) if r.stroke.width == 2.0 && r.stroke.color == gold)),
+        "the plot draws the mask outline"
+    );
+    for word in ["Pass", "Fail"] {
+        if paints_text(&ctx, &mut app, word)? {
+            assert!(
+                paints_text(&ctx, &mut app, "Status")?,
+                "status is spelled out beside the word {word}"
+            );
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "neither Pass nor Fail is painted: {}",
+        painted(&ctx, &mut app)
+    ))
 }

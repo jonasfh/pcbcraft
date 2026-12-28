@@ -29,10 +29,9 @@ for (const file of walk(dist)) {
     pres += 1;
     return `<pre tabindex="0"${gap}`;
   });
-  html = html.replace(/<table\b([^>]*)>/g, (full, attrs) => {
-    if (/\btabindex=/.test(attrs)) return full;
+  html = html.replace(/<table(?![^>]*\btabindex=)(?=[\s>])/g, () => {
     tables += 1;
-    return `<table tabindex="0"${attrs}>`;
+    return `<table tabindex="0"`;
   });
   html = html.replace(/<div class="scroll"(\s)(?![^>]*\btabindex=)/g, (_all, gap) => {
     scrolls += 1;
