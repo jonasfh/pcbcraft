@@ -507,6 +507,54 @@ fn a_newcomer_reimport_clears_embedded_companion_mesh() -> Check {
 }
 
 #[test]
+#[test]
+fn a_newcomer_model_cache_loads_geometry_when_a_sidecar_appears() -> Check {
+    use pcbcraft_io::{COMPANION_METADATA_KEY, COMPANION_SCHEMA, COMPANION_FORMAT_STAMP, ModelCache};
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let project_path = dir.path().join("wait.step.solidcraft");
+    let stub = json!({
+        "format": COMPANION_FORMAT_STAMP,
+        "name": "wait",
+        "units": "mm",
+        "metadata": {
+            COMPANION_METADATA_KEY: {
+                "schema": COMPANION_SCHEMA,
+                "kind": "footprint_body",
+                "step_sidecar": "wait.step",
+                "body_id": "body-1",
+                "frame": "footprint_pad_plane",
+            }
+        }
+    });
+    let bytes = serde_json::to_vec(&stub).map_err(|e| e.to_string())?;
+    std::fs::write(&project_path, &bytes).map_err(|e| e.to_string())?;
+    let path = project_path.to_str().ok_or("path")?;
+    let cache = ModelCache::default();
+    match model_cache_ready(&cache, path, None) {
+        Ok(_) => return Err("lookup should fail before the STEP sidecar exists".into()),
+        Err(reason) => {
+            assert!(
+                reason.contains("STEP") || reason.contains("sidecar"),
+                "missing sidecar explains the failure: {reason}"
+            );
+        }
+    }
+    std::fs::write(
+        dir.path().join("wait.step"),
+        include_bytes!("../tests/fixtures/box.step"),
+    )
+    .map_err(|e| e.to_string())?;
+    let mesh = model_cache_ready(&cache, path, None)?;
+    assert!(
+        !mesh.positions.is_empty(),
+        "once the sidecar appears the cache loads triangles"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_model_cache_reloads_after_a_step_sidecar_change() -> Check {
     use pcbcraft_io::ModelCache;
 
@@ -798,6 +846,75 @@ fn a_newcomer_reexporting_regenerates_step_when_pads_change() -> Check {
     assert_ne!(
         step_before, step_after,
         "a footprint edit must regenerate the STEP sidecar without treating it as a CAD edit"
+    );
+    Ok(())
+}
+
+#[test]
+#[test]
+fn a_newcomer_replace_refuses_when_export_files_survive_a_cad_stub_edit() -> Check {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut session = pcbcraft_engine::Session::default();
+    let mut def = resistor_footprint();
+    def.name = "R_guard".into();
+    def.validate().map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.upsert",
+            serde_json::json!({"definition": def}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let directory = dir.path().to_str().ok_or("dir")?;
+    let base_name = "R_guard_pkg";
+    let out = session
+        .execute(
+            "library.footprint.export_companion_cad",
+            serde_json::json!({
+                "name": "R_guard",
+                "directory": directory,
+                "base_name": base_name,
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let project_path = out
+        .pointer("/result/path")
+        .and_then(Value::as_str)
+        .ok_or("export path")?;
+    let mut value: Value =
+        serde_json::from_slice(&std::fs::read(project_path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    value
+        .get_mut("metadata")
+        .and_then(|m| m.get_mut(pcbcraft_io::COMPANION_METADATA_KEY))
+        .and_then(Value::as_object_mut)
+        .map(|meta| meta.insert("cad_part".into(), Value::String("edited".into())));
+    std::fs::write(project_path, serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.clear_model",
+            serde_json::json!({"name": "R_guard"}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let err = session
+        .execute(
+            "library.footprint.export_companion_cad",
+            serde_json::json!({
+                "name": "R_guard",
+                "directory": directory,
+                "base_name": base_name,
+            }),
+            None,
+        )
+        .err()
+        .ok_or("replace must refuse when the stub was edited in the CAD app")?;
+    let message = err.to_string();
+    assert!(
+        message.contains("edited in the CAD app"),
+        "export guard message mentions the CAD edit: {message}"
     );
     Ok(())
 }
