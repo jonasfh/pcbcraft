@@ -74,6 +74,7 @@ mod minimap;
 mod modifiers;
 mod net_class_si;
 mod nets;
+mod network_cards;
 mod online;
 mod outline_arcs;
 mod pads;

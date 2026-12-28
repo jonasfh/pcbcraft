@@ -16,8 +16,7 @@ impl App {
     pub(super) fn board_items_at(&self, pos: Point, zoom: f32) -> Vec<Id> {
         let board = &self.project.board;
         let near = |d: f64| d * (zoom as f64) < REACH;
-        let inside_box = |origin: Point, rotation: f64, points: &[Point]| {
-            let local = Point::new(pos.x - origin.x, pos.y - origin.y).rotate(rotation);
+        let inside_local = |local: Point, points: &[Point]| {
             let margin = REACH / zoom as f64;
             let (lo, hi) = points.iter().fold(
                 (
@@ -36,11 +35,15 @@ impl App {
                 && local.y >= lo.y - margin
                 && local.y <= hi.y + margin
         };
+        let inside_box = |origin: Point, rotation: f64, points: &[Point]| {
+            let local = Point::new(pos.x - origin.x, pos.y - origin.y).rotate(rotation);
+            inside_local(local, points)
+        };
         let mut found: Vec<Id> = board
             .footprints
             .iter()
             .filter(|f| self.part_shown(f))
-            .filter(|f| inside_box(f.position, f.rotation, &f.drawing_points(&self.project)))
+            .filter(|f| inside_local(f.unplace(pos), &f.drawing_points(&self.project)))
             .map(|f| f.id)
             .collect();
         if self.board_edge_shown() {
