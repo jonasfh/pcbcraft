@@ -305,7 +305,7 @@ fn a_newcomer_writes_their_own_check() -> Result<(), String> {
         app.message
     );
     authoring::tests::open_page(&ctx, &mut app, "Checks")?;
-    app.finish_board_check();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let named = app
         .checks
         .get("drc")
@@ -322,12 +322,11 @@ fn a_newcomer_writes_their_own_check() -> Result<(), String> {
         .and_then(Value::as_str)
         .map(str::to_owned)
         .ok_or("the custom check should fire on the practice board")?;
-    if !waits_for_text(&ctx, &mut app, &named)? {
-        return Err(format!(
-            "the sheet lists the check's finding: {}",
-            app.message
-        ));
-    }
+    assert!(
+        paints_text(&ctx, &mut app, &named)?,
+        "the sheet lists the check's finding: {}",
+        app.message
+    );
     assert!(
         paints_text(&ctx, &mut app, "1 error")?,
         "a breach of a must-fix check lands in the footer count: {}",

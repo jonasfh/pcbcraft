@@ -9,8 +9,10 @@
 //!   sits on parts that moved the same way keeps its shape and moves with them.
 //! - Locked tracks and vias and curved tracks are never changed; new copper
 //!   leads from them to the pad.
-//! - A via inside a moved pad moves with it. A surface pad that changes side
-//!   gets a via in the pad.
+//! - A via inside a moved pad moves with it.
+//! - A surface pad that changes side gets a via beside it, never in it (the
+//!   via may be a rivet), with a short track on the new side. Without a clear
+//!   spot the track is left as it was.
 //! - New copper never overlaps another net. When no such path exists the track
 //!   is left as it was and its id is returned in `unfollowed`.
 //! - Copper the command itself changed is left alone.
@@ -29,12 +31,15 @@ use pcbcraft_doc::{Footprint, Layer, Pad, Track, Via};
 use pcbcraft_geom::hull::octagon;
 use pcbcraft_geom::segment_distance;
 use pcbcraft_rules::obstacles;
+use std::collections::BTreeMap;
 
 /// Distance under which two track ends are the same point.
 const JOIN: f64 = 1e-6;
 const VIA_DIAMETER: f64 = 0.6;
 const VIA_DRILL: f64 = 0.3;
 const STUB_WIDTH: f64 = 0.25;
+/// Least gap between a new via and a pad, via or board edge.
+const VIA_GAP: f64 = 0.1;
 
 /// True for a command that only moves objects, so a run of them is one move.
 fn moves_objects(command: &str) -> bool {
@@ -266,12 +271,19 @@ fn pads(p: &Project, base: &Snapshot) -> (Vec<MovedPad>, Vec<Shape>) {
 }
 
 /// A track end or a via that has to reach a new place.
+#[derive(Clone, Copy)]
 struct Attachment {
     from: Point,
     to: Point,
     net: Id,
     layer: Layer,
+    /// The moved pad that left this layer, so a via has to lead to it.
+    cross: Option<usize>,
 }
+
+/// Copper owed to a track that ran through a pad: where from, how wide, and
+/// the track.
+type Tap = (Attachment, f64, Id);
 
 /// The work of one pass.
 struct Pass<'a> {
@@ -318,6 +330,9 @@ fn settle(p: &mut Project, next: &mut Id, base: &Snapshot) -> Result<Vec<Id>, Er
     pass.move_islands(&untouched_vias);
     let (mut attachments, stubs) = pass.move_vias(&untouched_vias);
     attachments.extend(pass.track_attachments());
+    let taps = pass.crossing_taps();
+    let (crossing, attachments): (Vec<_>, Vec<_>) =
+        attachments.into_iter().partition(|a| a.cross.is_some());
     let mut failed = vec![];
     for a in attachments {
         if !pass.follow(&a)? {
@@ -334,7 +349,7 @@ fn settle(p: &mut Project, next: &mut Id, base: &Snapshot) -> Result<Vec<Id>, Er
         pass.stub(&a, width)?;
     }
     pass.pass_through()?;
-    pass.flip_vias()?;
+    pass.cross(crossing, taps)?;
     pass.left.sort_unstable();
     pass.left.dedup();
     Ok(pass.left)
@@ -461,10 +476,14 @@ impl Pass<'_> {
                         }
                     }
                     match self.pad_at(end, t.net, t.layer, t.width / 2.0) {
-                        Some(pad) => match motion {
-                            Some(m) => rigid &= m.same(&pad.motion),
-                            None => motion = Some(pad.motion),
-                        },
+                        Some(pad) => {
+                            // Copper cannot be carried to the other side.
+                            rigid &= pad.was.layers == pad.now.layers;
+                            match motion {
+                                Some(m) => rigid &= m.same(&pad.motion),
+                                None => motion = Some(pad.motion),
+                            }
+                        }
                         None => rigid &= joined > 0,
                     }
                 }
@@ -519,8 +538,12 @@ impl Pass<'_> {
         for v in vias {
             let layers = self.p.via_span_layers(&v);
             let found = layers.iter().find_map(|layer| {
-                self.pad_at(v.position, v.net, *layer, 0.0)
-                    .map(|m| (m.motion, *layer))
+                self.pad_at(v.position, v.net, *layer, 0.0).map(|m| {
+                    // A via that stays reaches a pad that changed side there.
+                    let across = m.now.layers.iter().find(|l| layers.contains(l));
+                    let held = self.p.is_locked(v.id) && !m.now.layers.contains(layer);
+                    (m.motion, across.filter(|_| held).copied().unwrap_or(*layer))
+                })
             });
             let Some((motion, layer)) = found else {
                 continue;
@@ -535,6 +558,7 @@ impl Pass<'_> {
                     to,
                     net: v.net,
                     layer,
+                    cross: None,
                 };
                 stubs.push((a, self.width_on(v.net)));
                 continue;
@@ -551,6 +575,7 @@ impl Pass<'_> {
                                 to,
                                 net: v.net,
                                 layer,
+                                cross: None,
                             });
                         }
                     }
@@ -587,25 +612,52 @@ impl Pass<'_> {
                     continue;
                 }
                 let mut to = pad.motion.map(end);
-                // A pad that changed side is still reached on the old side,
-                // and `flip_vias` takes it across.
-                if pad.was.layers != pad.now.layers {
+                let mut cross = None;
+                if !pad.now.layers.contains(&t.layer) {
+                    // A via already in the pad carries the track across;
+                    // otherwise one has to be placed beside it.
+                    match self.via_in(pad, t.layer) {
+                        Some(via) => to = via,
+                        None => {
+                            to = pad.now.center;
+                            cross = self.moved.iter().position(|m| std::ptr::eq(m, pad));
+                        }
+                    }
+                } else if pad.was.layers != pad.now.layers {
                     to = pad.now.center;
                 }
                 let known = out
                     .iter()
                     .any(|a| a.net == t.net && a.layer == t.layer && a.from.distance(end) < JOIN);
-                if to.distance(end) >= JOIN && !known {
+                if (to.distance(end) >= JOIN || cross.is_some()) && !known {
                     out.push(Attachment {
                         from: end,
                         to,
                         net: t.net,
                         layer: t.layer,
+                        cross,
                     });
                 }
             }
         }
         out
+    }
+
+    /// Where a via that sat in the pad is now, when it spans `layer` and the
+    /// side the pad went to.
+    fn via_in(&self, pad: &MovedPad, layer: Layer) -> Option<Point> {
+        let net = pad.was.net?;
+        self.p.board.vias.iter().find_map(|v| {
+            let span = self.p.via_span_layers(v);
+            let across = span.contains(&layer) && pad.now.layers.iter().any(|l| span.contains(l));
+            // A via that moved now sits in the pad's new place; a locked one
+            // stayed in the old.
+            (v.net == net
+                && across
+                && (pad.now.distance(v.position) < JOIN
+                    || (self.p.is_locked(v.id) && pad.was.distance(v.position) < JOIN)))
+                .then_some(v.position)
+        })
     }
 
     /// An eligible track of the attachment that still ends at its old place.
@@ -632,7 +684,11 @@ impl Pass<'_> {
     /// Lead every track at the attachment to its new place. False when one of
     /// them has no path clear of other nets.
     fn follow(&mut self, a: &Attachment) -> Result<bool, Error> {
-        while let Some(t) = self.track_from(a) {
+        for _ in 0..512 {
+            let Some(t) = self.track_from(a) else {
+                return Ok(true);
+            };
+            let id = t.id;
             if t.arc.is_some() || self.p.is_locked(t.id) {
                 self.eligible.remove(&t.id);
                 if !self.stub(a, t.width)? {
@@ -643,8 +699,13 @@ impl Pass<'_> {
             if !self.relay(&t, a)? {
                 return Ok(false);
             }
+            // A pad that changed side may keep the first piece eligible for
+            // another pass; when relay leaves the same segment waiting, stop.
+            if self.track_from(a).is_some_and(|u| u.id == id) {
+                return Ok(false);
+            }
         }
-        Ok(true)
+        Ok(false)
     }
 
     /// The straight run that leaves `a.from` along `first`: its tracks and its
@@ -700,7 +761,11 @@ impl Pass<'_> {
     /// on a moved pad.
     fn anchor(&self, q: Point, net: Id, layer: Layer, width: f64) -> Point {
         match self.pad_at(q, net, layer, width / 2.0) {
-            Some(pad) if !self.on_still_pad(q, net, layer, 0.0) => {
+            // A pad that left this layer is reached through its own via, so the
+            // run keeps its end here until that is placed.
+            Some(pad)
+                if pad.now.layers.contains(&layer) && !self.on_still_pad(q, net, layer, 0.0) =>
+            {
                 if pad.was.layers == pad.now.layers {
                     pad.motion.map(q)
                 } else {
@@ -721,6 +786,9 @@ impl Pass<'_> {
         // Keep the run no longer in pieces than it was, so repeated nudges do
         // not pile up corners; then allow one more piece, then anything.
         'search: for keep_clear in [true, false] {
+            // A path search is costly on a full board and a drag preview runs
+            // this every frame, so each rejoin point is searched for once.
+            let mut found: Vec<Option<Option<Vec<Point>>>> = vec![None; count];
             for spare in [Some(0), Some(1), None] {
                 for i in 1..=count {
                     let Some(&corner) = points.get(i) else {
@@ -732,9 +800,18 @@ impl Pass<'_> {
                         corner
                     };
                     let beyond = points.get(i + 1).copied();
-                    let Some(path) =
-                        self.path(anchor, a.to, beyond, a.net, a.layer, width, keep_clear)
-                    else {
+                    let Some(slot) = found.get_mut(i - 1) else {
+                        continue;
+                    };
+                    // Around obstacles only from the nearest corner or the far
+                    // end; the corners between are tried with plain bends.
+                    let search = i == 1 || i == count;
+                    let path = slot.get_or_insert_with(|| {
+                        self.path(
+                            anchor, a.to, beyond, a.net, a.layer, width, keep_clear, search,
+                        )
+                    });
+                    let Some(path) = path.clone() else {
                         continue;
                     };
                     let pieces = path.len() - 1 + (count - i);
@@ -753,16 +830,28 @@ impl Pass<'_> {
         for id in replaced {
             self.eligible.remove(id);
         }
+        // A far pad that changed side still has to find this end.
+        let owed = i == count
+            && points.get(count).is_some_and(|q| {
+                self.pad_at(*q, a.net, a.layer, width / 2.0)
+                    .is_some_and(|m| !m.now.layers.contains(&a.layer))
+            });
         // `path` runs from the anchor to the new place.
-        for segment in path.windows(2) {
+        for (n, segment) in path.windows(2).enumerate() {
             if spare.is_empty() {
                 let mut t = first.clone();
                 t.id = allocate(self.next)?;
                 t.preserved = Default::default();
                 (t.start, t.end) = (segment[0], segment[1]);
+                if n == 0 && owed {
+                    self.eligible.insert(t.id);
+                }
                 self.p.board.tracks.push(t);
             } else {
                 let id = spare.remove(0);
+                if n == 0 && owed {
+                    self.eligible.insert(id);
+                }
                 if let Some(t) = self.p.board.tracks.iter_mut().find(|t| t.id == id) {
                     (t.start, t.end) = (segment[0], segment[1]);
                 }
@@ -784,6 +873,7 @@ impl Pass<'_> {
         layer: Layer,
         width: f64,
         keep_clear: bool,
+        search: bool,
     ) -> Option<Vec<Point>> {
         if anchor.distance(to) < JOIN {
             return Some(vec![anchor]);
@@ -797,7 +887,7 @@ impl Pass<'_> {
             .map(|path| walk::tidy(&path))
             .filter(|path| self.clean(path, net, layer, width, keep_clear))
             .min_by_key(|path| (turns_back(path), path.len()));
-        if best.as_ref().is_some_and(|path| turns_back(path) == 0) {
+        if !search || best.as_ref().is_some_and(|path| turns_back(path) == 0) {
             return best;
         }
         let space = self.space(anchor, to, net, layer, width, keep_clear);
@@ -833,19 +923,10 @@ impl Pass<'_> {
                 net: o.net,
             })
             .collect();
-        let cutout_keep = width / 2.0 + 1e-4;
+        let keep = width / 2.0 + 1e-4;
         for c in &self.p.board.cutouts {
-            if let Some((center, radius)) = c.as_circle() {
-                hulls.push(Hull {
-                    pts: octagon(&[center], radius + cutout_keep),
-                    net: 0,
-                });
-            } else {
-                let ring = c.ring(0.02);
-                hulls.push(Hull {
-                    pts: octagon(&ring, cutout_keep),
-                    net: 0,
-                });
+            for pts in crate::route::cutout_hulls(c, keep) {
+                hulls.push(Hull { pts, net: 0 });
             }
         }
         // An end already inside other copper is a matter of placement; a path
@@ -880,8 +961,8 @@ impl Pass<'_> {
     /// Add copper from a fixed point to the pad. False when nothing fits.
     fn stub(&mut self, a: &Attachment, width: f64) -> Result<bool, Error> {
         let path = self
-            .path(a.from, a.to, None, a.net, a.layer, width, true)
-            .or_else(|| self.path(a.from, a.to, None, a.net, a.layer, width, false));
+            .path(a.from, a.to, None, a.net, a.layer, width, true, true)
+            .or_else(|| self.path(a.from, a.to, None, a.net, a.layer, width, false, true));
         let Some(path) = path else {
             return Ok(false);
         };
@@ -900,40 +981,45 @@ impl Pass<'_> {
         Ok(true)
     }
 
-    /// A track that ran through a pad without ending there stays, and a stub
-    /// leads from where the pad was to where it is now.
+    /// A track that runs through the pad's old place on `layer` without ending
+    /// there, and the point of it nearest the pad.
+    fn through(&self, m: &MovedPad, layer: Layer) -> Option<Tap> {
+        let net = m.was.net?;
+        let t = self
+            .p
+            .board
+            .tracks
+            .iter()
+            .filter(|t| self.eligible.contains(&t.id) && t.net == net && t.layer == layer)
+            .find(|t| {
+                t.arc.is_none()
+                    && ends(t).iter().all(|e| m.was.distance(*e) > t.width / 2.0)
+                    && segment_distance(t.start, t.end, m.was.center, m.was.center)
+                        <= t.width / 2.0 + m.was.radius / 2.0
+            })?;
+        let (dx, dy) = (t.end.x - t.start.x, t.end.y - t.start.y);
+        let along = ((m.was.center.x - t.start.x) * dx + (m.was.center.y - t.start.y) * dy)
+            / (dx * dx + dy * dy).max(1e-12);
+        let along = along.clamp(0.0, 1.0);
+        let a = Attachment {
+            from: Point::new(t.start.x + dx * along, t.start.y + dy * along),
+            to: m.now.center,
+            net,
+            layer,
+            cross: None,
+        };
+        Some((a, t.width, t.id))
+    }
+
+    /// A track that ran through a pad stays, and a stub leads from where the
+    /// pad was to where it is now.
     fn pass_through(&mut self) -> Result<(), Error> {
         let mut owed = vec![];
         for m in &self.moved {
-            let Some(net) = m.was.net else {
-                continue;
-            };
             for layer in &m.was.layers {
-                let on =
-                    |t: &&Track| self.eligible.contains(&t.id) && t.net == net && t.layer == *layer;
-                let through = self.p.board.tracks.iter().filter(on).find(|t| {
-                    t.arc.is_none()
-                        && ends(t).iter().all(|e| m.was.distance(*e) > t.width / 2.0)
-                        && segment_distance(t.start, t.end, m.was.center, m.was.center)
-                            <= t.width / 2.0 + m.was.radius / 2.0
-                });
-                let Some(t) = through else {
-                    continue;
-                };
-                let (dx, dy) = (t.end.x - t.start.x, t.end.y - t.start.y);
-                let along = ((m.was.center.x - t.start.x) * dx + (m.was.center.y - t.start.y) * dy)
-                    / (dx * dx + dy * dy).max(1e-12);
-                let along = along.clamp(0.0, 1.0);
-                owed.push((
-                    Attachment {
-                        from: Point::new(t.start.x + dx * along, t.start.y + dy * along),
-                        to: m.now.center,
-                        net,
-                        layer: *layer,
-                    },
-                    t.width,
-                    t.id,
-                ));
+                if m.now.layers.contains(layer) {
+                    owed.extend(self.through(m, *layer));
+                }
             }
         }
         for (a, width, id) in owed {
@@ -944,42 +1030,179 @@ impl Pass<'_> {
         Ok(())
     }
 
-    /// Put a via in each surface pad that changed side under its copper.
-    fn flip_vias(&mut self) -> Result<(), Error> {
-        let mut owed = vec![];
-        for m in &self.moved {
-            let Some(net) = m.was.net else {
-                continue;
-            };
-            if m.was.layers == m.now.layers {
-                continue;
-            }
-            let arrived = self.p.board.tracks.iter().any(|t| {
-                t.net == net
-                    && m.was.layers.contains(&t.layer)
-                    && !m.now.layers.contains(&t.layer)
-                    && ends(t).iter().any(|e| e.distance(m.now.center) < JOIN)
-            });
-            if arrived {
-                owed.push((net, m.now.center));
+    /// The tracks that ran through a pad which then left their layer.
+    fn crossing_taps(&self) -> Vec<(usize, Tap)> {
+        let mut out = vec![];
+        for (i, m) in self.moved.iter().enumerate() {
+            for layer in &m.was.layers {
+                if !m.now.layers.contains(layer) && self.via_in(m, *layer).is_none() {
+                    out.extend(self.through(m, *layer).map(|tap| (i, tap)));
+                }
             }
         }
-        for (net, position) in owed {
-            if self
-                .p
-                .board
-                .vias
+        out
+    }
+
+    /// Lead the copper of each pad that changed side to a via beside it.
+    fn cross(&mut self, crossing: Vec<Attachment>, taps: Vec<(usize, Tap)>) -> Result<(), Error> {
+        let mut pads: BTreeMap<usize, (Vec<Attachment>, Vec<Tap>)> = BTreeMap::new();
+        for a in crossing {
+            if let Some(i) = a.cross {
+                pads.entry(i).or_default().0.push(a);
+            }
+        }
+        for (i, tap) in taps {
+            pads.entry(i).or_default().1.push(tap);
+        }
+        for (i, (attachments, taps)) in pads {
+            if !self.via_beside(i, &attachments, &taps)? {
+                for a in &attachments {
+                    self.note_left(a);
+                }
+                self.left.extend(taps.iter().map(|(_, _, id)| *id));
+            }
+        }
+        Ok(())
+    }
+
+    /// Places for a via around a pad, the nearest ring first and in each ring
+    /// the side facing `toward`.
+    fn spots(pad: &Shape, diameter: f64, gap: f64, toward: Point) -> Vec<Point> {
+        let near = pad.radius + diameter / 2.0 + gap + 1e-3;
+        let d = std::f64::consts::FRAC_1_SQRT_2;
+        let mut out = vec![];
+        for extra in [0.0, 0.4, 0.8, 1.6] {
+            let r = near + extra;
+            let mut ring: Vec<Point> = [
+                (1.0, 0.0),
+                (0.0, 1.0),
+                (-1.0, 0.0),
+                (0.0, -1.0),
+                (d, d),
+                (-d, d),
+                (-d, -d),
+                (d, -d),
+            ]
+            .iter()
+            .map(|(x, y)| Point::new(pad.center.x + x * r, pad.center.y + y * r))
+            .collect();
+            ring.sort_by(|a, b| a.distance(toward).total_cmp(&b.distance(toward)));
+            out.extend(ring);
+        }
+        out
+    }
+
+    /// True when a via of `net` at `at` keeps off every pad, via, hole, mark
+    /// and the board edge, and off the copper of other nets on every layer.
+    /// Poured zones are computed on demand from the current board geometry.
+    fn via_fits(&self, at: Point, net: Id, diameter: f64) -> bool {
+        let r = diameter / 2.0;
+        let gap = self.p.board.clearance.max(VIA_GAP);
+        let d = std::f64::consts::FRAC_1_SQRT_2;
+        let edge = r + gap;
+        let inside = [
+            (1.0, 0.0),
+            (0.0, 1.0),
+            (-1.0, 0.0),
+            (0.0, -1.0),
+            (d, d),
+            (-d, d),
+            (-d, -d),
+            (d, -d),
+        ]
+        .iter()
+        .all(|(x, y)| {
+            self.p
+                .board_contains(Point::new(at.x + x * edge, at.y + y * edge))
+        });
+        let board = &self.p.board;
+        let off_pads = board.footprints.iter().all(|f| {
+            f.pads
                 .iter()
-                .any(|v| v.net == net && v.position.distance(position) < JOIN)
-            {
+                .all(|pad| Shape::of(self.p, f, pad).distance(at) >= r + gap)
+        });
+        let off_vias = board
+            .vias
+            .iter()
+            .all(|v| v.position.distance(at) >= r + v.diameter / 2.0 + gap);
+        let off_marks = board.cutouts.iter().all(|c| c.edge_distance(at) >= r + gap)
+            && board
+                .fiducials
+                .iter()
+                .all(|m| m.position.distance(at) >= r + m.diameter / 2.0 + gap);
+        inside
+            && off_pads
+            && off_vias
+            && off_marks
+            && self.p.copper_layers().into_iter().all(|layer| {
+                obstacles(self.p, layer)
+                    .into_iter()
+                    .filter(|o| o.net != net || o.net == 0)
+                    .filter(|o| !board.zones.iter().any(|z| z.id == o.id))
+                    .all(|o| {
+                        let grow = crate::route::required(self.p, layer, net, &o) + r + o.radius;
+                        !pcbcraft_geom::hull::strictly_inside(&octagon(&o.points, grow), at, 1e-6)
+                    })
+            })
+    }
+
+    /// Place a via beside the pad, join it to the pad on the pad's side and
+    /// lead the copper to it. False, with nothing changed, when no spot works.
+    fn via_beside(
+        &mut self,
+        i: usize,
+        attachments: &[Attachment],
+        taps: &[Tap],
+    ) -> Result<bool, Error> {
+        let Some(pad) = self.moved.get(i).map(|m| m.now.clone()) else {
+            return Ok(false);
+        };
+        let (Some(net), Some(&layer)) = (pad.net, pad.layers.first()) else {
+            return Ok(false);
+        };
+        let toward = attachments
+            .first()
+            .map(|a| a.from)
+            .or_else(|| taps.first().map(|t| t.0.from))
+            .unwrap_or(pad.center);
+        let width = attachments
+            .first()
+            .and_then(|a| self.track_from(a))
+            .map(|t| t.width)
+            .or_else(|| taps.first().map(|t| t.1))
+            .unwrap_or(STUB_WIDTH);
+        let class = self.p.net_class(net);
+        let diameter = class.and_then(|c| c.via_diameter).unwrap_or(VIA_DIAMETER);
+        let drill = class.and_then(|c| c.via_drill).unwrap_or(VIA_DRILL);
+        let gap = self.p.board.clearance.max(VIA_GAP);
+        for spot in Self::spots(&pad, diameter, gap, toward) {
+            if !self.via_fits(spot, net, diameter) {
                 continue;
             }
+            // A short track only: one that has to wander is no spot.
+            let Some(lead) = self
+                .path(spot, pad.center, None, net, layer, width, true, true)
+                .filter(|path| {
+                    let length: f64 = path.windows(2).map(|s| s[0].distance(s[1])).sum();
+                    length <= spot.distance(pad.center) * 1.5
+                })
+            else {
+                continue;
+            };
+            let saved = (
+                self.p.board.tracks.clone(),
+                self.p.board.vias.clone(),
+                self.eligible.clone(),
+                self.left.len(),
+                *self.next,
+            );
+            let via = allocate(self.next)?;
             self.p.board.vias.push(Via {
-                id: allocate(self.next)?,
+                id: via,
                 net,
-                position,
-                diameter: VIA_DIAMETER,
-                drill: VIA_DRILL,
+                position: spot,
+                diameter,
+                drill,
                 preserved: Default::default(),
                 from_layer: None,
                 to_layer: None,
@@ -987,8 +1210,36 @@ impl Pass<'_> {
                 covering_bottom: None,
                 backdrill: None,
             });
+            for segment in lead.windows(2) {
+                self.p.board.tracks.push(Track {
+                    id: allocate(self.next)?,
+                    net,
+                    start: segment[0],
+                    end: segment[1],
+                    width,
+                    layer,
+                    arc: None,
+                    preserved: Default::default(),
+                });
+            }
+            let mut joined = !pcbcraft_doc::keepout_hits(self.p)
+                .is_ok_and(|hits| hits.iter().any(|h| h.object >= via));
+            for a in attachments {
+                let to_spot = Attachment { to: spot, ..*a };
+                joined = joined && self.follow(&to_spot)?;
+            }
+            for (a, width, _) in taps {
+                let to_spot = Attachment { to: spot, ..*a };
+                joined = joined && self.stub(&to_spot, *width)?;
+            }
+            if joined && self.left.len() == saved.3 {
+                return Ok(true);
+            }
+            (self.p.board.tracks, self.p.board.vias, self.eligible) = (saved.0, saved.1, saved.2);
+            self.left.truncate(saved.3);
+            *self.next = saved.4;
         }
-        Ok(())
+        Ok(false)
     }
 }
 
@@ -1170,6 +1421,14 @@ mod tests {
                 "{command}: {:?}",
                 s.project.board.tracks
             );
+            let to = pad(&s, J1, "1")?;
+            assert!(
+                of_net(&s, vcc)
+                    .iter()
+                    .any(|t| ends(t).iter().any(|e| e.distance(to) < JOIN)),
+                "{command}: no track ends on the pad: {:?}",
+                s.project.board.tracks
+            );
             assert!(
                 track_errors(&s).is_empty(),
                 "{command}: {:?}",
@@ -1221,6 +1480,77 @@ mod tests {
     }
 
     #[test]
+    fn a_dry_run_shows_the_copper_the_move_would_change() -> Result<(), Error> {
+        let mut s = routed()?;
+        let moves = [Command {
+            command: "footprint.move".into(),
+            params: json!({"id":J1,"position":{"x":11.5,"y":29.5}}),
+        }];
+        let previewed = s.dry_run(&moves, None)?.summary;
+        assert!(
+            previewed
+                .added
+                .iter()
+                .chain(&previewed.removed)
+                .chain(&previewed.moved)
+                .chain(&previewed.changed)
+                .any(|(kind, _)| kind == "track"),
+            "{previewed:?}"
+        );
+        let shown = s.preview(&moves)?.board.tracks;
+        s.batch(&moves, None)?;
+        assert_eq!(s.project.board.tracks, shown);
+        Ok(())
+    }
+
+    #[test]
+    fn parts_turned_about_one_point_share_one_motion() {
+        // Two pads far apart, both turned a quarter turn about the origin.
+        let turned = |x: f64, y: f64| Motion {
+            old: Frame {
+                center: Point::new(x, y),
+                x: Point::new(1.0, 0.0),
+                y: Point::new(0.0, 1.0),
+            },
+            new: Frame {
+                center: Point::new(-y, x),
+                x: Point::new(0.0, 1.0),
+                y: Point::new(-1.0, 0.0),
+            },
+        };
+        assert!(turned(3.0, 4.0).same(&turned(20.0, -7.0)));
+        // Each turned about its own centre is not one motion.
+        let mut spun = turned(20.0, -7.0);
+        spun.new.center = spun.old.center;
+        assert!(!turned(3.0, 4.0).same(&spun));
+    }
+
+    #[test]
+    fn a_curved_track_is_kept_and_led_to_the_pad() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        let vcc = net(&s, "VCC")?;
+        let at = pad(&s, J1, "1")?;
+        run(
+            &mut s,
+            "track.add_arc",
+            json!({"net":vcc,"start":at,"mid":{"x":at.x + 2.0,"y":at.y - 1.0},
+                   "end":{"x":at.x + 4.0,"y":at.y}}),
+        )?;
+        let was = s.project.board.tracks.clone();
+        move_j1(&mut s)?;
+        assert!(was.iter().all(|t| s.project.board.tracks.contains(t)));
+        let to = pad(&s, J1, "1")?;
+        assert!(
+            of_net(&s, vcc)
+                .iter()
+                .any(|t| ends(t).iter().any(|e| e.distance(to) < JOIN)),
+            "{:?}",
+            s.project.board.tracks
+        );
+        Ok(())
+    }
+
+    #[test]
     fn a_locked_track_is_kept_and_led_to_the_pad() -> Result<(), Error> {
         let mut s = Session::sample()?;
         route(&mut s, (J1, "1"), (R1, "1"))?;
@@ -1268,6 +1598,92 @@ mod tests {
     }
 
     #[test]
+    fn a_pad_that_changes_side_gets_its_via_beside_it() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        route(&mut s, (J1, "1"), (R1, "1"))?;
+        let vcc = net(&s, "VCC")?;
+        let was = s.project.board.clone();
+        run(&mut s, "footprint.flip", json!({"id":J1}))?;
+        let at = pad(&s, J1, "1")?;
+        let via = s.project.board.vias.first().ok_or_else(missing)?.clone();
+        for f in &s.project.board.footprints {
+            for p in &f.pads {
+                assert!(
+                    f.pad_world_position(p).distance(via.position)
+                        >= p.bounding_radius() + via.diameter / 2.0,
+                    "{via:?} is on a pad"
+                );
+            }
+        }
+        let touches = |layer: Layer, point: Point| {
+            of_net(&s, vcc)
+                .iter()
+                .any(|t| t.layer == layer && ends(t).iter().any(|e| e.distance(point) < JOIN))
+        };
+        assert!(touches(Layer::Front, via.position), "old side to the via");
+        assert!(touches(Layer::Back, via.position), "via to the new side");
+        assert!(touches(Layer::Back, at), "new side to the pad");
+        assert!(!open_nets(&s).contains(&vcc));
+        assert!(track_errors(&s).is_empty(), "{:?}", track_errors(&s));
+        s.undo()?;
+        assert_eq!(s.project.board, was);
+        Ok(())
+    }
+
+    #[test]
+    fn both_ends_changing_side_each_get_a_via_beside_the_pad() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        route(&mut s, (J1, "1"), (R1, "1"))?;
+        let vcc = net(&s, "VCC")?;
+        s.batch(
+            &[J1, R1].map(|id| Command {
+                command: "footprint.flip".into(),
+                params: json!({"id":id}),
+            }),
+            None,
+        )?;
+        assert_eq!(s.project.board.vias.len(), 2, "{:?}", s.project.board.vias);
+        assert!(
+            !open_nets(&s).contains(&vcc),
+            "{:?}",
+            s.project.board.tracks
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn with_no_clear_spot_for_a_via_the_connection_is_left_unrouted() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        route(&mut s, (J1, "1"), (R1, "1"))?;
+        let led = net(&s, "LED")?;
+        // Another net's copper under the whole neighbourhood of the pad.
+        let at = pad(&s, J1, "1")?;
+        let mut cover = s.project.board.tracks.first().ok_or_else(missing)?.clone();
+        cover.id = 9000;
+        cover.net = led;
+        cover.layer = Layer::Back;
+        cover.width = 12.0;
+        cover.start = Point::new(at.x - 6.0, at.y);
+        cover.end = Point::new(at.x + 6.0, at.y);
+        s.project.board.tracks.push(cover);
+        let was = s.project.board.tracks.clone();
+        let result = run(&mut s, "footprint.flip", json!({"id":J1}))?;
+        assert!(
+            s.project.board.vias.is_empty(),
+            "{:?}",
+            s.project.board.vias
+        );
+        assert_eq!(s.project.board.tracks, was);
+        assert!(
+            result["unfollowed"]
+                .as_array()
+                .is_some_and(|a| !a.is_empty()),
+            "{result}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn a_track_with_no_clear_path_is_left_rather_than_shorted() -> Result<(), Error> {
         let mut s = Session::sample()?;
         route(&mut s, (J1, "1"), (R1, "1"))?;
@@ -1281,11 +1697,98 @@ mod tests {
         let was = s.project.board.tracks.clone();
         let result = move_j1(&mut s)?;
         assert_eq!(s.project.board.tracks, was);
+        let vcc = net(&s, "VCC")?;
+        assert!(open_nets(&s).contains(&vcc), "the net is shown as open");
         assert!(
             result["unfollowed"]
                 .as_array()
                 .is_some_and(|a| !a.is_empty()),
             "{result}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn more_than_one_batch_of_moves_settles_copper_like_one_preview() -> Result<(), Error> {
+        let mut s = routed()?;
+        for i in 0..130 {
+            run(
+                &mut s,
+                "pad.add",
+                json!({"shape":"circle","width":0.5,
+                       "position":{"x":2.0 + f64::from(i % 26) * 2.0,
+                                  "y":2.0 + f64::from(i / 26) * 2.0}}),
+            )?;
+        }
+        let ids: Vec<Id> = s.project.board.footprints.iter().map(|f| f.id).collect();
+        assert!(ids.len() > 128, "{}", ids.len());
+        let commands: Vec<Command> = ids
+            .iter()
+            .map(|id| Command {
+                command: "object.nudge".into(),
+                params: json!({"id":id,"dx":0.0,"dy":1.0}),
+            })
+            .collect();
+        let previewed = s.preview(&commands)?.board.tracks.clone();
+        let before_moves = s.project.board.clone();
+        for chunk in commands.chunks(128) {
+            s.batch(chunk, None)?;
+        }
+        s.squash_last_undo(commands.len().div_ceil(128));
+        assert_eq!(s.project.board.tracks, previewed);
+        let vcc = net(&s, "VCC")?;
+        let at = pad(&s, J1, "1")?;
+        assert!(
+            of_net(&s, vcc)
+                .iter()
+                .any(|t| ends(t).iter().any(|e| e.distance(at) < JOIN)),
+            "VCC still reaches J1 after a large move"
+        );
+        s.undo()?;
+        assert_eq!(
+            s.project.board, before_moves,
+            "one undo puts the board back"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn poured_copper_reflects_pad_positions_after_a_move() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        let gnd = net(&s, "GND")?;
+        let at = pad(&s, J1, "2")?;
+        let outline: Vec<Value> = [
+            (-8.0, -8.0),
+            (8.0, -8.0),
+            (8.0, 8.0),
+            (-8.0, 8.0),
+            (-8.0, -8.0),
+        ]
+        .iter()
+        .map(|(x, y)| json!({"x":at.x + x,"y":at.y + y}))
+        .collect();
+        run(
+            &mut s,
+            "zone.place",
+            json!({"net":gnd,"layer":"F.Cu","outline":outline}),
+        )?;
+        let zone = s.project.board.zones.last().ok_or_else(missing)?.clone();
+        let before = pcbcraft_doc::zone_fill(&s.project, &zone).map_err(Error::Invalid)?;
+        let was = at;
+        run(&mut s, "object.nudge", json!({"id":J1,"dx":4.0,"dy":0.0}))?;
+        let after = pcbcraft_doc::zone_fill(&s.project, &zone).map_err(Error::Invalid)?;
+        let here = pad(&s, J1, "2")?;
+        assert!(
+            after.contains(here),
+            "pour still reaches the pad at its new place"
+        );
+        assert!(
+            was.distance(here) > JOIN,
+            "the pad actually moved for this check"
+        );
+        assert_ne!(
+            before.pieces, after.pieces,
+            "moving the pad changes the poured shape"
         );
         Ok(())
     }

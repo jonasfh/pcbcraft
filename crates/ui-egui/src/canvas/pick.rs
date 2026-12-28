@@ -40,13 +40,7 @@ impl App {
             .footprints
             .iter()
             .filter(|f| self.part_shown(f))
-            .filter(|f| {
-                let mut points = f.drawing_points(&self.project);
-                if points.is_empty() {
-                    points.extend([Point::new(-3.75, -1.5), Point::new(3.75, 1.5)]);
-                }
-                inside_box(f.position, f.rotation, &points)
-            })
+            .filter(|f| inside_box(f.position, f.rotation, &f.drawing_points(&self.project)))
             .map(|f| f.id)
             .collect();
         if self.board_edge_shown() {
@@ -393,7 +387,8 @@ impl App {
             let colour = if self.selection().contains(&a.id) {
                 self.accent()
             } else {
-                self.ink().linear_multiply(0.5)
+                // Not silkscreen ink: a keepout is not printed on the board.
+                self.muted()
             };
             painter.extend(egui::Shape::dashed_line(
                 &corners,

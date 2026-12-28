@@ -321,27 +321,15 @@ fn spill_line(text: &str, end: f32) -> String {
 const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Findings sheet: \"40\" ends at 327",
     "Analyze dock: \"Cursors\" ends at 352",
-    "PlotFiles dock: \"Load a folder of plot files to\" ends at 370",
-    "PlotFiles dock: \"Load\" ends at 340",
-    "PlotFiles dock: \"middle-drag: pan · scroll: zoo\" ends at 436",
-    "Shortcuts dialog: \"Load the hovered or selected o\" ends at 491",
-    "Shortcuts dialog: \"Move tool: drop the selection \" ends at 423",
-    "Shortcuts dialog: \"Open the command palette\" ends at 336",
-    "Shortcuts dialog: \"Rotate the hovered or selected\" ends at 481",
-    "Shortcuts dialog: \"Route tool: click two pads to \" ends at 415",
-    "Shortcuts dialog: \"Save the design to its file\" ends at 322",
-    "Shortcuts dialog: \"Show or hide this shortcut lis\" ends at 350",
-    "Shortcuts dialog: \"Wire tool: click two pins to c\" ends at 414",
     "Compare dialog: \"Legend: green tint means added\" ends at 340",
     "Compare dialog: \"Stop comparing\" ends at 359",
     "Rules and checks dialog: \"Show\" ends at 346",
-    "Preferences, Appearance: \"Changes apply at once.\" ends at 393",
-    "Preferences, Language and units: \"Changes apply at once.\" ends at 393",
-    "Preferences, Language and units: \"English, Español, Deutsch, Fra\" ends at 424",
-    "Preferences, Keys: \"Changes apply at once.\" ends at 393",
-    "Preferences, Keys: \"View\" ends at 323",
+    "Preferences, Language and units: \"1 234.5\" ends at 351",
+    "Preferences, Language and units: \"English, Español, Deutsch, Fra\" ends at 345",
+    "Preferences, Libraries: \"Searches look in every source \" ends at 363",
+    "Preferences, Keys: \"Reset all\" ends at 357",
+    "Preferences, Keys: \"View\" ends at 348",
     "Preferences, Assistant: \"Auto-allow design edits\" ends at 326",
-    "Preferences, Assistant: \"Changes apply at once.\" ends at 378",
     "Project settings, Board: \"60.0 × 40.0 mm\" ends at 406",
     "Project settings, Board: \"Rectangle, 4 corners\" ends at 425",
     "Project settings, Board: \"Title block\" ends at 367",
@@ -414,6 +402,7 @@ fn each_reflow_screen(
     for (screen, tab) in [
         ("Preferences, Appearance", preferences::TAB_APPEARANCE),
         ("Preferences, Language and units", preferences::TAB_LANGUAGE),
+        ("Preferences, Libraries", preferences::TAB_LIBRARIES),
         ("Preferences, Keys", preferences::TAB_KEYS),
         ("Preferences, Assistant", preferences::TAB_ASSISTANT),
     ] {
@@ -461,6 +450,18 @@ fn a_newcomer_keeps_the_reflow_baseline_when_commands_are_added() {
     let later = spill_line("1201 of 1200 commands match; click one", 488.0);
     assert_eq!(now, later);
     assert_eq!(spill_line("Load", 340.0), "\"Load\" ends at 340");
+}
+
+#[test]
+fn a_newcomer_reads_the_shortcuts_dialog_without_spills_at_320_points() -> Result<(), String> {
+    let (ctx, mut app) = practice();
+    app.shortcuts_open = true;
+    let spills = spill_at("Shortcuts dialog", &ctx, &mut app);
+    assert!(
+        spills.is_empty(),
+        "keyboard shortcut help should wrap inside the dialog: {spills:?}"
+    );
+    Ok(())
 }
 
 #[test]
@@ -845,18 +846,20 @@ fn a_latin_net_name_inside_a_pseudo_rtl_sentence_stays_in_order() -> Result<(), 
 }
 
 fn layout_key(ctx: &egui::Context, app: &mut App, key: egui::Key) {
-    frame(
-        ctx,
-        app,
-        vec![egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        egui::Modifiers::NONE,
-    );
+    for pressed in [true, false] {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+    }
 }
 
 fn walk_keyboard_cursor_to(

@@ -26,6 +26,7 @@ mod decoupling;
 mod diffpair_impedance;
 mod drill;
 mod extremes;
+mod eye_diagram;
 mod finding_set;
 mod hole_copper;
 mod impedance_fix;
@@ -49,7 +50,9 @@ mod width_advice;
 
 pub use si_codes::{SIGNAL_INTEGRITY_CODES, is_signal_integrity};
 
-pub use companion::{companion_findings, companion_findings_for_rules};
+pub use companion::{
+    CompanionRoleStatus, companion_findings, companion_findings_for_rules, companion_role_status,
+};
 pub use via_current::{ViaCurrentAdvice, via_capacity};
 pub use width_advice::{WidthAdvice, width_advice, width_advice_on_layer};
 
@@ -61,6 +64,10 @@ pub use compliance::{
 
 pub use courtyard::{CourtyardPair, courtyard_pairs};
 pub use extremes::{smallest_copper_gap, smallest_mask_web};
+pub use eye_diagram::{
+    EyeDensity, EyeEstimateInput, EyeEstimateOutput, EyeMask, eye_estimate,
+    eye_input_from_controls, usb_high_speed_teaching_mask,
+};
 pub use finding_set::{Counts, FindingSet, Loudness, Row, SeverityFilter};
 pub use impedance_fix::suggested_width;
 
@@ -92,8 +99,6 @@ pub const CHECK_CODES: &[(&str, &str)] = &[
     ("unassigned_pin", "warning"),
     ("single_pin_net", "warning"),
     ("net_not_drawn", "warning"),
-    ("wire_loose_end", "error"),
-    ("pin_not_joined", "error"),
     ("pin_conflict", "error"),
     ("undriven_input", "warning"),
     ("power_not_driven", "warning"),
@@ -1441,15 +1446,6 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                 ),
             });
         }
-    }
-    for break_ in pcbcraft_doc::schematic_wiring_breaks(project) {
-        result.push(Finding {
-            code: break_.code,
-            severity: project.rule_severity(break_.code, "error"),
-            message: break_.message,
-            objects: break_.objects,
-            hint: break_.hint,
-        });
     }
     for net in &project.nets {
         let undriven_power = project.components.iter().any(|c| {
@@ -4065,44 +4061,6 @@ mod tests {
         });
         p.validate()?;
         assert!(!says_not_drawn(&p), "a label on each pin shows it");
-        Ok(())
-    }
-
-    #[test]
-    fn erc_reports_loose_schematic_wiring_from_a_saved_break() -> Result<(), String> {
-        let mut p = Project::default();
-        p.nets.push(Net {
-            id: 10,
-            name: "3V3".into(),
-            ..Default::default()
-        });
-        p.components.push(library_ic(
-            1,
-            "R1",
-            vec![Pin {
-                number: "1".into(),
-                net: Some(10),
-                offset: Point::new(-5.08, 0.0),
-                direction: Some(0.0),
-                unit: 1,
-                ..Default::default()
-            }],
-        )?);
-        p.drawn_wires.push(pcbcraft_doc::DrawnWire {
-            id: 5,
-            net: Some(10),
-            points: vec![Point::new(22.0, 0.5), Point::new(-4.5, 4.5)],
-        });
-        p.validate()?;
-        let codes: Vec<&str> = erc(&p).iter().map(|f| f.code).collect();
-        assert!(
-            codes.contains(&"wire_loose_end"),
-            "a wire end off the pin is reported: {codes:?}"
-        );
-        assert!(
-            codes.contains(&"pin_not_joined"),
-            "the pin with no visible join is reported: {codes:?}"
-        );
         Ok(())
     }
 

@@ -99,30 +99,9 @@ fn a_newcomer_hides_only_the_top_silkscreen_and_keeps_top_copper() -> Result<(),
 #[test]
 fn a_newcomer_hides_every_layer_and_no_silkscreen_stays_on_the_board() -> Result<(), String> {
     let (ctx, mut app) = showcase()?;
-    let n = usize::from(app.project.copper_layer_count());
-    let mut copper_paths = Vec::with_capacity(n);
-    for i in 0..n {
-        let layer = Layer::from_index(i as u8)?;
-        copper_paths.push(app.layer_path(layer));
-    }
     let hidden = &mut app.preferences.hidden_layers;
-    for path in &copper_paths {
+    for path in ["side:top", "side:bottom", "inner:1", "inner:2"] {
         lv::set_group_stored(hidden, path, false);
-        lv::set_sub_stored(hidden, path, lv::SubLayer::Silk, false);
-    }
-    for path in ["side:top", "side:bottom"] {
-        lv::set_group_stored(hidden, path, false);
-        lv::set_sub_stored(hidden, path, lv::SubLayer::Silk, false);
-    }
-    for inner in 1..=n.saturating_sub(2) {
-        let path = format!("inner:{inner}");
-        lv::set_group_stored(hidden, &path, false);
-        lv::set_sub_stored(hidden, &path, lv::SubLayer::Silk, false);
-    }
-    for art in &mut app.project.board.user_layers {
-        if art.kind == pcbcraft_doc::ArtKind::Silk {
-            art.visible = false;
-        }
     }
     let marks = silk_marks(&ctx, &mut app);
     assert!(marks.is_empty(), "silk marks still painted: {marks:?}");

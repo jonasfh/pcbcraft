@@ -18,10 +18,7 @@ fn a_newcomer_reads_the_status_strip() -> Result<(), String> {
     app.refresh();
     app.tool_call("sample_design", json!({}));
     let ctx = egui::Context::default();
-    for _ in 0..3 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
-    app.finish_board_check();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     // The "Tool: Pick" text left the status strip with the developer wording.
     let pct = (app.schematic.zoom / 15.0 * 100.0).round() as i32;
     let zoom_label = format!("{pct}%");
@@ -2543,8 +2540,10 @@ fn a_newcomer_never_meets_a_control_too_small_to_hit() -> Result<(), String> {
         Tab::Pcb,
         Tab::Board3d,
         Tab::Rules,
+        Tab::Analyze,
         Tab::Settings,
         Tab::PlotFiles,
+        Tab::Library,
     ] {
         app.change_tab(tab);
         let rects = interactive_rects(&ctx, &mut app);
