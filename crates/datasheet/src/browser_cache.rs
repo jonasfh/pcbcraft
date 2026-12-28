@@ -138,6 +138,9 @@ pub fn yield_for_recovery(
     recovery_chars: usize,
 ) -> Result<(), String> {
     const SLACK: usize = 250_000;
+    if recovery_chars.saturating_add(SLACK) > PAGE_STORAGE_SHARED_BUDGET_CHARS {
+        return Ok(());
+    }
     while recovery_chars
         .saturating_add(datasheet_storage_weight(store)?)
         .saturating_add(SLACK)
@@ -793,6 +796,25 @@ mod tests {
         assert!(
             load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_some(),
             "yield should leave cached datasheets when recovery already fits"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn yielding_for_recovery_keeps_the_cache_when_recovery_cannot_fit() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let url = "https://example.com/part.pdf";
+        store_pdf(
+            &mut store,
+            sample_pdf(),
+            Some(url.to_owned()),
+            "2026-01-01T00:00:00Z",
+        )?;
+        let recovery_chars = PAGE_STORAGE_SHARED_BUDGET_CHARS;
+        yield_for_recovery(&mut store, recovery_chars)?;
+        assert!(
+            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_some(),
+            "yield should not wipe the cache when eviction cannot make recovery fit"
         );
         Ok(())
     }

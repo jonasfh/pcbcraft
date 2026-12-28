@@ -38,7 +38,7 @@ pub(crate) struct State {
     /// The file being waited on is a library collection, not a design.
     library: bool,
     /// PDF bytes read from egui drops; filled asynchronously on the web.
-    pdf_drop_inbox: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
+    pdf_drop_inbox: Arc<Mutex<Vec<(String, Result<Vec<u8>, String>)>>>,
 }
 
 impl Default for State {
@@ -152,10 +152,8 @@ impl App {
             let inbox = Arc::clone(&inbox);
             let ctx = ctx.clone();
             let done = move |bytes: Result<Vec<u8>, String>| {
-                if let Ok(bytes) = bytes {
-                    if let Ok(mut inbox) = inbox.lock() {
-                        inbox.push((name, bytes));
-                    }
+                if let Ok(mut inbox) = inbox.lock() {
+                    inbox.push((name, bytes));
                 }
                 ctx.request_repaint();
             };
@@ -169,7 +167,12 @@ impl App {
             Err(_) => return,
         };
         for (name, bytes) in ready {
-            self.webfs_open_bytes(&name, &bytes, ctx);
+            match bytes {
+                Ok(bytes) => self.webfs_open_bytes(&name, &bytes, ctx),
+                Err(reason) => {
+                    self.message = t!("webfs.open_failed", name = name, reason = reason);
+                }
+            }
         }
     }
 

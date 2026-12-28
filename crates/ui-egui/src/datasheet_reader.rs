@@ -49,6 +49,8 @@ pub struct State {
     pub test_loader: Option<TestLoader>,
     /// True in the browser build: remote links use cache or a link-out message.
     pub browser: bool,
+    /// True when the open document was loaded from page storage for this http(s) source.
+    saved_in_page_storage: bool,
 }
 
 impl Default for State {
@@ -72,6 +74,7 @@ impl Default for State {
             #[cfg(test)]
             test_loader: None,
             browser: cfg!(target_arch = "wasm32"),
+            saved_in_page_storage: false,
         }
     }
 }
@@ -104,6 +107,7 @@ impl State {
     pub(crate) fn open_attached_bytes(&mut self, source: &str, bytes: &[u8]) -> Result<(), String> {
         self.open = true;
         self.source = source.to_owned();
+        self.saved_in_page_storage = false;
         self.error.clear();
         self.link_out_url = None;
         self.status.clear();
@@ -142,12 +146,14 @@ impl State {
         self.render_rx.clear();
         self.status.clear();
         self.error.clear();
+        self.saved_in_page_storage = false;
         self.link_out_url = Some(url);
         Ok(())
     }
 
     fn shows_cached_browser_copy(&self) -> bool {
         self.browser
+            && self.saved_in_page_storage
             && self.document.is_some()
             && self.link_out_url.is_none()
             && gate::http_url(Some(self.source.as_str())).is_some()
@@ -156,6 +162,7 @@ impl State {
     pub fn open_source(&mut self, ctx: &Context, source: String) {
         self.open = true;
         self.source = source.clone();
+        self.saved_in_page_storage = false;
         self.error.clear();
         self.link_out_url = None;
         self.status = t!("library.datasheet_reader.loading");
@@ -204,6 +211,7 @@ impl State {
                 Ok(Some(bytes)) => match HayroRenderer.open(&bytes) {
                     Ok(doc) => {
                         self.document = Some(Arc::new(doc));
+                        self.saved_in_page_storage = true;
                         self.status = t!("library.datasheet_reader.ready");
                         self.error.clear();
                     }
@@ -240,6 +248,7 @@ impl State {
         self.error.clear();
         self.link_out_url = None;
         self.status.clear();
+        self.saved_in_page_storage = false;
     }
 
     fn poll_load(&mut self) {

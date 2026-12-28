@@ -1537,7 +1537,8 @@ impl App {
 
     /// True when the library collections reader is visible (link-out attach allowed).
     pub(crate) fn library_link_out_on_screen(&self) -> bool {
-        self.tab == Tab::Library
+        !self.home_open
+            && self.tab == Tab::Library
             && self.libws.page == library_workspace::Page::Collections
             && self.library.editor.mode == 1
             && self.datasheet.open

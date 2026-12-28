@@ -302,6 +302,11 @@ fn a_newcomer_can_clear_a_wrong_datasheet_attachment() -> Result<(), String> {
     Ok(())
 }
 
+fn label_visible(ctx: &egui::Context, app: &mut App, label: &str) -> Result<bool, String> {
+    let out = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    Ok(centre_of(&out, label, f32::MAX).is_some())
+}
+
 #[test]
 fn an_oversize_attach_still_opens_in_the_library_reader() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
@@ -322,6 +327,28 @@ fn an_oversize_attach_still_opens_in_the_library_reader() -> Result<(), String> 
     assert!(
         waits_for_text(&ctx, &mut app, "of 1")?,
         "the oversize attach should render page one in the library reader"
+    );
+    assert!(
+        !label_visible(&ctx, &mut app, &t!("library.datasheet_reader.forget_cache"))?,
+        "an oversize attach that was not cached should not offer clear saved copy"
+    );
+    clear_test_page_store();
+    Ok(())
+}
+
+#[test]
+fn a_pdf_dropped_on_the_home_screen_is_not_attached() -> Result<(), String> {
+    let (ctx, mut app) = browser_app();
+    use_test_page_store(BTreeMap::new());
+    let url = "https://example.com/maker.pdf";
+    let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
+        .map_err(|e| format!("read fixture pdf: {e}"))?;
+    app.open_datasheet(&ctx, url.to_owned());
+    app.home_open = true;
+    drop_pdf_on_app(&ctx, &mut app, bytes);
+    assert!(
+        load_by_url(url)?.is_none(),
+        "a PDF dropped on the home screen should not attach to a blocked link behind it"
     );
     clear_test_page_store();
     Ok(())
