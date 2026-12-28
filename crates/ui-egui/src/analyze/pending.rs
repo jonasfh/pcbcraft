@@ -483,7 +483,9 @@ fn spec(page: Page) -> &'static PageSpec {
         Page::Firmware => &FIRMWARE,
         Page::Hitl => &HITL,
         Page::IdeLink => &IDE_LINK,
-        Page::Checks | Page::NetClasses | Page::RuleSets | Page::Pending => &PLAIN,
+        Page::Checks | Page::NetClasses | Page::RuleSets | Page::Pending | Page::EyeDiagram => {
+            &PLAIN
+        }
     }
 }
 

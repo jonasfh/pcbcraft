@@ -3,8 +3,9 @@
 //! Context: issue #1421 (SIM-3-01) approves a sixth main tab named Analyze, placed after Layout; the
 //! simulation epic is #1360. The left aside lists the analyses in groups (Checks, Signal integrity,
 //! Power integrity, Protocols, Instruments, Rules), the centre shows the page of the picked entry,
-//! and the right aside is that page's Properties. The eleven pages are Scope, Checks, Net classes,
-//! Rule sets, PDN impedance, Reflections and levels, RF, Antenna, Firmware, Hardware link and IDE link.
+//! and the right aside is that page's Properties. The twelve pages are Scope, Checks, Net classes,
+//! Rule sets, PDN impedance, Reflections and levels, Eye diagram, RF, Antenna, Firmware, Hardware
+//! link and IDE link.
 //!
 //! Local rules: this module holds view state only and draws nothing it cannot back. The Checks page
 //! reads the design's findings; Rule sets and Net classes edit its rules. Every other page draws its
@@ -18,6 +19,7 @@
 //! - crates/ui-egui/src/analyze/checks.rs (the Checks page)
 //! - crates/ui-egui/src/analyze/net_classes.rs (the Net classes page; add and remove)
 //! - crates/ui-egui/src/analyze/pending.rs (the pages with no data source yet)
+//! - crates/ui-egui/src/analyze/eye_diagram.rs (the Eye diagram page)
 //! - crates/ui-egui/src/analyze/probes.rs (the Probes card of the Scope page)
 //! - crates/ui-egui/src/analyze/rules.rs (the Rule sets page and the board areas)
 //! - crates/ui-egui/src/ui_kit/rows.rs (`list_row`)
@@ -31,12 +33,13 @@ use crate::theme;
 use crate::ui_kit::button::{Size, ghost_button, primary_button, secondary_button};
 
 mod checks;
+mod eye_diagram;
 pub(crate) mod net_classes;
 mod pending;
 mod probes;
 mod rules;
 
-/// The eleven pages of the tab, plus the one plain page shared by entries that have no page yet.
+/// The twelve pages of the tab, plus the plain page shared by entries that have no page yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Page {
     /// Oscilloscope view with channels, trigger, decoders and measurements.
@@ -63,6 +66,8 @@ pub(crate) enum Page {
     IdeLink,
     /// An entry the list names that has no page yet.
     Pending,
+    /// Folded eye with a teaching mask.
+    EyeDiagram,
 }
 
 /// One row of the left aside.
@@ -224,6 +229,7 @@ impl Entry {
             Entry::NetClasses => Page::NetClasses,
             Entry::RuleSets => Page::RuleSets,
             Entry::Reflections => Page::Reflections,
+            Entry::EyeDiagram => Page::EyeDiagram,
             Entry::PdnImpedance | Entry::LoadStep => Page::Pdn,
             Entry::Uart | Entry::Spi | Entry::I2c | Entry::Can | Entry::Scope => Page::Scope,
             Entry::Firmware => Page::Firmware,
@@ -235,7 +241,6 @@ impl Entry {
             | Entry::ImpedanceTargets
             | Entry::ReturnPath
             | Entry::Crosstalk
-            | Entry::EyeDiagram
             | Entry::Rails => Page::Pending,
         }
     }
@@ -254,6 +259,8 @@ pub(crate) struct State {
     pub(crate) shown: Option<finding_set::Row>,
     /// Index of the picked class on the Net classes page.
     pub(crate) class: usize,
+    /// Eye diagram fields and the last estimate.
+    pub(crate) eye: eye_diagram::EyeState,
     /// Plain sentence after a remove when nets went back to the project rules.
     pub(crate) class_notice: Option<String>,
     /// Revision when `class_notice` was set; cleared when the revision moves.
@@ -268,6 +275,7 @@ impl Default for State {
             severity: 0,
             shown: None,
             class: 0,
+            eye: eye_diagram::EyeState::default(),
             class_notice: None,
             class_notice_revision: None,
         }
@@ -552,6 +560,7 @@ impl App {
                         Page::Checks => self.analyze_checks_center(ui),
                         Page::NetClasses => self.analyze_classes_center(ui),
                         Page::RuleSets => self.analyze_rule_sets_center(ui),
+                        Page::EyeDiagram => self.analyze_eye_center(ui),
                         page => {
                             if page == Page::Scope {
                                 self.analyze_probes_card(ui);
@@ -573,6 +582,7 @@ impl App {
                     Page::Checks => self.analyze_checks_properties(ui),
                     Page::NetClasses => self.analyze_classes_properties(ui),
                     Page::RuleSets => self.analyze_rule_sets_properties(ui),
+                    Page::EyeDiagram => self.analyze_eye_properties(ui),
                     page => self.analyze_pending_properties(ui, page),
                 }
             });
