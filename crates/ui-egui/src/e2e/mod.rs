@@ -23,6 +23,7 @@ mod browser_limits;
 mod builds;
 mod capture_sheet;
 mod checks;
+mod cloud;
 mod collab;
 mod common_pins;
 mod compare;

@@ -2095,6 +2095,7 @@ impl App {
             Ok(_) => {
                 let _ = pcbcraft_engine::recovery::remove(dir, id);
                 self.saved_revision = None;
+                self.cloud_document_replaced();
                 self.needs_fit = true;
                 self.refresh();
                 self.message = format!(
@@ -2107,6 +2108,12 @@ impl App {
         }
         self.recovery_offer = pcbcraft_engine::recovery::orphans(dir);
         self.recovery_open = !self.recovery_offer.is_empty();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn recover_orphan_snapshot(&mut self, dir: &std::path::Path, id: &str) {
+        self.recovery_dir = Some(dir.to_path_buf());
+        self.recover_entry(dir, id);
     }
 
     /// Builder: set the open path, record the saved revision, reload assistant state.
@@ -2654,7 +2661,7 @@ impl App {
             presence_bar: presence_bar::new_presence_bar(),
             cloud: cloud::CloudFiles::new(),
             cloud_sent: HashMap::new(),
-            share: craft_ui::share::ShareDialog::new(),
+            share: craft_ui::share::ShareDialog::new().with_labels(cloud::share_labels()),
             cloud_save_window: false,
             cloud_browse: false,
             design_uid: 1,
@@ -3022,6 +3029,9 @@ impl App {
             self.message = browser::refusal();
             return false;
         }
+        if name == "save" && self.read_only_share_needs_copy() {
+            return false;
+        }
         let result = pcbcraft_mcp::call_tool(&self.session, name, &args);
         let success = result.get("isError").and_then(Value::as_bool) != Some(true);
         self.message = if success {
@@ -3048,6 +3058,7 @@ impl App {
             self.saved_revision = Some(self.revision);
         }
         if success && (name == "open" || name == "new_design" || name == "sample_design") {
+            self.cloud_document_replaced();
             self.assistant_design_opened(name);
             self.needs_fit = true;
         }
@@ -3822,9 +3833,7 @@ impl App {
                 self.tool_call("redo", json!({}));
             }
             KeyAction::Save => {
-                if !self.webfs_save() {
-                    self.tool_call("save", json!({"path": self.path}));
-                }
+                self.save_or_ask();
             }
             KeyAction::CommandPalette => {
                 self.command_open = !self.command_open;
@@ -4158,11 +4167,9 @@ impl App {
                         self.help_menu(ui);
                     }
                     // Inside the menu row: the bar is one row high, so anything below it is clipped.
-                    if self.presence_bar.shared() {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            presence_bar::show_presence(ui, &mut self.presence_bar);
-                        });
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.cloud_title_bar(ui);
+                    });
                 });
             });
     }
@@ -4586,6 +4593,22 @@ impl App {
                 self.save_or_ask();
                 ui.close();
             }
+            if self.share.available()
+                && self.cloud_share_document_id().is_some()
+                && Self::menubar_row(
+                    ui,
+                    muted,
+                    &t!("menu.file.share"),
+                    "",
+                    &t!("menu.file.share.tip"),
+                    true,
+                    "",
+                )
+                .clicked()
+            {
+                self.open_share_dialog();
+                ui.close();
+            }
             if Self::menubar_row(
                 ui,
                 muted,
@@ -4597,9 +4620,7 @@ impl App {
             )
             .clicked()
             {
-                if !self.webfs_save() {
-                    self.open_dialog(file_dialogs::Mode::SaveAs, None, None, vec![]);
-                }
+                self.save_as_or_ask();
                 ui.close();
             }
             if Self::menubar_row(
@@ -9053,6 +9074,7 @@ impl App {
         cloud::pump(self, &ctx);
         cloud::conflict_modal(self, &ctx);
         cloud::save_window(self, &ctx);
+        self.share_frame(&ctx);
         self.file_shortcuts(&ctx);
         self.shortcuts(&ctx);
         if self.compare_open {
