@@ -20,7 +20,7 @@
 //! - Guess a driver for an unmapped part.
 
 use pcbcraft_doc::Project;
-use pcbcraft_doc::firmware_design::{DEFAULT_DESIGN_FILE, apply_assignment_fix_to_text};
+use pcbcraft_doc::firmware_design::DEFAULT_DESIGN_FILE;
 use serde_json::{Value, json};
 
 const MAX_TEXT_BYTES: usize = 1_048_576;
@@ -140,26 +140,23 @@ pub fn pin_map_assignment_relocate(p: &mut Project, params: &Value) -> Result<Va
     if from_pin.len() > 32 || function.len() > 64 {
         return Err("pin must be 1 to 32 bytes and function 1 to 64 bytes".to_string());
     }
-    let (_, to_pin) = pcbcraft_plugin::relocate_assignment(p, from_pin, function)?;
+    let fixed = pcbcraft_plugin::relocate_assignment(p, from_pin, function)?;
+    if fixed.text.len() > 262_144 {
+        return Err("firmware design exceeds the embedded file size limit".into());
+    }
     let name = p
         .meta
         .get("firmware_design_file")
         .map(String::as_str)
         .unwrap_or(DEFAULT_DESIGN_FILE);
-    let files = &mut p.files;
-    let existing = files
-        .iter()
+    let file = p
+        .files
+        .iter_mut()
         .find(|f| f.name == name)
         .ok_or_else(|| format!("firmware design file {name} is missing"))?;
-    let original = existing.data.clone();
-    let text = apply_assignment_fix_to_text(&original, from_pin, function, to_pin.as_deref())?;
-    if text.len() > 262_144 {
-        return Err("firmware design exceeds the embedded file size limit".into());
-    }
-    if let Some(existing) = files.iter_mut().find(|f| f.name == name) {
-        existing.data = text;
-        existing.encoding = String::new();
-    }
+    file.data = fixed.text;
+    file.encoding = String::new();
+    let to_pin = fixed.to_pin;
     let mut result = json!({
         "pin": from_pin,
         "function": function,
@@ -173,3 +170,4 @@ pub fn pin_map_assignment_relocate(p: &mut Project, params: &Value) -> Result<Va
 }
 
 pub use pcbcraft_plugin::pin_map_detail::{PinDetail, PinDetailRow, pin_map_detail};
+pub use pcbcraft_plugin::{PinRowState, pin_row_state};

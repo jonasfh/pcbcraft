@@ -1,6 +1,7 @@
 //! Firmware target mapping stored beside the schematic: MCU link, pin roles, sensors.
 use crate::{Component, EmbeddedFile, Project};
 use serde::{Deserialize, Serialize};
+use toml_edit::{DocumentMut, Item, Table, Value};
 
 use pcbcraft_library::mcu_record::{McuRecord, parse_mcu_record};
 
@@ -107,173 +108,153 @@ pub fn write_firmware_design(design: &FirmwareDesign) -> Result<String, String> 
     toml::to_string(design).map_err(|e| e.to_string())
 }
 
-fn quoted_value(line: &str) -> Option<&str> {
-    let after_eq = line.split_once('=')?.1.trim();
-    if !after_eq.starts_with('"') || !after_eq.ends_with('"') || after_eq.len() < 2 {
-        return None;
+/// What a fix does with the chosen assignment row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssignmentFix<'a> {
+    /// Move the row onto this pin.
+    Move(&'a str),
+    /// Drop the row; the function stays on the row that sits on `keep`.
+    Drop { keep: &'a str },
+}
+
+fn text_of<'a>(table: &'a Table, key: &str) -> Option<&'a str> {
+    table.get(key).and_then(Item::as_str)
+}
+
+/// Replace one string value and keep the spacing and comment around it.
+fn set_text(table: &mut Table, key: &str, new: &str) {
+    if let Some(value) = table.get_mut(key).and_then(Item::as_value_mut) {
+        let decor = value.decor().clone();
+        *value = Value::from(new);
+        *value.decor_mut() = decor;
     }
-    Some(&after_eq[1..after_eq.len() - 1])
 }
 
-fn line_byte_starts(text: &str) -> Vec<usize> {
-    let mut starts = vec![0];
-    for (index, ch) in text.char_indices() {
-        if ch == '\n' {
-            starts.push(index + ch.len_utf8());
-        }
-    }
-    starts
-}
-
-fn is_table_header_line(line: &str) -> bool {
-    let trimmed = line.trim();
-    if trimmed.is_empty() || !trimmed.starts_with('[') {
-        return false;
-    }
-    let header_part = trimmed
-        .split_once('#')
-        .map(|(before, _)| before.trim())
-        .unwrap_or(trimmed);
-    header_part.ends_with(']')
-        && header_part
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || "[]_-".contains(ch))
-}
-
-fn table_header_starts(text: &str) -> Vec<usize> {
-    line_byte_starts(text)
-        .into_iter()
-        .filter(|&offset| {
-            let line = text[offset..].lines().next().unwrap_or("");
-            is_table_header_line(line)
-        })
-        .collect()
-}
-
-fn assignment_blocks(text: &str) -> Vec<(usize, usize)> {
-    let header_starts = table_header_starts(text);
-    text.match_indices("[[assignment]]")
-        .map(|(start, _)| {
-            let end = header_starts
-                .iter()
-                .copied()
-                .find(|&header_start| header_start > start)
-                .unwrap_or(text.len());
-            (start, end)
-        })
-        .collect()
-}
-
-fn block_matches_assignment(block: &str, pin: &str, function: &str) -> bool {
-    let mut got_pin = false;
-    let mut got_function = false;
-    for line in block.lines() {
-        let trimmed = line.trim();
-        if let Some(value) = trimmed
-            .strip_prefix("pin = ")
-            .and_then(|_| quoted_value(trimmed))
-            && value == pin
-        {
-            got_pin = true;
-        }
-        if let Some(value) = trimmed
-            .strip_prefix("function = ")
-            .and_then(|_| quoted_value(trimmed))
-            && value == function
-        {
-            got_function = true;
-        }
-    }
-    got_pin && got_function
-}
-
-fn remap_pin_fields_in_file(text: &str, from_pin: &str, to_pin: &str) -> String {
-    let mut lines = Vec::new();
-    for line in text.lines() {
-        let trimmed = line.trim();
-        let rewritten = if let Some((key, _)) = trimmed.split_once('=') {
-            let key = key.trim();
-            if (key == "tx" || key == "rx" || key == "cs")
-                && quoted_value(trimmed) == Some(from_pin)
-            {
-                format!("{key} = \"{to_pin}\"")
-            } else {
-                line.to_string()
+/// Point the serial, gyro and flash references that belong to `function` at `to`.
+///
+/// A serial pin belongs to the port's TX or RX function. A chip select belongs
+/// to a function on its bus, or to the only assignment there was on the pin.
+fn retarget(doc: &mut DocumentMut, from: &str, to: &str, function: &str, shared: bool) {
+    if let Some(ports) = doc.get_mut("serial").and_then(Item::as_array_of_tables_mut) {
+        for port in ports.iter_mut() {
+            let name = text_of(port, "function").unwrap_or("").to_owned();
+            for (key, suffix) in [("tx", "_TX"), ("rx", "_RX")] {
+                if text_of(port, key) == Some(from) && function == format!("{name}{suffix}") {
+                    set_text(port, key, to);
+                }
             }
-        } else {
-            line.to_string()
-        };
-        lines.push(rewritten);
+        }
     }
-    let mut joined = lines.join("\n");
-    if text.ends_with('\n') {
-        joined.push('\n');
+    for list in ["gyro", "flash"] {
+        if let Some(parts) = doc.get_mut(list).and_then(Item::as_array_of_tables_mut) {
+            for part in parts.iter_mut() {
+                let bus = format!("{}_", text_of(part, "spi").unwrap_or(""));
+                if text_of(part, "cs") == Some(from) && (!shared || function.starts_with(&bus)) {
+                    set_text(part, "cs", to);
+                }
+            }
+        }
     }
-    joined
 }
 
-fn rewrite_assignment_pin_line(block: &str, to_pin: &str) -> String {
-    let suffix = &block[block.trim_end().len()..];
-    let body = block.trim_end();
-    let mut out = String::new();
-    for line in body.lines() {
-        let trimmed = line.trim();
-        let rewritten = if trimmed.starts_with("pin = ") {
-            format!("pin = \"{to_pin}\"")
-        } else {
-            line.to_string()
-        };
-        if !out.is_empty() {
-            out.push('\n');
-        }
-        out.push_str(&rewritten);
+/// Remove one assignment table, handing the comments above it to what follows.
+fn drop_assignment(doc: &mut DocumentMut, index: usize) {
+    let Some(rows) = doc
+        .get_mut("assignment")
+        .and_then(Item::as_array_of_tables_mut)
+    else {
+        return;
+    };
+    let Some(row) = rows.get(index) else {
+        return;
+    };
+    let position = row.position();
+    let above = row
+        .decor()
+        .prefix()
+        .and_then(|p| p.as_str())
+        .unwrap_or("")
+        .to_owned();
+    rows.remove(index);
+    if !above.contains('#') {
+        return;
     }
-    out.push_str(suffix);
-    out
+    let mut following: Vec<&mut Table> = Vec::new();
+    for (_, item) in doc.as_table_mut().iter_mut() {
+        match item {
+            Item::Table(table) => following.push(table),
+            Item::ArrayOfTables(tables) => following.extend(tables.iter_mut()),
+            _ => {}
+        }
+    }
+    let next = following
+        .into_iter()
+        .filter(|t| t.position() > position)
+        .min_by_key(|t| t.position());
+    if let Some(table) = next {
+        let own = table
+            .decor()
+            .prefix()
+            .and_then(|p| p.as_str())
+            .unwrap_or("\n")
+            .to_owned();
+        table.decor_mut().set_prefix(format!("{above}{own}"));
+    } else {
+        let tail = doc.trailing().as_str().unwrap_or("").to_owned();
+        doc.set_trailing(format!("{above}{tail}"));
+    }
 }
 
 /// Patch an embedded firmware design file after an assignment fix.
 ///
 /// # Rules
-/// - When `to_pin` is set, rewrites the last matching assignment block and mapping tables.
-/// - When `to_pin` is absent, drops the last matching assignment block.
-/// - Comments and table order outside the edited block stay intact.
+/// - Acts on the last `[[assignment]]` with this pin and function.
+/// - Moves only the serial, gyro and flash references that belong to the function.
+/// - Comments, table order, spacing and line endings elsewhere stay as written.
 pub fn apply_assignment_fix_to_text(
     original: &str,
     from_pin: &str,
     function: &str,
-    to_pin: Option<&str>,
+    fix: AssignmentFix<'_>,
 ) -> Result<String, String> {
-    let spans = assignment_blocks(original);
-    let mut match_idx = None;
-    for (i, (start, end)) in spans.iter().enumerate() {
-        let block = &original[*start..*end];
-        if block_matches_assignment(block, from_pin, function) {
-            match_idx = Some(i);
+    let crlf = original.contains("\r\n");
+    let mut doc: DocumentMut = original
+        .replace("\r\n", "\n")
+        .parse()
+        .map_err(|e: toml_edit::TomlError| e.to_string())?;
+    let rows = doc
+        .get_mut("assignment")
+        .and_then(Item::as_array_of_tables_mut)
+        .ok_or_else(|| "write the assignments as [[assignment]] tables".to_string())?;
+    let index = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| {
+            text_of(r, "pin") == Some(from_pin) && text_of(r, "function") == Some(function)
+        })
+        .map(|(i, _)| i)
+        .last()
+        .ok_or_else(|| format!("no assignment for {function} on {from_pin}"))?;
+    let shared = rows
+        .iter()
+        .enumerate()
+        .any(|(i, r)| i != index && text_of(r, "pin") == Some(from_pin));
+    let to = match fix {
+        AssignmentFix::Move(to) => {
+            if let Some(row) = rows.get_mut(index) {
+                set_text(row, "pin", to);
+            }
+            to
         }
-    }
-    let Some(idx) = match_idx else {
-        return Err(format!("no assignment for {function} on {from_pin}"));
-    };
-    let (start, end) = spans[idx];
-    let block = &original[start..end];
-    let mut text = if let Some(to) = to_pin {
-        let new_block = rewrite_assignment_pin_line(block, to);
-        let mut patched = String::new();
-        patched.push_str(&original[..start]);
-        patched.push_str(&new_block);
-        patched.push_str(&original[end..]);
-        remap_pin_fields_in_file(&patched, from_pin, to)
-    } else {
-        let mut patched = String::new();
-        patched.push_str(&original[..start]);
-        patched.push_str(original[end..].trim_start_matches('\n'));
-        patched
-    };
-    if text.ends_with('\n') {
-        while text.contains("\n\n\n") {
-            text = text.replace("\n\n\n", "\n\n");
+        AssignmentFix::Drop { keep } => {
+            drop_assignment(&mut doc, index);
+            keep
         }
+    };
+    retarget(&mut doc, from_pin, to, function, shared);
+    let mut text = doc.to_string();
+    if crlf {
+        text = text.replace('\n', "\r\n");
     }
     parse_firmware_design(&text)?;
     Ok(text)
@@ -365,7 +346,12 @@ mcu_record = "stm32f405-fixture.mcu.toml"
             "# board pin map\n\n{MINIMAL_BOARD}[[assignment]]\npin = \"PA5\"\nfunction = \"USART1_TX\"\n\n[[assignment]]\npin = \"PA5\"\nfunction = \"USART1_TX\"\n"
         );
         let original = original.as_str();
-        let patched = apply_assignment_fix_to_text(original, "PA5", "USART1_TX", None)?;
+        let patched = apply_assignment_fix_to_text(
+            original,
+            "PA5",
+            "USART1_TX",
+            AssignmentFix::Drop { keep: "PA5" },
+        )?;
         assert!(
             patched.starts_with("# board pin map"),
             "the comment should stay"
@@ -384,7 +370,12 @@ mcu_record = "stm32f405-fixture.mcu.toml"
             "# keep me\nunmapped = [\"UNKNOWN_PART\"]\n\n{MINIMAL_BOARD}[[assignment]]\npin = \"PA6\"\nfunction = \"USART1_TX\"\n\n[[serial]]\nport = 0\ntx = \"PA6\"\nrx = \"PA10\"\nfunction = \"USART1\"\n"
         );
         let original = original.as_str();
-        let patched = apply_assignment_fix_to_text(original, "PA6", "USART1_TX", Some("PA9"))?;
+        let patched = apply_assignment_fix_to_text(
+            original,
+            "PA6",
+            "USART1_TX",
+            AssignmentFix::Move("PA9"),
+        )?;
         assert!(patched.contains("# keep me"), "the comment should stay");
         assert!(
             patched.contains("pin = \"PA9\""),
@@ -404,7 +395,12 @@ mcu_record = "stm32f405-fixture.mcu.toml"
         let orig_tail = &original[original
             .find(gyro_marker)
             .ok_or("fixture needs gyro table")?..];
-        let patched = apply_assignment_fix_to_text(original, "PB15", "SPI2_MOSI", Some("PA8"))?;
+        let patched = apply_assignment_fix_to_text(
+            original,
+            "PB15",
+            "SPI2_MOSI",
+            AssignmentFix::Move("PA8"),
+        )?;
         let patch_tail = &patched[patched
             .find(gyro_marker)
             .ok_or("patched design should keep gyro table")?..];
@@ -425,7 +421,12 @@ mcu_record = "stm32f405-fixture.mcu.toml"
         let orig_tail = &original[original
             .find(serial_marker)
             .ok_or("fixture needs serial table with comment")?..];
-        let patched = apply_assignment_fix_to_text(original, "PB15", "SPI2_MOSI", Some("PA8"))?;
+        let patched = apply_assignment_fix_to_text(
+            original,
+            "PB15",
+            "SPI2_MOSI",
+            AssignmentFix::Move("PA8"),
+        )?;
         let patch_tail = &patched[patched
             .find(serial_marker)
             .ok_or("patched design should keep serial table")?..];
@@ -436,6 +437,47 @@ mcu_record = "stm32f405-fixture.mcu.toml"
         assert!(
             patched.contains("pin = \"PA8\""),
             "the assignment pin should update"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_move_keeps_comments_crlf_and_other_wiring_on_the_pin() -> Result<(), String> {
+        let original = format!(
+            "{MINIMAL_BOARD}[[assignment]]\npin = \"PA6\"\nfunction = \"GPIO\"\n\n[[assignment]]\n  pin='PA6' # uart\n  function = \"USART1_TX\"\n\n[[ gyro ]]\ndriver = \"BMI270\"\nspi = \"SPI1\"\ncs = \"PA6\" # select\n\n[[serial]]\nport = 0\n  tx = \"PA6\" # GPS\nrx = \"PA10\"\nfunction = \"USART1\"\n"
+        )
+        .replace('\n', "\r\n");
+        let patched = apply_assignment_fix_to_text(
+            &original,
+            "PA6",
+            "USART1_TX",
+            AssignmentFix::Move("PA9"),
+        )?;
+        let expected = original
+            .replace("pin='PA6' # uart", "pin=\"PA9\" # uart")
+            .replace("tx = \"PA6\" # GPS", "tx = \"PA9\" # GPS");
+        assert_eq!(patched, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn dropping_a_row_keeps_the_comments_around_it() -> Result<(), String> {
+        let original = format!(
+            "{MINIMAL_BOARD}[[assignment]]\npin = \"PA9\"\nfunction = \"USART1_TX\"\n\n# spare row\n[[assignment]]\npin = \"PA5\"\nfunction = \"USART1_TX\"\n\n# gyro wiring\n[[ gyro ]]\ndriver = \"BMI270\"\nspi = \"SPI1\"\ncs = \"PA4\"\n\n[[serial]]\nport = 0\ntx = \"PA5\"\nrx = \"PA10\"\nfunction = \"USART1\"\n# end of file\n"
+        );
+        let patched = apply_assignment_fix_to_text(
+            &original,
+            "PA5",
+            "USART1_TX",
+            AssignmentFix::Drop { keep: "PA9" },
+        )?;
+        assert_eq!(patched.matches("[[assignment]]").count(), 1, "{patched}");
+        for kept in ["# spare row", "# gyro wiring", "[[ gyro ]]", "# end of file"] {
+            assert!(patched.contains(kept), "{kept} is lost: {patched}");
+        }
+        assert!(
+            patched.contains("tx = \"PA9\""),
+            "serial follows the kept row: {patched}"
         );
         Ok(())
     }

@@ -21,85 +21,45 @@ use crate::ui_kit::{
     section::section,
 };
 use pcbcraft_doc::Component;
-use pcbcraft_doc::firmware_design::load_firmware_context;
-use pcbcraft_engine::pin_map_detail;
-use serde_json::Value;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RowStatus {
-    Ok,
-    Conflict,
-    Invalid,
-}
+use pcbcraft_doc::firmware_design::{FirmwareContext, load_firmware_context};
+use pcbcraft_engine::{PinRowState, pin_map_detail, pin_row_state};
+use std::collections::BTreeSet;
 
 struct DisplayRow {
     pin: String,
     function: String,
     net: String,
-    status: RowStatus,
-    status_text: String,
+    state: PinRowState,
 }
 
-fn message_mentions_pin(message: &str, pin: &str) -> bool {
-    message
-        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-        .any(|token| token == pin)
-}
-
-fn row_status(
-    checks: &Value,
-    mcu_id: pcbcraft_doc::Id,
-    pin: &str,
-    function: &str,
-) -> (RowStatus, String) {
-    let Some(list) = checks.get("peripheral").and_then(Value::as_array) else {
-        return (RowStatus::Ok, t!("props.mcu_pins.status_ok"));
-    };
-    for finding in list {
-        let code = finding.get("code").and_then(Value::as_str).unwrap_or("");
-        let message = finding.get("message").and_then(Value::as_str).unwrap_or("");
-        let objects = finding
-            .get("objects")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_u64).collect::<Vec<_>>())
-            .unwrap_or_default();
-        if !objects.contains(&mcu_id) {
-            continue;
-        }
-        if !message_mentions_pin(message, pin) {
-            continue;
-        }
-        match code {
-            "peripheral_invalid_function" if message.contains(function) => {
-                return (RowStatus::Invalid, t!("props.mcu_pins.status_invalid"));
+/// Problems to fix: every bad row, and each doubled function once.
+fn problem_count(rows: &[DisplayRow]) -> usize {
+    let mut doubled = BTreeSet::new();
+    let mut bad = 0;
+    for row in rows {
+        match row.state {
+            PinRowState::Ok => {}
+            PinRowState::Conflict | PinRowState::ConflictKeep => {
+                doubled.insert(row.function.as_str());
             }
-            "peripheral_instance_conflict" => {
-                return (RowStatus::Conflict, t!("props.mcu_pins.status_conflict"));
-            }
-            _ => {}
+            PinRowState::UnknownPin | PinRowState::Invalid => bad += 1,
         }
     }
-    (RowStatus::Ok, t!("props.mcu_pins.status_ok"))
+    bad + doubled.len()
 }
 
-fn conflict_count(rows: &[DisplayRow]) -> usize {
-    rows.iter().filter(|r| r.status != RowStatus::Ok).count()
-}
-
-fn build_rows(app: &App, mcu_id: pcbcraft_doc::Id) -> Result<Vec<DisplayRow>, String> {
+fn build_rows(app: &App, ctx: &FirmwareContext) -> Result<Vec<DisplayRow>, String> {
     let detail = pin_map_detail(&app.project)?;
-    let mut rows = Vec::new();
-    for row in detail.rows {
-        let (status, status_text) = row_status(&app.checks, mcu_id, &row.pin, &row.function);
-        rows.push(DisplayRow {
+    Ok(detail
+        .rows
+        .into_iter()
+        .map(|row| DisplayRow {
+            state: pin_row_state(&ctx.mcu, &ctx.design, &row.pin, &row.function),
             pin: row.pin,
             function: row.function,
             net: row.net,
-            status,
-            status_text,
-        });
-    }
-    Ok(rows)
+        })
+        .collect())
 }
 
 /// Pin, function, net and status for the firmware MCU, plus conflict header and fix.
@@ -108,11 +68,11 @@ pub(crate) fn mcu_pin_functions_section(app: &mut App, ui: &mut egui::Ui, c: &Co
         Ok(ctx) if ctx.mcu_component.id == c.id => ctx,
         _ => return,
     };
-    let rows = match build_rows(app, ctx.mcu_component.id) {
+    let rows = match build_rows(app, &ctx) {
         Ok(rows) => rows,
         Err(_) => return,
     };
-    let conflicts = conflict_count(&rows);
+    let conflicts = problem_count(&rows);
     let t = theme::tokens(ui.ctx());
     section(
         ui,
@@ -150,19 +110,36 @@ pub(crate) fn mcu_pin_functions_section(app: &mut App, ui: &mut egui::Ui, c: &Co
                             row.net.clone()
                         };
                         ui.label(fonts::text(Role::Body, &net).color(t.text));
-                        let (kind, tip) = match row.status {
-                            RowStatus::Ok => {
-                                (BadgeKind::Success, t!("props.mcu_pins.status_ok.tip"))
-                            }
-                            RowStatus::Invalid => {
-                                (BadgeKind::Warning, t!("props.mcu_pins.status_invalid.tip"))
-                            }
-                            RowStatus::Conflict => {
-                                (BadgeKind::Warning, t!("props.mcu_pins.status_conflict.tip"))
-                            }
+                        let (kind, status, tip) = match row.state {
+                            PinRowState::Ok => (
+                                BadgeKind::Success,
+                                t!("props.mcu_pins.status_ok"),
+                                t!("props.mcu_pins.status_ok.tip"),
+                            ),
+                            PinRowState::UnknownPin => (
+                                BadgeKind::Warning,
+                                t!("props.mcu_pins.status_unknown_pin"),
+                                t!("props.mcu_pins.status_unknown_pin.tip"),
+                            ),
+                            PinRowState::Invalid => (
+                                BadgeKind::Warning,
+                                t!("props.mcu_pins.status_invalid"),
+                                t!("props.mcu_pins.status_invalid.tip"),
+                            ),
+                            PinRowState::Conflict => (
+                                BadgeKind::Warning,
+                                t!("props.mcu_pins.status_conflict"),
+                                t!("props.mcu_pins.status_conflict.tip"),
+                            ),
+                            PinRowState::ConflictKeep => (
+                                BadgeKind::Warning,
+                                t!("props.mcu_pins.status_conflict"),
+                                t!("props.mcu_pins.status_keep.tip"),
+                            ),
                         };
-                        chip::badge(ui, &row.status_text, kind, &tip);
-                        let needs_fix = row.status != RowStatus::Ok;
+                        chip::badge(ui, &status, kind, &tip);
+                        let needs_fix =
+                            !matches!(row.state, PinRowState::Ok | PinRowState::ConflictKeep);
                         if secondary_button(
                             ui,
                             None,

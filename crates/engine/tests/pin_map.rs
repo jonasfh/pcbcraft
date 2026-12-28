@@ -204,5 +204,17 @@ fn pinmap_relocate_clears_a_duplicate_usart_tx_assignment() -> Result<(), String
             .any(|f| f.code == "peripheral_instance_conflict"),
         "instance conflict should clear after relocate"
     );
+    let text = &session
+        .project
+        .files
+        .iter()
+        .find(|f| f.name == "firmware-design.toml")
+        .ok_or("the design file is missing")?
+        .data;
+    assert_eq!(
+        text.matches("function = \"USART1_TX\"").count(),
+        1,
+        "exactly one USART1_TX row remains: {text}"
+    );
     Ok(())
 }

@@ -261,13 +261,64 @@ fn a_newcomer_drops_a_duplicate_pin_function_with_fix() -> Result<(), String> {
         paints_text(&ctx, &mut app, &t!("props.mcu_pins.conflicts", count = 2))?,
         "Properties shows the conflict count"
     );
-    authoring::tests::tap(&ctx, &mut app, &t!("props.mcu_pins.fix"))?;
+    tap_properties_fix(&ctx, &mut app, "PA5", &t!("props.mcu_pins.fix"))?;
     for _ in 0..6 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert!(
         !has_peripheral_code(&app, "peripheral_instance_conflict"),
         "the conflict is gone after the fix"
+    );
+    assert_eq!(
+        design_text(&shared)?
+            .matches("function = \"USART1_TX\"")
+            .count(),
+        1,
+        "exactly one USART1_TX row remains"
+    );
+    Ok(())
+}
+
+fn design_text(shared: &pcbcraft_mcp::SharedSession) -> Result<String, String> {
+    shared
+        .lock()
+        .map_err(|_| "the session is busy".to_string())?
+        .project
+        .files
+        .iter()
+        .find(|f| f.name == "firmware-design.toml")
+        .map(|f| f.data.clone())
+        .ok_or_else(|| "the firmware design file is missing".to_string())
+}
+
+#[test]
+fn a_newcomer_moves_an_invalid_function_with_fix() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    shared
+        .lock()
+        .map_err(|_| "the session is busy".to_string())?
+        .project = invalid_usart_on_pa6_project()?;
+    {
+        let mut s = shared
+            .lock()
+            .map_err(|_| "the session is busy".to_string())?;
+        s.revision += 1;
+    }
+    app.refresh();
+    let ctx = egui::Context::default();
+    select_firmware_mcu(&mut app, &shared)?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    tap_properties_fix(&ctx, &mut app, "PA6", &t!("props.mcu_pins.fix"))?;
+    for _ in 0..6 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        design_text(&shared)?.contains("pin = \"PA9\"\nfunction = \"USART1_TX\""),
+        "USART1_TX moved to PA9: {}",
+        app.message
     );
     Ok(())
 }

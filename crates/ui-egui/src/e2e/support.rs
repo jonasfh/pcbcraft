@@ -629,6 +629,37 @@ pub(crate) fn tap_properties(ctx: &egui::Context, app: &mut App, id: &str) -> Re
     tap_at(ctx, app, pos)
 }
 
+/// Press the Fix button on the same line as the Properties text `row`.
+pub(crate) fn tap_properties_fix(
+    ctx: &egui::Context,
+    app: &mut App,
+    row: &str,
+    fix: &str,
+) -> Result<(), String> {
+    let _tall = TallScope::enter();
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let centres = |word: &str| -> Vec<egui::Pos2> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(t) if t.galley.text() == word => {
+                    let c = t.pos + t.galley.size() / 2.0;
+                    (c.x > PROPERTIES_LEFT && shape.clip_rect.contains(c)).then_some(c)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let buttons = centres(fix);
+    let at = centres(row)
+        .into_iter()
+        .find_map(|r| buttons.iter().copied().find(|b| (b.y - r.y).abs() < 8.0))
+        .ok_or_else(|| format!("no {fix} button beside {row}"))?;
+    tap_at(ctx, app, at)
+}
+
 /// Press choice `slot` (counting from 0) of the `count`-choice segmented
 /// control named `group`.
 /// A segmented control is one radio group on the accessibility tree, so the
