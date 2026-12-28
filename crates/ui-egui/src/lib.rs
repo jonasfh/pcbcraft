@@ -9179,31 +9179,16 @@ impl eframe::App for App {
             storage.remove_string("recovery");
             self.browser_recovery_forget = false;
         }
-        if self.browser
-            && let Ok(session) = self.session.lock()
-        {
-            store_recovery(storage, &session.project);
+        if self.browser {
+            let outcome = self
+                .session
+                .lock()
+                .ok()
+                .map(|session| browser_recovery::store_recovery(storage, &session.project));
+            if let Some(outcome) = outcome {
+                browser_recovery::note_recovery_store_outcome(self, outcome);
+            }
         }
-    }
-}
-
-/// Write the open project into the browser's page storage under the key `recovery`.
-///
-/// The browser keeps no files, so this copy is how a reload brings the work back: the
-/// web entry point reads the same key before it builds the first session. A project over
-/// the size limit is not stored and the earlier copy stays.
-///
-/// # Rules
-/// - Called from `App::save` for the browser build only; the desktop build uses the
-///   recovery folder instead.
-///
-/// # Dependencies
-/// - apps/pcbcraft-web/src/main.rs (`opening_session` reads the key back)
-pub(crate) fn store_recovery(storage: &mut dyn eframe::Storage, project: &pcbcraft_doc::Project) {
-    if let Ok(text) = serde_json::to_string(project)
-        && text.len() <= pcbcraft_io_limit()
-    {
-        storage.set_string("recovery", text);
     }
 }
 
