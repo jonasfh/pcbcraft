@@ -26,6 +26,15 @@ pub struct VendorLinks {
     pub shape_representation: u32,
 }
 
+/// Board assembly anchors used when placing a vendor body on the export.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoardAssemblyContext {
+    pub product_definition: u32,
+    pub shape_representation: u32,
+    pub axis: u32,
+    pub reference: u32,
+}
+
 /// Parse the DATA section of an AP214 exchange file.
 pub fn parse_exchange(text: &str) -> Result<Exchange, String> {
     if text.len() > MAX_EXCHANGE_BYTES {
@@ -310,19 +319,18 @@ pub fn append_body(
 /// board shape representation items.
 pub fn write_occurrence(
     doc: &mut impl StepWriter,
-    board_product_definition: u32,
-    board_shape_representation: u32,
+    board: &BoardAssemblyContext,
     links: &VendorLinks,
     matrix: &[f64; 16],
     part_name: &str,
-    board_axis: u32,
-    board_reference: u32,
 ) -> Result<u32, String> {
     let safe = part_name.replace('\'', "''");
     let board_placement = placement_from_matrix(doc, matrix)?;
     let global_origin = doc.point((0.0, 0.0, 0.0))?;
     let vendor_origin = doc.add(&format!(
-        "AXIS2_PLACEMENT_3D('',#{global_origin},#{board_axis},#{board_reference})"
+        "AXIS2_PLACEMENT_3D('',#{global_origin},#{axis},#{reference})",
+        axis = board.axis,
+        reference = board.reference
     ))?;
     let vendor_shape_body = doc
         .entity_body(links.shape_representation)
@@ -336,11 +344,13 @@ pub fn write_occurrence(
     ))?;
     let vendor_shape = links.shape_representation;
     let relation = doc.add(&format!(
-        "(REPRESENTATION_RELATIONSHIP('','',#{vendor_shape},#{board_shape_representation}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{transform}) SHAPE_REPRESENTATION_RELATIONSHIP())"
+        "(REPRESENTATION_RELATIONSHIP('','',#{vendor_shape},#{board_rep}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{transform}) SHAPE_REPRESENTATION_RELATIONSHIP())",
+        board_rep = board.shape_representation
     ))?;
     let occurrence = doc.add(&format!(
-        "NEXT_ASSEMBLY_USAGE_OCCURRENCE('{safe}','','',#{board_product_definition},#{},'{safe}')",
-        links.product_definition
+        "NEXT_ASSEMBLY_USAGE_OCCURRENCE('{safe}','','',#{board_def},#{vendor_def},'{safe}')",
+        board_def = board.product_definition,
+        vendor_def = links.product_definition
     ))?;
     let occurrence_shape = doc.add(&format!("PRODUCT_DEFINITION_SHAPE('','',#{occurrence})"))?;
     doc.add(&format!(
@@ -486,7 +496,8 @@ fn normalize(v: [f64; 3]) -> (f64, f64, f64) {
 /// Minimal STEP writer surface used by [`append_body`] and [`write_occurrence`].
 ///
 /// # Implementations
-/// - crates/io/src/lib.rs `impl StepWriter for StepDoc`.
+/// - crates/io/src/lib.rs (`StepDoc`)
+/// - crates/io/src/step_merge.rs (`RecordingWriter`, tests only)
 pub trait StepWriter {
     fn next_id(&self) -> u32;
     fn add(&mut self, body: &str) -> Result<u32, String>;
@@ -573,7 +584,13 @@ mod tests {
         let matrix = [
             1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
         ];
-        let result = write_occurrence(&mut doc, 4, 5, &links, &matrix, "R2", 6, 7);
+        let board = BoardAssemblyContext {
+            product_definition: 4,
+            shape_representation: 5,
+            axis: 6,
+            reference: 7,
+        };
+        let result = write_occurrence(&mut doc, &board, &links, &matrix, "R2");
         assert!(result.is_err(), "missing item list must fail");
         let joined = doc
             .lines
@@ -594,6 +611,7 @@ mod tests {
         next: u32,
     }
 
+    /// Contract: crates/io/src/step_merge.rs
     impl StepWriter for RecordingWriter {
         fn next_id(&self) -> u32 {
             self.next

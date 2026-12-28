@@ -2205,6 +2205,20 @@ const STEP_MAX_RING: usize = 32;
 
 type Coords = (f64, f64, f64);
 
+struct PrismEdgeShare<'a> {
+    cache: &'a mut HashMap<(u32, u32), u32>,
+    use_count: &'a mut HashMap<u32, i32>,
+}
+
+struct PrismEdgeSegment {
+    v_from: u32,
+    v_to: u32,
+    p_from: u32,
+    p_to: u32,
+    c_from: Coords,
+    c_to: Coords,
+}
+
 struct StepDoc {
     lines: Vec<String>,
     next: u32,
@@ -2333,21 +2347,23 @@ impl StepDoc {
     /// Add one oriented edge, sharing geometry with the opposite face when possible.
     fn shared_oriented_edge(
         &mut self,
-        edge_cache: &mut HashMap<(u32, u32), u32>,
-        edge_use: &mut HashMap<u32, i32>,
-        v_from: u32,
-        v_to: u32,
-        p_from: u32,
-        p_to: u32,
-        c_from: Coords,
-        c_to: Coords,
+        share: &mut PrismEdgeShare<'_>,
+        segment: PrismEdgeSegment,
     ) -> Result<u32, String> {
+        let PrismEdgeSegment {
+            v_from,
+            v_to,
+            p_from,
+            p_to,
+            c_from,
+            c_to,
+        } = segment;
         let key = if v_from < v_to {
             (v_from, v_to)
         } else {
             (v_to, v_from)
         };
-        let edge = if let Some(&id) = edge_cache.get(&key) {
+        let edge = if let Some(&id) = share.cache.get(&key) {
             id
         } else {
             let (v_lo, v_hi, p_lo, c_lo, c_hi) = if v_from < v_to {
@@ -2356,12 +2372,12 @@ impl StepDoc {
                 (v_to, v_from, p_to, c_to, c_from)
             };
             let id = self.edge_curve_between(v_lo, v_hi, p_lo, c_lo, c_hi)?;
-            edge_cache.insert(key, id);
+            share.cache.insert(key, id);
             id
         };
         let forward = v_from == key.0 && v_to == key.1;
         let oriented = self.oriented_edge(edge, forward)?;
-        *edge_use.entry(edge).or_insert(0) += if forward { 1 } else { -1 };
+        *share.use_count.entry(edge).or_insert(0) += if forward { 1 } else { -1 };
         Ok(oriented)
     }
     fn advanced_face_from_loop(
@@ -2423,6 +2439,10 @@ impl StepDoc {
         }
         let mut edge_cache: HashMap<(u32, u32), u32> = HashMap::new();
         let mut edge_use: HashMap<u32, i32> = HashMap::new();
+        let mut share = PrismEdgeShare {
+            cache: &mut edge_cache,
+            use_count: &mut edge_use,
+        };
         let mut faces = Vec::new();
         for index in 0..count {
             let next = (index + 1) % count;
@@ -2447,44 +2467,48 @@ impl StepDoc {
             let c_tj = (b.x, b.y, z1);
             let oriented = [
                 self.shared_oriented_edge(
-                    &mut edge_cache,
-                    &mut edge_use,
-                    bi,
-                    bj,
-                    bottom_pt[index],
-                    bottom_pt[next],
-                    c_bi,
-                    c_bj,
+                    &mut share,
+                    PrismEdgeSegment {
+                        v_from: bi,
+                        v_to: bj,
+                        p_from: bottom_pt[index],
+                        p_to: bottom_pt[next],
+                        c_from: c_bi,
+                        c_to: c_bj,
+                    },
                 )?,
                 self.shared_oriented_edge(
-                    &mut edge_cache,
-                    &mut edge_use,
-                    bj,
-                    tj,
-                    bottom_pt[next],
-                    top_pt[next],
-                    c_bj,
-                    c_tj,
+                    &mut share,
+                    PrismEdgeSegment {
+                        v_from: bj,
+                        v_to: tj,
+                        p_from: bottom_pt[next],
+                        p_to: top_pt[next],
+                        c_from: c_bj,
+                        c_to: c_tj,
+                    },
                 )?,
                 self.shared_oriented_edge(
-                    &mut edge_cache,
-                    &mut edge_use,
-                    tj,
-                    ti,
-                    top_pt[next],
-                    top_pt[index],
-                    c_tj,
-                    c_ti,
+                    &mut share,
+                    PrismEdgeSegment {
+                        v_from: tj,
+                        v_to: ti,
+                        p_from: top_pt[next],
+                        p_to: top_pt[index],
+                        c_from: c_tj,
+                        c_to: c_ti,
+                    },
                 )?,
                 self.shared_oriented_edge(
-                    &mut edge_cache,
-                    &mut edge_use,
-                    ti,
-                    bi,
-                    top_pt[index],
-                    bottom_pt[index],
-                    c_ti,
-                    c_bi,
+                    &mut share,
+                    PrismEdgeSegment {
+                        v_from: ti,
+                        v_to: bi,
+                        p_from: top_pt[index],
+                        p_to: bottom_pt[index],
+                        c_from: c_ti,
+                        c_to: c_bi,
+                    },
                 )?,
             ];
             faces.push(self.advanced_face_from_loop(
@@ -2494,51 +2518,50 @@ impl StepDoc {
                 (ux, uy, 0.0),
             )?);
         }
-        let bottom_walk: Vec<usize> = (0..count).rev().collect();
+        let bottom_first = count - 1;
         let mut bottom_oriented = Vec::with_capacity(count);
-        for walk in 0..count {
-            let i = bottom_walk[walk];
-            let j = bottom_walk[(walk + 1) % count];
+        for i in (0..count).rev() {
+            let j = if i == 0 { count - 1 } else { i - 1 };
             let c_i = (ring[i].x, ring[i].y, z0);
             let c_j = (ring[j].x, ring[j].y, z0);
             bottom_oriented.push(self.shared_oriented_edge(
-                &mut edge_cache,
-                &mut edge_use,
-                bottom_v[i],
-                bottom_v[j],
-                bottom_pt[i],
-                bottom_pt[j],
-                c_i,
-                c_j,
+                &mut share,
+                PrismEdgeSegment {
+                    v_from: bottom_v[i],
+                    v_to: bottom_v[j],
+                    p_from: bottom_pt[i],
+                    p_to: bottom_pt[j],
+                    c_from: c_i,
+                    c_to: c_j,
+                },
             )?);
         }
         faces.push(self.advanced_face_from_loop(
             &bottom_oriented,
-            bottom_pt[bottom_walk[0]],
+            bottom_pt[bottom_first],
             (0.0, 0.0, -1.0),
             (1.0, 0.0, 0.0),
         )?);
-        let top_walk: Vec<usize> = (0..count).collect();
         let mut top_oriented = Vec::with_capacity(count);
-        for walk in 0..count {
-            let i = top_walk[walk];
-            let j = top_walk[(walk + 1) % count];
+        for i in 0..count {
+            let j = (i + 1) % count;
             let c_i = (ring[i].x, ring[i].y, z1);
             let c_j = (ring[j].x, ring[j].y, z1);
             top_oriented.push(self.shared_oriented_edge(
-                &mut edge_cache,
-                &mut edge_use,
-                top_v[i],
-                top_v[j],
-                top_pt[i],
-                top_pt[j],
-                c_i,
-                c_j,
+                &mut share,
+                PrismEdgeSegment {
+                    v_from: top_v[i],
+                    v_to: top_v[j],
+                    p_from: top_pt[i],
+                    p_to: top_pt[j],
+                    c_from: c_i,
+                    c_to: c_j,
+                },
             )?);
         }
         faces.push(self.advanced_face_from_loop(
             &top_oriented,
-            top_pt[top_walk[0]],
+            top_pt[0],
             (0.0, 0.0, 1.0),
             (1.0, 0.0, 0.0),
         )?);
@@ -2763,15 +2786,18 @@ pub fn step_board_with_models(
                             );
                             match step_merge::append_body(&mut doc, exchange, &body.name) {
                                 Ok(links) => {
+                                    let board_assembly = step_merge::BoardAssemblyContext {
+                                        product_definition: board_product_definition,
+                                        shape_representation: shape,
+                                        axis,
+                                        reference,
+                                    };
                                     match step_merge::write_occurrence(
                                         &mut doc,
-                                        board_product_definition,
-                                        shape,
+                                        &board_assembly,
                                         &links,
                                         &matrix,
                                         &body.name,
-                                        axis,
-                                        reference,
                                     ) {
                                         Ok(board_placement) => {
                                             items.push(board_placement);
@@ -11391,8 +11417,8 @@ mod tests {
     }
 
     fn assert_close3(label: &str, got: [f64; 3], want: [f64; 3]) -> Result<(), String> {
-        for index in 0..3 {
-            if (got[index] - want[index]).abs() > 1e-3 {
+        for (value, target) in got.iter().zip(want.iter()) {
+            if (value - target).abs() > 1e-3 {
                 return Err(format!("{label}: got {:?} want {:?}", got, want));
             }
         }
