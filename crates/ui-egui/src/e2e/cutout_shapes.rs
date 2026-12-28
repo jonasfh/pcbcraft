@@ -68,7 +68,7 @@ fn a_newcomer_cuts_every_box_shape_with_two_clicks() -> Result<(), String> {
                 app.message
             );
             assert!(
-                !cut.contains(Point::new(25.0, 12.0)),
+                !cut.contains(Point::new(25.0, 18.0)),
                 "the notch of the L should stay open: {}",
                 app.message
             );
@@ -200,8 +200,12 @@ fn a_newcomer_resizes_a_circle_cutout_by_its_rim_handle() -> Result<(), String> 
     app.tool = Tool::Select;
     app.select(Some(id));
     frame(&ctx, &mut app, vec![], Modifiers::NONE);
-    let from = screen_of(&app, Point::new(centre.x + radius, centre.y));
-    let to = screen_of(&app, Point::new(centre.x + radius + 3.0, centre.y));
+    let grow_to = crate::canvas::snap(Point::new(centre.x + radius + 3.0, centre.y));
+    let from = screen_of(
+        &app,
+        crate::canvas::snap(Point::new(centre.x + radius, centre.y)),
+    );
+    let to = screen_of(&app, grow_to);
     drag(&ctx, &mut app, from, to, Modifiers::NONE);
     let new_radius = app
         .project
@@ -212,9 +216,10 @@ fn a_newcomer_resizes_a_circle_cutout_by_its_rim_handle() -> Result<(), String> 
         .as_circle()
         .ok_or("a round cut")?
         .1;
-    if (new_radius - (radius + 3.0)).abs() > 0.02 {
+    let want = centre.distance(grow_to);
+    if (new_radius - want).abs() > 0.02 {
         return Err(format!(
-            "the rim handle should grow the radius by about 3 mm, not to {new_radius}"
+            "the rim handle should grow the radius to about {want} mm, not to {new_radius}"
         ));
     }
     Ok(())
@@ -234,14 +239,19 @@ fn a_newcomer_straightens_a_bent_cutout_side_from_properties() -> Result<(), Str
     let to = screen_of(&app, Point::new(34.0, 16.0));
     drag(&ctx, &mut app, from, to, Modifiers::NONE);
     let right_side_index = 1;
-    let (_, arcs) = app.project.board.cutouts.first().ok_or("a cut")?.edges();
-    assert!(
-        arcs.get(right_side_index).copied().flatten().is_some(),
-        "dragging the right side should bend that segment: {}",
-        app.message
-    );
-    let right_side = screen_of(&app, Point::new(30.0, 16.0));
-    click(&ctx, &mut app, right_side, Modifiers::NONE);
+    let mid = {
+        let (_, arcs) = app.project.board.cutouts.first().ok_or("a cut")?.edges();
+        arcs.get(right_side_index)
+            .copied()
+            .flatten()
+            .ok_or_else(|| {
+                format!(
+                    "dragging the right side should bend that segment: {}",
+                    app.message
+                )
+            })?
+    };
+    click(&ctx, &mut app, screen_of(&app, mid), Modifiers::NONE);
     frame(&ctx, &mut app, vec![], Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, "Straighten side")?;
     frame(&ctx, &mut app, vec![], Modifiers::NONE);
