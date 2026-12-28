@@ -18,6 +18,7 @@ use super::*;
 use crate::library_builtin;
 use crate::library_dock_series::SeriesRow;
 use crate::library_workspace::Active;
+use crate::targets::TapLink;
 use pcbcraft_library::passive_series::PassiveKind;
 use pcbcraft_library::sources::PartResult;
 use pcbcraft_library::timing_generator::TimingKind;
@@ -792,7 +793,7 @@ impl App {
         self.dock_library_notices(ui);
         ui.add_space(6.0);
         if ui
-            .link(t!("library.browser.browse_component_libraries"))
+            .tap_link(t!("library.browser.browse_component_libraries"))
             .on_hover_text(t!("library.browser.browse_component_libraries.tip"))
             .clicked()
         {
