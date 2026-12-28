@@ -430,9 +430,15 @@ fn a_newcomer_finds_a_covered_track_listed_under_its_net_in_the_layers_tree() ->
         .width;
     let track_label = format!("Track {width:.2} mm");
     assert!(
-        paints_text(&ctx, &mut app, &track_label)?,
+        // The row sits below the fold now that the tree has more rows above it.
+        paints_text_tall(&ctx, &mut app, &track_label)?,
         "the covered track stays listed under its net without a tree search"
     );
+    // Start the stack over: the tall screen above moved the canvas.
+    app.select(None);
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    }
     click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
     click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
     assert_eq!(app.selected, Some(track), "{}", app.message);
