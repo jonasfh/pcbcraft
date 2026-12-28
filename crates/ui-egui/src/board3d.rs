@@ -361,7 +361,7 @@ impl View3d {
                 selected: None,
                 ss: 1,
             },
-            picture_band_threads_for_colour_tests(),
+            None,
         ))
     }
 
@@ -720,17 +720,6 @@ fn project_picture_colours(project: &Project) -> (bool, [u8; 3], [u8; 3]) {
         project_colour(project, "mask_colour", raster::MASK_SRGB),
         project_colour(project, "silk_colour", raster::SILK_SRGB),
     )
-}
-
-/// Thread cap for colour tests; ignores the process environment.
-#[cfg(test)]
-fn picture_band_threads_for_colour_tests() -> Option<usize> {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        return picture_band_threads_from_env(None);
-    }
-    #[cfg(target_arch = "wasm32")]
-    None
 }
 
 /// Software render for one tab picture frame with an explicit worker cap.
@@ -1199,15 +1188,19 @@ mod tests {
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
     fn picture_band_threads_honours_the_env_lookup() {
+        let avail = std::thread::available_parallelism()
+            .map(|p| p.get())
+            .unwrap_or(1);
+        let want = 3usize.min(avail);
         assert_eq!(
             super::picture_band_threads_with_env(|| Some("3".into())),
-            Some(3)
+            Some(want)
         );
         assert_eq!(super::picture_band_threads_with_env(|| None), None);
         let _env_guard = super::PictureBandThreadsEnvOverride::enter(Some("3"));
         assert_eq!(
             super::picture_band_threads(),
-            Some(3),
+            Some(want),
             "picture_band_threads must read the same lookup as picture()"
         );
     }
@@ -1239,12 +1232,13 @@ mod tests {
         };
         let ctx = egui::Context::default();
         let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(200.0, 150.0));
-        let probe = raster::ParallelRenderProbeSlot::with_witness();
+        let want = 3usize.min(avail);
+        let probe = raster::ParallelRenderProbeSlot::probe_only();
         let _probe_guard = super::TabPictureRenderProbeGuard::enter(probe.clone());
         let _tex = super::picture(&mut view, &ctx, rect, &env, false).ok_or("no picture")?;
         assert_eq!(
             raster::test_last_band_threads(),
-            Some(Some(3)),
+            Some(Some(want)),
             "picture() must forward PCBCRAFT_3D_THREADS into raster::render"
         );
         let snap = probe.snapshot()?;

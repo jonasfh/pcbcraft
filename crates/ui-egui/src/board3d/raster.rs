@@ -505,6 +505,19 @@ impl RenderProbeSlot {
                     ..ParallelRenderProbe::default()
                 },
             ))),
+            witness: None,
+        }
+    }
+
+    #[cfg(test)]
+    fn for_cap_with_witness(cap: usize) -> Self {
+        Self {
+            probe: Some(std::sync::Arc::new(std::sync::Mutex::new(
+                ParallelRenderProbe {
+                    thread_cap: cap,
+                    ..ParallelRenderProbe::default()
+                },
+            ))),
             witness: Some(std::sync::Arc::new(ConcurrencyWitness::new())),
         }
     }
@@ -516,6 +529,16 @@ impl RenderProbeSlot {
                 ParallelRenderProbe::default(),
             ))),
             witness: Some(std::sync::Arc::new(ConcurrencyWitness::new())),
+        }
+    }
+
+    #[cfg(test)]
+    fn probe_only() -> Self {
+        Self {
+            probe: Some(std::sync::Arc::new(std::sync::Mutex::new(
+                ParallelRenderProbe::default(),
+            ))),
+            witness: None,
         }
     }
 
@@ -1181,8 +1204,16 @@ impl ParallelRenderProbeSlot {
         Self(RenderProbeSlot::for_cap(cap))
     }
 
+    pub(crate) fn for_cap_with_witness(cap: usize) -> Self {
+        Self(RenderProbeSlot::for_cap_with_witness(cap))
+    }
+
     pub(crate) fn with_witness() -> Self {
         Self(RenderProbeSlot::with_witness())
+    }
+
+    pub(crate) fn probe_only() -> Self {
+        Self(RenderProbeSlot::probe_only())
     }
 
     pub(crate) fn snapshot(&self) -> Result<ParallelRenderProbe, String> {
@@ -1698,7 +1729,7 @@ mod mark_tests {
         let ss = 2usize;
         let (sh, sw) = (h * ss, w * ss);
         let expected_bands = depth_band_schedule(sh, sw, Some(cap)).1;
-        let probe = RenderProbeSlot::for_cap(cap);
+        let probe = RenderProbeSlot::for_cap_with_witness(cap);
         let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
         let basis = View3d::default().basis();
         let look = Look {
