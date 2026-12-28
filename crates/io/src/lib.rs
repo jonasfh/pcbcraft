@@ -2695,10 +2695,14 @@ pub fn step_board_with_models(
     p: &Project,
     loader: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<StepExport, String> {
-    p.validate()?;
+    let mut for_validate = p.clone();
+    if let Some(outline) = for_validate.board.outline.as_mut() {
+        *outline = prepare_ring(outline);
+    }
+    for_validate.validate()?;
     let depth = p.board.thickness;
     let outline: Vec<Point> = match &p.board.outline {
-        Some(o) if o.len() >= 3 => o.clone(),
+        Some(o) if o.len() >= 3 => prepare_ring(o),
         _ => vec![
             Point::new(0.0, 0.0),
             Point::new(p.board.width, 0.0),
@@ -11342,15 +11346,7 @@ mod tests {
         id: u32,
     ) -> Result<Vec<u32>, String> {
         let body = map.get(&id).ok_or("shape representation missing")?;
-        let open = body
-            .find(",(")
-            .ok_or("shape representation items are missing")?;
-        let close = body[open + 2..]
-            .find(')')
-            .ok_or("shape representation items are missing")?
-            + open
-            + 2;
-        Ok(step_entity_refs(&body[open + 1..close]))
+        crate::step_merge::shape_representation_item_ids(body)
     }
 
     fn step_advanced_face_normal(

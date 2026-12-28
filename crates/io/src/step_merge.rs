@@ -437,6 +437,12 @@ fn append_shape_representation_item(body: &str, item: u32) -> Result<String, Str
     Ok(format!("{before}{inside}{after}"))
 }
 
+/// Each `#id` in the first items list of a shape representation record body.
+pub(crate) fn shape_representation_item_ids(body: &str) -> Result<Vec<u32>, String> {
+    let (open_paren, close_paren) = shape_representation_items_span(body)?;
+    top_level_entity_refs(&body[open_paren + 1..close_paren])
+}
+
 fn shape_representation_items_span(body: &str) -> Result<(usize, usize), String> {
     const HEADS: &[&str] = &[
         "ADVANCED_BREP_SHAPE_REPRESENTATION(",
@@ -845,7 +851,6 @@ mod tests {
         Ok(())
     }
 
-    #[derive(Default)]
     struct RecordingWriter {
         lines: Vec<(u32, String)>,
         next: u32,
