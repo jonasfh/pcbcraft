@@ -1550,3 +1550,65 @@ fn a_newcomer_at_the_minimum_window_size_clicks_every_3d_angle_preset_without_ov
     }
     Ok(())
 }
+
+#[test]
+fn a_newcomer_on_a_narrow_window_toggles_silk_from_the_show_menu() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Board3d);
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let size = egui::Vec2::new(320.0, 900.0);
+    let mut click = |name: &str| -> Result<(), String> {
+        let none = egui::Modifiers::NONE;
+        for _ in 0..3 {
+            super::support::frame_at(&ctx, &mut app, size, vec![], none);
+        }
+        let out = super::support::frame_at(&ctx, &mut app, size, vec![], none);
+        let bounds = out
+            .platform_output
+            .accesskit_update
+            .and_then(|update| {
+                update
+                    .nodes
+                    .into_iter()
+                    .find(|(_, node)| node.label() == Some(name))
+                    .and_then(|(_, node)| node.bounds())
+            })
+            .ok_or_else(|| format!("{name} should be on the narrow screen"))?;
+        assert!(
+            bounds.x1 <= f64::from(size.x),
+            "{name} should be inside the narrow window"
+        );
+        let at = egui::pos2(
+            ((bounds.x0 + bounds.x1) / 2.0) as f32,
+            ((bounds.y0 + bounds.y1) / 2.0) as f32,
+        );
+        super::support::frame_at(
+            &ctx,
+            &mut app,
+            size,
+            vec![egui::Event::PointerMoved(at)],
+            none,
+        );
+        for pressed in [true, false] {
+            let press = egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: none,
+            };
+            super::support::frame_at(&ctx, &mut app, size, vec![press], none);
+        }
+        Ok(())
+    };
+    click("Show")?;
+    click("Silk")?;
+    assert!(
+        !app.view3d.show_silk,
+        "the menu switches the silk layer off"
+    );
+    Ok(())
+}

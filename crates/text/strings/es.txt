@@ -530,6 +530,7 @@ board.board3d.view_top_angle.tip = Superior. Mirar la placa desde arriba.
 board.board3d.view_bottom_angle.tip = Inferior. Mirar la placa desde abajo.
 board.board3d.view_front_angle.tip = Frontal. Mirar la placa de frente, a la altura de los ojos.
 board.board3d.show_layers = Mostrar
+board.board3d.show_layers.tip = Elegir las capas que muestra la vista 3D.
 board.board3d.show_parts = Componentes
 board.board3d.show_parts.tip = Mostrar u ocultar los cuerpos de los componentes en la vista 3D.
 board.board3d.show_silk = Serigrafía

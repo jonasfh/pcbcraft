@@ -244,7 +244,13 @@ pub fn segmented_styled(
     } else {
         ui.max_rect().width()
     };
-    let icons_only = panel_width < ICON_ONLY_BREAK && items.iter().all(|s| s.icon.is_some());
+    // A content sized track also drops to icons when its labels would not fit.
+    let too_wide = || {
+        let labelled = widths(ui, items, usize::MAX, false, panel_width, 0.0);
+        labelled.iter().sum::<f32>() + 2.0 * TRACK_PADDING > panel_width
+    };
+    let icons_only = items.iter().all(|s| s.icon.is_some())
+        && (panel_width < ICON_ONLY_BREAK || (!style.full_width && too_wide()));
     let total = if style.full_width {
         ui.available_width()
     } else {

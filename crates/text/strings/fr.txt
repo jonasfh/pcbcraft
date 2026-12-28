@@ -1769,6 +1769,7 @@ board.board3d.view_top_angle.tip = Dessus. Regarder la carte de face.
 board.board3d.view_bottom_angle.tip = Dessous. Regarder la carte par en dessous.
 board.board3d.view_front_angle.tip = Face. Regarder la carte de niveau depuis le bord avant.
 board.board3d.show_layers = Afficher
+board.board3d.show_layers.tip = Choisir les couches affichées dans la vue 3D.
 board.board3d.show_parts = Composants
 board.board3d.show_parts.tip = Afficher ou masquer les corps des composants en 3D.
 board.board3d.show_silk = Sérigraphie

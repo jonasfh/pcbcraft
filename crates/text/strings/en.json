@@ -503,6 +503,7 @@
   "board.board3d.view_bottom_angle.tip": "Bottom. Look straight up from under the board.",
   "board.board3d.view_front_angle.tip": "Front. Look level at the board from the front edge.",
   "board.board3d.show_layers": "Show",
+  "board.board3d.show_layers.tip": "Choose which layers the 3D view shows.",
   "board.board3d.show_parts": "Parts",
   "board.board3d.show_parts.tip": "Show or hide component bodies in the 3D view.",
   "board.board3d.show_silk": "Silk",
