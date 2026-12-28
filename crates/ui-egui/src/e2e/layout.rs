@@ -321,9 +321,6 @@ fn spill_line(text: &str, end: f32) -> String {
 const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Findings sheet: \"40\" ends at 327",
     "Analyze dock: \"Cursors\" ends at 352",
-    "PlotFiles dock: \"Load a folder of plot files to\" ends at 370",
-    "PlotFiles dock: \"Load\" ends at 340",
-    "PlotFiles dock: \"middle-drag: pan · scroll: zoo\" ends at 436",
     "Compare dialog: \"Legend: green tint means added\" ends at 340",
     "Compare dialog: \"Stop comparing\" ends at 359",
     "Rules and checks dialog: \"Show\" ends at 346",
