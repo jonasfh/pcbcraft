@@ -459,9 +459,9 @@ fn board(s: &mut Session) -> Result<Vec<u64>, Error> {
         })
         .collect();
     for (id, x, y) in [
-        (fps[0], 5.0, 20.0),
-        (fps[1], 50.0, 5.0),
-        (fps[2], 50.0, 35.0),
+        (fps[1], 14.0, 14.0),
+        (fps[2], 14.0, 28.0),
+        (fps[0], 44.0, 21.0),
     ] {
         s.execute(
             "footprint.move",
