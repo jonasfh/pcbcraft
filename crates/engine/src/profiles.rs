@@ -211,6 +211,30 @@ fn pair_leg_matches_net(leg: &str, net_name: &str) -> bool {
     false
 }
 
+enum PairOverrideApply {
+    Skip,
+    Run,
+}
+
+/// With `nets_override`, skip a pair row when it is out of scope or only one leg is
+/// selected. Run when both legs are in scope, or several nets are selected but the
+/// pair cannot be resolved (so apply returns a leg error instead of a silent partial).
+fn pair_override_apply(leg_a: &str, leg_b: &str, names: &[String]) -> PairOverrideApply {
+    let touches_a = names
+        .iter()
+        .any(|n| n == leg_a || pair_leg_matches_net(leg_a, n));
+    let touches_b = names
+        .iter()
+        .any(|n| n == leg_b || pair_leg_matches_net(leg_b, n));
+    if !touches_a && !touches_b {
+        return PairOverrideApply::Skip;
+    }
+    if (touches_a ^ touches_b) && names.len() == 1 {
+        return PairOverrideApply::Skip;
+    }
+    PairOverrideApply::Run
+}
+
 fn bus_skew_budget_ps(doc: &InterfaceProfileDocument) -> Option<f64> {
     doc.bus
         .as_ref()
@@ -667,13 +691,10 @@ pub fn profile_apply(
         }
         for pair in &doc.pair {
             if let Some(names) = override_slice {
-                if !names
-                    .iter()
-                    .any(|n| n == &pair.net_p || pair_leg_matches_net(&pair.net_p, n))
-                    || !names
-                        .iter()
-                        .any(|n| n == &pair.net_n || pair_leg_matches_net(&pair.net_n, n))
-                {
+                if matches!(
+                    pair_override_apply(&pair.net_p, &pair.net_n, names),
+                    PairOverrideApply::Skip
+                ) {
                     continue;
                 }
             }
@@ -744,13 +765,10 @@ pub fn profile_apply(
         }
         for rule in &doc.pair_rule {
             if let Some(names) = override_slice {
-                if !names
-                    .iter()
-                    .any(|n| n == &rule.net_a || pair_leg_matches_net(&rule.net_a, n))
-                    || !names
-                        .iter()
-                        .any(|n| n == &rule.net_b || pair_leg_matches_net(&rule.net_b, n))
-                {
+                if matches!(
+                    pair_override_apply(&rule.net_a, &rule.net_b, names),
+                    PairOverrideApply::Skip
+                ) {
                     continue;
                 }
             }
