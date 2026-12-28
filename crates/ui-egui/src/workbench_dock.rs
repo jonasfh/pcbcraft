@@ -127,7 +127,7 @@ struct Viewer<'a> {
 }
 
 fn set_main_tab_bars_hidden(dock: &mut DockState<Doc>, hidden: bool) {
-    for (_, node) in dock.iter_main_surface_nodes_mut() {
+    for node in dock.main_surface_mut().iter_mut() {
         node.set_tab_bar_hidden(hidden);
     }
 }
