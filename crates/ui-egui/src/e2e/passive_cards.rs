@@ -150,17 +150,21 @@ fn a_newcomer_opens_the_resistor_form_after_the_inductor_when_both_match_generat
         "textinput:Keyword or part number",
         "generator",
     )?;
+    let ranked = waits_until(&ctx, &mut app, |app| {
+        app.dock.requests_sent > 0 && app.dock.applied == app.dock.requests_sent
+    });
+    assert!(ranked, "the dock finished reading after the search");
     settle(&ctx, &mut app);
     tap_id(&ctx, &mut app, "button:Inductor generator")?;
     settle(&ctx, &mut app);
     assert!(
-        paints_text_tall(&ctx, &mut app, "Pin 1 goes to pad 1")?,
+        scrolled_to_left(&ctx, &mut app, "Pin 1 goes to pad 1")?,
         "the inductor form is open"
     );
     tap_id(&ctx, &mut app, "button:Resistor generator")?;
     settle(&ctx, &mut app);
     assert!(
-        paints_text_tall(&ctx, &mut app, "Makes RES-0603-10K-10, 10 kohm")?,
+        scrolled_to_left(&ctx, &mut app, "Makes RES-0603-10K-10, 10 kohm")?,
         "the resistor form appears after switching from the inductor"
     );
     Ok(())
