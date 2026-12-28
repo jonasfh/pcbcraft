@@ -1407,6 +1407,7 @@ mod mark_tests {
     use pcbcraft_doc::Project;
     use pcbcraft_io::{MeshLayers, PartKind, board_mesh};
 
+    #[derive(Clone, Copy)]
     struct DepthCullCamera {
         sw: usize,
         sh: usize,
