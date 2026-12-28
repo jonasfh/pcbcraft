@@ -114,7 +114,7 @@ fn a_newcomer_hides_every_layer_and_no_silkscreen_stays_on_the_board() -> Result
         lv::set_group_stored(hidden, path, false);
         lv::set_sub_stored(hidden, path, lv::SubLayer::Silk, false);
     }
-    for inner in 1..=(n as usize).saturating_sub(2) {
+    for inner in 1..=n.saturating_sub(2) {
         let path = format!("inner:{inner}");
         lv::set_group_stored(hidden, &path, false);
         lv::set_sub_stored(hidden, &path, lv::SubLayer::Silk, false);
