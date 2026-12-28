@@ -701,6 +701,29 @@ fn a_newcomer_places_a_pic_microcontroller_from_the_builtin_catalog() -> Result<
 }
 
 #[test]
+fn a_newcomer_places_the_other_built_in_parts_from_their_cards() -> Result<(), String> {
+    for (mpn, row_id) in [
+        ("AP2112K-3.3", "button:AP#K-#.#, Diodes Incorporated"),
+        ("LM1117-3.3", "button:LM#-#.#, Texas Instruments"),
+        ("PIC12F675", "button:PIC#F#, Microchip"),
+    ] {
+        let (ctx, mut app) = builtin_part_open(Tab::Library, mpn, row_id)?;
+        let before = app.project.components.len();
+        tap_id(&ctx, &mut app, "button:Place on schematic")?;
+        settle(&ctx, &mut app);
+        assert_eq!(
+            app.project.components.len(),
+            before + 1,
+            "{mpn} is placed: {}",
+            app.message
+        );
+        let placed = app.project.components.last().ok_or("a part was placed")?;
+        assert_eq!(placed.value, mpn, "the part carries the maker part number");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_opens_the_socket_strip_series_and_chooses_a_lead_code() -> Result<(), String> {
     let (ctx, mut app) = series_open("button:SSW series, Samtec")?;
     assert!(
