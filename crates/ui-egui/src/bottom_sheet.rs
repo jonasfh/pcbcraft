@@ -388,7 +388,7 @@ impl App {
                 ui.available_width(),
                 crate::ui_kit::rows::FINDING_COMPACT_HEIGHT,
             ),
-            egui::Sense::click(),
+            egui::Sense::hover(),
         );
         if let Some(act) =
             crate::ui_kit::menu::context(&area_response, "finding", || Self::finding_menu(&row))
@@ -456,12 +456,13 @@ impl App {
             egui::pos2((dot_rect.right() + gap).min(chip_left), words.top()),
             egui::pos2(chip_left, words.bottom()),
         );
-        // The message opens the finding on click but stays out of the tab order,
-        // so Tab moves along the row (Show, Hide, Mute) without jumping back left.
+        // Pointer users open the finding from the message; keyboard users use Show.
+        // The click target stays out of AccessKit so Tab follows Show, Hide, Mute only.
         let message_response = ui.allocate_rect(message_rect, egui::Sense::click());
-        message_response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Label, true, row.message.clone())
-        });
+        ui.ctx()
+            .accesskit_node_builder(message_response.id, |node| {
+                node.set_hidden();
+            });
         let ink = ui.style().visuals.text_color();
         let mut job = egui::text::LayoutJob::simple_singleline(
             row.message.clone(),
