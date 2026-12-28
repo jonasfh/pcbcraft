@@ -37,7 +37,7 @@ It runs the bounded annealing polish over the unlocked parts. The polish tries s
 - The work is bounded by a move count, never by time: `moves` is 1 to 20000 (default 50 per unlocked part, at least 500), at most 500 unlocked parts, and no clock is read. The random generator is seeded (`seed`, default 0), so the same board and seed give the same result.
 - The result lists the parts that moved (`moved`: `footprint`, `reference`, `x`, `y`, `turns`), their `count`, how many parts were `unlocked`, the wire length before and after in millimetres, and a plain `message`.
 - It refuses with a plain sentence, and writes nothing and adds no undo step, when no part can move, when nothing would improve, or when the result would add a rule error (the checks are run before and after).
-- Wire already routed is not moved with the parts. Arrange is meant for a board before routing, and a routed board may refuse with the new-error sentence.
+- Tracks joined to a moved part follow its pads, as after any other move. Arrange measures and checks the board before they follow, so it is meant for a board before routing, and a routed board may refuse with the new-error sentence.
 
 ## rules.decoupling_set and the decoupling checks
 
@@ -110,9 +110,9 @@ Tracks and vias joined to a pad follow it when its part is moved, dragged, nudge
 Mounting holes, cut-outs, assembly marks, net ties, datums, text, drawn shapes and dimensions are dragged the same way as parts, and each drag is one undo step. Schematic net labels, ports and junctions use the same nudge and drag path. Moving a whole schematic wire or a board track body is still done by its ends or by moving the part the copper follows. A copper pour or a keepout covers an area, so click it first and then drag; a drag on one that is not picked draws a selection box. A part that is a single pad moves once it is selected. A locked item stays and the status line says why. Shapes on user drawn layers that have no object id cannot be picked.
 
 - Only the run that reaches a moved pad is laid again, with 45 degree bends and around other nets. Copper between parts that moved the same way keeps its shape.
-- A via inside a pad moves with the pad. A surface pad that changes side gets a via in the pad.
+- A via inside a pad moves with the pad. A surface pad that changes side gets a via beside the pad, never in it, so it can be a rivet, with a short track on each side. When there is no clear spot for the via, the connection is left unrouted.
 - Locked and curved tracks do not change; new copper leads from them to the pad.
-- Zones are not moved and refill around the new position. Teardrops at a moved pad are removed.
+- Zone outlines stay put; poured copper is worked out from the current board when it is shown or checked, so it follows moved pads and tracks without moving the outline. Teardrops at a moved pad are removed.
 - When no path exists without crossing another net, the track stays where it was. The command result lists it in `unfollowed`, and the ratsnest and Findings show the open net.
 
 ## Hiding and picking a layer

@@ -437,16 +437,37 @@ impl App {
         }
     }
 
+    /// True for a drawn schematic wire: it follows the parts it is joined to
+    /// and is not nudged with a selection.
+    fn follows_selection(&self, id: Id) -> bool {
+        self.tab == Tab::Schematic && self.project.drawn_wires.iter().any(|w| w.id == id)
+    }
+
     /// The commands that slide the selection by (dx, dy), and why any member
     /// was left out, such as a lock.
     fn selection_moves(&self, dx: f64, dy: f64) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
         let Ok(session) = self.session.lock() else {
             return (vec![], None);
         };
+        let ids = self.with_group_members(self.selection());
+        // A part checked alone does not settle schematic wiring, so it may be
+        // refused although it only moves with the rest of the selection.
+        let schematic_group = ids.len() > 1 && self.tab == Tab::Schematic;
         let mut commands = Vec::new();
         let mut refused: Option<String> = None;
-        for id in self.with_group_members(self.selection()) {
+        for id in ids {
+            if self.follows_selection(id) {
+                continue;
+            }
             let (command, params) = self.move_by_delta(id, dx, dy);
+            let locked = self.project.is_lockable(id) && self.project.is_locked(id);
+            if !locked && schematic_group && self.project.component(id).is_some() {
+                commands.push(pcbcraft_engine::Command {
+                    command: command.into(),
+                    params,
+                });
+                continue;
+            }
             match session.peek(command, params.clone()) {
                 Ok(_) => commands.push(pcbcraft_engine::Command {
                     command: command.into(),
@@ -461,21 +482,20 @@ impl App {
 
     /// The commands a drag of `id` to `at` runs when the pointer lets go.
     fn drag_moves(&self, id: Id, at: Point) -> Vec<pcbcraft_engine::Command> {
+        let origin = self.drag_origin(id);
         let part = self.project.footprint(id).is_some() || self.project.component(id).is_some();
-        if (self.selection().len() > 1 || self.with_group_members(vec![id]).len() > 1)
-            && let Some(origin) = self.drag_origin(id)
-        {
-            return self.selection_moves(at.x - origin.x, at.y - origin.y).0;
-        }
-        if !part {
-            let Some(origin) = self.drag_origin(id) else {
-                return vec![];
-            };
-            let (command, params) = self.move_by_delta(id, at.x - origin.x, at.y - origin.y);
-            return vec![pcbcraft_engine::Command {
-                command: command.into(),
-                params,
-            }];
+        if let Some(origin) = origin {
+            let (dx, dy) = (at.x - origin.x, at.y - origin.y);
+            if self.selection().len() > 1 || self.with_group_members(vec![id]).len() > 1 {
+                return self.selection_moves(dx, dy).0;
+            }
+            if !part {
+                let (command, params) = self.move_by_delta(id, dx, dy);
+                return vec![pcbcraft_engine::Command {
+                    command: command.into(),
+                    params,
+                }];
+            }
         }
         let mut params = json!({"id":id,"position":self.item_to_page(id, at)});
         if self.project.component(id).is_some() {
@@ -510,13 +530,7 @@ impl App {
             return None;
         }
         let session = self.session.lock().ok()?;
-        let mut applied = Vec::new();
-        let mut view = None;
-        for chunk in commands.chunks(128) {
-            applied.extend_from_slice(chunk);
-            view = session.preview(&applied).ok();
-        }
-        let view = view?;
+        let view = session.preview(&commands).ok()?;
         drop(session);
         self.drag_cache = Some((self.revision, id, at, view.clone()));
         Some(view)
@@ -527,16 +541,32 @@ impl App {
         if dx == 0.0 && dy == 0.0 {
             return;
         }
+        let following = self
+            .selection()
+            .into_iter()
+            .filter(|id| self.follows_selection(*id))
+            .count();
         let (commands, refused) = self.selection_moves(dx, dy);
-        let moved = commands.len();
-        if moved == 0 {
+        if commands.is_empty() {
             if let Some(reason) = refused {
                 self.message = reason;
             }
             return;
         }
-        // One batch holds at most 128 commands.
-        if !commands.chunks(128).all(|some| self.run_together(some)) {
+        let moved = commands.len() + following;
+        // One batch holds at most 128 commands; the batches undo as one step.
+        let mut steps = 0;
+        let all = commands.chunks(128).all(|some| {
+            let done = self.run_together(some);
+            steps += usize::from(done);
+            done
+        });
+        if steps > 1
+            && let Ok(mut session) = self.session.lock()
+        {
+            session.squash_last_undo(steps);
+        }
+        if !all {
             return;
         }
         let asked = self.with_group_members(self.selection()).len();
@@ -591,9 +621,23 @@ impl App {
         self.nudge_selection_arrow(0.0, -NUDGE_STEP);
     }
 
+    /// Clears a wire-lit net when those wires are about to be deleted.
+    pub(crate) fn clear_wire_highlight_before_delete(&mut self, ids: &[Id]) {
+        let lit = self.highlight_net;
+        let lit_by_one = self
+            .project
+            .drawn_wires
+            .iter()
+            .any(|w| ids.contains(&w.id) && w.net.is_some() && w.net == lit);
+        if lit_by_one {
+            self.highlight_net = None;
+        }
+    }
+
     /// Delete every selected object.
     pub(super) fn delete_selection(&mut self) {
         let ids = self.selection();
+        self.clear_wire_highlight_before_delete(&ids);
         for id in &ids {
             if self.project.component(*id).is_some() || self.project_has(*id) {
                 self.run("object.delete", json!({"id":id}));

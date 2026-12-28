@@ -123,6 +123,101 @@ fn part_at(app: &App, id: Id) -> Result<Point, String> {
         .ok_or_else(|| "footprint".into())
 }
 
+fn component(app: &App, reference: &str) -> Result<Id, String> {
+    app.project
+        .components
+        .iter()
+        .find(|c| c.reference == reference)
+        .map(|c| c.id)
+        .ok_or_else(|| format!("the sample should have {reference}"))
+}
+
+fn net_named(project: &pcbcraft_doc::Project, name: &str) -> Result<Id, String> {
+    project
+        .nets
+        .iter()
+        .find(|n| n.name == name)
+        .map(|n| n.id)
+        .ok_or_else(|| format!("the sample should have net {name}"))
+}
+
+fn component_pin(
+    project: &pcbcraft_doc::Project,
+    reference: &str,
+    pin: &str,
+) -> Result<Point, String> {
+    let id = project
+        .components
+        .iter()
+        .find(|c| c.reference == reference)
+        .map(|c| c.id)
+        .ok_or_else(|| format!("the sample should have {reference}"))?;
+    project
+        .component(id)
+        .and_then(|c| c.pin_position(pin))
+        .ok_or_else(|| format!("{reference} pin {pin}"))
+}
+
+fn wire_joins_pins(points: &[Point], a: Point, b: Point) -> bool {
+    let ends = [points.first().copied(), points.last().copied()];
+    [a, b].iter().all(|q| {
+        ends.iter()
+            .any(|e| e.is_some_and(|e| e.distance(*q) < 0.05))
+    })
+}
+
+/// Square drawn wires on the LED sample so schematic drag preview can settle them.
+fn draw_sample_schematic_wires(app: &mut App) -> Result<(), String> {
+    // Follow only sees drawn wires; drop the sample's pin-to-pin wires first.
+    {
+        let mut session = app.session.lock().map_err(|_| "session lock")?;
+        session.project.wires.clear();
+        session.project.drawn_wires.clear();
+    }
+    app.refresh();
+    let mut place = |from: (&str, &str), to: (&str, &str), net: &str| -> Result<(), String> {
+        let from_id = component(app, from.0)?;
+        let to_id = component(app, to.0)?;
+        let a = app
+            .project
+            .component(from_id)
+            .and_then(|c| c.pin_position(from.1))
+            .ok_or_else(|| format!("{} pin {}", from.0, from.1))?;
+        let b = app
+            .project
+            .component(to_id)
+            .and_then(|c| c.pin_position(to.1))
+            .ok_or_else(|| format!("{} pin {}", to.0, to.1))?;
+        let points = if (a.x - b.x).abs() < 1e-6 || (a.y - b.y).abs() < 1e-6 {
+            vec![a, b]
+        } else {
+            vec![a, Point::new(b.x, a.y), b]
+        };
+        app.run(
+            "wire.place",
+            json!({
+                "points": points,
+                "pins": [
+                    {"component": from_id, "pin": from.1},
+                    {"component": to_id, "pin": to.1},
+                ],
+                "net": net_named(&app.project, net)?,
+            }),
+        );
+        Ok(())
+    };
+    place(("J1", "1"), ("R1", "1"), "VCC")?;
+    place(("R1", "2"), ("D1", "1"), "LED")?;
+    place(("J1", "2"), ("D1", "2"), "GND")?;
+    if app.project.drawn_wires.is_empty() {
+        return Err(format!(
+            "the sample schematic should be drawn: {}",
+            app.message
+        ));
+    }
+    Ok(())
+}
+
 fn undo(app: &mut App) -> Result<(), String> {
     app.session
         .lock()
@@ -146,6 +241,21 @@ fn a_newcomer_drags_a_routed_part_and_its_tracks_come_along() -> Result<(), Stri
         app.message
     );
     assert_eq!(open_nets(&app)?, 0, "{:?}", app.project.board.tracks);
+    let footprint = app.project.footprint(10).ok_or("footprint")?;
+    for number in ["1", "2"] {
+        let pad_at = footprint
+            .pad_position(number)
+            .ok_or_else(|| format!("pad {number}"))?;
+        assert!(
+            app.project
+                .board
+                .tracks
+                .iter()
+                .any(|t| { t.start.distance(pad_at) < 1e-6 || t.end.distance(pad_at) < 1e-6 }),
+            "VCC and GND each have a track end on pad {number}: {:?}",
+            app.project.board.tracks
+        );
+    }
     Ok(())
 }
 
@@ -203,20 +313,17 @@ fn a_newcomer_drags_two_parts_and_undoes_once() -> Result<(), String> {
 #[test]
 fn a_newcomer_sees_every_picked_symbol_and_its_wires_move_while_dragging() -> Result<(), String> {
     let mut app = sample()?;
+    draw_sample_schematic_wires(&mut app)?;
     let ctx = settle(&mut app, Tab::Schematic);
-    let part = |app: &App, name: &str| -> Result<(Id, Point), String> {
-        app.project
-            .components
-            .iter()
-            .find(|c| c.reference == name)
-            .map(|c| (c.id, c.position))
-            .ok_or_else(|| "part".into())
-    };
-    let (j1, from) = part(&app, "J1")?;
-    let (r1, _) = part(&app, "R1")?;
+    let j1 = component(&app, "J1")?;
+    let from = app
+        .sheet_view()
+        .component(j1)
+        .map(|c| c.position)
+        .ok_or_else(|| "J1".to_string())?;
+    let r1 = component(&app, "R1")?;
     app.set_selection(vec![j1, r1]);
     let wires = app.project.drawn_wires.clone();
-    assert!(!wires.is_empty(), "the sample is wired");
     let before = drawn(&ctx, &mut app, "R1");
     assert!(!before.is_empty(), "R1 is drawn");
     hold_drag(&ctx, &mut app, from, Point::new(from.x, from.y + 10.0));
@@ -229,7 +336,27 @@ fn a_newcomer_sees_every_picked_symbol_and_its_wires_move_while_dragging() -> Re
     );
     let view = app.drag_view().ok_or("a drag is shown")?;
     assert_ne!(view.drawn_wires, wires, "the wires move too");
-    assert!(pcbcraft_doc::schematic_wiring_breaks(&view).is_empty());
+    let vcc = net_named(&view, "VCC")?;
+    let led = net_named(&view, "LED")?;
+    let gnd = net_named(&view, "GND")?;
+    let j1_1 = component_pin(&view, "J1", "1")?;
+    let r1_1 = component_pin(&view, "R1", "1")?;
+    let r1_2 = component_pin(&view, "R1", "2")?;
+    let d1_1 = component_pin(&view, "D1", "1")?;
+    let d1_2 = component_pin(&view, "D1", "2")?;
+    let j1_2 = component_pin(&view, "J1", "2")?;
+    for (net, a, b) in [(vcc, j1_1, r1_1), (led, r1_2, d1_1), (gnd, j1_2, d1_2)] {
+        let wire = view
+            .drawn_wires
+            .iter()
+            .find(|w| w.net == Some(net))
+            .ok_or("each net should keep its wire")?;
+        assert!(
+            wire_joins_pins(&wire.points, a, b),
+            "preview wire for {net} stays on its pins: {:?}",
+            wire.points
+        );
+    }
     key(&ctx, &mut app, egui::Key::Escape);
     let after = drawn(&ctx, &mut app, "R1");
     assert!(
@@ -251,5 +378,63 @@ fn a_newcomer_clicks_empty_schematic_space() -> Result<(), String> {
     let at = screen(&app, empty);
     tap_at(&ctx, &mut app, at)?;
     assert!(app.selected.is_none());
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_moves_more_than_a_batch_of_pads_and_undoes_once() -> Result<(), String> {
+    let (ctx, mut app) = routed()?;
+    for i in 0..130 {
+        app.tool_call(
+            "pad.add",
+            json!({"shape":"circle","width":0.5,
+                   "position":{"x":2.0 + f64::from(i % 26) * 2.0,"y":2.0 + f64::from(i / 26) * 2.0}}),
+        );
+    }
+    let _ = &ctx;
+    let ids: Vec<Id> = app.project.board.footprints.iter().map(|f| f.id).collect();
+    assert!(ids.len() > 128, "{}: {}", ids.len(), app.message);
+    let commands: Vec<pcbcraft_engine::Command> = ids
+        .iter()
+        .map(|id| pcbcraft_engine::Command {
+            command: "object.nudge".into(),
+            params: json!({"id":id,"dx":0.0,"dy":1.0}),
+        })
+        .collect();
+    let was = app.project.board.clone();
+    let mut batches = 0;
+    for chunk in commands.chunks(128) {
+        let rev = app.revision;
+        app.session
+            .lock()
+            .map_err(|_| "session lock")?
+            .batch(chunk, Some(rev))
+            .map_err(|e| e.to_string())?;
+        app.refresh();
+        batches += 1;
+    }
+    if batches > 1 {
+        app.session
+            .lock()
+            .map_err(|_| "session lock")?
+            .squash_last_undo(batches);
+    }
+    assert!(
+        app.project
+            .board
+            .footprints
+            .iter()
+            .zip(&was.footprints)
+            .all(|(now, old)| (now.position.y - old.position.y - 1.0).abs() < 1e-9),
+        "{}",
+        app.message
+    );
+    assert_eq!(
+        open_nets(&app)?,
+        0,
+        "routed nets stay joined after a large move"
+    );
+    undo(&mut app)?;
+    assert_eq!(app.project.board, was, "one undo puts every part back");
     Ok(())
 }

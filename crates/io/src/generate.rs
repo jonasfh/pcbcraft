@@ -78,8 +78,6 @@ pub fn migrate_loaded_project(project: &mut Project) -> Result<(), String> {
     // Files from before component kinds were stored carry "library"; give
     // each part the kind its symbol and footprint imply.
     project.migrate_component_kinds();
-    project.adopt_legacy_drawn_wire_port_ends();
-    project.record_schematic_pages();
     Ok(())
 }
 

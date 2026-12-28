@@ -31,14 +31,16 @@ mod material;
 mod net_members;
 mod net_merge;
 mod power_port;
-mod schematic_connections;
-mod schematic_wiring;
 mod wire_follow;
-mod wire_repair;
 pub use net_merge::NetMerge;
-pub use schematic_connections::junction_on_wire_vertex;
-pub use schematic_wiring::{SchematicWiringBreak, schematic_wiring_breaks};
-pub use wire_repair::WiringRepair;
+/// True when `at` sits on a vertex of a drawn wire of `net`, where a junction
+/// dot may be.
+pub fn junction_on_wire_vertex(project: &Project, net: Id, at: Point) -> bool {
+    project
+        .drawn_wires
+        .iter()
+        .any(|w| w.net == Some(net) && w.points.iter().any(|q| q.distance(at) < 0.05))
+}
 mod corner;
 mod cutout;
 mod net_properties;
@@ -91,8 +93,10 @@ pub use net_properties::{
     validate_temperature_rise, validate_working_voltage,
 };
 pub use outline::{
-    MIN_ARC_SAGITTA, VALIDATION_CHORD_ERROR, arc_chord_worst_error, arc_polyline, arc_sagitta,
-    flatten_outline, outline_extent, refine_outline_arcs, segment_arc, validate_outline_arcs,
+    MIN_ARC_SAGITTA, MOVE_SIDE_BOUNDS, MOVE_SIDE_CROSS, MOVE_SIDE_INVALID, ShapeEdges,
+    VALIDATION_CHORD_ERROR, arc_after_move, arc_chord_worst_error, arc_polyline, arc_sagitta,
+    flatten_outline, move_side, move_side_art, outline_extent, refine_outline_arcs, remove_corner,
+    remove_corner_art, segment_arc, side_offset, validate_outline_arcs,
 };
 pub use package_def::{
     MAX_PACKAGE_CONTENTS, MAX_PROJECT_PACKAGES, PACKAGE_CONTAINERS, PACKAGE_TOKENS, PackageContent,
@@ -2609,81 +2613,6 @@ pub fn eufymake_e1_uv_printer() -> UvPrinterProfile {
         mask_colour: None,
     }
 }
-/// Settings for a galvo laser job handed to the shop laser program.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct LaserJobSettings {
-    /// Copper side to process: `front` or `back`.
-    pub side: String,
-    /// Subset of operation group ids (at most six).
-    #[serde(default)]
-    pub operations: Vec<String>,
-    /// Output container: `svg` or `lcproj`.
-    pub format: String,
-    /// Mirror axis when exporting the bottom side: `x` or `y` (default `y`).
-    #[serde(default = "laser_job_mirror_default")]
-    pub mirror_axis: String,
-    /// Frame margin around the board bounding box, in millimetres.
-    #[serde(default)]
-    pub margin_mm: f64,
-    /// Clearance offset for isolation rings, in millimetres.
-    #[serde(default = "laser_job_isolation_default")]
-    pub isolation_width_mm: f64,
-    /// When true, emit copper rubout fill groups for kept copper regions.
-    #[serde(default)]
-    pub rubout: bool,
-    /// Percent shrink applied to paste stencil apertures (0 to 50).
-    #[serde(default)]
-    pub stencil_reduction_pct: f64,
-    /// Id of a `MachineProfile` with kind `laser_galvo` (see issue #389).
-    pub profile_id: String,
-}
-
-fn laser_job_mirror_default() -> String {
-    "y".into()
-}
-
-fn laser_job_isolation_default() -> f64 {
-    0.05
-}
-
-impl LaserJobSettings {
-    pub const OPERATION_IDS: [&'static str; 6] = [
-        "fiducials",
-        "isolation-cut",
-        "copper-rubout",
-        "mask-open",
-        "legend",
-        "stencil-cut",
-    ];
-
-    pub fn valid(&self) -> bool {
-        let side_ok = matches!(self.side.as_str(), "front" | "back");
-        let format_ok = matches!(self.format.as_str(), "svg" | "lcproj");
-        let mirror_ok = matches!(self.mirror_axis.as_str(), "x" | "y");
-        let margin_ok = self.margin_mm.is_finite() && (0.0..=50.0).contains(&self.margin_mm);
-        let iso_ok =
-            self.isolation_width_mm.is_finite() && (0.01..=2.0).contains(&self.isolation_width_mm);
-        let stencil_ok = self.stencil_reduction_pct.is_finite()
-            && (0.0..=50.0).contains(&self.stencil_reduction_pct);
-        let profile_ok = !self.profile_id.trim().is_empty() && self.profile_id.len() <= 64;
-        let ops_ok = !self.operations.is_empty()
-            && self.operations.len() <= 6
-            && self
-                .operations
-                .iter()
-                .all(|id| Self::OPERATION_IDS.contains(&id.as_str()));
-        side_ok
-            && format_ok
-            && mirror_ok
-            && margin_ok
-            && iso_ok
-            && stencil_ok
-            && profile_ok
-            && ops_ok
-    }
-}
-
 /// Every export kind a saved output job may name, in the order the UI lists
 /// them. This is the one list; validation, the engine schema and the job
 /// runner all read it.
@@ -6246,17 +6175,12 @@ impl Project {
         let to = self.component(wire.to.component)?.sheet;
         if from == to { Some(from) } else { None }
     }
-    /// The page a label shows on: the recorded page, else the page of the nearest part pin or port on its net,
-    /// the Main page when none is found.
+    /// The page a label shows on: the recorded page, else the page of the nearest part pin
+    /// or port on its net, the Main page when none is found.
     pub fn schematic_label_page(&self, label: &Label) -> Id {
         if let Some(page) = self.recorded_page(label.id) {
             return page;
         }
-        self.infer_schematic_label_page(label)
-    }
-
-    /// Page of `label` without using `schematic_pages`.
-    pub(crate) fn infer_schematic_label_page(&self, label: &Label) -> Id {
         if label.kind == "junction" {
             for wire in &self.wires {
                 if wire.net != label.net {
@@ -6302,48 +6226,9 @@ impl Project {
         if let Some(page) = self.recorded_page(wire.id) {
             return page;
         }
-        self.infer_schematic_drawn_wire_page(wire)
-    }
-
-    /// Page of `wire` without using `schematic_pages`.
-    pub(crate) fn infer_schematic_drawn_wire_page(&self, wire: &DrawnWire) -> Id {
         let Some(net) = wire.net else {
             return 0;
         };
-        let mut held: Vec<Id> = vec![];
-        for anchor in [wire.points.first(), wire.points.last()]
-            .into_iter()
-            .flatten()
-        {
-            for component in &self.components {
-                for pin in &component.pins {
-                    if pin.net.is_some_and(|n| n == net)
-                        && let Some(position) = component.pin_position(&pin.number)
-                        && schematic_connections::same_spot(*anchor, position)
-                    {
-                        held.push(component.sheet);
-                    }
-                }
-            }
-            for port in &self.ports {
-                if port.net == net && schematic_connections::same_spot(*anchor, port.position) {
-                    held.push(port.sheet);
-                }
-            }
-            for label in &self.labels {
-                if label.net == net
-                    && label.kind != "junction"
-                    && schematic_connections::same_spot(*anchor, label.position)
-                {
-                    held.push(self.infer_schematic_label_page(label));
-                }
-            }
-        }
-        held.sort_unstable();
-        held.dedup();
-        if held.len() == 1 {
-            return held[0];
-        }
         let mut best = (f64::INFINITY, 0);
         for anchor in [wire.points.first(), wire.points.last()]
             .into_iter()

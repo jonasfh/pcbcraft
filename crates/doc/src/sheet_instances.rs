@@ -278,7 +278,6 @@ pub fn expand_instance(
             None => None,
         };
         let id = allocate_id(project, next)?;
-        project.schematic_pages.insert(id, inst.parent);
         project.drawn_wires.push(DrawnWire {
             id,
             net,
@@ -307,7 +306,6 @@ pub fn expand_instance(
             return Err("materialized label position is out of range".into());
         }
         let id = allocate_id(project, next)?;
-        project.schematic_pages.insert(id, inst.parent);
         project.labels.push(Label {
             id,
             kind: label.kind.clone(),
