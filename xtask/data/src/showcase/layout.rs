@@ -3,7 +3,8 @@
 //! Gaps and font sizes match the fitted-board canvas scale; courtyard margins follow pad outlines.
 //! Part-to-part overlap uses library drawing bounds. Label anchors use the pad courtyard when pads
 //! exist, as the canvas does; label-to-part checks use the courtyard union with library artwork.
-//! Runtime nudging and hidden values are not modelled here; see `board_labels.rs` and its e2e stories.
+//! Label overlap checks follow the fitted-board layout algorithm in `board_labels.rs`, including
+//! nudge candidates; labels that would hide at run time are not treated as overlaps.
 //!
 //! # Rules
 //! - Coordinates are millimetres from the top-left corner of the board.
@@ -174,49 +175,353 @@ fn drawing_outline_mm(
     )
 }
 
-/// Label and courtyard rectangles at fitted-board scale; runtime nudging is not modelled here.
+#[derive(Clone, Copy)]
+enum Align {
+    CenterBottom,
+    CenterTop,
+    RightCenter,
+    LeftCenter,
+}
+
+#[derive(Clone, Copy)]
+struct LabelSlot {
+    at: (f64, f64),
+    align: Align,
+}
+
+struct PartDraft {
+    footprint_id: u64,
+    reference: String,
+    value: String,
+    ref_natural: (f64, f64),
+    val_natural: (f64, f64),
+    own_body: Rect,
+}
+
+struct PadObstacle {
+    rect: Rect,
+    through: bool,
+}
+
+struct NeighbourBody {
+    reference: String,
+    rect: Rect,
+}
+
+fn contains_rect(outer: Rect, inner: Rect) -> bool {
+    outer.0 <= inner.0 && outer.2 >= inner.2 && outer.1 <= inner.1 && outer.3 >= inner.3
+}
+
+fn expand(rect: Rect, margin: f64) -> Rect {
+    (
+        rect.0 - margin,
+        rect.1 - margin,
+        rect.2 + margin,
+        rect.3 + margin,
+    )
+}
+
+fn text_size_mm(text: &str, height_mm: f64, char_mm: f64) -> (f64, f64) {
+    let w = text.chars().count() as f64 * char_mm;
+    (w, height_mm)
+}
+
+fn anchor_rect(at: (f64, f64), align: Align, size: (f64, f64)) -> Rect {
+    let (w, h) = size;
+    let (x, y) = at;
+    match align {
+        Align::CenterBottom => (x - w / 2.0, y - h, x + w / 2.0, y),
+        Align::CenterTop => (x - w / 2.0, y, x + w / 2.0, y + h),
+        Align::RightCenter => (x - w, y - h / 2.0, x, y + h / 2.0),
+        Align::LeftCenter => (x, y - h / 2.0, x + w, y + h / 2.0),
+    }
+}
+
+fn measure_label(text: &str, slot: LabelSlot, is_reference: bool, clearance_mm: f64) -> Rect {
+    let height = if is_reference {
+        BOARD_REFERENCE_MM * 1.15
+    } else {
+        BOARD_VALUE_MM * 1.15
+    };
+    let char_w = if is_reference {
+        BOARD_REFERENCE_MM * 0.62
+    } else {
+        BOARD_VALUE_MM * 0.62
+    };
+    expand(
+        anchor_rect(slot.at, slot.align, text_size_mm(text, height, char_w)),
+        clearance_mm,
+    )
+}
+
+fn ref_slot(natural: (f64, f64)) -> LabelSlot {
+    LabelSlot {
+        at: natural,
+        align: Align::CenterBottom,
+    }
+}
+
+fn val_slot(natural: (f64, f64)) -> LabelSlot {
+    LabelSlot {
+        at: natural,
+        align: Align::CenterTop,
+    }
+}
+
+fn pad_obstacles_mm(f: &pcbcraft_doc::Footprint, clearance_mm: f64) -> Vec<PadObstacle> {
+    let mut out = Vec::new();
+    for pad in &f.pads {
+        let pts: Vec<Point> = pad.outline_points();
+        let Some(first) = pts.first() else {
+            continue;
+        };
+        let (mut lo, mut hi) = (*first, *first);
+        for q in &pts {
+            lo = Point::new(lo.x.min(q.x), lo.y.min(q.y));
+            hi = Point::new(hi.x.max(q.x), hi.y.max(q.y));
+        }
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for q in [lo, hi] {
+            let board = f.position.offset(q.rotate(-f.rotation));
+            x0 = x0.min(board.x);
+            y0 = y0.min(board.y);
+            x1 = x1.max(board.x);
+            y1 = y1.max(board.y);
+        }
+        let rect = expand((x0, y0, x1, y1), clearance_mm);
+        if rect.0 < rect.2 && rect.1 < rect.3 {
+            out.push(PadObstacle {
+                rect,
+                through: pad.drill_capsule().is_some(),
+            });
+        }
+    }
+    out
+}
+
+fn pad_blocks(pad: &PadObstacle, candidate: Rect) -> bool {
+    overlap(pad.rect, candidate)
+}
+
+fn neighbour_blocks(neighbour: &NeighbourBody, draft: &PartDraft, candidate: Rect) -> bool {
+    if neighbour.reference == draft.reference {
+        return false;
+    }
+    if draft.own_body.0 < draft.own_body.2
+        && draft.own_body.1 < draft.own_body.3
+        && contains_rect(neighbour.rect, draft.own_body)
+    {
+        return false;
+    }
+    overlap(neighbour.rect, candidate)
+}
+
+fn courtyard_reference_slots(draft: &PartDraft, edge_gap_mm: f64) -> Vec<LabelSlot> {
+    let body = draft.own_body;
+    if body.0 >= body.2 || body.1 >= body.3 {
+        return Vec::new();
+    }
+    let below_gap = (draft.val_natural.1 - body.3).max(edge_gap_mm);
+    let side_gap = (body.1 - draft.ref_natural.1).max(edge_gap_mm);
+    let cy = (body.1 + body.3) / 2.0;
+    let cx = (body.0 + body.2) / 2.0;
+    vec![
+        LabelSlot {
+            at: (cx, body.3 + below_gap),
+            align: Align::CenterTop,
+        },
+        LabelSlot {
+            at: (body.0 - side_gap, cy),
+            align: Align::RightCenter,
+        },
+        LabelSlot {
+            at: (body.2 + side_gap, cy),
+            align: Align::LeftCenter,
+        },
+    ]
+}
+
+fn reference_candidates(draft: &PartDraft, edge_gap_mm: f64, nudge: (f64, f64)) -> Vec<LabelSlot> {
+    let n = draft.ref_natural;
+    let (dx, dy) = nudge;
+    let mut slots = vec![
+        ref_slot(n),
+        ref_slot((n.0, n.1 - dy)),
+        ref_slot((n.0, n.1 - dy * 2.0)),
+        ref_slot((n.0, n.1 + dy)),
+        ref_slot((n.0 - dx, n.1)),
+        ref_slot((n.0 + dx, n.1)),
+        ref_slot((n.0 - dx, n.1 - dy)),
+        ref_slot((n.0 + dx, n.1 - dy)),
+        ref_slot((n.0 - dx, n.1 - dy * 2.0)),
+        ref_slot((n.0 + dx, n.1 - dy * 2.0)),
+        ref_slot((n.0 - dx, n.1 + dy)),
+    ];
+    slots.extend(courtyard_reference_slots(draft, edge_gap_mm));
+    slots
+}
+
+fn value_candidates(draft: &PartDraft, nudge: (f64, f64)) -> Vec<(f64, f64)> {
+    let n = draft.val_natural;
+    let (dx, dy) = nudge;
+    vec![
+        n,
+        (n.0 - dx, n.1),
+        (n.0 - dx, n.1 - dy),
+        (n.0 + dx, n.1),
+        (n.0, n.1 + dy),
+        (n.0 - dx, n.1 + dy),
+        (n.0 + dx, n.1 + dy),
+    ]
+}
+
+fn slot_clear(
+    draft: &PartDraft,
+    pads: &[PadObstacle],
+    neighbours: &[NeighbourBody],
+    blocked: &[Rect],
+    candidate: Rect,
+) -> bool {
+    if blocked.iter().any(|b| overlap(*b, candidate)) {
+        return false;
+    }
+    if pads.iter().any(|p| pad_blocks(p, candidate)) {
+        return false;
+    }
+    if neighbours
+        .iter()
+        .any(|n| neighbour_blocks(n, draft, candidate))
+    {
+        return false;
+    }
+    if draft.own_body.0 < draft.own_body.2
+        && draft.own_body.1 < draft.own_body.3
+        && overlap(draft.own_body, candidate)
+    {
+        return false;
+    }
+    true
+}
+
+fn nudge_step(rect: Rect, min_h: f64, min_v: f64, gap: f64) -> (f64, f64) {
+    let w = (rect.2 - rect.0).max(min_h) + gap;
+    let h = (rect.3 - rect.1).max(min_v) + gap;
+    (w, h)
+}
+
+fn layout_painted_labels(
+    drafts: &[PartDraft],
+    pads: &[PadObstacle],
+    neighbours: &[NeighbourBody],
+    edge_gap_mm: f64,
+    clearance_mm: f64,
+    min_h_nudge_mm: f64,
+    min_v_nudge_mm: f64,
+) -> Vec<(String, Rect)> {
+    let nudge_gap = 1.0 / scale();
+    let mut blocked: Vec<Rect> = Vec::new();
+    let mut painted: Vec<(String, Rect)> = Vec::new();
+
+    for draft in drafts {
+        let base = measure_label(
+            &draft.reference,
+            ref_slot(draft.ref_natural),
+            true,
+            clearance_mm,
+        );
+        let ref_nudge = nudge_step(base, min_h_nudge_mm, min_v_nudge_mm, nudge_gap);
+        let mut placed = None;
+        for slot in reference_candidates(draft, edge_gap_mm, ref_nudge) {
+            let rect = measure_label(&draft.reference, slot, true, clearance_mm);
+            if slot_clear(draft, pads, neighbours, &blocked, rect) {
+                placed = Some(rect);
+                blocked.push(rect);
+                break;
+            }
+        }
+        if let Some(rect) = placed {
+            painted.push((format!("{} label", draft.reference), rect));
+        }
+    }
+    for draft in drafts {
+        if draft.value.is_empty() {
+            continue;
+        }
+        let base = measure_label(
+            &draft.value,
+            val_slot(draft.val_natural),
+            false,
+            clearance_mm,
+        );
+        let val_nudge = nudge_step(base, min_h_nudge_mm, min_v_nudge_mm, nudge_gap);
+        let mut placed = None;
+        for at in value_candidates(draft, val_nudge) {
+            let slot = val_slot(at);
+            let rect = measure_label(&draft.value, slot, false, clearance_mm);
+            if slot_clear(draft, pads, neighbours, &blocked, rect) {
+                placed = Some(rect);
+                blocked.push(rect);
+                break;
+            }
+        }
+        if let Some(rect) = placed {
+            painted.push((format!("{} value", draft.reference), rect));
+        }
+    }
+    painted
+}
+
+/// Label layout at fitted-board scale, plus part outline overlap checks.
 pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
     let s = scale();
     let ref_font_px = BOARD_REFERENCE_MM * s;
     let edge_gap_mm = ((ref_font_px * 0.35).clamp(3.0, 18.0)) / s;
-    let ref_height_mm = BOARD_REFERENCE_MM * 1.15;
-    let val_height_mm = BOARD_VALUE_MM * 1.15;
-    let ref_char_mm = BOARD_REFERENCE_MM * 0.62;
-    let val_char_mm = BOARD_VALUE_MM * 0.62;
+    let clearance_mm = 1.0 / s;
+    let min_h_nudge_mm = 8.0 / s;
+    let min_v_nudge_mm = 6.0 / s;
     let p = project;
+
     let mut placement_bodies: Vec<(String, Rect)> = Vec::new();
-    let mut courtyard_bodies: Vec<(String, Rect)> = Vec::new();
-    let mut labels: Vec<(String, Rect)> = Vec::new();
+    let mut drafts: Vec<PartDraft> = Vec::new();
+    let mut neighbours: Vec<NeighbourBody> = Vec::new();
+    let mut pads: Vec<PadObstacle> = Vec::new();
+
     for f in &p.board.footprints {
         let Some(c) = p.component(f.component) else {
             continue;
         };
         let anchor = label_anchor_mm(f, p);
-        let courtyard = footprint_courtyard_mm(f, p);
-        placement_bodies.push((c.reference.clone(), drawing_outline_mm(f, p)));
-        courtyard_bodies.push((c.reference.clone(), courtyard));
+        pads.extend(pad_obstacles_mm(f, clearance_mm));
+        let own_body = anchor;
         let cx = (anchor.0 + anchor.2) / 2.0;
-        let rw = c.reference.chars().count() as f64 * ref_char_mm;
-        let vw = c.value.chars().count() as f64 * val_char_mm;
-        labels.push((
-            format!("{} label", c.reference),
-            (
-                cx - rw / 2.0,
-                anchor.1 - edge_gap_mm - ref_height_mm,
-                cx + rw / 2.0,
-                anchor.1 - edge_gap_mm,
-            ),
-        ));
-        labels.push((
-            format!("{} value", c.reference),
-            (
-                cx - vw / 2.0,
-                anchor.3 + edge_gap_mm,
-                cx + vw / 2.0,
-                anchor.3 + edge_gap_mm + val_height_mm,
-            ),
-        ));
+        let ref_natural = (cx, anchor.1 - edge_gap_mm);
+        let val_natural = (cx, anchor.3 + edge_gap_mm);
+        neighbours.push(NeighbourBody {
+            reference: c.reference.clone(),
+            rect: footprint_courtyard_mm(f, p),
+        });
+        placement_bodies.push((c.reference.clone(), drawing_outline_mm(f, p)));
+        drafts.push(PartDraft {
+            footprint_id: f.id,
+            reference: c.reference.clone(),
+            value: c.value.clone(),
+            ref_natural,
+            val_natural,
+            own_body,
+        });
     }
+    drafts.sort_by_key(|d| d.footprint_id);
+
+    let labels = layout_painted_labels(
+        &drafts,
+        &pads,
+        &neighbours,
+        edge_gap_mm,
+        clearance_mm,
+        min_h_nudge_mm,
+        min_v_nudge_mm,
+    );
+
     let mut out = Vec::new();
     for (i, (na, a)) in labels.iter().enumerate() {
         if a.0 < 0.0 || a.1 < 0.0 || a.2 > WIDTH || a.3 > HEIGHT {
@@ -228,8 +533,8 @@ pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
             }
         }
         let owner = na.split(' ').next().unwrap_or("");
-        for (nb, b) in &courtyard_bodies {
-            if nb != owner && overlap(*a, *b) {
+        for (nb, b) in &neighbours {
+            if nb != owner && overlap(*a, b.rect) {
                 out.push(format!("{na} covers part {nb}"));
             }
         }
