@@ -392,17 +392,31 @@ impl App {
     /// What the model should know now: the design summary, the view and the selection.
     fn assistant_context(&self) -> pcbcraft_assistant::Context {
         let summary = self.session.lock().map_or(Value::Null, |s| s.summary());
+        let layout = self
+            .preferences
+            .layouts
+            .get(self.workspace().id())
+            .cloned()
+            .unwrap_or_else(|| self.workspace().default_layout());
         let tab = match self.tab {
             Tab::Schematic => "schematic",
             Tab::Pcb => "pcb",
             Tab::Board3d => "3d",
-            Tab::Checks => "checks",
             Tab::PlotFiles => "output files",
             Tab::Files => "files",
             Tab::Library => "library",
             Tab::Analyze => "analyze",
             Tab::Settings => "settings",
         };
+        let bottom_sheet = layout
+            .bottom_open
+            .then_some(match layout.bottom_tab.as_str() {
+                "output" => "output",
+                "console" => "console",
+                "parts" => "parts",
+                "simulation" => "simulation",
+                _ => "findings",
+            });
         let selection = self.selected.map(|id| {
             let part = self.project.component(id).or_else(|| {
                 self.project
@@ -433,6 +447,7 @@ impl App {
         });
         pcbcraft_assistant::Context {
             tab,
+            bottom_sheet,
             selection,
             summary,
         }
@@ -550,6 +565,13 @@ impl App {
         };
         let started = pcbcraft_clock::instant_now();
         let result = pcbcraft_mcp::call_tool(&self.session, &request.name, &request.args);
+        if matches!(
+            request.name.as_str(),
+            "open" | "new_design" | "sample_design"
+        ) && result.get("isError").and_then(Value::as_bool) != Some(true)
+        {
+            self.cloud_document_replaced();
+        }
         let took = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         self.refresh();
         self.step_done(call, &request.name, &result, took, summary.as_ref());
