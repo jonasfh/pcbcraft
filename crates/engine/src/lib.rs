@@ -4804,13 +4804,38 @@ fn translate_object(p: &mut Project, id: Id, dx: f64, dy: f64) -> Result<(), Err
         c.translate(dx, dy);
         return Ok(());
     }
-    if let Some(d) = p.board.datums.iter_mut().find(|d| d.id == id) {
-        let position = shift(d.position);
+    if p.board.datums.iter().any(|d| d.id == id) {
+        let linked_hole = p
+            .board
+            .datums
+            .iter()
+            .find(|d| d.id == id)
+            .and_then(|d| d.hole);
+        if let Some(hole_id) = linked_hole
+            && let Some(h) = p.board.holes.iter_mut().find(|h| h.id == hole_id)
+        {
+            let position = shift(h.position);
+            if !position.valid() {
+                return Err(Error::Invalid("nudged position is out of range".into()));
+            }
+            h.position = position;
+            if let Some(d) = p.board.datums.iter_mut().find(|d| d.id == id) {
+                d.position = position;
+            }
+            return Ok(());
+        }
+        let datum = p
+            .board
+            .datums
+            .iter_mut()
+            .find(|d| d.id == id)
+            .ok_or_else(missing)?;
+        let position = shift(datum.position);
         if !position.valid() {
             return Err(Error::Invalid("nudged position is out of range".into()));
         }
-        d.position = position;
-        d.hole = None;
+        datum.position = position;
+        datum.hole = None;
         return Ok(());
     }
     if let Some(index) = p.labels.iter().position(|l| l.id == id) {

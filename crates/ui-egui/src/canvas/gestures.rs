@@ -578,6 +578,7 @@ impl App {
                 }
             }
             (ClickAction::MovePart, Hit::NetLabel(id) | Hit::Junction(id)) => {
+                self.select(Some(*id));
                 if let Some(at) = self.label_press(*id) {
                     press.origin = at;
                 }

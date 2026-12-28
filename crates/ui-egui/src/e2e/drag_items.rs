@@ -680,35 +680,59 @@ fn a_newcomer_drags_a_port() -> Result<(), String> {
 #[test]
 fn a_newcomer_cannot_nudge_a_junction_off_its_wire_with_an_arrow_key() -> Result<(), String> {
     let sda = net_id("SDA")?;
+    let start = pt(20.0, 15.0);
+    let along = pt(20.5, 15.0);
     let (mut app, ctx) = bench(
         Tab::Schematic,
         &[
             net("SDA"),
             (
                 "wire.place",
-                json!({"points":[pt(20.0, 15.0), pt(30.0, 15.0)],"net":sda}),
+                json!({"points":[start, along, pt(30.0, 15.0)],"net":sda}),
             ),
             (
                 "label.place",
-                json!({"kind":"junction","net":sda,"position":pt(20.0, 15.0)}),
+                json!({"kind":"junction","net":sda,"position":start}),
             ),
         ],
     )?;
-    let at = screen_of(&app, pt(20.0, 15.0));
+    let junction = app
+        .project
+        .labels
+        .first()
+        .map(|l| l.id)
+        .ok_or("the junction should exist")?;
+    let at = screen_of(&app, start);
     click(&ctx, &mut app, at, Modifiers::NONE);
-    let revision_before = app.revision;
+    assert_eq!(
+        app.selected,
+        Some(junction),
+        "a click on a junction should select it for arrow nudge"
+    );
     key(&ctx, &mut app, egui::Key::ArrowRight);
+    let on_vertex = app
+        .project
+        .labels
+        .first()
+        .map(|l| l.position)
+        .ok_or("the junction should remain")?;
+    assert!(
+        on_vertex.distance(along) < 0.05,
+        "an arrow nudge should slide the junction along the wire to the next vertex: {:?}",
+        on_vertex
+    );
+    let revision_before = app.revision;
+    key(&ctx, &mut app, egui::Key::ArrowUp);
     let now = app
         .project
         .labels
         .first()
         .map(|l| l.position)
         .ok_or("the junction should remain")?;
-    assert_eq!(
-        now,
-        pt(20.0, 15.0),
-        "an arrow nudge must use label.move and stay on the wire: {}",
-        app.message
+    assert!(
+        now.distance(on_vertex) < 0.05,
+        "a nudge off the wire must be refused: {:?}",
+        now
     );
     assert_eq!(
         app.revision, revision_before,
