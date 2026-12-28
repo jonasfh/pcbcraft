@@ -2084,6 +2084,7 @@ impl App {
                     return;
                 }
                 self.select_at(pos, zoom);
+                self.note_stack_click(pos);
                 // A click on a pin or pad starts a wire or a track straight
                 // away; no tool button has to be armed first.
                 if self.tab == Tab::Schematic
@@ -2106,6 +2107,7 @@ impl App {
                         self.track_width = track.width;
                     }
                     self.message = t!("board.canvas_click.wire_picked_change_its_width");
+                    self.note_stack_click(pos);
                 }
             }
             Tool::Measure => self.measure_click(pos, zoom),

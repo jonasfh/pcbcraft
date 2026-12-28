@@ -72,6 +72,26 @@ fn open_list(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_does_not_cycle_after_selecting_the_part_from_elsewhere() -> Result<(), String> {
+    let (mut app, ctx) = sample(Tab::Pcb);
+    let (spot, part, track) = covered(&mut app, &ctx)?;
+    let at = screen_of(&app, spot);
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    assert_eq!(app.selected, Some(track), "the track is under the part");
+    app.select(Some(part));
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    assert_eq!(
+        app.selected,
+        Some(part),
+        "the first click after a non-canvas selection should keep the top item, not cycle"
+    );
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    assert_eq!(app.selected, Some(track), "{}", app.message);
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_clicks_again_to_reach_the_track_under_a_part() -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Pcb);
     let (spot, part, track) = covered(&mut app, &ctx)?;

@@ -241,28 +241,36 @@ impl App {
         }
     }
 
+    /// Remember the object a plain canvas click just picked at `pos`.
+    pub(super) fn note_stack_click(&mut self, pos: Point) {
+        self.edit.last_click = self.selected.map(|id| (pos, id));
+    }
+
     /// A second click on the same spot moves the selection to the next item
     /// under it. False when this click is an ordinary one.
     pub(super) fn cycle_under(&mut self, pos: Point, zoom: f32) -> bool {
-        let again = self
-            .edit
-            .last_click
-            .replace(pos)
-            .is_some_and(|last| last.distance(pos) * (zoom as f64) < 3.0);
-        if !again {
+        let Some((last, last_sel)) = self.edit.last_click else {
+            return false;
+        };
+        if last.distance(pos) * (zoom as f64) >= 3.0 {
+            return false;
+        }
+        let Some(cur) = self.selected else {
+            return false;
+        };
+        if cur != last_sel {
             return false;
         }
         let here = self.items_under(pos, zoom);
-        let Some(at) = self
-            .selected
-            .and_then(|cur| here.iter().position(|id| *id == cur))
-        else {
+        let Some(at) = here.iter().position(|id| *id == cur) else {
             return false;
         };
         if here.len() < 2 {
             return false;
         }
-        self.pick_item(here[(at + 1) % here.len()], &here);
+        let next = here[(at + 1) % here.len()];
+        self.pick_item(next, &here);
+        self.edit.last_click = Some((pos, next));
         true
     }
 
