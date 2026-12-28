@@ -40,18 +40,13 @@ fn assert_render_within_baseline(
 }
 
 #[test]
-fn six_hundred_parts_serial_render_stays_within_the_baseline() -> Result<(), String> {
+fn six_hundred_parts_render_stays_within_the_baseline() -> Result<(), String> {
     let mesh = six_hundred_part_mesh()?;
     let basis = bench_camera();
-    assert_render_within_baseline(&mesh, &basis, 1, "single-threaded 3D render")
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn six_hundred_parts_parallel_render_stays_within_the_baseline() -> Result<(), String> {
-    let mesh = six_hundred_part_mesh()?;
-    let basis = bench_camera();
-    assert_render_within_baseline(&mesh, &basis, 0, "default-thread 3D render")
+    assert_render_within_baseline(&mesh, &basis, 1, "single-threaded 3D render")?;
+    #[cfg(not(target_arch = "wasm32"))]
+    assert_render_within_baseline(&mesh, &basis, 0, "default-thread 3D render")?;
+    Ok(())
 }
 
 #[test]

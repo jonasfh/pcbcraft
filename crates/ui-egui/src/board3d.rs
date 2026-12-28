@@ -612,6 +612,8 @@ pub(crate) fn picture_band_threads_from_env(raw: Option<&str>) -> Option<usize> 
 thread_local! {
     static PICTURE_BAND_THREADS_IGNORE_ENV: std::cell::Cell<bool> =
         const { std::cell::Cell::new(false) };
+    static TAB_PICTURE_RENDER_PROBE: std::cell::RefCell<Option<raster::ParallelRenderProbeSlot>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// While this guard lives, [`picture_band_threads`] ignores `PCBCRAFT_3D_THREADS`.
@@ -633,6 +635,37 @@ impl Drop for PictureBandThreadsIgnoreEnv {
     }
 }
 
+/// While this guard lives, [`tab_picture_raster`] records parallelism hooks on the probe.
+#[cfg(test)]
+struct TabPictureRenderProbeGuard;
+
+#[cfg(test)]
+impl TabPictureRenderProbeGuard {
+    fn enter(probe: raster::ParallelRenderProbeSlot) -> Self {
+        TAB_PICTURE_RENDER_PROBE.with(|p| *p.borrow_mut() = Some(probe));
+        Self
+    }
+}
+
+#[cfg(test)]
+impl Drop for TabPictureRenderProbeGuard {
+    fn drop(&mut self) {
+        TAB_PICTURE_RENDER_PROBE.with(|p| *p.borrow_mut() = None);
+    }
+}
+
+/// Reads `PCBCRAFT_3D_THREADS` from the process environment on native targets.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_pcbcraft_3d_threads_env() -> Option<String> {
+    std::env::var("PCBCRAFT_3D_THREADS").ok()
+}
+
+/// Optional worker cap from an environment lookup for live 3D pictures.
+#[cfg(not(target_arch = "wasm32"))]
+fn picture_band_threads_with_env(read: impl FnOnce() -> Option<String>) -> Option<usize> {
+    picture_band_threads_from_env(read().as_deref())
+}
+
 /// Optional worker cap from the environment for live 3D pictures.
 fn picture_band_threads() -> Option<usize> {
     #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -641,7 +674,7 @@ fn picture_band_threads() -> Option<usize> {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        return picture_band_threads_from_env(std::env::var("PCBCRAFT_3D_THREADS").ok().as_deref());
+        return picture_band_threads_with_env(read_pcbcraft_3d_threads_env);
     }
     #[cfg(target_arch = "wasm32")]
     None
@@ -699,6 +732,10 @@ fn tab_picture_raster(
     band_threads: Option<usize>,
 ) -> egui::ColorImage {
     let look = tab_picture_look(frame);
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    if let Some(probe) = TAB_PICTURE_RENDER_PROBE.with(|p| p.borrow().clone()) {
+        return raster::render_probed(mesh, basis, w, h, &look, band_threads, probe);
+    }
     raster::render(mesh, basis, w, h, &look, band_threads)
 }
 
@@ -711,21 +748,6 @@ fn picture_render_tab(
     frame: &TabPictureFrame<'_>,
 ) -> egui::ColorImage {
     tab_picture_raster(mesh, basis, w, h, frame, picture_band_threads())
-}
-
-/// [`tab_picture_raster`] with optional parallelism hooks; unit tests only.
-#[cfg(test)]
-fn tab_picture_raster_maybe_probed(
-    mesh: &BoardMesh,
-    basis: &Basis,
-    w: usize,
-    h: usize,
-    frame: &TabPictureFrame<'_>,
-    band_threads: Option<usize>,
-    probe: Option<raster::ParallelRenderProbeSlot>,
-) -> egui::ColorImage {
-    let look = tab_picture_look(frame);
-    raster::render_maybe_probed(mesh, basis, w, h, &look, band_threads, probe)
 }
 
 /// Render the mesh for the current camera, reusing the last picture while
@@ -1159,6 +1181,16 @@ mod tests {
 
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
+    fn picture_band_threads_honours_the_env_lookup() {
+        assert_eq!(
+            super::picture_band_threads_with_env(|| Some("3".into())),
+            Some(3)
+        );
+        assert_eq!(super::picture_band_threads_with_env(|| None), None);
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
     fn tab_picture_overlaps_with_the_same_path_as_picture() -> Result<(), String> {
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(4)
@@ -1171,39 +1203,34 @@ mod tests {
             }
             let w = 200usize;
             let h = 150usize;
-            let ss = 2usize;
-            let (sh, sw) = (h * ss, w * ss);
+            let (sh, sw) = (h * 2, w * 2);
             let _env_guard = super::PictureBandThreadsIgnoreEnv::enter();
             let band_threads = super::picture_band_threads();
             let expected_bands = raster::depth_band_count(sh, sw, band_threads);
             let probe = raster::ParallelRenderProbeSlot::with_witness();
+            let _probe_guard = super::TabPictureRenderProbeGuard::enter(probe.clone());
             let project = Project::default();
             let mesh = pcbcraft_io::board_mesh(&project, MeshLayers::default())?;
-            let view = View3d {
+            let mut view = View3d {
                 mesh: Some((1, mesh)),
                 ..View3d::default()
             };
-            let (_, mesh) = view.mesh.as_ref().ok_or("no mesh")?;
-            let frame = super::TabPictureFrame {
+            let env = super::Env {
                 project: &project,
+                revision: 1,
                 selected: None,
-                ss: 2,
+                bg: Color32::BLACK,
+                muted: Color32::GRAY,
+                design_dir: None,
+                message: None,
             };
-            let basis = view.basis();
-            let _ = super::picture_render_tab(mesh, &basis, w, h, &frame);
+            let ctx = egui::Context::default();
+            let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
+            let _tex = super::picture(&mut view, &ctx, rect, &env, false).ok_or("no picture")?;
             assert_eq!(
                 raster::test_last_band_threads(),
                 Some(band_threads),
-                "picture() must forward the same worker cap as picture_render_tab"
-            );
-            let _ = super::tab_picture_raster_maybe_probed(
-                mesh,
-                &basis,
-                w,
-                h,
-                &frame,
-                band_threads,
-                Some(probe.clone()),
+                "picture() must forward the live worker cap into raster::render"
             );
             let snap = probe.snapshot()?;
             assert!(
