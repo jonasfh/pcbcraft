@@ -410,6 +410,7 @@ impl App {
                                 self.select(None);
                                 self.path = name.clone();
                                 self.saved_revision = Some(self.revision);
+                                self.cloud_document_replaced();
                                 self.assistant_design_opened("open");
                                 self.needs_fit = true;
                                 self.files_home.error.clear();
@@ -442,17 +443,6 @@ impl App {
             self.webfs.pending_design = Some(pending);
             ctx.request_repaint();
         }
-        self.refresh();
-        self.select(None);
-        self.path = name.to_owned();
-        self.saved_revision = Some(self.revision);
-        self.cloud_document_replaced();
-        self.assistant_design_opened("open");
-        self.needs_fit = true;
-        self.files_home.error.clear();
-        self.change_tab(Tab::Schematic);
-        self.home_open = false;
-        self.message = t!("webfs.opened", name = name);
     }
 
     /// Hand the design to the host as a download; false when the host saves through paths.
