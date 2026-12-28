@@ -23,10 +23,18 @@ fn assert_render_within_baseline(
     mesh: &pcbcraft_io::BoardMesh,
     basis: &pcbcraft_ui_egui::board3d::BenchBasis,
     band_threads: usize,
+    ss: usize,
     label: &str,
 ) -> Result<u64, String> {
     let start = pcbcraft_clock::instant_now();
-    let _ = pcbcraft_ui_egui::board3d::bench_render(mesh, basis, 800, 600, band_threads);
+    let _ = pcbcraft_ui_egui::board3d::bench_render_supersample(
+        mesh,
+        basis,
+        800,
+        600,
+        band_threads,
+        ss,
+    );
     let elapsed = start.elapsed().as_millis() as u64;
     let limit = regression_limit_ms();
     println!("{label}: {elapsed} ms (regression gate {limit} ms)");
@@ -42,15 +50,36 @@ fn assert_render_within_baseline(
 fn six_hundred_parts_render_stays_within_the_baseline() -> Result<(), String> {
     let mesh = six_hundred_part_mesh()?;
     let basis = bench_camera();
-    let single_ms = assert_render_within_baseline(&mesh, &basis, 1, "single-threaded 3D render")?;
+    assert_render_within_baseline(
+        &mesh,
+        &basis,
+        1,
+        2,
+        "single-threaded resting 3D render (ss 2)",
+    )?;
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let start = pcbcraft_clock::instant_now();
-        let _ = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 800, 600, 0);
-        let default_ms = start.elapsed().as_millis() as u64;
-        println!(
-            "default-thread 3D render: {default_ms} ms (single-thread was {single_ms} ms; compare on one release host against main)"
-        );
+        assert_render_within_baseline(
+            &mesh,
+            &basis,
+            0,
+            2,
+            "default-thread resting 3D render (ss 2)",
+        )?;
+        assert_render_within_baseline(
+            &mesh,
+            &basis,
+            1,
+            1,
+            "single-threaded moving 3D render (ss 1)",
+        )?;
+        assert_render_within_baseline(
+            &mesh,
+            &basis,
+            0,
+            1,
+            "default-thread moving 3D render (ss 1)",
+        )?;
     }
     Ok(())
 }

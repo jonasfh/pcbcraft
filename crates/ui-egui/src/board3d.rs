@@ -166,9 +166,14 @@ pub struct BenchBasis(Basis);
 impl BenchBasis {
     /// The fit view angles around `target` at `dist`.
     pub fn isometric(target: V, dist: f64) -> Self {
+        Self::angled(FIT_YAW, FIT_PITCH, target, dist)
+    }
+
+    /// Fixed yaw and pitch in radians around `target` at `dist`.
+    pub fn angled(yaw: f64, pitch: f64, target: V, dist: f64) -> Self {
         let view = View3d {
-            yaw: FIT_YAW,
-            pitch: FIT_PITCH,
+            yaw,
+            pitch,
             dist,
             target,
             ..View3d::default()
@@ -180,11 +185,11 @@ impl BenchBasis {
     }
 }
 
-fn bench_look() -> raster::Look {
+fn bench_look_ss(ss: usize) -> raster::Look {
     raster::Look {
         gold: false,
         selected: None,
-        ss: 2,
+        ss,
         mask: raster::MASK_SRGB,
         silk: raster::SILK_SRGB,
     }
@@ -208,12 +213,24 @@ pub fn bench_render(
     h: usize,
     band_threads: usize,
 ) -> egui::ColorImage {
+    bench_render_supersample(mesh, basis, w, h, band_threads, 2)
+}
+
+/// Headless render for benchmarks; `ss` is 1 while the camera moves and 2 at rest.
+pub fn bench_render_supersample(
+    mesh: &BoardMesh,
+    basis: &BenchBasis,
+    w: usize,
+    h: usize,
+    band_threads: usize,
+    ss: usize,
+) -> egui::ColorImage {
     raster::render(
         mesh,
         basis.inner(),
         w,
         h,
-        &bench_look(),
+        &bench_look_ss(ss),
         bench_band_threads_cap(band_threads),
     )
 }
@@ -233,7 +250,7 @@ fn bench_render_with_probe(
         basis.inner(),
         w,
         h,
-        &bench_look(),
+        &bench_look_ss(2),
         bench_band_threads_cap(band_threads),
         probe,
     )

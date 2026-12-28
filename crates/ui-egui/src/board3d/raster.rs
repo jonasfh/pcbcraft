@@ -1138,9 +1138,9 @@ fn render_picture(
     let threads = raster_threads(band_threads);
     // Shade: one pass over the samples, averaged into pixels in linear light.
     let rows: Vec<Vec<egui::Color32>> = if threads <= 1 {
-        let mut flat: Option<(u32, u8, egui::Color32)> = None;
         (0..h)
             .map(|y| {
+                let mut flat: Option<(u32, u8, egui::Color32)> = None;
                 ShadeBand {
                     w,
                     y,
@@ -1167,9 +1167,9 @@ fn render_picture(
     } else {
         #[cfg(target_arch = "wasm32")]
         {
-            let mut flat: Option<(u32, u8, egui::Color32)> = None;
             (0..h)
                 .map(|y| {
+                    let mut flat: Option<(u32, u8, egui::Color32)> = None;
                     ShadeBand {
                         w,
                         y,
@@ -1203,7 +1203,7 @@ fn render_picture(
                     .map(|y| {
                         probe.record_shade_row();
                         let mut flat: Option<(u32, u8, egui::Color32)> = None;
-                        let row = ShadeBand {
+                        ShadeBand {
                             w,
                             y,
                             ss,
@@ -1223,8 +1223,7 @@ fn render_picture(
                             slot: &slot,
                             lit: &lit,
                         }
-                        .row(&mut flat);
-                        row
+                        .row(&mut flat)
                     })
                     .collect()
             })

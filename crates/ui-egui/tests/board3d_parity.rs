@@ -20,6 +20,21 @@ fn small_board_picture_is_unchanged_between_serial_and_parallel() -> Result<(), 
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn serial_and_parallel_match_when_a_flat_face_spans_the_picture_width() -> Result<(), String> {
+    let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
+    let basis = edge_on_board_camera();
+    let serial = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 320, 120, 1);
+    let parallel = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 320, 120, 4);
+    if serial.pixels != parallel.pixels {
+        return Err(
+            "serial and parallel must match when a flat board face spans the frame width".into(),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
 fn parallel_rasterising_matches_single_thread_on_large_boards() -> Result<(), String> {
     let mesh = board_mesh(&bench_project_600_parts(), MeshLayers::default())?;
     let basis = bench_camera();
@@ -37,4 +52,8 @@ fn bench_camera() -> pcbcraft_ui_egui::board3d::BenchBasis {
 
 fn centred_default_board_camera() -> pcbcraft_ui_egui::board3d::BenchBasis {
     pcbcraft_ui_egui::board3d::BenchBasis::isometric([30.0, 20.0, 0.0], 280.0)
+}
+
+fn edge_on_board_camera() -> pcbcraft_ui_egui::board3d::BenchBasis {
+    pcbcraft_ui_egui::board3d::BenchBasis::angled(0.0, 0.06, [30.0, 20.0, 0.0], 420.0)
 }
