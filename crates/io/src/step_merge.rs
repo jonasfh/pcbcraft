@@ -658,8 +658,10 @@ mod tests {
     #[test]
     fn append_body_reuses_advanced_brep_shape_representation() -> Result<(), String> {
         let exchange = parse_exchange(&read_fixture("absr_vendor.step")?)?;
-        let mut doc = RecordingWriter::default();
-        doc.next = 500;
+        let mut doc = RecordingWriter {
+            lines: Vec::new(),
+            next: 500,
+        };
         let links = append_body(&mut doc, exchange, "R3")?;
         let joined = doc
             .lines
@@ -746,8 +748,10 @@ mod tests {
     #[test]
     fn append_body_reuses_faceted_brep_shape_representation() -> Result<(), String> {
         let exchange = parse_exchange(&read_fixture("faceted_vendor.step")?)?;
-        let mut doc = RecordingWriter::default();
-        doc.next = 500;
+        let mut doc = RecordingWriter {
+            lines: Vec::new(),
+            next: 500,
+        };
         let links = append_body(&mut doc, exchange, "R3")?;
         let rep_body = doc
             .entity_body(links.shape_representation)
@@ -787,8 +791,10 @@ mod tests {
                 (7, "SHAPE_DEFINITION_REPRESENTATION(#5,#6)".into()),
             ],
         };
-        let mut doc = RecordingWriter::default();
-        doc.next = 500;
+        let mut doc = RecordingWriter {
+            lines: Vec::new(),
+            next: 500,
+        };
         let before = doc.lines.len();
         let result = append_body(&mut doc, exchange, "R1");
         assert!(
@@ -805,10 +811,10 @@ mod tests {
 
     #[test]
     fn write_occurrence_skips_assembly_when_items_cannot_be_updated() -> Result<(), String> {
-        let mut doc = RecordingWriter::default();
-        doc.lines
-            .push((10, "SHAPE_REPRESENTATION('x',#7)".to_string()));
-        doc.next = 11;
+        let mut doc = RecordingWriter {
+            lines: vec![(10, "SHAPE_REPRESENTATION('x',#7)".to_string())],
+            next: 11,
+        };
         let links = VendorLinks {
             product: 1,
             product_definition: 2,
