@@ -982,7 +982,7 @@ impl ImportCtx {
             return;
         }
         let id = self.alloc();
-        board.cutouts.push(Cutout { id, center, radius });
+        board.cutouts.push(Cutout::circle(id, center, radius));
     }
 
     /// Copper layer for a name in this file, if it is a copper layer.
@@ -1025,6 +1025,7 @@ impl ImportCtx {
         self.nets.push(Net {
             id,
             name: stored.clone(),
+            private: false,
             target_length: None,
             length_tolerance: None,
             current: Default::default(),
@@ -1059,6 +1060,7 @@ impl ImportCtx {
         self.nets.push(Net {
             id,
             name: "unassigned".into(),
+            private: false,
             target_length: None,
             length_tolerance: None,
             current: Default::default(),
