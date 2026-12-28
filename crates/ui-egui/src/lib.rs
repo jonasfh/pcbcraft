@@ -9084,11 +9084,12 @@ impl eframe::App for App {
             storage.remove_string("recovery");
             self.browser_recovery_forget = false;
         }
-        if self.browser
-            && let Ok(session) = self.session.lock()
-        {
-            let outcome = browser_recovery::store_recovery(storage, &session.project);
-            browser_recovery::note_recovery_store_outcome(self, outcome);
+        if self.browser {
+            if let Ok(session) = self.session.lock() {
+                let outcome = browser_recovery::store_recovery(storage, &session.project);
+                drop(session);
+                browser_recovery::note_recovery_store_outcome(self, outcome);
+            }
         }
     }
 }
