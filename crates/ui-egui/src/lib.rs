@@ -1412,6 +1412,10 @@ impl Camera {
     }
 }
 pub use assistant::Host;
+pub use motion::{
+    ReducedMotionReaderGuard, clear_reduced_motion_reader, reduced_motion_reader_scope,
+    set_reduced_motion_reader,
+};
 /// The application window: one shared project, tabs, tools and inspectors.
 ///
 /// # Rules
@@ -4588,6 +4592,26 @@ impl App {
             ui.separator();
             self.import_submenu(ui);
             self.export_submenu(ui);
+            ui.separator();
+            let artifacts = !self.project.artifacts.is_empty();
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.generate_fabrication"),
+                "",
+                if artifacts {
+                    t!("menu.file.generate_fabrication.tip")
+                } else {
+                    t!("menu.file.generate_fabrication.none")
+                },
+                artifacts,
+                &t!("menu.file.generate_fabrication.none"),
+            )
+            .clicked()
+            {
+                self.generate_fabrication_files();
+                ui.close();
+            }
             if ui
                 .button(t!("menu.file.copy_picture"))
                 .on_hover_text(t!("menu.file.copy_picture.tip"))
@@ -7779,7 +7803,10 @@ impl App {
                 {
                     let ui = &mut padded.content_ui;
                     ui.spacing_mut().item_spacing.y = theme::ASIDE_ROW_GAP;
-                    if matches!(self.tool, Tool::DrawLayer | Tool::Hole | Tool::Fiducial) {
+                    if matches!(
+                        self.tool,
+                        Tool::DrawLayer | Tool::Hole | Tool::Fiducial | Tool::Cutout
+                    ) {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::ZERO)
                             .show(ui, |ui| self.draw_tool_options(ui));
@@ -7847,6 +7874,8 @@ impl App {
                             self.part_properties(ui, id, &c);
                         } else {
                             self.object_general(ui, id);
+                            self.cutout_properties(ui, id);
+                            self.make_cutout_button(ui, id);
                             self.via_span_controls(ui, id);
                             self.via_covering_controls(ui, id);
                             self.via_backdrill_controls(ui, id);
@@ -8788,6 +8817,9 @@ impl App {
                 .on_hover_text(t!("board.draw_tool_options.words_to_print.tip"));
             }
             ui.separator();
+        }
+        if matches!(self.tool, Tool::Cutout) {
+            self.cutout_tool_options(ui);
         }
         if matches!(self.tool, Tool::Hole) {
             ui.label(t!("board.draw_tool_options.mounting_hole_size"));
