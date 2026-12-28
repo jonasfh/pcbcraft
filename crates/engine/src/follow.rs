@@ -27,6 +27,7 @@ fn moves(command: &str) -> bool {
         "component.move"
             | "component.rotate"
             | "component.mirror"
+            | "footprint.move"
             | "object.nudge"
             | "object.group_translate"
             | "object.snap"

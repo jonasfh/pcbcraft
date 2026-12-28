@@ -16,7 +16,6 @@
 use super::*;
 use egui::{Pos2, Sense};
 use pcbcraft_doc::{Component, Id, Layer, PinRef, Project};
-use pcbcraft_geom::point_segment;
 use text_style::{TextRole, font_mm, role_font};
 
 #[cfg(test)]
@@ -76,6 +75,7 @@ pub(crate) mod gestures;
 pub(crate) mod ghost;
 mod layer_shapes;
 mod layout_art;
+mod pick;
 
 /// Side of the ruler strips at the canvas top and left, shared with the floating
 /// view controls so they sit inside the margin the rulers leave.
@@ -1834,77 +1834,9 @@ impl App {
                         Some(_) => None,
                     }
                 })
+                .or_else(|| self.sheet_graphic_at(pos, zoom))
         } else {
-            if let Some(f) = self
-                .project
-                .board
-                .footprints
-                .iter()
-                .filter(|f| self.part_shown(f))
-                .find(|f| {
-                    let local = f.unplace(pos);
-                    let points = f.drawing_points(&self.project);
-                    let margin = 8.0 / zoom as f64;
-                    let min = points
-                        .iter()
-                        .fold(Point::new(f64::INFINITY, f64::INFINITY), |m, p| {
-                            Point::new(m.x.min(p.x), m.y.min(p.y))
-                        });
-                    let max = points
-                        .iter()
-                        .fold(Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY), |m, p| {
-                            Point::new(m.x.max(p.x), m.y.max(p.y))
-                        });
-                    local.x >= min.x - margin
-                        && local.x <= max.x + margin
-                        && local.y >= min.y - margin
-                        && local.y <= max.y + margin
-                })
-            {
-                return Some(f.id);
-            }
-            if let Some(c) = self
-                .project
-                .board
-                .cutouts
-                .iter()
-                .filter(|_| self.board_edge_shown())
-                .find(|c| c.edge_distance(pos) * (zoom as f64) < 10.0)
-            {
-                return Some(c.id);
-            }
-            // A mounting hole is picked inside its drill, ahead of any pour over it.
-            if let Some(h) = self
-                .project
-                .board
-                .holes
-                .iter()
-                .filter(|_| self.drills_shown())
-                .find(|h| (h.position.distance(pos) - h.diameter / 2.0) * (zoom as f64) < 10.0)
-            {
-                return Some(h.id);
-            }
-            if let Some(z) = self
-                .project
-                .board
-                .zones
-                .iter()
-                .filter(|z| {
-                    self.layer_part_shown(z.layer, crate::layer_visibility::SubLayer::Zones)
-                })
-                .find(|z| polygon_contains(&z.outline, pos))
-            {
-                return Some(z.id);
-            }
-            self.project
-                .board
-                .tracks
-                .iter()
-                .filter(|t| {
-                    self.layer_part_shown(t.layer, crate::layer_visibility::SubLayer::Tracks)
-                })
-                .find(|t| point_segment(pos, t.start, t.end) * (zoom as f64) < 8.0)
-                .map(|t| t.id)
+            self.board_items_at(pos, zoom).into_iter().next()
         }
     }
     pub(super) fn select_hover(&mut self) {
@@ -2246,7 +2178,15 @@ impl App {
                 self.run("component.place_custom", params)
             }
             Tool::Move => {
-                if let Some(id) = self.selected {
+                if let Some(id) = self.selected
+                    && self.project.footprint(id).is_none()
+                    && self.project.component(id).is_none()
+                {
+                    if let Some(from) = self.drag_origin(id) {
+                        let to = snap(pos);
+                        self.nudge_item(id, to.x - from.x, to.y - from.y);
+                    }
+                } else if let Some(id) = self.selected {
                     let mut params = json!({"id":id,"position":self.item_to_page(id, snap(pos))});
                     if self.project.component(id).is_some() {
                         params["unit"] = json!(self.selected_unit);
@@ -3313,6 +3253,7 @@ impl App {
         }
         self.draw_user_layers(painter, rect, camera, p);
         self.paint_board_graphics(painter, rect, camera, p);
+        self.paint_rule_areas(painter, rect, camera, p);
         if self.board_edge_shown() {
             self.paint_board_dimensions(painter, rect, camera, p);
         }

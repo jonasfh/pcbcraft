@@ -35,6 +35,7 @@ mod cutout_shapes;
 mod datasheet;
 #[cfg(not(target_arch = "wasm32"))]
 mod digikey;
+mod drag_items;
 mod drill_table;
 mod editing;
 mod export;

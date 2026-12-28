@@ -4738,12 +4738,14 @@ struct BoardClearanceParams {
     clearance: f64,
 }
 /// Move one object by (dx, dy) millimetres: a part, footprint, track, via,
-/// zone, cutout, datum, board text or drawn graphic. Shared by `object.nudge`
+/// zone, cutout, mounting hole, assembly mark, net tie, rule area, datum, board
+/// text, drawn graphic, schematic label or port. Shared by `object.nudge`
 /// and `object.group_translate` so both honour the same lock and range rules.
 ///
 /// # Rules
 /// - A locked object (`Project::is_locked`) is refused, never skipped.
 /// - A result outside the valid coordinate range is refused.
+/// - A junction label must land on a vertex of a drawn wire of its net.
 /// - A board cut-out must still pass `Cutout::check` after the move.
 ///
 /// # Dependencies
@@ -4752,7 +4754,7 @@ struct BoardClearanceParams {
 /// # Do not
 /// - Bound the distance here; the calling command owns that check.
 fn translate_object(p: &mut Project, id: Id, dx: f64, dy: f64) -> Result<(), Error> {
-    if p.is_groupable(id) && p.is_locked(id) {
+    if p.is_locked(id) {
         return Err(Error::Invalid("the object is locked".into()));
     }
     let shift = |pt: Point| Point::new(pt.x + dx, pt.y + dy);
@@ -4831,13 +4833,54 @@ fn translate_object(p: &mut Project, id: Id, dx: f64, dy: f64) -> Result<(), Err
         *c = moved;
         return Ok(());
     }
-    if let Some(d) = p.board.datums.iter_mut().find(|d| d.id == id) {
-        let position = shift(d.position);
+    if p.board.datums.iter().any(|d| d.id == id) {
+        let linked_hole = p
+            .board
+            .datums
+            .iter()
+            .find(|d| d.id == id)
+            .and_then(|d| d.hole);
+        if let Some(hole_id) = linked_hole
+            && let Some(h) = p.board.holes.iter_mut().find(|h| h.id == hole_id)
+        {
+            let position = shift(h.position);
+            if !position.valid() {
+                return Err(Error::Invalid("nudged position is out of range".into()));
+            }
+            h.position = position;
+            if let Some(d) = p.board.datums.iter_mut().find(|d| d.id == id) {
+                d.position = position;
+            }
+            return Ok(());
+        }
+        let datum = p
+            .board
+            .datums
+            .iter_mut()
+            .find(|d| d.id == id)
+            .ok_or_else(missing)?;
+        let position = shift(datum.position);
         if !position.valid() {
             return Err(Error::Invalid("nudged position is out of range".into()));
         }
-        d.position = position;
-        d.hole = None;
+        datum.position = position;
+        datum.hole = None;
+        return Ok(());
+    }
+    if let Some(index) = p.labels.iter().position(|l| l.id == id) {
+        let label = &p.labels[index];
+        let position = shift(label.position);
+        if !position.valid() {
+            return Err(Error::Invalid("nudged position is out of range".into()));
+        }
+        if label.kind == "junction"
+            && !pcbcraft_doc::junction_on_wire_vertex(p, label.net, position)
+        {
+            return Err(Error::Invalid(
+                "junction must sit on a vertex of a drawn wire of its net".into(),
+            ));
+        }
+        p.labels[index].position = position;
         return Ok(());
     }
     if let Some(t) = p.board.texts.iter_mut().find(|t| t.id == id) {
@@ -4846,6 +4889,45 @@ fn translate_object(p: &mut Project, id: Id, dx: f64, dy: f64) -> Result<(), Err
             return Err(Error::Invalid("nudged position is out of range".into()));
         }
         t.position = position;
+        return Ok(());
+    }
+    let moved = |pt: Point| {
+        let to = shift(pt);
+        if to.valid() {
+            Ok(to)
+        } else {
+            Err(Error::Invalid("nudged position is out of range".into()))
+        }
+    };
+    if let Some(h) = p.board.holes.iter_mut().find(|h| h.id == id) {
+        let (position, end) = (moved(h.position)?, h.end.map(moved).transpose()?);
+        (h.position, h.end) = (position, end);
+        return Ok(());
+    }
+    if let Some(f) = p.board.fiducials.iter_mut().find(|f| f.id == id) {
+        f.position = moved(f.position)?;
+        return Ok(());
+    }
+    if let Some(t) = p.board.netties.iter_mut().find(|t| t.id == id) {
+        t.position = moved(t.position)?;
+        return Ok(());
+    }
+    if let Some(a) = p.board.rule_areas.iter_mut().find(|a| a.id == id) {
+        if a.footprint_ref.is_some() {
+            return Err(Error::Invalid(
+                "the area is attached to a part and moves with it".into(),
+            ));
+        }
+        let corner = moved(Point::new(a.region.x, a.region.y))?;
+        moved(Point::new(
+            a.region.x + a.region.width,
+            a.region.y + a.region.height,
+        ))?;
+        (a.region.x, a.region.y) = (corner.x, corner.y);
+        return Ok(());
+    }
+    if let Some(q) = p.ports.iter_mut().find(|q| q.id == id) {
+        q.position = moved(q.position)?;
         return Ok(());
     }
     Err(missing())
@@ -16721,11 +16803,7 @@ fn run_command_part_7(
                     .map(|tee| tee.at)
                     .or_else(|| a.points.last().copied())
                     .ok_or_else(missing)?;
-                if !p
-                    .drawn_wires
-                    .iter()
-                    .any(|w| w.net == Some(net) && w.points.contains(&at))
-                {
+                if !pcbcraft_doc::junction_on_wire_vertex(p, net, at) {
                     return Err(Error::Invalid(
                         "junction must sit on a vertex of a drawn wire of its net".into(),
                     ));
@@ -17119,7 +17197,7 @@ fn run_command_part_8(
         }
         "object.set_locked" => {
             let a: LockParams = parse(params)?;
-            if !p.is_groupable(a.id) {
+            if !p.is_lockable(a.id) {
                 return Err(missing());
             }
             if let Some(f) = p.board.footprints.iter_mut().find(|f| f.id == a.id) {
@@ -18894,12 +18972,7 @@ fn run_command_part_11(
                     "a private net cannot carry a power or global symbol".into(),
                 ));
             }
-            if a.kind == "junction"
-                && !p
-                    .drawn_wires
-                    .iter()
-                    .any(|w| w.net == Some(net) && w.points.contains(&a.position))
-            {
+            if a.kind == "junction" && !pcbcraft_doc::junction_on_wire_vertex(p, net, a.position) {
                 return Err(Error::Invalid(
                     "junction must sit on a vertex of a drawn wire of its net".into(),
                 ));
@@ -19022,11 +19095,11 @@ fn run_command_part_11(
                 .position(|l| l.id == a.id)
                 .ok_or_else(missing)?;
             let label = &p.labels[index];
+            if p.is_locked(a.id) {
+                return Err(Error::Invalid("the object is locked".into()));
+            }
             if label.kind == "junction"
-                && !p
-                    .drawn_wires
-                    .iter()
-                    .any(|w| w.net == Some(label.net) && w.points.contains(&a.position))
+                && !pcbcraft_doc::junction_on_wire_vertex(p, label.net, a.position)
             {
                 return Err(Error::Invalid(
                     "junction must sit on a vertex of a drawn wire of its net".into(),
@@ -19128,10 +19201,7 @@ fn run_command_part_11(
                 ));
             }
             if kind == "junction"
-                && !p
-                    .drawn_wires
-                    .iter()
-                    .any(|w| w.net == Some(net) && w.points.contains(&p.labels[index].position))
+                && !pcbcraft_doc::junction_on_wire_vertex(p, net, p.labels[index].position)
             {
                 return Err(Error::Invalid(
                     "junction must sit on a vertex of a drawn wire of its net".into(),
@@ -30902,6 +30972,71 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn object_nudge_refuses_a_junction_off_its_wire() -> Result<(), Error> {
+        let mut s = Session::default();
+        disable_auto_sync(&mut s);
+        let net = s.execute("net.create", json!({"name":"SDA"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "wire.place",
+            json!({"points":[{"x":20.0,"y":15.0},{"x":30.0,"y":15.0}],"net":net}),
+            None,
+        )?;
+        let junction = s.execute(
+            "label.place",
+            json!({"kind":"junction","net":net,"position":{"x":20.0,"y":15.0}}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let revision = s.revision;
+        assert!(
+            s.execute(
+                "object.nudge",
+                json!({"id":junction,"dx":1.0,"dy":0.0}),
+                None
+            )
+            .is_err(),
+            "a junction must stay on a wire vertex"
+        );
+        assert_eq!(s.revision, revision);
+        assert_eq!(s.project.labels[0].position, Point::new(20.0, 15.0));
+        Ok(())
+    }
+    #[test]
+    fn junction_place_accepts_a_vertex_within_same_spot() -> Result<(), Error> {
+        let mut s = Session::default();
+        disable_auto_sync(&mut s);
+        let net = s.execute("net.create", json!({"name":"SDA"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "wire.place",
+            json!({"points":[{"x":20.0,"y":15.0},{"x":30.0,"y":15.0}],"net":net}),
+            None,
+        )?;
+        s.execute(
+            "label.place",
+            json!({"kind":"junction","net":net,"position":{"x":20.03,"y":15.0}}),
+            None,
+        )?;
+        let revision = s.revision;
+        s.execute(
+            "object.nudge",
+            json!({"id":s.project.labels[0].id,"dx":9.97,"dy":0.0}),
+            None,
+        )?;
+        assert_eq!(s.revision, revision + 1);
+        let at = s.project.labels[0].position;
+        assert!(
+            pcbcraft_doc::junction_on_wire_vertex(&s.project, net, at),
+            "the junction should stay on a wire vertex after nudge, at {at:?}"
+        );
+        assert!(at.distance(Point::new(30.0, 15.0)) < 0.05);
+        Ok(())
+    }
+    #[test]
     fn object_set_locked_blocks_nudge_and_move() -> Result<(), Error> {
         let (mut s, fp, track, _) = group_fixture()?;
         let out =
@@ -30949,6 +31084,51 @@ mod tests {
             s.execute("object.set_locked", json!({"id":9999,"locked":true}), None)
                 .is_err()
         );
+        Ok(())
+    }
+    #[test]
+    fn object_nudge_and_label_move_refuse_non_groupable_locked_objects() -> Result<(), Error> {
+        let mut s = Session::default();
+        let hole = s.execute(
+            "board.hole_place",
+            json!({"position":[20.0,15.0],"diameter":3.2}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let keepout = s.execute(
+            "rules.area_add",
+            json!({"clearance":0.3,"x":10.0,"y":10.0,"width":20.0,"height":15.0,"keepout":true}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let net = s.execute("net.create", json!({"name":"N"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let label = s.execute(
+            "label.place",
+            json!({"kind":"label","net":net,"position":[30.0,20.0]}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        for id in [hole, keepout, label] {
+            s.execute("object.set_locked", json!({"id":id,"locked":true}), None)?;
+            assert!(
+                s.execute("object.nudge", json!({"id":id,"dx":1.0,"dy":0.0}), None)
+                    .is_err(),
+                "object.nudge refuses locked id {id}"
+            );
+            if id == label {
+                assert!(
+                    s.execute("label.move", json!({"id":id,"position":[31.0,20.0]}), None)
+                        .is_err(),
+                    "label.move refuses a locked net label"
+                );
+            }
+            s.execute("object.set_locked", json!({"id":id,"locked":false}), None)?;
+        }
         Ok(())
     }
     #[test]

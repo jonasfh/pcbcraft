@@ -151,6 +151,26 @@ impl App {
             hit.target(),
             gesture,
         );
+        match (gesture, action, hit) {
+            // A pour or an area fills space: a drag on it box selects until it
+            // is picked.
+            (Gesture::Drag, ClickAction::MovePart, Hit::Other(id))
+                if self.is_area(*id) && !self.selection().contains(id) =>
+            {
+                return ClickAction::BoxSelect;
+            }
+            // A part that is nothing but one pad has no body to drag it by.
+            (Gesture::Drag, ClickAction::StartRoute, Hit::Pad(id, _))
+                if self.selected == Some(*id)
+                    && self
+                        .project
+                        .footprint(*id)
+                        .is_some_and(|f| f.pads.len() == 1) =>
+            {
+                return ClickAction::MovePart;
+            }
+            _ => {}
+        }
         if gesture != Gesture::Drag || self.selection().len() < 2 {
             return action;
         }
@@ -167,6 +187,12 @@ impl App {
             }
             _ => action,
         }
+    }
+
+    /// True for a copper pour or a rule area.
+    fn is_area(&self, id: Id) -> bool {
+        let board = &self.project.board;
+        board.zones.iter().any(|z| z.id == id) || board.rule_areas.iter().any(|a| a.id == id)
     }
 
     /// Start a part drag from a press on the part body or on one of its pins or pads.
@@ -311,6 +337,7 @@ impl App {
                 .find(|l| l.id == *id)
                 .map(|l| self.project.net_name(l.net).to_owned())
                 .unwrap_or_default(),
+            Hit::Other(id) | Hit::Port(id) | Hit::Junction(id) => self.item_name(*id),
             _ => String::new(),
         }
     }
@@ -588,6 +615,17 @@ impl App {
                     press.origin = at;
                 }
             }
+            (ClickAction::MovePart, Hit::Other(hit_id) | Hit::Port(hit_id)) => {
+                if !self.promote_member(*hit_id) {
+                    self.select(Some(*hit_id));
+                }
+                if let Some(id) = self.selected {
+                    let original = self.drag_origin(id).unwrap_or(pos);
+                    self.drag_offset = Point::new(original.x - pos.x, original.y - pos.y);
+                    self.drag = Some((id, original));
+                    press.origin = original;
+                }
+            }
             (ClickAction::MovePart, Hit::Pin(pin)) => {
                 self.begin_part_drag(pin.component, pos, zoom);
                 if let Some((_, at)) = self.drag {
@@ -608,7 +646,8 @@ impl App {
                     }
                 }
             }
-            (ClickAction::MovePart, Hit::NetLabel(id)) => {
+            (ClickAction::MovePart, Hit::NetLabel(id) | Hit::Junction(id)) => {
+                self.select(Some(*id));
                 if let Some(at) = self.label_press(*id) {
                     press.origin = at;
                 }
@@ -689,7 +728,7 @@ impl App {
                     self.run("via.move", json!({"id": id, "position": to}));
                 }
             }
-            (ClickAction::MovePart, Hit::NetLabel(id)) => {
+            (ClickAction::MovePart, Hit::NetLabel(id) | Hit::Junction(id)) => {
                 if let Some(p) = pos {
                     let to = Self::label_drop_point(
                         press.origin,
@@ -712,6 +751,12 @@ impl App {
                     && let Some(origin) = self.drag_origin(id)
                 {
                     self.move_selection(at.x - origin.x, at.y - origin.y);
+                } else if self.project.footprint(id).is_none()
+                    && self.project.component(id).is_none()
+                {
+                    if let Some(origin) = self.drag_origin(id) {
+                        self.nudge_item(id, at.x - origin.x, at.y - origin.y);
+                    }
                 } else {
                     let at = self.item_to_page(id, at);
                     let mut params = json!({"id":id,"position":at});
@@ -841,7 +886,7 @@ impl App {
                     v.position = press.origin.offset(d);
                 }
             }
-            (ClickAction::MovePart, Hit::NetLabel(id)) => {
+            (ClickAction::MovePart, Hit::NetLabel(id) | Hit::Junction(id)) => {
                 let to = Self::label_drop_point(press.origin, press.from, press.to, true);
                 let to = self.drop_on_pin(*id, to, self.schematic.zoom);
                 let power = visible

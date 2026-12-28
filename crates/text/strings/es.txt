@@ -1183,6 +1183,7 @@ dialogs.tool_call.operation_failed = operación fallida
 status.shift_click.a_selection_holds_at_most = Una selección puede tener como máximo {MAX_SELECTED} objetos
 
 status.move_selection.moved_moved_objects_together = Movidos {moved} objetos juntos
+status.move_selection.moved_left_stayed = Movidos {moved}; {stayed} se quedaron ({reason})
 
 status.delete_selection.deleted_len_objects = Eliminados {len} objetos
 
@@ -2347,6 +2348,22 @@ modifier.click.continue_wire = terminar cable en {what}
 modifier.click.continue_route = terminar ruta en {what}
 modifier.click.move_segment = mover este tramo
 modifier.click.move_part = mover {what}
+item.hole = taladro de montaje
+item.cutout = recorte
+item.fiducial = marca de montaje
+item.nettie = unión de redes
+item.datum = referencia {name}
+item.text = texto «{name}»
+item.graphic = dibujo
+item.track = pista en {name}
+item.via = vía en {name}
+item.zone = plano de cobre en {name}
+item.area = zona de reglas
+item.junction = empalme en {name}
+item.port = puerto {name}
+item.wire = hilo en {name}
+item.label = etiqueta {name}
+item.other = objeto
 modifier.click.move_wire_end = mover el extremo del cable a un pin
 modifier.click.box_select = selección por recuadro
 modifier.click.rename_label = renombrar la red {what}
