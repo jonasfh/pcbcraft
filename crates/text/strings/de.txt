@@ -2852,6 +2852,7 @@ kind.buck = Schaltregler
 kind.crystal = Quarz
 kind.oscillator = Oszillator
 kind.mosfet = MOSFET
+kind.transistor = Transistor
 kind.diode = Diode
 kind.tvs = Überspannungsschutzdiode
 kind.inductor = Spule

@@ -2573,6 +2573,7 @@ kind.buck = Regulador conmutado
 kind.crystal = Cristal
 kind.oscillator = Oscilador
 kind.mosfet = MOSFET
+kind.transistor = Transistor
 kind.diode = Diodo
 kind.tvs = Diodo de protección
 kind.inductor = Inductor

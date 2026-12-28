@@ -2781,6 +2781,7 @@ kind.buck = Régulateur à découpage
 kind.crystal = Quartz
 kind.oscillator = Oscillateur
 kind.mosfet = MOSFET
+kind.transistor = Transistor
 kind.diode = Diode
 kind.tvs = Diode de protection
 kind.inductor = Bobine

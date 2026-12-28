@@ -1,5 +1,5 @@
 use pcbcraft_geom::Point;
-use pcbcraft_library::{SymbolDefinition, SymbolPin, infer_component_kind};
+use pcbcraft_library::{FootprintDefinition, SymbolDefinition, SymbolPin, infer_component_kind};
 
 fn three_pin_symbol(keywords: &str) -> SymbolDefinition {
     SymbolDefinition {
@@ -60,4 +60,23 @@ fn phototransistor_sensor_keywords_still_map_to_sensor() {
 fn generic_npn_transistor_maps_to_transistor() {
     let sym = three_pin_symbol("generic transistor bjt npn sot-23");
     assert_eq!(infer_component_kind(&sym, None), "transistor");
+}
+
+#[test]
+fn transistor_only_in_footprint_text_does_not_change_kind() {
+    let sym = three_pin_symbol("high-side switch");
+    let fp = FootprintDefinition {
+        name: "SOT-23-5_N".into(),
+        description: "Small-outline transistor package".into(),
+        keywords: String::new(),
+        pads: vec![],
+        graphics: vec![],
+        model: None,
+        rules: None,
+        box_body: None,
+        raw_source: String::new(),
+        unsupported: vec![],
+        retained: vec![],
+    };
+    assert_eq!(infer_component_kind(&sym, Some(&fp)), "ic");
 }

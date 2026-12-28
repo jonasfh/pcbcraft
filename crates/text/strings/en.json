@@ -2502,6 +2502,7 @@
   "kind.crystal": "Crystal",
   "kind.oscillator": "Oscillator",
   "kind.mosfet": "MOSFET",
+  "kind.transistor": "Transistor",
   "kind.diode": "Diode",
   "kind.tvs": "Surge protection diode",
   "kind.inductor": "Inductor",
