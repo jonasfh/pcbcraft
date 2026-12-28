@@ -196,6 +196,23 @@ fn ui_directives(body: &str) -> Vec<(usize, String)> {
     out
 }
 
+fn unclosed_ui_directive_errors(body: &str, rel: &str) -> Vec<String> {
+    const OPEN: &str = "{{ui:";
+    let mut from = 0;
+    let mut errors = Vec::new();
+    while let Some(at) = body[from..].find(OPEN) {
+        let start = from + at;
+        let key_at = start + OPEN.len();
+        let Some(close) = body[key_at..].find("}}") else {
+            let line = body[..start].matches('\n').count() + 1;
+            errors.push(format!("{}:{line}: ui directive not closed with }}", rel));
+            break;
+        };
+        from = key_at + close + 2;
+    }
+    errors
+}
+
 fn shot_directives(body: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = body;
@@ -387,6 +404,7 @@ fn link_errors(
 pub fn problems(input: &CheckInput<'_>) -> Vec<String> {
     let mut errors = Vec::new();
     for page in input.pages {
+        errors.extend(unclosed_ui_directive_errors(&page.body, &page.rel));
         for (_, key) in ui_directives(&page.body) {
             if !input.catalog_keys.contains(&key) {
                 errors.push(format!("{}: unknown ui key `{key}`", page.rel));
@@ -426,7 +444,7 @@ pub fn problems(input: &CheckInput<'_>) -> Vec<String> {
     errors
 }
 
-fn parse_coverage_limit(text: &str) -> Result<Option<u64>, String> {
+fn parse_coverage_limit(text: &str) -> Result<u64, String> {
     let mut section = String::new();
     for (i, line) in text.lines().enumerate() {
         let t = line.trim();
@@ -445,12 +463,13 @@ fn parse_coverage_limit(text: &str) -> Result<Option<u64>, String> {
                 return value
                     .trim()
                     .parse::<u64>()
-                    .map(Some)
                     .map_err(|_| format!("{RATCHET_FILE}:{}: not a number", i + 1));
             }
         }
     }
-    Ok(None)
+    Err(format!(
+        "{RATCHET_FILE}: [guide_coverage] needs {COVERAGE_KEY} = <number>"
+    ))
 }
 
 fn load_pages(root: &Path, index: &BTreeMap<String, Vec<String>>) -> Result<Vec<Page>, String> {
@@ -483,6 +502,33 @@ fn disk_pages(root: &Path) -> Result<Vec<Page>, String> {
     for section in SECTIONS {
         if !index.contains_key(section) {
             return Err(format!("index.toml: missing section [{section}]"));
+        }
+    }
+    let mut listed: BTreeSet<String> = BTreeSet::new();
+    for section in SECTIONS {
+        if let Some(files) = index.get(section) {
+            for file in files {
+                listed.insert(format!("{GUIDE_ROOT}/{section}/{file}"));
+            }
+        }
+    }
+    for section in SECTIONS {
+        let dir = root.join(GUIDE_ROOT).join(section);
+        let entries = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("md") {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(root)
+                .map_err(|e| format!("{}: {e}", path.display()))?
+                .to_string_lossy()
+                .replace('\\', "/");
+            if !listed.contains(&rel) {
+                return Err(format!("{rel}: not listed in index.toml"));
+            }
         }
     }
     load_pages(root, &index)
@@ -531,16 +577,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
         pages: &pages,
         catalog_keys: &catalog_keys,
         shot_ids: shot_ids.as_ref(),
-        coverage_limit,
+        coverage_limit: Some(coverage_limit),
         exists: &exists,
         read_text: &read_text,
     };
     let errors = problems(&input);
     let count = unmentioned_coverage_count(&pages, &catalog_keys);
-    if let Some(limit) = coverage_limit
-        && count < limit
-        && !args.iter().any(|a| a == "--write-ratchet")
-    {
+    if count < coverage_limit && !args.iter().any(|a| a == "--write-ratchet") {
         println!(
             "guide-check: {COVERAGE_KEY} is down to {count}, lower the ratchet in {RATCHET_FILE}"
         );
@@ -604,6 +647,26 @@ mod tests {
             kind: kind.into(),
             body: body.into(),
         }
+    }
+
+    #[test]
+    fn an_unclosed_ui_directive_fails() {
+        let pages = [page(
+            "docs/guide/en/start/x.md",
+            "tutorial",
+            "Use {{ui:menu.file here.\n\n![](shot:start-tabs)\n",
+        )];
+        let catalog = keys(&["menu.file"]);
+        let input = CheckInput {
+            pages: &pages,
+            catalog_keys: &catalog,
+            shot_ids: None,
+            coverage_limit: None,
+            exists: &|_| true,
+            read_text: &|_| None,
+        };
+        let bad = problems(&input);
+        assert!(bad.iter().any(|m| m.contains("ui directive not closed")));
     }
 
     #[test]
