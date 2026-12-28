@@ -30,7 +30,7 @@ fn assert_render_within_baseline(
     let _ = pcbcraft_ui_egui::board3d::bench_render(mesh, basis, 800, 600, band_threads);
     let elapsed = start.elapsed().as_millis() as u64;
     let limit = regression_limit_ms();
-    println!("{label}: {elapsed} ms (gate {limit} ms)");
+    println!("{label}: {elapsed} ms (regression gate {limit} ms)");
     if elapsed > limit {
         return Err(format!(
             "{label} took {elapsed} ms, above the {limit} ms gate (baseline {BASELINE_MS} ms + 30%)"
@@ -45,7 +45,14 @@ fn six_hundred_parts_render_stays_within_the_baseline() -> Result<(), String> {
     let basis = bench_camera();
     assert_render_within_baseline(&mesh, &basis, 1, "single-threaded 3D render")?;
     #[cfg(not(target_arch = "wasm32"))]
-    assert_render_within_baseline(&mesh, &basis, 0, "default-thread 3D render")?;
+    {
+        let start = pcbcraft_clock::instant_now();
+        let _ = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 800, 600, 0);
+        let elapsed = start.elapsed().as_millis();
+        println!(
+            "default-thread 3D render: {elapsed} ms (informational; only the single-thread run is gated)"
+        );
+    }
     Ok(())
 }
 

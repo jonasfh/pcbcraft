@@ -23,6 +23,7 @@ use pcbcraft_io::{BoardMesh, MeshPart, PartKind, apply_matrix};
 pub(super) struct Look {
     /// Copper looks like gold plating when true, tin when false.
     pub gold: bool,
+    /// Highlight triangles for this schematic component, when set.
     pub selected: Option<pcbcraft_doc::Id>,
     /// Samples per axis; 1 while the camera moves, 2 when it rests.
     pub ss: usize,
@@ -472,6 +473,7 @@ impl ConcurrencyWitness {
     }
 }
 
+/// Counters and rayon pool sizes recorded during one probed render.
 #[cfg(test)]
 #[derive(Default)]
 pub(crate) struct ParallelRenderProbe {
@@ -1054,19 +1056,14 @@ fn raster_depth(
     cy: f64,
     ss: usize,
     band_threads: Option<usize>,
-    #[cfg_attr(
-        target_arch = "wasm32",
-        expect(
-            unused_variables,
-            reason = "parallel render probe is wired only on native builds"
-        )
-    )]
     probe: &RenderProbeSlot,
     depth: &mut [f32],
     ids: &mut [u32],
     flags: &mut [u8],
     table: &mut Vec<(u32, F3)>,
 ) {
+    #[cfg(target_arch = "wasm32")]
+    let _ = probe;
     let planned = collect_depth_tris(scene, mesh, basis, sw, sh, focal, cx, cy, ss, table);
     let bands = depth_band_schedule(sh, sw, band_threads).1;
     if bands <= 1 {
