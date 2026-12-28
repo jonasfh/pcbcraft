@@ -158,12 +158,14 @@ fn current_slug(text: &str) -> Result<String, String> {
     let mut slug = String::new();
     let mut chars = normalized.chars().peekable();
     let mut saw_digit = false;
+    let mut saw_decimal = false;
     while let Some(&c) = chars.peek() {
         if c.is_ascii_digit() {
             saw_digit = true;
             slug.push(c);
             chars.next();
-        } else if c == '.' && saw_digit {
+        } else if (c == '.' || c == ',') && saw_digit && !saw_decimal {
+            saw_decimal = true;
             slug.push('D');
             chars.next();
         } else if c.is_ascii_whitespace() {
@@ -176,8 +178,15 @@ fn current_slug(text: &str) -> Result<String, String> {
         return Err("current rating must include a number".into());
     }
     for c in chars {
+        if c.is_ascii_whitespace() {
+            continue;
+        }
         if c.is_ascii_alphanumeric() {
             slug.push(if c == 'µ' || c == 'μ' { 'u' } else { c });
+        } else {
+            return Err(
+                "current rating has characters that cannot be encoded in the part number".into(),
+            );
         }
     }
     if slug.len() > 16 {
@@ -386,6 +395,42 @@ mod tests {
         )?;
         assert!(micro.mpn.contains("500uA"));
         Ok(())
+    }
+
+    #[test]
+    fn comma_decimals_get_distinct_part_numbers_from_whole_numbers() -> Result<(), String> {
+        let comma = generate_inductor(
+            ESeries::E12,
+            10e-6,
+            "0603",
+            10,
+            "1,2 A",
+            InductorPinout::Pin1AtPad1,
+        )?;
+        let whole = generate_inductor(
+            ESeries::E12,
+            10e-6,
+            "0603",
+            10,
+            "12 A",
+            InductorPinout::Pin1AtPad1,
+        )?;
+        assert_ne!(comma.mpn, whole.mpn);
+        assert!(comma.mpn.contains("1D2A"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_fraction_slash_in_the_rating_is_refused() {
+        let err = generate_inductor(
+            ESeries::E12,
+            10e-6,
+            "0603",
+            10,
+            "1/2 A",
+            InductorPinout::Pin1AtPad1,
+        );
+        assert!(err.is_err());
     }
 
     #[test]

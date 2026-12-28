@@ -97,6 +97,10 @@ impl InductorState {
         self.open
     }
 
+    pub(crate) fn close(&mut self) {
+        self.open = false;
+    }
+
     pub(crate) fn start(&mut self) {
         self.open = true;
         self.series = ESeries::E12;

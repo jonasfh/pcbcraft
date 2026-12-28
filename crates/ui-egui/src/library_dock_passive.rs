@@ -214,6 +214,7 @@ impl App {
         if self.dock.passive.is_open(kind) {
             self.dock.passive.open = None;
         } else {
+            self.dock.inductor.close();
             self.dock.passive.start(kind);
         }
     }

@@ -134,6 +134,39 @@ fn a_newcomer_places_a_100_nanofarad_capacitor_on_the_board_in_one_undo_step() -
 }
 
 #[test]
+fn a_newcomer_opens_the_resistor_form_after_the_inductor_when_both_match_generator()
+-> Result<(), String> {
+    let (ctx, mut app) = dock();
+    let chip = format!("button:{}", super::audit::fold_label(PASSIVE_CHIP));
+    tap_id(&ctx, &mut app, &chip)?;
+    let steady = waits_until(&ctx, &mut app, |app| {
+        app.dock.requests_sent > 0 && app.dock.applied == app.dock.requests_sent
+    });
+    assert!(steady, "the dock finished reading passive parts");
+    settle(&ctx, &mut app);
+    type_into(
+        &ctx,
+        &mut app,
+        "textinput:Keyword or part number",
+        "generator",
+    )?;
+    settle(&ctx, &mut app);
+    tap_id(&ctx, &mut app, "button:Inductor generator")?;
+    settle(&ctx, &mut app);
+    assert!(
+        paints_text(&ctx, &mut app, "Pin 1 goes to pad 1")?,
+        "the inductor form is open"
+    );
+    tap_id(&ctx, &mut app, "button:Resistor generator")?;
+    settle(&ctx, &mut app);
+    assert!(
+        paints_text(&ctx, &mut app, "Makes RES-0603-10K-10, 10 kohm")?,
+        "the resistor form appears after switching from the inductor"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_makes_a_chip_inductor_from_its_card_and_places_it_on_the_schematic()
 -> Result<(), String> {
     let (ctx, mut app) = dock();

@@ -218,6 +218,7 @@ impl App {
         if self.dock.series.is_open(id) {
             self.dock.series.open = None;
         } else {
+            self.dock.inductor.close();
             self.dock.series.start(id);
         }
     }
