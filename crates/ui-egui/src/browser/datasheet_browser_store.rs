@@ -146,6 +146,13 @@ pub(crate) fn test_datasheet_cache_keys() -> Result<Vec<String>, PageStoreError>
     store.keys_with_prefix("pcbcraft.datasheet.")
 }
 
+/// List cached PDF blob keys in page storage (headless stories).
+#[cfg(test)]
+pub(crate) fn test_datasheet_cache_blob_keys() -> Result<Vec<String>, PageStoreError> {
+    let store = ActiveStore;
+    store.keys_with_prefix("pcbcraft.datasheet.bytes.")
+}
+
 fn now_rfc3339() -> String {
     unix_secs_to_rfc3339(pcbcraft_clock::unix_secs())
 }

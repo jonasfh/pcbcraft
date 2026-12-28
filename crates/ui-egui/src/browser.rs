@@ -42,5 +42,6 @@ pub(crate) use datasheet_browser_store::{
 };
 #[cfg(test)]
 pub(crate) use datasheet_browser_store::{
-    clear_test_page_store, load_by_digest, test_datasheet_cache_keys, use_test_page_store,
+    clear_test_page_store, load_by_digest, test_datasheet_cache_blob_keys,
+    test_datasheet_cache_keys, use_test_page_store,
 };

@@ -1,8 +1,8 @@
 //! Browser datasheet reader: drop, link-out and page storage cache.
 
 use super::super::browser::{
-    clear_test_page_store, load_by_digest, load_by_url, store_pdf, test_datasheet_cache_keys,
-    use_test_page_store,
+    clear_test_page_store, load_by_digest, load_by_url, store_pdf,
+    test_datasheet_cache_blob_keys, test_datasheet_cache_keys, use_test_page_store,
 };
 use super::super::library_workspace::Page;
 use super::super::*;
@@ -52,10 +52,10 @@ impl eframe::Storage for RecoveryAfterYieldStorage {
     }
     fn set_string(&mut self, key: &str, value: String) {
         if key == "recovery" {
-            let cache_still_present = test_datasheet_cache_keys()
+            let blobs_still_present = test_datasheet_cache_blob_keys()
                 .map(|keys| !keys.is_empty())
                 .unwrap_or(true);
-            if cache_still_present {
+            if blobs_still_present {
                 return;
             }
         }
