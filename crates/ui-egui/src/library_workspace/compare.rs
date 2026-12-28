@@ -98,6 +98,34 @@ impl Compare3dSlots {
             .expect("compare preview view exists after prepare")
     }
 
+    /// Draw one matched-scale 3D preview after refreshing the slot for `part_key`.
+    pub(crate) fn paint_matched_viewport(
+        &mut self,
+        part_key: &str,
+        footprint_key: &str,
+        span_ratio: f64,
+        config: &pcbcraft_engine::user_config::UserConfig,
+        ui: &mut egui::Ui,
+        project: &pcbcraft_doc::Project,
+        bg: egui::Color32,
+        muted: egui::Color32,
+        size: egui::Vec2,
+    ) {
+        let part_key = part_key.to_owned();
+        let rev = self.prepare(&part_key, footprint_key, span_ratio, config);
+        let view = self.view_mut(&part_key);
+        let mut env = board3d::Env {
+            project,
+            revision: rev,
+            selected: None,
+            bg,
+            muted,
+            design_dir: None,
+            message: None,
+        };
+        board3d::viewport(view, ui, &mut env, size);
+    }
+
     /// Matched-scale ratio stored for one part, for end-to-end tests.
     #[cfg(test)]
     pub(crate) fn span_ratio_for(&self, part_key: &str) -> Option<f64> {
@@ -238,24 +266,15 @@ impl App {
                             let config = self.user_config();
                             let bg = self.surface();
                             let part_key = card.key();
-                            let rev = self
-                                .libws
-                                .compare_3d
-                                .prepare(&part_key, &fp_key, span_ratio, &config);
-                            let view = self.libws.compare_3d.view_mut(&part_key);
-                            let mut env = board3d::Env {
-                                project: &project,
-                                revision: rev,
-                                selected: None,
-                                bg,
-                                muted: t.muted,
-                                design_dir: None,
-                                message: None,
-                            };
-                            board3d::viewport(
-                                view,
+                            self.libws.compare_3d.paint_matched_viewport(
+                                &part_key,
+                                &fp_key,
+                                span_ratio,
+                                &config,
                                 col,
-                                &mut env,
+                                &project,
+                                bg,
+                                t.muted,
                                 egui::vec2(col.available_width(), model_h),
                             );
                         } else {
