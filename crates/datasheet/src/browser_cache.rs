@@ -121,6 +121,65 @@ pub fn datasheet_storage_weight(store: &dyn StringStore) -> Result<usize, Browse
     Ok(total)
 }
 
+fn index_blob_char_weight(
+    index: &[CacheRecord],
+    encoded_len_for: impl Fn(&str, u64) -> usize,
+) -> Result<usize, BrowserCacheError> {
+    use std::collections::BTreeSet;
+    let text = serde_json::to_string(&IndexDoc {
+        records: index.to_vec(),
+    })
+    .map_err(|_| BrowserCacheError::EncodeIndex)?;
+    let mut total = INDEX_KEY.len().saturating_add(text.len());
+    let mut seen = BTreeSet::new();
+    for r in index {
+        if !seen.insert(r.sha256.as_str()) {
+            continue;
+        }
+        let bk = bytes_key(&r.sha256);
+        total = total
+            .saturating_add(bk.len())
+            .saturating_add(encoded_len_for(&r.sha256, r.byte_len));
+    }
+    Ok(total)
+}
+
+fn recovery_shares_page_storage_with_index(
+    index: &[CacheRecord],
+    recovery_chars: usize,
+    new_digest: &str,
+    new_encoded_len: usize,
+) -> Result<bool, BrowserCacheError> {
+    const SLACK: usize = 250_000;
+    let cache_chars = index_blob_char_weight(index, |sha, raw_len| {
+        if sha == new_digest {
+            new_encoded_len
+        } else {
+            storage_weight(raw_len) as usize
+        }
+    })?;
+    Ok(
+        recovery_chars
+            .saturating_add(cache_chars)
+            .saturating_add(SLACK)
+            <= PAGE_STORAGE_SHARED_BUDGET_CHARS,
+    )
+}
+
+fn evict_one_lru_index_row(index: &mut Vec<CacheRecord>) -> Option<String> {
+    if index.is_empty() {
+        return None;
+    }
+    index.sort_by(|a, b| a.last_used_at.cmp(&b.last_used_at));
+    let evicted = index.remove(0);
+    let digest = evicted.sha256;
+    if index.iter().any(|r| r.sha256 == digest) {
+        None
+    } else {
+        Some(digest)
+    }
+}
+
 /// Remove the datasheet index and every cached blob.
 pub fn clear_all(store: &mut dyn StringStore) -> Result<(), BrowserCacheError> {
     let _ = store.remove(INDEX_KEY);
@@ -283,9 +342,20 @@ pub fn store_pdf(
     } else {
         index.push(record.clone());
     }
-    let dropped = evict_for_page_storage(&mut index, CACHE_CAP_BYTES);
+    let mut dropped = evict_for_page_storage(&mut index, CACHE_CAP_BYTES);
     if !index.iter().any(|r| r.sha256 == key) {
         return Err(BrowserCacheError::DoesNotFitInCache);
+    }
+    while !recovery_shares_page_storage_with_index(&index, recovery_chars, &key, encoded.len())? {
+        if !index.iter().any(|r| r.sha256 == key) {
+            return Err(BrowserCacheError::CannotPersistWithRecovery);
+        }
+        if let Some(digest) = evict_one_lru_index_row(&mut index) {
+            dropped.push(digest);
+        }
+        if index.is_empty() {
+            return Err(BrowserCacheError::CannotPersistWithRecovery);
+        }
     }
     let blob_key = bytes_key(&key);
     let previous_blob = store.get(&blob_key).map_err(BrowserCacheError::Store)?;
@@ -1002,9 +1072,11 @@ mod tests {
     #[test]
     fn yielding_for_recovery_clears_cache_so_recovery_fits_a_tight_page_quota() -> Result<(), String>
     {
+        let recovery_chars = 4_300_000;
+        let recovery_blob = "x".repeat(recovery_chars);
         let mut store = CharBudgetStore {
             inner: MapStore(BTreeMap::new()),
-            max_chars: 5_000_000,
+            max_chars: recovery_chars.saturating_add(100),
         };
         let url = "https://example.com/part.pdf";
         store_pdf(
@@ -1014,8 +1086,6 @@ mod tests {
             "2026-01-01T00:00:00Z",
             0,
         )?;
-        let recovery_chars = 4_300_000;
-        let recovery_blob = "x".repeat(recovery_chars);
         assert!(
             store.set("recovery", &recovery_blob).is_err(),
             "recovery should not fit beside a cached PDF within the tight quota before yield"
@@ -1083,6 +1153,41 @@ mod tests {
             ),
             Err(BrowserCacheError::CannotPersistWithRecovery),
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_large_pdf_is_not_stored_when_recovery_would_evict_it_on_save() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let recovery_chars = 3_100_000;
+        assert_eq!(
+            store_pdf(
+                &mut store,
+                crate::fixture_pdf::padded_one_page(900 * 1024),
+                Some("https://example.com/part.pdf".to_owned()),
+                "2026-01-01T00:00:00Z",
+                recovery_chars,
+            ),
+            Err(BrowserCacheError::CannotPersistWithRecovery),
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_stored_pdf_survives_yield_at_the_recovery_size_that_saved_it() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let url = "https://example.com/part.pdf";
+        let recovery_chars = 100_000;
+        store_pdf(
+            &mut store,
+            sample_pdf(),
+            Some(url.to_owned()),
+            "2026-01-01T00:00:00Z",
+            recovery_chars,
+        )?;
+        yield_for_recovery(&mut store, recovery_chars)?;
+        load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?
+            .ok_or("a PDF saved beside recovery should still load after yield at the same size")?;
         Ok(())
     }
 }
