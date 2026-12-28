@@ -109,6 +109,8 @@ Tracks and vias joined to a pad follow it when its part is moved, dragged, nudge
 
 Mounting holes, cut-outs, assembly marks, net ties, datums, text, drawn shapes and dimensions are dragged the same way as parts, and each drag is one undo step. Schematic net labels, ports and junctions use the same nudge and drag path. Moving a whole schematic wire or a board track body is still done by its ends or by moving the part the copper follows. A copper pour or a keepout covers an area, so click it first and then drag; a drag on one that is not picked draws a selection box. A part that is a single pad moves once it is selected. A locked item stays and the status line says why. Shapes on user drawn layers that have no object id cannot be picked.
 
+Where items cover each other, click the same spot again to step to the next one down, or hold Alt and click. The right-click menu lists everything under that spot in "Select what is here". Shift+F10 opens the menu without a mouse, at the pointer when it is on the canvas, or else at the centre of the selected item; only items under that point appear in the list. The arrow keys and Enter pick from it. Covered tracks are also listed under their net in the Layers tree.
+
 - Only the run that reaches a moved pad is laid again, with 45 degree bends and around other nets. Copper between parts that moved the same way keeps its shape.
 - A via inside a pad moves with the pad. A surface pad that changes side gets a via beside the pad, never in it, so it can be a rivet, with a short track on each side. When there is no clear spot for the via, the connection is left unrouted.
 - Locked and curved tracks do not change; new copper leads from them to the pad.

@@ -3160,6 +3160,7 @@ impl App {
     /// # Do not
     /// - Prefer `select_subject` when the tree row must move too.
     fn select(&mut self, id: Option<Id>) {
+        self.edit.last_click = None;
         // Leaving a wire puts out the light it lit; choosing one lights its net.
         let lit = self.selected.and_then(|id| self.wire_net(id));
         if lit.is_some() && self.highlight_net == lit {
@@ -3194,6 +3195,7 @@ impl App {
     /// # Do not
     /// - Write `selected` or `tree.selected_key` for a new selection; call this.
     pub(crate) fn select_subject(&mut self, sel: selection::Selection) {
+        self.edit.last_click = None;
         let was_net = match self.subject {
             selection::Selection::Net(n) => Some(n),
             _ => None,

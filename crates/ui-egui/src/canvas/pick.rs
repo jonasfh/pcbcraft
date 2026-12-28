@@ -165,6 +165,135 @@ impl App {
         found
     }
 
+    /// Everything that can be picked under `pos`, the one a click takes first.
+    ///
+    /// # Rules
+    /// - Locked Layers tree rows and switched off layers are left out, as for
+    ///   a click.
+    pub(crate) fn items_under(&self, pos: Point, zoom: f32) -> Vec<Id> {
+        let mut here: Vec<Id> = vec![];
+        if self.tab == Tab::Schematic {
+            here.extend(self.pick_filtered(pos, zoom));
+            let reach = 4.0 / zoom as f64;
+            let sheet = self.sheet_view();
+            here.extend(
+                self.ids_in_rect(
+                    Point::new(pos.x - reach, pos.y - reach),
+                    Point::new(pos.x + reach, pos.y + reach),
+                )
+                .into_iter()
+                .filter(|id| {
+                    // A slanted line's box is mostly empty; ask its stroke.
+                    sheet
+                        .graphics
+                        .iter()
+                        .find(|g| g.id == *id)
+                        .is_none_or(|g| graphic_under(g, pos, zoom))
+                }),
+            );
+            let page = self.schematic_page();
+            if self.layer_shown("Wires") {
+                here.extend(
+                    sheet
+                        .drawn_wires
+                        .iter()
+                        .filter(|w| {
+                            crate::page_scope::in_view(
+                                &sheet,
+                                page,
+                                sheet.schematic_drawn_wire_page(w),
+                            )
+                        })
+                        .filter(|w| {
+                            w.points
+                                .windows(2)
+                                .any(|s| segment_distance(pos, s[0], s[1]) * (zoom as f64) < 5.0)
+                        })
+                        .map(|w| w.id),
+                );
+            }
+        } else {
+            here.extend(self.board_items_at(pos, zoom));
+            here.retain(|id| self.pcb_object_shown(*id));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        here.retain(|id| {
+            seen.insert(*id)
+                && !crate::page_part::is_page_part(*id)
+                && self.id_allowed(*id)
+                && !self.sheet_row_hidden(*id)
+        });
+        here
+    }
+
+    /// Select one of the items under the pointer and say which it is.
+    pub(super) fn pick_item(&mut self, id: Id, here: &[Id]) {
+        self.select(Some(id));
+        if let Some(at) = here.iter().position(|i| *i == id) {
+            self.message = t!(
+                "modifier.pick_under.message",
+                number = at + 1,
+                count = here.len()
+            );
+        }
+    }
+
+    /// Remember the object a plain canvas click just picked at `pos`.
+    pub(super) fn note_stack_click(&mut self, pos: Point) {
+        self.edit.last_click = self.selected.map(|id| (pos, id));
+    }
+
+    /// A second click on the same spot moves the selection to the next item
+    /// under it. False when this click is an ordinary one.
+    pub(super) fn cycle_under(&mut self, pos: Point, zoom: f32) -> bool {
+        let Some((last, last_sel)) = self.edit.last_click else {
+            return false;
+        };
+        if last.distance(pos) * (zoom as f64) >= 3.0 {
+            return false;
+        }
+        let Some(cur) = self.selected else {
+            return false;
+        };
+        if cur != last_sel {
+            return false;
+        }
+        let here = self.items_under(pos, zoom);
+        let Some(at) = here.iter().position(|id| *id == cur) else {
+            return false;
+        };
+        if here.len() < 2 {
+            return false;
+        }
+        let next = here[(at + 1) % here.len()];
+        self.pick_item(next, &here);
+        self.edit.last_click = Some((pos, next));
+        true
+    }
+
+    /// Shift+F10 opens the right-click menu without a mouse: at the pointer,
+    /// or else on the selected object.
+    pub(super) fn keyboard_menu(
+        &mut self,
+        ui: &egui::Ui,
+        rect: Rect,
+        camera: Camera,
+        cursor: Option<Point>,
+    ) {
+        if ui.ctx().egui_wants_keyboard_input()
+            || !ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::F10))
+        {
+            return;
+        }
+        let spot = cursor.or_else(|| {
+            let (lo, hi) = self.bounds_of(self.selected?)?;
+            Some(Point::new((lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0))
+        });
+        if let Some(pos) = spot {
+            self.open_canvas_menu(camera.screen(pos, rect), pos, camera.zoom);
+        }
+    }
+
     /// What to call the object `id` in the status hint and in lists.
     pub(crate) fn item_name(&self, id: Id) -> String {
         let p = &self.project;

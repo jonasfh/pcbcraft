@@ -1358,6 +1358,7 @@ impl App {
         {
             self.schematic_double_click(pos, camera.zoom, held);
         }
+        self.keyboard_menu(ui, rect, camera, cursor);
         self.rename_prompt(ui.ctx());
         self.wire_place_prompt(ui.ctx());
         self.bus_name_prompt(ui.ctx());
@@ -1951,6 +1952,9 @@ impl App {
     /// width; curved wires are checked along their bow too. Wires on a locked
     /// Layers tree row are skipped.
     pub(super) fn pick_track(&self, pos: Point, zoom: f32) -> Option<Id> {
+        // Same reach as `board_items_at` tracks in `canvas/pick.rs`.
+        const REACH: f64 = 8.0;
+        let near = |d: f64| d * (zoom as f64) < REACH;
         let mut best: Option<(f64, Id)> = None;
         for track in &self.project.board.tracks {
             if !self.id_allowed(track.id) || !self.pcb_object_shown(track.id) {
@@ -1962,7 +1966,7 @@ impl App {
                     .min(segment_distance(pos, track.start, mid))
                     .min(segment_distance(pos, mid, track.end));
             }
-            if reach * (zoom as f64) < 6.0 && best.is_none_or(|(known, _)| reach < known) {
+            if near(reach - track.width / 2.0) && best.is_none_or(|(known, _)| reach < known) {
                 best = Some((reach, track.id));
             }
         }
@@ -2074,16 +2078,15 @@ impl App {
         {
             return CanvasMenuKind::Pin(pin);
         }
-        if self.tab == Tab::Pcb {
-            if let Some((id, pad)) = self.pick_pad(pos, zoom) {
-                return CanvasMenuKind::Pad(id, pad);
-            } else if let Some(id) = self.pick_via(pos, zoom) {
-                return CanvasMenuKind::Object(id);
-            } else if let Some(id) = self.pick_track(pos, zoom) {
+        if self.tab == Tab::Pcb
+            && let Some((id, pad)) = self.pick_pad(pos, zoom)
+        {
+            return CanvasMenuKind::Pad(id, pad);
+        }
+        if let Some(id) = self.items_under(pos, zoom).into_iter().next() {
+            if self.project.board.tracks.iter().any(|t| t.id == id) {
                 return CanvasMenuKind::Track(id);
             }
-        }
-        if let Some(id) = self.pick_object(pos, zoom) {
             return CanvasMenuKind::Object(id);
         }
         CanvasMenuKind::Empty
@@ -2133,7 +2136,11 @@ impl App {
     pub(super) fn canvas_click(&mut self, pos: Point, zoom: f32) {
         match self.tool.clone() {
             Tool::Select => {
+                if self.cycle_under(pos, zoom) {
+                    return;
+                }
                 self.select_at(pos, zoom);
+                self.note_stack_click(pos);
                 // A click on a pin or pad starts a wire or a track straight
                 // away; no tool button has to be armed first.
                 if self.tab == Tab::Schematic
@@ -2156,6 +2163,7 @@ impl App {
                         self.track_width = track.width;
                     }
                     self.message = t!("board.canvas_click.wire_picked_change_its_width");
+                    self.note_stack_click(pos);
                 }
             }
             Tool::Measure => self.measure_click(pos, zoom),
