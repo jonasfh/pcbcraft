@@ -3789,6 +3789,8 @@
   "tour.runner.hint": "Press Esc to leave the tour. Help > Tours resumes it here.",
   "tour.runner.next": "Next",
   "tour.runner.next.tip": "Advance to the next step.",
+  "tour.runner.try_it": "Try it",
+  "tour.runner.try_it.tip": "Move focus to the control this step names so you can try it.",
   "tour.runner.skip": "Skip",
   "tour.runner.skip.tip": "Leave the tour for now; Help > Tours can resume here later.",
   "via_backdrill.bottom": "From the bottom",
