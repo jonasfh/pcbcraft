@@ -1198,12 +1198,13 @@ fn a_newcomer_opens_3d_and_sees_the_outline_band_and_ground_shadow() -> Result<(
 #[test]
 fn a_newcomer_switches_theme_on_the_3d_tab_and_the_outline_edge_changes() -> Result<(), String> {
     let (ctx, mut app, _) = open_3d()?;
-    let env = board3d_env(&app);
     let dark_token = theme::CanvasColors::DARK.board_edge;
-    let dark_pic = app
-        .view3d
-        .themed_picture(&ctx, &env, [400, 400], true, true)
-        .ok_or("the 3D view has no board")?;
+    let dark_pic = {
+        let env = board3d_env(&app);
+        app.view3d
+            .themed_picture(&ctx, &env, [400, 400], true, true)
+            .ok_or("the 3D view has no board")?
+    };
     let dark = edge_band_pixel_gain(&app, &ctx)?;
     assert!(dark > 30, "the dark theme should paint the edge band");
     open_preferences_appearance(&ctx, &mut app)?;
@@ -1226,10 +1227,12 @@ fn a_newcomer_switches_theme_on_the_3d_tab_and_the_outline_edge_changes() -> Res
         light > 30,
         "the light theme should still paint more edge pixels when the band is on"
     );
-    let light_pic = app
-        .view3d
-        .themed_picture(&ctx, &env, [400, 400], true, true)
-        .ok_or("the 3D view has no board")?;
+    let light_pic = {
+        let env = board3d_env(&app);
+        app.view3d
+            .themed_picture(&ctx, &env, [400, 400], true, true)
+            .ok_or("the 3D view has no board")?
+    };
     let theme_diff = dark_pic
         .pixels
         .iter()
