@@ -654,7 +654,7 @@ fn a_newcomer_drags_a_net_label() -> Result<(), String> {
             net("SIG"),
             (
                 "label.place",
-                json!({"kind":"label","net":sig,"text":"SIG","position":at}),
+                json!({"kind":"label","net":sig,"name":"SIG","position":at}),
             ),
         ],
     )?;
