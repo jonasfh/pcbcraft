@@ -47,9 +47,7 @@ fn move_board_footprints(app: &mut App, at: Point) -> Result<(), String> {
     Ok(())
 }
 
-fn courtyard_top_screen_y(footprint: &pcbcraft_doc::Footprint, app: &App) -> Result<f32, String> {
-    let rect = app.canvas_rect;
-    let camera = board_camera(app);
+fn pad_courtyard_board_corners(footprint: &pcbcraft_doc::Footprint) -> Result<[Point; 4], String> {
     let pts: Vec<Point> = footprint
         .pads
         .iter()
@@ -62,22 +60,37 @@ fn courtyard_top_screen_y(footprint: &pcbcraft_doc::Footprint, app: &App) -> Res
         hi = Point::new(hi.x.max(q.x), hi.y.max(q.y));
     }
     let m = LAYOUT_COURTYARD_MARGIN_MM;
-    let courtyard = [
+    Ok([
         Point::new(lo.x - m, lo.y - m),
         Point::new(hi.x + m, lo.y - m),
         Point::new(hi.x + m, hi.y + m),
         Point::new(lo.x - m, hi.y + m),
-    ];
-    Ok(courtyard
-        .iter()
-        .map(|q| {
-            camera.screen(
-                footprint.position.offset(q.rotate(-footprint.rotation)),
-                rect,
-            )
-        })
-        .map(|p| p.y)
-        .fold(f32::INFINITY, f32::min))
+    ])
+}
+
+fn footprint_courtyard_screen_rect(
+    footprint: &pcbcraft_doc::Footprint,
+    app: &App,
+) -> Result<Rect, String> {
+    let canvas = app.canvas_rect;
+    let camera = board_camera(app);
+    let courtyard = pad_courtyard_board_corners(footprint)?;
+    let mut bounds = Rect::NOTHING;
+    for q in courtyard {
+        let screen = camera.screen(
+            footprint.position.offset(q.rotate(-footprint.rotation)),
+            canvas,
+        );
+        bounds = bounds.union(Rect::from_center_size(screen, egui::Vec2::ZERO));
+    }
+    if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
+        return Err("the footprint courtyard has no screen area".into());
+    }
+    Ok(bounds)
+}
+
+fn courtyard_top_screen_y(footprint: &pcbcraft_doc::Footprint, app: &App) -> Result<f32, String> {
+    Ok(footprint_courtyard_screen_rect(footprint, app)?.min.y)
 }
 
 fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
@@ -259,8 +272,8 @@ fn footprint_screen_obstacles_off_canvas(
     let pads_off = footprint_pad_screen_bounds(app, footprint)
         .iter()
         .all(|pad| !canvas.intersects(*pad));
-    let courtyard_off = courtyard_top_screen_y(footprint, app)
-        .map(|y| y < canvas.min.y || y > canvas.max.y)
+    let courtyard_off = footprint_courtyard_screen_rect(footprint, app)
+        .map(|courtyard| !canvas.intersects(courtyard))
         .unwrap_or(true);
     Ok(pads_off && courtyard_off)
 }
@@ -565,7 +578,8 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
         .clone();
     let zoom = 20.0_f32;
     let near_center = main_at;
-    let panned_center = Point::new(8.0, 20.0);
+    // Pan far enough west that R_BLOCK, 1 mm east of R_MAIN, leaves the canvas while R_MAIN stays.
+    let panned_center = Point::new(2.0, 20.0);
     let near = board_output(&mut app, &ctx, zoom, near_center);
     let near_offset = reference_offset_from_footprint(&app, &near, &main_fp, "R_MAIN")?;
     assert!(
