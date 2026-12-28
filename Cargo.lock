@@ -3857,7 +3857,7 @@ dependencies = [
 name = "pcbcraft-datasheet"
 version = "0.1.0"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "hayro",
  "image",
  "pcbcraft-datasheet",
