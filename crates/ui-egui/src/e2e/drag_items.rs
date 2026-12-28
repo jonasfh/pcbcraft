@@ -372,6 +372,40 @@ fn a_newcomer_nudges_a_mounting_hole_with_an_arrow_key() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_cannot_nudge_a_locked_mounting_hole() -> Result<(), String> {
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[(
+            "board.hole_place",
+            json!({"position":pt(20.0, 15.0),"diameter":3.2}),
+        )],
+    )?;
+    let id = app
+        .project
+        .board
+        .holes
+        .first()
+        .map(|h| h.id)
+        .ok_or("hole")?;
+    let was = app.project.board.holes[0].position;
+    app.run("object.set_locked", json!({"id":id,"locked":true}));
+    let at = screen_of(&app, pt(20.0, 15.0));
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert_eq!(
+        app.project.board.holes[0].position, was,
+        "a locked hole stays put: {}",
+        app.message
+    );
+    assert!(
+        app.message.contains("locked"),
+        "the status should say why: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_nudges_a_port_with_an_arrow_key() -> Result<(), String> {
     let sda = net_id("SDA")?;
     let was = pt(20.0, 15.0);
