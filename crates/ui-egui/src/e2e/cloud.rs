@@ -1,9 +1,9 @@
 //! Stories for cloud open, share invites and read-only saves.
 
 use super::super::{App, Preferences};
-use super::support::{TallScope, frame, paints_text, tap_named_holding, type_into};
+use super::support::{frame, paints_text, tap_named_holding, type_into, TallScope};
 use crate::cloud::{
-    Account, CloudBackend, Event, Fault, Job, Post, open_entry, save, start, status,
+    open_entry, save, start, status, Account, CloudBackend, Event, Fault, Job, Post,
 };
 use craft_cloud::{Capability, Entry, EntryKind, Share, ShareTarget};
 use craft_ui::share::{Answer, Replier, Request, ShareBackend};
@@ -212,6 +212,28 @@ fn pumped(app: &mut App, ctx: &egui::Context) {
     frame(ctx, app, vec![], egui::Modifiers::NONE);
 }
 
+/// Press the default Save chord (Cmd/Ctrl+S) like the shell shortcut handlers.
+fn press_save_shortcut(ctx: &egui::Context, app: &mut App) {
+    let mods = egui::Modifiers::COMMAND;
+    let key = |pressed: bool| egui::Event::Key {
+        key: egui::Key::S,
+        physical_key: Some(egui::Key::S),
+        pressed,
+        repeat: false,
+        modifiers: mods,
+    };
+    frame(ctx, app, vec![egui::Event::ModifiersChanged(mods)], mods);
+    for pressed in [true, false] {
+        frame(ctx, app, vec![key(pressed)], mods);
+    }
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)],
+        egui::Modifiers::NONE,
+    );
+}
+
 fn wait_for_shared_on_open(app: &mut App, ctx: &egui::Context) -> Result<(), String> {
     app.home_open = true;
     app.cloud_browse = false;
@@ -219,9 +241,7 @@ fn wait_for_shared_on_open(app: &mut App, ctx: &egui::Context) -> Result<(), Str
     for _ in 0..30 {
         pumped(app, ctx);
         let report = status(app);
-        let shared = report["shared"]
-            .as_array()
-            .ok_or("shared list missing")?;
+        let shared = report["shared"].as_array().ok_or("shared list missing")?;
         let invite_row = shared.iter().any(|row| {
             row["writable"].as_bool() == Some(false)
                 && row["sharedBy"].as_str() == Some("Owner")
@@ -321,7 +341,7 @@ fn a_read_only_shared_design_saves_as_a_copy() -> Result<(), String> {
     if refused.is_ok() {
         return Err("a read-only shared design must not save in place".into());
     }
-    app.save_or_ask();
+    press_save_shortcut(&ctx, &mut app);
     if !app.cloud_save_window {
         return Err(format!(
             "Save on a read-only share should ask where to keep a copy: {}",
