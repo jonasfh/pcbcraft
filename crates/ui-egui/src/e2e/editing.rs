@@ -226,10 +226,20 @@ fn a_newcomer_extends_selection_with_shift_click() -> Result<(), String> {
     let at = |app: &App, id: Id| app.project.component(id).map(|c| c.position);
     let p1 = at(&app, first).ok_or("first part missing")?;
     let p2 = at(&app, second).ok_or("second part missing")?;
-    app.canvas_click(p1, 10.0);
-    assert_eq!(app.selection(), vec![first]);
-    app.shift_click(p2, 10.0);
-    assert_eq!(app.selection(), vec![first, second], "{}", app.message);
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let on_first = super::modifiers::centre_of(&app, first)?;
+    super::modifiers::click(&ctx, &mut app, on_first, egui::Modifiers::NONE);
+    assert_eq!(app.selection(), vec![first], "{p1:?} {}", app.message);
+    let on_second = super::modifiers::centre_of(&app, second)?;
+    super::modifiers::click(&ctx, &mut app, on_second, egui::Modifiers::SHIFT);
+    assert_eq!(
+        app.selection(),
+        vec![first, second],
+        "Shift+click adds the part at {p2:?}: {}",
+        app.message
+    );
     let before = app.project.components.len();
     assert!(
         scrolled_to(&ctx, &mut app, "Duplicate")?,
@@ -275,18 +285,66 @@ fn a_newcomer_finds_editing_shortcuts_in_the_keyboard_list() -> Result<(), Strin
         app.shortcuts_open,
         "the Help menu opens the keyboard shortcuts list"
     );
-    let text = painted_text_blob(&ctx, &mut app);
-    let lower = text.to_lowercase();
-    for needle in ["ctrl+c", "ctrl+v", "ctrl+a", "shift+click", "box drag"] {
+    // The new rows sit below the fold, so wheel down the list and gather what it shows.
+    let over = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE)
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(t) if t.galley.text() == "Undo the last action" => Some(t.pos),
+            _ => None,
+        })
+        .ok_or("the list opens on its first row")?;
+    let mut seen = String::new();
+    for _ in 0..40 {
+        frame(
+            &ctx,
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(over),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -120.0),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            egui::Modifiers::NONE,
+        );
+        seen.push_str(&painted_text_blob(&ctx, &mut app));
+        seen.push('\n');
+    }
+    let lower = seen.to_lowercase();
+    for needle in [
+        "ctrl+c",
+        "ctrl+v",
+        "ctrl+a",
+        "shift+click",
+        "ctrl+click",
+        "drag on empty canvas",
+    ] {
         assert!(
             lower.contains(needle),
             "the keyboard shortcuts window should list {needle}"
         );
     }
     assert!(
-        text.split_whitespace().any(|word| word == "U"),
+        seen.split_whitespace().any(|word| word == "U"),
         "the keyboard shortcuts window should list the measure key U"
     );
+    for needle in [
+        "Copy the selected objects as text",
+        "Paste the copied objects, ready to move",
+        "Select every object that is not locked or hidden",
+        "Add an object to the selection",
+        "Add an object to the selection or take it out",
+        "Draw a box and select what it touches",
+        "Measure tool: click two points to read the distance",
+    ] {
+        assert!(
+            seen.lines().any(|line| line == needle),
+            "scrolling the keyboard shortcuts window should reach: {needle}"
+        );
+    }
     Ok(())
 }
 

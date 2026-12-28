@@ -2,6 +2,7 @@
 
 use crate::Tab;
 use egui::Key;
+use pcbcraft_text::t;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -560,33 +561,38 @@ const SPECS: &[ActionSpec] = &[
 const GESTURE_ROWS: &[(&str, &str, &str)] = &[
     ("Middle-drag", "Pan the view", "canvas"),
     ("Scroll", "Zoom the view", "canvas"),
-    ("Ctrl+C", "Copy the selected objects as text", "canvas"),
-    (
-        "Ctrl+V",
-        "Paste the copied objects, ready to move",
-        "canvas",
-    ),
-    (
-        "Ctrl+A",
-        "Select every object the pick chips allow",
-        "canvas",
-    ),
-    (
-        "Shift+click",
-        "Add an object to the selection or take it out",
-        "canvas",
-    ),
-    (
-        "Box drag",
-        "Draw a box and select what it touches",
-        "canvas",
-    ),
-    (
-        "U",
-        "Measure tool: click two points to read the distance",
-        "canvas",
-    ),
 ];
+
+/// The canvas editing gestures for the shortcut list: keys and what they do.
+fn editing_rows() -> [(String, String); 7] {
+    [
+        (
+            "Ctrl+C".to_owned(),
+            t!("shortcut.copy_the_selected_objects_as"),
+        ),
+        (
+            "Ctrl+V".to_owned(),
+            t!("shortcut.paste_the_copied_objects_ready"),
+        ),
+        (
+            "Ctrl+A".to_owned(),
+            t!("shortcut.select_every_object_the_pick"),
+        ),
+        (
+            t!("shortcut.keys.shift_click"),
+            t!("shortcut.add_an_object_to_the"),
+        ),
+        (
+            t!("shortcut.keys.ctrl_click"),
+            t!("shortcut.add_or_remove_an_object"),
+        ),
+        (
+            t!("shortcut.keys.drag_on_empty_canvas"),
+            t!("shortcut.draw_a_box_and_select"),
+        ),
+        ("U".to_owned(), t!("shortcut.measure_tool_click_two_points")),
+    ]
+}
 
 fn spec(action: KeyAction) -> Option<&'static ActionSpec> {
     SPECS.iter().find(|s| s.action == action)
@@ -842,6 +848,9 @@ impl Keymap {
         for (keys, action, context) in GESTURE_ROWS {
             rows.push((keys.to_string(), action.to_string(), context.to_string()));
         }
+        for (keys, action) in editing_rows() {
+            rows.push((keys, action, t!("shortcut.context.canvas")));
+        }
         rows
     }
 
@@ -1022,7 +1031,15 @@ mod tests {
         let rows = Keymap::default_bindings().rows_for_help();
         assert!(rows.iter().any(|(k, _, _)| k == "Middle-drag"));
         assert!(rows.iter().any(|(k, _, _)| k == "Scroll"));
-        for key in ["Ctrl+C", "Ctrl+V", "Ctrl+A", "Shift+click", "Box drag", "U"] {
+        for key in [
+            "Ctrl+C",
+            "Ctrl+V",
+            "Ctrl+A",
+            "Shift+click",
+            "Ctrl+click",
+            "Drag on empty canvas",
+            "U",
+        ] {
             assert!(
                 rows.iter().any(|(k, _, _)| k == key),
                 "the shortcut list must mention {key}"
