@@ -938,6 +938,7 @@ mod pin_graphical_tests {
 }
 pub mod bridge_generator;
 pub mod bridge_pinout;
+pub mod led_tvs_generator;
 pub mod passive_generator;
 pub mod passive_series;
 pub mod polarized_capacitor_generator;
@@ -950,6 +951,11 @@ pub use bridge_pinout::{
     BridgePackage, BridgePinout, BridgeTerminal,
     apply_terminal_names as apply_bridge_terminal_names, bridge_pinout_by_id, bridge_pinouts,
     validate_bridge_geometry,
+};
+pub use led_tvs_generator::{
+    GeneratedLedTvs, LED_PACKAGES, LedTvsKind, POLAR_PINOUTS, PolarPinout, SYMMETRIC_PINOUT,
+    TVS_PACKAGES, TvsTopology, generate_led, generate_tvs, offered_pinouts, pinout_by_id,
+    pins_match_pads,
 };
 pub use passive_generator::{GeneratedPassive, generate_passive};
 pub use polarized_capacitor_generator::{
