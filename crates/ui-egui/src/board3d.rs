@@ -143,7 +143,7 @@ impl std::fmt::Debug for Held {
 
 /// Everything the picture depends on; equal keys mean the image can be reused.
 #[derive(Clone, Debug, PartialEq)]
-struct FrameKey {
+pub(crate) struct FrameKey {
     revision: u64,
     model_gen: u64,
     camera: [f64; 6],

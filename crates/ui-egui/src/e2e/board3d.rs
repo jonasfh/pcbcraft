@@ -193,7 +193,7 @@ fn a_newcomer_clicks_a_part_in_3d_and_sees_its_properties() -> Result<(), String
     );
     let row = format!("components/fp:{j1_fp}");
     assert!(
-        app.tree.expanded.contains(&"components".to_owned()),
+        app.tree.expanded.contains("components"),
         "the Parts branch opens when J1 is picked in 3D: {:?}",
         app.tree.expanded
     );
