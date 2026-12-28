@@ -407,6 +407,18 @@ impl View3d {
         self.frame.as_ref().map(|Held(k, _)| k.clone())
     }
 
+    /// Whether the view has a cached picture after the last paint.
+    #[cfg(test)]
+    pub(crate) fn has_cached_picture(&self) -> bool {
+        self.frame.is_some()
+    }
+
+    /// Highlight id stored in the cached picture key, for end-to-end selection checks.
+    #[cfg(test)]
+    pub(crate) fn cached_picture_selection(&self) -> Option<Id> {
+        self.frame.as_ref().and_then(|Held(k, _)| k.selected)
+    }
+
     /// Paints through [`picture_look`] at this size, for tests that read the live path.
     #[cfg(test)]
     pub(crate) fn themed_picture(

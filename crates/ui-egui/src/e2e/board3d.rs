@@ -202,6 +202,16 @@ fn a_newcomer_clicks_a_part_in_3d_and_sees_its_properties() -> Result<(), String
         Some(row.as_str()),
         "the tree cursor rests on J1's row after a 3D pick"
     );
+    assert!(
+        app.view3d.has_cached_picture(),
+        "the 3D viewport should paint a cached frame after the pick"
+    );
+    assert_eq!(
+        app.view3d.cached_picture_selection(),
+        Some(j1),
+        "the cached frame should highlight J1 by component id while app.selected stays the footprint id {:?}",
+        app.selected
+    );
     Ok(())
 }
 
@@ -220,6 +230,18 @@ fn a_newcomer_picks_a_part_from_the_layers_tree_in_3d() -> Result<(), String> {
         Some("J1"),
         "a Parts row selects the part in 3D too (J1 is {j1}, selected {:?})",
         app.selected
+    );
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        app.view3d.has_cached_picture(),
+        "the 3D viewport should paint a cached frame after a tree pick"
+    );
+    assert_eq!(
+        app.view3d.cached_picture_selection(),
+        Some(j1),
+        "the cached frame should highlight J1 by component id after a Layers row click"
     );
     Ok(())
 }
