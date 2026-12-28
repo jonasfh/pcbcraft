@@ -185,11 +185,12 @@ fn paint_dim_strip(ctx: &Context, index: usize, rect: Rect, dim: Color32, block_
         .interactable(block_clicks)
         .show(ctx, |ui| {
             ui.set_min_size(rect.size());
+            let local = ui.max_rect();
             ui.ctx()
                 .accesskit_node_builder(ui.unique_id(), |node| node.set_hidden());
-            ui.painter().rect_filled(rect, 0.0, dim);
+            ui.painter().rect_filled(local, 0.0, dim);
             if block_clicks {
-                let block = ui.interact(rect, Id::new(("tour-dim-hit", index)), Sense::click());
+                let block = ui.interact(local, Id::new(("tour-dim-hit", index)), Sense::click());
                 block.ctx.accesskit_node_builder(block.id, |node| {
                     node.set_role(accesskit::Role::GenericContainer);
                     node.set_hidden();
@@ -313,10 +314,10 @@ fn keep_focus_in_card(ui: &mut egui::Ui, buttons: &[Id], try_target: Option<&str
     };
     let ctx = ui.ctx();
     let focused = ctx.memory(|m| m.focused());
-    if let (Some(id), Some(target)) = (focused, try_target) {
-        if super::anchor::lookup_focus(ctx, target) == Some(id) {
-            return;
-        }
+    if let (Some(id), Some(target)) = (focused, try_target)
+        && super::anchor::lookup_focus(ctx, target) == Some(id)
+    {
+        return;
     }
     let Some((focused, at)) =
         focused.and_then(|id| buttons.iter().position(|b| *b == id).map(|at| (id, at)))
