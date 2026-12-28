@@ -252,7 +252,7 @@ fn wait_for_shared_on_open(app: &mut App, ctx: &egui::Context) -> Result<(), Str
                     .as_str()
                     .is_some_and(|name| name.contains("design"))
         });
-        if invite_row && on_screen(ctx, app, "design.pcbcraft") {
+        if invite_row && on_screen(ctx, app, "button:design.pcbcraft") {
             return Ok(());
         }
     }
