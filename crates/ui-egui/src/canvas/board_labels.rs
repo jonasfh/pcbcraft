@@ -18,7 +18,8 @@
 //! # Limits
 //! - Neighbour avoidance uses pad courtyards and measured labels, not library silk or board text.
 //! - Pad checks use a fixed-size spatial grid; neighbour courtyards and placed labels are scanned linearly per candidate.
-//! - Courtyard obstacles use axis-aligned pad bounds; large footprints or rotation can hide labels on small parts inside them.
+//! - Courtyard obstacles use axis-aligned pad bounds; a neighbour that fully encloses this part's courtyard is ignored so labels on parts inside a large outline still paint.
+//! - Rotation and partial overlap with a neighbour courtyard can still hide labels.
 //! - Placed labels block later candidates on every mount side.
 //! - Callers may still paint a selected footprint's reference at its natural anchor when layout hides it.
 use std::collections::HashMap;
@@ -152,16 +153,31 @@ impl<'a> PadSpatialIndex<'a> {
     }
 }
 
+fn neighbour_courtyard_blocks(
+    body: &NeighbourBody,
+    draft: &PartLabelDraft,
+    candidate: Rect,
+) -> bool {
+    if body.footprint_id == draft.footprint_id || body.mount_side != draft.mount_side {
+        return false;
+    }
+    if draft.own_body.width() > 0.0
+        && draft.own_body.height() > 0.0
+        && body.rect.contains_rect(draft.own_body)
+    {
+        return false;
+    }
+    body.rect.intersects(candidate)
+}
+
 fn overlaps_neighbour_bodies(
     bodies: &[NeighbourBody],
     draft: &PartLabelDraft,
     candidate: Rect,
 ) -> bool {
-    bodies.iter().any(|body| {
-        body.footprint_id != draft.footprint_id
-            && body.mount_side == draft.mount_side
-            && body.rect.intersects(candidate)
-    })
+    bodies
+        .iter()
+        .any(|body| neighbour_courtyard_blocks(body, draft, candidate))
 }
 
 fn overlaps_own_body(draft: &PartLabelDraft, candidate: Rect) -> bool {
@@ -522,11 +538,53 @@ mod tests {
     }
 
     #[test]
+    fn enclosed_part_keeps_courtyard_labels() -> Result<(), String> {
+        let ctx = test_fonts();
+        let gap = edge_gap_px(10.0);
+        let carrier = Rect::from_center_size(Pos2::new(55.0, 100.0), Vec2::new(80.0, 60.0));
+        let inner_body = Rect::from_center_size(Pos2::new(55.0, 100.0), Vec2::new(10.0, 8.0));
+        assert!(
+            carrier.contains_rect(inner_body),
+            "the carrier courtyard must enclose the small part"
+        );
+        let drafts = vec![
+            draft(1, "U1", "", 8.0, gap, Rect::NOTHING),
+            draft(2, "R1", "1k", 55.0, gap, inner_body),
+        ];
+        let bodies = vec![
+            NeighbourBody {
+                footprint_id: 1,
+                mount_side: SIDE,
+                rect: carrier,
+            },
+            NeighbourBody {
+                footprint_id: 2,
+                mount_side: SIDE,
+                rect: inner_body,
+            },
+        ];
+        let footprint_pads = pads(&[(1, vec![]), (2, vec![])]);
+        let plans = layout(&ctx, &drafts, &footprint_pads, &bodies, 10.0);
+        let reference = plans[1]
+            .reference
+            .ok_or_else(|| "a part inside a carrier courtyard keeps its reference".to_owned())?;
+        assert_eq!(
+            reference.at, drafts[1].ref_natural,
+            "an enclosed part keeps its natural reference anchor"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn references_stay_outside_neighbour_courtyard() -> Result<(), String> {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
         let body = Rect::from_center_size(Pos2::new(55.0, 100.0), Vec2::new(28.0, 18.0));
-        let r2_body = Rect::from_center_size(Pos2::new(55.0, 100.0), Vec2::new(10.0, 8.0));
+        let r2_body = Rect::from_min_max(Pos2::new(63.0, 96.0), Pos2::new(73.0, 104.0));
+        assert!(
+            !body.contains_rect(r2_body),
+            "R2 must stick out of R1 courtyard so the obstacle still applies"
+        );
         let drafts = vec![
             draft(1, "", "", 8.0, gap, Rect::NOTHING),
             draft(2, "R2", "2k", 55.0, gap, r2_body),

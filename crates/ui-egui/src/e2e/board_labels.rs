@@ -305,9 +305,10 @@ fn footprint_screen_obstacles_off_canvas(
     let pads_off = footprint_pad_screen_bounds(app, footprint)
         .iter()
         .all(|pad| !canvas.intersects(*pad));
-    let courtyard_off = footprint_courtyard_screen_rect(footprint, app)
-        .map(|courtyard| !canvas.intersects(courtyard))
-        .unwrap_or(true);
+    let courtyard_off = match footprint_courtyard_screen_rect(footprint, app) {
+        Ok(courtyard) => !canvas.intersects(courtyard),
+        Err(_) => true,
+    };
     Ok(pads_off && courtyard_off)
 }
 
