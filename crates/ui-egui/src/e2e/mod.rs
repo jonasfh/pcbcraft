@@ -61,6 +61,7 @@ mod layers;
 mod layout;
 mod library;
 mod library_browser;
+mod library_cad;
 mod library_datasheet;
 mod library_dock;
 mod library_drop;
