@@ -712,20 +712,26 @@ fn a_newcomer_finishes_linking_a_folder_after_closing_preferences() -> Result<()
     tap_id(&ctx, &mut app, "button:Choose folder")?;
     type_into(&ctx, &mut app, "textinput:Folder path", &shelf)?;
     tap_id(&ctx, &mut app, "button:Go")?;
+    app.library.hold_worker_reply = true;
     tap_id(&ctx, &mut app, "button:Add this folder")?;
     let folder_visible = |app: &App| {
         app.library_source_rows()
             .iter()
             .any(|r| r.folder.as_deref().is_some_and(|f| f.starts_with(&shelf)))
     };
+    if app.library.pending.is_none() {
+        let _ = std::fs::remove_dir_all(&folder);
+        return Err("Add this folder did not start a library request".into());
+    }
     if folder_visible(&app) {
         let _ = std::fs::remove_dir_all(&folder);
         return Err(
-            "the folder link finished before Preferences closed, so this story cannot pin the per-frame poll"
+            "the folder appeared before Preferences closed, so the reply was not held for the poll story"
                 .into(),
         );
     }
     tap_id(&ctx, &mut app, "button:Done")?;
+    app.library.hold_worker_reply = false;
     assert!(!app.prefs_ui.open, "Done closes Preferences");
     let linked = waits_until(&ctx, &mut app, |app| {
         app.library.pending.is_none() && folder_visible(app)
