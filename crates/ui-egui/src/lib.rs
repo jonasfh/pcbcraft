@@ -9046,6 +9046,7 @@ impl App {
         if self.home_open {
             self.start_home(ui);
         } else {
+            self.show_document_tab_nav(ui);
             self.toolbar_panel(ui);
             self.browser(ui);
             self.inspector(ui);

@@ -3,6 +3,7 @@
 //! # Rules
 //! - `Doc` mirrors `Tab`; stable `id()` strings match `shell.tab.*` anchors.
 //! - `App` holds `DockState<Doc>` and lends it to `DockArea` through `std::mem::replace`.
+//! - The tab row is a full-width `tab-nav` top panel; the centre paints tab bodies only.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/lib.rs (`App`, `Tab`, `document_page`)
@@ -122,6 +123,13 @@ pub(crate) fn focus_document(dock: &mut DockState<Doc>, tab: Tab) {
 
 struct Viewer<'a> {
     app: &'a mut App,
+    paint_page: bool,
+}
+
+fn set_main_tab_bars_hidden(dock: &mut DockState<Doc>, hidden: bool) {
+    for (_, node) in dock.iter_main_surface_nodes_mut() {
+        node.set_tab_bar_hidden(hidden);
+    }
 }
 
 impl TabViewer for Viewer<'_> {
@@ -136,6 +144,9 @@ impl TabViewer for Viewer<'_> {
     }
 
     fn ui(&mut self, ui: &mut Ui, tab: &mut Self::Tab) {
+        if !self.paint_page {
+            return;
+        }
         let mut current = Tab::from(*tab);
         if *tab == Doc::Pcb
             && self
@@ -181,25 +192,58 @@ impl App {
         }
     }
 
-    /// Paints the central dock and syncs `tab` with the focused document.
-    pub(crate) fn show_document_dock(&mut self, ui: &mut Ui) {
+    /// Full-width document tab row above the tool bar, per `docs/page-layouts.md`.
+    pub(crate) fn show_document_tab_nav(&mut self, ui: &mut Ui) {
         self.absorb_active_document_tab();
         let tab_before_paint = self.tab;
-        let mut dock = std::mem::replace(&mut self.documents, initial_dock_state(self.tab));
-        let style = self.document_dock_style(ui.ctx());
-        let mut viewer = Viewer { app: self };
-        DockArea::new(&mut dock)
-            .id(egui::Id::new("workbench-document-dock"))
-            .style(style)
-            .show_add_buttons(false)
-            .show_add_popup(false)
-            .show_inside(ui, &mut viewer);
-        self.documents = dock;
+        let tokens = crate::theme::tokens(ui.ctx());
+        egui::Panel::top("tab-nav")
+            .exact_size(crate::theme::BAR_HEIGHT)
+            .frame(
+                egui::Frame::NONE
+                    .fill(tokens.ground)
+                    .inner_margin(egui::Margin::symmetric(8, 0)),
+            )
+            .show(ui, |ui| {
+                set_main_tab_bars_hidden(&mut self.documents, false);
+                self.paint_document_dock(ui, false);
+            });
         if self.tab != tab_before_paint {
             focus_document(&mut self.documents, self.tab);
             return;
         }
         self.absorb_active_document_tab();
+    }
+
+    /// Paints the focused document page in the centre column (no tab row).
+    pub(crate) fn show_document_dock(&mut self, ui: &mut Ui) {
+        self.absorb_active_document_tab();
+        let tab_before_paint = self.tab;
+        set_main_tab_bars_hidden(&mut self.documents, true);
+        self.paint_document_dock(ui, true);
+        set_main_tab_bars_hidden(&mut self.documents, false);
+        if self.tab != tab_before_paint {
+            focus_document(&mut self.documents, self.tab);
+            return;
+        }
+        self.absorb_active_document_tab();
+    }
+
+    fn paint_document_dock(&mut self, ui: &mut Ui, paint_page: bool) {
+        let mut dock = std::mem::replace(&mut self.documents, initial_dock_state(self.tab));
+        let style = self.document_dock_style(ui.ctx());
+        let mut viewer = Viewer {
+            app: self,
+            paint_page,
+        };
+        DockArea::new(&mut dock)
+            .id(egui::Id::new("workbench-document-dock"))
+            .style(style)
+            .hidable_tab_bars(paint_page)
+            .show_add_buttons(false)
+            .show_add_popup(false)
+            .show_inside(ui, &mut viewer);
+        self.documents = dock;
     }
 
     fn document_dock_style(&self, ctx: &egui::Context) -> Style {
