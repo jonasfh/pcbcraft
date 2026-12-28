@@ -104,12 +104,7 @@ fn place_two_lm358_on_fight_net(app: &mut App) -> Result<(u64, u64, u64), String
 }
 
 /// Tie both parts' output pins to the fight net and refresh checks.
-fn connect_lm358_outputs_on_fight(
-    app: &mut App,
-    net: u64,
-    u1: u64,
-    u2: u64,
-) -> Result<(), String> {
+fn connect_lm358_outputs_on_fight(app: &mut App, net: u64, u1: u64, u2: u64) -> Result<(), String> {
     app.run(
         "net.connect",
         json!({"net": net, "pins": [{"component": u1, "pin": "1"}, {"component": u2, "pin": "1"}]}),
@@ -121,7 +116,8 @@ fn connect_lm358_outputs_on_fight(
     Ok(())
 }
 
-/// Two output pins on one net: place library op-amps and connect their outputs.
+/// Two output pins on one net: place LM358 op-amps from the test library and connect
+/// pin 1 of each on a shared net (outputs on that symbol).
 fn two_outputs_on_one_net(app: &mut App) -> Result<(u64, u64), String> {
     let (net, u1, u2) = place_two_lm358_on_fight_net(app)?;
     connect_lm358_outputs_on_fight(app, net, u1, u2)?;
@@ -607,7 +603,7 @@ fn a_newcomer_lets_two_outputs_share_a_net() -> Result<(), String> {
     let column = leftmost_painted_text_center(&ctx, &mut app, "Out")?
         .ok_or("the output column header is on screen")?;
     hover_grid_tip(&ctx, &mut app, column, "fight each other")?;
-    let row = leftmost_painted_text_center(&ctx, &mut app, "Output")?
+    let row = leftmost_painted_text_center_filtered(&ctx, &mut app, "Output", |c| c.y < 700.0)?
         .ok_or("the output row header is on screen")?;
     hover_grid_tip(&ctx, &mut app, row, "drives a signal")?;
     Ok(())

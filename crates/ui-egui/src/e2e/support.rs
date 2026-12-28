@@ -171,6 +171,16 @@ pub(crate) fn leftmost_painted_text_center(
     app: &mut App,
     word: &str,
 ) -> Result<Option<egui::Pos2>, String> {
+    leftmost_painted_text_center_filtered(ctx, app, word, |_| true)
+}
+
+/// Like [`leftmost_painted_text_center`], but only shapes whose centre passes `keep`.
+pub(crate) fn leftmost_painted_text_center_filtered(
+    ctx: &egui::Context,
+    app: &mut App,
+    word: &str,
+    keep: impl Fn(egui::Pos2) -> bool,
+) -> Result<Option<egui::Pos2>, String> {
     let mut best: Option<(f32, egui::Pos2)> = None;
     for _ in 0..3 {
         let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
@@ -179,7 +189,7 @@ pub(crate) fn leftmost_painted_text_center(
                 && text.galley.text() == word
             {
                 let center = text.pos + text.galley.size() / 2.0;
-                if !shape.clip_rect.contains(center) {
+                if !shape.clip_rect.contains(center) || !keep(center) {
                     continue;
                 }
                 match best {
