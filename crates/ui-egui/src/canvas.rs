@@ -3177,11 +3177,13 @@ impl App {
                 })
             })
             .collect();
+        let near_mount = if self.pcb.mirror {
+            pcbcraft_doc::Layer::Back
+        } else {
+            pcbcraft_doc::Layer::Front
+        };
         label_work.sort_by(|a, b| {
-            let rank = |side: Layer| match side {
-                Layer::Front => 0,
-                _ => 1,
-            };
+            let rank = |side: Layer| usize::from(side != near_mount);
             rank(a.mount_side)
                 .cmp(&rank(b.mount_side))
                 .then(a.footprint_id.cmp(&b.footprint_id))

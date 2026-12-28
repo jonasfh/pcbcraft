@@ -138,6 +138,100 @@ fn move_one_footprint(app: &mut App, reference: &str, at: Point) -> Result<(), S
     Ok(())
 }
 
+fn thru_hole_footprint_pad() -> pcbcraft_library::FootprintPad {
+    pcbcraft_library::FootprintPad {
+        number: "1".into(),
+        pad_type: "thru_hole".into(),
+        shape: "circle".into(),
+        position: Point::new(0.0, 1.4),
+        rotation: 0.0,
+        size: Point::new(3.2, 3.2),
+        layers: vec!["*.Cu".into(), "*.Mask".into()],
+        drill: Some(pcbcraft_library::Drill {
+            size: Point::new(1.0, 1.0),
+            offset: Point::default(),
+        }),
+        roundrect_ratio: None,
+        chamfer: None,
+        polygon: vec![],
+        raw_source: String::new(),
+    }
+}
+
+fn equip_library_thru_hole_footprint(app: &mut App, reference: &str) -> Result<(), String> {
+    let component_id = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find_map(|f| {
+            app.project
+                .component(f.component)
+                .filter(|c| c.reference == reference)
+                .map(|c| c.id)
+        })
+        .ok_or_else(|| format!("no component with reference {reference}"))?;
+    let pad = thru_hole_footprint_pad();
+    let component = app
+        .project
+        .components
+        .iter_mut()
+        .find(|c| c.id == component_id)
+        .ok_or_else(|| format!("component {component_id} is missing"))?;
+    component.library_footprint = Some(pcbcraft_doc::LibraryFootprint {
+        library: "e2e".into(),
+        definition: pcbcraft_library::FootprintDefinition {
+            name: "TH".into(),
+            description: String::new(),
+            keywords: String::new(),
+            pads: vec![pad.clone()],
+            graphics: vec![],
+            model: None,
+            rules: None,
+            box_body: None,
+            raw_source: String::new(),
+            unsupported: vec![],
+            retained: vec![],
+        },
+    });
+    app.run("board.sync", json!({}));
+    app.refresh();
+    Ok(())
+}
+
+fn footprint_pad_screen_bounds(app: &App, footprint: &pcbcraft_doc::Footprint) -> Vec<Rect> {
+    const PAD_CLEARANCE: f32 = 1.0;
+    let camera = board_camera(app);
+    let rect = app.canvas_rect;
+    footprint
+        .pads
+        .iter()
+        .filter_map(|pad| {
+            let mut bounds = Rect::NOTHING;
+            for q in pad.outline_points() {
+                let screen = camera.screen(
+                    footprint.position.offset(q.rotate(-footprint.rotation)),
+                    rect,
+                );
+                bounds = bounds.union(Rect::from_center_size(screen, egui::Vec2::ZERO));
+            }
+            (bounds.width() > 0.0 && bounds.height() > 0.0).then_some(bounds.expand(PAD_CLEARANCE))
+        })
+        .collect()
+}
+
+fn reference_clear_of_footprint_pads(
+    app: &App,
+    output: &egui::FullOutput,
+    footprint: &pcbcraft_doc::Footprint,
+    reference: &str,
+) -> Result<bool, String> {
+    let label = board_text_rect(app, output, reference)
+        .ok_or_else(|| format!("the reference {reference} is not painted"))?;
+    let pads = footprint_pad_screen_bounds(app, footprint);
+    Ok(pads.iter().all(|pad| !label.intersects(*pad)))
+}
+
 fn board_text_rect(app: &App, output: &egui::FullOutput, label: &str) -> Option<Rect> {
     let canvas = app.canvas_rect;
     output.shapes.iter().find_map(|shape| {
@@ -393,9 +487,9 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
     app.change_tab(Tab::Pcb);
     app.refresh();
     let main_at = Point::new(22.0, 20.0);
-    // East by one courtyard width so the neighbour body overlaps R_MAIN's reference box. Pan west
-    // until the blocker label is off the canvas while R_MAIN stays in view.
-    let block_at = Point::new(30.0, 20.0);
+    // Close on the east so the neighbour courtyard overlaps R_MAIN's natural reference box. Pan
+    // west until the blocker label is off the canvas while R_MAIN stays in view.
+    let block_at = Point::new(25.5, 20.0);
     app.run(
         "component.add",
         json!({
@@ -559,13 +653,14 @@ fn a_newcomer_sees_front_reference_clear_of_back_through_pad() -> Result<(), Str
     app.run(
         "component.add",
         json!({
-            "kind": "connector",
+            "kind": "resistor",
             "reference": "J_THRU",
             "value": "HDR",
             "position": {"x": at.x, "y": at.y},
         }),
     );
     app.run("board.sync", json!({}));
+    equip_library_thru_hole_footprint(&mut app, "J_THRU")?;
     move_one_footprint(&mut app, "R_FRONT", at)?;
     move_one_footprint(&mut app, "J_THRU", at)?;
     let thru_id = footprint_id_for_reference(&app, "J_THRU")?;
@@ -586,8 +681,7 @@ fn a_newcomer_sees_front_reference_clear_of_back_through_pad() -> Result<(), Str
         .clone();
     let zoom = 18.0_f32;
     let stacked = board_output(&mut app, &ctx, zoom, at);
-    let stacked_offset =
-        reference_offset_from_footprint(&app, &stacked, &main_fp, "R_FRONT")?;
+    let stacked_offset = reference_offset_from_footprint(&app, &stacked, &main_fp, "R_FRONT")?;
     let solo = {
         let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
         let mut solo_app = App::create(shared, Preferences::default(), None, None);
@@ -614,6 +708,22 @@ fn a_newcomer_sees_front_reference_clear_of_back_through_pad() -> Result<(), Str
         solo,
         stacked_offset
     );
+    let thru_fp = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| {
+            app.project
+                .component(f.component)
+                .is_some_and(|c| c.reference == "J_THRU")
+        })
+        .ok_or("J_THRU footprint exists on the board")?
+        .clone();
+    assert!(
+        reference_clear_of_footprint_pads(&app, &stacked, &thru_fp, "R_FRONT")?,
+        "the front reference must leave the drilled pad outline clear after nudging"
+    );
     Ok(())
 }
 
@@ -624,7 +734,7 @@ fn a_newcomer_sees_wide_value_nudge_clear_of_neighbour_pad() -> Result<(), Strin
     let mut app = App::create(shared, Preferences::default(), None, None);
     let ctx = egui::Context::default();
     let at = Point::new(BOARD_SPOT.0, BOARD_SPOT.1);
-    let east = Point::new(at.x + 7.0, at.y);
+    let east = Point::new(at.x + 3.0, at.y);
     app.change_tab(Tab::Pcb);
     app.refresh();
     app.run(
@@ -667,8 +777,7 @@ fn a_newcomer_sees_wide_value_nudge_clear_of_neighbour_pad() -> Result<(), Strin
         board_text_rect(&app, &stacked, LONG_VALUE).is_some(),
         "the wide value paints on a dense board"
     );
-    let nudged =
-        value_offset_from_footprint(&app, &stacked, &wide_fp, LONG_VALUE)?;
+    let nudged = value_offset_from_footprint(&app, &stacked, &wide_fp, LONG_VALUE)?;
     let solo = {
         let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
         let mut solo_app = App::create(shared, Preferences::default(), None, None);
@@ -694,6 +803,173 @@ fn a_newcomer_sees_wide_value_nudge_clear_of_neighbour_pad() -> Result<(), Strin
         "the neighbour pad must nudge the wide value off its natural slot: solo {:?} nudged {:?}",
         solo,
         nudged
+    );
+    let east_fp = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| {
+            app.project
+                .component(f.component)
+                .is_some_and(|c| c.reference == "R_EAST")
+        })
+        .ok_or("R_EAST footprint exists on the board")?
+        .clone();
+    let east_pads = footprint_pad_screen_bounds(&app, &east_fp);
+    let nudged_rect = board_text_rect(&app, &stacked, LONG_VALUE)
+        .ok_or_else(|| format!("the value {LONG_VALUE} is not painted"))?;
+    let solo_rect = {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut solo_app = App::create(shared, Preferences::default(), None, None);
+        solo_app.change_tab(Tab::Pcb);
+        solo_app.refresh();
+        solo_app.run(
+            "component.add",
+            json!({
+                "kind": "resistor",
+                "reference": "R_WIDE",
+                "value": LONG_VALUE,
+                "position": {"x": at.x, "y": at.y},
+            }),
+        );
+        solo_app.run("board.sync", json!({}));
+        move_one_footprint(&mut solo_app, "R_WIDE", at)?;
+        settle_board_shell(&ctx, &mut solo_app);
+        let output = board_output(&mut solo_app, &ctx, zoom, at);
+        board_text_rect(&solo_app, &output, LONG_VALUE)
+            .ok_or_else(|| format!("the solo value {LONG_VALUE} is not painted"))?
+    };
+    assert!(
+        east_pads.iter().any(|pad| solo_rect.intersects(*pad)),
+        "the fixture must place a neighbour pad through the natural wide value box"
+    );
+    assert!(
+        east_pads.iter().all(|pad| !nudged_rect.intersects(*pad)),
+        "the nudged wide value must clear every neighbour pad"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_near_side_reference_keep_anchor_when_mirrored() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    let ctx = egui::Context::default();
+    let at = Point::new(BOARD_SPOT.0, BOARD_SPOT.1);
+    app.change_tab(Tab::Pcb);
+    app.refresh();
+    app.run(
+        "component.add",
+        json!({
+            "kind": "resistor",
+            "reference": "R_TOP",
+            "value": "1k",
+            "position": {"x": at.x, "y": at.y},
+        }),
+    );
+    app.run(
+        "component.add",
+        json!({
+            "kind": "resistor",
+            "reference": "R_BOT",
+            "value": "2k",
+            "position": {"x": at.x, "y": at.y},
+        }),
+    );
+    app.run("board.sync", json!({}));
+    move_one_footprint(&mut app, "R_TOP", at)?;
+    move_one_footprint(&mut app, "R_BOT", at)?;
+    let bot_id = footprint_id_for_reference(&app, "R_BOT")?;
+    app.run("footprint.flip", json!({"id": bot_id}));
+    app.refresh();
+    authoring::tests::tap(&ctx, &mut app, "Bottom")?;
+    settle_board_shell(&ctx, &mut app);
+    assert!(app.pcb.mirror, "the bottom view mirrors the board");
+    let bot_fp = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| {
+            app.project
+                .component(f.component)
+                .is_some_and(|c| c.reference == "R_BOT")
+        })
+        .ok_or("R_BOT footprint exists on the board")?
+        .clone();
+    let zoom = 18.0_f32;
+    let stacked = board_output(&mut app, &ctx, zoom, at);
+    let stacked_bot = reference_offset_from_footprint(&app, &stacked, &bot_fp, "R_BOT")?;
+    let solo_bot = {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut solo_app = App::create(shared, Preferences::default(), None, None);
+        solo_app.change_tab(Tab::Pcb);
+        solo_app.refresh();
+        solo_app.run(
+            "component.add",
+            json!({
+                "kind": "resistor",
+                "reference": "R_BOT",
+                "value": "2k",
+                "position": {"x": at.x, "y": at.y},
+            }),
+        );
+        solo_app.run("board.sync", json!({}));
+        move_one_footprint(&mut solo_app, "R_BOT", at)?;
+        let solo_id = footprint_id_for_reference(&solo_app, "R_BOT")?;
+        solo_app.run("footprint.flip", json!({"id": solo_id}));
+        solo_app.refresh();
+        authoring::tests::tap(&ctx, &mut solo_app, "Bottom")?;
+        settle_board_shell(&ctx, &mut solo_app);
+        let output = board_output(&mut solo_app, &ctx, zoom, at);
+        reference_offset_from_footprint(&solo_app, &output, &bot_fp, "R_BOT")?
+    };
+    assert!(
+        (stacked_bot.x - solo_bot.x).abs() < 0.5 && (stacked_bot.y - solo_bot.y).abs() < 0.5,
+        "the near-side back reference keeps its solo anchor when mirrored: solo {:?} stacked {:?}",
+        solo_bot,
+        stacked_bot
+    );
+    let top_fp = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| {
+            app.project
+                .component(f.component)
+                .is_some_and(|c| c.reference == "R_TOP")
+        })
+        .ok_or("R_TOP footprint exists on the board")?
+        .clone();
+    let solo_top = {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut solo_app = App::create(shared, Preferences::default(), None, None);
+        solo_app.change_tab(Tab::Pcb);
+        solo_app.refresh();
+        solo_app.run(
+            "component.add",
+            json!({
+                "kind": "resistor",
+                "reference": "R_TOP",
+                "value": "1k",
+                "position": {"x": at.x, "y": at.y},
+            }),
+        );
+        solo_app.run("board.sync", json!({}));
+        move_one_footprint(&mut solo_app, "R_TOP", at)?;
+        authoring::tests::tap(&ctx, &mut solo_app, "Bottom")?;
+        settle_board_shell(&ctx, &mut solo_app);
+        let output = board_output(&mut solo_app, &ctx, zoom, at);
+        reference_offset_from_footprint(&solo_app, &output, &top_fp, "R_TOP")?
+    };
+    let stacked_top = reference_offset_from_footprint(&app, &stacked, &top_fp, "R_TOP")?;
+    assert!(
+        (stacked_top.x - solo_top.x).abs() > 0.5 || (stacked_top.y - solo_top.y).abs() > 0.5,
+        "the far-side front reference must nudge off the near back label: solo {:?} stacked {:?}",
+        solo_top,
+        stacked_top
     );
     Ok(())
 }

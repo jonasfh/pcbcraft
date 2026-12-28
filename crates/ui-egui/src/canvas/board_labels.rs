@@ -609,7 +609,7 @@ mod tests {
             val_natural,
             own_body: Rect::NOTHING,
         }];
-        let mut measured = |body: &str, slot: LabelSlot, role: TextRole| {
+        let measured = |body: &str, slot: LabelSlot, role: TextRole| {
             ctx.fonts_mut(|fonts| {
                 let galley = fonts.layout_no_wrap(
                     body.to_owned(),
@@ -708,7 +708,7 @@ mod tests {
             !natural_rect.intersects(own_body),
             "the natural slot must sit clear of the own courtyard"
         );
-        let mut measured = |body: &str, slot: LabelSlot, role: TextRole| {
+        let measured = |body: &str, slot: LabelSlot, role: TextRole| {
             ctx.fonts_mut(|fonts| {
                 let galley = fonts.layout_no_wrap(
                     body.to_owned(),
@@ -787,9 +787,9 @@ mod tests {
         let front = plans[0]
             .reference
             .ok_or_else(|| "the front reference paints at the shared natural anchor".to_owned())?;
-        let back = plans[1]
-            .reference
-            .ok_or_else(|| "the back reference paints after nudging off the front label".to_owned())?;
+        let back = plans[1].reference.ok_or_else(|| {
+            "the back reference paints after nudging off the front label".to_owned()
+        })?;
         let front_rect = label_rect(
             &ctx,
             &drafts[0].reference,
