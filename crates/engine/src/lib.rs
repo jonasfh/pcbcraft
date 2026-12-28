@@ -117,6 +117,7 @@ pub fn set_companion_cad_launcher_override(program: Option<String>) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn companion_cad_launcher_program() -> String {
     if let Ok(guard) = COMPANION_CAD_LAUNCHER_OVERRIDE.lock()
         && let Some(program) = guard.as_deref().filter(|p| !p.is_empty())
