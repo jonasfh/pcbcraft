@@ -821,7 +821,8 @@ mod tests {
     fn reference_rejects_candidate_on_own_courtyard() -> Result<(), String> {
         let ctx = test_fonts();
         let zoom = 10.0;
-        let own_body = Rect::from_min_max(Pos2::new(10.0, 88.0), Pos2::new(90.0, 102.0));
+        // Own courtyard sits below the natural reference box but still under a downward nudge.
+        let own_body = Rect::from_min_max(Pos2::new(10.0, 97.0), Pos2::new(90.0, 110.0));
         let gap = edge_gap_px(zoom);
         let ref_natural = Pos2::new(50.0, 100.0 - gap);
         let drafts = vec![PartLabelDraft {
@@ -1302,10 +1303,8 @@ mod tests {
                 let id = (row * COLS + col + 1) as u64;
                 let x = 60.0 + col as f32 * PITCH_PX;
                 let y = 60.0 + row as f32 * PITCH_PX;
-                let own_body =
-                    Rect::from_center_size(Pos2::new(x, y), Vec2::new(12.0, 10.0));
-                let centre_pad =
-                    Rect::from_center_size(Pos2::new(x, y), Vec2::new(8.0, 6.0));
+                let own_body = Rect::from_center_size(Pos2::new(x, y), Vec2::new(12.0, 10.0));
+                let centre_pad = Rect::from_center_size(Pos2::new(x, y), Vec2::new(8.0, 6.0));
                 drafts.push(PartLabelDraft {
                     footprint_id: id,
                     mount_side: SIDE,
