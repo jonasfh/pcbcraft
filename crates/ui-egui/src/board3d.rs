@@ -180,6 +180,16 @@ impl BenchBasis {
     }
 }
 
+fn bench_look() -> raster::Look {
+    raster::Look {
+        gold: false,
+        selected: None,
+        ss: 2,
+        mask: raster::MASK_SRGB,
+        silk: raster::SILK_SRGB,
+    }
+}
+
 /// Headless render entry for performance tests.
 ///
 /// `band_threads` fixes native worker count for depth bands and row shading; zero uses rayon defaults.
@@ -195,19 +205,35 @@ pub fn bench_render(
         basis.inner(),
         w,
         h,
-        &raster::Look {
-            gold: false,
-            selected: None,
-            ss: 2,
-            mask: raster::MASK_SRGB,
-            silk: raster::SILK_SRGB,
-        },
+        &bench_look(),
         if band_threads > 0 {
             Some(band_threads)
         } else {
             None
         },
     )
+}
+
+/// Records depth-band parallelism for one bench render; tests only.
+#[cfg(test)]
+pub(crate) fn bench_render_probe_snapshot(
+    mesh: &BoardMesh,
+    basis: &BenchBasis,
+    w: usize,
+    h: usize,
+    band_threads: usize,
+) -> Result<raster::ParallelRenderProbe, String> {
+    let probe = raster::ParallelRenderProbeSlot::for_cap(band_threads);
+    let _ = raster::render_probed(
+        mesh,
+        basis.inner(),
+        w,
+        h,
+        &bench_look(),
+        Some(band_threads),
+        probe.clone(),
+    );
+    probe.snapshot()
 }
 
 impl View3d {
@@ -316,36 +342,39 @@ impl View3d {
     /// The picture the view would rest on at this size, for tests that read colours.
     #[cfg(test)]
     pub(crate) fn still_picture(&self, w: usize, h: usize) -> Option<egui::ColorImage> {
-        self.still_picture_with_band_threads(w, h, picture_band_threads(), None)
+        self.tab_picture_frame(
+            &Project::default(),
+            w,
+            h,
+            picture_band_threads_from_env(None),
+            None,
+        )
     }
 
-    /// Like [`still_picture`], but the thread cap and parallelism hooks are explicit.
+    /// Raster step shared with [`picture`], for tests that must match the tab.
     #[cfg(test)]
-    pub(crate) fn still_picture_with_band_threads(
+    pub(crate) fn tab_picture_frame(
         &self,
+        project: &Project,
         w: usize,
         h: usize,
         band_threads: Option<usize>,
         probe: Option<raster::ParallelRenderProbeSlot>,
     ) -> Option<egui::ColorImage> {
         let (_, mesh) = self.mesh.as_ref()?;
-        let look = still_picture_look();
-        let basis = self.basis();
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(probe) = probe {
-            return Some(raster::render_probed(
-                mesh,
-                &basis,
-                w,
-                h,
-                &look,
-                band_threads,
-                probe,
-            ));
-        }
-        #[cfg(target_arch = "wasm32")]
-        let _ = probe;
-        Some(raster::render(mesh, &basis, w, h, &look, band_threads))
+        Some(draw_tab_picture_frame(
+            mesh,
+            &self.basis(),
+            w,
+            h,
+            &TabPictureFrame {
+                project,
+                selected: None,
+                ss: 2,
+            },
+            band_threads,
+            probe,
+        ))
     }
     /// Why the mesh could not be built, if it could not.
     pub(crate) fn build_error(&self) -> Option<String> {
@@ -600,16 +629,45 @@ fn picture_band_threads() -> Option<usize> {
     None
 }
 
-/// Lighting and colours shared by still-frame test pictures.
-#[cfg(test)]
-fn still_picture_look() -> raster::Look {
+/// Colours and selection passed into one tab picture redraw.
+struct TabPictureFrame<'a> {
+    project: &'a Project,
+    selected: Option<pcbcraft_doc::Id>,
+    ss: u8,
+}
+
+fn tab_picture_look(frame: &TabPictureFrame<'_>) -> raster::Look {
+    let gold = {
+        let f = frame.project.board.finish.to_ascii_uppercase();
+        f.contains("ENIG") || f.contains("GOLD")
+    };
     raster::Look {
-        gold: true,
-        selected: None,
-        ss: 1,
-        mask: raster::MASK_SRGB,
-        silk: raster::SILK_SRGB,
+        gold,
+        selected: frame.selected,
+        ss: frame.ss,
+        mask: project_colour(frame.project, "mask_colour", raster::MASK_SRGB),
+        silk: project_colour(frame.project, "silk_colour", raster::SILK_SRGB),
     }
+}
+
+/// Software render for one tab frame; [`picture`] and unit tests call this.
+fn draw_tab_picture_frame(
+    mesh: &BoardMesh,
+    basis: &Basis,
+    w: usize,
+    h: usize,
+    frame: &TabPictureFrame<'_>,
+    band_threads: Option<usize>,
+    probe: Option<raster::ParallelRenderProbeSlot>,
+) -> egui::ColorImage {
+    let look = tab_picture_look(frame);
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(probe) = probe {
+        return raster::render_probed(mesh, basis, w, h, &look, band_threads, probe);
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = probe;
+    raster::render(mesh, basis, w, h, &look, band_threads)
 }
 
 /// Render the mesh for the current camera, reusing the last picture while
@@ -671,19 +729,18 @@ fn picture(
         return Some(tex.id());
     }
     let (_, mesh) = view.mesh.as_ref()?;
-    let image = raster::render(
+    let image = draw_tab_picture_frame(
         mesh,
         &view.basis(),
         size[0],
         size[1],
-        &raster::Look {
-            gold,
+        &TabPictureFrame {
+            project: env.project,
             selected: env.selected,
             ss: key.ss,
-            mask,
-            silk,
         },
         picture_band_threads(),
+        None,
     );
     let tex = match view.frame.take() {
         Some(Held(_, mut tex)) => {
@@ -998,6 +1055,25 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn bench_render_honours_the_worker_cap() -> Result<(), String> {
+        let mesh = pcbcraft_io::board_mesh(&Project::default(), MeshLayers::default())?;
+        let basis = BenchBasis::isometric([30.0, 20.0, 0.0], 280.0);
+        let serial_snap = super::bench_render_probe_snapshot(&mesh, &basis, 200, 150, 1)?;
+        let parallel_snap = super::bench_render_probe_snapshot(&mesh, &basis, 200, 150, 4)?;
+        assert_eq!(
+            serial_snap.depth_bands, 1,
+            "bench_render must keep depth on one band when the cap is one"
+        );
+        assert!(
+            parallel_snap.depth_bands > 1,
+            "bench_render must shard depth when the cap is four"
+        );
+        let _ = super::bench_render(&mesh, &basis, 200, 150, 1);
+        Ok(())
+    }
+
+    #[test]
     fn picture_band_threads_from_env_ignores_invalid_values() {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -1006,7 +1082,7 @@ mod tests {
             assert_eq!(
                 super::picture_band_threads_from_env(Some("0")),
                 Some(1),
-                "zero is treated as one worker so renders stay parallel-capable"
+                "zero is treated as one worker, which keeps depth on one band"
             );
             assert_eq!(
                 super::picture_band_threads_from_env(Some("not-a-number")),
@@ -1017,7 +1093,7 @@ mod tests {
 
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
-    fn still_picture_overlaps_on_default_threads() -> Result<(), String> {
+    fn tab_picture_overlaps_with_the_same_path_as_picture() -> Result<(), String> {
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(4)
             .build()
@@ -1029,21 +1105,22 @@ mod tests {
             }
             let w = 200usize;
             let h = 150usize;
-            let ss = 1usize;
+            let ss = 2usize;
             let (sh, sw) = (h * ss, w * ss);
-            let band_threads = super::picture_band_threads_from_env(None);
+            let band_threads = super::picture_band_threads();
             let expected_bands = raster::depth_band_count(sh, sw, band_threads);
             let probe = raster::ParallelRenderProbeSlot::with_witness();
-            let mesh = pcbcraft_io::board_mesh(&Project::default(), MeshLayers::default())?;
+            let project = Project::default();
+            let mesh = pcbcraft_io::board_mesh(&project, MeshLayers::default())?;
             let view = View3d {
                 mesh: Some((1, mesh)),
                 ..View3d::default()
             };
-            let _ = view.still_picture_with_band_threads(w, h, band_threads, Some(probe.clone()));
+            let _ = view.tab_picture_frame(&project, w, h, band_threads, Some(probe.clone()));
             let snap = probe.snapshot()?;
             assert!(
                 expected_bands > 1,
-                "the still picture path must split this framebuffer into depth bands"
+                "picture() must split this resting framebuffer into depth bands"
             );
             assert_eq!(
                 snap.depth_bands, expected_bands,
@@ -1051,15 +1128,15 @@ mod tests {
             );
             assert!(
                 raster::ParallelRenderProbe::workers_match_cap(&snap.depth_pool_sizes, workers),
-                "each depth band must run on the same pool the tab uses by default"
+                "each depth band must run on the same pool picture() uses by default"
             );
             assert_eq!(
                 snap.capped_pool_stages, 0,
-                "the still picture path must not install a separate capped pool"
+                "picture() must not install a separate capped pool when the env cap is unset"
             );
             assert_eq!(
                 snap.shade_rows, h,
-                "row shading must touch every output row on the still picture path"
+                "row shading must touch every output row on the resting picture path"
             );
             assert!(
                 raster::ParallelRenderProbe::workers_match_cap(&snap.shade_pool_sizes, workers),
@@ -1067,11 +1144,11 @@ mod tests {
             );
             assert!(
                 probe.saw_depth_overlap(),
-                "depth bands must overlap when the tab renders a still frame"
+                "depth bands must overlap on the resting picture path"
             );
             assert!(
                 probe.saw_shade_overlap(),
-                "shaded rows must overlap when the tab renders a still frame"
+                "shaded rows must overlap on the resting picture path"
             );
             Ok(())
         })

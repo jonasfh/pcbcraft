@@ -371,6 +371,7 @@ struct PartnerGate {
     in_flight: std::sync::Mutex<usize>,
     cvar: std::sync::Condvar,
     overlap: std::sync::atomic::AtomicBool,
+    gave_up: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(test)]
@@ -381,13 +382,14 @@ impl PartnerGate {
             in_flight: std::sync::Mutex::new(0),
             cvar: std::sync::Condvar::new(),
             overlap: AtomicBool::new(false),
+            gave_up: AtomicBool::new(false),
         }
     }
 
     fn begin(&self) {
         use std::sync::atomic::Ordering;
         use std::time::Duration;
-        if self.overlap.load(Ordering::SeqCst) {
+        if self.overlap.load(Ordering::SeqCst) || self.gave_up.load(Ordering::SeqCst) {
             return;
         }
         let Ok(mut guard) = self.in_flight.lock() else {
@@ -411,6 +413,7 @@ impl PartnerGate {
                 break;
             }
             if wait.1.timed_out() {
+                self.gave_up.store(true, Ordering::SeqCst);
                 break;
             }
         }
@@ -1124,7 +1127,7 @@ pub(super) fn render(
     look: &Look,
     band_threads: Option<usize>,
 ) -> egui::ColorImage {
-    render_picture(
+    render_with_probe(
         mesh,
         basis,
         w,
@@ -1133,6 +1136,18 @@ pub(super) fn render(
         band_threads,
         RenderProbeSlot::none(),
     )
+}
+
+fn render_with_probe(
+    mesh: &BoardMesh,
+    basis: &Basis,
+    w: usize,
+    h: usize,
+    look: &Look,
+    band_threads: Option<usize>,
+    probe: RenderProbeSlot,
+) -> egui::ColorImage {
+    render_picture(mesh, basis, w, h, look, band_threads, probe)
 }
 
 /// Headless render with parallelism hooks, for board3d unit tests.
@@ -1162,6 +1177,10 @@ pub(crate) struct ParallelRenderProbeSlot(RenderProbeSlot);
 
 #[cfg(test)]
 impl ParallelRenderProbeSlot {
+    pub(crate) fn for_cap(cap: usize) -> Self {
+        Self(RenderProbeSlot::for_cap(cap))
+    }
+
     pub(crate) fn with_witness() -> Self {
         Self(RenderProbeSlot::with_witness())
     }
@@ -1588,6 +1607,47 @@ mod mark_tests {
             }
         }
         n
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn render_forwards_band_threads_to_depth_schedule() -> Result<(), String> {
+        let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
+        let basis = View3d::default().basis();
+        let look = Look {
+            gold: false,
+            selected: None,
+            ss: 2,
+            mask: MASK_SRGB,
+            silk: SILK_SRGB,
+        };
+        let w = 200usize;
+        let h = 150usize;
+        let serial_probe = RenderProbeSlot::for_cap(1);
+        let _ = render_with_probe(&mesh, &basis, w, h, &look, Some(1), serial_probe.clone());
+        let serial_snap = serial_probe.snapshot()?;
+        assert_eq!(
+            serial_snap.depth_bands, 1,
+            "the render entry must honour a single worker cap"
+        );
+        assert_eq!(
+            serial_snap.capped_pool_stages, 0,
+            "one worker must not install a capped rayon pool"
+        );
+        let parallel_probe = RenderProbeSlot::for_cap(4);
+        let _ = render_with_probe(&mesh, &basis, w, h, &look, Some(4), parallel_probe.clone());
+        let parallel_snap = parallel_probe.snapshot()?;
+        assert!(
+            parallel_snap.depth_bands > 1,
+            "the render entry must shard depth when the worker cap is four"
+        );
+        let via_render = render(&mesh, &basis, w, h, &look, Some(1));
+        let via_probe =
+            render_with_probe(&mesh, &basis, w, h, &look, Some(1), RenderProbeSlot::none());
+        if via_render.pixels != via_probe.pixels {
+            return Err("render must delegate to the same raster path as render_with_probe".into());
+        }
+        Ok(())
     }
 
     #[test]
