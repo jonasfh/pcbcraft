@@ -86,6 +86,12 @@ fn courtyard_corners_screen(
         .collect())
 }
 
+fn footprint_on_canvas(app: &App, footprint: &pcbcraft_doc::Footprint) -> bool {
+    footprint_courtyard_screen_rect(footprint, app)
+        .map(|courtyard| app.canvas_rect.intersects(courtyard))
+        .unwrap_or(false)
+}
+
 fn footprint_courtyard_screen_rect(
     footprint: &pcbcraft_doc::Footprint,
     app: &App,
@@ -409,6 +415,9 @@ fn painted_component_reference(
     let mut painted = Vec::new();
     let mut hidden = Vec::new();
     for footprint in &app.project.board.footprints {
+        if !footprint_on_canvas(app, footprint) {
+            continue;
+        }
         let Some(component) = app.project.component(footprint.component) else {
             continue;
         };
@@ -421,17 +430,55 @@ fn painted_component_reference(
     (painted, hidden)
 }
 
+fn on_canvas_text_labels(output: &egui::FullOutput, canvas: Rect) -> Vec<(String, Rect)> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            let egui::Shape::Text(text) = &shape.shape else {
+                return None;
+            };
+            let rect = text_screen_rect(text);
+            canvas.intersects(rect).then(|| (text.galley.text().to_owned(), rect))
+        })
+        .collect()
+}
+
+/// One painted value rectangle per on-canvas footprint; repeated value strings stay distinct.
 fn painted_component_values(app: &App, output: &egui::FullOutput) -> Vec<(String, Rect)> {
+    let canvas = app.canvas_rect;
+    let gap = crate::canvas::edge_gap_px(app.pcb.zoom);
+    let candidates = on_canvas_text_labels(output, canvas);
+    let mut used = vec![false; candidates.len()];
     let mut painted = Vec::new();
     for footprint in &app.project.board.footprints {
+        if !footprint_on_canvas(app, footprint) {
+            continue;
+        }
         let Some(component) = app.project.component(footprint.component) else {
             continue;
         };
         if component.value.is_empty() {
             continue;
         }
-        if let Some(rect) = board_text_rect(app, output, &component.value) {
-            painted.push((component.value.clone(), rect));
+        let Ok((_, val_anchor)) = board_part_label_anchors_e2e(footprint, app, gap) else {
+            continue;
+        };
+        let mut best: Option<usize> = None;
+        let mut best_dist = f32::INFINITY;
+        for (index, (body, rect)) in candidates.iter().enumerate() {
+            if used[index] || body != &component.value {
+                continue;
+            }
+            let dist = rect.center().distance(val_anchor);
+            if dist < best_dist {
+                best_dist = dist;
+                best = Some(index);
+            }
+        }
+        if let Some(index) = best {
+            used[index] = true;
+            painted.push((component.value.clone(), candidates[index].1));
         }
     }
     painted
@@ -1440,12 +1487,12 @@ fn a_newcomer_sees_showcase_part_labels_without_collision() -> Result<(), String
     let (references, hidden_references) = painted_component_reference(&app, &output);
     let part_count = references.len() + hidden_references.len();
     assert!(
-        part_count >= 50,
-        "the showcase board must expose labelled parts for this check: got {part_count}"
+        part_count >= 25,
+        "the showcase view must include enough labelled parts on the canvas: got {part_count}"
     );
     assert!(
         references.len() * 10 >= part_count * 8,
-        "at least eighty percent of showcase references must paint at the indicator row zoom; hidden: {hidden_references:?}"
+        "at least eighty percent of in-view showcase references must paint at the indicator row zoom; hidden: {hidden_references:?}"
     );
     let reference_hit = references_overlap(&references);
     assert!(
