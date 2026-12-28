@@ -462,11 +462,12 @@ impl App {
                         };
                         let tip = pcbcraft_text::lookup(&tip_key, &[]);
                         if ui
-                            .selectable_label(
+                            .add_enabled(
                                 *enabled,
-                                fonts::text(fonts::Role::Body, label.clone()),
+                                egui::Button::new(fonts::text(fonts::Role::Body, label.clone())),
                             )
                             .on_hover_text(&tip)
+                            .on_disabled_hover_text(&tip)
                             .clicked()
                         {
                             if *name == "run_selected" {

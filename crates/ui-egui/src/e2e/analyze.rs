@@ -621,6 +621,21 @@ fn settled_narrow(ctx: &egui::Context, app: &mut App) {
     }
 }
 
+fn paints_text_narrow(ctx: &egui::Context, app: &mut App, needle: &str) -> Result<bool, String> {
+    for _ in 0..3 {
+        let output = frame_at(ctx, app, NARROW_TOOLBAR, vec![], egui::Modifiers::NONE);
+        if output.shapes.iter().any(|shape| {
+            if let egui::Shape::Text(text) = &shape.shape {
+                return text.galley.text().contains(needle);
+            }
+            false
+        }) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn tap_at_narrow(ctx: &egui::Context, app: &mut App, pos: egui::Pos2) -> Result<(), String> {
     frame_at(
         ctx,
@@ -673,22 +688,37 @@ fn last_analyze_tool(entry: analyze::Entry) -> &'static str {
     }
 }
 
+/// Where the named tool sits at 320 points wide after the row or More menu is opened.
+enum ToolbarTool {
+    OnRow(super::audit::Control),
+    InMore(super::audit::Control),
+    InMoreDisabled,
+}
+
 /// Open the tool bar row or its More menu until `label` is on screen at 320 points wide.
 fn reach_toolbar_button(
     ctx: &egui::Context,
     app: &mut App,
     label: &str,
-) -> Result<super::audit::Control, String> {
+) -> Result<ToolbarTool, String> {
     settled_narrow(ctx, app);
     let bar = analyze_tool_bar(ctx)?;
     if let Ok(control) = control_named(ctx, app, label)
         && bar.contains_rect(control.rect)
     {
-        return Ok(control);
+        return Ok(ToolbarTool::OnRow(control));
     }
     press_narrow(ctx, app, "More")?;
     settled_narrow(ctx, app);
-    control_named(ctx, app, label)
+    if let Ok(control) = control_named(ctx, app, label) {
+        return Ok(ToolbarTool::InMore(control));
+    }
+    if paints_text_narrow(ctx, app, label)? {
+        return Ok(ToolbarTool::InMoreDisabled);
+    }
+    Err(format!(
+        "{label} is not on the toolbar row or in More at 320 points"
+    ))
 }
 
 #[test]
@@ -723,17 +753,29 @@ fn a_newcomer_reaches_the_last_analyze_toolbar_button_at_three_twenty_points() -
         );
         settled_narrow(&ctx, &mut app);
         let last = last_analyze_tool(entry);
-        let control = reach_toolbar_button(&ctx, &mut app, last)?;
-        let bar = analyze_tool_bar(&ctx)?;
-        let on_row = bar.contains_rect(control.rect);
-        assert!(
-            on_row || paints_text(&ctx, &mut app, last)?,
-            "the last tool on {aside} ({last}) is on the row or in the More menu at 320 points"
-        );
-        tap_at_narrow(&ctx, &mut app, control.rect.center())?;
+        let reach = reach_toolbar_button(&ctx, &mut app, last)?;
+        match reach {
+            ToolbarTool::OnRow(control) | ToolbarTool::InMore(control) => {
+                tap_at_narrow(&ctx, &mut app, control.rect.center())?;
+            }
+            ToolbarTool::InMoreDisabled => {
+                assert!(
+                    paints_text_narrow(&ctx, &mut app, last)?,
+                    "the last tool on {aside} ({last}) is painted in More at 320 points"
+                );
+            }
+        }
         if entry.page() == analyze::Page::Checks {
             app.message.clear();
-            let run = reach_toolbar_button(&ctx, &mut app, "Run selected")?;
+            let run = match reach_toolbar_button(&ctx, &mut app, "Run selected")? {
+                ToolbarTool::OnRow(c) | ToolbarTool::InMore(c) => c,
+                ToolbarTool::InMoreDisabled => {
+                    return Err(
+                        "Run selected is live on a Checks page so it must not be a disabled More item"
+                            .to_string(),
+                    );
+                }
+            };
             assert!(
                 run.enabled,
                 "Run selected is live on a Checks page at 320 points"
