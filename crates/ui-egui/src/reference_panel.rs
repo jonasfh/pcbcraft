@@ -350,7 +350,14 @@ impl App {
                 let result = self.run_and_keep("image.trace", params);
                 self.refresh();
                 if let Some(added) = result.get("added").and_then(Value::as_u64) {
-                    self.message = format!("Traced {added} outline(s) to {}", target.0);
+                    let count = added.to_string();
+                    let suffix =
+                        pcbcraft_text::plural_category(self.catalog.number_tag(), added)
+                            .suffix();
+                    let key = format!("settings.reference_image.traced.{suffix}");
+                    self.message =
+                        self.catalog
+                            .format(&key, &[("count", &count), ("target", target.0)]);
                 }
             }
         }
