@@ -240,47 +240,6 @@ pub(crate) fn scrolled_to_at(
     Ok(false)
 }
 
-/// Scroll the Properties column once and return the first label that appears
-/// visible among `needles`, so a story can assert several absences in one walk.
-pub(crate) fn first_properties_label_visible(
-    ctx: &egui::Context,
-    app: &mut App,
-    needles: &[&str],
-) -> Result<Option<String>, String> {
-    let x = 1170.0;
-    let lanes = [(x, 500.0), (x, 300.0), (x, 700.0), (x, 880.0)];
-    for step in 0..300 {
-        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
-        for shape in &output.shapes {
-            if let egui::Shape::Text(text) = &shape.shape {
-                let center = text.pos + text.galley.size() / 2.0;
-                if !shape.clip_rect.contains(center) {
-                    continue;
-                }
-                let body = text.galley.text();
-                if let Some(hit) = needles.iter().find(|n| body.contains(**n)) {
-                    return Ok(Some((*hit).to_string()));
-                }
-            }
-        }
-        let (lane_x, lane_y) = lanes[step % lanes.len()];
-        let direction = if step < 150 { -60.0 } else { 60.0 };
-        let wheel = egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, direction),
-            phase: egui::TouchPhase::Move,
-            modifiers: egui::Modifiers::NONE,
-        };
-        frame(
-            ctx,
-            app,
-            vec![egui::Event::PointerMoved(egui::pos2(lane_x, lane_y)), wheel],
-            egui::Modifiers::NONE,
-        );
-    }
-    Ok(None)
-}
-
 pub(crate) fn self_names(app: &App) -> Vec<String> {
     app.project
         .board

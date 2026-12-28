@@ -19,7 +19,7 @@ colour-only | Pcb, lower dock page 2 | 0 | #88 decorative toolbar icons are hidd
 focus-order | Pcb, lower dock page 2 | 36 | #922 first measured count, lower it as controls are fixed
 duplicate-name | Pcb, Findings sheet | 15 | #920 same twin layer list
 colour-only | Pcb, Findings sheet | 0 | #322 severity dots are named in the row hover text
-focus-order | Pcb, Findings sheet | 38 | #922 first measured count, lower it as controls are fixed
+focus-order | Pcb, Findings sheet | 37 | #922 first measured count, lower it as controls are fixed
 focus-order | Start page | 3 | #922 first measured count, lower it as controls are fixed
 colour-only | About dialog | 0 | #88 decorative toolbar icons are hidden from the tree
 focus-order | About dialog | 18 | #922 first measured count, lower it as controls are fixed
