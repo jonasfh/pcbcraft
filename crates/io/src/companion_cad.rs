@@ -76,21 +76,65 @@ pub fn content_sha256_hex(bytes: &[u8]) -> String {
     hex
 }
 
+const INTEGRITY_META_KEYS: &[&str] = &[
+    "schema",
+    "kind",
+    "frame",
+    "body_id",
+    "step_sidecar",
+    "cad_part",
+    "step_sha256",
+    "export_step_sha256",
+];
+
+/// JSON document whose hash becomes `content_sha256` on companion stubs.
+///
+/// Only PCBCraft-owned top-level fields and [`COMPANION_METADATA_KEY`] entries are included so a
+/// harmless CAD save that adds `next_id` or other design fields does not break loading.
+fn companion_integrity_document(value: &Value) -> Result<Value, String> {
+    let root = value
+        .as_object()
+        .ok_or_else(|| "The companion project file is not valid JSON.".to_string())?;
+    let format = root
+        .get("format")
+        .cloned()
+        .ok_or_else(|| "The companion project stub is missing its format.".to_string())?;
+    let name = root
+        .get("name")
+        .cloned()
+        .ok_or_else(|| "The companion project stub is missing its name.".to_string())?;
+    let units = root
+        .get("units")
+        .cloned()
+        .unwrap_or_else(|| Value::String("mm".into()));
+    let mut meta = Map::new();
+    if let Some(existing) = root
+        .get("metadata")
+        .and_then(|m| m.get(COMPANION_METADATA_KEY))
+        .and_then(Value::as_object)
+    {
+        for key in INTEGRITY_META_KEYS {
+            if let Some(v) = existing.get(*key) {
+                meta.insert((*key).into(), v.clone());
+            }
+        }
+    }
+    Ok(json!({
+        "format": format,
+        "name": name,
+        "units": units,
+        "metadata": { COMPANION_METADATA_KEY: meta },
+    }))
+}
+
 /// Digest of a companion project file for `content_sha256`, ignoring that field.
 ///
-/// The hash covers every other metadata field that is written, including `step_sha256`
-/// and `export_step_sha256`.
+/// The hash covers the PCBCraft-owned stub fields in [`companion_integrity_document`], not every
+/// JSON key the CAD app may add on save.
 pub fn companion_integrity_hash(project_bytes: &[u8]) -> Result<String, String> {
-    let mut value: Value = serde_json::from_slice(project_bytes)
+    let value: Value = serde_json::from_slice(project_bytes)
         .map_err(|_| "The companion project file is not valid JSON.".to_string())?;
-    if let Some(meta) = value
-        .get_mut("metadata")
-        .and_then(|m| m.get_mut(COMPANION_METADATA_KEY))
-        .and_then(Value::as_object_mut)
-    {
-        meta.remove("content_sha256");
-    }
-    let bytes = serde_json::to_vec(&value)
+    let bytes = serde_json::to_vec(&companion_integrity_document(&value)?)
         .map_err(|_| "The companion project stub could not be encoded.".to_string())?;
     Ok(content_sha256_hex(&bytes))
 }
@@ -917,6 +961,45 @@ mod tests {
             !is_companion_interop_stub(&edited),
             "geometry saved into the project file stops treating it as a stub"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn stub_survives_solidcraft_json_round_trip() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let (project, _step) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let before = std::fs::read(&project).map_err(|e| e.to_string())?;
+        let stub_before = parse_stub(&before)?;
+        let text = std::str::from_utf8(&before)
+            .map_err(|_| "The companion project stub is not UTF-8.".to_string())?;
+        let design = crate::solidcraft_format::read_solidcraft_json(text)?;
+        let round = crate::solidcraft_format::write_solidcraft_json(&design)?;
+        std::fs::write(&project, &round).map_err(|e| e.to_string())?;
+        let after = std::fs::read(&project).map_err(|e| e.to_string())?;
+        let integrity = companion_integrity_hash(&after)?;
+        assert_eq!(
+            stub_before.content_sha256.as_deref(),
+            Some(integrity.as_str()),
+            "a harmless CAD save must keep the stored integrity hash"
+        );
+        let path = project.to_str().ok_or("path")?;
+        resolve_step_bytes(path, &after, Some("pkg"), None)?;
+        restamp_companion_integrity(path, None)?;
         Ok(())
     }
 

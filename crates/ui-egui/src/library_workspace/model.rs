@@ -348,7 +348,18 @@ impl App {
         let t = theme::tokens(ui.ctx());
         let bound_path = model.as_ref().map(|m| m.path.clone()).unwrap_or_default();
         let key = ui.id().with(("library-model-path", bound_path.as_str()));
-        let mut path: String = ui.data_mut(|d| d.get_temp(key)).unwrap_or(bound_path);
+        let sync_key = ui
+            .id()
+            .with(("library-model-path-sync", bound_path.as_str()));
+        let synced_rev = ui
+            .data_mut(|d| d.get_temp::<u64>(sync_key))
+            .unwrap_or_default();
+        let mut path = if synced_rev != self.libws.model_rev {
+            bound_path.clone()
+        } else {
+            ui.data_mut(|d| d.get_temp(key))
+                .unwrap_or_else(|| bound_path.clone())
+        };
         card(
             ui,
             &t!("libws.model.file"),
@@ -383,12 +394,29 @@ impl App {
                         let trimmed = path.trim().to_owned();
                         let same_path = model.as_ref().is_some_and(|m| m.path == trimmed);
                         if pcbcraft_io::is_companion_project_path(&trimmed) {
-                            let body_id = std::fs::read(&trimmed)
-                                .ok()
-                                .and_then(|b| pcbcraft_io::parse_stub(&b).ok())
-                                .and_then(|s| s.body_id)
-                                .filter(|id| !id.is_empty())
-                                .unwrap_or_else(|| format!("{}-body", def.name));
+                            let body_id = if same_path {
+                                model
+                                    .as_ref()
+                                    .and_then(|m| {
+                                        (!m.body_id.is_empty()).then(|| m.body_id.clone())
+                                    })
+                                    .or_else(|| {
+                                        std::fs::read(&trimmed).ok().and_then(|b| {
+                                            pcbcraft_io::parse_stub(&b)
+                                                .ok()
+                                                .and_then(|s| s.body_id)
+                                                .filter(|id| !id.is_empty())
+                                        })
+                                    })
+                                    .unwrap_or_else(|| format!("{}-body", def.name))
+                            } else {
+                                std::fs::read(&trimmed)
+                                    .ok()
+                                    .and_then(|b| pcbcraft_io::parse_stub(&b).ok())
+                                    .and_then(|s| s.body_id)
+                                    .filter(|id| !id.is_empty())
+                                    .unwrap_or_else(|| format!("{}-body", def.name))
+                            };
                             let cad_part = if same_path {
                                 model.as_ref().and_then(|m| m.cad_part.clone())
                             } else {
@@ -488,7 +516,10 @@ impl App {
                 }
             },
         );
-        ui.data_mut(|d| d.insert_temp(key, path));
+        ui.data_mut(|d| {
+            d.insert_temp(key, path);
+            d.insert_temp(sync_key, self.libws.model_rev);
+        });
     }
 
     fn model_alignment_card(

@@ -245,12 +245,11 @@ impl ModelCache {
                         })
                         .is_some_and(|(m, l)| m == step_mtime && l == step_len),
                     (None, None, None) => {
-                        let p = std::path::Path::new(path);
-                        let default = p.parent().and_then(|dir| {
-                            p.file_stem()
-                                .map(|stem| dir.join(format!("{}.step", stem.to_string_lossy())))
-                        });
-                        default.is_none_or(|candidate| !candidate.is_file())
+                        let Ok(bytes) = std::fs::read(path) else {
+                            return true;
+                        };
+                        crate::companion_cad::companion_step_sidecar_file_stat(path, &bytes)
+                            .is_none()
                     }
                     _ => false,
                 }
