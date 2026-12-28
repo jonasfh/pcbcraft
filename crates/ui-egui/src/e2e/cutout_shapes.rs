@@ -251,7 +251,8 @@ fn a_newcomer_straightens_a_bent_cutout_side_from_properties() -> Result<(), Str
                 )
             })?
     };
-    click(&ctx, &mut app, screen_of(&app, mid), Modifiers::NONE);
+    let mid_screen = screen_of(&app, mid);
+    click(&ctx, &mut app, mid_screen, Modifiers::NONE);
     frame(&ctx, &mut app, vec![], Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, "Straighten side")?;
     frame(&ctx, &mut app, vec![], Modifiers::NONE);

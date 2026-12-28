@@ -490,27 +490,31 @@ impl App {
                     }
                     Some(CutoutHandle::Side(segment)) => {
                         let (points, arcs) = cut.edges();
-                        if segment >= points.len() {
-                            return;
-                        }
-                        if ui
-                            .button(t!("cutout.add_corner"))
-                            .on_hover_text(t!("cutout.add_corner.tip"))
-                            .clicked()
-                        {
-                            let at = side_point(&points, &arcs, segment);
-                            self.run(
-                                "board.cutout.insert_point",
-                                json!({"id":id,"index":segment + 1,"at":point_json(at)}),
-                            );
-                        }
-                        if arcs.get(segment).copied().flatten().is_some()
-                            && ui
-                                .button(t!("cutout.straighten"))
-                                .on_hover_text(t!("cutout.straighten.tip"))
+                        if segment < points.len() {
+                            if ui
+                                .button(t!("cutout.add_corner"))
+                                .on_hover_text(t!("cutout.add_corner.tip"))
                                 .clicked()
-                        {
-                            self.run("board.cutout.set_arc", json!({"id":id,"segment":segment}));
+                            {
+                                let at = side_point(&points, &arcs, segment);
+                                self.run(
+                                    "board.cutout.insert_point",
+                                    json!({"id":id,"index":segment + 1,"at":point_json(at)}),
+                                );
+                            }
+                            if arcs.get(segment).copied().flatten().is_some()
+                                && ui
+                                    .button(t!("cutout.straighten"))
+                                    .on_hover_text(t!("cutout.straighten.tip"))
+                                    .clicked()
+                            {
+                                self.run(
+                                    "board.cutout.set_arc",
+                                    json!({"id":id,"segment":segment}),
+                                );
+                            }
+                        } else {
+                            self.cutout_ui.picked = None;
                         }
                     }
                     Some(CutoutHandle::Radius) | None => {
