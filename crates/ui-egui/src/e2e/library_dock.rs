@@ -14,17 +14,28 @@ fn library_tab_ctx() -> egui::Context {
     ctx
 }
 
-fn library_open_with_aside(width: f32) -> (egui::Context, App) {
+fn library_aside_sample(width: f32, main_tab: Tab) -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     app.tool_call("sample_design", json!({}));
-    app.change_tab(Tab::Library);
+    if main_tab != app.tab {
+        app.change_tab(main_tab);
+    }
     app.region().left_tab = "library".to_owned();
     let ctx = library_tab_ctx();
     set_library_aside_width(&ctx, width);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     (ctx, app)
+}
+
+/// Library in the left aside while the main tab stays Schematic (place parts, Properties).
+fn library_aside_on_schematic() -> (egui::Context, App) {
+    library_aside_sample(400.0, Tab::Schematic)
+}
+
+fn library_open_with_aside(width: f32) -> (egui::Context, App) {
+    library_aside_sample(width, Tab::Library)
 }
 
 fn library_open() -> (egui::Context, App) {
@@ -235,6 +246,18 @@ fn a_newcomer_uses_the_arrow_keys_on_the_filter() -> Result<(), String> {
         library_dock::ViewKind::Footprints,
         "Right should move to Footprints when it is enabled"
     );
+    library_view_key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Both,
+        "Right should move from Footprints to Both when every segment is enabled"
+    );
+    library_view_key(&ctx, &mut app, egui::Key::ArrowLeft);
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Footprints,
+        "Left should step back through enabled segments"
+    );
     type_into(
         &ctx,
         &mut app,
@@ -286,7 +309,7 @@ fn a_newcomer_narrows_the_library_with_the_chips_and_clears_them() -> Result<(),
 
 #[test]
 fn a_newcomer_places_a_built_in_part_from_its_card() -> Result<(), String> {
-    let (ctx, mut app) = library_open();
+    let (ctx, mut app) = library_aside_on_schematic();
     assert!(
         scrolled_to_left(&ctx, &mut app, "Light emitting diode")?,
         "the LED card says what the part is"
@@ -306,7 +329,7 @@ fn a_newcomer_places_a_built_in_part_from_its_card() -> Result<(), String> {
 
 #[test]
 fn a_newcomer_reads_the_properties_tab_beside_the_drawing() -> Result<(), String> {
-    let (ctx, mut app) = library_open();
+    let (ctx, mut app) = library_aside_on_schematic();
     tap_id(&ctx, &mut app, "tab:Properties")?;
     assert!(
         paints_text(&ctx, &mut app, "Nothing selected")?,
