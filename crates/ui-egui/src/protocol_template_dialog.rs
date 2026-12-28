@@ -383,9 +383,9 @@ fn nets_with_pair_partners(
     let mut names: BTreeSet<String> = anchor.iter().cloned().collect();
     let pool: Vec<&str> = board_nets.iter().map(String::as_str).collect();
     for pair in &doc.pair {
-        let touches = anchor.iter().any(|n| {
-            pair_leg_matches(&pair.net_p, n) || pair_leg_matches(&pair.net_n, n)
-        });
+        let touches = anchor
+            .iter()
+            .any(|n| pair_leg_matches(&pair.net_p, n) || pair_leg_matches(&pair.net_n, n));
         if !touches {
             continue;
         }
@@ -641,7 +641,7 @@ impl App {
             };
             for target in work {
                 let key = if target.is_empty() {
-                    role.to_owned()
+                    format!("{role}:")
                 } else {
                     format!("{role}:{target}")
                 };
@@ -944,6 +944,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn empty_target_placed_key_matches_part_status_lookup() {
+        let project = pcbcraft_doc::Project::default();
+        let placed = BTreeSet::from(["esd:".to_owned()]);
+        let nets = vec!["USB_D+".to_owned(), "USB_D-".to_owned()];
+        assert_eq!(
+            part_status(
+                &project,
+                &BTreeSet::new(),
+                &placed,
+                "esd",
+                &nets,
+                &[],
+                Some(0),
+                Some(""),
+            ),
+            PartStatus::Placed,
+            "add missing and status must share the same empty-target key"
+        );
+    }
+
+    #[test]
     fn companion_status_uses_all_four_labels() {
         let project = pcbcraft_doc::Project::default();
         let skipped = BTreeSet::from(["series_resistor".to_owned()]);
@@ -1002,8 +1023,7 @@ mod tests {
     fn pair_partners_resolve_usb_dp_alias_from_board_nets() {
         let anchor = vec!["USB_DP".to_owned()];
         let board = vec!["USB_DP".to_owned(), "USB_DM".to_owned()];
-        let names =
-            nets_with_pair_partners("usb2", &anchor, &board).expect("usb2 profile");
+        let names = nets_with_pair_partners("usb2", &anchor, &board).expect("usb2 profile");
         assert!(
             names.iter().any(|n| n == "USB_DP"),
             "anchor net stays in scope"

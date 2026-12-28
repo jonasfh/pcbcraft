@@ -76,8 +76,7 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
         "on USB HS, skip is only offered for missing roles such as ESD"
     );
     assert!(
-        paints_text(&ctx, &mut app, "Series resistor")?
-            && paints_text(&ctx, &mut app, "Optional")?,
+        paints_text(&ctx, &mut app, "Series resistor")? && paints_text(&ctx, &mut app, "Optional")?,
         "high-speed treats the series resistor as optional, not skippable"
     );
     let parts_before = app.project.components.len();
@@ -88,11 +87,12 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
         "add missing parts placed at least one component"
     );
     assert!(
-        app.protocol_template
-            .placed_companion_keys
-            .iter()
-            .any(|k| { k.starts_with("esd:") || k.starts_with("series_resistor:") }),
-        "placed keys record the companions that were added"
+        app.protocol_template.placed_companion_keys.contains("esd:"),
+        "empty-target roles use a role: placed key"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Placed")?,
+        "ESD shows placed after add missing parts"
     );
     authoring::tests::tap(&ctx, &mut app, "USB 2.0 FS")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
