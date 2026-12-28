@@ -39,8 +39,13 @@ h1#_top::before {
 }
 .sl-markdown-content table {
   display: table;
-  overflow-x: visible;
+  overflow: visible;
   width: 100%;
+  table-layout: fixed;
+}
+.sl-markdown-content div:has(> table) {
+  overflow: visible;
+  max-width: 100%;
 }
 :focus-visible {
   outline: 3px solid var(--pc-gold);

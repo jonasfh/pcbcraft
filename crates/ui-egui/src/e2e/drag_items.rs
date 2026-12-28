@@ -237,11 +237,19 @@ fn a_newcomer_drags_a_dimension_and_all_of_it_moves() -> Result<(), String> {
         .ok_or("the dimension line")?;
     move_by(&ctx, &mut app, grab);
     for (old, new) in was.iter().zip(&app.project.graphics) {
-        assert!(
-            new.points[0].distance(pt(old.points[0].x + DX, old.points[0].y + DY)) < DRAG_GRID,
-            "every piece moves: {old:?} {new:?}: {}",
-            app.message
+        assert_eq!(
+            old.points.len(),
+            new.points.len(),
+            "each graphic keeps its vertices: {old:?} {new:?}"
         );
+        for (a, b) in old.points.iter().zip(&new.points) {
+            let want = pt(a.x + DX, a.y + DY);
+            assert!(
+                b.distance(want) < DRAG_GRID,
+                "every vertex moves with the dimension: {a:?} -> {b:?}, wanted {want:?}: {}",
+                app.message
+            );
+        }
     }
     undo(&mut app)?;
     assert_eq!(app.project.graphics, was, "one undo puts it back");
@@ -429,6 +437,92 @@ fn a_newcomer_nudges_a_fiducial_with_an_arrow_key() -> Result<(), String> {
         app.project.board.fiducials.first().map(|f| f.position),
         Some(was),
         "one undo puts it back"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_nudges_a_datum_linked_to_a_hole_and_the_hole_moves_with_it() -> Result<(), String> {
+    let hole_at = pt(20.0, 15.0);
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[(
+            "board.hole_place",
+            json!({"position": hole_at, "diameter": 3.2}),
+        )],
+    )?;
+    let hole_id = app
+        .project
+        .board
+        .holes
+        .first()
+        .map(|h| h.id)
+        .ok_or("the hole should exist")?;
+    let revision_before = app.revision;
+    app.run("board.datum_add", json!({"name":"MH1","hole":hole_id}));
+    if app.revision == revision_before {
+        return Err(format!("board.datum_add: {}", app.message));
+    }
+    let datum_id = app
+        .project
+        .board
+        .datums
+        .first()
+        .map(|d| d.id)
+        .ok_or("the datum should exist")?;
+    assert_eq!(
+        app.project.board.datums[0].hole,
+        Some(hole_id),
+        "the datum should stay tied to the hole before nudge"
+    );
+    app.select(Some(datum_id));
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    let before_nudge = app.revision;
+    key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert_eq!(
+        app.revision,
+        before_nudge + 1,
+        "one arrow key should be one undo step: {}",
+        app.message
+    );
+    let hole_pos = app
+        .project
+        .board
+        .holes
+        .first()
+        .map(|h| h.position)
+        .ok_or("the hole should remain")?;
+    let datum = app
+        .project
+        .board
+        .datums
+        .first()
+        .ok_or("the datum should remain")?;
+    let want = pt(20.5, 15.0);
+    assert!(
+        hole_pos.distance(want) < 0.05,
+        "the hole should move with the datum: {hole_at:?} -> {hole_pos:?}, wanted {want:?}"
+    );
+    assert!(
+        datum.position.distance(want) < 0.05,
+        "the datum should move one grid step: {hole_at:?} -> {:?}, wanted {want:?}",
+        datum.position
+    );
+    assert_eq!(
+        datum.hole,
+        Some(hole_id),
+        "nudging a linked datum should keep the hole tie"
+    );
+    undo(&mut app)?;
+    assert_eq!(
+        app.project.board.holes.first().map(|h| h.position),
+        Some(hole_at),
+        "one undo puts the hole back"
+    );
+    assert_eq!(
+        app.project.board.datums.first().map(|d| d.position),
+        Some(hole_at),
+        "one undo puts the datum back"
     );
     Ok(())
 }
