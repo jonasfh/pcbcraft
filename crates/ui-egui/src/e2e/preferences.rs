@@ -702,6 +702,46 @@ fn a_newcomer_adds_a_library_source_in_preferences() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_finishes_linking_a_folder_after_closing_preferences() -> Result<(), String> {
+    let shelf = std::fs::canonicalize(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../library/tests/fixtures"),
+    )
+    .map(|p| p.to_string_lossy().into_owned())
+    .map_err(|e| format!("fixture shelf missing: {e}"))?;
+    let (folder, mut app, ctx) = libraries_open("prefs-link-after-close")?;
+    tap_id(&ctx, &mut app, "button:Choose folder")?;
+    type_into(&ctx, &mut app, "textinput:Folder path", &shelf)?;
+    tap_id(&ctx, &mut app, "button:Go")?;
+    tap_id(&ctx, &mut app, "button:Add this folder")?;
+    let folder_visible = |app: &App| {
+        app.library_source_rows()
+            .iter()
+            .any(|r| r.folder.as_deref().is_some_and(|f| f.starts_with(&shelf)))
+    };
+    if folder_visible(&app) {
+        let _ = std::fs::remove_dir_all(&folder);
+        return Err(
+            "the folder link finished before Preferences closed, so this story cannot pin the per-frame poll"
+                .into(),
+        );
+    }
+    tap_id(&ctx, &mut app, "button:Done")?;
+    assert!(!app.prefs_ui.open, "Done closes Preferences");
+    let linked = waits_until(&ctx, &mut app, |app| {
+        app.library.pending.is_none() && folder_visible(app)
+    });
+    let _ = std::fs::remove_dir_all(folder);
+    if linked {
+        Ok(())
+    } else {
+        Err(
+            "after Preferences closed, the linked folder never appeared once library work finished"
+                .into(),
+        )
+    }
+}
+
+#[test]
 fn a_newcomer_sees_source_kind_beside_location_in_narrow_preferences() -> Result<(), String> {
     let (folder, mut app, ctx) = libraries_open("prefs-narrow-kind")?;
     let size = egui::vec2(720.0, 800.0);
