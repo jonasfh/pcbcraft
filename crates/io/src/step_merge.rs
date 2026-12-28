@@ -311,7 +311,7 @@ pub fn append_body(
 pub fn write_occurrence(
     doc: &mut impl StepWriter,
     board_product_definition: u32,
-    _board_shape_representation: u32,
+    board_shape_representation: u32,
     links: &VendorLinks,
     matrix: &[f64; 16],
     part_name: &str,
@@ -327,17 +327,15 @@ pub fn write_occurrence(
     let transform = doc.add(&format!(
         "ITEM_DEFINED_TRANSFORMATION('','',#{vendor_origin},#{board_placement})"
     ))?;
+    let vendor_shape = links.shape_representation;
     let relation = doc.add(&format!(
-        "(REPRESENTATION_RELATIONSHIP('','',#{},#{board_shape_representation}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{transform}) SHAPE_REPRESENTATION_RELATIONSHIP())",
-        links.shape_representation
+        "(REPRESENTATION_RELATIONSHIP('','',#{vendor_shape},#{board_shape_representation}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{transform}) SHAPE_REPRESENTATION_RELATIONSHIP())"
     ))?;
     let occurrence = doc.add(&format!(
         "NEXT_ASSEMBLY_USAGE_OCCURRENCE('{safe}','','',#{board_product_definition},#{},'{safe}')",
         links.product_definition
     ))?;
-    let occurrence_shape = doc.add(&format!(
-        "PRODUCT_DEFINITION_SHAPE('','',#{occurrence})"
-    ))?;
+    let occurrence_shape = doc.add(&format!("PRODUCT_DEFINITION_SHAPE('','',#{occurrence})"))?;
     doc.add(&format!(
         "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{relation},#{occurrence_shape})"
     ))?;

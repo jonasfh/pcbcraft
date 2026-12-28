@@ -2329,6 +2329,40 @@ impl StepDoc {
         let line = self.add(&format!("LINE('',#{point_start},#{vec})"))?;
         self.add(&format!("EDGE_CURVE('',#{v_start},#{v_end},#{line},.T.)"))
     }
+    /// Add one oriented edge, sharing geometry with the opposite face when possible.
+    fn shared_oriented_edge(
+        &mut self,
+        edge_cache: &mut HashMap<(u32, u32), u32>,
+        edge_use: &mut HashMap<u32, i32>,
+        v_from: u32,
+        v_to: u32,
+        p_from: u32,
+        p_to: u32,
+        c_from: Coords,
+        c_to: Coords,
+    ) -> Result<u32, String> {
+        let key = if v_from < v_to {
+            (v_from, v_to)
+        } else {
+            (v_to, v_from)
+        };
+        let edge = if let Some(&id) = edge_cache.get(&key) {
+            id
+        } else {
+            let (v_lo, v_hi, p_lo, c_lo, c_hi) = if v_from < v_to {
+                (v_from, v_to, p_from, c_from, c_to)
+            } else {
+                (v_to, v_from, p_to, c_to, c_from)
+            };
+            let id = self.edge_curve_between(v_lo, v_hi, p_lo, c_lo, c_hi)?;
+            edge_cache.insert(key, id);
+            id
+        };
+        let forward = v_from == key.0 && v_to == key.1;
+        let oriented = self.oriented_edge(edge, forward)?;
+        *edge_use.entry(edge).or_insert(0) += if forward { 1 } else { -1 };
+        Ok(oriented)
+    }
     fn advanced_face_from_loop(
         &mut self,
         oriented: &[u32],
@@ -2389,35 +2423,6 @@ impl StepDoc {
         let mut edge_cache: HashMap<(u32, u32), u32> = HashMap::new();
         let mut edge_use: HashMap<u32, i32> = HashMap::new();
         let mut faces = Vec::new();
-        let mut add_oriented = |v_from: u32,
-                                v_to: u32,
-                                p_from: u32,
-                                p_to: u32,
-                                c_from: Coords,
-                                c_to: Coords|
-         -> Result<u32, String> {
-            let key = if v_from < v_to {
-                (v_from, v_to)
-            } else {
-                (v_to, v_from)
-            };
-            let edge = if let Some(&id) = edge_cache.get(&key) {
-                id
-            } else {
-                let (v_lo, v_hi, p_lo, c_lo, c_hi) = if v_from < v_to {
-                    (v_from, v_to, p_from, c_from, c_to)
-                } else {
-                    (v_to, v_from, p_to, c_to, c_from)
-                };
-                let id = self.edge_curve_between(v_lo, v_hi, p_lo, c_lo, c_hi)?;
-                edge_cache.insert(key, id);
-                id
-            };
-            let forward = v_from == key.0 && v_to == key.1;
-            let oriented = self.oriented_edge(edge, forward)?;
-            *edge_use.entry(edge).or_insert(0) += if forward { 1 } else { -1 };
-            Ok(oriented)
-        };
         for index in 0..count {
             let next = (index + 1) % count;
             let a = ring[index];
@@ -2440,10 +2445,46 @@ impl StepDoc {
             let c_ti = (a.x, a.y, z1);
             let c_tj = (b.x, b.y, z1);
             let oriented = [
-                add_oriented(bi, bj, bottom_pt[index], bottom_pt[next], c_bi, c_bj)?,
-                add_oriented(bj, tj, bottom_pt[next], top_pt[next], c_bj, c_tj)?,
-                add_oriented(tj, ti, top_pt[next], top_pt[index], c_tj, c_ti)?,
-                add_oriented(ti, bi, top_pt[index], bottom_pt[index], c_ti, c_bi)?,
+                self.shared_oriented_edge(
+                    &mut edge_cache,
+                    &mut edge_use,
+                    bi,
+                    bj,
+                    bottom_pt[index],
+                    bottom_pt[next],
+                    c_bi,
+                    c_bj,
+                )?,
+                self.shared_oriented_edge(
+                    &mut edge_cache,
+                    &mut edge_use,
+                    bj,
+                    tj,
+                    bottom_pt[next],
+                    top_pt[next],
+                    c_bj,
+                    c_tj,
+                )?,
+                self.shared_oriented_edge(
+                    &mut edge_cache,
+                    &mut edge_use,
+                    tj,
+                    ti,
+                    top_pt[next],
+                    top_pt[index],
+                    c_tj,
+                    c_ti,
+                )?,
+                self.shared_oriented_edge(
+                    &mut edge_cache,
+                    &mut edge_use,
+                    ti,
+                    bi,
+                    top_pt[index],
+                    bottom_pt[index],
+                    c_ti,
+                    c_bi,
+                )?,
             ];
             faces.push(self.advanced_face_from_loop(
                 &oriented,
@@ -2459,7 +2500,9 @@ impl StepDoc {
             let j = bottom_walk[(walk + 1) % count];
             let c_i = (ring[i].x, ring[i].y, z0);
             let c_j = (ring[j].x, ring[j].y, z0);
-            bottom_oriented.push(add_oriented(
+            bottom_oriented.push(self.shared_oriented_edge(
+                &mut edge_cache,
+                &mut edge_use,
                 bottom_v[i],
                 bottom_v[j],
                 bottom_pt[i],
@@ -2481,8 +2524,15 @@ impl StepDoc {
             let j = top_walk[(walk + 1) % count];
             let c_i = (ring[i].x, ring[i].y, z1);
             let c_j = (ring[j].x, ring[j].y, z1);
-            top_oriented.push(add_oriented(
-                top_v[i], top_v[j], top_pt[i], top_pt[j], c_i, c_j,
+            top_oriented.push(self.shared_oriented_edge(
+                &mut edge_cache,
+                &mut edge_use,
+                top_v[i],
+                top_v[j],
+                top_pt[i],
+                top_pt[j],
+                c_i,
+                c_j,
             )?);
         }
         faces.push(self.advanced_face_from_loop(
@@ -2519,7 +2569,7 @@ fn prepare_ring(points: &[Point]) -> Vec<Point> {
     {
         ring.pop();
     }
-    let mut deduped = Vec::with_capacity(ring.len());
+    let mut deduped: Vec<Point> = Vec::with_capacity(ring.len());
     for point in ring {
         if let Some(last) = deduped.last()
             && (point.x - last.x).abs() < 1e-9
