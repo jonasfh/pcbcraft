@@ -76,6 +76,7 @@ mod library_quality;
 mod library_rank;
 mod library_workspace;
 mod minimap;
+mod mixed_line;
 mod model_transform;
 mod modifier_ui;
 mod motion;
@@ -5638,13 +5639,13 @@ impl App {
         if let Some(lit) = self.highlight_net
             && let Some(net) = self.project.nets.iter().find(|n| n.id == lit)
         {
-            ui.label(
-                egui::RichText::new(t!(
-                    "schematic.nets_tab.spotlighting_name_on_the_board",
-                    name = net.name
-                ))
-                .size(10.0)
-                .color(self.accent()),
+            let accent = self.accent();
+            mixed_line::show_styled(
+                ui,
+                &self.catalog,
+                "schematic.nets_tab.spotlighting_name_on_the_board",
+                &[("name", net.name.as_str())],
+                move |text| egui::RichText::new(text).size(10.0).color(accent),
             );
         }
     }
@@ -6184,34 +6185,50 @@ impl App {
                 self.run("board.clear_outline", json!({}));
             }
         }
-        ui.horizontal(|ui| {
-            ui.add(
-                crate::targets::text_field(&mut self.svg_path)
-                    .hint_text(t!("settings.settings_tab.drawing_file_path_svg"))
-                    .desired_width(150.0),
-            )
-            .named("drawing file path (.svg)")
-            .on_hover_text(t!("settings.settings_tab.drawing_file_path_svg.tip"));
-        });
-        if ui
-            .button(t!("settings.settings_tab.import_drawing"))
-            .on_hover_text(t!("settings.settings_tab.import_drawing.tip"))
-            .clicked()
-        {
-            self.run(
-                "svg.import",
-                json!({"path": self.svg_path.clone(), "use_outline": false}),
-            );
-        }
-        if ui
-            .button(t!("settings.settings_tab.import_as_board_edge"))
-            .on_hover_text(t!("settings.settings_tab.import_as_board_edge.tip"))
-            .clicked()
-        {
-            self.run(
-                "svg.import",
-                json!({"path": self.svg_path.clone(), "use_outline": true}),
-            );
+        // A browser has no paths to type: the Import window picks the drawing.
+        if self.host.takes_bytes() {
+            if ui
+                .button(t!("settings.settings_tab.choose_drawing"))
+                .on_hover_text(t!("settings.settings_tab.choose_drawing.tip"))
+                .clicked()
+            {
+                self.open_dialog(
+                    file_dialogs::Mode::Import,
+                    Some("svg_drawing"),
+                    None,
+                    vec![],
+                );
+            }
+        } else {
+            ui.horizontal(|ui| {
+                ui.add(
+                    crate::targets::text_field(&mut self.svg_path)
+                        .hint_text(t!("settings.settings_tab.drawing_file_path_svg"))
+                        .desired_width(150.0),
+                )
+                .named("drawing file path (.svg)")
+                .on_hover_text(t!("settings.settings_tab.drawing_file_path_svg.tip"));
+            });
+            if ui
+                .button(t!("settings.settings_tab.import_drawing"))
+                .on_hover_text(t!("settings.settings_tab.import_drawing.tip"))
+                .clicked()
+            {
+                self.run(
+                    "svg.import",
+                    json!({"path": self.svg_path.clone(), "use_outline": false}),
+                );
+            }
+            if ui
+                .button(t!("settings.settings_tab.import_as_board_edge"))
+                .on_hover_text(t!("settings.settings_tab.import_as_board_edge.tip"))
+                .clicked()
+            {
+                self.run(
+                    "svg.import",
+                    json!({"path": self.svg_path.clone(), "use_outline": true}),
+                );
+            }
         }
         ui.horizontal(|ui| {
             ui.label(t!("settings.settings_tab.cutout_radius"));
