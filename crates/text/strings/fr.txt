@@ -2510,6 +2510,7 @@ library.dock.view.symbols = Symboles
 library.dock.view.symbols.tip = Afficher le symbole schématique de chaque pièce. Glisser une fiche sur le Schéma pose le symbole où vous lâchez.
 library.dock.view.footprints = Empreintes
 library.dock.view.footprints.tip = Afficher l'empreinte carte de chaque pièce, vue du dessus. Glisser une fiche sur la Carte pose l'empreinte où vous lâchez.
+library.dock.view.footprints.empty = Aucune pièce avec empreinte carte ne correspond à la recherche et aux filtres. Effacez-les ou choisissez Les deux pour ne voir que les symboles.
 library.dock.view.both = Les deux
 library.dock.view.both.tip = Afficher le symbole et l'empreinte sur chaque fiche.
 library.dock.favourites = Favoris

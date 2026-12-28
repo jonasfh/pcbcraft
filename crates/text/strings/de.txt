@@ -2581,6 +2581,7 @@ library.dock.view.symbols = Symbole
 library.dock.view.symbols.tip = Das Schaltplansymbol jedes Bauteils zeigen. Eine Karte auf den Schaltplan zu ziehen platziert das Symbol dort, wo du loslässt.
 library.dock.view.footprints = Footprints
 library.dock.view.footprints.tip = Den Board-Footprint jedes Bauteils von oben zeigen. Eine Karte auf die Platine zu ziehen platziert den Footprint dort, wo du loslässt.
+library.dock.view.footprints.empty = Kein Bauteil mit Board-Footprint passt zu Suche und Filtern. Hebe sie auf oder wähle Beides, um nur Symbole zu sehen.
 library.dock.view.both = Beides
 library.dock.view.both.tip = Symbol und Footprint auf jeder Karte zeigen.
 library.dock.favourites = Favoriten
