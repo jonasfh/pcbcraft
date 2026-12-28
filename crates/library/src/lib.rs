@@ -39,7 +39,6 @@ pub mod listing_compare;
 pub mod model_transform;
 pub mod mouser;
 pub mod online_import;
-pub mod online_update;
 pub mod open_library;
 pub mod open_pool;
 pub mod package_key;
@@ -100,9 +99,9 @@ pub mod service_client;
 pub mod starter_models;
 pub mod vendor_fields;
 pub use builtin_part::{
-    BuiltinPartCatalog, BuiltinPartDocument, BuiltinPartRow, GeneratedBuiltinPart,
-    builtin_part_ids, generate_builtin_part, load_builtin_part, parse_builtin_part,
-    validate_builtin_part,
+    BuiltinPartListing, GeneratedBuiltinPart, LandBasis, LandPattern, LandStyle, PackagePin,
+    PackageVariant, PartFile, builtin_ids, catalog_listings, generate_builtin_part,
+    library_listings, listing_for, load_builtin, parse_part_file,
 };
 pub use connector_parametric::{
     ConnectorParametricSpec, PARAMETRIC_MODEL_PATH, body_fits_courtyard, housing_length_mm,
