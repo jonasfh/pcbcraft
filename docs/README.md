@@ -4,8 +4,8 @@
 | --- | --- |
 | [getting-started.md](getting-started.md) | Clone, run, first circuit, MCP, fork workflow |
 | [capabilities.md](capabilities.md) | What the app does today |
-| [workbench-patterns.md](workbench-patterns.md) | Shell, library, checks, and anatomy plans |
 | [architecture.md](architecture.md) | Crate layers and mutation rules |
+| [platform-providers.md](platform-providers.md) | File, HTTP, secret, dialog and clock provider traits |
 | [plugins.md](plugins.md) | Data-only plugin manifests, registry, and export templates |
 | [mcp.md](mcp.md) | MCP client config |
 | [assistant-backends.md](assistant-backends.md) | Assistant wire formats checked against each API, with gaps |
@@ -13,6 +13,7 @@
 | [mcp-conformance.md](mcp-conformance.md) | MCP spec conformance table and test list |
 | [ci.md](ci.md) | GitHub Actions jobs |
 | [craft-launcher.md](craft-launcher.md) | Craft Launcher registration, ids, and optional launch URL rules |
+| [doc-standard.md](doc-standard.md) | Layered rustdoc blocks and what the docs check enforces |
 | [releasing.md](releasing.md) | Tag, draft review, and publish |
 | [adr-0001-simulation.md](adr-0001-simulation.md) | Decision record (Proposed): how circuit simulation will work |
 | [adr-0002-transient-simulation.md](adr-0002-transient-simulation.md) | Decision record (Proposed): transient and AC simulation scope |

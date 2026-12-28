@@ -153,7 +153,7 @@ fn a_newcomer_opens_every_analyze_page_from_the_aside() -> Result<(), String> {
             analyze::Entry::Reflections,
             "Noise margin",
         ),
-        ("Eye diagram", analyze::Entry::EyeDiagram, "No page yet"),
+        ("Eye diagram", analyze::Entry::EyeDiagram, "Eye plot"),
         ("Rails", analyze::Entry::Rails, "No page yet"),
         (
             "PDN impedance",
@@ -474,5 +474,171 @@ fn a_newcomer_reads_the_net_classes_of_the_design() -> Result<(), String> {
         project_settings::TAB_CLASSES,
         "on the Net classes tab"
     );
+    press(&ctx, &mut app, "Cancel")?;
+    assert!(
+        !app.project_settings.open,
+        "Cancel closes Project settings so the Net classes table is reachable"
+    );
+    press(&ctx, &mut app, "Remove High speed")?;
+    assert!(
+        app.project.net_classes.is_empty(),
+        "Remove drops the class that was added for the read test: {}",
+        app.message
+    );
     Ok(())
+}
+
+fn undo(app: &mut App) -> Result<(), String> {
+    app.session
+        .lock()
+        .map_err(|_| "session is busy".to_owned())?
+        .undo()
+        .map_err(|e| e.to_string())?;
+    app.refresh();
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_adds_and_removes_a_net_class() -> Result<(), String> {
+    let _tall = TallScope::enter();
+    let (ctx, mut app) = analyze_open();
+    press(&ctx, &mut app, "Net classes")?;
+    press(&ctx, &mut app, "New class")?;
+    press(&ctx, &mut app, "New class")?;
+    assert_eq!(
+        app.project.net_classes.len(),
+        2,
+        "two default classes were added: {}",
+        app.message
+    );
+    let class_one = app
+        .project
+        .net_classes
+        .iter()
+        .find(|c| c.name == "Class 1")
+        .ok_or("Class 1 should exist")?;
+    let class_id = class_one.id;
+    let net = app
+        .project
+        .nets
+        .first()
+        .ok_or("the sample should have a net")?
+        .id;
+    app.tool_call("netclass.assign", json!({"net": net, "class": class_id}));
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        app.project
+            .net_classes
+            .iter()
+            .find(|c| c.id == class_id)
+            .map(|c| c.nets.len())
+            .unwrap_or(0),
+        1,
+        "one net joined Class 1"
+    );
+    press(&ctx, &mut app, "Remove Class 1")?;
+    assert_eq!(
+        app.project.net_classes.len(),
+        1,
+        "Class 1 is gone: {}",
+        app.message
+    );
+    assert!(
+        app.project.net_classes[0].name == "Class 2",
+        "Class 2 should remain"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "follow the project rules")?,
+        "removing a class with nets says they follow the project rules: {}",
+        painted(&ctx, &mut app)
+    );
+    let loose = app
+        .project
+        .net_classes
+        .iter()
+        .flat_map(|k| k.nets.iter())
+        .any(|id| *id == net);
+    assert!(!loose, "the net is not in any class after the remove");
+    undo(&mut app)?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        app.project.net_classes.len(),
+        2,
+        "one Undo brings Class 1 back"
+    );
+    assert_eq!(
+        app.project
+            .net_classes
+            .iter()
+            .find(|c| c.name == "Class 1")
+            .map(|c| c.nets.len())
+            .unwrap_or(0),
+        1,
+        "one Undo puts the net back in Class 1"
+    );
+    assert!(
+        !paints_text(&ctx, &mut app, "follow the project rules")?,
+        "the remove note clears when the revision changes: {}",
+        painted(&ctx, &mut app)
+    );
+    press(&ctx, &mut app, "Remove Class 1")?;
+    assert_eq!(
+        app.project.net_classes.len(),
+        1,
+        "Class 1 is gone again: {}",
+        app.message
+    );
+    press(&ctx, &mut app, "New class")?;
+    assert_eq!(
+        app.project.net_classes.len(),
+        2,
+        "Add works after a removal: {}",
+        app.message
+    );
+    assert!(
+        app.project.net_classes.iter().any(|c| c.name == "Class 1"),
+        "the next class reuses the first free number Class 1"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_the_usb_eye_against_its_mask() -> Result<(), String> {
+    let _tall = TallScope::enter();
+    let (ctx, mut app) = analyze_open();
+    press(&ctx, &mut app, "Eye diagram")?;
+    assert!(
+        paints_text(&ctx, &mut app, "Eye plot")?,
+        "the eye page paints the plot card: {}",
+        painted(&ctx, &mut app)
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Teaching mask")?,
+        "the plot names the mask outline: {}",
+        painted(&ctx, &mut app)
+    );
+    let shown = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let gold = crate::theme::tokens(&ctx).gold;
+    assert!(
+        shown.shapes.iter().any(|s| matches!(&s.shape,
+            egui::Shape::Rect(r) if r.stroke.width == 2.0 && r.stroke.color == gold)),
+        "the plot draws the mask outline"
+    );
+    for word in ["Pass", "Fail"] {
+        if paints_text(&ctx, &mut app, word)? {
+            assert!(
+                paints_text(&ctx, &mut app, "Status")?,
+                "status is spelled out beside the word {word}"
+            );
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "neither Pass nor Fail is painted: {}",
+        painted(&ctx, &mut app)
+    ))
 }

@@ -37,7 +37,7 @@ It runs the bounded annealing polish over the unlocked parts. The polish tries s
 - The work is bounded by a move count, never by time: `moves` is 1 to 20000 (default 50 per unlocked part, at least 500), at most 500 unlocked parts, and no clock is read. The random generator is seeded (`seed`, default 0), so the same board and seed give the same result.
 - The result lists the parts that moved (`moved`: `footprint`, `reference`, `x`, `y`, `turns`), their `count`, how many parts were `unlocked`, the wire length before and after in millimetres, and a plain `message`.
 - It refuses with a plain sentence, and writes nothing and adds no undo step, when no part can move, when nothing would improve, or when the result would add a rule error (the checks are run before and after).
-- Wire already routed is not moved with the parts. Arrange is meant for a board before routing, and a routed board may refuse with the new-error sentence.
+- Tracks joined to a moved part follow its pads, as after any other move. Arrange measures and checks the board before they follow, so it is meant for a board before routing, and a routed board may refuse with the new-error sentence.
 
 ## rules.decoupling_set and the decoupling checks
 
@@ -81,7 +81,7 @@ The defaults are not written to the saved file, so older files load with them. T
 These commands add, change and remove single copper pads from the canvases. The Layout Pad tool, Add pad in the right-click menu of a placed part and Pad under Add on the Schematic tab send them.
 
 - `pad.add` with `position` makes a free pad: a one-pad part (kind `test_point`, reference `TP1`, `TP2` and so on) at that board position. With `schematic_position` the part also sits on that sheet, and a board position is optional; the board pad shows on the same net. With `footprint` it adds a pad to that placed part instead, at `offset` (local) or `position` (board), and the part gains a pin with the same number.
-- Options: `number`, `shape` (circle, rect, oval, roundrect), `width`, `height`, `drill`, `side` (top, bottom or through) and `net`. A surface pad has no drill; a through-hole pad needs one smaller than the copper.
+- Options: `number`, `shape` (circle, rect, oval, roundrect, chamfered), `width`, `height`, `rotation` (degrees), `corner_ratio` (corner radius or cut as a fraction of the shorter side), `drill`, `drill_height` (slot length; 0 is round), `side` (top, bottom or through) and `net`. A surface pad has no drill; a through-hole pad needs one smaller than the copper.
 - `pad.edit` changes one pad of a placed part by its current number; the pin follows the number and the net. `release_net` takes the pad off its net.
 - `pad.remove` removes one pad and its pin. The only pad of a free pad part removes the part. Any other part keeps at least one pad.
 
@@ -97,7 +97,25 @@ The kind is read back from the stored layers and polygon, `pad.table` lists it, 
 
 Half pads (clipped by the board edge) and castellated hole rows are not part of this slice. The `footprint.set_castellated` flag stays as it was.
 
-A free pad is an ordinary part, so clearance checks, net connectivity, Gerber, drill and placement output, undo and saving treat it like any other pad.
+Clearance checks, net connectivity, Gerber, drill, undo and saving treat a free pad like any other pad.
+
+### Bare pads
+
+A bare pad, test point, mounting pad or fiducial is copper or a hole with nothing to buy or mount. It is the test point kind, or a footprint whose name starts with `Fiducial`, `MountingHole`, `MountingPad`, `TestPoint_Pad`, `TestPoint_THTPad` or `TestPoint_Plated`. The 3D view shows its copper, mask opening and hole with no body. It is left out of the bill of materials, placement files, board model bodies, the Parts list and the Parts table, and its Properties has no sourcing or assembly fields. A layer lists it under Pads. A maker, a maker's part number, a declared body or a 3D model makes it a part again.
+
+## Moving parts with routed copper
+
+Tracks and vias joined to a pad follow it when its part is moved, dragged, nudged, rotated, mirrored, flipped, aligned, snapped, docked or moved in a group, in the same undo step. While you drag, every picked part and its tracks are drawn where they will land; Escape puts them back.
+
+Mounting holes, cut-outs, assembly marks, net ties, datums, text, drawn shapes and dimensions are dragged the same way as parts, and each drag is one undo step. Schematic net labels, ports and junctions use the same nudge and drag path. Moving a whole schematic wire or a board track body is still done by its ends or by moving the part the copper follows. A copper pour or a keepout covers an area, so click it first and then drag; a drag on one that is not picked draws a selection box. A part that is a single pad moves once it is selected. A locked item stays and the status line says why. Shapes on user drawn layers that have no object id cannot be picked.
+
+Where items cover each other, click the same spot again to step to the next one down, or hold Alt and click. The right-click menu lists everything under that spot in "Select what is here". Shift+F10 opens the menu without a mouse, at the pointer when it is on the canvas, or else at the centre of the selected item; only items under that point appear in the list. The arrow keys and Enter pick from it. Covered tracks are also listed under their net in the Layers tree.
+
+- Only the run that reaches a moved pad is laid again, with 45 degree bends and around other nets. Copper between parts that moved the same way keeps its shape.
+- A via inside a pad moves with the pad. A surface pad that changes side gets a via beside the pad, never in it, so it can be a rivet, with a short track on each side. When there is no clear spot for the via, the connection is left unrouted.
+- Locked and curved tracks do not change; new copper leads from them to the pad.
+- Zone outlines stay put; poured copper is worked out from the current board when it is shown or checked, so it follows moved pads and tracks without moving the outline. Teardrops at a moved pad are removed.
+- When no path exists without crossing another net, the track stays where it was. The command result lists it in `unfollowed`, and the ratsnest and Findings show the open net.
 
 ## Hiding and picking a layer
 
@@ -124,3 +142,7 @@ A track whose end lies on a pad of its own net, where the pad has no copper on t
 ## Inner layer roles
 
 When a board has inner copper layers, the designer can mark each one as a ground plane or a power plane, or leave it as signal routing. This is set in the Layers panel by selecting a copper layer and choosing its role. A pour drawn on a layer marked as a plane is understood as a plane pour in the checks and in the stackup report, so the user can tell at a glance that a layer carries power or ground. Only inner copper layers can carry a role; the top and bottom layers are always signal. The role travels with the layer when the stackup is reordered.
+
+## Renaming a part
+
+Properties edits a part's reference in place, on the schematic and the layout. Enter or leaving the field applies it as one undo step. A name another part has is refused. Nets, labels, the bill of materials, placement files and simulation refer to the part itself, so they show the new name.

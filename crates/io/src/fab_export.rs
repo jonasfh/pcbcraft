@@ -180,7 +180,7 @@ pub(crate) fn collect_drill_hits(p: &Project) -> Result<Vec<DrillHit>, String> {
             }
             let span_um = ((wide - narrow) * 1_000.0).round() as u64;
             let local = pad.offset.offset(drill.offset.rotate(-g.rotation));
-            let world = f.position.offset(local.rotate(-f.rotation));
+            let world = f.place(local);
             let (ux, uy) = if span_um == 0 {
                 (0.0, 0.0)
             } else {
@@ -189,7 +189,7 @@ pub(crate) fn collect_drill_hits(p: &Project) -> Result<Vec<DrillHit>, String> {
                 } else {
                     Point::new(0.0, (wide - narrow) / 2.0)
                 };
-                let dir = axis.rotate(-(g.rotation + f.rotation));
+                let dir = f.turn(axis.rotate(-g.rotation));
                 (dir.x, dir.y)
             };
             push(
@@ -990,7 +990,7 @@ pub fn gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
             .unwrap_or(DEFAULT_MASK_MARGIN_MM);
         let paste_margin = rules.and_then(|r| r.paste_margin).unwrap_or(0.0);
         for pad in &f.pads {
-            let world = f.position.offset(pad.offset.rotate(-f.rotation));
+            let world = f.place(pad.offset);
             let through = pad_is_through(pad);
             let is_back = pad_on_back(pad);
             let ap = pad_ap(pad);
@@ -1018,7 +1018,7 @@ pub fn gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
                 .outline_points()
                 .into_iter()
                 .map(|v| {
-                    let pt = f.position.offset(v.rotate(-f.rotation));
+                    let pt = f.place(v);
                     (pt.x, pt.y)
                 })
                 .collect();
@@ -1114,13 +1114,20 @@ pub fn gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
             return Err("gerber export exceeds the object limit".into());
         }
         outline.select(edge_code);
+        let Some((center, radius)) = c.as_circle() else {
+            let (draws, ops) =
+                crate::board_edge::gerber_segments(scale, &crate::board_edge::cutout_segments(c))?;
+            outline.ops += ops;
+            outline.body.push_str(&draws);
+            continue;
+        };
         outline.body.push_str("G75*\n");
         outline.body.push_str(&format!(
             "X{x}Y{y}D02*\nG02*\nX{x}Y{y}I{}J{}D01*\nG01*\n",
-            coordinate(c.radius * scale),
+            coordinate(radius * scale),
             0,
-            x = coordinate((c.center.x - c.radius) * scale),
-            y = coordinate(c.center.y * scale)
+            x = coordinate((center.x - radius) * scale),
+            y = coordinate(center.y * scale)
         ));
     }
 
