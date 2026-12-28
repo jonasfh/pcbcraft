@@ -327,7 +327,7 @@ pub fn show_with_extra(
                         label,
                         tip,
                         Size::Normal,
-                        !suppress_shortcuts,
+                        footer_actions_enabled,
                     )
                     .clicked();
                 }
@@ -374,11 +374,15 @@ pub fn show_with_extra(
                     let mut footer_ui = ui.new_child(
                         egui::UiBuilder::new()
                             .max_rect(stacked_inner)
-                            .layout(Layout::top_down(egui::Align::Center)),
+                            .layout(Layout::top_down(egui::Align::Min)),
                     );
                     footer_ui.spacing_mut().item_spacing.y = FOOTER_ITEM_GAP;
                     if let Some(note) = dialog.note {
-                        footer_ui.add(egui::Label::new(fonts::caption(note).color(t.muted)).wrap());
+                        let r = footer_ui
+                            .add(egui::Label::new(fonts::caption(note).color(t.muted)).wrap());
+                        r.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::WidgetType::Label, true, note)
+                        });
                     }
                     footer_ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = FOOTER_ITEM_GAP;
@@ -392,25 +396,24 @@ pub fn show_with_extra(
                             .layout(Layout::left_to_right(egui::Align::Center)),
                     );
                     footer_ui.spacing_mut().item_spacing.x = FOOTER_ITEM_GAP;
-                    footer_ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = FOOTER_ITEM_GAP;
-                        paint_reset(ui);
-                        if let Some(note) = dialog.note
-                            && note_width > 0.0
-                        {
-                            ui.allocate_ui_with_layout(
-                                Vec2::new(note_width, inner_height),
-                                Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    ui.add(
-                                        egui::Label::new(fonts::caption(note).color(t.muted))
-                                            .wrap(),
-                                    );
-                                },
-                            );
-                        }
-                        paint_primary_and_cancel(ui);
-                    });
+                    paint_reset(&mut footer_ui);
+                    if let Some(note) = dialog.note
+                        && note_width > 0.0
+                    {
+                        footer_ui.allocate_ui_with_layout(
+                            Vec2::new(note_width, inner_height),
+                            Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                let r = ui.add(
+                                    egui::Label::new(fonts::caption(note).color(t.muted)).wrap(),
+                                );
+                                r.widget_info(|| {
+                                    egui::WidgetInfo::labeled(egui::WidgetType::Label, true, note)
+                                });
+                            },
+                        );
+                    }
+                    paint_primary_and_cancel(&mut footer_ui);
                 }
             }
         });
@@ -505,6 +508,8 @@ mod tests {
     /// Enter does not run the primary action while shortcuts are suppressed.
     #[test]
     fn enter_stays_open_while_shortcuts_are_suppressed() {
+        use crate::ui_kit::testing::frame;
+
         let ctx = context(true);
         let mut tab = 0;
         let tabs = [TabItem::new("Board", "Board and stackup")];
@@ -517,40 +522,24 @@ mod tests {
             cancel: None,
             primary: ("Done", "Close"),
         };
-        let mut outcome = Outcome::Open;
-        let _ = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    Vec2::new(800.0, 600.0),
-                )),
-                ..Default::default()
-            },
-            |ui| {
-                outcome = show_with_extra(ui.ctx(), &spec, &mut tab, None, true, |ui| {
+        let mut draw = |outcome: &mut Outcome| {
+            frame(&ctx, vec![], |ui| {
+                *outcome = show_with_extra(ui.ctx(), &spec, &mut tab, None, true, |ui| {
                     ui.label("Body");
                 })
                 .0;
-            },
-        );
+            });
+        };
+        let mut outcome = Outcome::Open;
+        draw(&mut outcome);
         assert_eq!(outcome, Outcome::Open);
         outcome = Outcome::Open;
-        let _ = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    Vec2::new(800.0, 600.0),
-                )),
-                events: key(Key::Enter),
-                ..Default::default()
-            },
-            |ui| {
-                outcome = show_with_extra(ui.ctx(), &spec, &mut tab, None, true, |ui| {
-                    ui.label("Body");
-                })
-                .0;
-            },
-        );
+        frame(&ctx, key(Key::Enter), |ui| {
+            outcome = show_with_extra(ui.ctx(), &spec, &mut tab, None, true, |ui| {
+                ui.label("Body");
+            })
+            .0;
+        });
         assert_eq!(outcome, Outcome::Open);
     }
 
@@ -581,8 +570,11 @@ mod tests {
         frame(&ctx, vec![], |ui| {
             let _ = draw(ui, true);
         });
+        frame(&ctx, vec![], |ui| {
+            let _ = draw(ui, false);
+        });
         let out = frame(&ctx, vec![], |ui| {
-            let _ = draw(ui, true);
+            let _ = draw(ui, false);
         });
         let reset_center = out.platform_output.accesskit_update.and_then(|update| {
             update.nodes.iter().find_map(|(_, node)| {
@@ -646,8 +638,11 @@ mod tests {
         frame(&ctx, vec![], |ui| {
             let _ = draw(ui, true);
         });
+        frame(&ctx, vec![], |ui| {
+            let _ = draw(ui, false);
+        });
         let out = frame(&ctx, vec![], |ui| {
-            let _ = draw(ui, true);
+            let _ = draw(ui, false);
         });
         let reset_center = out.platform_output.accesskit_update.and_then(|update| {
             update.nodes.iter().find_map(|(_, node)| {
@@ -712,8 +707,11 @@ mod tests {
         frame(&ctx, vec![], |ui| {
             let _ = draw(ui, true);
         });
+        frame(&ctx, vec![], |ui| {
+            let _ = draw(ui, false);
+        });
         let out = frame(&ctx, vec![], |ui| {
-            let _ = draw(ui, true);
+            let _ = draw(ui, false);
         });
         let done_center = out.platform_output.accesskit_update.and_then(|update| {
             update.nodes.iter().find_map(|(_, node)| {
@@ -776,8 +774,11 @@ mod tests {
         frame(&ctx, vec![], |ui| {
             let _ = draw(ui, true);
         });
+        frame(&ctx, vec![], |ui| {
+            let _ = draw(ui, false);
+        });
         let out = frame(&ctx, vec![], |ui| {
-            let _ = draw(ui, true);
+            let _ = draw(ui, false);
         });
         let close_center = out.platform_output.accesskit_update.and_then(|update| {
             update.nodes.iter().find_map(|(_, node)| {
@@ -840,8 +841,11 @@ mod tests {
         frame(&ctx, vec![], |ui| {
             let _ = draw(ui, true);
         });
+        frame(&ctx, vec![], |ui| {
+            let _ = draw(ui, false);
+        });
         let out = frame(&ctx, vec![], |ui| {
-            let _ = draw(ui, true);
+            let _ = draw(ui, false);
         });
         let cancel_center = out.platform_output.accesskit_update.and_then(|update| {
             update.nodes.iter().find_map(|(_, node)| {
