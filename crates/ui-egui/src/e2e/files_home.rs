@@ -97,7 +97,11 @@ fn tap_file_menu_item(ctx: &egui::Context, app: &mut App, label: &str) -> Result
     let column = seen
         .iter()
         .map(|(_, at, _)| at.x)
-        .max_by_key(|x| seen.iter().filter(|(_, o, _)| (o.x - x).abs() < 1.0).count())
+        .max_by_key(|x| {
+            seen.iter()
+                .filter(|(_, o, _)| (o.x - x).abs() < 1.0)
+                .count()
+        })
         .ok_or_else(|| "could not find the File menu column".to_owned())?;
     let (_, pos, size) = seen
         .into_iter()
