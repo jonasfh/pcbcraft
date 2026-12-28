@@ -518,10 +518,22 @@ fn render_content(
             }
             Ok(out)
         }
-        "stencil_cut" => one(
-            "svg",
-            crate::stencil_cut_svg(p, &crate::StencilOptions::default())?,
-        ),
+        "stencil_cut" => {
+            let mut out = Vec::new();
+            for (file, text) in crate::stencil_cut_files(p, &crate::StencilOptions::default())? {
+                let side = if file.contains("top") {
+                    "top"
+                } else {
+                    "bottom"
+                };
+                out.push(text_entry(
+                    name(Some(side), None, Some("svg"))?,
+                    &c.kind,
+                    text,
+                ));
+            }
+            Ok(out)
+        }
         "bom_csv" if c.options.get("flavour").is_some_and(|v| v == "grouped") => one(
             "csv",
             crate::bom_artifact_csv(p, &[], variant, package_bom_dnp(&c.options)?)?,
