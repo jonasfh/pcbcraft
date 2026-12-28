@@ -425,14 +425,6 @@ fn ci_select_run(args: &[String]) -> Result<(), String> {
 /// The time every test run sees. See `test`.
 const SOURCE_DATE: (&str, &str) = ("SOURCE_DATE_EPOCH", "1700000000");
 
-/// Cargo's target directory, which CI moves off a small work disk.
-fn target_dir() -> Result<PathBuf, String> {
-    Ok(match std::env::var_os("CARGO_TARGET_DIR") {
-        Some(dir) => PathBuf::from(dir),
-        None => root()?.join("target"),
-    })
-}
-
 /// Writes the list of the tests the last nextest run ran to `target/partition/<name>`.
 fn record_tests(name: &str) -> Result<(), String> {
     let profile = std::env::var("NEXTEST_PROFILE").unwrap_or_default();
@@ -440,7 +432,9 @@ fn record_tests(name: &str) -> Result<(), String> {
     if profile != "ci" {
         return Ok(());
     }
-    let junit = target_dir()?
+    // nextest writes its reports under the workspace even when `CARGO_TARGET_DIR` points elsewhere.
+    let junit = root()?
+        .join("target")
         .join("nextest")
         .join(&profile)
         .join("junit.xml");
