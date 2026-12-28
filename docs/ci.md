@@ -61,8 +61,8 @@ A skipped job does not fail it.
 | - | Site | the `npm run` checks in `site/` | Contrast, features, changelog reader, docs map, Astro check, build, links, content security policy, and a browser accessibility check |
 | - | CI result | none | The single required check |
 
-The unit tests and the E2E shards wait only for Changes. The two wasm jobs and
-the Linux build wait for Lint and Clippy. A Lint or Clippy failure fails **CI
+The unit tests, the E2E shards and the two wasm jobs wait only for Changes. The
+Linux build waits for Lint and Clippy. A Lint or Clippy failure fails **CI
 result** whatever the tests say. The jobs run side by side
 instead of one stage after the other. The "stage" numbers are a reading order,
 not a chain. The wasm work is two jobs (Check and Build) so the dev-profile checks
@@ -72,8 +72,9 @@ run while the release bundle compiles. The browser smoke runs once, in Build
 The Rust jobs in `ci.yml` and `nightly.yml` share their setup through the composite
 action `.github/actions/rust-setup`: window system packages (`packages` adds more),
 a job private cargo home, and the Rust toolchain (`toolchain`, `components`,
-`targets`). Change the pinned Rust version there and in the workflows that do not
-use it (`cd.yml`, `release.yml`, `build-dist.yml`). Those check out an older commit
+`targets`). Change the pinned Rust version there, in `rust-toolchain.toml` (which gives a local
+build with rustup the same compiler and lints) and in the workflows that do not
+use the action (`cd.yml`, `release.yml`, `build-dist.yml`). Those check out an older commit
 or a tag that may not contain the action. Two jobs on one runner
 cannot rewrite each other's registry, because each has its own cargo home. The unit and E2E jobs move the build output
 to a larger disk when the runner's work folder is small.

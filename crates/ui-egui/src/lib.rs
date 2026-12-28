@@ -105,6 +105,7 @@ mod probe_tool;
 mod project_settings;
 mod project_status;
 mod properties;
+mod protocol_template_dialog;
 mod reference_panel;
 mod route_drag;
 mod rule_profiles;
@@ -1598,6 +1599,8 @@ pub struct App {
     renumber_open: bool,
     /// The Rules and checks window, opened from the Edit menu.
     rules_dialog: rules_dialog::State,
+    /// Apply protocol template for nets picked in the Layers tree.
+    protocol_template: protocol_template_dialog::State,
     setup_wizard: setup_wizard::State,
     /// Left edge of the central page, so tests can check text keeps its margin.
     page_left: f32,
@@ -2539,6 +2542,7 @@ impl App {
             sync_behind: None,
             renumber_open: false,
             rules_dialog: rules_dialog::State::default(),
+            protocol_template: protocol_template_dialog::State::default(),
             setup_wizard: setup_wizard::State::default(),
             active_page: 0,
             main_view: std::sync::Mutex::new(page_scope::MainViewCache::default()),
@@ -2711,6 +2715,7 @@ impl App {
             || self.compare_open
             || self.renumber_open
             || self.rules_dialog.open
+            || self.protocol_template.open
             || self.edit.dialog.open
             || self.edit.dialog.preview_open
     }
@@ -7182,6 +7187,9 @@ impl App {
                         v1 = name_of(b),
                         clearance = clearance
                     ));
+                    ui.label(
+                        crate::fonts::caption(t!("rules.fab.origin.pair")).color(self.muted()),
+                    );
                     if ui
                         .tap_button(t!("rules.rules_tab.clear"))
                         .on_hover_text(t!("rules.rules_tab.clear.tip"))
@@ -7443,6 +7451,9 @@ impl App {
                         clearance = clearance,
                         v0 = max_height.map_or(String::new(), |h| format!(" · up to {h} mm tall"))
                     ));
+                    ui.label(
+                        crate::fonts::caption(t!("rules.fab.origin.area")).color(self.muted()),
+                    );
                     if ui
                         .tap_button(t!("rules.rules_tab.erase_area"))
                         .on_hover_text(t!("rules.rules_tab.erase_area.tip"))
@@ -9123,6 +9134,7 @@ impl App {
         self.footer(ui);
         self.renumber_window(&ctx);
         self.rules_dialog_window(&ctx);
+        self.protocol_template_dialog_window(&ctx);
         self.online_update_dialog_window(&ctx);
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);
