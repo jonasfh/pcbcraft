@@ -71,10 +71,12 @@ mod library_dock_passive;
 mod library_dock_series;
 mod library_drop;
 mod library_online;
+mod library_online_update;
 mod library_quality;
 mod library_rank;
 mod library_workspace;
 mod minimap;
+mod mixed_line;
 mod model_transform;
 mod modifier_ui;
 mod motion;
@@ -1527,6 +1529,8 @@ pub struct App {
     net_editor: Option<pcbcraft_doc::Id>,
     pin_pick: Option<String>,
     net_draft: Option<(pcbcraft_doc::Id, String)>,
+    net_split_prompt: Option<properties::NetSplitPrompt>,
+    net_join_prompt: Option<properties::NetJoinPrompt>,
     wire_route: Vec<Point>,
     wire_place_pending: Option<wire_canvas::WirePlacePending>,
     bus_draft: Vec<Point>,
@@ -2454,6 +2458,8 @@ impl App {
             net_editor: None,
             pin_pick: None,
             net_draft: None,
+            net_split_prompt: None,
+            net_join_prompt: None,
             wire_route: Vec::new(),
             wire_place_pending: None,
             bus_draft: Vec::new(),
@@ -2901,7 +2907,9 @@ impl App {
                         len = skipped.len()
                     );
                 }
-                if let Some(id) = v.pointer("/result/id").and_then(Value::as_u64) {
+                if command != "net.set_private"
+                    && let Some(id) = v.pointer("/result/id").and_then(Value::as_u64)
+                {
                     if self.selected != Some(id) {
                         self.selected_unit = 1;
                     }
@@ -4430,7 +4438,7 @@ impl App {
             self.home_open = false;
         }
     }
-    /// The File menu: new, open, save, import, export and copy picture.
+    /// The File menu: new, open, save, compare, import, export and copy picture.
     ///
     /// # Rules
     /// - Save and export use the same engine tools as non-interactive callers; the browser uses webfs where needed.
@@ -4538,6 +4546,20 @@ impl App {
                 if !self.webfs_save() {
                     self.open_dialog(file_dialogs::Mode::SaveAs, None, None, vec![]);
                 }
+                ui.close();
+            }
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.compare"),
+                "",
+                &t!("menu.file.compare.tip"),
+                true,
+                "",
+            )
+            .clicked()
+            {
+                self.compare_open = true;
                 ui.close();
             }
             ui.separator();
@@ -5398,6 +5420,14 @@ impl App {
                     {
                         self.highlight_net = if lit { None } else { Some(net.id) };
                     }
+                    if net.private {
+                        ui.label(
+                            egui::RichText::new(t!("schematic.nets_tab.private_badge"))
+                                .small()
+                                .color(self.muted()),
+                        )
+                        .on_hover_text(t!("schematic.nets_tab.private_badge.tip"));
+                    }
                     if ui
                         .tap_button(t!("schematic.nets_tab.rename"))
                         .on_hover_text(t!("schematic.nets_tab.rename.tip"))
@@ -5552,13 +5582,13 @@ impl App {
         if let Some(lit) = self.highlight_net
             && let Some(net) = self.project.nets.iter().find(|n| n.id == lit)
         {
-            ui.label(
-                egui::RichText::new(t!(
-                    "schematic.nets_tab.spotlighting_name_on_the_board",
-                    name = net.name
-                ))
-                .size(10.0)
-                .color(self.accent()),
+            let accent = self.accent();
+            mixed_line::show_styled(
+                ui,
+                &self.catalog,
+                "schematic.nets_tab.spotlighting_name_on_the_board",
+                &[("name", net.name.as_str())],
+                move |text| egui::RichText::new(text).size(10.0).color(accent),
             );
         }
     }
@@ -5628,7 +5658,13 @@ impl App {
             return Err("pick a baseline design file to compare against".into());
         }
         let baseline = pcbcraft_io::load(std::path::Path::new(path))?;
-        let diff = pcbcraft_io::project_diff(&baseline, &self.project);
+        self.compare_with(&baseline);
+        Ok(())
+    }
+
+    /// Diff the open design against `baseline`, tint what changed and report the count.
+    pub(crate) fn compare_with(&mut self, baseline: &Project) {
+        let diff = pcbcraft_io::project_diff(baseline, &self.project);
         let count = diff.changes.len();
         self.compare_diff = Some(diff);
         self.refresh_compare_tints();
@@ -5638,10 +5674,10 @@ impl App {
             self.catalog
                 .plural("menu.file.compare.changes", count as u64)
         };
-        Ok(())
     }
 
     fn compare_window(&mut self, ctx: &egui::Context) {
+        let was_open = self.compare_open;
         let mut open = self.compare_open;
         egui::Window::new("Compare design")
             .open(&mut open)
@@ -5650,7 +5686,17 @@ impl App {
                 ui.label(
                     "Compare the open design against an older saved file. Changed parts highlight on the schematic and board.",
                 );
-                ui.horizontal(|ui| {
+                let picks = self.host.takes_bytes();
+                if picks
+                    && ui
+                        .button(t!("menu.file.compare.choose"))
+                        .on_hover_text(t!("menu.file.compare.choose.tip"))
+                        .clicked()
+                {
+                    self.webfs_pick_baseline();
+                }
+                if !picks {
+                    ui.horizontal(|ui| {
                     ui.label("Baseline file");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.compare_baseline_path)
@@ -5660,9 +5706,10 @@ impl App {
                     .on_hover_text(
                         "The saved design you want to diff against; your open design is the newer side.",
                     );
-                });
+                    });
+                }
                 ui.horizontal(|ui| {
-                    if ui
+                    if !picks && ui
                         .button("Run compare")
                         .on_hover_text(
                             "Load the baseline file and highlight what changed in the open design.",
@@ -5690,6 +5737,7 @@ impl App {
                         self.compare_tint.clear();
                         self.compare_open = false;
                         self.compare_report_open = false;
+                        self.webfs_clear_pick_wait();
                         self.message = "Compare ended.".into();
                     }
                 });
@@ -5705,6 +5753,9 @@ impl App {
                 }
             });
         self.compare_open = open;
+        if was_open && !self.compare_open {
+            self.webfs_clear_pick_wait();
+        }
         if self.compare_report_open {
             let mut report_open = self.compare_report_open;
             egui::Window::new("Compare report")
@@ -8382,6 +8433,7 @@ impl App {
         brand::about_window(ui, &mut self.about_open, about_muted);
         self.array_window(ui.ctx());
         self.file_dialog_window(ui.ctx());
+        self.net_privacy_prompts(ui.ctx());
         let chooser_was_open = self.chooser_open();
         if let Some(pick) = self.chooser_window(ui.ctx()) {
             self.chooser_done(ui.ctx(), pick);
@@ -8902,6 +8954,7 @@ impl App {
         self.footer(ui);
         self.renumber_window(&ctx);
         self.rules_dialog_window(&ctx);
+        self.online_update_dialog_window(&ctx);
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);
         if self.home_open {
