@@ -525,7 +525,7 @@ fn a_newcomer_sees_two_outputs_fighting() -> Result<(), String> {
         "the footer error count rises when two outputs share a net (before {before}, after {errors})"
     );
     let conflict = set
-        .visible(bottom_sheet::SeverityFilter::All)
+        .visible(SeverityFilter::All)
         .find(|row| row.code == "pin_conflict")
         .ok_or_else(|| format!("a pin conflict row is listed: {:?}", app.checks))?;
     assert_eq!(
