@@ -217,7 +217,7 @@ fn no_user_visible_literal_outside_the_catalog() -> Result<(), String> {
     let problems = pcbcraft_text::scan::problems(&files);
     assert!(
         problems.is_empty(),
-        "text must come from the catalog (crates/text/strings/en.txt):\n{}",
+        "text must come from the catalog (crates/text/strings/en.json):\n{}",
         problems.join("\n")
     );
     Ok(())
@@ -382,7 +382,6 @@ fn dialogs_strings_are_all_catalog_keys() -> Result<(), String> {
         ("lib.rs", "write_uv_print_files"),
         ("lib.rs", "write_job_file"),
         ("lib.rs", "capture"),
-        ("lib.rs", "copy_plot_to_clipboard"),
     ] {
         assert!(
             listed.contains(&(file.to_string(), function.to_string())),
@@ -674,9 +673,293 @@ fn a_newcomer_sees_a_slim_bar_with_only_the_brand_and_the_menus() -> Result<(), 
         assert!(paints_text(&ctx, &mut app, needle)?, "Help lists {needle}");
     }
     authoring::tests::tap(&ctx, &mut app, "File")?;
-    for needle in ["New", "Open", "Save", "Settings", "Export", "Copy picture"] {
+    for needle in [
+        "New",
+        "Open",
+        "Open recent",
+        "Save",
+        "Import",
+        "Export",
+        "Copy picture",
+        "Generate fabrication files",
+        "Project settings",
+        "Close project",
+    ] {
         assert!(paints_text(&ctx, &mut app, needle)?, "File lists {needle}");
     }
+    Ok(())
+}
+
+fn menu_item_order(
+    ctx: &egui::Context,
+    app: &mut App,
+    menu: &str,
+    labels: &[&str],
+) -> Result<Vec<String>, String> {
+    authoring::tests::tap(ctx, app, menu)?;
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let mut seen: Vec<(String, egui::Pos2)> = Vec::new();
+    for shape in &output.shapes {
+        if let egui::Shape::Text(text) = &shape.shape {
+            let word = text.galley.text().to_string();
+            if labels.contains(&word.as_str()) {
+                seen.push((word, text.pos));
+            }
+        }
+    }
+    // The open menu is the left edge most of the wanted words share; the same
+    // words elsewhere in the window are not rows of it.
+    let column = seen
+        .iter()
+        .map(|(_, at)| at.x)
+        .max_by_key(|x| seen.iter().filter(|(_, o)| (o.x - x).abs() < 1.0).count())
+        .ok_or_else(|| format!("{menu} did not open"))?;
+    seen.retain(|(_, at)| (at.x - column).abs() < 1.0);
+    seen.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+    Ok(seen.into_iter().map(|(word, _)| word).collect())
+}
+
+#[test]
+fn a_newcomer_reads_the_final_file_menu_in_order() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let want = [
+        "New",
+        "Open…",
+        "Open recent",
+        "Save",
+        "Save as…",
+        "Compare with another design…",
+        "Import",
+        "Export",
+        "Copy picture",
+        "Generate fabrication files",
+        "Project settings…",
+        "Close project",
+    ];
+    let order = menu_item_order(&ctx, &mut app, "File", &want)?;
+    assert_eq!(
+        order,
+        want.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        "File menu order"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reads_the_final_edit_menu_in_order() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let want = [
+        "Undo",
+        "Redo",
+        "Cut",
+        "Copy",
+        "Paste",
+        "Delete",
+        "Renumber parts",
+        "Rules and checks…",
+        "Update board from schematic",
+        "Preferences",
+    ];
+    let order = menu_item_order(&ctx, &mut app, "Edit", &want)?;
+    assert_eq!(
+        order,
+        want.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        "Edit menu order"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reopens_a_recent_project_from_the_file_menu() -> Result<(), String> {
+    struct IsolatedRecents {
+        config: pcbcraft_engine::user_config::UserConfig,
+        dir: tempfile::TempDir,
+    }
+    impl IsolatedRecents {
+        fn new() -> Result<Self, String> {
+            let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+            let config =
+                pcbcraft_engine::user_config::UserConfig::in_folder(dir.path().join("config"));
+            pcbcraft_engine::recents::clear_recent_paths(&config);
+            Ok(Self { config, dir })
+        }
+        fn file(&self, name: &str) -> String {
+            self.dir.path().join(name).to_string_lossy().into_owned()
+        }
+    }
+    let recents = IsolatedRecents::new()?;
+    let shared = super::support::session_with(&recents.config);
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let alpha = recents.file("alpha.pcbcraft");
+    let beta = recents.file("beta.pcbcraft");
+    for file in [&alpha, &beta] {
+        app.path = file.clone();
+        if !app.tool_call("save", json!({"path": file})) {
+            return Err(format!("could not save {file}: {}", app.message));
+        }
+    }
+    app.path = beta.clone();
+    if !app.tool_call("open", json!({"path": &beta})) {
+        return Err(format!("could not open beta: {}", app.message));
+    }
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "File")?;
+    authoring::tests::tap(&ctx, &mut app, "Open recent")?;
+    authoring::tests::tap(&ctx, &mut app, &alpha)?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(app.path, alpha, "the recent path opened: {}", app.message);
+    assert!(
+        !app.project.components.is_empty(),
+        "alpha loaded parts: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_cuts_and_deletes_from_the_edit_menu_and_undoes_both() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Schematic);
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let id = app.project.components[0].id;
+    app.set_selection(vec![id]);
+    let before = app.project.components.len();
+    authoring::tests::tap(&ctx, &mut app, "Edit")?;
+    authoring::tests::tap(&ctx, &mut app, "Cut")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.project.components.len(),
+        before - 1,
+        "cut removes the part: {}",
+        app.message
+    );
+    assert!(app.edit.clip.is_some(), "cut copies to the clipboard");
+    app.tool_call("undo", json!({}));
+    assert_eq!(
+        app.project.components.len(),
+        before,
+        "one undo restores the part"
+    );
+    app.set_selection(vec![id]);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Edit")?;
+    authoring::tests::tap(&ctx, &mut app, "Delete")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.project.components.len(),
+        before - 1,
+        "delete removes the part: {}",
+        app.message
+    );
+    app.tool_call("undo", json!({}));
+    assert_eq!(
+        app.project.components.len(),
+        before,
+        "one undo after delete restores the part"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_cuts_a_part_with_the_keyboard() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Schematic);
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let id = app.project.components[0].id;
+    app.set_selection(vec![id]);
+    let before = app.project.components.len();
+    // Ctrl+X reaches the app as the platform's cut event.
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Cut],
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(
+        app.project.components.len(),
+        before - 1,
+        "cut removes the part: {}",
+        app.message
+    );
+    assert!(app.edit.clip.is_some(), "cut copies to the clipboard");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_generates_fabrication_files_from_the_file_menu() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.run(
+        "artifact.add",
+        json!({"name": "Top copper plot", "kind": "copper_plot", "path": "pcb-F.Cu.gbr", "layers": ["F.Cu"]}),
+    );
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "File")?;
+    authoring::tests::tap(&ctx, &mut app, "Generate fabrication files")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        app.project
+            .artifacts
+            .iter()
+            .all(|a| a.generated_hash.is_some()),
+        "every artifact is current: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_closes_the_project_and_lands_on_the_start_screen() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let path = dir
+        .path()
+        .join("close.pcbcraft")
+        .to_string_lossy()
+        .into_owned();
+    app.path = path.clone();
+    if !app.tool_call("save", json!({"path": &path})) {
+        return Err(format!("could not save before close: {}", app.message));
+    }
+    app.home_open = false;
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "File")?;
+    authoring::tests::tap(&ctx, &mut app, "Close project")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(app.home_open, "Close project shows the start screen");
+    assert!(
+        app.project.components.is_empty(),
+        "the project is blank: {}",
+        app.message
+    );
     Ok(())
 }
 
@@ -1294,6 +1577,227 @@ fn pan_canvas_drag(ctx: &egui::Context, app: &mut App, from: egui::Pos2, to: egu
 }
 
 #[test]
+fn a_newcomer_opens_appearance_without_changing_saved_dock_widths() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+
+    let width = 1440.0_f32;
+    let height = 940.0_f32;
+    let ctx = egui::Context::default();
+    let rule = crate::aside::aside_widths(width, false);
+    let dock = (rule.right_default + 48.0).min(rule.right_max);
+    let library_left = (rule.left_default + 52.0).min(rule.left_max);
+    let panel = |width: f32| egui::containers::panel::PanelState {
+        outer_rect: Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, height)),
+    };
+    ctx.data_mut(|d| {
+        d.insert_persisted(egui::Id::new(crate::aside::INSPECTOR_ID), panel(dock));
+        d.insert_persisted(
+            egui::Id::new(crate::aside::LEFT_LIBRARY_ID),
+            panel(library_left),
+        );
+    });
+
+    for _ in 0..5 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(width, height),
+                )),
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        output.textures_delta.clear();
+    }
+    let before_right = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+        .ok_or("the right aside should have a saved width")?;
+    let before_library_left = crate::aside::loaded_panel_width(&ctx, crate::aside::LEFT_LIBRARY_ID)
+        .ok_or("the library left aside should have a saved width")?;
+
+    app.open_preferences(crate::preferences::TAB_APPEARANCE);
+    for _ in 0..8 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    app.prefs_ui.open = false;
+
+    for _ in 0..3 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(width, height),
+                )),
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        output.textures_delta.clear();
+    }
+    let after_right = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+        .ok_or("the right aside should still have a saved width")?;
+    let after_library_left = crate::aside::loaded_panel_width(&ctx, crate::aside::LEFT_LIBRARY_ID)
+        .ok_or("the library left aside should still have a saved width")?;
+    assert!(
+        (after_right - before_right).abs() < 0.5,
+        "opening Appearance must not change the right dock width: before {before_right}, after {after_right}"
+    );
+    assert!(
+        (after_library_left - before_library_left).abs() < 0.5,
+        "opening Appearance on the schematic must not copy the drawing left width onto the library aside: before {before_library_left}, after {after_library_left}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_widens_the_right_dock_without_dragging() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+
+    let width = 1440.0_f32;
+    let height = 940.0_f32;
+    let ctx = egui::Context::default();
+    for _ in 0..5 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(width, height),
+                )),
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        output.textures_delta.clear();
+    }
+    let before = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+        .unwrap_or_else(|| crate::aside::aside_widths(width, false).right_default);
+
+    app.open_preferences(crate::preferences::TAB_APPEARANCE);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Wider right")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.prefs_ui.open = false;
+
+    for _ in 0..5 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(width, height),
+                )),
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        output.textures_delta.clear();
+    }
+    let after = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+        .ok_or("the right aside should have a saved width")?;
+    assert!(
+        after >= before + crate::aside::DOCK_WIDTH_STEP - 1.0,
+        "Preferences widened the right dock from {before} to {after} without a drag"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_tunes_both_side_docks_from_appearance() -> Result<(), String> {
+    let _tall = TallScope::enter();
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+
+    let width = 1440.0_f32;
+    let height = 940.0_f32;
+    let ctx = egui::Context::default();
+    let rule = crate::aside::aside_widths(width, false);
+    for _ in 0..5 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(width, height),
+                )),
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        output.textures_delta.clear();
+    }
+
+    app.open_preferences(crate::preferences::TAB_APPEARANCE);
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+
+    let typed_right = (rule.right_default + 32.0).round() as i32;
+    type_into(
+        &ctx,
+        &mut app,
+        "spinbutton:Right aside width",
+        &typed_right.to_string(),
+    )?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let after_type = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+        .ok_or("the right aside should have a saved width after typing")?;
+    assert!(
+        (after_type - typed_right as f32).abs() < 1.0,
+        "typing the right width should persist: wanted {typed_right}, got {after_type}"
+    );
+
+    authoring::tests::tap(&ctx, &mut app, "Narrower right")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let after_narrow_right = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+        .ok_or("the right aside should still have a saved width")?;
+    assert!(
+        after_narrow_right <= after_type - crate::aside::DOCK_WIDTH_STEP + 1.0,
+        "Narrower right should shrink the dock: {after_type} to {after_narrow_right}"
+    );
+
+    let typed_left = (rule.left_default + 28.0).round() as i32;
+    type_into(
+        &ctx,
+        &mut app,
+        "spinbutton:Left aside width",
+        &typed_left.to_string(),
+    )?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Wider left")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Narrower left")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+
+    app.prefs_ui.open = false;
+    for _ in 0..5 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(width, height),
+                )),
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        output.textures_delta.clear();
+    }
+    let after_left = crate::aside::loaded_panel_width(&ctx, crate::aside::LEFT_ASIDE_ID)
+        .ok_or("the drawing left aside should have a saved width")?;
+    assert!(
+        (after_left - typed_left as f32).abs() < 1.5,
+        "the left dock width should match what was typed after the step buttons: wanted {typed_left}, got {after_left}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_pans_near_the_right_edge_and_the_selection_handles_flip_left() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
@@ -1428,6 +1932,41 @@ fn a_newcomer_opens_settings_from_the_app_bar_with_the_keyboard_only() -> Result
         egui::Modifiers::NONE,
     );
     assert!(app.prefs_ui.open, "Enter presses it: {}", app.message);
+    Ok(())
+}
+
+#[test]
+fn no_checks_tab_remains() -> Result<(), String> {
+    use super::super::theme;
+    use super::super::tour::anchor;
+    let (ctx, mut app) = practice_app();
+    for id in [
+        "shell.tab.files",
+        "shell.tab.schematic",
+        "shell.tab.layout",
+        "shell.tab.analyze",
+        "shell.tab.manufacture",
+        "shell.tab.library",
+    ] {
+        anchor::lookup(&ctx, id).ok_or_else(|| format!("the tab row is missing {id}"))?;
+    }
+    assert!(
+        anchor::lookup(&ctx, "shell.tab.checks").is_none(),
+        "there must be no Checks workbench tab anchor"
+    );
+    assert!(
+        reject_retired_startup_tab(Some("checks")).is_err(),
+        "--tab checks is no longer accepted"
+    );
+    let tab_row_top = App::APP_BAR_HEIGHT;
+    let tab_row_bottom = tab_row_top + theme::BAR_HEIGHT;
+    let checks = t!("docks.workbench_tabs.checks");
+    let row = text_row(&ctx, &mut app, &checks);
+    assert!(
+        row.is_none_or(|y| y < tab_row_top || y > tab_row_bottom),
+        "the workbench tab row must not paint {checks}"
+    );
+    let _ = ctx;
     Ok(())
 }
 
@@ -1577,7 +2116,6 @@ fn unnamed_controls() -> Result<Vec<String>, String> {
             Tab::Pcb,
             Tab::Board3d,
             Tab::Rules,
-            Tab::Checks,
             Tab::Settings,
         ] {
             let (ctx, mut app) = practice_app();
@@ -1585,7 +2123,7 @@ fn unnamed_controls() -> Result<Vec<String>, String> {
             app.change_tab(tab);
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
             let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-            let nodes = a11y::audit::nodes(&out);
+            let nodes = super::support::accesskit_nodes(&out);
             if nodes.is_empty() {
                 return Err(format!("{tab:?} exposes no controls to a screen reader"));
             }
@@ -1600,7 +2138,7 @@ fn unnamed_controls() -> Result<Vec<String>, String> {
     app.home_open = true;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    for (id, role, name) in a11y::audit::nodes(&out) {
+    for (id, role, name) in super::support::accesskit_nodes(&out) {
         if name.is_empty() {
             found.push(format!("{id} | {role:?}"));
         }
@@ -1650,7 +2188,6 @@ fn every_interactive_accesskit_node_has_a_name_on_each_tab() -> Result<(), Strin
             Tab::Pcb,
             Tab::Board3d,
             Tab::Rules,
-            Tab::Checks,
             Tab::Settings,
         ] {
             let (ctx, mut app) = practice_app();
@@ -1664,7 +2201,7 @@ fn every_interactive_accesskit_node_has_a_name_on_each_tab() -> Result<(), Strin
             }
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
             let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-            if a11y::audit::nodes(&out).is_empty() {
+            if super::support::accesskit_nodes(&out).is_empty() {
                 return Err(format!("{tab:?} exposes no controls to a screen reader"));
             }
             assert_named_accesskit_nodes(&out)?;
@@ -1755,7 +2292,6 @@ fn reachable_names() -> Result<Vec<String>, String> {
             Tab::Pcb,
             Tab::Board3d,
             Tab::Rules,
-            Tab::Checks,
             Tab::Settings,
         ] {
             let (ctx, mut app) = practice_app();
@@ -1763,7 +2299,7 @@ fn reachable_names() -> Result<Vec<String>, String> {
             app.change_tab(tab);
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
             let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-            let nodes = a11y::audit::nodes(&out);
+            let nodes = super::support::accesskit_nodes(&out);
             if nodes.is_empty() {
                 return Err(format!("{tab:?} exposes no controls to a screen reader"));
             }
@@ -1778,7 +2314,7 @@ fn reachable_names() -> Result<Vec<String>, String> {
     app.home_open = true;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    for (_, _, name) in a11y::audit::nodes(&out) {
+    for (_, _, name) in super::support::accesskit_nodes(&out) {
         if !name.is_empty() {
             found.push(name);
         }
@@ -2004,7 +2540,6 @@ fn a_newcomer_never_meets_a_control_too_small_to_hit() -> Result<(), String> {
         Tab::Pcb,
         Tab::Board3d,
         Tab::Rules,
-        Tab::Checks,
         Tab::Settings,
         Tab::PlotFiles,
     ] {

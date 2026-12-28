@@ -1,6 +1,7 @@
 //! Build symbol and footprint for one cited package variant.
 use super::parse::{BuiltinPackageRecord, BuiltinPartDocument};
 use crate::footprint_generate::{LandPatternDensity, LandPatternParams, generate_footprint};
+use crate::pin_kind::pin_electrical_type_for_kind;
 use crate::pin_pad_map::{auto_fill, validate_pin_pad_map};
 use crate::{Graphic, SymbolDefinition, SymbolPin, UnitGraphic};
 use pcbcraft_geom::Point;
@@ -161,7 +162,7 @@ fn symbol_pin(record: &super::parse::BuiltinPinRecord, x: f64, y: f64, angle: f6
         position: Point::new(x, y),
         angle,
         length: 2.54,
-        electrical_type: record.kind.as_str().to_owned(),
+        electrical_type: pin_electrical_type_for_kind(record.kind).to_owned(),
         unit: 1,
         body_style: 1,
         graphical_style: "line".into(),
