@@ -84,10 +84,10 @@ pub use net_properties::{
     validate_temperature_rise, validate_working_voltage,
 };
 pub use outline::{
-    MIN_ARC_SAGITTA, ShapeEdges, VALIDATION_CHORD_ERROR, arc_after_move, arc_chord_worst_error,
-    arc_polyline, arc_sagitta, flatten_outline, move_side, move_side_art, outline_extent,
-    refine_outline_arcs, remove_corner, remove_corner_art, segment_arc, side_offset,
-    MOVE_SIDE_BOUNDS, MOVE_SIDE_CROSS, validate_outline_arcs,
+    MIN_ARC_SAGITTA, MOVE_SIDE_BOUNDS, MOVE_SIDE_CROSS, ShapeEdges, VALIDATION_CHORD_ERROR,
+    arc_after_move, arc_chord_worst_error, arc_polyline, arc_sagitta, flatten_outline, move_side,
+    move_side_art, outline_extent, refine_outline_arcs, remove_corner, remove_corner_art,
+    segment_arc, side_offset, validate_outline_arcs,
 };
 pub use package_def::{
     MAX_PACKAGE_CONTENTS, MAX_PROJECT_PACKAGES, PACKAGE_CONTAINERS, PACKAGE_TOKENS, PackageContent,

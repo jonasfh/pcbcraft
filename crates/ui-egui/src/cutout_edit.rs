@@ -296,11 +296,9 @@ impl App {
         }
     }
 
-    fn cutout_path_fits_board(&self, points: &[Point], arcs: &[Option<Point>]) -> bool {
+    fn cutout_path_check(&self, points: &[Point], arcs: &[Option<Point>]) -> Result<(), String> {
         let board = &self.project.board;
-        Cutout::path(0, points.to_vec(), arcs.to_vec())
-            .check(board.width, board.height)
-            .is_ok()
+        Cutout::path(0, points.to_vec(), arcs.to_vec()).check(board.width, board.height)
     }
 
     fn move_shape_side(&mut self, shape: &EditedShape, side: usize, delta: Point) {
@@ -311,9 +309,11 @@ impl App {
         };
         match result {
             Ok((points, arcs)) => {
-                if !shape.drawn && !self.cutout_path_fits_board(&points, &arcs) {
-                    self.message = t!("shape.side.crosses");
-                    return;
+                if !shape.drawn {
+                    if let Err(err) = self.cutout_path_check(&points, &arcs) {
+                        self.message = err;
+                        return;
+                    }
                 }
                 self.store_shape(shape, &points, &arcs);
             }

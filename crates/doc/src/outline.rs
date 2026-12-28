@@ -445,7 +445,10 @@ mod tests {
         assert!(arcs.is_empty());
         let out = side_offset(&square(), 1, 3.0).ok_or("no offset")?;
         assert!((out.x - 3.0).abs() < 1e-9 && out.y.abs() < 1e-9, "{out:?}");
-        assert!(move_side(&square(), &[], 0, Point::new(0.0, 25.0)).is_err());
+        assert_eq!(
+            move_side(&square(), &[], 0, Point::new(0.0, 25.0)),
+            Err(MOVE_SIDE_CROSS.into())
+        );
         assert_eq!(
             move_side(&square(), &[], 0, Point::new(0.0, -1.0)),
             Err(MOVE_SIDE_BOUNDS.into())
