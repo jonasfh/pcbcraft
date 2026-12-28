@@ -60,13 +60,21 @@ impl App {
                     None,
                     Some(&t!("props.testpoint_coverage.count.tip")),
                     |ui| {
-                        ui.label(fonts::text(fonts::Role::Body, summary));
-                        if !report.uncovered.is_empty() {
-                            ui.label(
-                                fonts::caption(t!("props.testpoint_coverage.gaps_label"))
-                                    .color(t.gold),
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.add(
+                                egui::Label::new(fonts::text(fonts::Role::Body, summary)).wrap(),
                             );
-                        }
+                            if !report.uncovered.is_empty() {
+                                ui.add(
+                                    egui::Label::new(
+                                        fonts::caption(t!("props.testpoint_coverage.gaps_label"))
+                                            .color(t.gold),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                        });
                     },
                 );
                 for net in &report.uncovered {

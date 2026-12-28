@@ -625,7 +625,7 @@ fn a_newcomer_adds_a_test_point_for_an_uncovered_net() -> Result<(), String> {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert!(
-        scrolled_to(&ctx, &mut app, "Test-point coverage")?,
+        scrolled_to(&ctx, &mut app, "Probe coverage")?,
         "Manufacture Properties lists probe coverage"
     );
     assert!(
