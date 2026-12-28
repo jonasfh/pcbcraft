@@ -3,7 +3,7 @@
 //! # Rules
 //! - Every request runs on a worker thread, except the browser build and tests with
 //!   `App::browser` set, which refuse installed-folder reads without spawning.
-//! - End-to-end tests may set `hold_worker_reply` so a worker blocks until `poll` receives.
+//! - End-to-end tests may set `worker_send_hold` so a worker blocks on the channel until the test releases it.
 //! - Search results are limited to 100 items per request.
 //!
 //! # Dependencies
@@ -36,8 +36,9 @@ pub(super) struct Browser {
     pub(super) quality: super::library_quality::Quality,
     /// Refuse installed-folder reads like the wasm build; follows `App::browser` in tests.
     pub(super) refuse_installed_roots: bool,
-    /// When set, the worker blocks on send until `poll` receives (end-to-end tests only).
-    pub(super) hold_worker_reply: bool,
+    /// When set before a request, the worker waits on this receiver before sending its reply (end-to-end tests only).
+    #[cfg(test)]
+    pub(super) worker_send_hold: Option<std::sync::mpsc::Receiver<()>>,
 }
 impl Browser {
     /// Start one library read on a worker, unless a request is already pending.
@@ -65,44 +66,26 @@ impl Browser {
         } else {
             #[cfg(not(target_arch = "wasm32"))]
             {
-                let hold = self.hold_worker_reply;
                 let ctx = ctx.clone();
                 let thread_name = name.to_owned();
                 let config = self.config.clone();
-                if hold {
-                    let (tx, rx) = std::sync::mpsc::sync_channel(0);
-                    let ctx = ctx.clone();
-                    let name = thread_name.clone();
-                    match std::thread::Builder::new()
-                        .name("pcbcraft-library".into())
-                        .spawn(move || {
-                            let result = pcbcraft_engine::library::read_tool(
-                                &config,
-                                &thread_name,
-                                &args,
-                            );
-                            let _ = tx.send((name, result));
-                            ctx.request_repaint();
-                        }) {
-                        Ok(_) => self.pending = Some(rx),
-                        Err(e) => self.error = e.to_string(),
-                    }
-                } else {
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    match std::thread::Builder::new()
-                        .name("pcbcraft-library".into())
-                        .spawn(move || {
-                            let result = pcbcraft_engine::library::read_tool(
-                                &config,
-                                &thread_name,
-                                &args,
-                            );
-                            let _ = tx.send((thread_name, result));
-                            ctx.request_repaint();
-                        }) {
-                        Ok(_) => self.pending = Some(rx),
-                        Err(e) => self.error = e.to_string(),
-                    }
+                #[cfg(test)]
+                let send_hold = self.worker_send_hold.take();
+                let (tx, rx) = std::sync::mpsc::channel();
+                match std::thread::Builder::new()
+                    .name("pcbcraft-library".into())
+                    .spawn(move || {
+                        let result =
+                            pcbcraft_engine::library::read_tool(&config, &thread_name, &args);
+                        #[cfg(test)]
+                        if let Some(hold_rx) = send_hold {
+                            let _ = hold_rx.recv();
+                        }
+                        let _ = tx.send((thread_name, result));
+                        ctx.request_repaint();
+                    }) {
+                    Ok(_) => self.pending = Some(rx),
+                    Err(e) => self.error = e.to_string(),
                 }
             }
         }

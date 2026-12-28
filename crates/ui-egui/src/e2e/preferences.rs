@@ -712,7 +712,8 @@ fn a_newcomer_finishes_linking_a_folder_after_closing_preferences() -> Result<()
     tap_id(&ctx, &mut app, "button:Choose folder")?;
     type_into(&ctx, &mut app, "textinput:Folder path", &shelf)?;
     tap_id(&ctx, &mut app, "button:Go")?;
-    app.library.hold_worker_reply = true;
+    let (release_send, release_wait) = std::sync::mpsc::channel();
+    app.library.worker_send_hold = Some(release_wait);
     tap_id(&ctx, &mut app, "button:Add this folder")?;
     let folder_visible = |app: &App| {
         app.library_source_rows()
@@ -731,8 +732,10 @@ fn a_newcomer_finishes_linking_a_folder_after_closing_preferences() -> Result<()
         );
     }
     tap_id(&ctx, &mut app, "button:Done")?;
-    app.library.hold_worker_reply = false;
     assert!(!app.prefs_ui.open, "Done closes Preferences");
+    release_send
+        .send(())
+        .map_err(|_| "the test gate to release the worker reply was dropped".to_owned())?;
     let linked = waits_until(&ctx, &mut app, |app| {
         app.library.pending.is_none() && folder_visible(app)
     });
