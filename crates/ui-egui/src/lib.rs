@@ -3193,10 +3193,6 @@ impl App {
     /// Switches the main tab, normalizes selection across schematic and board, resets the tool.
     ///
     fn change_tab(&mut self, tab: Tab) {
-        if tab == Tab::Checks {
-            self.open_sheet(bottom_sheet::SheetTab::Findings);
-            return;
-        }
         if tab != Tab::Pcb {
             self.key_cursor = None;
         }
@@ -3250,7 +3246,6 @@ impl App {
                     egui::ScrollArea::vertical()
                         .show(ui, |ui| Self::margined(ui, |ui| self.rules_tab(ui)));
                 }
-                Tab::Checks => {}
                 Tab::Settings => {
                     egui::ScrollArea::vertical()
                         .show(ui, |ui| Self::margined(ui, |ui| self.settings_tab(ui)));

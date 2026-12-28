@@ -29,7 +29,16 @@ pub(crate) fn anchor_response(ctx: &Context, id: &str, response: &Response) {
     if clip.width() <= 0.0 || clip.height() <= 0.0 {
         return;
     }
-    ctx.data_mut(|d| d.insert_temp(key(id), Record { rect, clip }));
+    ctx.data_mut(|d| {
+        d.insert_temp(
+            key(id),
+            Record {
+                rect,
+                clip,
+                focus: response.id,
+            },
+        )
+    });
 }
 
 /// Remember the clickable rectangle for a control id until the next frame.
