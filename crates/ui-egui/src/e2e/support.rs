@@ -1301,6 +1301,94 @@ pub(crate) fn waits_for_library_read(ctx: &egui::Context, app: &mut App) -> Resu
     }
 }
 
+/// Where a world point sits on screen on the active tab canvas.
+pub(crate) fn canvas_screen(app: &App, world: pcbcraft_geom::Point) -> egui::Pos2 {
+    if app.tab == Tab::Pcb {
+        app.pcb.screen(world, app.canvas_rect)
+    } else {
+        app.schematic.screen(world, app.canvas_rect)
+    }
+}
+
+/// Drag a selection box on the canvas so it covers the world rectangle from `lo` to `hi`.
+pub(crate) fn box_select_by_drag(
+    ctx: &egui::Context,
+    app: &mut App,
+    lo: pcbcraft_geom::Point,
+    hi: pcbcraft_geom::Point,
+) -> Result<(), String> {
+    use crate::canvas::gestures::Hit;
+    let zoom = if app.tab == Tab::Pcb {
+        app.pcb.zoom
+    } else {
+        app.schematic.zoom
+    };
+    let empty = |app: &App, p: pcbcraft_geom::Point| matches!(app.hit_at(p, zoom), Hit::Empty);
+    let mut from_world = lo;
+    if !empty(app, from_world) {
+        // Start northwest of the target rect so the drag diagonal covers lo..hi.
+        from_world = (0..24)
+            .find_map(|i| {
+                let d = i as f64 * 1.5;
+                let p = pcbcraft_geom::Point::new(lo.x - d, lo.y - d);
+                empty(app, p).then_some(p)
+            })
+            .ok_or("no empty canvas spot to start a selection box")?;
+    }
+    let from = canvas_screen(app, from_world);
+    let to = canvas_screen(app, hi);
+    if !app.canvas_rect.contains(from) || !app.canvas_rect.contains(to) {
+        return Err("the selection box corners must sit on the canvas".into());
+    }
+    for _ in 0..2 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(from)],
+            egui::Modifiers::NONE,
+        );
+    }
+    frame(
+        ctx,
+        app,
+        vec![
+            egui::Event::PointerMoved(from),
+            egui::Event::PointerButton {
+                pos: from,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        egui::Modifiers::NONE,
+    );
+    for step in 1..=6 {
+        let at = from + (to - from) * (step as f32 / 8.0);
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(at)],
+            egui::Modifiers::NONE,
+        );
+    }
+    frame(
+        ctx,
+        app,
+        vec![
+            egui::Event::PointerMoved(to),
+            egui::Event::PointerButton {
+                pos: to,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        egui::Modifiers::NONE,
+    );
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    Ok(())
+}
+
 /// Alpha of every line, outline or text painted inside the board on the Layout canvas in one
 /// colour (red, green and blue within three steps of `rgb`). Each entry is one
 /// painted mark, so a story can count what a person would see and how strongly.
