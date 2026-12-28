@@ -18,6 +18,7 @@
 //! # Limits
 //! - Neighbour avoidance uses pad courtyards and measured labels, not library silk or board text.
 //! - Pad and neighbour courtyard checks use a fixed-size spatial grid; placed labels are scanned linearly per candidate.
+//! - `sparse_thousand_part_label_layout_stays_within_budget` guards layout time on a thousand sparse parts with pads.
 //! - Courtyard obstacles use axis-aligned pad bounds; a neighbour that fully encloses this part's courtyard is ignored so labels on parts inside a large outline still paint.
 //! - Rotation and partial overlap with a neighbour courtyard can still hide labels.
 //! - Placed labels block later candidates on every mount side.
@@ -338,7 +339,6 @@ fn reference_candidates<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
         ref_slot(n - Vec2::new(dx, dy * 2.0)),
         ref_slot(n + Vec2::new(dx, -dy * 2.0)),
         ref_slot(n - Vec2::new(dx, -dy)),
-        ref_slot(n + Vec2::new(dx, dy)),
     ];
     slots.extend(courtyard_reference_slots(draft));
     slots
@@ -1839,6 +1839,63 @@ mod tests {
             "layout must pick the down-left slot: {:?} vs {:?}",
             value.at,
             down_left
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn sparse_thousand_part_label_layout_stays_within_budget() -> Result<(), String> {
+        use std::time::Duration;
+        let ctx = test_fonts();
+        let zoom = 10.0;
+        let gap = edge_gap_px(zoom);
+        const COLS: i32 = 40;
+        const ROWS: i32 = 25;
+        const PITCH_PX: f32 = 200.0;
+        let mut drafts = Vec::with_capacity((COLS * ROWS) as usize);
+        let mut footprint_pads = Vec::with_capacity((COLS * ROWS) as usize);
+        let mut bodies = Vec::with_capacity((COLS * ROWS) as usize);
+        for row in 0..ROWS {
+            for col in 0..COLS {
+                let id = (row * COLS + col + 1) as u64;
+                let x = 80.0 + col as f32 * PITCH_PX;
+                let y = 80.0 + row as f32 * PITCH_PX;
+                let own_body = Rect::from_center_size(Pos2::new(x, y), Vec2::new(12.0, 10.0));
+                let centre_pad = Rect::from_center_size(Pos2::new(x, y), Vec2::new(8.0, 6.0));
+                drafts.push(PartLabelDraft {
+                    footprint_id: id,
+                    mount_side: SIDE,
+                    reference: format!("R{id}"),
+                    value: "1".into(),
+                    ref_natural: Pos2::new(x, y - gap),
+                    val_natural: Pos2::new(x, y + gap),
+                    own_body,
+                });
+                footprint_pads.push((id, SIDE, vec![pad_rect(centre_pad)]));
+                bodies.push(NeighbourBody {
+                    footprint_id: id,
+                    mount_side: SIDE,
+                    rect: own_body,
+                });
+            }
+        }
+        let started = pcbcraft_clock::instant_now();
+        let plans = layout(&ctx, &drafts, &footprint_pads, &bodies, zoom);
+        let elapsed = started.elapsed();
+        assert_eq!(plans.len(), 1_000, "every footprint gets a label plan");
+        for (draft, plan) in drafts.iter().zip(&plans) {
+            let reference = plan.reference.ok_or_else(|| {
+                format!("{} paints on a sparse thousand-part grid", draft.reference)
+            })?;
+            assert_eq!(
+                reference.at, draft.ref_natural,
+                "{} keeps its natural anchor on a sparse grid",
+                draft.reference
+            );
+        }
+        assert!(
+            elapsed < Duration::from_millis(400),
+            "1000 sparse part labels with pads laid out in {elapsed:?}"
         );
         Ok(())
     }
