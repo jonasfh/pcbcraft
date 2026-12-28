@@ -333,15 +333,10 @@ impl App {
         self.selection()
             .into_iter()
             .filter_map(|id| {
-                let (command, params) = if let Some(c) = self.project.component(id) {
-                    let to = Point::new(c.position.x + dx, c.position.y + dy);
-                    ("component.move", json!({"id":id,"position":to}))
-                } else {
-                    ("object.nudge", json!({"id":id,"dx":dx,"dy":dy}))
-                };
-                session.peek(command, params.clone()).ok()?;
+                let params = json!({"id":id,"dx":dx,"dy":dy});
+                session.peek("object.nudge", params.clone()).ok()?;
                 Some(pcbcraft_engine::Command {
-                    command: command.into(),
+                    command: "object.nudge".into(),
                     params,
                 })
             })

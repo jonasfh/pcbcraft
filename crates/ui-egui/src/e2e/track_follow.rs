@@ -285,7 +285,7 @@ fn a_newcomer_sees_every_picked_symbol_and_its_wires_move_while_dragging() -> Re
     let ctx = settle(&mut app, Tab::Schematic);
     let j1 = component(&app, "J1")?;
     let from = app
-        .project
+        .sheet_view()
         .component(j1)
         .map(|c| c.position)
         .ok_or_else(|| "J1".to_string())?;
