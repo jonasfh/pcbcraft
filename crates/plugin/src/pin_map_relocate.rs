@@ -35,6 +35,7 @@ const SHARED_FUNCTION: &str = "GPIO";
 /// What is wrong with one pin and function row, if anything.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PinRowState {
+    /// Nothing to fix.
     Ok,
     /// The pin is not in the package table.
     UnknownPin,
@@ -147,7 +148,9 @@ fn pick_alternate(
 /// The patched design file and, when the row moved, the pin it moved to.
 #[derive(Clone, Debug)]
 pub struct Relocation {
+    /// The whole design file after the fix.
     pub text: String,
+    /// The destination pin of a move.
     pub to_pin: Option<String>,
 }
 

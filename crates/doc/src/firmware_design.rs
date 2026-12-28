@@ -114,7 +114,10 @@ pub enum AssignmentFix<'a> {
     /// Move the row onto this pin.
     Move(&'a str),
     /// Drop the row; the function stays on the row that sits on `keep`.
-    Drop { keep: &'a str },
+    Drop {
+        /// The pin of the row that stays.
+        keep: &'a str,
+    },
 }
 
 fn text_of<'a>(table: &'a Table, key: &str) -> Option<&'a str> {
