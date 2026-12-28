@@ -479,9 +479,10 @@ impl App {
             });
     }
 
-    /// The 2D | 3D and Top | Bottom toggles, a floating kit card inset from the
-    /// rulers. In 3D the angle presets sit top left; when they would collide
-    /// with this card it drops to a second row under the presets.
+    /// The 2D | 3D toggle plus, in 2D only, Top | Bottom, rotate and reset on a
+    /// floating kit card inset from the rulers. In 3D the angle presets sit top
+    /// left; when they would collide with this card it drops to a second row
+    /// under the presets.
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/ui_kit/segmented.rs
@@ -492,12 +493,10 @@ impl App {
     fn layout_view_toggles(&mut self, ctx: &egui::Context, rect: Rect) {
         use crate::ui_kit::segmented::{Segment, SegmentedStyle, segmented, segmented_styled};
         let view_3d = self.tab == Tab::Board3d;
-        let bottom = if view_3d {
-            self.view3d.pitch < 0.0
-        } else {
-            self.pcb.mirror
-        };
-        let (mut view_idx, mut side_idx) = (usize::from(view_3d), usize::from(bottom));
+        let (mut view_idx, mut side_idx) = (
+            usize::from(view_3d),
+            usize::from(!view_3d && self.pcb.mirror),
+        );
         let (was_view, was_side) = (view_idx, side_idx);
         let (view_2d_label, view_3d_label) = (t!("workspace.view_2d"), t!("workspace.view_3d"));
         let (view_2d_tip, view_3d_tip) = (t!("workspace.view_2d.tip"), t!("workspace.view_3d.tip"));
@@ -603,9 +602,9 @@ impl App {
         }
         let toggles = egui::Id::new("layout-view-toggles");
         let last_size = ctx.memory(|m| m.area_rect(toggles)).map(|r| r.size());
-        let angle_rect = view_3d.then(|| {
-            ctx.memory(|m| m.area_rect(egui::Id::new(ANGLE_AREA)))
-        }).flatten();
+        let angle_rect = view_3d
+            .then(|| ctx.memory(|m| m.area_rect(egui::Id::new(ANGLE_AREA))))
+            .flatten();
         let toggle_w = last_size
             .map(|s| s.x)
             .unwrap_or(if view_3d { 160.0 } else { 280.0 });
@@ -754,13 +753,8 @@ impl App {
         if view_idx != was_view || side_idx != was_side {
             let r = self.region();
             r.view_3d = view_idx == 1;
-            if side_idx != was_side {
-                if view_idx == 1 {
-                    // In 3D, the other side means the camera goes below the board.
-                    self.view3d.pitch = if side_idx == 1 { -0.6 } else { 0.6 };
-                } else {
-                    self.set_view_side(side_idx == 1);
-                }
+            if side_idx != was_side && !view_3d {
+                self.set_view_side(side_idx == 1);
             }
             if view_idx != was_view {
                 self.change_tab(if view_idx == 1 {

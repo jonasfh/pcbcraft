@@ -1464,8 +1464,8 @@ fn a_newcomer_can_return_to_isometric_after_orbiting_the_board() -> Result<(), S
 }
 
 #[test]
-fn a_newcomer_at_the_minimum_window_size_clicks_every_3d_angle_preset_without_overlap(
-) -> Result<(), String> {
+fn a_newcomer_at_the_minimum_window_size_clicks_every_3d_angle_preset_without_overlap()
+-> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();

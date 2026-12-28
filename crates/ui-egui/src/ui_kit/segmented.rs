@@ -135,7 +135,10 @@ fn next_enabled(current: usize, items: &[Segment<'_>], step: i32) -> usize {
     if enabled.is_empty() {
         return current.min(items.len().saturating_sub(1));
     }
-    let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
+    let Some(pos) = enabled.iter().position(|&i| i == current) else {
+        // `none_selected`: treat any arrow as picking the first enabled item.
+        return enabled[0];
+    };
 
     if step >= 0 {
         enabled[(pos + 1).min(enabled.len() - 1)]
@@ -559,6 +562,39 @@ mod tests {
         let id = first.get().ok_or("the frame did not draw the control")?;
         ctx.memory_mut(|m| m.request_focus(id));
         frame(&ctx, key(Key::Enter), |ui| {
+            draw(ui, &mut selected);
+        });
+        assert_eq!(selected, 0);
+        Ok(())
+    }
+
+    /// Right arrow with no preset chosen picks the first item, like Enter and Left.
+    #[test]
+    fn right_arrow_with_no_selection_picks_the_first_item() -> Result<(), String> {
+        const NONE: usize = 3;
+        let ctx = context(true);
+        let mut selected = NONE;
+        let first = std::cell::Cell::new(None);
+        let draw = |ui: &mut Ui, selected: &mut usize| {
+            first.set(Some(group_id(ui, "angles")));
+            segmented_styled(
+                ui,
+                "angles",
+                selected,
+                &ITEMS,
+                SegmentedStyle {
+                    none_selected: Some(NONE),
+                    reselectable: true,
+                    ..Default::default()
+                },
+            )
+        };
+        frame(&ctx, vec![], |ui| {
+            draw(ui, &mut selected);
+        });
+        let id = first.get().ok_or("the frame did not draw the control")?;
+        ctx.memory_mut(|m| m.request_focus(id));
+        frame(&ctx, key(Key::ArrowRight), |ui| {
             draw(ui, &mut selected);
         });
         assert_eq!(selected, 0);
