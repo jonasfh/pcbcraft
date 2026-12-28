@@ -560,6 +560,9 @@ impl App {
         if !matches!(self.tab, Tab::Schematic | Tab::Pcb) || self.minimap.key_held {
             return;
         }
+        if matches!(self.tab, Tab::Pcb) && self.key_cursor.is_some() {
+            return;
+        }
         if matches!(self.tab, Tab::Pcb) && matches!(self.tool, Tool::Route(_)) {
             return;
         }

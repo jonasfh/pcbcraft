@@ -537,15 +537,13 @@ fn a_newcomer_drags_a_port_and_its_wire_follows() -> Result<(), String> {
             ),
         ],
     )?;
-    let port = app
+    let port_pos = app
         .project
         .ports
         .first()
-        .ok_or_else(|| format!("the port should exist: {}", app.message))?;
-    app.run(
-        "wire.place",
-        json!({"points":[anchor, port.position],"net":sda}),
-    );
+        .ok_or_else(|| format!("the port should exist: {}", app.message))?
+        .position;
+    app.run("wire.place", json!({"points":[anchor, port_pos],"net":sda}));
     frame(&ctx, &mut app, vec![], Modifiers::NONE);
     let wire_id = app
         .project
@@ -553,7 +551,7 @@ fn a_newcomer_drags_a_port_and_its_wire_follows() -> Result<(), String> {
         .last()
         .map(|w| w.id)
         .ok_or_else(|| format!("a wire should exist: {}", app.message))?;
-    let was_port = port.position;
+    let was_port = port_pos;
     move_by(&ctx, &mut app, port_at);
     let port_now = app
         .project

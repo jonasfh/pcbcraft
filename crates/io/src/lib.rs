@@ -9609,14 +9609,18 @@ mod tests {
     fn schematic_pages_survive_save_and_open() -> Result<(), String> {
         let mut s = pcbcraft_engine::Session::default();
         let page = s
-            .execute("schematic.new_sheet", json!({"name":"Two"}), None)
+            .execute(
+                "schematic.new_sheet",
+                serde_json::json!({"name":"Two"}),
+                None,
+            )
             .map_err(|e| e.to_string())?
             .get("result")
             .and_then(|r| r.get("id"))
             .and_then(|i| i.as_u64())
             .ok_or("the new page should have an id")?;
         let net = s
-            .execute("net.create", json!({"name":"SDA"}), None)
+            .execute("net.create", serde_json::json!({"name":"SDA"}), None)
             .map_err(|e| e.to_string())?
             .get("result")
             .and_then(|r| r.get("id"))
@@ -9625,7 +9629,7 @@ mod tests {
         let wire = s
             .execute(
                 "wire.place",
-                json!({"points":[{"x":10.0,"y":10.0},{"x":30.0,"y":10.0}],"net":net,"sheet":page}),
+                serde_json::json!({"points":[{"x":10.0,"y":10.0},{"x":30.0,"y":10.0}],"net":net,"sheet":page}),
                 None,
             )
             .map_err(|e| e.to_string())?
