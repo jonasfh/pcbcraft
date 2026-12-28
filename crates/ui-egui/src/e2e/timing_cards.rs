@@ -34,8 +34,14 @@ fn press(ctx: &egui::Context, app: &mut App, name: &str) -> Result<(), String> {
 fn open_card(ctx: &egui::Context, app: &mut App, card: &str) -> Result<(), String> {
     let chip = format!("button:{}", super::audit::fold_label(PASSIVE_CHIP));
     tap_id(ctx, app, &chip)?;
+    let steady = waits_until(ctx, app, |app| {
+        app.dock.requests_sent > 0 && app.dock.applied == app.dock.requests_sent
+    });
+    assert!(steady, "the dock finished reading passive parts");
     settle(ctx, app);
     tap_id(ctx, app, &format!("button:{card}"))?;
+    let opened = waits_until(ctx, app, |_| app.dock.timing.open_for_test().is_some());
+    assert!(opened, "the timing generator card opened");
     settle(ctx, app);
     Ok(())
 }
@@ -45,8 +51,17 @@ fn a_newcomer_makes_a_sixteen_megahertz_crystal_from_its_card_and_places_it_on_t
 -> Result<(), String> {
     let (ctx, mut app) = dock();
     open_card(&ctx, &mut app, "Crystal generator")?;
+    let defaults = generate_timing_part(
+        TimingKind::Crystal,
+        16e6,
+        TimingPackage::Chip3225,
+        "18 pF",
+        "",
+        CrystalPinout::CaseOn24,
+        OscillatorPinout::VddOnPin4,
+    )?;
     assert!(
-        paints_text(&ctx, &mut app, "Makes XTAL-3225-16MHZ")?,
+        paints_text_tall(&ctx, &mut app, &format!("Makes {}", defaults.mpn))?,
         "the card opens on the common sixteen megahertz choice"
     );
     press(&ctx, &mut app, "Button 12 MHz")?;
