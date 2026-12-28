@@ -242,7 +242,7 @@ impl App {
         if let Some(cut) = self.project.board.cutouts.iter().find(|c| c.id == id) {
             let (points, mut arcs) = cut.edges();
             arcs.resize(points.len(), None);
-            return self.board_edge_shown().then_some(EditedShape {
+            return Some(EditedShape {
                 id,
                 drawn: false,
                 circle: cut.as_circle(),
@@ -389,7 +389,13 @@ impl App {
 
     /// Arrow keys move the picked side and Escape drops a drag.
     pub(crate) fn shape_keys(&mut self, ctx: &egui::Context) {
-        if ctx.egui_wants_keyboard_input() {
+        if self.command_open || self.prefs_ui.open {
+            return;
+        }
+        if ui_kit::menu::any_open(ctx) {
+            return;
+        }
+        if self.field_has_keyboard(ctx) || !self.layout_board_owns_keyboard(ctx) {
             return;
         }
         let held = crate::tool_modifiers::held_now(ctx);

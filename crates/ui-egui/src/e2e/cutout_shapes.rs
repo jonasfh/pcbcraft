@@ -177,26 +177,8 @@ fn a_newcomer_removes_a_corner_from_the_right_click_menu_without_picking_first()
     let (ctx, mut app) = selected_box()?;
     let corner = screen_of(&app, Point::new(30.0, 22.0));
     right_click(&ctx, &mut app, corner);
-    assert!(
-        paints_text(&ctx, &mut app, "Remove corner")?,
-        "right click on a corner opens remove: {}",
-        app.message
-    );
-    frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::Key {
-            key: egui::Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        Modifiers::NONE,
-    );
-    for _ in 0..3 {
-        frame(&ctx, &mut app, vec![], Modifiers::NONE);
-    }
+    authoring::tests::tap(&ctx, &mut app, "Remove corner")
+        .map_err(|e| format!("right click on a corner opens remove, then picking it: {e}"))?;
     let cut = app.project.board.cutouts.first().ok_or("the cut stays")?;
     assert_eq!(cut.edges().0.len(), 3, "{}", app.message);
     Ok(())
@@ -266,7 +248,7 @@ fn a_newcomer_moves_a_side_and_removes_a_corner_on_a_drawn_board_polygon() -> Re
         ));
     }
     click_board(&ctx, &mut app, 30.0, 20.0);
-    key(&ctx, &mut app, egui::Key::Delete);
+    authoring::tests::tap(&ctx, &mut app, "Remove corner")?;
     let graphic = app
         .project
         .graphics
