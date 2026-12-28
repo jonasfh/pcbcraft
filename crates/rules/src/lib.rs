@@ -960,19 +960,24 @@ fn region_point_distance(outline: &[Point], holes: &[Vec<Point>], point: Point) 
 ///
 /// # Rules
 /// - Zero when copper lies in the opening or the two edges meet.
+/// - Solid fills sample the opening ring; pours with knock-outs measure edge gaps only.
 fn region_opening_distance(outline: &[Point], holes: &[Vec<Point>], cut: &Cutout) -> f64 {
     let ring = cut.ring(CUTOUT_CHORD_ERROR);
     let on_copper = |p: Point| inside(p, outline) && !holes.iter().any(|hole| inside(p, hole));
-    if ring.iter().any(|p| on_copper(*p)) {
-        return 0.0;
-    }
-    let n = ring.len();
-    for i in 0..n {
-        let a = ring[i];
-        let b = ring[(i + 1) % n];
-        let mid = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
-        if on_copper(mid) {
+    // With pour knock-outs, clearance is measured from copper edges to the opening.
+    // Sampling ring vertices only works for solid fills where the zone still spans the void.
+    if holes.is_empty() {
+        if ring.iter().any(|p| on_copper(*p)) {
             return 0.0;
+        }
+        let n = ring.len();
+        for i in 0..n {
+            let a = ring[i];
+            let b = ring[(i + 1) % n];
+            let mid = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+            if on_copper(mid) {
+                return 0.0;
+            }
         }
     }
     let mut best = f64::INFINITY;
@@ -7030,7 +7035,10 @@ mod pour_tests {
         p.board.cutouts.push(l_shaped_cutout(102));
         p.validate()?;
         let board_clearance = p.board.clearance;
-        let hole = square(11.0, 11.0, 19.0, 19.0);
+        let hole_radius = 2.0;
+        // Board remains east of the L's outer vertical edge at x = 20.
+        let center = Point::new(20.0 + board_clearance - 0.05 + hole_radius, 12.0);
+        let hole = pcbcraft_geom::poly::circle(center, hole_radius)[0].clone();
         let outline = square(5.0, 5.0, 35.0, 35.0);
         let items = vec![solid_zone_copper(outline, vec![hole])];
         let finding = copper_findings(&p, &items, None)
