@@ -576,12 +576,7 @@ impl App {
         }
         let prefs_readonly = in_preferences && (self.browser || self.host.takes_bytes());
         if prefs_readonly {
-            let note = if self.browser {
-                t!("prefs.libraries.web_add")
-            } else {
-                t!("prefs.libraries.bytes_add")
-            };
-            ui.label(fonts::caption(note).color(t.muted));
+            ui.label(fonts::caption(t!("prefs.libraries.read_only_add")).color(t.muted));
             self.library_sources_feedback_lines(ui, &t);
         } else {
             self.library_sources_add_card(ui);

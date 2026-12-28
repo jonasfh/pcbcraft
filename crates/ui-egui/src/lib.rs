@@ -8694,8 +8694,10 @@ impl App {
             || (self.library.catalog.is_some()
                 && (self.library.results.is_some() || self.library.path.is_empty())
                 && self.library.pending.is_none());
-        let sources_ready = !(self.tab == Tab::Library
+        let needs_library_sources = (self.tab == Tab::Library
             && self.libws.page == library_workspace::Page::Sources)
+            || self.edit.dialog.script.show.as_deref() == Some("preferences-libraries");
+        let sources_ready = !needs_library_sources
             || (self.library.sources.is_some() && self.library.pending.is_none());
         if self.capture.is_some()
             && self.frames >= 5
