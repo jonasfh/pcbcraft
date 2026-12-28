@@ -1198,7 +1198,12 @@ fn a_newcomer_opens_3d_and_sees_the_outline_band_and_ground_shadow() -> Result<(
 #[test]
 fn a_newcomer_switches_theme_on_the_3d_tab_and_the_outline_edge_changes() -> Result<(), String> {
     let (ctx, mut app, _) = open_3d()?;
+    let env = board3d_env(&app);
     let dark_token = theme::CanvasColors::DARK.board_edge;
+    let dark_pic = app
+        .view3d
+        .themed_picture(&ctx, &env, [400, 400], true, true)
+        .ok_or("the 3D view has no board")?;
     let dark = edge_band_pixel_gain(&app, &ctx)?;
     assert!(dark > 30, "the dark theme should paint the edge band");
     open_preferences_appearance(&ctx, &mut app)?;
@@ -1220,6 +1225,54 @@ fn a_newcomer_switches_theme_on_the_3d_tab_and_the_outline_edge_changes() -> Res
     assert!(
         light > 30,
         "the light theme should still paint more edge pixels when the band is on"
+    );
+    let light_pic = app
+        .view3d
+        .themed_picture(&ctx, &env, [400, 400], true, true)
+        .ok_or("the 3D view has no board")?;
+    let theme_diff = dark_pic
+        .pixels
+        .iter()
+        .zip(light_pic.pixels.iter())
+        .filter(|(left, right)| left != right)
+        .count();
+    assert!(
+        theme_diff > 30,
+        "the edge frame should look different in light and dark themes"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_at_a_wide_window_sees_a_compact_angle_strip_on_the_top_row() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Board3d);
+    let ctx = egui::Context::default();
+    let size = egui::Vec2::new(1400.0, 900.0);
+    for _ in 0..5 {
+        super::support::frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
+    }
+    let viewport = app.view3d.rect;
+    let angle = ctx
+        .memory(|m| m.area_rect(egui::Id::new("layout-3d-view-angle")))
+        .ok_or("the angle preset card should be on screen")?;
+    let toggles = ctx
+        .memory(|m| m.area_rect(egui::Id::new("layout-view-toggles")))
+        .ok_or("the view toggle card should be on screen")?;
+    assert!(
+        angle.width() < viewport.width() * 0.55,
+        "the preset strip should float compact at the upper left, not span the viewport"
+    );
+    assert!(
+        !angle.intersects(toggles),
+        "the preset strip and view card must not overlap at a wide window size"
+    );
+    assert!(
+        (toggles.min.y - angle.min.y).abs() < 6.0,
+        "the view card should stay on the top row when the presets are compact"
     );
     Ok(())
 }

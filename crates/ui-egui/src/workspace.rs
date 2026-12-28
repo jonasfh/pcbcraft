@@ -558,7 +558,6 @@ impl App {
                         .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS_CARD))
                         .inner_margin(egui::Margin::same(4))
                         .show(ui, |ui| {
-                            ui.set_max_width((viewport.width() - 2.0 * inset).max(0.0));
                             let r = segmented_styled(
                                 ui,
                                 "layout-3d-view-angle",
@@ -594,7 +593,7 @@ impl App {
                                     },
                                 ],
                                 SegmentedStyle {
-                                    full_width: true,
+                                    full_width: false,
                                     group_name: Some(&group),
                                     none_selected: Some(NO_VIEW_PRESET),
                                     reselectable: true,

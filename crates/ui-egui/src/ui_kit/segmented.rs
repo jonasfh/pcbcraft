@@ -262,6 +262,8 @@ pub fn segmented_styled(
         panel_width,
         track.width(),
     );
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(id.with("seg_widths"), w.clone()));
     let mut rects = Vec::with_capacity(count);
     let mut x = track.min.x + TRACK_PADDING;
     for width in &w {
@@ -387,7 +389,7 @@ pub fn segmented_styled(
             .find(|(rect, _)| rect.contains(pos))
             .map(|(_, item)| segment_tip(item))
     });
-    if pointer.is_some_and(|pos| rects.iter().any(|r| r.contains(pos))) {
+    if outer.hovered() && pointer.is_some_and(|pos| rects.iter().any(|r| r.contains(pos))) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     // The group itself carries the tip, so a reader that hovers the whole track
