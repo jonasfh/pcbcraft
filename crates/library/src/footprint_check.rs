@@ -391,7 +391,7 @@ fn required_courtyard_bounds(def: &FootprintDefinition) -> (Point, Point) {
 
 /// Grows the courtyard rectangle so it encloses pads and other artwork with margin.
 ///
-/// Contract: library generators that add silk after the courtyard was sized.
+/// Contract: crates/library/src/polarized_capacitor_generator.rs (silk after courtyard sizing).
 pub(crate) fn expand_courtyard_to_fit(def: &mut FootprintDefinition) {
     let (need_min, need_max) = required_courtyard_bounds(def);
     if need_min.x > need_max.x {
