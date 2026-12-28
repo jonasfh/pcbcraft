@@ -9,7 +9,7 @@ use crate::board_edge::write_dxf_edge;
 use pcbcraft_doc::{Project, ProjectLibrary};
 use pcbcraft_geom::Point;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::Write;
@@ -2284,64 +2284,115 @@ impl StepDoc {
             Self::n(length.max(0.0001))
         ))
     }
-    /// One planar face bounded by a closed loop over the given corners, with
-    /// the plane normal and an in-plane reference direction.
-    fn face(
+    fn oriented_edge(&mut self, edge: u32, forward: bool) -> Result<u32, String> {
+        let sense = if forward { ".T." } else { ".F." };
+        self.add(&format!("ORIENTED_EDGE('',*,*,#{edge},{sense})"))
+    }
+    fn edge_curve_between(
         &mut self,
-        corners: &[Coords],
+        v_start: u32,
+        v_end: u32,
+        point_start: u32,
+        from: Coords,
+        to: Coords,
+    ) -> Result<u32, String> {
+        let delta = (to.0 - from.0, to.1 - from.1, to.2 - from.2);
+        let length = (delta.0 * delta.0 + delta.1 * delta.1 + delta.2 * delta.2).sqrt();
+        if length < 1e-12 {
+            return Err("degenerate edge in a STEP solid".into());
+        }
+        let dir = self.direction(delta)?;
+        let vec = self.vector(dir, length)?;
+        let line = self.add(&format!("LINE('',#{point_start},#{vec})"))?;
+        self.add(&format!("EDGE_CURVE('',#{v_start},#{v_end},#{line},.T.)"))
+    }
+    fn advanced_face_from_loop(
+        &mut self,
+        oriented: &[u32],
+        plane_origin: u32,
         normal: Coords,
         reference: Coords,
     ) -> Result<u32, String> {
-        let count = corners.len();
-        let mut points = Vec::new();
-        for c in corners {
-            points.push(self.point(*c)?);
-        }
-        let mut vertices = Vec::new();
-        for p in &points {
-            vertices.push(self.add(&format!("VERTEX_POINT('',#{p})"))?);
-        }
-        let mut oriented = Vec::new();
-        for index in 0..count {
-            let next = (index + 1) % count;
-            let a = corners[index];
-            let b = corners[next];
-            let delta = (b.0 - a.0, b.1 - a.1, b.2 - a.2);
-            let length = (delta.0 * delta.0 + delta.1 * delta.1 + delta.2 * delta.2).sqrt();
-            let dir = self.direction(delta)?;
-            let vec = self.vector(dir, length)?;
-            let line = self.add(&format!("LINE('',#{},#{vec})", points[index]))?;
-            let edge = self.add(&format!(
-                "EDGE_LINE('',#{line},#{},#{})",
-                vertices[index], vertices[next]
-            ))?;
-            oriented.push(self.add(&format!("ORIENTED_EDGE('',*,*,#{edge},.T.)"))?);
-        }
         let listed: Vec<String> = oriented.iter().map(|e| format!("#{e}")).collect();
         let loop_id = self.add(&format!("EDGE_LOOP('',({}))", listed.join(",")))?;
         let bound = self.add(&format!("FACE_OUTER_BOUND('',#{loop_id},.T.)"))?;
         let axis = self.direction(normal)?;
         let ref_dir = self.direction(reference)?;
         let placement = self.add(&format!(
-            "AXIS2_PLACEMENT_3D('',#{},#{axis},#{ref_dir})",
-            points[0]
+            "AXIS2_PLACEMENT_3D('',#{plane_origin},#{axis},#{ref_dir})"
         ))?;
         let plane = self.add(&format!("PLANE('',#{placement})"))?;
-        self.add(&format!("ADVANCED_FACE((),(#{bound}),#{plane},.T.)"))
+        self.add(&format!("ADVANCED_FACE('',(#{bound}),#{plane},.T.)"))
     }
     /// Extrude a closed polygon from z=0 to z=depth, returning the advanced
     /// face ids that close the prism.
-    fn prism(&mut self, ring: &[Point], depth: f64) -> Result<Vec<u32>, String> {
-        self.prism_between(ring, 0.0, depth)
+    fn prism(&mut self, ring: &[Point], depth: f64, thin: bool) -> Result<Vec<u32>, String> {
+        self.prism_between(ring, 0.0, depth, thin)
     }
-    /// Extrude a closed polygon from z0 to z1.
-    fn prism_between(&mut self, ring: &[Point], z0: f64, z1: f64) -> Result<Vec<u32>, String> {
-        let ring = thin_ring(ring);
+    /// Extrude a closed polygon from z0 to z1 with shared edges between faces.
+    fn prism_between(
+        &mut self,
+        ring: &[Point],
+        z0: f64,
+        z1: f64,
+        thin: bool,
+    ) -> Result<Vec<u32>, String> {
+        let ring = if thin {
+            thin_ring(ring)
+        } else {
+            prepare_ring(ring)
+        };
         let count = ring.len();
         if count < 3 {
             return Ok(Vec::new());
         }
+        let ccw = ring_signed_area(&ring) > 0.0;
+        let mut bottom_pt = Vec::with_capacity(count);
+        let mut top_pt = Vec::with_capacity(count);
+        let mut bottom_v = Vec::with_capacity(count);
+        let mut top_v = Vec::with_capacity(count);
+        for p in &ring {
+            let b = (p.x, p.y, z0);
+            let t = (p.x, p.y, z1);
+            let bp = self.point(b)?;
+            let tp = self.point(t)?;
+            bottom_pt.push(bp);
+            top_pt.push(tp);
+            bottom_v.push(self.add(&format!("VERTEX_POINT('',#{bp})"))?);
+            top_v.push(self.add(&format!("VERTEX_POINT('',#{tp})"))?);
+        }
+        let mut edge_cache: HashMap<(u32, u32), u32> = HashMap::new();
+        let mut edge_use: HashMap<u32, i32> = HashMap::new();
         let mut faces = Vec::new();
+        let mut add_oriented = |v_from: u32,
+                                v_to: u32,
+                                p_from: u32,
+                                p_to: u32,
+                                c_from: Coords,
+                                c_to: Coords|
+         -> Result<u32, String> {
+            let key = if v_from < v_to {
+                (v_from, v_to)
+            } else {
+                (v_to, v_from)
+            };
+            let edge = if let Some(&id) = edge_cache.get(&key) {
+                id
+            } else {
+                let (v_lo, v_hi, p_lo, c_lo, c_hi) = if v_from < v_to {
+                    (v_from, v_to, p_from, c_from, c_to)
+                } else {
+                    (v_to, v_from, p_to, c_to, c_from)
+                };
+                let id = self.edge_curve_between(v_lo, v_hi, p_lo, c_lo, c_hi)?;
+                edge_cache.insert(key, id);
+                id
+            };
+            let forward = v_from == key.0 && v_to == key.1;
+            let oriented = self.oriented_edge(edge, forward)?;
+            *edge_use.entry(edge).or_insert(0) += if forward { 1 } else { -1 };
+            Ok(oriented)
+        };
         for index in 0..count {
             let next = (index + 1) % count;
             let a = ring[index];
@@ -2352,30 +2403,97 @@ impl StepDoc {
             if length < 1e-9 {
                 continue;
             }
-            let corners = [
-                (a.x, a.y, z0),
-                (b.x, b.y, z0),
-                (b.x, b.y, z1),
-                (a.x, a.y, z1),
+            let ux = dx / length;
+            let uy = dy / length;
+            let (nx, ny) = if ccw { (uy, -ux) } else { (-uy, ux) };
+            let bi = bottom_v[index];
+            let bj = bottom_v[next];
+            let ti = top_v[index];
+            let tj = top_v[next];
+            let c_bi = (a.x, a.y, z0);
+            let c_bj = (b.x, b.y, z0);
+            let c_ti = (a.x, a.y, z1);
+            let c_tj = (b.x, b.y, z1);
+            let oriented = [
+                add_oriented(bi, bj, bottom_pt[index], bottom_pt[next], c_bi, c_bj)?,
+                add_oriented(bj, tj, bottom_pt[next], top_pt[next], c_bj, c_tj)?,
+                add_oriented(tj, ti, top_pt[next], top_pt[index], c_tj, c_ti)?,
+                add_oriented(ti, bi, top_pt[index], bottom_pt[index], c_ti, c_bi)?,
             ];
-            faces.push(self.face(
-                &corners,
-                (dy / length, -dx / length, 0.0),
-                (dx / length, dy / length, 0.0),
+            faces.push(self.advanced_face_from_loop(
+                &oriented,
+                bottom_pt[index],
+                (nx, ny, 0.0),
+                (ux, uy, 0.0),
             )?);
         }
-        let bottom: Vec<Coords> = ring.iter().map(|p| (p.x, p.y, z0)).collect();
-        let mut top: Vec<Coords> = ring.iter().map(|p| (p.x, p.y, z1)).collect();
-        top.reverse();
-        faces.push(self.face(&bottom, (0.0, 0.0, -1.0), (1.0, 0.0, 0.0))?);
-        faces.push(self.face(&top, (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))?);
+        let bottom_walk: Vec<usize> = if ccw {
+            (0..count).rev().collect()
+        } else {
+            (0..count).collect()
+        };
+        let mut bottom_oriented = Vec::with_capacity(count);
+        for walk in 0..count {
+            let i = bottom_walk[walk];
+            let j = bottom_walk[(walk + 1) % count];
+            let c_i = (ring[i].x, ring[i].y, z0);
+            let c_j = (ring[j].x, ring[j].y, z0);
+            bottom_oriented.push(add_oriented(
+                bottom_v[i],
+                bottom_v[j],
+                bottom_pt[i],
+                bottom_pt[j],
+                c_i,
+                c_j,
+            )?);
+        }
+        faces.push(self.advanced_face_from_loop(
+            &bottom_oriented,
+            bottom_pt[bottom_walk[0]],
+            (0.0, 0.0, -1.0),
+            (1.0, 0.0, 0.0),
+        )?);
+        let top_walk: Vec<usize> = if ccw {
+            (0..count).collect()
+        } else {
+            (0..count).rev().collect()
+        };
+        let mut top_oriented = Vec::with_capacity(count);
+        for walk in 0..count {
+            let i = top_walk[walk];
+            let j = top_walk[(walk + 1) % count];
+            let c_i = (ring[i].x, ring[i].y, z1);
+            let c_j = (ring[j].x, ring[j].y, z1);
+            top_oriented.push(add_oriented(
+                top_v[i], top_v[j], top_pt[i], top_pt[j], c_i, c_j,
+            )?);
+        }
+        faces.push(self.advanced_face_from_loop(
+            &top_oriented,
+            top_pt[top_walk[0]],
+            (0.0, 0.0, 1.0),
+            (1.0, 0.0, 0.0),
+        )?);
+        for use_count in edge_use.values() {
+            if *use_count != 0 {
+                return Err("a STEP solid edge is not shared by two faces".into());
+            }
+        }
         Ok(faces)
     }
 }
 
-/// Drop the duplicated closing vertex and thin long rings so rounded pads
-/// stay affordable.
-fn thin_ring(points: &[Point]) -> Vec<Point> {
+fn ring_signed_area(ring: &[Point]) -> f64 {
+    let mut sum = 0.0;
+    for index in 0..ring.len() {
+        let next = (index + 1) % ring.len();
+        sum += ring[index].x * ring[next].y - ring[next].x * ring[index].y;
+    }
+    sum * 0.5
+}
+
+/// Drop the duplicated closing vertex from a polygon ring.
+fn prepare_ring(points: &[Point]) -> Vec<Point> {
     let mut ring: Vec<Point> = points.to_vec();
     if let (Some(first), Some(last)) = (ring.first().copied(), ring.last().copied())
         && ring.len() > 1
@@ -2384,6 +2502,12 @@ fn thin_ring(points: &[Point]) -> Vec<Point> {
     {
         ring.pop();
     }
+    ring
+}
+
+/// Thin long pad rings so rounded pads stay affordable.
+fn thin_ring(points: &[Point]) -> Vec<Point> {
+    let mut ring = prepare_ring(points);
     while ring.len() > STEP_MAX_RING {
         ring = ring.into_iter().step_by(2).collect();
     }
@@ -2492,7 +2616,7 @@ pub fn step_board_with_models(
     let refs: BTreeMap<u64, &pcbcraft_doc::Component> =
         p.components.iter().map(|c| (c.id, c)).collect();
     let mut items = vec![base];
-    let outline_faces = doc.prism(&outline, depth)?;
+    let outline_faces = doc.prism(&outline, depth, false)?;
     if !outline_faces.is_empty() {
         let listed: Vec<String> = outline_faces.iter().map(|f| format!("#{f}")).collect();
         let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
@@ -2509,7 +2633,7 @@ pub fn step_board_with_models(
                 .into_iter()
                 .map(|pos| footprint.position.offset(pos.rotate(-footprint.rotation)))
                 .collect();
-            let faces = doc.prism(&ring, depth)?;
+            let faces = doc.prism(&ring, depth, true)?;
             if faces.is_empty() {
                 continue;
             }
@@ -2545,9 +2669,8 @@ pub fn step_board_with_models(
                     let text = String::from_utf8_lossy(&bytes).into_owned();
                     match step_merge::parse_exchange(&text) {
                         Ok(exchange) => {
-                            let model = model.clone();
                             let matrix = model_matrix(
-                                &model,
+                                model,
                                 fp.position,
                                 fp.rotation,
                                 part_bodies::is_bottom_side(fp),
@@ -2558,6 +2681,7 @@ pub fn step_board_with_models(
                                     if step_merge::write_occurrence(
                                         &mut doc,
                                         board_product_definition,
+                                        shape,
                                         &links,
                                         &matrix,
                                         &body.name,
@@ -2592,7 +2716,7 @@ pub fn step_board_with_models(
         if placed_vendor {
             continue;
         }
-        let faces = doc.prism_between(&body.ring, body.z0, body.z1)?;
+        let faces = doc.prism_between(&body.ring, body.z0, body.z1, true)?;
         if faces.is_empty() {
             continue;
         }
@@ -9360,7 +9484,7 @@ pub fn step_footprint_package(
     ))?;
     doc.add("SHAPE_DEFINITION_REPRESENTATION(#5,#6)")?;
     let mut items = vec![base];
-    let faces = doc.prism_between(&ring, 0.0, height)?;
+    let faces = doc.prism_between(&ring, 0.0, height, false)?;
     if faces.is_empty() {
         return Err("The footprint outline could not be turned into a solid.".into());
     }
@@ -10638,6 +10762,8 @@ mod tests {
         );
         assert!(data.contains("MANIFOLD_SOLID_BREP('PAD_R1_1',"));
         assert!(data.contains("MANIFOLD_SOLID_BREP('PAD_R1_2',"));
+        assert!(!data.contains("EDGE_LINE("), "curves use EDGE_CURVE");
+        assert_step_shell_edges_balanced(&step)?;
         assert!(data.contains("CARTESIAN_POINT('',(0.0000,0.0000,0.0000))"));
         let ring = vec![Point::new(0.0, 0.0); 100];
         assert!(
@@ -10710,6 +10836,42 @@ mod tests {
                 .join(name),
         )
         .unwrap_or_default()
+    }
+
+    fn assert_step_shell_edges_balanced(step: &str) -> Result<(), String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let mut balance = BTreeMap::<u32, i32>::new();
+        for body in map.values() {
+            if !body.starts_with("ORIENTED_EDGE(") {
+                continue;
+            }
+            let refs = step_entity_refs(body);
+            let Some(&edge) = refs.last() else {
+                return Err("oriented edge record is missing its curve".into());
+            };
+            let forward = body.contains(".T.)");
+            let backward = body.contains(".F.)");
+            if forward == backward {
+                return Err("oriented edge record has an ambiguous sense".into());
+            }
+            *balance.entry(edge).or_insert(0) += if forward { 1 } else { -1 };
+        }
+        for (edge, net) in balance {
+            if net != 0 {
+                return Err(format!(
+                    "edge #{edge} is not shared by two faces with opposite orientation"
+                ));
+            }
+        }
+        let curves = map
+            .values()
+            .filter(|body| body.starts_with("EDGE_CURVE("))
+            .count();
+        if balance.len() != curves {
+            return Err("some edge curves are not referenced twice in the shell".into());
+        }
+        Ok(())
     }
 
     fn step_data_section(step: &str) -> Result<&str, String> {
@@ -10852,14 +11014,28 @@ mod tests {
             .trim_start_matches('#');
         let context: u32 = context_text.parse().map_err(|_| "bad context reference")?;
         let context_body = map.get(&context).ok_or("context entity missing")?;
-        let transform_text = context_body
-            .trim_end_matches(')')
-            .rsplit(',')
+        let relation_text = context_body
+            .strip_prefix("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(")
+            .ok_or("context entity is not context dependent shape representation")?
+            .split(',')
             .next()
-            .ok_or("transform reference missing")?
+            .ok_or("representation relation missing")?
             .trim()
             .trim_start_matches('#');
-        let transform: u32 = transform_text
+        let relation: u32 = relation_text
+            .parse()
+            .map_err(|_| "bad relation reference")?;
+        let relation_body = map.get(&relation).ok_or("relation entity missing")?;
+        let marker = "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#";
+        let transform_pos = relation_body
+            .find(marker)
+            .ok_or("transform in relation missing")?
+            + marker.len();
+        let transform_digits: String = relation_body[transform_pos..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        let transform: u32 = transform_digits
             .parse()
             .map_err(|_| "bad transform reference")?;
         let transform_body = map.get(&transform).ok_or("transform entity missing")?;
@@ -11101,7 +11277,7 @@ mod tests {
     }
 
     #[test]
-    fn step_board_with_no_parts_writes_no_bodies() -> Result<(), String> {
+    fn step_board_with_no_parts_writes_only_the_board_solid() -> Result<(), String> {
         let mut project = Project::default();
         project.board.width = 40.0;
         project.board.height = 30.0;
@@ -11114,6 +11290,52 @@ mod tests {
             6,
             "only the board slab"
         );
+        assert!(!step.contains("EDGE_LINE("), "curves use EDGE_CURVE");
+        assert_step_shell_edges_balanced(&step)?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_keeps_every_outline_vertex_past_thirty_two() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 100.0;
+        project.board.height = 100.0;
+        let count = 40usize;
+        let outline: Vec<Point> = (0..count)
+            .map(|index| {
+                let t = index as f64 / count as f64 * std::f64::consts::TAU;
+                Point::new(50.0 + 40.0 * t.cos(), 50.0 + 40.0 * t.sin())
+            })
+            .collect();
+        project.board.outline = Some(outline);
+        let step = step_board(&project)?;
+        assert_eq!(
+            step.matches("EDGE_CURVE(").count(),
+            3 * count,
+            "the board prism shares three edges per outline vertex"
+        );
+        assert_step_shell_edges_balanced(&step)?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_clockwise_outline_closes_a_manifold_solid() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        project.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(0.0, 30.0),
+            Point::new(40.0, 30.0),
+            Point::new(40.0, 0.0),
+        ]);
+        let step = step_board(&project)?;
+        assert_eq!(
+            step.matches("MANIFOLD_SOLID_BREP(").count(),
+            1,
+            "only the board solid is written"
+        );
+        assert_step_shell_edges_balanced(&step)?;
         Ok(())
     }
 
