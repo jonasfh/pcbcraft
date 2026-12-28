@@ -260,7 +260,7 @@ pub(super) fn box_corners(min: V, max: V) -> [V; 8] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board3d::View3d;
+    use crate::board3d::{FOV_TAN, View3d};
     use pcbcraft_doc::Id;
     use pcbcraft_io::{MeshLayers, bench_project_600_parts, board_mesh};
 
@@ -319,7 +319,7 @@ mod tests {
     }
 
     fn prepare_like_raster<'a>(mesh: &'a BoardMesh, basis: &Basis) -> Scene<'a> {
-        let focal = TEST_SH as f64 / 2.0 / super::FOV_TAN;
+        let focal = TEST_SH as f64 / 2.0 / FOV_TAN;
         let (cx, cy) = (TEST_SW as f64 / 2.0, TEST_SH as f64 / 2.0);
         prepare(mesh, basis, TEST_SW, TEST_SH, focal, cx, cy, TEST_SS)
     }
@@ -387,7 +387,7 @@ mod tests {
             on_screen > 0 && on_screen <= bodies,
             "a centred frame still draws board bodies"
         );
-        let focal = TEST_SH as f64 / 2.0 / super::FOV_TAN;
+        let focal = TEST_SH as f64 / 2.0 / FOV_TAN;
         let off_frame = prepare(
             &mesh,
             &basis,

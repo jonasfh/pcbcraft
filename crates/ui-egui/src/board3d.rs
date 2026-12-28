@@ -695,7 +695,7 @@ fn picture_band_threads() -> Option<usize> {
 struct TabPictureFrame<'a> {
     project: &'a Project,
     selected: Option<pcbcraft_doc::Id>,
-    ss: u8,
+    ss: usize,
 }
 
 fn tab_picture_look(frame: &TabPictureFrame<'_>) -> raster::Look {
