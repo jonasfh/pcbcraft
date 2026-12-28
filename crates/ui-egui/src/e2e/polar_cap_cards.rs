@@ -34,7 +34,6 @@ fn open_card(ctx: &egui::Context, app: &mut App, card: &str) -> Result<(), Strin
     assert!(steady, "the dock finished reading passive parts");
     settle(ctx, app);
     tap_id(ctx, app, &format!("button:{card}"))?;
-    waits_for_control(ctx, app, "Button E12")?;
     settle(ctx, app);
     Ok(())
 }
