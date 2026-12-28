@@ -214,6 +214,12 @@ mod tests {
         let rows = cited_rows("rp2040", true);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].mpn, "RP2040");
+        let by_keyword = cited_rows("mcu", true);
+        assert_eq!(by_keyword.len(), 1);
+        assert_eq!(by_keyword[0].mpn, "RP2040");
+        let by_description = cited_rows("microcontroller", true);
+        assert_eq!(by_description.len(), 1);
+        assert_eq!(by_description[0].mpn, "RP2040");
         Ok(())
     }
 
