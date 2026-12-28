@@ -769,6 +769,7 @@ impl App {
         }
     }
     pub(super) fn canvas(&mut self, ui: &mut egui::Ui) {
+        self.dock_drag_clear_stale(ui.ctx());
         if self.tab == Tab::Schematic {
             self.page_switcher(ui);
         }
@@ -1079,6 +1080,17 @@ impl App {
         });
         self.refresh_placement_ghost(ghost_at);
         self.paint_placement_ghost(&painter, rect, camera);
+        if self.tab == Tab::Schematic && Self::dock_part_dnd_active(ui.ctx()) {
+            let dock_drag_world = response
+                .hover_pos()
+                .or_else(|| ui.input(|i| i.pointer.hover_pos()))
+                .filter(|p| rect.contains(*p) || response.dnd_hover_payload::<Value>().is_some())
+                .map(|p| camera.world(p, rect));
+            if let (Some(card), Some(pos)) = (self.dock.dragged_card(), dock_drag_world) {
+                let snapped = self.constrained(snap(pos));
+                self.paint_library_dock_drag_ghost(&painter, rect, camera, card, snapped);
+            }
+        }
         if let Some(pos) = cursor {
             let snapped = self.constrained(snap(pos));
             match &self.tool {
@@ -1809,6 +1821,15 @@ impl App {
                         .total_cmp(&b.position.distance(pos))
                 })
                 .map(|c| c.id)
+                .or_else(|| {
+                    use gestures::Hit;
+                    match self.wiring_hit(pos, zoom) {
+                        None => None,
+                        Some(Hit::WireSegment(id, _) | Hit::Node(id, _)) => Some(id),
+                        Some(Hit::NetLabel(id) | Hit::Junction(id) | Hit::Port(id)) => Some(id),
+                        Some(_) => None,
+                    }
+                })
         } else {
             if let Some(f) = self
                 .project
@@ -2604,12 +2625,14 @@ impl App {
         let at = |p: Point| camera.screen(c.position.offset(p.rotate(-c.rotation)), rect);
         let color = if let Some(kind) = self.compare_tint.get(&c.id).copied() {
             self.compare_kind_color(kind)
-        } else if selected || ghost {
+        } else if selected {
             self.accent()
+        } else if ghost {
+            self.ghost_tint()
         } else {
             sc.body
         };
-        let text_colour = if ghost { self.accent() } else { sc.text };
+        let text_colour = if ghost { self.ghost_tint() } else { sc.text };
         let stroke = Stroke::new(2.2, color);
         let is_connector = c.library_symbol.is_none() && c.kind == "connector";
         // Half extent of the body across the pin axis, in millimetres.
