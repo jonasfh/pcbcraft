@@ -207,6 +207,20 @@ fn read_sidecar_bytes(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|_| "The STEP sidecar could not be read.".to_string())
 }
 
+/// Read a companion project file from disk with the same size limit as model loading.
+pub fn read_companion_project_file(path: &str) -> Result<Vec<u8>, String> {
+    let path = Path::new(path);
+    let meta = std::fs::metadata(path)
+        .map_err(|_| "The companion project file could not be read.".to_string())?;
+    if meta.len() > crate::model_load::MAX_MODEL_BYTES as u64 {
+        return Err(format!(
+            "The companion project file is over the {} MB limit.",
+            crate::model_load::MAX_MODEL_BYTES / (1024 * 1024)
+        ));
+    }
+    std::fs::read(path).map_err(|_| "The companion project file could not be read.".to_string())
+}
+
 /// Default STEP filenames beside a companion project when the stub has no `step_sidecar`.
 pub fn companion_default_step_sidecar_paths(project_path: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -420,7 +434,7 @@ pub fn write_footprint_body(
                     .as_deref()
                     .or(stub.step_sha256.as_deref())
                     .map(|baseline| old_step_hash != baseline)
-                    .unwrap_or(false);
+                    .unwrap_or_else(|| old_step.as_slice() != step_text.as_bytes());
                 if step_edited_in_cad {
                     return Err(
                         "This folder already has a companion CAD project with an edited STEP sidecar. \
@@ -521,8 +535,7 @@ pub fn restamp_companion_integrity(
     project_path: &str,
     pcbcraft_export_step_hash: Option<&str>,
 ) -> Result<(), String> {
-    let bytes = std::fs::read(project_path)
-        .map_err(|_| "The companion project file could not be read.".to_string())?;
+    let bytes = read_companion_project_file(project_path)?;
     if !is_companion_interop_stub(&bytes) {
         return Err("The file is not a companion CAD project stub.".into());
     }
@@ -847,7 +860,7 @@ mod tests {
             .get_mut("metadata")
             .and_then(|m| m.get_mut(COMPANION_METADATA_KEY))
             .and_then(Value::as_object_mut)
-            .map(|meta| meta.insert("body_id".into(), Value::String("edited".into())));
+            .map(|meta| meta.insert("cad_part".into(), Value::String("edited".into())));
         let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
         std::fs::write(&project, &out).map_err(|e| e.to_string())?;
         match write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0) {

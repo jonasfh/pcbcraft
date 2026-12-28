@@ -358,7 +358,6 @@ impl App {
             bound_path.clone()
         } else {
             ui.data_mut(|d| d.get_temp::<String>(key))
-                .filter(|cached| cached == &bound_path)
                 .unwrap_or_else(|| bound_path.clone())
         };
         card(

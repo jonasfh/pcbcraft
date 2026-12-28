@@ -936,7 +936,7 @@ struct LibraryFile {
 /// `library.footprint.set_model` stores; `library.import_online` shares it.
 ///
 /// # Rules
-/// - The path is 1 to 1024 bytes; offsets and rotations are finite and at most 100000 in size; scales are positive.
+/// - The path is 1 to 1024 bytes; offsets and rotations are finite and at most 100000 in size; scales are non-zero.
 /// # Do not
 /// - Touch the project; this only builds the value.
 pub(super) fn build_model(a: &ModelParams) -> Result<pcbcraft_library::Model3D, Error> {
@@ -1565,7 +1565,7 @@ pub(super) fn run(
         }
         "library.footprint.reimport_companion_cad" => {
             let a: Name = parse(params)?;
-            let path = p
+            let stored_path = p
                 .library
                 .footprints
                 .iter()
@@ -1577,7 +1577,8 @@ pub(super) fn run(
                 .ok_or_else(|| Error::Invalid("this footprint has no companion CAD model".into()))?
                 .path
                 .clone();
-            let bytes = std::fs::read(&path).map_err(|_| {
+            let path = pcbcraft_io::resolve_model_path(p, &stored_path, None, None);
+            let bytes = pcbcraft_io::read_companion_project_file(&path).map_err(|_| {
                 Error::Invalid("the companion project file could not be read".into())
             })?;
             if pcbcraft_io::is_companion_interop_stub(&bytes) {
@@ -1605,7 +1606,7 @@ pub(super) fn run(
             {
                 m.embedded.clear();
             }
-            Ok(json!({"name": a.name, "path": path, "reload": true}))
+            Ok(json!({"name": a.name, "path": stored_path, "reload": true}))
         }
         "library.companion.open_project" => {
             let a: CompanionOpenParams = parse(params)?;
