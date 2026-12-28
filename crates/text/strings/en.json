@@ -5271,6 +5271,7 @@
   "laser.output.tip": "Files that make the board on a galvo fiber laser",
   "laser.machine": "Laser",
   "laser.machine.tip": "The laser the files are written for",
+  "laser.machine.missing": "This laser is not on the design. Pick it again or add it from the library.",
   "laser.isolation": "Isolation width",
   "laser.isolation.tip": "Width of copper removed around every conductor",
   "laser.clearing": "Copper removal",

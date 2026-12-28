@@ -5299,6 +5299,7 @@ laser.output = Laser à fibre
 laser.output.tip = Fichiers pour fabriquer la carte avec un laser à fibre galvo
 laser.machine = Laser
 laser.machine.tip = Le laser pour lequel les fichiers sont écrits
+laser.machine.missing = Ce laser n’est pas dans la conception. Choisissez-le à nouveau ou ajoutez-le depuis la bibliothèque.
 laser.isolation = Largeur d’isolation
 laser.isolation.tip = Largeur de cuivre retirée autour de chaque conducteur
 laser.clearing = Retrait du cuivre

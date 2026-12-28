@@ -5370,6 +5370,7 @@ laser.output = Láser de fibra
 laser.output.tip = Archivos para fabricar la placa con un láser de fibra galvo
 laser.machine = Láser
 laser.machine.tip = El láser para el que se escriben los archivos
+laser.machine.missing = Este láser no está en el diseño. Vuelva a elegirlo o añádalo desde la biblioteca.
 laser.isolation = Ancho de aislamiento
 laser.isolation.tip = Ancho de cobre retirado alrededor de cada conductor
 laser.clearing = Retirada de cobre

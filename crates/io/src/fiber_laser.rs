@@ -753,9 +753,15 @@ fn notes(
     setups: &[Setup],
     checks: &[String],
     not_done: &[String],
+    two_sided: bool,
 ) -> String {
+    let stock = if two_sided {
+        "Put the stock on pins through the alignment holes and keep it there until the outline is cut."
+    } else {
+        "Keep the stock fixed on the bed until drilling and the outline are done; this job has no alignment holes."
+    };
     let mut out = format!(
-        "Laser job for {}\nMachine: {}\nBlank copper: {} oz. Settings proven on one copper weight do not carry over to another.\nIsolation width: {} mm, {}.\n\n{}\n\nOpen laser-job.lcproj. Each page is one setup; run the pages and their layers in order.\nThe DXF files carry the same geometry with one layer per operation.\nAll sizes are true size in millimetres. Bottom pages are mirrored: turn the board over left to right.\nPut the stock on pins through the alignment holes and keep it there until the outline is cut.\n",
+        "Laser job for {}\nMachine: {}\nBlank copper: {} oz. Settings proven on one copper weight do not carry over to another.\nIsolation width: {} mm, {}.\n\n{}\n\nOpen laser-job.lcproj. Each page is one setup; run the pages and their layers in order.\nThe DXF files carry the same geometry with one layer per operation.\nAll sizes are true size in millimetres. Bottom pages are mirrored: turn the board over left to right.\n{stock}\n",
         p.name,
         machine.name,
         options.copper_oz,
@@ -1115,7 +1121,7 @@ pub fn fiber_laser_package(
     ));
     files.push((
         "laser-notes.txt".to_string(),
-        notes(p, machine, options, &setups, &checks, &not_done),
+        notes(p, machine, options, &setups, &checks, &not_done, two_sided),
     ));
     Ok(FiberLaserPackage {
         files,
@@ -1328,9 +1334,53 @@ mod tests {
             ..Default::default()
         };
         let package = fiber_laser_package(&two_sided(), &machine()?, &options)?;
-        let text = file(&package, "laser-job.lcproj")?;
-        assert!(text.contains("isolation-cut"));
-        assert!(!text.contains("copper-rubout"));
+        let pages = pages(&package)?;
+        let top = pages
+            .iter()
+            .find(|page| {
+                page["name"]
+                    .as_str()
+                    .is_some_and(|name| name.contains("Top copper"))
+            })
+            .ok_or("no top copper page")?;
+        let layers = top["doc"]["layers"]
+            .as_array()
+            .ok_or("top copper page has no layers")?;
+        let mut has_isolation = false;
+        for layer in layers {
+            let name = layer["name"]
+                .as_str()
+                .ok_or_else(|| format!("layer has no name: {layer}"))?;
+            if name.starts_with("copper-rubout") {
+                return Err(format!(
+                    "isolation-only export must not include a copper rubout layer ({name})"
+                ));
+            }
+            has_isolation |= name.starts_with("isolation-cut");
+        }
+        if has_isolation {
+            Ok(())
+        } else {
+            Err("top copper page has no isolation-cut layer".into())
+        }
+    }
+
+    #[test]
+    fn one_sided_copper_omits_alignment_pin_instructions() -> Result<(), String> {
+        let package = fiber_laser_package(
+            &laser_job_two_pad_one_track_project(),
+            &machine()?,
+            &FiberLaserOptions::default(),
+        )?;
+        let notes = file(&package, "laser-notes.txt")?;
+        if notes.contains("alignment holes") {
+            return Err(
+                "single-sided copper must not tell the operator to use alignment holes".into(),
+            );
+        }
+        if package.steps.iter().any(|step| step == "align-holes") {
+            return Err("single-sided copper must not include an alignment setup".into());
+        }
         Ok(())
     }
 

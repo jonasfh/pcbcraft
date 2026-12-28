@@ -5299,6 +5299,7 @@ laser.output = Faserlaser
 laser.output.tip = Dateien, mit denen ein Galvo-Faserlaser die Platine herstellt
 laser.machine = Laser
 laser.machine.tip = Laser, für den die Dateien geschrieben werden
+laser.machine.missing = Dieser Laser ist nicht im Entwurf. Erneut wählen oder aus der Bibliothek hinzufügen.
 laser.isolation = Isolationsbreite
 laser.isolation.tip = Breite des um jeden Leiter entfernten Kupfers
 laser.clearing = Kupferabtrag
