@@ -120,6 +120,27 @@ impl App {
         }
     }
 
+    /// Selected part whose pin meets a drawn wire end, if any.
+    fn selection_at_wire_end(&self, wire_id: Id) -> Option<Id> {
+        let sheet = self.sheet_view();
+        let wire = sheet.drawn_wires.iter().find(|w| w.id == wire_id)?;
+        let ends = [wire.points.first().copied(), wire.points.last().copied()];
+        for id in self.selection() {
+            let comp = sheet.component(id)?;
+            for pin in &comp.pins {
+                let at = sheet.pin_position(&PinRef {
+                    component: id,
+                    pin: pin.number.clone(),
+                    unit: None,
+                })?;
+                if ends.iter().flatten().any(|end| end.distance(at) < 0.05) {
+                    return Some(id);
+                }
+            }
+        }
+        None
+    }
+
     /// Resolve a gesture on a hit for the active tool.
     fn resolved(&self, hit: &Hit, held: Held, gesture: Gesture) -> ClickAction {
         let action = tm::resolve(
@@ -139,6 +160,11 @@ impl App {
                 ClickAction::MovePart
             }
             (ClickAction::StartRoute, Hit::Pad(id, _)) if ids.contains(id) => ClickAction::MovePart,
+            (ClickAction::MoveSegment, Hit::WireSegment(id, _) | Hit::Node(id, _))
+                if self.selection_at_wire_end(*id).is_some() =>
+            {
+                ClickAction::MovePart
+            }
             _ => action,
         }
     }
@@ -572,6 +598,14 @@ impl App {
                 self.begin_part_drag(*hit_id, pos, zoom);
                 if let Some((_, at)) = self.drag {
                     press.origin = at;
+                }
+            }
+            (ClickAction::MovePart, Hit::WireSegment(id, _) | Hit::Node(id, _)) => {
+                if let Some(hit_id) = self.selection_at_wire_end(*id) {
+                    self.begin_part_drag(hit_id, pos, zoom);
+                    if let Some((_, at)) = self.drag {
+                        press.origin = at;
+                    }
                 }
             }
             (ClickAction::MovePart, Hit::NetLabel(id)) => {
