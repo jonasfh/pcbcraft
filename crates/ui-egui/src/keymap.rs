@@ -940,6 +940,9 @@ fn contexts_overlap(a: ShortcutContext, b: ShortcutContext) -> bool {
     if a == b {
         return true;
     }
+    if a == ShortcutContext::CommandPalette || b == ShortcutContext::CommandPalette {
+        return false;
+    }
     if a == ShortcutContext::Anywhere || b == ShortcutContext::Anywhere {
         return true;
     }

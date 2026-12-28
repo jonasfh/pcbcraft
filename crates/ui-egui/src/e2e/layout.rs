@@ -333,10 +333,6 @@ const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Shortcuts dialog: \"Wire tool: click two pins to c\" ends at 356",
     "Shortcuts dialog: \"Zoom the view so the whole des\" ends at 345",
     "Shortcuts dialog: \"Zoom the view to the current s\" ends at 344",
-    "Command palette: \"# of # commands match; click o\" spills",
-    "Command palette: \"PARAMETERS\" ends at 381",
-    "Command palette: \"design.summary   A short summa\" ends at 468",
-    "Command palette: \"kind (one of resistor or capac\" ends at 323",
     "Compare dialog: \"Legend: green tint means added\" ends at 340",
     "Compare dialog: \"Stop comparing\" ends at 359",
     "Rules and checks dialog: \"Show\" ends at 346",
@@ -847,18 +843,20 @@ fn a_latin_net_name_inside_a_pseudo_rtl_sentence_stays_in_order() -> Result<(), 
 }
 
 fn layout_key(ctx: &egui::Context, app: &mut App, key: egui::Key) {
-    frame(
-        ctx,
-        app,
-        vec![egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        egui::Modifiers::NONE,
-    );
+    for pressed in [true, false] {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+    }
 }
 
 fn walk_keyboard_cursor_to(
