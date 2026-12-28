@@ -236,7 +236,7 @@ pub fn backends(config: &UserConfig, base: &str) -> (DesktopCloud, CollabCraft) 
 
 #[cfg(test)]
 mod tests {
-    use pcbcraft_ui_egui::cloud::service_url_from;
+    use pcbcraft_ui_egui::cloud::{Event, Job, service_url_from};
 
     /// `service_url_from_env` delegates here; the desktop worker and UI badge share one order.
     #[test]
