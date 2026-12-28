@@ -22,6 +22,46 @@ fn two_parts(app: &App) -> Result<(Id, Id), String> {
 }
 
 #[test]
+fn a_newcomer_reads_the_part_kind_and_copies_one_object() -> Result<(), String> {
+    let mut app = sample();
+    app.tab = Tab::Schematic;
+    app.tool_call(
+        "pad.add",
+        json!({"shape":"circle","width":1.6,"position":{"x":10.0,"y":10.0}}),
+    );
+    let part = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.kind == "test_point")
+        .map(|c| c.id)
+        .ok_or_else(|| app.message.clone())?;
+    app.select(Some(part));
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "Test point")?,
+        "Properties names the kind"
+    );
+    let shown = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        shown.shapes.iter().all(|shape| !matches!(
+            &shape.shape,
+            egui::Shape::Text(text) if text.galley.text() == "test_point"
+        )),
+        "the internal identifier is not shown"
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Copy],
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(app.message, "Copied 1 object");
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_copies_a_corner_of_the_board() -> Result<(), String> {
     let mut app = sample();
     app.tab = Tab::Schematic;
@@ -47,6 +87,7 @@ fn a_newcomer_copies_a_corner_of_the_board() -> Result<(), String> {
         vec![egui::Event::Copy],
         egui::Modifiers::NONE,
     );
+    assert_eq!(app.message, "Copied 2 objects");
     let text = app.edit.clip.clone().ok_or("Ctrl+C should copy text")?;
     frame(
         &ctx,
@@ -242,7 +283,7 @@ fn a_newcomer_runs_track_cleanup_from_the_menu() -> Result<(), String> {
     app.tab = Tab::Pcb;
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Edit")?;
+    tap_strip(&ctx, &mut app, "button:More")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, "Clean up tracks")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -386,10 +427,10 @@ fn array_dialog_bounds_match_the_engine() -> Result<(), String> {
     Ok(())
 }
 
-/// A newcomer who has never seen the app learns to line up two parts and
-/// make a row of them, using only the Edit menu.
+/// A newcomer who has never seen the app learns to line up two parts from the
+/// canvas menu after selecting them.
 #[test]
-fn a_newcomer_aligns_two_parts_from_the_edit_menu() -> Result<(), String> {
+fn a_newcomer_aligns_two_parts_from_the_canvas_menu() -> Result<(), String> {
     let (mut app, ids) = four_board_parts()?;
     let ctx = egui::Context::default();
 
@@ -405,11 +446,9 @@ fn a_newcomer_aligns_two_parts_from_the_edit_menu() -> Result<(), String> {
         "the box picks both parts"
     );
 
-    // They open the Edit menu and look for the alignment tools.
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Edit")?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Align and distribute")?;
+    let mid = pcb_screen(&app, app.bounds_of(first).ok_or("first part has no box")?.0);
+    super::board::right_click(&ctx, &mut app, mid);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, "Align top")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -432,12 +471,12 @@ fn a_newcomer_aligns_two_parts_from_the_edit_menu() -> Result<(), String> {
     );
 
     // The newcomer wants to make a row of copies, so they select one part
-    // and open the array dialog from the menu.
+    // and open the array dialog from the Layout tool bar More menu.
     app.set_selection(vec![first]);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Edit")?;
+    tap_strip(&ctx, &mut app, "button:More")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Array...")?;
+    authoring::tests::tap(&ctx, &mut app, "Array…")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
 
     // The dialog is open; the newcomer clicks "Make array".
