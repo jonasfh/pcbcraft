@@ -939,7 +939,7 @@ fn a_newcomer_cuts_a_notch_at_the_board_edge_and_sees_it_in_3d() -> Result<(), S
 fn mark_pixels(app: &App) -> Result<usize, String> {
     let picture = app
         .view3d
-        .still_picture(400, 400)
+        .still_picture(&app.project, 400, 400)
         .ok_or("the 3D view has no board")?;
     Ok(picture
         .pixels

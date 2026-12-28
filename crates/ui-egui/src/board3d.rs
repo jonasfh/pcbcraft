@@ -339,16 +339,27 @@ impl View3d {
         }
         best
     }
-    /// The picture the view would rest on at this size, for tests that read colours.
+    /// The picture at one sample per pixel, for tests that read colours from the open project.
     #[cfg(test)]
-    pub(crate) fn still_picture(&self, w: usize, h: usize) -> Option<egui::ColorImage> {
-        self.tab_picture_frame(
-            &Project::default(),
+    pub(crate) fn still_picture(
+        &self,
+        project: &Project,
+        w: usize,
+        h: usize,
+    ) -> Option<egui::ColorImage> {
+        let (_, mesh) = self.mesh.as_ref()?;
+        Some(render_tab_picture(
+            mesh,
+            &self.basis(),
             w,
             h,
-            picture_band_threads_from_env(None),
-            None,
-        )
+            &TabPictureFrame {
+                project,
+                selected: None,
+                ss: 1,
+            },
+            picture_band_threads_for_colour_tests(),
+        ))
     }
 
     /// Raster step shared with [`picture`], for tests that must match the tab.
@@ -358,23 +369,19 @@ impl View3d {
         project: &Project,
         w: usize,
         h: usize,
-        band_threads: Option<usize>,
         probe: Option<raster::ParallelRenderProbeSlot>,
     ) -> Option<egui::ColorImage> {
         let (_, mesh) = self.mesh.as_ref()?;
-        Some(draw_tab_picture_frame(
-            mesh,
-            &self.basis(),
-            w,
-            h,
-            &TabPictureFrame {
-                project,
-                selected: None,
-                ss: 2,
-            },
-            band_threads,
-            probe,
-        ))
+        let frame = TabPictureFrame {
+            project,
+            selected: None,
+            ss: 2,
+        };
+        Some(if let Some(probe) = probe {
+            render_tab_picture_probed(mesh, &self.basis(), w, h, &frame, probe)
+        } else {
+            render_tab_picture(mesh, &self.basis(), w, h, &frame, picture_band_threads())
+        })
     }
     /// Why the mesh could not be built, if it could not.
     pub(crate) fn build_error(&self) -> Option<String> {
@@ -637,20 +644,41 @@ struct TabPictureFrame<'a> {
 }
 
 fn tab_picture_look(frame: &TabPictureFrame<'_>) -> raster::Look {
-    let gold = {
-        let f = frame.project.board.finish.to_ascii_uppercase();
-        f.contains("ENIG") || f.contains("GOLD")
-    };
+    let (gold, mask, silk) = project_picture_colours(frame.project);
     raster::Look {
         gold,
         selected: frame.selected,
         ss: frame.ss,
-        mask: project_colour(frame.project, "mask_colour", raster::MASK_SRGB),
-        silk: project_colour(frame.project, "silk_colour", raster::SILK_SRGB),
+        mask,
+        silk,
     }
 }
 
-/// Software render for one tab frame; [`picture`] and unit tests call this.
+/// Gold plating plus mask and silk colours used in the tab picture cache key.
+fn project_picture_colours(project: &Project) -> (bool, [u8; 3], [u8; 3]) {
+    let gold = {
+        let f = project.board.finish.to_ascii_uppercase();
+        f.contains("ENIG") || f.contains("GOLD")
+    };
+    (
+        gold,
+        project_colour(project, "mask_colour", raster::MASK_SRGB),
+        project_colour(project, "silk_colour", raster::SILK_SRGB),
+    )
+}
+
+/// Thread cap for colour tests; ignores the process environment.
+#[cfg(test)]
+fn picture_band_threads_for_colour_tests() -> Option<usize> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        return picture_band_threads_from_env(None);
+    }
+    #[cfg(target_arch = "wasm32")]
+    None
+}
+
+/// Software render for one tab frame with an explicit worker cap.
 fn draw_tab_picture_frame(
     mesh: &BoardMesh,
     basis: &Basis,
@@ -658,16 +686,43 @@ fn draw_tab_picture_frame(
     h: usize,
     frame: &TabPictureFrame<'_>,
     band_threads: Option<usize>,
-    probe: Option<raster::ParallelRenderProbeSlot>,
+) -> egui::ColorImage {
+    let look = tab_picture_look(frame);
+    raster::render(mesh, basis, w, h, &look, band_threads)
+}
+
+/// Same raster step as [`picture`]; tests call the probed variant.
+fn render_tab_picture(
+    mesh: &BoardMesh,
+    basis: &Basis,
+    w: usize,
+    h: usize,
+    frame: &TabPictureFrame<'_>,
+    band_threads: Option<usize>,
+) -> egui::ColorImage {
+    draw_tab_picture_frame(mesh, basis, w, h, frame, band_threads)
+}
+
+/// Records parallelism hooks for one tab frame render.
+#[cfg(test)]
+fn render_tab_picture_probed(
+    mesh: &BoardMesh,
+    basis: &Basis,
+    w: usize,
+    h: usize,
+    frame: &TabPictureFrame<'_>,
+    probe: raster::ParallelRenderProbeSlot,
 ) -> egui::ColorImage {
     let look = tab_picture_look(frame);
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(probe) = probe {
-        return raster::render_probed(mesh, basis, w, h, &look, band_threads, probe);
+    {
+        return raster::render_probed(mesh, basis, w, h, &look, picture_band_threads(), probe);
     }
     #[cfg(target_arch = "wasm32")]
-    let _ = probe;
-    raster::render(mesh, basis, w, h, &look, band_threads)
+    {
+        let _ = probe;
+        return raster::render(mesh, basis, w, h, &look, None);
+    }
 }
 
 /// Render the mesh for the current camera, reusing the last picture while
@@ -698,12 +753,7 @@ fn picture(
     if size[0] < 8 || size[1] < 8 {
         return None;
     }
-    let gold = {
-        let f = env.project.board.finish.to_ascii_uppercase();
-        f.contains("ENIG") || f.contains("GOLD")
-    };
-    let mask = project_colour(env.project, "mask_colour", raster::MASK_SRGB);
-    let silk = project_colour(env.project, "silk_colour", raster::SILK_SRGB);
+    let (gold, mask, silk) = project_picture_colours(env.project);
     let key = FrameKey {
         revision,
         model_gen: view.model_gen,
@@ -729,7 +779,7 @@ fn picture(
         return Some(tex.id());
     }
     let (_, mesh) = view.mesh.as_ref()?;
-    let image = draw_tab_picture_frame(
+    let image = render_tab_picture(
         mesh,
         &view.basis(),
         size[0],
@@ -740,7 +790,6 @@ fn picture(
             ss: key.ss,
         },
         picture_band_threads(),
-        None,
     );
     let tex = match view.frame.take() {
         Some(Held(_, mut tex)) => {
@@ -1116,7 +1165,7 @@ mod tests {
                 mesh: Some((1, mesh)),
                 ..View3d::default()
             };
-            let _ = view.tab_picture_frame(&project, w, h, band_threads, Some(probe.clone()));
+            let _ = view.tab_picture_frame(&project, w, h, Some(probe.clone()));
             let snap = probe.snapshot()?;
             assert!(
                 expected_bands > 1,
