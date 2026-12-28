@@ -3119,6 +3119,12 @@ impl App {
             }
         }
         let label_gap = edge_gap_px(camera.zoom);
+        let mut footprint_screen_boxes: HashMap<Id, (Vec<Pos2>, Vec<Pos2>)> = HashMap::new();
+        for f in p.board.footprints.iter().filter(|f| self.part_shown(f)) {
+            if let Some(boxes) = Self::footprint_boxes(f, rect, camera) {
+                footprint_screen_boxes.insert(f.id, boxes);
+            }
+        }
         let mut label_work: Vec<board_labels::PartLabelDraft> = Vec::new();
         for f in p
             .board
@@ -3129,11 +3135,10 @@ impl App {
             let Some(c) = p.component(f.component) else {
                 continue;
             };
-            let boxes = Self::footprint_boxes(f, rect, camera);
+            let boxes = footprint_screen_boxes.get(&f.id);
             let (ref_natural, val_natural) =
-                board_part_label_anchors(f, p, boxes.as_ref(), camera, rect, label_gap);
+                board_part_label_anchors(f, p, boxes, camera, rect, label_gap);
             let own_body = boxes
-                .as_ref()
                 .map(courtyard_screen_bounds)
                 .unwrap_or(Rect::NOTHING);
             label_work.push(board_labels::PartLabelDraft {
@@ -3165,8 +3170,8 @@ impl App {
             .iter()
             .filter(|f| self.part_shown(f))
             .filter_map(|f| {
-                let boxes = Self::footprint_boxes(f, rect, camera)?;
-                let courtyard = courtyard_screen_bounds(&boxes);
+                let boxes = footprint_screen_boxes.get(&f.id)?;
+                let courtyard = courtyard_screen_bounds(boxes);
                 Some(board_labels::NeighbourBody {
                     footprint_id: f.id,
                     mount_side: self.mount_layer(f),

@@ -16,6 +16,9 @@
 //!
 //! # Limits
 //! - Neighbour avoidance uses pad courtyards and measured labels, not library silk or board text.
+//! - Pad checks use a fixed-size spatial grid; neighbour courtyards are still scanned linearly.
+use std::collections::HashMap;
+
 use egui::{Align2, Pos2, Rect, Vec2};
 use pcbcraft_doc::{Id, Layer};
 
@@ -89,15 +92,60 @@ fn pad_blocks(pad_mount: Layer, pad: PadObstacle, label_side: Layer, candidate: 
     pad.through || pad_mount == label_side
 }
 
-fn overlaps_pads(
-    footprint_pads: &[(Id, Layer, Vec<PadObstacle>)],
-    draft: &PartLabelDraft,
-    candidate: Rect,
-) -> bool {
-    footprint_pads.iter().any(|(fid, mount, pads)| {
-        pads.iter()
-            .any(|pad| pad_blocks(*mount, *pad, draft.mount_side, candidate))
-    })
+/// Uniform grid over pad rects so obstacle checks skip distant footprints.
+const PAD_GRID_CELL_PX: f32 = 96.0;
+
+struct PadSpatialIndex<'a> {
+    footprint_pads: &'a [(Id, Layer, Vec<PadObstacle>)],
+    buckets: HashMap<(i32, i32), Vec<(usize, usize)>>,
+}
+
+impl<'a> PadSpatialIndex<'a> {
+    fn new(footprint_pads: &'a [(Id, Layer, Vec<PadObstacle>)]) -> Self {
+        let mut buckets: HashMap<(i32, i32), Vec<(usize, usize)>> = HashMap::new();
+        let inv = 1.0 / PAD_GRID_CELL_PX;
+        for (fi, (_, _, pads)) in footprint_pads.iter().enumerate() {
+            for (pi, pad) in pads.iter().enumerate() {
+                let r = pad.rect;
+                let x0 = (r.min.x * inv).floor() as i32;
+                let x1 = (r.max.x * inv).floor() as i32;
+                let y0 = (r.min.y * inv).floor() as i32;
+                let y1 = (r.max.y * inv).floor() as i32;
+                for cx in x0..=x1 {
+                    for cy in y0..=y1 {
+                        buckets.entry((cx, cy)).or_default().push((fi, pi));
+                    }
+                }
+            }
+        }
+        PadSpatialIndex {
+            footprint_pads,
+            buckets,
+        }
+    }
+
+    fn any_block(&self, draft: &PartLabelDraft, candidate: Rect) -> bool {
+        let inv = 1.0 / PAD_GRID_CELL_PX;
+        let x0 = (candidate.min.x * inv).floor() as i32;
+        let x1 = (candidate.max.x * inv).floor() as i32;
+        let y0 = (candidate.min.y * inv).floor() as i32;
+        let y1 = (candidate.max.y * inv).floor() as i32;
+        for cx in x0..=x1 {
+            for cy in y0..=y1 {
+                let Some(list) = self.buckets.get(&(cx, cy)) else {
+                    continue;
+                };
+                for &(fi, pi) in list {
+                    let (_, mount, pads) = &self.footprint_pads[fi];
+                    let pad = pads[pi];
+                    if pad_blocks(*mount, pad, draft.mount_side, candidate) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
 }
 
 fn overlaps_neighbour_bodies(
@@ -126,13 +174,13 @@ fn overlaps_same_side(blocked: &[(Layer, Rect)], side: Layer, candidate: Rect) -
 
 fn slot_clear(
     draft: &PartLabelDraft,
-    footprint_pads: &[(Id, Layer, Vec<PadObstacle>)],
+    pad_index: &PadSpatialIndex<'_>,
     neighbour_bodies: &[NeighbourBody],
     blocked: &[(Layer, Rect)],
     rect: Rect,
 ) -> bool {
     !overlaps_same_side(blocked, draft.mount_side, rect)
-        && !overlaps_pads(footprint_pads, draft, rect)
+        && !pad_index.any_block(draft, rect)
         && !overlaps_neighbour_bodies(neighbour_bodies, draft, rect)
         && !overlaps_own_body(draft, rect)
 }
@@ -198,6 +246,7 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
     neighbour_bodies: &[NeighbourBody],
     measure: &mut M,
 ) -> Vec<PartLabelPlan> {
+    let pad_index = PadSpatialIndex::new(footprint_pads);
     let mut blocked: Vec<(Layer, Rect)> = Vec::new();
     let mut references: Vec<Option<LabelSlot>> = Vec::with_capacity(drafts.len());
 
@@ -206,7 +255,7 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
         for at in reference_candidates(draft, measure) {
             let slot = ref_slot(at);
             let rect = measure(&draft.reference, slot, TextRole::BoardReference);
-            if slot_clear(draft, footprint_pads, neighbour_bodies, &blocked, rect) {
+            if slot_clear(draft, &pad_index, neighbour_bodies, &blocked, rect) {
                 reference = Some(slot);
                 blocked.push((draft.mount_side, rect));
                 break;
@@ -222,7 +271,7 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
             for at in value_candidates(draft, measure) {
                 let slot = val_slot(at);
                 let rect = measure(&draft.value, slot, TextRole::BoardValue);
-                if slot_clear(draft, footprint_pads, neighbour_bodies, &blocked, rect) {
+                if slot_clear(draft, &pad_index, neighbour_bodies, &blocked, rect) {
                     value = Some(slot);
                     blocked.push((draft.mount_side, rect));
                     break;

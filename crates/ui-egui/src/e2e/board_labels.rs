@@ -336,17 +336,9 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
     app.change_tab(Tab::Pcb);
     app.refresh();
     let main_at = Point::new(22.0, 20.0);
-    let block_at = main_at;
-    let blocker_at = Point::new(22.0, 12.0);
-    app.run(
-        "component.add",
-        json!({
-            "kind": "resistor",
-            "reference": "R_BLOCK",
-            "value": "1R",
-            "position": {"x": block_at.x, "y": block_at.y},
-        }),
-    );
+    // The blocker sits south-east so its courtyard overlaps R_MAIN's reference band, but pan can
+    // leave it off the canvas while R_MAIN stays in view.
+    let block_at = Point::new(28.0, 32.0);
     app.run(
         "component.add",
         json!({
@@ -360,15 +352,14 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
         "component.add",
         json!({
             "kind": "resistor",
-            "reference": "R_UP",
-            "value": "3R",
-            "position": {"x": blocker_at.x, "y": blocker_at.y},
+            "reference": "R_BLOCK",
+            "value": "1R",
+            "position": {"x": block_at.x, "y": block_at.y},
         }),
     );
     app.run("board.sync", json!({}));
-    move_one_footprint(&mut app, "R_BLOCK", block_at)?;
     move_one_footprint(&mut app, "R_MAIN", main_at)?;
-    move_one_footprint(&mut app, "R_UP", blocker_at)?;
+    move_one_footprint(&mut app, "R_BLOCK", block_at)?;
     settle_board_shell(&ctx, &mut app);
     let main_fp = app
         .project
@@ -384,9 +375,13 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
         .clone();
     let zoom = 16.0_f32;
     let near_center = main_at;
-    let panned_center = Point::new(22.0, 30.0);
+    let panned_center = Point::new(22.0, 48.0);
     let near = board_output(&mut app, &ctx, zoom, near_center);
     let near_offset = reference_offset_from_footprint(&app, &near, &main_fp, "R_MAIN")?;
+    assert!(
+        board_text_rect(&app, &near, "R_BLOCK").is_some(),
+        "the blocker must paint before pan so its obstacles affect layout"
+    );
     let solo = {
         let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
         let mut solo_app = App::create(shared, Preferences::default(), None, None);
@@ -409,11 +404,19 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
     };
     assert!(
         (near_offset.x - solo.x).abs() > 0.5 || (near_offset.y - solo.y).abs() > 0.5,
-        "neighbours must displace R_MAIN before pan: solo {:?} stacked {:?}",
+        "the blocker must displace R_MAIN before pan: solo {:?} stacked {:?}",
         solo,
         near_offset
     );
     let panned = board_output(&mut app, &ctx, zoom, panned_center);
+    assert!(
+        board_text_rect(&app, &panned, "R_MAIN").is_some(),
+        "R_MAIN must stay on the canvas after pan"
+    );
+    assert!(
+        board_text_rect(&app, &panned, "R_BLOCK").is_none(),
+        "the blocker must leave the canvas after pan so viewport obstacle culling would change layout"
+    );
     let panned_offset = reference_offset_from_footprint(&app, &panned, &main_fp, "R_MAIN")?;
     assert!(
         (near_offset.x - panned_offset.x).abs() < 0.5
