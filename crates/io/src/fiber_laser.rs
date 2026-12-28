@@ -1243,7 +1243,7 @@ mod tests {
                 ..front
             });
         }
-        for (id, at) in [(501, Point::new(3.0, 3.0)), (502, Point::new(5.0, 7.5))] {
+        for (id, at) in [(501, Point::new(8.0, 3.0)), (502, Point::new(5.0, 7.5))] {
             p.board.vias.push(Via {
                 id,
                 net: 401,
