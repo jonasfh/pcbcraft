@@ -1542,7 +1542,9 @@ mod tests {
         const BOARD_CENTRE_X: f64 = 10.0;
         // Front pad at board x = 5; back track starts at board x = 3 on a 20 mm wide board.
         const EPS: f64 = 0.05;
-        let expect_top = half + (5.0 - BOARD_CENTRE_X);
+        const PAD_RADIUS: f64 = 0.8;
+        let isolation = FiberLaserOptions::default().isolation_width_mm;
+        let expect_top = half + (5.0 - PAD_RADIUS - isolation - BOARD_CENTRE_X);
         let expect_bottom = half - (3.0 - BOARD_CENTRE_X);
         if (top_min - expect_top).abs() > EPS {
             return Err(format!(
@@ -1593,9 +1595,9 @@ mod tests {
         let package = fiber_laser_package(&mounted, &riveting()?, &FiberLaserOptions::default())?;
         let notes = file(&package, "laser-notes.txt")?;
         assert!(notes.contains("rivet M0.9x2.5, hole 0.95 mm"));
-        assert!(notes.contains("1. (3, 3), pad 1.2 mm"));
+        assert!(notes.contains("1. (8, 3), pad 1.2 mm"));
         let checks = package.checks.join("\n");
-        assert!(checks.contains("Via 1 at (3, 3): the 1.5 mm rivet head overhangs"));
+        assert!(checks.contains("Via 1 at (8, 3): the 1.5 mm rivet head overhangs"));
         assert!(checks.contains("Via 2 at (5, 7.5): the via is in a surface pad"));
         assert_ne!(
             file(&plain, "laser-job.lcproj")?,

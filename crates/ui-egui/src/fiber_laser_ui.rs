@@ -14,10 +14,8 @@
 //! # Do not
 //! - Talk to a machine from here.
 use crate::App;
-use crate::a11y::Named;
 use crate::ui_kit::button::{Size, secondary_button};
 use crate::ui_kit::number_field::{NumberSpec, number_field};
-use crate::ui_kit::section::section;
 use crate::ui_kit::select::select;
 use pcbcraft_doc::{LaserOperation, MachineProfile, ViaRivet};
 use pcbcraft_io::{FIBER_LASER_STEPS, FiberLaserOptions};
@@ -92,126 +90,128 @@ impl App {
         let mut panel: Panel = ui.data(|d| d.get_temp(panel_id())).unwrap_or_default();
         let mut write = None;
         ui.add_space(8.0);
-        egui::Frame::group(ui.style())
-            .inner_margin(egui::Margin::same(10))
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(12, 0))
             .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                // Closed until asked for, so it does not push the rest of the
-                // outputs off the panel.
-                let open_id = ui.id().with(("kit-section", "laser-output"));
-                ui.data_mut(|d| {
-                    let _ = d.get_persisted_mut_or(open_id, false);
-                });
-                let title = t!("laser.output");
-                let header = section(ui, "laser-output", &title, &t!("laser.output.tip"), |ui| {
-                    let mut pick = panel
-                        .machine
-                        .as_ref()
-                        .and_then(|id| machines.iter().position(|m| m.0 == *id))
-                        .or_else(|| machines.iter().position(|m| m.2))
-                        .unwrap_or(0);
-                    let names: Vec<&str> = machines.iter().map(|m| m.1.as_str()).collect();
-                    select(
-                        ui,
-                        "laser-output-machine",
-                        &mut pick,
-                        &names,
-                        &t!("laser.machine"),
-                        &t!("laser.machine.tip"),
-                        260.0,
-                    );
-                    let Some((id, _, installed)) = machines.get(pick).cloned() else {
-                        return;
-                    };
-                    panel.machine = Some(id.clone());
-                    let o = &mut panel.options;
-                    ui.horizontal(|ui| {
-                        let name = t!("laser.isolation");
-                        ui.label(&name);
-                        let range = ("mm", 0.01, 2.0, 0.05, 2);
-                        let tip = t!("laser.isolation.tip");
-                        if let Some(v) = number(
-                            ui,
-                            "laser-isolation",
-                            o.isolation_width_mm,
-                            range,
-                            &name,
-                            &tip,
-                        ) {
-                            o.isolation_width_mm = v;
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(t!("laser.clearing"));
-                        let mut at = usize::from(!o.full_clearing);
-                        let full = t!("laser.clearing.full");
-                        let isolation = t!("laser.clearing.isolation");
+                egui::Frame::group(ui.style())
+                    .inner_margin(egui::Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(egui::RichText::new(t!("laser.output")).strong())
+                            .on_hover_text(t!("laser.output.tip"));
+                        let mut pick = panel
+                            .machine
+                            .as_ref()
+                            .and_then(|id| machines.iter().position(|m| m.0 == *id))
+                            .or_else(|| machines.iter().position(|m| m.2))
+                            .unwrap_or(0);
+                        let names: Vec<&str> = machines.iter().map(|m| m.1.as_str()).collect();
                         select(
                             ui,
-                            "laser-clearing",
-                            &mut at,
-                            &[&full, &isolation],
-                            &t!("laser.clearing"),
-                            &t!("laser.clearing.tip"),
-                            180.0,
+                            "laser-output-machine",
+                            &mut pick,
+                            &names,
+                            &t!("laser.machine"),
+                            &t!("laser.machine.tip"),
+                            260.0,
                         );
-                        o.full_clearing = at == 0;
-                    });
-                    ui.horizontal(|ui| {
-                        let name = t!("laser.copper");
-                        ui.label(&name);
-                        let range = ("oz", 0.25, 6.0, 0.25, 2);
-                        let tip = t!("laser.copper.tip");
-                        if let Some(v) = number(ui, "laser-copper", o.copper_oz, range, &name, &tip)
-                        {
-                            o.copper_oz = v;
-                        }
-                    });
-                    ui.collapsing(t!("laser.order"), |ui| {
-                        if o.order.len() != FIBER_LASER_STEPS.len() {
-                            o.order = FIBER_LASER_STEPS.map(str::to_owned).to_vec();
-                        }
-                        let mut earlier = None;
-                        for (at, step) in o.order.iter().enumerate() {
-                            ui.horizontal(|ui| {
-                                let label = step_label(step);
-                                let tip = t!("laser.order.earlier.tip", step = label);
-                                if secondary_button(
-                                    ui,
-                                    None,
-                                    &t!("laser.order.earlier"),
-                                    &tip,
-                                    Size::Small,
-                                    at > 0,
-                                )
-                                .clicked()
-                                {
-                                    earlier = Some(at);
-                                }
-                                ui.label(label);
+                        let Some((id, _, installed)) = machines.get(pick).cloned() else {
+                            return;
+                        };
+                        panel.machine = Some(id.clone());
+                        let o = &mut panel.options;
+                        egui::CollapsingHeader::new(t!("laser.settings"))
+                            .id_salt("laser-output-settings")
+                            .default_open(false)
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    let name = t!("laser.isolation");
+                                    ui.label(&name);
+                                    let range = ("mm", 0.01, 2.0, 0.05, 2);
+                                    let tip = t!("laser.isolation.tip");
+                                    if let Some(v) = number(
+                                        ui,
+                                        "laser-isolation",
+                                        o.isolation_width_mm,
+                                        range,
+                                        &name,
+                                        &tip,
+                                    ) {
+                                        o.isolation_width_mm = v;
+                                    }
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label(t!("laser.clearing"));
+                                    let mut at = usize::from(!o.full_clearing);
+                                    let full = t!("laser.clearing.full");
+                                    let isolation = t!("laser.clearing.isolation");
+                                    select(
+                                        ui,
+                                        "laser-clearing",
+                                        &mut at,
+                                        &[&full, &isolation],
+                                        &t!("laser.clearing"),
+                                        &t!("laser.clearing.tip"),
+                                        180.0,
+                                    );
+                                    o.full_clearing = at == 0;
+                                });
+                                ui.horizontal(|ui| {
+                                    let name = t!("laser.copper");
+                                    ui.label(&name);
+                                    let range = ("oz", 0.25, 6.0, 0.25, 2);
+                                    let tip = t!("laser.copper.tip");
+                                    if let Some(v) =
+                                        number(ui, "laser-copper", o.copper_oz, range, &name, &tip)
+                                    {
+                                        o.copper_oz = v;
+                                    }
+                                });
+                                ui.collapsing(t!("laser.order"), |ui| {
+                                    if o.order.len() != FIBER_LASER_STEPS.len() {
+                                        o.order = FIBER_LASER_STEPS.map(str::to_owned).to_vec();
+                                    }
+                                    let mut earlier = None;
+                                    for (at, step) in o.order.iter().enumerate() {
+                                        ui.horizontal(|ui| {
+                                            let label = step_label(step);
+                                            let tip = t!("laser.order.earlier.tip", step = label);
+                                            if secondary_button(
+                                                ui,
+                                                None,
+                                                &t!("laser.order.earlier"),
+                                                &tip,
+                                                Size::Small,
+                                                at > 0,
+                                            )
+                                            .clicked()
+                                            {
+                                                earlier = Some(at);
+                                            }
+                                            ui.label(label);
+                                        });
+                                    }
+                                    if let Some(at) = earlier {
+                                        o.order.swap(at - 1, at);
+                                    }
+                                });
                             });
+                        if secondary_button(
+                            ui,
+                            None,
+                            &t!("laser.write"),
+                            &t!("laser.write.tip"),
+                            Size::Normal,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            write = Some((id, installed));
                         }
-                        if let Some(at) = earlier {
-                            o.order.swap(at - 1, at);
+                        for line in panel.checks.iter().chain(&panel.not_done) {
+                            ui.label(crate::fonts::caption(line).color(self.muted()));
                         }
                     });
-                    if secondary_button(
-                        ui,
-                        None,
-                        &t!("laser.write"),
-                        &t!("laser.write.tip"),
-                        Size::Normal,
-                        true,
-                    )
-                    .clicked()
-                    {
-                        write = Some((id, installed));
-                    }
-                    for line in panel.checks.iter().chain(&panel.not_done) {
-                        ui.label(crate::fonts::caption(line).color(self.muted()));
-                    }
-                });
-                header.named(&title);
             });
         if let Some((id, installed)) = write {
             if !installed {
