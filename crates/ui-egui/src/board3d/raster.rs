@@ -386,6 +386,7 @@ impl PartnerGate {
 
     fn begin(&self) {
         use std::sync::atomic::Ordering;
+        use std::time::Duration;
         if self.overlap.load(Ordering::SeqCst) {
             return;
         }
@@ -398,13 +399,20 @@ impl PartnerGate {
             self.cvar.notify_all();
             return;
         }
-        drop(guard);
-        const YIELD_TRIES: usize = 8192;
-        for _ in 0..YIELD_TRIES {
-            if self.overlap.load(Ordering::SeqCst) {
-                return;
+        while !self.overlap.load(Ordering::SeqCst) {
+            let wait = self
+                .cvar
+                .wait_timeout(guard, Duration::from_secs(2))
+                .unwrap_or_else(|p| p);
+            guard = wait.0;
+            if *guard >= 2 {
+                self.overlap.store(true, Ordering::SeqCst);
+                self.cvar.notify_all();
+                break;
             }
-            std::thread::yield_now();
+            if wait.1.timed_out() {
+                break;
+            }
         }
     }
 
@@ -1138,24 +1146,12 @@ pub(crate) fn render_probed(
     band_threads: Option<usize>,
     probe: ParallelRenderProbeSlot,
 ) -> egui::ColorImage {
-    render_picture(
-        mesh,
-        basis,
-        w,
-        h,
-        look,
-        band_threads,
-        probe.0,
-    )
+    render_picture(mesh, basis, w, h, look, band_threads, probe.0)
 }
 
 /// Row count of depth bands for a supersampled framebuffer and thread cap.
 #[cfg(test)]
-pub(crate) fn depth_band_count(
-    sh: usize,
-    sw: usize,
-    band_threads: Option<usize>,
-) -> usize {
+pub(crate) fn depth_band_count(sh: usize, sw: usize, band_threads: Option<usize>) -> usize {
     depth_band_schedule(sh, sw, band_threads).1
 }
 

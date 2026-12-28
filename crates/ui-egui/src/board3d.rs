@@ -316,22 +316,36 @@ impl View3d {
     /// The picture the view would rest on at this size, for tests that read colours.
     #[cfg(test)]
     pub(crate) fn still_picture(&self, w: usize, h: usize) -> Option<egui::ColorImage> {
+        self.still_picture_with_band_threads(w, h, picture_band_threads(), None)
+    }
+
+    /// Like [`still_picture`], but the thread cap and parallelism hooks are explicit.
+    #[cfg(test)]
+    pub(crate) fn still_picture_with_band_threads(
+        &self,
+        w: usize,
+        h: usize,
+        band_threads: Option<usize>,
+        probe: Option<raster::ParallelRenderProbeSlot>,
+    ) -> Option<egui::ColorImage> {
         let (_, mesh) = self.mesh.as_ref()?;
-        let look = raster::Look {
-            gold: true,
-            selected: None,
-            ss: 1,
-            mask: raster::MASK_SRGB,
-            silk: raster::SILK_SRGB,
-        };
-        Some(raster::render(
-            mesh,
-            &self.basis(),
-            w,
-            h,
-            &look,
-            picture_band_threads(),
-        ))
+        let look = still_picture_look();
+        let basis = self.basis();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(probe) = probe {
+            return Some(raster::render_probed(
+                mesh,
+                &basis,
+                w,
+                h,
+                &look,
+                band_threads,
+                probe,
+            ));
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = probe;
+        Some(raster::render(mesh, &basis, w, h, &look, band_threads))
     }
     /// Why the mesh could not be built, if it could not.
     pub(crate) fn build_error(&self) -> Option<String> {
@@ -568,17 +582,34 @@ fn project_colour(project: &Project, key: &str, default: [u8; 3]) -> [u8; 3] {
 /// Largest side of the rendered picture in pixels; 2048 is the smallest texture limit in use.
 const MAX_PICTURE_SIDE: usize = 2048;
 
+/// Parses the optional `PCBCRAFT_3D_THREADS` cap for native picture renders.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn picture_band_threads_from_env(raw: Option<&str>) -> Option<usize> {
+    let raw = raw?;
+    let n = raw.parse::<usize>().ok()?;
+    Some(n.max(1))
+}
+
 /// Optional worker cap from the environment for live 3D pictures.
 fn picture_band_threads() -> Option<usize> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        if let Ok(raw) = std::env::var("PCBCRAFT_3D_THREADS")
-            && let Ok(n) = raw.parse::<usize>()
-        {
-            return Some(n.max(1));
-        }
+        return picture_band_threads_from_env(std::env::var("PCBCRAFT_3D_THREADS").ok().as_deref());
     }
+    #[cfg(target_arch = "wasm32")]
     None
+}
+
+/// Lighting and colours shared by still-frame test pictures.
+#[cfg(test)]
+fn still_picture_look() -> raster::Look {
+    raster::Look {
+        gold: true,
+        selected: None,
+        ss: 1,
+        mask: raster::MASK_SRGB,
+        silk: raster::SILK_SRGB,
+    }
 }
 
 /// Render the mesh for the current camera, reusing the last picture while
@@ -966,24 +997,22 @@ mod tests {
         Ok(())
     }
 
-    /// Renders like [`View3d::still_picture`] with the parallelism hooks the tab uses.
-    #[cfg(not(target_arch = "wasm32"))]
-    fn render_still_with_probe(
-        mesh: &BoardMesh,
-        basis: &Basis,
-        w: usize,
-        h: usize,
-        band_threads: Option<usize>,
-        probe: raster::ParallelRenderProbeSlot,
-    ) -> egui::ColorImage {
-        let look = raster::Look {
-            gold: true,
-            selected: None,
-            ss: 1,
-            mask: raster::MASK_SRGB,
-            silk: raster::SILK_SRGB,
-        };
-        raster::render_probed(mesh, basis, w, h, &look, band_threads, probe)
+    #[test]
+    fn picture_band_threads_from_env_ignores_invalid_values() {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            assert_eq!(super::picture_band_threads_from_env(None), None);
+            assert_eq!(super::picture_band_threads_from_env(Some("4")), Some(4));
+            assert_eq!(
+                super::picture_band_threads_from_env(Some("0")),
+                Some(1),
+                "zero is treated as one worker so renders stay parallel-capable"
+            );
+            assert_eq!(
+                super::picture_band_threads_from_env(Some("not-a-number")),
+                None
+            );
+        }
     }
 
     #[test]
@@ -1002,7 +1031,7 @@ mod tests {
             let h = 150usize;
             let ss = 1usize;
             let (sh, sw) = (h * ss, w * ss);
-            let band_threads = None;
+            let band_threads = super::picture_band_threads_from_env(None);
             let expected_bands = raster::depth_band_count(sh, sw, band_threads);
             let probe = raster::ParallelRenderProbeSlot::with_witness();
             let mesh = pcbcraft_io::board_mesh(&Project::default(), MeshLayers::default())?;
@@ -1010,9 +1039,7 @@ mod tests {
                 mesh: Some((1, mesh)),
                 ..View3d::default()
             };
-            let (_, mesh) = view.mesh.as_ref().ok_or("expected a mesh")?;
-            let basis = view.basis();
-            let _ = render_still_with_probe(mesh, &basis, w, h, band_threads, probe.clone());
+            let _ = view.still_picture_with_band_threads(w, h, band_threads, Some(probe.clone()));
             let snap = probe.snapshot()?;
             assert!(
                 expected_bands > 1,
