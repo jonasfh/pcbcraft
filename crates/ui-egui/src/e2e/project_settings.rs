@@ -518,10 +518,20 @@ fn a_newcomer_sees_two_outputs_fighting() -> Result<(), String> {
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let before = app.findings().counts().errors;
     two_outputs_on_one_net(&mut app, &shared)?;
-    let errors = app.findings().counts().errors;
+    let set = app.findings();
+    let errors = set.counts().errors;
     assert!(
         errors > before,
         "the footer error count rises when two outputs share a net (before {before}, after {errors})"
+    );
+    let conflict = set
+        .visible(bottom_sheet::SeverityFilter::All)
+        .find(|row| row.code == "pin_conflict")
+        .ok_or_else(|| format!("a pin conflict row is listed: {:?}", app.checks))?;
+    assert_eq!(
+        conflict.loudness,
+        finding_set::Loudness::Error,
+        "the pin conflict counts as an error, not a warning"
     );
     let strip = app.catalog.plural("board.footer.errors", errors as u64);
     assert!(

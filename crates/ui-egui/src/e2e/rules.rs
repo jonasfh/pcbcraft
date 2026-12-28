@@ -194,7 +194,7 @@ fn a_newcomer_picks_two_connections_to_keep_apart_by_a_set_distance() -> Result<
         app.message
     );
     assert!(
-        scrolled_to_at(&ctx, &mut app, "pair", 700.0)?,
+        scrolled_to_exact_at(&ctx, &mut app, "pair", 700.0)?,
         "the spacing origin label is scrolled into view"
     );
     assert!(
@@ -230,7 +230,7 @@ fn a_newcomer_marks_a_stricter_corner_with_a_height_limit() -> Result<(), String
         "the area sits where and as strict as typed"
     );
     assert!(
-        scrolled_to_at(&ctx, &mut app, "area", 700.0)?,
+        scrolled_to_exact_at(&ctx, &mut app, "area", 700.0)?,
         "the rule area origin label is scrolled into view"
     );
     assert!(

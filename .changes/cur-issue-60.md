@@ -1,8 +1,8 @@
 ---
-type: test
+type: feature
 area: ui-egui
 issues: [60]
-user_visible: false
-docs: n/a: acceptance tests and origin labels only, no doc rule change
-summary: Stories cover the pin matrix grid, net pair origin labels, and rule area origin labels.
+user_visible: true
+docs: [docs/page-layouts.md]
+summary: Net pair spacing and board area rows on the Rules page show muted pair and area origin words.
 ---

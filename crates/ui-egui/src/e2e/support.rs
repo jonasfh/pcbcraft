@@ -223,6 +223,19 @@ pub(crate) fn scrolled_to_left(
 ) -> Result<bool, String> {
     scrolled_to_at(ctx, app, needle, left_aside() / 2.0)
 }
+/// Same as [`scrolled_to_at`], but `needle` must match a visible text shape
+/// label exactly, not as a substring.
+///
+/// Contract: crates/ui-egui/src/e2e/support.rs
+pub(crate) fn scrolled_to_exact_at(
+    ctx: &egui::Context,
+    app: &mut App,
+    needle: &str,
+    x: f32,
+) -> Result<bool, String> {
+    scroll_panel_until_text(ctx, app, needle, x, |label| label == needle)
+}
+
 /// Same, but over a panel whose horizontal centre is at `x`: 150 is the
 /// left dock, 700 the middle page (Rules, Settings, Checks).
 pub(crate) fn scrolled_to_at(
@@ -230,6 +243,16 @@ pub(crate) fn scrolled_to_at(
     app: &mut App,
     needle: &str,
     x: f32,
+) -> Result<bool, String> {
+    scroll_panel_until_text(ctx, app, needle, x, |label| label.contains(needle))
+}
+
+fn scroll_panel_until_text(
+    ctx: &egui::Context,
+    app: &mut App,
+    needle: &str,
+    x: f32,
+    matches: impl Fn(&str) -> bool,
 ) -> Result<bool, String> {
     // One fixed pointer can land on a text field, which swallows the
     // wheel; step down the same column so the scroll always finds a gap.
@@ -250,7 +273,7 @@ pub(crate) fn scrolled_to_at(
         let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
         let clickable = output.shapes.iter().any(|shape| {
             if let egui::Shape::Text(text) = &shape.shape
-                && text.galley.text().contains(needle)
+                && matches(text.galley.text())
             {
                 let center = text.pos + text.galley.size() / 2.0;
                 return shape.clip_rect.contains(center);
@@ -1093,4 +1116,41 @@ pub(crate) fn canvas_marks_of(app: &App, output: &egui::FullOutput, rgb: [u8; 3]
         walk(&clipped.shape, board, rgb, &mut out);
     }
     out
+}
+
+/// Sorted entry names in the real settings folder when the environment names one.
+pub(crate) fn real_settings_names() -> Result<Option<Vec<String>>, String> {
+    let folder = match pcbcraft_engine::user_config::UserConfig::from_environment().folder() {
+        Some(folder) => folder.to_path_buf(),
+        None => return Ok(None),
+    };
+    let entries = match std::fs::read_dir(&folder) {
+        Ok(entries) => entries,
+        Err(_) => return Ok(None),
+    };
+    let mut names: Vec<String> = Vec::new();
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) => continue,
+        };
+        names.push(entry.file_name().to_string_lossy().into_owned());
+    }
+    names.sort();
+    Ok(Some(names))
+}
+
+/// Recents and other host files stay in each test's own folder and never touch
+/// the machine's real settings directory.
+#[test]
+fn test_run_does_not_touch_the_real_config_dir() -> Result<(), String> {
+    let before = real_settings_names()?;
+    let (config, _folder) = private_config("config-dir-sentinel")?;
+    pcbcraft_engine::recents::record_recent_path(&config, "/tmp/example.pcbcraft");
+    assert_eq!(
+        real_settings_names()?,
+        before,
+        "the real settings folder gained nothing while a test used its own config"
+    );
+    Ok(())
 }
