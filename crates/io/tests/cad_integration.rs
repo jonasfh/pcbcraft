@@ -296,7 +296,7 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
                 "offset": model.offset,
                 "rotate": model.rotate,
                 "scale": model.scale,
-                "body_id": body_id,
+                "body_id": body_id_on_disk,
                 "cad_part": "pkg",
             }),
             None,
@@ -323,6 +323,17 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
         Some(integrity_after.as_str()),
         "reimport restamps companion integrity after a STEP edit"
     );
+    let stub_before_edit = pcbcraft_io::parse_stub(&bytes).map_err(|e| e.to_string())?;
+    let body_id_before_edit = stub_before_edit
+        .body_id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+        .ok_or("export writes a body id into the stub before any STEP edit")?;
+    assert_eq!(
+        stub_after.body_id.as_deref(),
+        Some(body_id_before_edit),
+        "reimport keeps the stable body id in the on-disk stub"
+    );
     let stored = session
         .project
         .library
@@ -331,14 +342,13 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
         .find(|f| f.name == "R_align")
         .and_then(|f| f.model.as_ref())
         .ok_or("model kept after reimport")?;
-    assert_eq!(stored.body_id.as_deref(), Some(body_id_on_disk.as_str()));
+    assert_eq!(
+        stored.body_id.as_deref(),
+        stub_after.body_id.as_deref(),
+        "project model body id matches the restamped stub"
+    );
     assert_eq!(stored.offset, [1.5, -0.5, 0.25]);
     assert_eq!(stored.rotate[2], 90.0);
-    assert_eq!(
-        stub_after.body_id.as_deref(),
-        Some(body_id_on_disk.as_str()),
-        "reimport keeps the stable body id in the companion stub on disk"
-    );
     let reloaded = load_model_with_part(path, &bytes_after, Some("pkg")).map_err(|e| e.0)?;
     let stub_after_reimport = pcbcraft_io::parse_stub(&bytes_after).map_err(|e| e.to_string())?;
     let want_step = stub_after_reimport
