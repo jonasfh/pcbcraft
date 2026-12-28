@@ -1196,6 +1196,31 @@ mod tests {
     }
 
     #[test]
+    fn two_comma_decimal_load_capacitances_get_distinct_library_names() -> Result<(), String> {
+        let twelve_five = generate_timing_part(
+            TimingKind::Crystal,
+            16e6,
+            TimingPackage::Chip3225,
+            "12,5 pF",
+            "",
+            CrystalPinout::CaseOn24,
+            OscillatorPinout::VddOnPin4,
+        )?;
+        let one_twenty_five = generate_timing_part(
+            TimingKind::Crystal,
+            16e6,
+            TimingPackage::Chip3225,
+            "125 pF",
+            "",
+            CrystalPinout::CaseOn24,
+            OscillatorPinout::VddOnPin4,
+        )?;
+        assert_ne!(twelve_five.mpn, one_twenty_five.mpn);
+        assert_ne!(twelve_five.symbol.name, one_twenty_five.symbol.name);
+        Ok(())
+    }
+
+    #[test]
     fn two_comma_decimal_ratings_get_distinct_library_names() -> Result<(), String> {
         let three_three = generate_timing_part(
             TimingKind::Oscillator,
