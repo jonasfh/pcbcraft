@@ -175,14 +175,14 @@ pub(super) fn apply(
                     .follow_moved_pins(&base, || allocate(next).map_err(|e| e.to_string()))
                     .map_err(Error::Invalid)?;
             }
-            if !name.starts_with("project.") {
-                if let Some(repair) = repair_of(name, &base, candidate) {
-                    candidate
-                        .repair_schematic_wiring(&base, repair, || {
-                            allocate(next).map_err(|e| e.to_string())
-                        })
-                        .map_err(Error::Invalid)?;
-                }
+            if !name.starts_with("project.")
+                && let Some(repair) = repair_of(name, &base, candidate)
+            {
+                candidate
+                    .repair_schematic_wiring(&base, repair, || {
+                        allocate(next).map_err(|e| e.to_string())
+                    })
+                    .map_err(Error::Invalid)?;
             }
             if following.is_some() {
                 base = Cow::Owned(candidate.clone());
