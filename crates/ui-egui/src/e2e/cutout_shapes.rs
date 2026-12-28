@@ -60,6 +60,19 @@ fn a_newcomer_cuts_every_box_shape_with_two_clicks() -> Result<(), String> {
         click_board(&ctx, &mut app, 10.0, 10.0);
         click_board(&ctx, &mut app, 30.0, 22.0);
         spans(&app, (10.0, 10.0), (30.0, 22.0)).map_err(|e| format!("{label}: {e}"))?;
+        if label == "L shape" {
+            let cut = app.project.board.cutouts.first().ok_or("an L cut")?;
+            assert!(
+                cut.contains(Point::new(12.0, 18.0)),
+                "the leg of the L should be cut out: {}",
+                app.message
+            );
+            assert!(
+                !cut.contains(Point::new(25.0, 12.0)),
+                "the notch of the L should stay open: {}",
+                app.message
+            );
+        }
     }
     Ok(())
 }
@@ -92,6 +105,24 @@ fn a_newcomer_closes_a_freehand_cutout_by_clicking_the_first_point() -> Result<(
     click_board(&ctx, &mut app, 8.0, 8.0);
     let drawn = app.project.board.cutouts.first().ok_or("a freehand cut")?;
     assert_eq!(drawn.edges().0.len(), 3, "{}", app.message);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_resizes_a_cutout_from_the_properties_panel() -> Result<(), String> {
+    let (ctx, mut app) = bare_board()?;
+    authoring::tests::tap(&ctx, &mut app, "Rectangle")?;
+    click_board(&ctx, &mut app, 10.0, 10.0);
+    click_board(&ctx, &mut app, 30.0, 22.0);
+    let id = app.project.board.cutouts.first().ok_or("a cut")?.id;
+    app.tool = Tool::Select;
+    app.select(Some(id));
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    type_into(&ctx, &mut app, "spinbutton:Selected cutout width", "30")?;
+    type_into(&ctx, &mut app, "spinbutton:Selected cutout height", "18")?;
+    authoring::tests::tap(&ctx, &mut app, "Set size")?;
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    spans(&app, (5.0, 7.0), (35.0, 25.0))?;
     Ok(())
 }
 
