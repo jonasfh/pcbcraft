@@ -2,7 +2,7 @@
 //!
 //! # Rules
 //! - Draw with `board3d::viewport` over a one-part project from the footprint.
-//! - Edit offset, rotation and scale with `library.footprint.set_model`.
+//! - Edit offset, rotation and scale with `library.footprint.set_model_transform`.
 //! - A project-library footprint can be edited here. A read-only library footprint stays read-only unless `allow_library_footprint_edits` is on.
 //! - Keep the transform on reimport.
 //!
@@ -196,6 +196,19 @@ impl App {
                 "name": name, "path": model.path,
                 "offset": model.offset, "scale": model.scale, "rotate": model.rotate,
                 "body_id": model.body_id, "cad_part": model.cad_part,
+            }),
+        );
+    }
+
+    /// Update offset, scale and rotation without replacing the model path or clearing embedded geometry.
+    fn library_set_model_transform(&mut self, name: &str, model: &Model3D) {
+        self.run(
+            "library.footprint.set_model_transform",
+            json!({
+                "name": name,
+                "offset": model.offset,
+                "scale": model.scale,
+                "rotate": model.rotate,
             }),
         );
     }
@@ -587,7 +600,6 @@ impl App {
                     );
                     return;
                 };
-                let before = m.clone();
                 let mm = NumberSpec {
                     unit: "mm",
                     step: 0.1,
@@ -611,6 +623,7 @@ impl App {
                     ..Default::default()
                 };
                 ui.add_enabled_ui(editable, |ui| {
+                    let mut alignment_changed = false;
                     for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
                         form_row(
                             ui,
@@ -619,7 +632,7 @@ impl App {
                             None,
                             None,
                             |ui| {
-                                number_field(
+                                let response = number_field(
                                     ui,
                                     ("lib-model-off", i),
                                     &mut m.offset[i],
@@ -627,6 +640,7 @@ impl App {
                                     &t!("libws.model.offset", axis = axis),
                                     &t!("libws.model.offset.tip", axis = axis),
                                 );
+                                alignment_changed |= response.changed();
                             },
                         );
                     }
@@ -638,7 +652,7 @@ impl App {
                             None,
                             None,
                             |ui| {
-                                number_field(
+                                let response = number_field(
                                     ui,
                                     ("lib-model-rot", i),
                                     &mut m.rotate[i],
@@ -646,6 +660,7 @@ impl App {
                                     &t!("libws.model.rotation", axis = axis),
                                     &t!("libws.model.rotation.tip", axis = axis),
                                 );
+                                alignment_changed |= response.changed();
                             },
                         );
                     }
@@ -675,10 +690,10 @@ impl App {
                             .scale
                             .map(|s| if s < 0.0 { -magnitude } else { magnitude });
                     }
+                    if alignment_changed || scale_field_changed {
+                        next = Some(m.clone());
+                    }
                 });
-                if *m != before {
-                    next = Some(m.clone());
-                }
             },
         );
         if reset && let Some(m) = model.as_ref() {
@@ -713,7 +728,7 @@ impl App {
             }
         }
         if let Some(m) = next {
-            self.library_set_model(&def.name, &m);
+            self.library_set_model_transform(&def.name, &m);
         }
     }
 

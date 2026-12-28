@@ -116,10 +116,10 @@ pub fn set_companion_cad_launcher_override(program: Option<String>) {
 }
 
 pub(crate) fn companion_cad_launcher_program() -> String {
-    if let Ok(guard) = COMPANION_CAD_LAUNCHER_OVERRIDE.lock() {
-        if let Some(program) = guard.as_deref().filter(|p| !p.is_empty()) {
-            return program.to_owned();
-        }
+    if let Ok(guard) = COMPANION_CAD_LAUNCHER_OVERRIDE.lock()
+        && let Some(program) = guard.as_deref().filter(|p| !p.is_empty())
+    {
+        return program.to_owned();
     }
     std::env::var("PCBCRAFT_COMPANION_CAD").unwrap_or_else(|_| "solidcraft".into())
 }

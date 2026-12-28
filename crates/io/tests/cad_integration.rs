@@ -259,6 +259,11 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
     model.offset = [1.5, -0.5, 0.25];
     model.rotate = [0.0, 0.0, 90.0];
     let bytes = std::fs::read(&project).map_err(|e| e.to_string())?;
+    let body_id_on_disk = pcbcraft_io::parse_stub(&bytes)
+        .map_err(|e| e.to_string())?
+        .body_id
+        .ok_or("export writes a body id into the stub")?;
+    assert_eq!(body_id_on_disk, body_id, "stub body id matches the export");
     let before_edit = load_model_with_part(path, &bytes, Some("pkg")).map_err(|e| e.0)?;
     let key_a = companion_model_cache_key(path, &bytes, None);
     let step_path = dir.path().join("pkg.step");
@@ -326,13 +331,13 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
         .find(|f| f.name == "R_align")
         .and_then(|f| f.model.as_ref())
         .ok_or("model kept after reimport")?;
-    assert_eq!(stored.body_id.as_deref(), Some(body_id));
+    assert_eq!(stored.body_id.as_deref(), Some(body_id_on_disk.as_str()));
     assert_eq!(stored.offset, [1.5, -0.5, 0.25]);
     assert_eq!(stored.rotate[2], 90.0);
     assert_eq!(
         stub_after.body_id.as_deref(),
-        Some(body_id),
-        "reimport keeps the stable body id in the companion stub"
+        Some(body_id_on_disk.as_str()),
+        "reimport keeps the stable body id in the companion stub on disk"
     );
     let reloaded = load_model_with_part(path, &bytes_after, Some("pkg")).map_err(|e| e.0)?;
     let stub_after_reimport = pcbcraft_io::parse_stub(&bytes_after).map_err(|e| e.to_string())?;
@@ -1122,6 +1127,15 @@ fn a_newcomer_reexporting_companion_keeps_alignment() -> Check {
         .pointer("/result/path")
         .and_then(Value::as_str)
         .ok_or("export path")?;
+    let first_stub = pcbcraft_io::parse_stub(
+        &std::fs::read(project_path).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    let body_id_first = first_stub
+        .body_id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+        .ok_or("first export stamps a body id in the stub")?;
     let attached = session
         .project
         .library
@@ -1175,6 +1189,20 @@ fn a_newcomer_reexporting_companion_keeps_alignment() -> Check {
     assert_eq!(
         stored.rotate, want_rotate,
         "re-export keeps companion rotation"
+    );
+    let second_stub = pcbcraft_io::parse_stub(
+        &std::fs::read(project_path).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    assert_eq!(
+        second_stub.body_id.as_deref(),
+        Some(body_id_first),
+        "re-export keeps the stable body id in the on-disk stub"
+    );
+    assert_eq!(
+        stored.body_id.as_deref(),
+        Some(body_id_first),
+        "re-export keeps the stable body id on the footprint model"
     );
     Ok(())
 }
