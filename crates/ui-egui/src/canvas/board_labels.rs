@@ -435,7 +435,7 @@ mod tests {
     fn test_fonts() -> egui::Context {
         let ctx = egui::Context::default();
         fonts::install(&ctx);
-        ctx.run_ui(
+        let mut output = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -445,6 +445,7 @@ mod tests {
             },
             |_ui| {},
         );
+        output.textures_delta.clear();
         ctx
     }
 
