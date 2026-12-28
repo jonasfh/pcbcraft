@@ -1,6 +1,3 @@
-output differs from golden file /home/runner/_work/pcbcraft/pcbcraft/crates/io/tests/fixtures/fiber_laser_two_sided.golden (rerun with PCBCRAFT_BLESS=1 to rewrite it)
-actual output for review
-<<<GOLDEN
 === laser-02-top-copper.dxf
 0
 SECTION
@@ -4951,4 +4948,3 @@ Not done by this laser
   - Plating: 2 vias and 0 plated holes are only drilled. Fit a rivet or a wire in each via, solder each plated lead on both sides, or order plated boards.
   - Applying solder mask and white legend ink: the laser marks and clears, it deposits nothing.
   - Opening solder mask is in the job, but many mask inks absorb this wavelength poorly; try a corner first.
-GOLDEN>>>
