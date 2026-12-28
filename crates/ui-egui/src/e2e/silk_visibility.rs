@@ -102,7 +102,7 @@ fn a_newcomer_hides_every_layer_and_no_silkscreen_stays_on_the_board() -> Result
     let hidden = &mut app.preferences.hidden_layers;
     let n = usize::from(app.project.copper_layer_count());
     for i in 0..n {
-        if let Ok(layer) = Layer::from_index(i as u16) {
+        if let Ok(layer) = Layer::from_index(i as u8) {
             lv::set_group_stored(hidden, &app.layer_path(layer), false);
             lv::set_sub_stored(hidden, &app.layer_path(layer), lv::SubLayer::Silk, false);
         }
