@@ -1164,6 +1164,24 @@ pub(crate) fn render_probed(
     render_picture(mesh, basis, w, h, look, band_threads, probe.0)
 }
 
+/// Like [`render`] but optionally records parallelism hooks for unit tests.
+#[cfg(test)]
+pub(crate) fn render_maybe_probed(
+    mesh: &BoardMesh,
+    basis: &Basis,
+    w: usize,
+    h: usize,
+    look: &Look,
+    band_threads: Option<usize>,
+    probe: Option<ParallelRenderProbeSlot>,
+) -> egui::ColorImage {
+    match probe {
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(slot) => render_probed(mesh, basis, w, h, look, band_threads, slot),
+        _ => render(mesh, basis, w, h, look, band_threads),
+    }
+}
+
 /// Row count of depth bands for a supersampled framebuffer and thread cap.
 #[cfg(test)]
 pub(crate) fn depth_band_count(sh: usize, sw: usize, band_threads: Option<usize>) -> usize {

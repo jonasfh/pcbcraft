@@ -351,7 +351,7 @@ impl View3d {
         h: usize,
     ) -> Option<egui::ColorImage> {
         let (_, mesh) = self.mesh.as_ref()?;
-        Some(render_tab_picture(
+        Some(tab_picture_raster(
             mesh,
             &self.basis(),
             w,
@@ -689,8 +689,8 @@ fn picture_band_threads_for_colour_tests() -> Option<usize> {
     None
 }
 
-/// Software render for one tab frame with an explicit worker cap.
-fn draw_tab_picture_frame(
+/// Software render for one tab picture frame with an explicit worker cap.
+fn tab_picture_raster(
     mesh: &BoardMesh,
     basis: &Basis,
     w: usize,
@@ -702,18 +702,6 @@ fn draw_tab_picture_frame(
     raster::render(mesh, basis, w, h, &look, band_threads)
 }
 
-/// Same raster step as [`picture`], with the thread cap [`picture`] passes.
-fn render_tab_picture(
-    mesh: &BoardMesh,
-    basis: &Basis,
-    w: usize,
-    h: usize,
-    frame: &TabPictureFrame<'_>,
-    band_threads: Option<usize>,
-) -> egui::ColorImage {
-    draw_tab_picture_frame(mesh, basis, w, h, frame, band_threads)
-}
-
 /// Raster step shared with [`picture`]; always uses [`picture_band_threads`].
 fn picture_render_tab(
     mesh: &BoardMesh,
@@ -722,30 +710,22 @@ fn picture_render_tab(
     h: usize,
     frame: &TabPictureFrame<'_>,
 ) -> egui::ColorImage {
-    render_tab_picture(mesh, basis, w, h, frame, picture_band_threads())
+    tab_picture_raster(mesh, basis, w, h, frame, picture_band_threads())
 }
 
-/// [`picture_render_tab`] with parallelism hooks, for unit tests.
+/// [`tab_picture_raster`] with optional parallelism hooks; unit tests only.
 #[cfg(test)]
-fn picture_render_tab_probed(
+fn tab_picture_raster_maybe_probed(
     mesh: &BoardMesh,
     basis: &Basis,
     w: usize,
     h: usize,
     frame: &TabPictureFrame<'_>,
-    probe: raster::ParallelRenderProbeSlot,
+    band_threads: Option<usize>,
+    probe: Option<raster::ParallelRenderProbeSlot>,
 ) -> egui::ColorImage {
     let look = tab_picture_look(frame);
-    let band_threads = picture_band_threads();
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        return raster::render_probed(mesh, basis, w, h, &look, band_threads, probe);
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = (probe, band_threads);
-        return raster::render(mesh, basis, w, h, &look, None);
-    }
+    raster::render_maybe_probed(mesh, basis, w, h, &look, band_threads, probe)
 }
 
 /// Render the mesh for the current camera, reusing the last picture while
@@ -1209,7 +1189,22 @@ mod tests {
                 selected: None,
                 ss: 2,
             };
-            let _ = super::picture_render_tab_probed(mesh, &view.basis(), w, h, &frame, probe.clone());
+            let basis = view.basis();
+            let _ = super::picture_render_tab(mesh, &basis, w, h, &frame);
+            assert_eq!(
+                raster::test_last_band_threads(),
+                Some(band_threads),
+                "picture() must forward the same worker cap as picture_render_tab"
+            );
+            let _ = super::tab_picture_raster_maybe_probed(
+                mesh,
+                &basis,
+                w,
+                h,
+                &frame,
+                band_threads,
+                Some(probe.clone()),
+            );
             let snap = probe.snapshot()?;
             assert!(
                 expected_bands > 1,
