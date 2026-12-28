@@ -232,6 +232,58 @@ fn scale_point_tuple(inside: &str, scale: f64) -> String {
     format!("{name},({},{},{})", scaled[0], scaled[1], scaled[2])
 }
 
+/// Returns the representation entity id linked to a product definition shape.
+fn shape_representation_for_definition(exchange: &Exchange, pds_id: u32) -> Option<u32> {
+    let marker = "SHAPE_DEFINITION_REPRESENTATION(";
+    for (_, body) in &exchange.entities {
+        let Some(start) = body.find(marker) else {
+            continue;
+        };
+        let Ok(refs) = top_level_entity_refs(&body[start + marker.len()..]) else {
+            continue;
+        };
+        if refs.first() == Some(&pds_id) && refs.len() >= 2 {
+            return Some(refs[1]);
+        }
+    }
+    None
+}
+
+fn top_level_entity_refs(text: &str) -> Result<Vec<u32>, String> {
+    let bytes = text.as_bytes();
+    let mut refs = Vec::new();
+    let mut index = 0usize;
+    let mut depth = 0i32;
+    while index < bytes.len() {
+        if depth == 0 && bytes[index] == b'#' {
+            let mut end = index + 1;
+            while end < bytes.len() && bytes[end].is_ascii_digit() {
+                end += 1;
+            }
+            if end > index + 1 {
+                let id: u32 = text[index + 1..end]
+                    .parse()
+                    .map_err(|_| "shape definition references are damaged".to_string())?;
+                refs.push(id);
+            }
+            index = end;
+            continue;
+        }
+        match bytes[index] {
+            b'(' => depth += 1,
+            b')' => {
+                if depth == 0 {
+                    break;
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    Ok(refs)
+}
+
 fn entity_named<'a>(exchange: &'a Exchange, prefix: &str) -> Option<(u32, &'a str)> {
     exchange
         .entities
@@ -260,7 +312,9 @@ pub fn append_body(
     let existing_product = entity_named(&renumbered, "PRODUCT(").map(|(id, _)| id);
     let existing_pd = entity_named(&renumbered, "PRODUCT_DEFINITION(").map(|(id, _)| id);
     let existing_pds = entity_named(&renumbered, "PRODUCT_DEFINITION_SHAPE(").map(|(id, _)| id);
-    let existing_shape = entity_named(&renumbered, "SHAPE_REPRESENTATION(").map(|(id, _)| id);
+    let existing_shape = existing_pds
+        .and_then(|pds| shape_representation_for_definition(&renumbered, pds))
+        .or_else(|| entity_named(&renumbered, "SHAPE_REPRESENTATION(").map(|(id, _)| id));
     let solid = solid_id(&renumbered);
 
     for (id, body) in &renumbered.entities {
@@ -373,7 +427,13 @@ fn append_shape_representation_item(body: &str, item: u32) -> Result<String, Str
 }
 
 fn shape_representation_items_span(body: &str) -> Result<(usize, usize), String> {
-    let head = "SHAPE_REPRESENTATION(";
+    let head = if body.starts_with("ADVANCED_BREP_SHAPE_REPRESENTATION(") {
+        "ADVANCED_BREP_SHAPE_REPRESENTATION("
+    } else if body.starts_with("SHAPE_REPRESENTATION(") {
+        "SHAPE_REPRESENTATION("
+    } else {
+        return Err("shape representation items are missing".into());
+    };
     let start = body
         .find(head)
         .ok_or("shape representation items are missing")?;
@@ -565,6 +625,82 @@ mod tests {
         assert!(
             out.contains("(#42,#99)"),
             "the placement entity is listed after the solid: {out}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn append_shape_representation_item_handles_advanced_brep_representation() -> Result<(), String>
+    {
+        let body = "ADVANCED_BREP_SHAPE_REPRESENTATION('', (#42,#55), #8)";
+        let out = append_shape_representation_item(body, 99)?;
+        assert!(
+            out.contains("(#42,#55,#99)"),
+            "the placement entity is listed after the existing solids: {out}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn append_body_reuses_advanced_brep_shape_representation() -> Result<(), String> {
+        let exchange = parse_exchange(&read_fixture("absr_vendor.step")?)?;
+        let mut doc = RecordingWriter::default();
+        doc.next = 500;
+        let links = append_body(&mut doc, exchange, "R3")?;
+        let joined = doc
+            .lines
+            .iter()
+            .map(|(_, body)| body.as_str())
+            .chain(std::iter::once(""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(
+            joined.matches("SHAPE_DEFINITION_REPRESENTATION(").count(),
+            1,
+            "vendor shape definition must not be duplicated"
+        );
+        assert_eq!(
+            joined.matches("SHAPE_REPRESENTATION(").count(),
+            0,
+            "placement must keep the advanced brep representation"
+        );
+        let rep_body = doc
+            .entity_body(links.shape_representation)
+            .ok_or("vendor representation missing")?;
+        assert!(
+            rep_body.starts_with("ADVANCED_BREP_SHAPE_REPRESENTATION("),
+            "occurrence must target the vendor representation: {rep_body}"
+        );
+        let matrix = [
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ];
+        let board = BoardAssemblyContext {
+            product_definition: 1,
+            shape_representation: 2,
+            axis: 3,
+            reference: 4,
+        };
+        let placement = write_occurrence(&mut doc, &board, &links, &matrix, "R3")?;
+        let rep_after = doc
+            .entity_body(links.shape_representation)
+            .ok_or("vendor representation missing")?;
+        assert!(
+            rep_after.contains(&format!("#{placement}")),
+            "placement transform must be added to the vendor representation: {rep_after}"
+        );
+        let full = doc
+            .lines
+            .iter()
+            .map(|(_, body)| body.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let relation = full
+            .lines()
+            .find(|line| line.contains("REPRESENTATION_RELATIONSHIP("))
+            .unwrap_or("");
+        assert!(
+            relation.contains(&format!("#{}", links.shape_representation)),
+            "assembly transform must name the vendor representation"
         );
         Ok(())
     }
