@@ -2186,6 +2186,7 @@ impl App {
                     self,
                     &footprint_name,
                     def,
+                    true,
                 );
             }
                 }
