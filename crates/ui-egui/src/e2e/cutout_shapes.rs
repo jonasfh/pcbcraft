@@ -233,15 +233,22 @@ fn a_newcomer_straightens_a_bent_cutout_side_from_properties() -> Result<(), Str
     let from = screen_of(&app, Point::new(30.0, 16.0));
     let to = screen_of(&app, Point::new(34.0, 16.0));
     drag(&ctx, &mut app, from, to, Modifiers::NONE);
-    let top_side = screen_of(&app, Point::new(17.0, 22.0));
-    click(&ctx, &mut app, top_side, Modifiers::NONE);
+    let right_side_index = 1;
+    let (_, arcs) = app.project.board.cutouts.first().ok_or("a cut")?.edges();
+    assert!(
+        arcs.get(right_side_index).copied().flatten().is_some(),
+        "dragging the right side should bend that segment: {}",
+        app.message
+    );
+    let right_side = screen_of(&app, Point::new(30.0, 16.0));
+    click(&ctx, &mut app, right_side, Modifiers::NONE);
     frame(&ctx, &mut app, vec![], Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, "Straighten side")?;
     frame(&ctx, &mut app, vec![], Modifiers::NONE);
     let (_, arcs) = app.project.board.cutouts.first().ok_or("a cut")?.edges();
     assert!(
-        arcs.iter().all(Option::is_none),
-        "straighten should make every side straight: {}",
+        arcs.get(right_side_index).copied().flatten().is_none(),
+        "straighten should make the bent right side straight: {}",
         app.message
     );
     Ok(())

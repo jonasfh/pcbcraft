@@ -762,6 +762,8 @@ fn l_shaped_cutout() -> Cutout {
 
 #[test]
 fn a_concave_cutout_blocks_the_opening_interior() -> Result<(), String> {
+    // Triangulated hulls may use several polygons; one interior sample is enough here.
+    // `an_l_shaped_board_cutout_blocks_copper_through_its_leg` also checks notch routing.
     let hulls = cutout_hulls(&l_shaped_cutout(), 0.125);
     let interior = Point::new(11.5, 11.5);
     assert!(
