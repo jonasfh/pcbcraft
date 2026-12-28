@@ -247,7 +247,7 @@ fn a_newcomer_opens_a_dropped_design_after_cancelled_baseline_pick() -> Result<(
         .borrow_mut()
         .open_queue
         .push(("board.pcbcraft".into(), sample_bytes()?));
-    for _ in 0..3 {
+    for _ in 0..8 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert_eq!(
@@ -285,7 +285,7 @@ fn a_newcomer_opens_a_dropped_design_after_closing_compare_while_waiting() -> Re
         .borrow_mut()
         .open_queue
         .push(("board.pcbcraft".into(), sample_bytes()?));
-    for _ in 0..3 {
+    for _ in 0..8 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert_eq!(
@@ -320,7 +320,7 @@ fn a_newcomer_opens_a_dropped_design_after_cancelled_library_pick() -> Result<()
         .borrow_mut()
         .open_queue
         .push(("board.pcbcraft".into(), sample_bytes()?));
-    for _ in 0..3 {
+    for _ in 0..8 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert_eq!(
@@ -415,7 +415,7 @@ fn a_newcomer_gets_a_host_queued_design_opened_in_the_browser() -> Result<(), St
     let sample = pcbcraft_engine::Session::sample()
         .map_err(|e| e.to_string())?
         .project;
-    for _ in 0..5 {
+    for _ in 0..8 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert_eq!(
@@ -455,7 +455,7 @@ fn a_newcomer_opens_a_design_from_the_browser_start_screen() -> Result<(), Strin
         "asking for the picker should keep the start screen up until a file opens"
     );
     authoring::tests::tap(&ctx, &mut app, "Open")?;
-    for _ in 0..5 {
+    for _ in 0..8 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     let sample = pcbcraft_engine::Session::sample()

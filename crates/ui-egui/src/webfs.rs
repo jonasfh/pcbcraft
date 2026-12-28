@@ -37,6 +37,8 @@ struct PendingDesignOpen {
     bytes: Vec<u8>,
     step: usize,
     kind: Option<OpenKind>,
+    /// Design revision when the open was queued; a change abandons the open before replace.
+    revision_at_queue: u64,
 }
 
 /// What the app remembers about a picker it asked the host to show.
@@ -229,9 +231,11 @@ impl App {
             bytes,
             step: 0,
             kind: None,
+            revision_at_queue: self.revision,
         });
         self.files_home.loading_step = Some((0, DESIGN_OPEN_STEPS));
         self.files_home.error.clear();
+        self.home_open = false;
         self.show_files(Page::Home);
         ctx.request_repaint();
     }
@@ -241,7 +245,6 @@ impl App {
         let Some(mut pending) = self.webfs.pending_design.take() else {
             return;
         };
-        self.files_home.loading_step = Some((pending.step, DESIGN_OPEN_STEPS));
         let name = pending.name.clone();
         let mut finished = false;
         let mut failed = false;
@@ -263,33 +266,47 @@ impl App {
                     failed = true;
                 }
             },
-            2 => match pending.kind.take() {
-                Some(kind) => {
-                    if let Err(e) = pcbcraft_mcp::replace_session_from_open(&self.session, kind) {
-                        self.message = t!("webfs.open_failed", name = name, reason = e);
-                        failed = true;
-                    } else {
-                        self.refresh();
-                        self.select(None);
-                        self.path = name.clone();
-                        self.saved_revision = Some(self.revision);
-                        pending.step = 3;
-                    }
-                }
-                None => {
+            2 => {
+                if pending.kind.is_none() {
                     let reason = t!("webfs.missing_parsed_design");
                     self.message = t!("webfs.open_failed", name = name, reason = reason);
                     failed = true;
+                } else {
+                    pending.step = 3;
                 }
-            },
+            }
             3 => {
-                self.assistant_design_opened("open");
-                self.needs_fit = true;
-                self.files_home.error.clear();
-                self.change_tab(Tab::Schematic);
-                self.home_open = false;
-                self.message = t!("webfs.opened", name = name);
-                finished = true;
+                if self.revision != pending.revision_at_queue {
+                    failed = true;
+                } else {
+                    match pending.kind.take() {
+                        Some(kind) => {
+                            if let Err(e) =
+                                pcbcraft_mcp::replace_session_from_open(&self.session, kind)
+                            {
+                                self.message = t!("webfs.open_failed", name = name, reason = e);
+                                failed = true;
+                            } else {
+                                self.refresh();
+                                self.select(None);
+                                self.path = name.clone();
+                                self.saved_revision = Some(self.revision);
+                                self.assistant_design_opened("open");
+                                self.needs_fit = true;
+                                self.files_home.error.clear();
+                                self.change_tab(Tab::Schematic);
+                                self.home_open = false;
+                                self.message = t!("webfs.opened", name = name);
+                                finished = true;
+                            }
+                        }
+                        None => {
+                            let reason = t!("webfs.missing_parsed_design");
+                            self.message = t!("webfs.open_failed", name = name, reason = reason);
+                            failed = true;
+                        }
+                    }
+                }
             }
             _ => {
                 let reason = t!("webfs.unexpected_open_step");
@@ -302,6 +319,7 @@ impl App {
             self.webfs.pending_design = None;
             self.files_home.loading_step = None;
         } else {
+            self.files_home.loading_step = Some((pending.step, DESIGN_OPEN_STEPS));
             self.webfs.pending_design = Some(pending);
             ctx.request_repaint();
         }
