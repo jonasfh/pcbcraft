@@ -258,7 +258,8 @@ impl App {
             let colour = if self.selection().contains(&a.id) {
                 self.accent()
             } else {
-                self.ink().linear_multiply(0.5)
+                // Not silkscreen ink: a keepout is not printed on the board.
+                self.muted()
             };
             painter.extend(egui::Shape::dashed_line(
                 &corners,

@@ -36,6 +36,10 @@ fn bench(tab: Tab, build: &[(&str, serde_json::Value)]) -> Result<(App, egui::Co
         frame(&ctx, &mut app, vec![], Modifiers::NONE);
     }
     app.finish_board_check();
+    // A command that adds a shape may leave it picked; each story starts with
+    // nothing picked.
+    app.select(None);
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
     Ok((app, ctx))
 }
 

@@ -269,7 +269,7 @@ impl App {
     }
 
     /// The picked corner or side, when it belongs to the edited shape.
-    fn picked_part(&self) -> Option<(EditedShape, CutoutHandle)> {
+    pub(crate) fn picked_part(&self) -> Option<(EditedShape, CutoutHandle)> {
         let shape = self.edited_shape()?;
         let (id, handle) = self.cutout_ui.picked?;
         let fits = match handle {
