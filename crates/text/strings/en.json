@@ -2516,7 +2516,7 @@
   "props.mcu_pins": "Pin functions",
   "props.mcu_pins.tip": "Each pin, the function chosen in the firmware design, the net on the schematic, and whether the assignment is valid.",
   "props.mcu_pins.conflicts": "{count} conflicts",
-  "props.mcu_pins.conflicts.tip": "Peripheral checks found this many pin or function problems on the microcontroller.",
+  "props.mcu_pins.conflicts.tip": "Pin functions in this table that still need a fix, counting each doubled function once.",
   "props.mcu_pins.col_pin": "Pin",
   "props.mcu_pins.col_function": "Function",
   "props.mcu_pins.col_net": "Net",

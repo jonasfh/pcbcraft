@@ -277,25 +277,30 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_usart_tx_on_one_pin_drops_the_extra_row() -> Result<(), String> {
+    fn duplicate_fix_drops_the_invalid_row_when_one_duplicate_is_valid() -> Result<(), String> {
         let base = include_str!("../../library/tests/fixtures/firmware-design.toml");
-        let conflicting = base
-            .replace("function = \"SPI1_SCK\"", "function = \"USART1_TX\"")
-            .replace("pin = \"PA9\"", "pin = \"PA5\"");
-        let project = firmware_project(&conflicting);
-        let fixed = relocate_assignment(&project, "PA5", "USART1_TX")?;
+        let doubled = base.replace("function = \"SPI1_MISO\"", "function = \"USART1_TX\"");
+        let project = firmware_project(&doubled);
+        let fixed = relocate_assignment(&project, "PA6", "USART1_TX")?;
         let design = parse_firmware_design(&fixed.text)?;
-        let to_pin = fixed.to_pin;
         assert!(
-            to_pin.is_none(),
+            fixed.to_pin.is_none(),
             "duplicate functions should be removed, not moved"
         );
-        let tx_rows = design
-            .assignment
-            .iter()
-            .filter(|a| a.function == "USART1_TX")
-            .count();
-        assert_eq!(tx_rows, 1, "one USART1_TX row should remain");
+        assert!(
+            design
+                .assignment
+                .iter()
+                .any(|a| a.pin == "PA9" && a.function == "USART1_TX"),
+            "the valid USART1_TX row should stay on PA9"
+        );
+        assert!(
+            !design
+                .assignment
+                .iter()
+                .any(|a| a.pin == "PA6" && a.function == "USART1_TX"),
+            "the invalid duplicate on PA6 should be removed"
+        );
         Ok(())
     }
 

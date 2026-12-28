@@ -138,9 +138,7 @@ fn set_firmware_design_data(project: &mut Project, data: String) -> Result<(), S
 
 fn conflicting_usart_project() -> Result<Project, String> {
     let design_text = include_str!("../../../library/tests/fixtures/firmware-design.toml");
-    let conflicting = design_text
-        .replace("function = \"SPI1_SCK\"", "function = \"USART1_TX\"")
-        .replace("pin = \"PA9\"", "pin = \"PA5\"");
+    let conflicting = design_text.replace("function = \"SPI1_MISO\"", "function = \"USART1_TX\"");
     let mut project = firmware_project();
     set_firmware_design_data(&mut project, conflicting)?;
     Ok(project)
@@ -261,7 +259,7 @@ fn a_newcomer_drops_a_duplicate_pin_function_with_fix() -> Result<(), String> {
         paints_text(&ctx, &mut app, &t!("props.mcu_pins.conflicts", count = 2))?,
         "Properties shows the conflict count"
     );
-    tap_properties_fix(&ctx, &mut app, "PA5", &t!("props.mcu_pins.fix"))?;
+    tap_properties_fix(&ctx, &mut app, "PA6", &t!("props.mcu_pins.fix"))?;
     for _ in 0..6 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
@@ -269,12 +267,13 @@ fn a_newcomer_drops_a_duplicate_pin_function_with_fix() -> Result<(), String> {
         !has_peripheral_code(&app, "peripheral_instance_conflict"),
         "the conflict is gone after the fix"
     );
-    assert_eq!(
-        design_text(&shared)?
-            .matches("function = \"USART1_TX\"")
-            .count(),
-        1,
-        "exactly one USART1_TX row remains"
+    assert!(
+        !has_peripheral_code(&app, "peripheral_invalid_function"),
+        "the invalid duplicate row should be dropped, leaving a valid assignment"
+    );
+    assert!(
+        design_text(&shared)?.contains("pin = \"PA9\"\nfunction = \"USART1_TX\""),
+        "USART1_TX should remain on PA9 after the fix"
     );
     Ok(())
 }

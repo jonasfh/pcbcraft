@@ -178,9 +178,7 @@ fn a_newcomer_exports_the_pin_map_of_the_board() -> Result<(), String> {
 #[test]
 fn pinmap_relocate_clears_a_duplicate_usart_tx_assignment() -> Result<(), String> {
     let design_text = include_str!("../../library/tests/fixtures/firmware-design.toml");
-    let conflicting = design_text
-        .replace("function = \"SPI1_SCK\"", "function = \"USART1_TX\"")
-        .replace("pin = \"PA9\"", "pin = \"PA5\"");
+    let conflicting = design_text.replace("function = \"SPI1_MISO\"", "function = \"USART1_TX\"");
     let mut project = firmware_fixture_project();
     let file = project
         .files
@@ -193,7 +191,7 @@ fn pinmap_relocate_clears_a_duplicate_usart_tx_assignment() -> Result<(), String
     session
         .execute(
             "pinmap.assignment.relocate",
-            json!({"pin": "PA5", "function": "USART1_TX"}),
+            json!({"pin": "PA6", "function": "USART1_TX"}),
             None,
         )
         .map_err(|e| format!("relocate failed: {e}"))?;
@@ -204,6 +202,12 @@ fn pinmap_relocate_clears_a_duplicate_usart_tx_assignment() -> Result<(), String
             .any(|f| f.code == "peripheral_instance_conflict"),
         "instance conflict should clear after relocate"
     );
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.code == "peripheral_invalid_function"),
+        "the invalid duplicate row should be dropped, leaving a valid assignment"
+    );
     let text = &session
         .project
         .files
@@ -211,6 +215,10 @@ fn pinmap_relocate_clears_a_duplicate_usart_tx_assignment() -> Result<(), String
         .find(|f| f.name == "firmware-design.toml")
         .ok_or("the design file is missing")?
         .data;
+    assert!(
+        text.contains("pin = \"PA9\"\nfunction = \"USART1_TX\""),
+        "USART1_TX should remain on PA9: {text}"
+    );
     assert_eq!(
         text.matches("function = \"USART1_TX\"").count(),
         1,
