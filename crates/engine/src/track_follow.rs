@@ -329,7 +329,6 @@ fn settle(p: &mut Project, next: &mut Id, base: &Snapshot) -> Result<Vec<Id>, Er
     };
     pass.drop_teardrops();
     pass.move_islands(&untouched_vias);
-    pass.retarget_flipped_face_copper();
     let (mut attachments, stubs) = pass.move_vias(&untouched_vias);
     attachments.extend(pass.track_attachments());
     let mut failed = vec![];
@@ -347,6 +346,7 @@ fn settle(p: &mut Project, next: &mut Id, base: &Snapshot) -> Result<Vec<Id>, Er
     for (a, width) in stubs {
         pass.stub(&a, width)?;
     }
+    pass.retarget_flipped_face_copper();
     pass.pass_through()?;
     pass.flip_vias()?;
     pass.left.sort_unstable();

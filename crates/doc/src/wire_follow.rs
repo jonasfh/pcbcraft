@@ -25,7 +25,7 @@
 
 use crate::power_port::drag_wire_end;
 use crate::schematic_connections::{
-    ConnectionOwner, ConnectionPoint, connection_points, same_spot,
+    ConnectionOwner, ConnectionPoint, Drawing, connection_points, same_spot,
 };
 use crate::{DrawnWire, Id, Project};
 use pcbcraft_geom::Point;
@@ -64,12 +64,68 @@ impl Project {
         }
         let mut found = vec![];
         for w in &self.drawn_wires {
-            found.push((w.id, self.schematic_drawn_wire_page(w)));
+            found.push((w.id, self.infer_schematic_drawn_wire_page(w)));
         }
         for l in &self.labels {
-            found.push((l.id, self.schematic_label_page(l)));
+            found.push((l.id, self.infer_schematic_label_page(l)));
         }
         self.schematic_pages = found.into_iter().collect();
+    }
+
+    /// Snap drawn wire ends onto nearby ports and net labels when a saved file
+    /// stopped short of the anchor the generator places today.
+    pub fn adopt_legacy_drawn_wire_port_ends(&mut self) {
+        const REACH: f64 = 25.0;
+        let updates: Vec<(Id, usize, Point)> = {
+            let drawing = Drawing::new(self);
+            let mut updates = vec![];
+            for wire in &self.drawn_wires {
+                let Some(net) = wire.net else {
+                    continue;
+                };
+                let page = self.infer_schematic_drawn_wire_page(wire);
+                for index in [0, wire.points.len().saturating_sub(1)] {
+                    let Some(at) = wire.points.get(index).copied() else {
+                        continue;
+                    };
+                    if drawing.held(page, net, at, wire.id, true) {
+                        continue;
+                    }
+                    let mut best = (f64::INFINITY, None::<Point>);
+                    for port in &self.ports {
+                        if port.net != net {
+                            continue;
+                        }
+                        let d = at.distance(port.position);
+                        if d < best.0 && d < REACH {
+                            best = (d, Some(port.position));
+                        }
+                    }
+                    for label in &self.labels {
+                        if label.kind == "junction" || label.net != net {
+                            continue;
+                        }
+                        let d = at.distance(label.position);
+                        if d < best.0 && d < REACH {
+                            best = (d, Some(label.position));
+                        }
+                    }
+                    if let Some(to) = best.1 {
+                        updates.push((wire.id, index, to));
+                    }
+                }
+            }
+            updates
+        };
+        if updates.is_empty() {
+            return;
+        }
+        for (id, index, to) in updates {
+            if let Some(wire) = self.drawn_wires.iter_mut().find(|w| w.id == id) {
+                wire.points[index] = to;
+            }
+        }
+        self.record_schematic_pages();
     }
 
     /// The recorded page of a drawn wire or label, when that page still exists.

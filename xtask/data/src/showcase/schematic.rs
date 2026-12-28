@@ -231,11 +231,18 @@ impl Pen<'_> {
         outward(self.g, reference, number)
     }
 
+    fn snap_grid(p: Point) -> Point {
+        Point::new((p.x / GRID).round() * GRID, (p.y / GRID).round() * GRID)
+    }
+
     /// A pin, the point `len` grid steps straight out from it, and the way out.
     fn reach(&self, reference: &str, number: &str, len: f64) -> Res<(Point, Point, Point)> {
         let start = self.at(reference, number)?;
         let d = self.out(reference, number)?;
-        let end = Point::new(start.x + d.x * len * GRID, start.y + d.y * len * GRID);
+        let end = Self::snap_grid(Point::new(
+            start.x + d.x * len * GRID,
+            start.y + d.y * len * GRID,
+        ));
         Ok((start, end, d))
     }
 
@@ -252,7 +259,7 @@ impl Pen<'_> {
         let (start, end, d) = self.reach(reference, number, len)?;
         let w = net.chars().count() as f64 * CHAR_MM;
         let back = w / 2.0 + 1.27;
-        let anchor = Point::new(end.x - d.x * back, end.y);
+        let anchor = Self::snap_grid(Point::new(end.x - d.x * back, end.y));
         self.wire(net, &[start, anchor])?;
         self.tag(net, anchor)
     }
@@ -262,7 +269,7 @@ impl Pen<'_> {
         let (start, end, d) = self.reach(reference, number, len)?;
         let w = (net.chars().count() + 2) as f64 * CHAR_MM;
         let push = w / 2.0 + 1.27;
-        let anchor = Point::new(end.x + d.x * push, end.y);
+        let anchor = Self::snap_grid(Point::new(end.x + d.x * push, end.y));
         self.wire(net, &[start, anchor])?;
         self.port(net, anchor)
     }

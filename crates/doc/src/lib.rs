@@ -6252,6 +6252,11 @@ impl Project {
         if let Some(page) = self.recorded_page(label.id) {
             return page;
         }
+        self.infer_schematic_label_page(label)
+    }
+
+    /// Page of `label` without using `schematic_pages`.
+    pub(crate) fn infer_schematic_label_page(&self, label: &Label) -> Id {
         if label.kind == "junction" {
             for wire in &self.wires {
                 if wire.net != label.net {
@@ -6297,9 +6302,48 @@ impl Project {
         if let Some(page) = self.recorded_page(wire.id) {
             return page;
         }
+        self.infer_schematic_drawn_wire_page(wire)
+    }
+
+    /// Page of `wire` without using `schematic_pages`.
+    pub(crate) fn infer_schematic_drawn_wire_page(&self, wire: &DrawnWire) -> Id {
         let Some(net) = wire.net else {
             return 0;
         };
+        let mut held: Vec<Id> = vec![];
+        for anchor in [wire.points.first(), wire.points.last()]
+            .into_iter()
+            .flatten()
+        {
+            for component in &self.components {
+                for pin in &component.pins {
+                    if pin.net.is_some_and(|n| n == net)
+                        && let Some(position) = component.pin_position(&pin.number)
+                        && schematic_connections::same_spot(*anchor, position)
+                    {
+                        held.push(component.sheet);
+                    }
+                }
+            }
+            for port in &self.ports {
+                if port.net == net && schematic_connections::same_spot(*anchor, port.position) {
+                    held.push(port.sheet);
+                }
+            }
+            for label in &self.labels {
+                if label.net == net
+                    && label.kind != "junction"
+                    && schematic_connections::same_spot(*anchor, label.position)
+                {
+                    held.push(self.infer_schematic_label_page(label));
+                }
+            }
+        }
+        held.sort_unstable();
+        held.dedup();
+        if held.len() == 1 {
+            return held[0];
+        }
         let mut best = (f64::INFINITY, 0);
         for anchor in [wire.points.first(), wire.points.last()]
             .into_iter()
