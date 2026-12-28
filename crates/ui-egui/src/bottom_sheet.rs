@@ -473,8 +473,7 @@ impl App {
             galley,
             ink,
         );
-        message_response.on_hover_text(tip);
-        if message_response.clicked() {
+        if message_response.on_hover_text(tip).clicked() {
             self.show_finding(&row);
         }
         if let Some(net) = net {
