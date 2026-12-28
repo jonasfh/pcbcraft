@@ -92,6 +92,12 @@ fn check_text(text: &str) -> Vec<String> {
                 row.sc, row.status, ALLOWED_STATUS
             ));
         }
+        if row.status == "Accepted limitation" && row.sc != "1.4.12" {
+            errors.push(format!(
+                "{WCAG_DOC}: SC {} uses Accepted limitation, which applies only to 1.4.12",
+                row.sc
+            ));
+        }
         if row.status == "Gap" {
             if row.issue.trim().eq_ignore_ascii_case("none") {
                 errors.push(format!(
@@ -183,6 +189,30 @@ mod tests {
             Ok(())
         } else {
             Err(format!("expected Gap issue error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn accepted_limitation_only_on_text_spacing() -> Result<(), String> {
+        let bad = FIXTURE
+            .replace(
+                "| 1.1.1 Non-text Content | A | Gap |",
+                "| 1.1.1 Non-text Content | A | Accepted limitation |",
+            )
+            .replace(
+                "[#131](https://github.com/wdunn001/pcbcraft/issues/131)",
+                "none",
+            );
+        let errs = check_text(&bad);
+        if errs
+            .iter()
+            .any(|e| e.contains("1.1.1") && e.contains("Accepted limitation"))
+        {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected Accepted limitation exclusivity error, got {errs:?}"
+            ))
         }
     }
 
