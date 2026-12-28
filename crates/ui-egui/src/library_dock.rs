@@ -2759,7 +2759,11 @@ impl App {
 
     /// Read an online part on a worker, then add it with `library.import_online`.
     fn dock_fetch_online_import(&mut self, ctx: &egui::Context, part: &PartResult) {
-        if self.dock.import_conflict.is_some() {
+        if let Some(pending) = self.dock.import_conflict.as_ref() {
+            self.message = t!(
+                "library.dock.import_conflict.hint",
+                name = pending.clash_name.as_str()
+            );
             return;
         }
         if part.source != pcbcraft_library::open_library::SOURCE_NAME {

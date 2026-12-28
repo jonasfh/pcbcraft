@@ -2164,12 +2164,10 @@ fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> 
     const STM32_CARD: &str = "button:STM#F#R#Tx, Open library \u{b7} CC-BY-SA #.#";
     import_open_library_card(&ctx, &mut app, STM32_CARD)?;
     wait_online_worker(&ctx, &mut app);
-    assert!(
-        app.message
-            .contains("no connection to the open library, and")
-            && app.message.contains("is not saved on this computer yet"),
-        "importing a part that is not cached offline says it needs a connection: {}",
-        app.message
+    assert_eq!(
+        app.message,
+        "no connection to the open library, and MCU_ST_STM32F1.kicad_symdir/STM32F103R8Tx.kicad_sym is not saved on this computer yet (Online parts are read from this computer only for now.)",
+        "importing a part that is not cached offline reports the open-library offline error"
     );
     let _ = shared;
     Ok(())
