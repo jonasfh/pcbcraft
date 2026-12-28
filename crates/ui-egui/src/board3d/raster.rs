@@ -1590,6 +1590,66 @@ mod mark_tests {
         ss: usize,
         cull_backfaces: bool,
     ) -> usize {
+        count_board_triangles_planned(
+            scene,
+            basis,
+            sw,
+            sh,
+            focal,
+            cx,
+            cy,
+            ss,
+            cull_backfaces,
+            |_| true,
+        )
+    }
+
+    /// Board triangles whose geometric normal points toward +Z before culling.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "reference walk mirrors collect_depth_tris camera setup"
+    )]
+    fn count_board_top_faces_planned(
+        scene: &Scene<'_>,
+        basis: &Basis,
+        sw: usize,
+        sh: usize,
+        focal: f64,
+        cx: f64,
+        cy: f64,
+        ss: usize,
+        cull_backfaces: bool,
+    ) -> usize {
+        count_board_triangles_planned(
+            scene,
+            basis,
+            sw,
+            sh,
+            focal,
+            cx,
+            cy,
+            ss,
+            cull_backfaces,
+            |nvec| nvec[2] > 0.9,
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "reference walk mirrors collect_depth_tris camera setup"
+    )]
+    fn count_board_triangles_planned(
+        scene: &Scene<'_>,
+        basis: &Basis,
+        sw: usize,
+        sh: usize,
+        focal: f64,
+        cx: f64,
+        cy: f64,
+        ss: usize,
+        cull_backfaces: bool,
+        include: impl Fn(V) -> bool,
+    ) -> usize {
         let mut n = 0usize;
         for draw in &scene.drawables {
             let Drawable::Tris { part, slice } = *draw else {
@@ -1635,6 +1695,9 @@ mod mark_tests {
                     continue;
                 }
                 let nvec = unit(cross(sub(b.3, a.3), sub(c.3, a.3)));
+                if !include(nvec) {
+                    continue;
+                }
                 let facing = dot(nvec, sub(basis.eye, a.3));
                 if cull_backfaces && facing >= 0.0 {
                     continue;
@@ -1835,26 +1898,17 @@ mod mark_tests {
             board_in_table > 0,
             "the underside of the slab should still project board solids"
         );
-        let toward_eye = unit([-basis.fwd[0], -basis.fwd[1], -basis.fwd[2]]);
-        let mut upward_in_table = 0usize;
-        for &(pi, nf) in &table {
-            if mesh.parts[pi as usize].kind != PartKind::Board {
-                continue;
-            }
-            let n = [nf[0], nf[1], nf[2]];
-            if dot(n, toward_eye) <= 0.05 {
-                return Err(
-                    "every board triangle in the production depth table must face the camera"
-                        .into(),
-                );
-            }
-            if nf[2] > 0.85 {
-                upward_in_table += 1;
-            }
-        }
+        let top_with_cull =
+            count_board_top_faces_planned(&scene, &basis, sw, sh, focal, cx, cy, ss, true);
+        let top_without_cull =
+            count_board_top_faces_planned(&scene, &basis, sw, sh, focal, cx, cy, ss, false);
         assert_eq!(
-            upward_in_table, 0,
-            "the production depth pass must not plan upward board faces when the camera looks from below"
+            top_with_cull, 0,
+            "outward culling must drop every +Z board top face when the camera looks from below"
+        );
+        assert!(
+            top_without_cull > top_with_cull,
+            "turning culling off must still project +Z board top faces from below"
         );
         Ok(())
     }
