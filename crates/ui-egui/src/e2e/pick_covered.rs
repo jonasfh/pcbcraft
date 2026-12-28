@@ -86,9 +86,14 @@ fn a_newcomer_clicks_again_to_reach_the_track_under_a_part() -> Result<(), Strin
 #[test]
 fn a_newcomer_picks_the_covered_track_from_the_right_click_list() -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Pcb);
-    let (spot, _, track) = covered(&mut app, &ctx)?;
+    let (spot, part, track) = covered(&mut app, &ctx)?;
     let at = screen_of(&app, spot);
     right_click(&ctx, &mut app, at);
+    assert_eq!(
+        app.selected,
+        Some(part),
+        "right-click keeps the part on top selected"
+    );
     assert!(paints_text(&ctx, &mut app, "Select what is here")?);
     open_list(&ctx, &mut app)?;
     assert!(paints_text(&ctx, &mut app, "track on UNDER")?);
@@ -100,9 +105,14 @@ fn a_newcomer_picks_the_covered_track_from_the_right_click_list() -> Result<(), 
 #[test]
 fn a_newcomer_picks_the_covered_track_from_the_menu_with_the_pointer_alone() -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Pcb);
-    let (spot, _, track) = covered(&mut app, &ctx)?;
+    let (spot, part, track) = covered(&mut app, &ctx)?;
     let at = screen_of(&app, spot);
     right_click(&ctx, &mut app, at);
+    assert_eq!(
+        app.selected,
+        Some(part),
+        "right-click keeps the part on top selected"
+    );
     authoring::tests::tap(&ctx, &mut app, "Select what is here")?;
     authoring::tests::tap(&ctx, &mut app, "track on UNDER")?;
     assert_eq!(app.selected, Some(track), "{}", app.message);
@@ -137,6 +147,11 @@ fn a_newcomer_picks_the_covered_track_with_the_keyboard_alone() -> Result<(), St
         frame(&ctx, &mut app, vec![], Modifiers::NONE);
     }
     assert!(app.canvas_menu.is_some(), "Shift+F10 opens the canvas menu");
+    assert_eq!(
+        app.selected,
+        Some(part),
+        "Shift+F10 keeps the part on top selected"
+    );
     assert!(
         paints_text(&ctx, &mut app, "Select what is here")?,
         "the covered-item list is visible"
@@ -237,6 +252,18 @@ fn a_newcomer_finds_a_covered_track_listed_under_its_net_in_the_layers_tree() ->
         .find(|t| t.id == track)
         .ok_or("the track")?
         .net;
+    app.tree.query = "UNDER".into();
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "UNDER")?,
+        "the net stays visible in the tree while the part covers the track"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Track 0.30 mm")?,
+        "the covered track stays listed under its net"
+    );
+    app.tree.query.clear();
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
     let at = screen_of(&app, spot);
     click(&ctx, &mut app, at, Modifiers::NONE);
     click(&ctx, &mut app, at, Modifiers::NONE);
