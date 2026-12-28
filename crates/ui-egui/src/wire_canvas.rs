@@ -7,6 +7,7 @@ use pcbcraft_geom::Point;
 use pcbcraft_geom::point_segment;
 use pcbcraft_text::t;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 /// Which schematic label tool is armed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,7 +87,7 @@ impl App {
     /// Snap a schematic click for wire/bus drafting, honouring live angle locks.
     pub(super) fn wire_click_point(&self, pos: Point) -> Point {
         let at = snap(pos);
-        if let Tool::Wire(Some(_)) = &self.tool
+        if (matches!(self.tool, Tool::Wire(Some(_))) || self.wire_from_port.is_some())
             && let Some(anchor) = self.wire_route.last().copied()
             && self
                 .edit
@@ -97,6 +98,38 @@ impl App {
             return Point::new(x, y);
         }
         at
+    }
+
+    fn net_name_for_wire_pick(&self, id: Id) -> String {
+        self.project
+            .nets
+            .iter()
+            .find(|n| n.id == id)
+            .map(|n| n.name.clone())
+            .unwrap_or_default()
+    }
+
+    /// When two or more nets disagree, open the pick-net prompt and return true.
+    fn wire_place_stop_on_net_conflict(
+        &mut self,
+        params: Value,
+        nets: impl IntoIterator<Item = Id>,
+    ) -> bool {
+        let set: BTreeSet<Id> = nets.into_iter().collect();
+        if set.len() <= 1 {
+            return false;
+        }
+        let candidates: Vec<(Id, String)> = set
+            .iter()
+            .map(|id| (*id, self.net_name_for_wire_pick(*id)))
+            .collect();
+        self.wire_place_pending = Some(WirePlacePending {
+            params,
+            candidates,
+            pick: 0,
+            new_name: String::new(),
+        });
+        true
     }
 
     fn execute_raw(&mut self, command: &str, params: Value) -> Result<Value, String> {
@@ -201,8 +234,37 @@ impl App {
         }
     }
 
-    /// End the wire being drawn on a power or ground port: the wire joins the
-    /// port's net and the start pin joins it too.
+    /// End a wire drawn from one power symbol on another on the same page.
+    fn finish_wire_port_to_port(&mut self, start: &Label, end: &Label) {
+        let mut points = self.wire_route.clone();
+        if points.is_empty() {
+            points.push(start.position);
+        }
+        if points.last().copied() != Some(end.position) {
+            points.push(end.position);
+        }
+        let page = self.project.schematic_label_page(start);
+        if self.project.schematic_label_page(end) != page {
+            self.message = t!("schematic.wire.other_page");
+            self.clear_wire_draft();
+            return;
+        }
+        let points = self.points_to_page(page, &points);
+        let params = json!({
+            "sheet": page,
+            "points": points,
+            "labels": [start.id, end.id],
+            "net": start.net
+        });
+        if start.net != end.net
+            && self.wire_place_stop_on_net_conflict(params.clone(), [start.net, end.net])
+        {
+            return;
+        }
+        let _ = self.try_wire_place(params);
+    }
+
+    /// End a wire from a pin onto a power symbol on the same page.
     fn finish_wire_to_port(&mut self, start: PinRef, port: &Label) {
         let mut points = self.wire_route.clone();
         if points.is_empty()
@@ -226,15 +288,25 @@ impl App {
             "sheet": page,
             "points": points,
             "pins": [{"component": start.component, "pin": start.pin}],
+            "labels": [port.id],
             "net": port.net
         });
+        if let Some(pin) = self.project.pin(&start) {
+            let mut nets = vec![port.net];
+            if let Some(net) = pin.net {
+                nets.push(net);
+            }
+            if self.wire_place_stop_on_net_conflict(params.clone(), nets) {
+                return;
+            }
+        }
         let _ = self.try_wire_place(params);
     }
 
     fn finish_wire_tee(&mut self, wire_id: Id, at: Point) {
-        let Tool::Wire(Some(_start)) = self.tool.clone() else {
+        if !matches!(self.tool, Tool::Wire(Some(_))) && self.wire_from_port.is_none() {
             return;
-        };
+        }
         let mut points = self.wire_route.clone();
         if points.last().copied() != Some(at) {
             points.push(at);
@@ -255,6 +327,20 @@ impl App {
         });
         if let Tool::Wire(Some(start)) = &self.tool {
             params["pins"] = json!([{"component": start.component, "pin": start.pin}]);
+        } else if let Some(port) = self.wire_from_port.clone() {
+            params["labels"] = json!([port.id]);
+            if let Some(tee_net) = self
+                .project
+                .drawn_wires
+                .iter()
+                .find(|w| w.id == wire_id)
+                .and_then(|w| w.net)
+                && port.net != tee_net
+                && self.wire_place_stop_on_net_conflict(params.clone(), [port.net, tee_net])
+            {
+                return;
+            }
+            params["net"] = json!(port.net);
         }
         let _ = self.try_wire_place(params);
     }
@@ -293,6 +379,13 @@ impl App {
             self.wire_from_port = Some(port);
             return;
         }
+        if let Some(start_port) = from_port.as_ref()
+            && let Some(end_port) = self.label_under(pos, zoom).filter(|l| l.kind == "power")
+            && end_port.id != start_port.id
+        {
+            self.finish_wire_port_to_port(start_port, &end_port);
+            return;
+        }
         if let Some(pin) = self.pick_pin(pos, zoom) {
             if let Some(start_pin) = start {
                 if start_pin == pin {
@@ -316,7 +409,7 @@ impl App {
             return;
         }
         if let Some((wire, at)) = self.pick_wire_tee(pos, zoom) {
-            if start.is_some() && !self.wire_route.is_empty() {
+            if (start.is_some() || from_port.is_some()) && !self.wire_route.is_empty() {
                 let bend = self.wire_click_point(at);
                 self.wire_route.push(bend);
                 self.finish_wire_tee(wire, bend);
@@ -416,8 +509,13 @@ impl App {
         };
         self.run(
             "label.place",
-            json!({"kind": label_kind, "net": net, "position": position, "rotation": 0.0,
-                "sheet": page}),
+            json!({
+                "kind": label_kind,
+                "net": net,
+                "position": position,
+                "rotation": 0.0,
+                "sheet": page,
+            }),
         );
     }
 

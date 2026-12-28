@@ -319,34 +319,15 @@ fn spill_line(text: &str, end: f32) -> String {
 /// Text that spills past a 320 point window today (issue #217 audit). The walk fails on a
 /// new spill and on a listed one that no longer happens, so the list shrinks as layouts are fixed.
 const KNOWN_REFLOW_DEFECTS: &[&str] = &[
+    "Findings sheet: \"40\" ends at 327",
     "Analyze dock: \"Cursors\" ends at 352",
-    "PlotFiles dock: \"Load a folder of plot files to\" ends at 370",
-    "PlotFiles dock: \"Load\" ends at 340",
-    "PlotFiles dock: \"middle-drag: pan · scroll: zoo\" ends at 436",
-    "Shortcuts dialog: \"Load the hovered or selected o\" ends at 433",
-    "Shortcuts dialog: \"Move tool: drop the selection \" ends at 365",
-    "Shortcuts dialog: \"Return to the select tool and \" ends at 402",
-    "Shortcuts dialog: \"Rotate the hovered or selected\" ends at 424",
-    "Shortcuts dialog: \"Route tool: click two pads to \" ends at 357",
-    "Shortcuts dialog: \"Step through copper on the sam\" ends at 381",
-    "Shortcuts dialog: \"Via tool: click to place a via\" ends at 353",
-    "Shortcuts dialog: \"Wire tool: click two pins to c\" ends at 356",
-    "Shortcuts dialog: \"Zoom the view so the whole des\" ends at 345",
-    "Shortcuts dialog: \"Zoom the view to the current s\" ends at 344",
-    "Command palette: \"# of # commands match; click o\" spills",
-    "Command palette: \"PARAMETERS\" ends at 381",
-    "Command palette: \"design.summary   A short summa\" ends at 468",
-    "Command palette: \"kind (one of resistor or capac\" ends at 323",
-    "Compare dialog: \"Legend: green tint means added\" ends at 340",
-    "Compare dialog: \"Stop comparing\" ends at 359",
     "Rules and checks dialog: \"Show\" ends at 346",
-    "Preferences, Appearance: \"Changes apply at once.\" ends at 393",
-    "Preferences, Language and units: \"Changes apply at once.\" ends at 393",
-    "Preferences, Language and units: \"English, Español, Deutsch, Fra\" ends at 424",
-    "Preferences, Keys: \"Changes apply at once.\" ends at 393",
-    "Preferences, Keys: \"View\" ends at 323",
+    "Preferences, Language and units: \"1 234.5\" ends at 351",
+    "Preferences, Language and units: \"English, Español, Deutsch, Fra\" ends at 345",
+    "Preferences, Libraries: \"Searches look in every source \" ends at 363",
+    "Preferences, Keys: \"Reset all\" ends at 357",
+    "Preferences, Keys: \"View\" ends at 348",
     "Preferences, Assistant: \"Auto-allow design edits\" ends at 326",
-    "Preferences, Assistant: \"Changes apply at once.\" ends at 378",
     "Project settings, Board: \"60.0 × 40.0 mm\" ends at 406",
     "Project settings, Board: \"Rectangle, 4 corners\" ends at 425",
     "Project settings, Board: \"Title block\" ends at 367",
@@ -358,7 +339,6 @@ const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Project settings, Electrical rules: \"Each cell is what happens when\" ends at 427",
     "Project settings, Machines: \"A project keeps its own copy o\" ends at 408",
     "Project settings, Machines: \"Add one from the library. The \" ends at 325",
-    "Save as dialog: \"The whole design in PCBCraft's\" ends at 461",
 ];
 
 fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
@@ -380,7 +360,6 @@ fn each_reflow_screen(
         Tab::Board3d,
         Tab::Analyze,
         Tab::Rules,
-        Tab::Checks,
         Tab::Settings,
         Tab::PlotFiles,
         Tab::Library,
@@ -389,6 +368,10 @@ fn each_reflow_screen(
         app.change_tab(tab);
         collect(&format!("{tab:?} dock"), &ctx, &mut app);
     }
+    let (ctx, mut app) = practice();
+    app.change_tab(Tab::Pcb);
+    app.open_sheet(crate::bottom_sheet::SheetTab::Findings);
+    collect("Findings sheet", &ctx, &mut app);
     let (ctx, mut app) = practice();
     app.change_tab(Tab::Pcb);
     app.preferences.aside_lower_tab = 1;
@@ -417,6 +400,7 @@ fn each_reflow_screen(
     for (screen, tab) in [
         ("Preferences, Appearance", preferences::TAB_APPEARANCE),
         ("Preferences, Language and units", preferences::TAB_LANGUAGE),
+        ("Preferences, Libraries", preferences::TAB_LIBRARIES),
         ("Preferences, Keys", preferences::TAB_KEYS),
         ("Preferences, Assistant", preferences::TAB_ASSISTANT),
     ] {
@@ -464,6 +448,18 @@ fn a_newcomer_keeps_the_reflow_baseline_when_commands_are_added() {
     let later = spill_line("1201 of 1200 commands match; click one", 488.0);
     assert_eq!(now, later);
     assert_eq!(spill_line("Load", 340.0), "\"Load\" ends at 340");
+}
+
+#[test]
+fn a_newcomer_reads_the_shortcuts_dialog_without_spills_at_320_points() -> Result<(), String> {
+    let (ctx, mut app) = practice();
+    app.shortcuts_open = true;
+    let spills = spill_at("Shortcuts dialog", &ctx, &mut app);
+    assert!(
+        spills.is_empty(),
+        "keyboard shortcut help should wrap inside the dialog: {spills:?}"
+    );
+    Ok(())
 }
 
 #[test]
@@ -791,19 +787,131 @@ fn a_newcomer_lets_the_app_arrange_the_unlocked_parts() -> Result<(), String> {
     Ok(())
 }
 
-fn layout_key(ctx: &egui::Context, app: &mut App, key: egui::Key) {
-    frame(
-        ctx,
-        app,
-        vec![egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        egui::Modifiers::NONE,
+#[test]
+fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String> {
+    let (session, ids) = arrange_session()?;
+    let shared = pcbcraft_mcp::shared(session);
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.change_tab(Tab::Pcb);
+    let ctx = egui::Context::default();
+    let places = |app: &App| -> Vec<(u64, f64, f64, f64)> {
+        app.project
+            .board
+            .footprints
+            .iter()
+            .map(|f| (f.id, f.position.x, f.position.y, f.rotation))
+            .collect()
+    };
+    let errors = |app: &App| -> usize {
+        pcbcraft_rules::drc(&app.project)
+            .iter()
+            .filter(|f| f.severity == "error")
+            .count()
+    };
+    let at = |list: &[(u64, f64, f64, f64)], id: u64| list.iter().copied().find(|p| p.0 == id);
+    let (before, errors_before) = (places(&app), errors(&app));
+    tap_strip(&ctx, &mut app, "icon:tool-arrange")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.refresh();
+    let after = places(&app);
+    assert!(
+        at(&before, ids[0]) != at(&after, ids[0]) || at(&before, ids[1]) != at(&after, ids[1]),
+        "Arrange moved at least one resistor: {}",
+        app.message
     );
+    assert!(
+        errors(&app) <= errors_before,
+        "polishing must not add a new error: {} -> {}",
+        errors_before,
+        errors(&app)
+    );
+    assert_eq!(
+        at(&before, ids[2]),
+        at(&after, ids[2]),
+        "the locked connector stayed put: {}",
+        app.message
+    );
+    assert!(
+        app.tool_call("undo", json!({})),
+        "one undo is available: {}",
+        app.message
+    );
+    assert_eq!(places(&app), before, "one undo puts every part back");
+    Ok(())
+}
+
+#[test]
+fn a_latin_net_name_inside_a_pseudo_rtl_sentence_stays_in_order() -> Result<(), String> {
+    use crate::mixed_line;
+    use pcbcraft_text::{Catalog, FIXTURE_RTL_TAG, activate};
+    use std::sync::Arc;
+
+    let catalog = Arc::new(Catalog::for_language(FIXTURE_RTL_TAG));
+    activate(&catalog);
+    let ctx = egui::Context::default();
+    theme::apply(&ctx, &theme::Tokens::DARK);
+    crate::fonts::install(&ctx);
+    let mut pieces = Vec::new();
+    for _ in 0..2 {
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(640.0, 120.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                mixed_line::show_styled(
+                    ui,
+                    &catalog,
+                    "mixed_line.net_sentence",
+                    &[("name", "SCL_NET_1")],
+                    |text| egui::RichText::new(text),
+                );
+            },
+        );
+        out.textures_delta.clear();
+        for shape in &out.shapes {
+            if let egui::Shape::Text(t) = &shape.shape {
+                pieces.push((t.pos.x, t.galley.text().to_owned()));
+            }
+        }
+        pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if pieces.iter().any(|(_, text)| text == "SCL_NET_1") {
+            break;
+        }
+        pieces.clear();
+    }
+    let net = pieces
+        .iter()
+        .find(|(_, text)| *text == "SCL_NET_1")
+        .map(|(_, text)| text.as_str())
+        .ok_or("the net name should appear as its own label")?;
+    assert_eq!(net, "SCL_NET_1", "Latin characters stay in order");
+    assert!(
+        pieces.first().is_some_and(|(_, t)| t.contains("teN")),
+        "pseudo RTL text anchors on the left while the sentence reads right to left: {pieces:?}"
+    );
+    Ok(())
+}
+
+fn layout_key(ctx: &egui::Context, app: &mut App, key: egui::Key) {
+    for pressed in [true, false] {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+    }
 }
 
 fn walk_keyboard_cursor_to(

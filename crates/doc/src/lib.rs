@@ -38,6 +38,14 @@ mod wire_repair;
 pub use net_merge::NetMerge;
 pub use schematic_wiring::{SchematicWiringBreak, schematic_wiring_breaks};
 pub use wire_repair::WiringRepair;
+/// True when `at` sits on a vertex of a drawn wire of `net`, where a junction
+/// dot may be.
+pub fn junction_on_wire_vertex(project: &Project, net: Id, at: Point) -> bool {
+    project
+        .drawn_wires
+        .iter()
+        .any(|w| w.net == Some(net) && w.points.iter().any(|q| q.distance(at) < 0.05))
+}
 mod corner;
 mod cutout;
 mod net_properties;
@@ -90,8 +98,10 @@ pub use net_properties::{
     validate_temperature_rise, validate_working_voltage,
 };
 pub use outline::{
-    MIN_ARC_SAGITTA, VALIDATION_CHORD_ERROR, arc_chord_worst_error, arc_polyline, arc_sagitta,
-    flatten_outline, outline_extent, refine_outline_arcs, segment_arc, validate_outline_arcs,
+    MIN_ARC_SAGITTA, MOVE_SIDE_BOUNDS, MOVE_SIDE_CROSS, MOVE_SIDE_INVALID, ShapeEdges,
+    VALIDATION_CHORD_ERROR, arc_after_move, arc_chord_worst_error, arc_polyline, arc_sagitta,
+    flatten_outline, move_side, move_side_art, outline_extent, refine_outline_arcs, remove_corner,
+    remove_corner_art, segment_arc, side_offset, validate_outline_arcs,
 };
 pub use package_def::{
     MAX_PACKAGE_CONTENTS, MAX_PROJECT_PACKAGES, PACKAGE_CONTAINERS, PACKAGE_TOKENS, PackageContent,
@@ -1964,8 +1974,38 @@ impl Footprint {
     }
     /// World position of a placed pad, including mechanical pads with no number.
     pub fn pad_world_position(&self, pad: &Pad) -> Point {
-        self.position.offset(pad.offset.rotate(-self.rotation))
+        self.place(pad.offset)
     }
+    /// Board position of a footprint-local point.
+    ///
+    /// # Rules
+    /// - This is the one conversion from footprint space to board space; see [`place_local`].
+    pub fn place(&self, local: Point) -> Point {
+        place_local(self.position, self.rotation, local)
+    }
+    /// A footprint-local direction or offset as it points on the board.
+    pub fn turn(&self, local: Point) -> Point {
+        place_local(Point::default(), self.rotation, local)
+    }
+    /// Footprint-local point under a board position; the inverse of [`Footprint::place`].
+    pub fn unplace(&self, world: Point) -> Point {
+        let turned =
+            Point::new(world.x - self.position.x, world.y - self.position.y).rotate(-self.rotation);
+        Point::new(turned.x, -turned.y)
+    }
+}
+/// Board position of a footprint-local point for a part at `position`.
+///
+/// # Rules
+/// - Footprint space is y down, as library files and datasheet top views draw it.
+///   The board is y up. Local y is negated first, so pin order seen from the top
+///   is the same in both.
+/// - Positive `rotation` turns counter clockwise seen from the top of the board.
+///
+/// # Do not
+/// - Apply this to board-space geometry or to schematic symbols.
+pub fn place_local(position: Point, rotation: f64, local: Point) -> Point {
+    position.offset(Point::new(local.x, -local.y).rotate(rotation))
 }
 /// Assembly side for a placed footprint: back when every SMD pad sits on back copper only.
 pub fn footprint_assembly_side(f: &Footprint) -> &'static str {
@@ -1984,7 +2024,7 @@ pub struct Layer(u8);
 
 /// The design file format version this build writes. The migration chain in
 /// the io crate reads older ones up to this.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// Maximum copper layers the document model supports.
 pub const MAX_COPPER_LAYERS: u8 = 32;
@@ -2608,81 +2648,6 @@ pub fn eufymake_e1_uv_printer() -> UvPrinterProfile {
         mask_colour: None,
     }
 }
-/// Settings for a galvo laser job handed to the shop laser program.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct LaserJobSettings {
-    /// Copper side to process: `front` or `back`.
-    pub side: String,
-    /// Subset of operation group ids (at most six).
-    #[serde(default)]
-    pub operations: Vec<String>,
-    /// Output container: `svg` or `lcproj`.
-    pub format: String,
-    /// Mirror axis when exporting the bottom side: `x` or `y` (default `y`).
-    #[serde(default = "laser_job_mirror_default")]
-    pub mirror_axis: String,
-    /// Frame margin around the board bounding box, in millimetres.
-    #[serde(default)]
-    pub margin_mm: f64,
-    /// Clearance offset for isolation rings, in millimetres.
-    #[serde(default = "laser_job_isolation_default")]
-    pub isolation_width_mm: f64,
-    /// When true, emit copper rubout fill groups for kept copper regions.
-    #[serde(default)]
-    pub rubout: bool,
-    /// Percent shrink applied to paste stencil apertures (0 to 50).
-    #[serde(default)]
-    pub stencil_reduction_pct: f64,
-    /// Id of a `MachineProfile` with kind `laser_galvo` (see issue #389).
-    pub profile_id: String,
-}
-
-fn laser_job_mirror_default() -> String {
-    "y".into()
-}
-
-fn laser_job_isolation_default() -> f64 {
-    0.05
-}
-
-impl LaserJobSettings {
-    pub const OPERATION_IDS: [&'static str; 6] = [
-        "fiducials",
-        "isolation-cut",
-        "copper-rubout",
-        "mask-open",
-        "legend",
-        "stencil-cut",
-    ];
-
-    pub fn valid(&self) -> bool {
-        let side_ok = matches!(self.side.as_str(), "front" | "back");
-        let format_ok = matches!(self.format.as_str(), "svg" | "lcproj");
-        let mirror_ok = matches!(self.mirror_axis.as_str(), "x" | "y");
-        let margin_ok = self.margin_mm.is_finite() && (0.0..=50.0).contains(&self.margin_mm);
-        let iso_ok =
-            self.isolation_width_mm.is_finite() && (0.01..=2.0).contains(&self.isolation_width_mm);
-        let stencil_ok = self.stencil_reduction_pct.is_finite()
-            && (0.0..=50.0).contains(&self.stencil_reduction_pct);
-        let profile_ok = !self.profile_id.trim().is_empty() && self.profile_id.len() <= 64;
-        let ops_ok = !self.operations.is_empty()
-            && self.operations.len() <= 6
-            && self
-                .operations
-                .iter()
-                .all(|id| Self::OPERATION_IDS.contains(&id.as_str()));
-        side_ok
-            && format_ok
-            && mirror_ok
-            && margin_ok
-            && iso_ok
-            && stencil_ok
-            && profile_ok
-            && ops_ok
-    }
-}
-
 /// Every export kind a saved output job may name, in the order the UI lists
 /// them. This is the one list; validation, the engine schema and the job
 /// runner all read it.
@@ -4810,6 +4775,10 @@ pub struct Project {
     /// sorted types; values are `"ok"`, `"warning"` or `"error"`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pin_matrix: BTreeMap<String, String>,
+    /// References of parts whose pads moved when an older design was brought to
+    /// format 3, so their routes need another look.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reroute_parts: Vec<String>,
     /// Free-form project metadata such as title, revision, company or notes,
     /// keyed by lower-case name and carried with the saved design.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -5278,6 +5247,7 @@ impl Default for Project {
             board: Board::default(),
             auto_sync: true,
             board_only: false,
+            reroute_parts: vec![],
             collab_seq: None,
         }
     }
@@ -5617,11 +5587,7 @@ impl Project {
         Some(
             local
                 .iter()
-                .map(|corner| {
-                    footprint
-                        .position
-                        .offset(corner.rotate(-footprint.rotation))
-                })
+                .map(|corner| footprint.place(*corner))
                 .collect(),
         )
     }
@@ -5817,6 +5783,16 @@ impl Project {
             || self.board.datums.iter().any(|d| d.id == id)
             || self.board.texts.iter().any(|t| t.id == id)
     }
+    /// True when `id` names an object `object.set_locked` may target.
+    pub fn is_lockable(&self, id: Id) -> bool {
+        self.is_groupable(id)
+            || self.board.holes.iter().any(|h| h.id == id)
+            || self.board.fiducials.iter().any(|f| f.id == id)
+            || self.board.netties.iter().any(|t| t.id == id)
+            || self.board.rule_areas.iter().any(|a| a.id == id)
+            || self.labels.iter().any(|l| l.id == id)
+            || self.ports.iter().any(|q| q.id == id)
+    }
     /// True when the object is locked: a footprint by its own flag, any other
     /// kind by an entry in `locked_objects`.
     pub fn is_locked(&self, id: Id) -> bool {
@@ -5838,18 +5814,21 @@ impl Project {
         {
             return;
         }
-        let alive = |p: &Project, id: Id| p.is_groupable(id);
+        let groupable = |p: &Project, id: Id| p.is_groupable(id);
         let groups = std::mem::take(&mut self.object_groups);
         self.object_groups = groups
             .into_iter()
             .map(|mut g| {
-                g.members.retain(|id| alive(self, *id));
+                g.members.retain(|id| groupable(self, *id));
                 g
             })
             .filter(|g| g.members.len() >= 2)
             .collect();
         let locked = std::mem::take(&mut self.locked_objects);
-        self.locked_objects = locked.into_iter().filter(|id| alive(self, *id)).collect();
+        self.locked_objects = locked
+            .into_iter()
+            .filter(|id| self.is_lockable(*id))
+            .collect();
         self.prune_constraints();
     }
     /// The copper span of a via as (upper, lower) layers; an unset end is the
@@ -6232,8 +6211,8 @@ impl Project {
         let to = self.component(wire.to.component)?.sheet;
         if from == to { Some(from) } else { None }
     }
-    /// The page a label shows on: the recorded page, else the page of the nearest part pin or port on its net,
-    /// the Main page when none is found.
+    /// The page a label shows on: the recorded page, else the page of the nearest part pin
+    /// or port on its net, the Main page when none is found.
     pub fn schematic_label_page(&self, label: &Label) -> Id {
         if let Some(page) = self.recorded_page(label.id) {
             return page;
@@ -7598,12 +7577,7 @@ impl Project {
             if !l.rotation.is_finite() || l.rotation.abs() > 360_000.0 {
                 return Err("invalid label rotation".into());
             }
-            if l.kind == "junction"
-                && !self
-                    .drawn_wires
-                    .iter()
-                    .any(|w| w.net == Some(l.net) && w.points.contains(&l.position))
-            {
+            if l.kind == "junction" && !junction_on_wire_vertex(self, l.net, l.position) {
                 return Err("junction must sit on a vertex of a drawn wire of its net".into());
             }
         }

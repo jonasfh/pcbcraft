@@ -1,11 +1,10 @@
-//! Keep the wiring with its parts and on its page across one edit.
+//! Running the commands of one edit and settling the schematic wiring after them.
 //!
 //! # Rules
-//! - The pass runs inside the edit's own undo step.
-//! - Commands that move parts and follow one another are settled together, so
-//!   a group move slides its wires instead of bending them part by part.
-//! - A new wire or label is recorded on the page the command names, else the
-//!   page of the pin or wire it was drawn from.
+//! - A run of move commands is one move: the wiring follows once, after the last.
+//! - A wire or label added with a `sheet` parameter is recorded on that page.
+//! - A command that replaces or imports a design is not followed; ids may be
+//!   reused there.
 //! - Deletes in a row are settled together, so a part and its wire can be
 //!   deleted in one batch.
 //! - `wire.set_point`, `wire.add_point` and `wire.split` cut back a netted end
@@ -15,27 +14,60 @@
 //! # Dependencies
 //! - crates/doc/src/wire_follow.rs (`Project::follow_moved_pins`)
 //! - crates/doc/src/wire_repair.rs (`Project::repair_schematic_wiring`)
+//! - crates/engine/src/track_follow.rs (board copper after moves)
+//! - crates/engine/src/lib.rs (`run`, `Session::batch`)
+//! - crates/engine/src/dry_run.rs (previews through the same pass)
 //!
 //! # Do not
-//! - Run the pass over a project import or replace; ids may be reused there.
+//! - Run edits through `run` in a loop elsewhere; wires would be left behind.
 
-use super::*;
+use super::{Command, Error, Id, Project, allocate, run, track_follow, user_config};
 use pcbcraft_doc::WiringRepair;
-
-/// True for a command that only changes where parts or their pins are.
-fn moves_parts(command: &str) -> bool {
+use serde_json::{Value, json};
+use std::borrow::Cow;
+use std::collections::BTreeSet;
+/// True for a command whose neighbours in a batch belong to the same move.
+fn moves(command: &str) -> bool {
     matches!(
         command,
         "component.move"
             | "component.rotate"
             | "component.mirror"
+            | "footprint.move"
             | "object.nudge"
             | "object.group_translate"
-            | "align.distribute"
             | "object.snap"
             | "label.move"
-            | "power_port.move"
+            | "schematic.move_component"
+            | "schematic.move_port"
+            | "wire.move"
     )
+}
+
+fn drawn(p: &Project) -> BTreeSet<Id> {
+    p.drawn_wires
+        .iter()
+        .map(|w| w.id)
+        .chain(p.labels.iter().map(|l| l.id))
+        .collect()
+}
+
+/// The page a command that draws something names for it.
+fn named_page(p: &Project, command: &Command) -> Result<Option<Id>, Error> {
+    let draws = matches!(
+        command.command.as_str(),
+        "wire.draw" | "wire.place" | "wire.draw_bus" | "label.place"
+    );
+    let Some(page) = command.params.get("sheet").and_then(Value::as_u64) else {
+        return Ok(None);
+    };
+    if !draws || p.sheets.is_empty() {
+        return Ok(None);
+    }
+    if page != 0 && !p.sheets.iter().any(|s| s.id == page) {
+        return Err(Error::Invalid("the page does not exist".into()));
+    }
+    Ok(Some(page))
 }
 
 /// How the wiring is repaired after `command`, when it needs to be.
@@ -63,62 +95,11 @@ fn repair_of(command: &str, before: &Project, after: &Project) -> Option<WiringR
     }
 }
 
-/// The wiring of one batch, watched command by command.
-pub(super) struct Follow {
-    /// The design the wiring was last settled against.
-    base: Project,
-}
-
-impl Follow {
-    /// Start watching `p`, recording the page of everything already drawn.
-    pub(super) fn start(p: &mut Project) -> Self {
-        p.record_schematic_pages();
-        Self { base: p.clone() }
-    }
-
-    /// The ids of the wires and labels present before a command.
-    pub(super) fn drawn(p: &Project) -> BTreeSet<Id> {
-        p.drawn_wires
-            .iter()
-            .map(|w| w.id)
-            .chain(p.labels.iter().map(|l| l.id))
-            .collect()
-    }
-
-    /// Settle the wiring after `command`, unless the next one is part of the
-    /// same move.
-    pub(super) fn after(
-        &mut self,
-        p: &mut Project,
-        next: &mut Id,
-        command: &Command,
-        known: &BTreeSet<Id>,
-        following: Option<&str>,
-    ) -> Result<(), Error> {
-        if command.command.starts_with("project.") {
-            self.base = p.clone();
-            return Ok(());
-        }
-        record_new(p, &command.params, known)?;
-        let name = command.command.as_str();
-        if following.is_some_and(|after| {
-            moves_parts(name) && moves_parts(after) || name == "object.delete" && after == name
-        }) {
-            return Ok(());
-        }
-        p.follow_moved_pins(&self.base, || allocate(next).map_err(|e| e.to_string()))
-            .map_err(Error::Invalid)?;
-        if let Some(repair) = repair_of(name, &self.base, p) {
-            p.repair_schematic_wiring(&self.base, repair, || {
-                allocate(next).map_err(|e| e.to_string())
-            })
-            .map_err(Error::Invalid)?;
-        }
-        if following.is_some() {
-            self.base = p.clone();
-        }
-        Ok(())
-    }
+/// True while the next command belongs to the same move or delete batch.
+fn defer_wiring_settle(name: &str, following: Option<&str>) -> bool {
+    following.is_some_and(|after| {
+        (moves(name) && moves(after)) || (name == "object.delete" && after == name)
+    })
 }
 
 /// Record the page of the wires and labels this command added.
@@ -126,7 +107,7 @@ fn record_new(p: &mut Project, params: &Value, known: &BTreeSet<Id>) -> Result<(
     if p.sheets.is_empty() {
         return Ok(());
     }
-    let added: Vec<Id> = Follow::drawn(p).difference(known).copied().collect();
+    let added: Vec<Id> = drawn(p).difference(known).copied().collect();
     if added.is_empty() {
         return Ok(());
     }
@@ -154,10 +135,76 @@ fn record_new(p: &mut Project, params: &Value, known: &BTreeSet<Id>) -> Result<(
     Ok(())
 }
 
+pub(super) fn apply(
+    config: &user_config::UserConfig,
+    original: &Project,
+    candidate: &mut Project,
+    next: &mut Id,
+    commands: &[Command],
+    revision: u64,
+) -> Result<Vec<Value>, Error> {
+    let mut results = vec![];
+    // The design the wiring was last settled against.
+    let mut base = Cow::Borrowed(original);
+    let mut copper = track_follow::Follow::start(candidate);
+    for (at, command) in commands.iter().enumerate() {
+        let page = named_page(candidate, command)?;
+        let known = page.map(|_| drawn(candidate));
+        let known_before = drawn(candidate);
+        let name = command.command.as_str();
+        results.push(run(
+            config,
+            candidate,
+            next,
+            name,
+            &command.params,
+            revision,
+            true,
+        )?);
+        if let Some((page, known)) = page.zip(known) {
+            for id in drawn(candidate).difference(&known) {
+                candidate.schematic_pages.insert(*id, page);
+            }
+        }
+        candidate.prune_object_refs();
+        record_new(candidate, &command.params, &known_before)?;
+        let following = commands.get(at + 1).map(|c| c.command.as_str());
+        if !defer_wiring_settle(name, following) {
+            if !name.starts_with("project.") && !name.contains("import") {
+                candidate
+                    .follow_moved_pins(&base, || allocate(next).map_err(|e| e.to_string()))
+                    .map_err(Error::Invalid)?;
+            }
+            if !name.starts_with("project.") {
+                if let Some(repair) = repair_of(name, &base, candidate) {
+                    candidate
+                        .repair_schematic_wiring(&base, repair, || {
+                            allocate(next).map_err(|e| e.to_string())
+                        })
+                        .map_err(Error::Invalid)?;
+                }
+            }
+            if following.is_some() {
+                base = Cow::Owned(candidate.clone());
+            }
+        }
+        let left = copper.after(candidate, next, name, following)?;
+        if !left.is_empty()
+            && let Some(Value::Object(result)) = results.last_mut()
+        {
+            result.insert("unfollowed".into(), json!(left));
+        }
+        candidate.validate()?;
+    }
+    Ok(results)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::{Command, Error, Id, Session};
     use pcbcraft_doc::PinRef;
+    use pcbcraft_geom::Point;
+    use serde_json::{Value, json};
 
     fn missing() -> Error {
         Error::Invalid("missing".into())
@@ -342,6 +389,56 @@ mod tests {
     }
 
     #[test]
+    fn moving_a_wired_part_leaves_an_anchor_on_its_pin_in_place() -> Result<(), Error> {
+        for kind in ["power", "label", "port"] {
+            let mut s = Session::default();
+            let (r, wire, _) = wired(&mut s)?;
+            let was = pin_at(&s, r, "1")?;
+            let net = s
+                .project
+                .drawn_wires
+                .iter()
+                .find(|w| w.id == wire)
+                .and_then(|w| w.net)
+                .ok_or_else(missing)?;
+            let anchor_id = match kind {
+                "power" | "label" => id_of(&run(
+                    &mut s,
+                    "label.place",
+                    json!({"kind":kind,"name":"3V3","position":was}),
+                )?)?,
+                _ => id_of(&run(
+                    &mut s,
+                    "schematic.place_port",
+                    json!({"name":"3V3","net":net,"sheet":0,"position":was}),
+                )?)?,
+            };
+            run(&mut s, "object.nudge", json!({"id":r,"dx":0.0,"dy":7.0}))?;
+            let anchor_at = match kind {
+                "port" => s
+                    .project
+                    .ports
+                    .iter()
+                    .find(|p| p.id == anchor_id)
+                    .map(|p| p.position)
+                    .ok_or_else(missing)?,
+                _ => s
+                    .project
+                    .labels
+                    .iter()
+                    .find(|l| l.id == anchor_id)
+                    .map(|l| l.position)
+                    .ok_or_else(missing)?,
+            };
+            assert!(
+                anchor_at.distance(was) < 0.05,
+                "{kind}: anchor should stay on the spot the pin left, not follow the wire: {anchor_at:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn a_group_move_slides_the_wire_between_two_parts() -> Result<(), Error> {
         let mut s = Session::default();
         let a = part(&mut s, 0.0, 0.0, 0)?;
@@ -370,17 +467,31 @@ mod tests {
     }
 
     #[test]
-    fn dragging_a_wire_keeps_its_connected_ends() -> Result<(), Error> {
+    fn a_group_move_slides_a_z_shaped_wire_between_two_parts() -> Result<(), Error> {
         let mut s = Session::default();
-        let (r, wire, at) = wired(&mut s)?;
-        run(
+        let a = part(&mut s, 0.0, 0.0, 0)?;
+        let b = part(&mut s, 40.0, 18.0, 0)?;
+        let (from, to) = (pin_at(&s, a, "2")?, pin_at(&s, b, "1")?);
+        let mid = Point::new((from.x + to.x) / 2.0, from.y);
+        let elbow = Point::new(mid.x, to.y);
+        let wire = id_of(&run(
             &mut s,
-            "wire.move",
-            json!({"id":wire,"delta":{"x":4.0,"y":9.0}}),
+            "wire.place",
+            json!({"points":[from, mid, elbow, to],
+                   "pins":[pin_of(a, "2"), pin_of(b, "1")]}),
+        )?)?;
+        s.batch(
+            &[a, b].map(|id| Command {
+                command: "object.nudge".into(),
+                params: json!({"id":id,"dx":5.0,"dy":0.0}),
+            }),
+            None,
         )?;
-        let now = points(&s, wire)?;
-        assert!(joins(&now, pin_at(&s, r, "1")?, at), "{now:?}");
-        assert!(square(&now), "{now:?}");
+        let shifted: Vec<Point> = [from, mid, elbow, to]
+            .iter()
+            .map(|q| Point::new(q.x + 5.0, q.y))
+            .collect();
+        assert_eq!(points(&s, wire)?, shifted);
         Ok(())
     }
 
@@ -433,6 +544,147 @@ mod tests {
             )
             .is_err()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn schematic_pages_round_trip_through_save() -> Result<(), Error> {
+        let mut s = Session::default();
+        let page = id_of(&run(&mut s, "schematic.new_sheet", json!({"name":"Two"}))?)?;
+        let wire = id_of(&run(
+            &mut s,
+            "wire.draw",
+            json!({"points":[{"x":50.0,"y":50.0},{"x":60.0,"y":50.0}],"sheet":page}),
+        )?)?;
+        assert!(s.project.on_schematic_page(page, wire));
+        let dir = tempfile::tempdir().map_err(|e| Error::Invalid(e.to_string()))?;
+        let path = dir.path().join("pages.pcbcraft");
+        pcbcraft_io::save(&s.project, &path).map_err(Error::Invalid)?;
+        let loaded = pcbcraft_io::load(&path).map_err(Error::Invalid)?;
+        assert!(loaded.on_schematic_page(page, wire));
+        Ok(())
+    }
+
+    #[test]
+    fn moving_a_part_and_a_port_together_slides_both_and_keeps_the_wire() -> Result<(), Error> {
+        let mut s = Session::default();
+        let r = part(&mut s, 20.0, 20.0, 0)?;
+        let pin = pin_at(&s, r, "1")?;
+        let at = Point::new(pin.x - 10.0, pin.y - 10.0);
+        let net = id_of(&run(&mut s, "net.create", json!({"name":"SIG"}))?)?;
+        let port = id_of(&run(
+            &mut s,
+            "schematic.place_port",
+            json!({"name":"SIG","net":net,"sheet":0,"position":at}),
+        )?)?;
+        let wire = id_of(&run(
+            &mut s,
+            "wire.place",
+            json!({"points":[pin, Point::new(at.x, pin.y), at],
+                   "pins":[pin_of(r, "1")],"net":net}),
+        )?)?;
+        let component = s.project.component(r).ok_or_else(missing)?;
+        let dx = 5.0;
+        let dy = 3.0;
+        let to = Point::new(component.position.x + dx, component.position.y + dy);
+        s.batch(
+            &[
+                Command {
+                    command: "component.move".into(),
+                    params: json!({"id":r,"position":to}),
+                },
+                Command {
+                    command: "schematic.move_port".into(),
+                    params: json!({"id":port,"position":Point::new(at.x + dx, at.y + dy)}),
+                },
+            ],
+            None,
+        )?;
+        let port_at = s
+            .project
+            .ports
+            .iter()
+            .find(|o| o.id == port)
+            .map(|o| o.position)
+            .ok_or_else(missing)?;
+        let pin_moved = pin_at(&s, r, "1")?;
+        assert_eq!(port_at, Point::new(at.x + dx, at.y + dy));
+        assert!(
+            joins(&points(&s, wire)?, pin_moved, port_at),
+            "wire should follow the part and stay on the port: {:?}",
+            points(&s, wire)?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn moving_a_net_label_slides_the_wire_leg_to_it() -> Result<(), Error> {
+        let mut s = Session::default();
+        let r = part(&mut s, 0.0, 0.0, 0)?;
+        let net = id_of(&run(&mut s, "net.create", json!({"name":"SIG"}))?)?;
+        let pin = pin_at(&s, r, "1")?;
+        let at = Point::new(pin.x - 12.0, pin.y - 10.0);
+        let label = id_of(&run(
+            &mut s,
+            "label.place",
+            json!({"kind":"label","net":net,"position":at}),
+        )?)?;
+        let wire = id_of(&run(
+            &mut s,
+            "wire.place",
+            json!({"points":[pin, Point::new(at.x, pin.y), at],
+                   "pins":[pin_of(r, "1")],"net":net}),
+        )?)?;
+        run(
+            &mut s,
+            "label.move",
+            json!({"id":label,"position":Point::new(at.x + 5.0, at.y)}),
+        )?;
+        let to = Point::new(at.x + 5.0, at.y);
+        let pts = points(&s, wire)?;
+        assert!(joins(&pts, pin, to), "{pts:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn moving_a_part_with_two_adjacent_net_pins_keeps_each_wire_on_its_pin() -> Result<(), Error> {
+        let mut s = Session::default();
+        let r = part(&mut s, 0.0, 0.0, 0)?;
+        let net = id_of(&run(&mut s, "net.create", json!({"name":"GND"}))?)?;
+        let p1 = pin_at(&s, r, "1")?;
+        let p2 = pin_at(&s, r, "2")?;
+        let leg1 = Point::new(p1.x, p1.y - 10.0);
+        let leg2 = Point::new(p2.x, p2.y - 10.0);
+        run(
+            &mut s,
+            "wire.place",
+            json!({"points":[p1, leg1], "pins":[pin_of(r, "1")], "net": net}),
+        )?;
+        run(
+            &mut s,
+            "wire.place",
+            json!({"points":[p2, leg2], "pins":[pin_of(r, "2")], "net": net}),
+        )?;
+        let dx = p2.x - p1.x;
+        run(
+            &mut s,
+            "component.move",
+            json!({"id": r, "position": {"x": dx, "y": 0.0}}),
+        )?;
+        let p1_after = pin_at(&s, r, "1")?;
+        let p2_after = pin_at(&s, r, "2")?;
+        for wire in &s.project.drawn_wires {
+            let start = wire.points[0];
+            let end = *wire.points.last().ok_or_else(missing)?;
+            assert!(
+                start.distance(p1_after) < 0.1 || start.distance(p2_after) < 0.1,
+                "each wire should still start on its pin: {start:?}"
+            );
+            assert!(
+                end.distance(p1_after) > 0.1 && end.distance(p2_after) > 0.1,
+                "wire ends should stay distinct from the pins they do not use"
+            );
+        }
         Ok(())
     }
 

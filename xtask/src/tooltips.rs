@@ -3,10 +3,13 @@
 //! # Rules
 //! - Findings are `file:line`, rule name and text.
 //! - Exemptions need a reason in tooltip-exemptions.txt.
+//! - Doc link and quoted examples are checked on every [`run`].
 //! - Scan and exit behaviour are on [`run`].
 //!
 //! # Dependencies
+//! - AGENTS.md
 //! - docs/tooltips.md
+//! - crates/text/strings/en.json
 //! - crates/ui-egui/tooltip-exemptions.txt
 //! - crates/ui-egui/src
 //!
@@ -24,6 +27,18 @@ const EXEMPTIONS: &str = "crates/ui-egui/tooltip-exemptions.txt";
 const SOURCE_DIR: &str = "crates/ui-egui/src";
 /// The text catalog, read when present.
 const CATALOG: &str = "crates/text/strings/en.json";
+const AGENTS: &str = "AGENTS.md";
+const TOOLTIP_DOC: &str = "docs/tooltips.md";
+
+/// Live English strings quoted as examples in docs/tooltips.md.
+const DOC_LIVE_EXAMPLES: &[&str] = &[
+    "Write the design to its file on disk. Ctrl+S does the same.",
+    "Search the parts you can place.",
+    "Type any part name; the list below narrows as you type.",
+    "3D board. Drag to turn it, right-drag or Shift-drag to move it, scroll to zoom, click a part to select it.",
+    "Step back one action; every edit here is one undoable step. Ctrl+Z does the same.",
+    "Nothing to undo yet: make an edit first.",
+];
 
 /// Words that say a tooltip names a limit.
 const LIMIT_WORDS: [&str; 16] = [
@@ -83,36 +98,25 @@ pub struct Finding {
 /// Run the `tooltips` subcommand from the repo root.
 ///
 /// # Rules
+/// - Checks that AGENTS.md links docs/tooltips.md and its quoted examples live in sources.
 /// - Scans `.on_hover_text(`, `.on_disabled_hover_text(` and `key.tip =` literals.
 /// - Runtime-built tips are not scanned.
 /// - Default run lists findings and exits zero.
 /// - `--strict` fails on findings or stale exemptions.
 pub fn run(args: &[String]) -> Result<(), String> {
-    let strict = args.iter().any(|a| a == "--strict");
     let root = Path::new(".");
-    let mut tips = Vec::new();
-    let mut files = Vec::new();
-    collect_rs(&root.join(SOURCE_DIR), &mut files)?;
-    files.sort();
-    for path in files {
-        let text =
-            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let name = path
-            .to_string_lossy()
-            .trim_start_matches("./")
-            .replace('\\', "/");
-        tips.extend(scan_source(&name, &text));
-    }
-    if let Ok(text) = std::fs::read_to_string(root.join(CATALOG)) {
-        tips.extend(scan_catalog(CATALOG, &text));
-    }
-    let exemption_text = std::fs::read_to_string(root.join(EXEMPTIONS)).unwrap_or_default();
-    let exemptions = parse_exemptions(&exemption_text)?;
-    let (findings, stale) = apply_exemptions(check(&tips), &exemptions);
-    for f in &findings {
+    check_tooltip_standard_doc(root)?;
+    run_at(root, args)
+}
+
+/// Run the tooltip lint from `root` instead of the process working directory.
+pub fn run_at(root: &Path, args: &[String]) -> Result<(), String> {
+    let strict = args.iter().any(|a| a == "--strict");
+    let report = scan_at(root)?;
+    for f in &report.findings {
         eprintln!("{}:{}: {}: {}", f.tip.file, f.tip.line, f.rule, f.tip.text);
     }
-    for e in &stale {
+    for e in &report.stale {
         eprintln!(
             "{EXEMPTIONS}: exemption matches nothing: {} | {} | {}",
             e.file, e.rule, e.text
@@ -120,15 +124,64 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     eprintln!(
         "tooltips: {} checked, {} failing, {} exempt, {} stale exemptions",
-        tips.len(),
-        findings.len(),
-        exemptions.len() - stale.len(),
-        stale.len()
+        report.checked,
+        report.findings.len(),
+        report.exempt,
+        report.stale.len()
     );
-    if strict && (!findings.is_empty() || !stale.is_empty()) {
+    if strict && (!report.findings.is_empty() || !report.stale.is_empty()) {
         return Err("tooltip lint failed (see docs/tooltips.md)".into());
     }
     Ok(())
+}
+
+/// Scan result after exemptions are applied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanReport {
+    /// Tips that were checked.
+    pub checked: usize,
+    /// Rule failures that are not exempted.
+    pub findings: Vec<Finding>,
+    /// Exemptions that matched no finding.
+    pub stale: Vec<Exemption>,
+    /// Exemptions that hid a finding.
+    pub exempt: usize,
+}
+
+/// Collect tips under `root`, run rules and drop exempt findings.
+pub fn scan_at(root: &Path) -> Result<ScanReport, String> {
+    let mut tips = Vec::new();
+    let mut files = Vec::new();
+    collect_rs(&root.join(SOURCE_DIR), &mut files)?;
+    files.sort();
+    for path in files {
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let name = repo_relative(root, &path);
+        tips.extend(scan_source(&name, &text));
+    }
+    let catalog = root.join(CATALOG);
+    if let Ok(text) = std::fs::read_to_string(&catalog) {
+        tips.extend(scan_catalog(CATALOG, &text));
+    }
+    let exemption_text = std::fs::read_to_string(root.join(EXEMPTIONS)).unwrap_or_default();
+    let exemptions = parse_exemptions(&exemption_text)?;
+    let (findings, stale) = apply_exemptions(check(&tips), &exemptions);
+    let stale_len = stale.len();
+    Ok(ScanReport {
+        checked: tips.len(),
+        findings,
+        stale,
+        exempt: exemptions.len().saturating_sub(stale_len),
+    })
+}
+
+fn repo_relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .trim_start_matches("./")
+        .replace('\\', "/")
 }
 
 fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -187,12 +240,26 @@ pub fn scan_source(file: &str, text: &str) -> Vec<Tip> {
     tips
 }
 
+/// One `"key": "value"` line from the JSON catalog.
+fn parse_json_catalog_line(line: &str) -> Option<(String, String)> {
+    let line = line.trim().trim_end_matches(',');
+    let rest = line.strip_prefix('"')?;
+    let key_end = rest.find('"')?;
+    let key = rest[..key_end].to_string();
+    let after_key = rest[key_end + 1..].trim_start();
+    let after_key = after_key.strip_prefix(':')?.trim_start();
+    let (value, _) = take_string(after_key)?;
+    Some((key, value))
+}
+
 /// Read `key.tip` entries from the catalog; the label is the sibling `key` entry.
 pub fn scan_catalog(file: &str, text: &str) -> Vec<Tip> {
     let mut entries = std::collections::BTreeMap::new();
     if file.ends_with(".json") || text.trim_start().starts_with('{') {
-        for (n, (k, v)) in pcbcraft_text::parse_json(text).0.into_iter().enumerate() {
-            entries.insert(k, (n + 1, v));
+        for (n, line) in text.lines().enumerate() {
+            if let Some((k, v)) = parse_json_catalog_line(line) {
+                entries.insert(k, (n + 1, v));
+            }
         }
     } else {
         for (n, line) in text.lines().enumerate() {
@@ -439,9 +506,66 @@ pub fn apply_exemptions(
     (kept, stale)
 }
 
+/// Read the catalog and every scanned UI source into one haystack.
+fn doc_example_haystack(root: &Path) -> Result<String, String> {
+    let mut hay = String::new();
+    hay.push_str(
+        &std::fs::read_to_string(root.join(CATALOG)).map_err(|e| format!("{CATALOG}: {e}"))?,
+    );
+    let mut files = Vec::new();
+    collect_rs(&root.join(SOURCE_DIR), &mut files)?;
+    files.sort();
+    for path in files {
+        hay.push_str(
+            &std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?,
+        );
+    }
+    Ok(hay)
+}
+
+/// `docs/tooltips.md` is linked from AGENTS.md and its quoted examples exist in the catalog or UI.
+pub fn check_tooltip_standard_doc(root: &Path) -> Result<(), String> {
+    let agents =
+        std::fs::read_to_string(root.join(AGENTS)).map_err(|e| format!("{AGENTS}: {e}"))?;
+    if !agents.contains(TOOLTIP_DOC) {
+        return Err(format!("{AGENTS} must link {TOOLTIP_DOC}"));
+    }
+    let doc = std::fs::read_to_string(root.join(TOOLTIP_DOC))
+        .map_err(|e| format!("{TOOLTIP_DOC}: {e}"))?;
+    for snippet in DOC_LIVE_EXAMPLES {
+        if !doc.contains(snippet) {
+            return Err(format!(
+                "{TOOLTIP_DOC} must quote the live example: {snippet}"
+            ));
+        }
+    }
+    let hay = doc_example_haystack(root)?;
+    for snippet in DOC_LIVE_EXAMPLES {
+        if !hay.contains(snippet) {
+            return Err(format!(
+                "quoted tooltip example missing from {CATALOG} or {SOURCE_DIR}: {snippet}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `lint_stage` must keep the strict tooltip gate that CI relies on.
+#[cfg(test)]
+pub fn lint_stage_includes_tooltips_strict(source: &str) -> Result<(), String> {
+    const NEEDLE: &str =
+        r#"lint::timed("tooltips", || tooltips::run(&[String::from("--strict")]))"#;
+    if source.contains(NEEDLE) {
+        Ok(())
+    } else {
+        Err("xtask/src/lib.rs lint_stage must run tooltips with --strict".into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     fn tip(text: &str) -> Tip {
         Tip {
@@ -514,9 +638,11 @@ mod tests {
     }
 
     #[test]
-    fn catalog_scan_pairs_a_tip_with_its_label() {
-        let tips = scan_catalog("en.json", r#"{"app.home": "Home", "app.home.tip": "Home"}"#);
+    fn catalog_scan_pairs_a_tip_with_its_label_and_file_line() {
+        let text = "{\n  \"app.home\": \"Home\",\n  \"app.home.tip\": \"Home\"\n}";
+        let tips = scan_catalog("en.json", text);
         assert_eq!(tips.len(), 1);
+        assert_eq!(tips[0].line, 3);
         assert_eq!(tips[0].label.as_deref(), Some("Home"));
         assert_eq!(rules(tips[0].clone()), ["too-short", "repeats-label"]);
     }
@@ -532,5 +658,70 @@ mod tests {
         let (kept, stale) = apply_exemptions(check(&[tip("Zoom out on the drawing.")]), &ex);
         assert!(kept.is_empty());
         assert_eq!(stale.len(), 1);
+    }
+
+    #[test]
+    fn tooltip_standard_doc_links_from_agents_and_examples_exist_in_sources() -> Result<(), String>
+    {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        check_tooltip_standard_doc(&root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn lint_stage_runs_tooltips_with_strict_flag() -> Result<(), String> {
+        let lib_rs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs");
+        let source = std::fs::read_to_string(&lib_rs).map_err(|e| e.to_string())?;
+        lint_stage_includes_tooltips_strict(&source)
+    }
+
+    #[test]
+    fn tooltip_lint_scans_a_fixture_tree_and_strict_fails() -> Result<(), String> {
+        let root =
+            std::env::temp_dir().join(format!("pcbcraft_tooltips_lint_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let src = root.join("crates/ui-egui/src");
+        std::fs::create_dir_all(&src).map_err(|e| e.to_string())?;
+        let panel = src.join("panel.rs");
+        std::fs::write(
+            &panel,
+            "ui.button(\"Zoom\")\n    .on_hover_text(\"Zoom the view in on the canvas.\")\n    .clicked();\nui.button(\"Pan\")\n    .on_hover_text(\"Pan view\")\n    .clicked();\n",
+        )
+        .map_err(|e| e.to_string())?;
+        let strings = root.join("crates/text/strings");
+        std::fs::create_dir_all(&strings).map_err(|e| e.to_string())?;
+        std::fs::write(
+            strings.join("en.json"),
+            "{\n  \"fixture.label\": \"Fixture\",\n  \"fixture.label.tip\": \"Short\"\n}\n",
+        )
+        .map_err(|e| e.to_string())?;
+        std::fs::write(
+            root.join("crates/ui-egui/tooltip-exemptions.txt"),
+            "# empty fixture tree\n",
+        )
+        .map_err(|e| e.to_string())?;
+        let report = scan_at(&root)?;
+        assert_eq!(report.checked, 3);
+        assert_eq!(report.findings.len(), 2);
+        let source_finding = report
+            .findings
+            .iter()
+            .find(|f| f.tip.file == "crates/ui-egui/src/panel.rs")
+            .ok_or_else(|| "expected a source finding".to_string())?;
+        assert_eq!(source_finding.rule, "too-short");
+        assert_eq!(source_finding.tip.line, 5);
+        assert_eq!(source_finding.tip.text, "Pan view");
+        let catalog_finding = report
+            .findings
+            .iter()
+            .find(|f| f.tip.file == CATALOG)
+            .ok_or_else(|| "expected a catalog finding".to_string())?;
+        assert_eq!(catalog_finding.rule, "too-short");
+        assert_eq!(catalog_finding.tip.line, 3);
+        assert_eq!(catalog_finding.tip.text, "Short");
+        run_at(&root, &[])?;
+        assert!(run_at(&root, &[String::from("--strict")]).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
     }
 }
