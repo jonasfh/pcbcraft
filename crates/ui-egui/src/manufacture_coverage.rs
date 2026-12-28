@@ -58,7 +58,7 @@ impl App {
                     ROW,
                     &t!("props.testpoint_coverage.count"),
                     None,
-                    Some(&t!("props.testpoint_coverage.count.tip")),
+                    None,
                     |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
@@ -85,7 +85,7 @@ impl App {
                         ROW,
                         &name,
                         None,
-                        Some(&t!("props.testpoint_coverage.uncovered_row.tip")),
+                        None,
                         |ui| {
                             let button = ghost_button(
                                 ui,

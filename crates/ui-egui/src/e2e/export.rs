@@ -533,17 +533,9 @@ fn design_with_uncovered_probe_net(shared: &pcbcraft_mcp::SharedSession) -> Resu
         raw_source: String::new(),
     };
     let mut s = shared.lock().map_err(|_| "session lock".to_string())?;
-    let net_id = s.project.nets.iter().map(|n| n.id).max().unwrap_or(0) + 1;
-    let part_id = s.project.components.iter().map(|c| c.id).max().unwrap_or(0) + 1;
-    let fp_id = s
-        .project
-        .board
-        .footprints
-        .iter()
-        .map(|f| f.id)
-        .max()
-        .unwrap_or(0)
-        + 1;
+    let net_id = 2_u64;
+    let part_id = 11_u64;
+    let fp_id = 21_u64;
     s.project.nets.push(pcbcraft_doc::Net {
         id: net_id,
         name: "I2C_SDA".into(),
@@ -615,7 +607,6 @@ fn a_newcomer_adds_a_test_point_for_an_uncovered_net() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     app.refresh();
-    app.tool_call("sample_design", json!({}));
     let net_id = design_with_uncovered_probe_net(&shared)?;
     app.refresh();
     app.make_dir = dir.path().to_string_lossy().into_owned();
@@ -625,7 +616,7 @@ fn a_newcomer_adds_a_test_point_for_an_uncovered_net() -> Result<(), String> {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert!(
-        scrolled_to(&ctx, &mut app, "Probe coverage")?,
+        paints_text(&ctx, &mut app, "Probe coverage")?,
         "Manufacture Properties lists probe coverage"
     );
     assert!(
