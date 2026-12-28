@@ -49,15 +49,15 @@ A skipped job does not fail it.
 | Stage | Job | Command | What it enforces |
 | --- | --- | --- | --- |
 | 0 | Changes | a shell step | Decides which of the other jobs run |
-| 1 | Lint | `cargo xtask lint` (add `--json` for a per-step result array), then on pull requests `cargo xtask changeset require` | No committed conflict markers, every workflow file parses and every `needs:` names a job, the CI/CD pipeline contract (`ci-contract`, issue #41), rustfmt, workspace lint policy, crate dependency layers, the documentation standard (`docs check`), the text catalog (`strings check`). Then the change file rule (see below) |
+| 1 | Lint | `cargo update --workspace --locked`, then `cargo xtask lint` (add `--json` for a per-step result array), then on pull requests `cargo xtask changeset require` | No committed conflict markers, a current `Cargo.lock`, every workflow file parses and every `needs:` names a job, the CI/CD pipeline contract (`ci-contract`, issue #41), rustfmt, workspace lint policy, crate dependency layers, the documentation standard (`docs check`), the text catalog (`strings check`). Then the change file rule (see below) |
 | 1 | Clippy | `cargo xtask clippy` | Clippy with `-D warnings` on all targets |
 | 1 | Licenses and advisories | `cargo xtask deny` | `deny.toml`: licence allow list, RustSec advisories, yanked crates, unknown sources. On pull requests only when dependencies, the policy or `ci.yml` change |
-| 2 | Unit tests | `cargo xtask test` | Workspace tests with cargo-nextest (profile `ci`, JUnit report uploaded), doctests, and the standalone `examples/datasheet-spike` harness (issue #368) |
+| 2 | Unit tests | `cargo xtask test --without-stories` | Workspace tests with cargo-nextest (profile `ci`, JUnit report uploaded) except the `ui-egui` stories, which the E2E job runs; doctests, and the standalone `examples/datasheet-spike` harness (issue #368) |
 | 3 | Check (wasm) | `cargo xtask wasm-check`, `cargo xtask wasm-deps` | The browser crates check for wasm32, wasm clippy blocks `std::time` clocks; the portable crates pass `cargo check` for wasm32 and the shared library revision is reported |
-| 3 | Build (wasm) | `cargo xtask wasm-bundle` | Trunk release build with hashed file names, without wasm-opt (see below), then the headless first-frame smoke. Uploads `web-dist` |
+| 3 | Build (wasm) | `cargo xtask wasm-bundle`, `cargo xtask sim-wasm` | A simulation transient runs as wasm under node. Trunk release build with hashed file names, without wasm-opt (see below), then the headless first-frame smoke. Uploads `web-dist` |
 | 3 | Build (Linux x86_64) | `cargo build --release --locked -p pcbcraft -p pcbcraft-cli` | The desktop app and CLI link. Runs on `main`, in the merge queue and on manual dispatch. Uploads `linux-x86_64` |
 | 3 | Build (Windows x86_64) | `cargo xwin build --release --locked --target x86_64-pc-windows-msvc -p pcbcraft -p pcbcraft-cli` | Cross-compiled on a Linux runner. Runs on `main`, in the merge queue and on manual dispatch, after the unit tests pass. Uploads `windows-x86_64` |
-| 4 | E2E | `cargo xtask e2e` | Every `a_newcomer_*` story and a walk of every page (see below) |
+| 4 | E2E | `cargo xtask e2e` | Every `ui-egui` `a_newcomer_*` story and a walk of every page, with cargo-nextest (see below) |
 | - | Site | the `npm run` checks in `site/` | Contrast, features, changelog reader, docs map, Astro check, build, links, content security policy, and a browser accessibility check |
 | - | CI result | none | The single required check |
 
@@ -76,6 +76,12 @@ use it (`cd.yml`, `release.yml`, `build-dist.yml`). Those check out an older com
 or a tag that may not contain the action. Two jobs on one runner
 cannot rewrite each other's registry, because each has its own cargo home. The unit and E2E jobs move the build output
 to a larger disk when the runner's work folder is small.
+
+### Caches on the runners
+
+The Rust cache key hashes the installed toolchains and every `CARGO_*`, `RUST*` and compiler variable, so two runners that differ in any of them cannot share a cache, and only runs on `main` save one. Every runner container must therefore carry the same set. Set the job and test thread counts nowhere: cargo and the test harness read the container's processor limit. The containers set `PCBCRAFT_ONE_TOOLCHAIN=1`, and the Rust setup action then removes every toolchain but the pinned one.
+
+The containers also compile through sccache, with a size cap, in a directory on the host. Runners reserved for `main` and runners that build pull requests mount different directories, so nothing a pull request compiles reaches a build of `main`. The deploy and coverage jobs set `RUSTC_WRAPPER` to empty and compile from source.
 
 ### Duration and cache tracking
 
@@ -161,6 +167,10 @@ The site builds its Changelog page from those files. `site/src/lib/changelog-cor
 
 The `publish-native` job in `cd.yml` writes the same entries into the notes of the `main-latest` release with `site/scripts/release-notes.mjs`. It lists the entries added since the commit named in the previous notes. `npm run test:changelog` in `site/` tests the reader and the notes.
 
+### xtask stays small
+
+`xtask` depends on no crate of the app beyond the clock and the text catalog, so `cargo xtask <job>` starts quickly in every job. The tasks that need the engine or the file formats live in `xtask/data` (package `xtask-data`): the sample projects, the compliance list check and the registry fixture check. `cargo xtask` runs that program for them.
+
 ## Nightly and off the pull request path
 
 These checks do not run per pull request. They run in `nightly.yml`, each with
@@ -172,6 +182,10 @@ its own `cargo xtask` command:
 - Test standards: `cargo xtask test-standards`
 - Minimum Rust version: `cargo xtask msrv`
 - UI screenshots: `cargo xtask screenshots --out target/screenshots`
+
+### Each test runs once
+
+The `ui-egui` stories (`a_newcomer_*` and `e2e_audit_walk`) run in the E2E job only. The unit job runs every other test, and `cargo xtask test` without the flag still runs everything, which is what to do before a push. The unit job writes the list of every test in the workspace, and both jobs write the list of the tests their JUnit report says ran. **CI result** fails unless the two lists of tests that ran, taken together, equal the list of every test.
 
 ## Coverage gate
 
@@ -231,7 +245,7 @@ matches by prefix). The current list is the first run's backlog, tracked in
 - **Tests return `Result`.** The workspace denies `unwrap_used` and `expect_used` for all targets, tests included. Clippy runs with `--all-targets`. A test returns `Result<(), String>` and uses `?`. It does not call `unwrap` or `expect`.
 - **No lint opt-outs.** `cargo xtask lint` fails on any `allow` or `expect` attribute that names `unsafe_code` or one of `unwrap_used`, `expect_used`, `panic`, `unimplemented`, `todo` or `unreachable`. Only `crates/clock` may opt out of the clock ban in `clippy.toml`. Every crate inherits the workspace lints.
 - **Fonts.** Text that sits on the drawing asks `role_font` in `crates/ui-egui/src/canvas/text_style.rs` for its font, or `font_mm` when the designer sized it. No painter picks a fixed point size for drawing text.
-- **Strings.** User facing text lives in `crates/text/strings/en.txt`. `cargo xtask strings check` runs in the Lint job. It rejects duplicate keys and a translation that changes a placeholder or has no English key.
+- **Strings.** User facing text lives in `crates/text/strings/en.json`. `cargo xtask strings check` runs in the Lint job. It rejects duplicate keys and a translation that changes a placeholder or has no English key.
 - **Docs check.** `cargo xtask docs check` runs in the Lint job (rules in [doc-standard.md](doc-standard.md)). A `# Dependencies` list in a module header names repo-root paths that exist. A module with no dependencies has no such section.
 
 ## Status data (`cargo xtask status-data`)
@@ -412,6 +426,44 @@ since the previous tag.
 The nightly and release workflows share `build-dist.yml`, so a nightly run
 proves the release packaging works. Each Linux package job installs or starts what it built and runs `--help`: the AppImage directly, the `.deb` on the runner, the `.rpm` in a Fedora container and the Flatpak bundle after a per-user install. Linux packaging is in `packaging/linux/package.sh`; macOS and the legacy Windows zip use `.github/scripts/package.sh`. Windows MSI and portable zip use `packaging/windows/package.ps1` with WiX sources in `assets/platforms/windows/`. Linux installers are built in `packaging/linux/package.sh` (called from the Linux matrix jobs in `build-dist.yml`). Flatpak and Snap repackage the FHS tarball via `packaging/linux/flatpak-bundle.sh` and `packaging/linux/snap-pack.sh`. Legacy flat Linux tarballs, Windows zip, macOS bundles, and the web zip still come from `.github/scripts/package.sh`.
 
+### Signing
+
+Tagged releases call `build-dist.yml` with `sign: true` (`release.yml` passes `secrets: inherit`).
+Nightly runs and pull requests use the default `sign: false`, so they stay unsigned when secrets exist.
+
+Repository secrets read by `build-dist.yml` (values only on step `env`, never inside `run:` scripts):
+
+| Secret | Role |
+| --- | --- |
+| `WINDOWS_CERTIFICATE` | Base64 PKCS#12 for Authenticode |
+| `WINDOWS_CERTIFICATE_PASSWORD` | Password for the Windows PFX |
+| `APPLE_CERTIFICATE` | Base64 PKCS#12 Developer ID Application |
+| `APPLE_CERTIFICATE_PASSWORD` | Password for the Apple PFX |
+| `APPLE_CODESIGN_IDENTITY` | Optional full codesign identity string |
+| `APPLE_ID` | Apple ID for notarytool (app-password path) |
+| `APPLE_APP_SPECIFIC_PASSWORD` | App-specific password for notarytool |
+| `APPLE_TEAM_ID` | Team ID for notarytool |
+| `APPLE_NOTARY_KEY` | Base64 App Store Connect API key (`.p8`) |
+| `APPLE_NOTARY_KEY_ID` | Key ID for the notary API key |
+| `APPLE_NOTARY_ISSUER_ID` | Issuer ID for the notary API key |
+
+When a secret is empty, `.github/scripts/sign-windows.ps1` and `sign-macos.sh` print
+`skipped, no certificate` and exit successfully. Signing helpers keep `set +x` and never log secret values.
+
+Windows release exes are signed before zipping (`.github/scripts/sign-windows.ps1`). macOS
+binaries are signed during packaging, then the `.dmg` is signed, notarized, stapled and checked
+in `sign-macos.sh finish`. The universal `.tar.gz` holds signed binaries only; a tarball cannot
+be stapled, so Gatekeeper trust on macOS depends on the notarized `.dmg` or explicit first-open steps.
+
+You cannot reproduce signing or notarization locally without the same paid certificates and Apple
+developer access. On a clean Windows VM, download the release zip and run `signtool verify /pa`
+on `pcbcraft.exe` and `pcbcraft-cli.exe`. On a clean Mac, run `codesign --verify --deep --strict`
+on the `.app`, `spctl --assess --type open` on the `.dmg`, and `xcrun stapler validate` on the
+stapled `.dmg`.
+
+`cargo xtask lint` includes a check that every secret above is named here, that `build-dist.yml`
+never interpolates secrets inside `run:` blocks, and that signing shell scripts do not enable `set -x`.
+
 ### Windows MSI locally (maintainers)
 
 On Windows x86_64 with Rust (MSVC toolchain) and the .NET SDK:
@@ -425,7 +477,7 @@ bash packaging/windows/make-icon.sh icons
 pwsh packaging/windows/package.ps1
 ```
 
-Outputs land in `dist/`. Installers are unsigned until code signing lands (#297); Windows SmartScreen may warn on first run.
+Outputs land in `dist/`. Local MSI builds are unsigned; see [Signing](#signing) for release signing.
 
 ### Building Linux installers locally
 
@@ -455,7 +507,7 @@ CI does not upload to Flathub or the Snap Store; store listing and upload need o
 - Every action is pinned to a commit SHA with the version in a comment. Dependabot opens weekly updates for actions and Cargo (egui, eframe and craft-ui are excluded and bumped by hand).
 - The workflow default is `permissions: {}`; each job asks for `contents: read`. The release draft job and the nightly pre-release publish job have `contents: write`.
 - Checkouts do not persist credentials. Untrusted values (tag names, inputs) reach shell steps through `env`, never inline.
-- Release signing reads repository secrets only in `release.yml` via `build-dist.yml`; values are passed through step `env`, never interpolated in `run:` scripts, and signing scripts keep `set +x`.
+- Release signing secrets and verification commands are documented under [Signing](#signing).
 
 ## Limits
 
@@ -474,7 +526,7 @@ The logo masters and every platform icon live in `assets/brand/`. Run `assets/br
 
 ## Open decisions for the maintainers
 
-- Code signing and notarization: Windows Authenticode and Apple Developer ID need paid certificates stored as repository secrets. Binaries and the Windows MSI are unsigned until then; macOS users must open the app via right-click, and Windows may show SmartScreen on first launch.
+- Code signing and notarization: paid Windows and Apple certificates must be stored as the repository secrets listed under [Signing](#signing). Until they exist, release builds skip signing and platforms may warn on first launch.
 - Package formats: Linux AppImage, deb, rpm, Flatpak, and Snap ship from CI; Windows MSI and portable zip ship from CI. Other formats remain open.
 - Where the web bundle is hosted (Pages or another host) and whether tags publish it.
 - Whether to put Tests, Coverage, E2E, strings, localization or screenshots back on the gate later.
