@@ -278,9 +278,8 @@ mod tests {
 
     fn bench_footprint_xy(component: Id) -> Result<V, String> {
         let index = component
-            .0
             .checked_sub(100)
-            .ok_or_else(|| format!("unexpected bench component id {}", component.0))?
+            .ok_or_else(|| format!("unexpected bench component id {component}"))?
             as usize;
         let row = index / BENCH_COLS;
         let col = index % BENCH_COLS;

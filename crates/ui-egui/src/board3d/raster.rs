@@ -721,9 +721,8 @@ struct ShadeBand<'a> {
 }
 
 impl ShadeBand<'_> {
-    fn row(&self) -> Vec<egui::Color32> {
+    fn row(&self, flat: &mut Option<(u32, u8, egui::Color32)>) -> Vec<egui::Color32> {
         let mut out = Vec::with_capacity(self.w);
-        let mut flat: Option<(u32, u8, egui::Color32)> = None;
         let y = self.y;
         for x in 0..self.w {
             let mut sum = [0.0f32; 3];
@@ -816,11 +815,11 @@ impl ShadeBand<'_> {
                 (px[1].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
                 (px[2].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
             );
-            flat = None;
+            *flat = None;
             if (uniform || self.ss == 1) && id0 != 0 && self.shadow[y * self.w + x] == 0 {
                 let at = self.slot[id0 as usize - 1] as usize;
                 if at > 0 && !self.lit[at - 1].shiny {
-                    flat = Some((id0, self.flags[first], colour));
+                    *flat = Some((id0, self.flags[first], colour));
                 }
             }
             out.push(colour);
@@ -1328,6 +1327,7 @@ fn render_picture(
     let threads = raster_threads(band_threads);
     // Shade: one pass over the samples, averaged into pixels in linear light.
     let rows: Vec<Vec<egui::Color32>> = if threads <= 1 {
+        let mut flat: Option<(u32, u8, egui::Color32)> = None;
         (0..h)
             .map(|y| {
                 ShadeBand {
@@ -1350,12 +1350,13 @@ fn render_picture(
                     slot: &slot,
                     lit: &lit,
                 }
-                .row()
+                .row(&mut flat)
             })
             .collect()
     } else {
         #[cfg(target_arch = "wasm32")]
         {
+            let mut flat: Option<(u32, u8, egui::Color32)> = None;
             (0..h)
                 .map(|y| {
                     ShadeBand {
@@ -1378,7 +1379,7 @@ fn render_picture(
                         slot: &slot,
                         lit: &lit,
                     }
-                    .row()
+                    .row(&mut flat)
                 })
                 .collect()
         }
@@ -1391,6 +1392,7 @@ fn render_picture(
                     .map(|y| {
                         probe.shade_row_begin();
                         probe.record_shade_row();
+                        let mut flat: Option<(u32, u8, egui::Color32)> = None;
                         let row = ShadeBand {
                             w,
                             y,
@@ -1411,7 +1413,7 @@ fn render_picture(
                             slot: &slot,
                             lit: &lit,
                         }
-                        .row();
+                        .row(&mut flat);
                         probe.shade_row_end();
                         row
                     })
