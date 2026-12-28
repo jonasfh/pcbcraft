@@ -38129,8 +38129,8 @@ mod tests {
     #[test]
     fn generated_bipolar_part_place_accepts_each_polarity_and_package() -> Result<(), Error> {
         use pcbcraft_library::{
-            BipolarPackage, BipolarPolarity, BipolarRatings, bjt_pinouts_for_package,
-            bipolar_generator::generate_bipolar,
+            BipolarPackage, BipolarPolarity, BipolarRatings, bipolar_generator::generate_bipolar,
+            bjt_pinouts_for_package,
         };
         let mut s = Session::default();
         let ratings = BipolarRatings {
@@ -38181,8 +38181,8 @@ mod tests {
     #[test]
     fn two_bipolar_ratings_keep_distinct_library_symbols() -> Result<(), Error> {
         use pcbcraft_library::{
-            BipolarPackage, BipolarPolarity, BipolarRatings, bjt_pinouts_for_package,
-            bipolar_generator::generate_bipolar,
+            BipolarPackage, BipolarPolarity, BipolarRatings, bipolar_generator::generate_bipolar,
+            bjt_pinouts_for_package,
         };
         let mut s = Session::default();
         let pinout = bjt_pinouts_for_package(BipolarPackage::Sot23)[0];
@@ -38197,8 +38197,7 @@ mod tests {
             gain: 100.0,
         };
         let first = generate_bipolar(BipolarPolarity::Npn, BipolarPackage::Sot23, pinout, &low)?;
-        let second =
-            generate_bipolar(BipolarPolarity::Npn, BipolarPackage::Sot23, pinout, &high)?;
+        let second = generate_bipolar(BipolarPolarity::Npn, BipolarPackage::Sot23, pinout, &high)?;
         if first.catalog_name == second.catalog_name {
             return Err(Error::Invalid(
                 "two ratings must not share one project-library symbol name".into(),
