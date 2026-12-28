@@ -824,8 +824,8 @@ mod tests {
     }
 
     #[test]
-    fn yielding_for_recovery_clears_the_cache_when_recovery_is_just_over_the_fit_threshold(
-    ) -> Result<(), String> {
+    fn yielding_for_recovery_clears_the_cache_when_recovery_is_just_over_the_fit_threshold()
+    -> Result<(), String> {
         let mut store = MapStore(BTreeMap::new());
         let url = "https://example.com/part.pdf";
         store_pdf(
