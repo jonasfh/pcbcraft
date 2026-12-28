@@ -186,6 +186,7 @@ fn circle_ring(center: Point, radius: f64) -> Vec<Point> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stencil::{StencilOptions, opening_rings, stencil_cut_svg};
     use pcbcraft_doc::{Footprint, Net, Pad, Project};
     use pcbcraft_library::{Drill, FootprintPad};
     fn smd_rect_pad(number: &str, size_mm: f64, offset: Point) -> Pad {
@@ -295,40 +296,41 @@ mod tests {
     }
 
     #[test]
-    fn stencil_plot_svg_one_path_per_smd_pad_not_thru_hole() -> Result<(), String> {
+    fn stencil_cut_svg_one_path_per_smd_pad_not_thru_hole() -> Result<(), String> {
         let project = stencil_fixture_project();
         project.validate()?;
-        let options = StencilPlotOptions {
-            side: Layer::Front,
+        let options = StencilOptions {
             reduction_pct: 10.0,
-            frame_margin_mm: 2.0,
-            alignment_holes: true,
+            ..StencilOptions::default()
         };
-        let svg = stencil_plot_svg(&project, &options)?;
-        let apertures = svg
-            .split("<g id=\"apertures\">")
+        let svg = stencil_cut_svg(&project, &options)?;
+        let openings = svg
+            .split("<g id=\"paste-openings\"")
             .nth(1)
             .and_then(|chunk| chunk.split("</g>").next())
-            .ok_or("apertures group missing")?;
-        let pad_paths = apertures.matches("<path ").count();
-        assert_eq!(pad_paths, 2, "only surface pads become apertures");
-        for chunk in apertures.split("<path ").skip(1) {
+            .ok_or("paste openings group missing")?;
+        let pad_paths = openings.matches("<path ").count();
+        assert_eq!(pad_paths, 2, "only surface pads become openings");
+        for chunk in openings.split("<path ").skip(1) {
             assert!(
                 chunk.contains(" Z\""),
-                "every aperture path must close with Z"
+                "every opening path must close with Z"
             );
         }
-        assert!(
-            svg.contains("id=\"frame\"") && svg.contains("id=\"alignment-holes\""),
-            "stencil plot carries frame and alignment hole groups"
-        );
         Ok(())
     }
 
     #[test]
     fn stencil_ten_percent_reduction_shrinks_one_millimetre_pad() -> Result<(), String> {
         let project = stencil_fixture_project();
-        let rings = stencil_aperture_rings(&project, Layer::Front, 10.0)?;
+        let fp = project
+            .board
+            .footprints
+            .first()
+            .ok_or("fixture footprint missing")?;
+        let pad = fp.pads.first().ok_or("fixture pad missing")?;
+        let rings = opening_rings(fp, pad, crate::gerber::DEFAULT_PASTE_MARGIN, 10.0, 0.0)
+            .ok_or("expected aperture rings")?;
         let ring = rings.first().ok_or("expected one aperture ring")?;
         let mut min_x = f64::INFINITY;
         let mut max_x = f64::NEG_INFINITY;
