@@ -13,6 +13,7 @@
 //! - xtask/doc-ratchet.toml
 //! - xtask/src/doc_issue_refs.rs
 //! - xtask/src/wcag_doc.rs
+//! - xtask/src/lib.rs
 //! - xtask/src/main.rs
 //!
 //! # Do not
