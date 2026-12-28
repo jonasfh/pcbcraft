@@ -813,7 +813,6 @@ impl App {
             .clamp(1, 3)
             .min(open_keys.len().max(1));
         let mut page_links: Vec<(String, usize)> = Vec::new();
-        let mut forget_keys: Vec<String> = Vec::new();
         if split <= 1 {
             let (close, used) =
                 self.libws
@@ -827,7 +826,7 @@ impl App {
                 page_links.push((key.clone(), page));
             }
             if close {
-                forget_keys.push(key.clone());
+                self.libws.datasheet.slot(&key).close();
             }
         } else {
             let keys: Vec<String> = open_keys.iter().take(split).cloned().collect();
@@ -921,7 +920,7 @@ impl App {
                         page_links.push((part_key.clone(), page));
                     }
                     if close {
-                        forget_keys.push(part_key.clone());
+                        self.libws.datasheet.slot(part_key).close();
                     }
                 }
             });
@@ -935,9 +934,6 @@ impl App {
             self.libws
                 .datasheet
                 .link_page(&source, page, link_keys.as_slice());
-        }
-        for forget in forget_keys {
-            self.libws.datasheet.forget(&forget);
         }
         if let Some((page, rect)) = jump {
             self.show_value_source(ui.ctx(), f.datasheet.as_deref(), page, rect);
