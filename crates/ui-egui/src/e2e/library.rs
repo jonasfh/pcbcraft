@@ -1409,22 +1409,7 @@ fn a_newcomer_browses_component_libraries_from_the_library_tab() -> Result<(), S
         scrolled_to_left(&ctx, &mut app, "Browse component libraries")?,
         "the browse link is at the end of the list, below the connector series"
     );
-    // The link is the last thing in the scrolled list; click where its text is painted.
-    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let at = output
-        .shapes
-        .iter()
-        .filter_map(|shape| match &shape.shape {
-            egui::Shape::Text(text)
-                if text.galley.text().contains("Browse component libraries") =>
-            {
-                Some(text.pos + text.galley.size() / 2.0)
-            }
-            _ => None,
-        })
-        .next_back()
-        .ok_or("the browse link is not painted")?;
-    tap_at(&ctx, &mut app, at)?;
+    tap_id(&ctx, &mut app, "button:Browse component libraries →")?;
     assert_eq!(
         app.tab,
         Tab::Library,
@@ -1674,6 +1659,8 @@ fn a_newcomer_adds_a_folder_picks_its_library_and_searches_it() -> Result<(), St
         app.library.path, added_path,
         "the path is the collection picked in the dropdown"
     );
+    // Picking a collection starts a library search; controls stay off until it finishes.
+    waits_for_collections(&ctx, &mut app)?;
     type_into(
         &ctx,
         &mut app,
@@ -1836,6 +1823,42 @@ fn a_newcomer_cancels_the_chooser_and_nothing_changes() -> Result<(), String> {
     assert!(
         app.library.editor.notice.is_none(),
         "Cancel says nothing and loads nothing"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_closes_the_load_chooser_with_escape_from_the_path_field() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, Some("symbol-editor"));
+    app.refresh();
+    let ctx = egui::Context::default();
+    tap_id(&ctx, &mut app, "tab:Collections")?;
+    waits_for_collections(&ctx, &mut app)?;
+    tap_id(&ctx, &mut app, "button:Load library")?;
+    assert!(
+        app.chooser_open(),
+        "Load library opens the chooser outside settings"
+    );
+    tap_id(&ctx, &mut app, "textinput:Folder path")?;
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Text("still-typing".to_owned())],
+        egui::Modifiers::NONE,
+    );
+    key(&ctx, &mut app, egui::Key::Escape);
+    assert!(
+        !app.chooser_open(),
+        "Escape closes the Load chooser while the path field has focus"
+    );
+    assert!(
+        app.library.editor.notice.is_none(),
+        "Escape drops the pick and loads nothing"
+    );
+    assert!(
+        !app.prefs_ui.open && !app.project_settings.open,
+        "Escape on a standalone chooser does not open a settings dialog"
     );
     Ok(())
 }

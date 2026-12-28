@@ -78,7 +78,7 @@ How the server measures against the specification, and the test list, are in
 1. `design.summary`: a short, bounded view of the design (counts, board, parts, nets, findings). Read it first.
 2. `inspect_design`: read current revision, stable IDs and capability limits when you need a full record.
 3. `list_commands`: inspect schemas and millimetre/degree units.
-4. `execute` or `batch`: supply `expected_revision` when coordinating concurrent edits. Preview and export commands that only read the design (for example `gerber.files` with no directory, `netlist.export`, `components.table.export`, `laser_job.export`, `laser_job.package`, and `bom.export`) do not change the revision or undo history.
+4. `execute` or `batch`: supply `expected_revision` when coordinating concurrent edits. Preview and export commands that only read the design (for example `gerber.files` with no directory, `netlist.export`, `components.table.export`, `laser_job.package`, and `bom.export`) do not change the revision or undo history.
 5. `checks`: inspect scope, findings and object IDs; initial checks are not full ERC/DRC.
 6. `screenshot`: obtain a PNG design preview of `schematic` or `pcb`.
 7. `save` / `export`: use server-host paths. WSL paths differ from Windows paths.
@@ -220,7 +220,9 @@ outline, drill map, split plated and unplated Excellon, readme) into a directory
 without editing the project. `output_job.add` records a named recipe
 (listing export kinds such as `gerbers`, `netlist`, `bom`, `placement`, `dxf`,
 `panel`, `layer_plots`, `conformal_coat` and `raster`). `output_job.run` writes every file in that
-recipe into one folder after layout changes. Drawn silk, mask and machine layers
+recipe into one folder after layout changes. It exports every artifact record that names the job,
+then renders the job kinds that no record covers. A kind or record that fails is listed in `failed`
+and the others are still written; the command fails only when nothing was written. Drawn silk, mask and machine layers
 in `layer_plots` become their own Gerber, DXF, SVG and HP-GL files as positive
 ink, not negative soldermask from pads. The `conformal_coat` kind writes one
 Gerber keep-out plot from the drawn layer named in `board.set_conformal_coat_keepout`.

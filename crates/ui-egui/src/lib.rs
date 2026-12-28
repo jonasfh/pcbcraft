@@ -70,6 +70,7 @@ mod library_builtin;
 mod library_collection_file;
 mod library_dock;
 mod library_dock_inductor;
+mod library_dock_network;
 mod library_dock_passive;
 mod library_dock_series;
 mod library_drop;
@@ -106,6 +107,7 @@ mod probe_tool;
 mod project_settings;
 mod project_status;
 mod properties;
+mod protocol_template_dialog;
 mod reference_panel;
 mod route_drag;
 mod rule_profiles;
@@ -339,6 +341,11 @@ fn shortcut_rows() -> Vec<(String, String, String)> {
         (
             t!("shortcut.keys.shift_click"),
             t!("shortcut.add_an_object_to_the"),
+            t!("shortcut.context.canvas"),
+        ),
+        (
+            t!("shortcut.keys.ctrl_click"),
+            t!("shortcut.add_or_remove_an_object"),
             t!("shortcut.context.canvas"),
         ),
         (
@@ -1415,6 +1422,10 @@ impl Camera {
     }
 }
 pub use assistant::Host;
+pub use motion::{
+    ReducedMotionReaderGuard, clear_reduced_motion_reader, reduced_motion_reader_scope,
+    set_reduced_motion_reader,
+};
 /// The application window: one shared project, tabs, tools and inspectors.
 ///
 /// # Rules
@@ -1553,6 +1564,8 @@ pub struct App {
     net_editor: Option<pcbcraft_doc::Id>,
     pin_pick: Option<String>,
     net_draft: Option<(pcbcraft_doc::Id, String)>,
+    /// The power symbol the wire being drawn started on, when not on a pin.
+    wire_from_port: Option<pcbcraft_doc::Label>,
     net_split_prompt: Option<properties::NetSplitPrompt>,
     net_join_prompt: Option<properties::NetJoinPrompt>,
     wire_route: Vec<Point>,
@@ -1586,6 +1599,8 @@ pub struct App {
     renumber_open: bool,
     /// The Rules and checks window, opened from the Edit menu.
     rules_dialog: rules_dialog::State,
+    /// Apply protocol template for nets picked in the Layers tree.
+    protocol_template: protocol_template_dialog::State,
     setup_wizard: setup_wizard::State,
     /// Left edge of the central page, so tests can check text keeps its margin.
     page_left: f32,
@@ -2085,6 +2100,7 @@ impl App {
             Ok(_) => {
                 let _ = pcbcraft_engine::recovery::remove(dir, id);
                 self.saved_revision = None;
+                self.cloud_document_replaced();
                 self.needs_fit = true;
                 self.refresh();
                 self.message = format!(
@@ -2097,6 +2113,12 @@ impl App {
         }
         self.recovery_offer = pcbcraft_engine::recovery::orphans(dir);
         self.recovery_open = !self.recovery_offer.is_empty();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn recover_orphan_snapshot(&mut self, dir: &std::path::Path, id: &str) {
+        self.recovery_dir = Some(dir.to_path_buf());
+        self.recover_entry(dir, id);
     }
 
     /// Builder: set the open path, record the saved revision, reload assistant state.
@@ -2490,6 +2512,7 @@ impl App {
             net_editor: None,
             pin_pick: None,
             net_draft: None,
+            wire_from_port: None,
             net_split_prompt: None,
             net_join_prompt: None,
             wire_route: Vec::new(),
@@ -2519,6 +2542,7 @@ impl App {
             sync_behind: None,
             renumber_open: false,
             rules_dialog: rules_dialog::State::default(),
+            protocol_template: protocol_template_dialog::State::default(),
             setup_wizard: setup_wizard::State::default(),
             active_page: 0,
             main_view: std::sync::Mutex::new(page_scope::MainViewCache::default()),
@@ -2643,7 +2667,7 @@ impl App {
             presence_bar: presence_bar::new_presence_bar(),
             cloud: cloud::CloudFiles::new(),
             cloud_sent: HashMap::new(),
-            share: craft_ui::share::ShareDialog::new(),
+            share: craft_ui::share::ShareDialog::new().with_labels(cloud::share_labels()),
             cloud_save_window: false,
             cloud_browse: false,
             design_uid: 1,
@@ -2691,6 +2715,7 @@ impl App {
             || self.compare_open
             || self.renumber_open
             || self.rules_dialog.open
+            || self.protocol_template.open
             || self.edit.dialog.open
             || self.edit.dialog.preview_open
     }
@@ -3011,6 +3036,9 @@ impl App {
             self.message = browser::refusal();
             return false;
         }
+        if name == "save" && self.read_only_share_needs_copy() {
+            return false;
+        }
         let result = pcbcraft_mcp::call_tool(&self.session, name, &args);
         let success = result.get("isError").and_then(Value::as_bool) != Some(true);
         self.message = if success {
@@ -3025,6 +3053,9 @@ impl App {
             self.note_merged_nets(&result);
         }
         self.refresh();
+        if success && name == "open" {
+            self.note_reroute();
+        }
         if success && name == "save" {
             self.assistant_save();
         }
@@ -3037,6 +3068,7 @@ impl App {
             self.saved_revision = Some(self.revision);
         }
         if success && (name == "open" || name == "new_design" || name == "sample_design") {
+            self.cloud_document_replaced();
             self.assistant_design_opened(name);
             self.needs_fit = true;
         }
@@ -3065,6 +3097,14 @@ impl App {
     fn ink(&self) -> Color32 {
         self.colours().ink
     }
+    /// The net of the drawn wire `id`, when it is one and carries a net.
+    fn wire_net(&self, id: Id) -> Option<Id> {
+        self.project
+            .drawn_wires
+            .iter()
+            .find(|w| w.id == id)
+            .and_then(|w| w.net)
+    }
     /// Sets the legacy selection id and reloads property fields for it.
     ///
     /// # Dependencies
@@ -3073,11 +3113,19 @@ impl App {
     /// # Do not
     /// - Prefer `select_subject` when the tree row must move too.
     fn select(&mut self, id: Option<Id>) {
+        // Leaving a wire puts out the light it lit; choosing one lights its net.
+        let lit = self.selected.and_then(|id| self.wire_net(id));
+        if lit.is_some() && self.highlight_net == lit {
+            self.highlight_net = None;
+        }
         self.selected = id;
         self.edit.extra.clear();
         self.selected_unit = 1;
         if id.is_some() {
             self.outline_ui.clear_pick();
+        }
+        if let Some(net) = id.and_then(|id| self.wire_net(id)) {
+            self.highlight_net = Some(net);
         }
         self.adopt_legacy_selection();
         self.load_properties();
@@ -3795,9 +3843,7 @@ impl App {
                 self.tool_call("redo", json!({}));
             }
             KeyAction::Save => {
-                if !self.webfs_save() {
-                    self.tool_call("save", json!({"path": self.path}));
-                }
+                self.save_or_ask();
             }
             KeyAction::CommandPalette => {
                 self.command_open = !self.command_open;
@@ -3834,7 +3880,11 @@ impl App {
             KeyAction::ZoomToSelection => {
                 self.needs_zoom_selection = true;
             }
-            KeyAction::DeleteSelection => self.delete_selection(),
+            KeyAction::DeleteSelection => {
+                if !self.remove_picked_corner() {
+                    self.delete_selection();
+                }
+            }
             KeyAction::ReturnToSelect => {
                 self.cancel_schematic_gestures();
                 self.tool = Tool::Select;
@@ -4127,11 +4177,9 @@ impl App {
                         self.help_menu(ui);
                     }
                     // Inside the menu row: the bar is one row high, so anything below it is clipped.
-                    if self.presence_bar.shared() {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            presence_bar::show_presence(ui, &mut self.presence_bar);
-                        });
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.cloud_title_bar(ui);
+                    });
                 });
             });
     }
@@ -4555,6 +4603,22 @@ impl App {
                 self.save_or_ask();
                 ui.close();
             }
+            if self.share.available()
+                && self.cloud_share_document_id().is_some()
+                && Self::menubar_row(
+                    ui,
+                    muted,
+                    &t!("menu.file.share"),
+                    "",
+                    &t!("menu.file.share.tip"),
+                    true,
+                    "",
+                )
+                .clicked()
+            {
+                self.open_share_dialog();
+                ui.close();
+            }
             if Self::menubar_row(
                 ui,
                 muted,
@@ -4566,9 +4630,7 @@ impl App {
             )
             .clicked()
             {
-                if !self.webfs_save() {
-                    self.open_dialog(file_dialogs::Mode::SaveAs, None, None, vec![]);
-                }
+                self.save_as_or_ask();
                 ui.close();
             }
             if Self::menubar_row(
@@ -5716,8 +5778,12 @@ impl App {
             .open(&mut open)
             .collapsible(false)
             .show(ctx, |ui| {
-                ui.label(
-                    "Compare the open design against an older saved file. Changed parts highlight on the schematic and board.",
+                ui.set_width(ui.available_width());
+                ui.add(
+                    egui::Label::new(
+                        "Compare the open design against an older saved file. Changed parts highlight on the schematic and board.",
+                    )
+                    .wrap(),
                 );
                 let picks = self.host.takes_bytes();
                 if picks
@@ -5729,19 +5795,17 @@ impl App {
                     self.webfs_pick_baseline();
                 }
                 if !picks {
-                    ui.horizontal(|ui| {
                     ui.label("Baseline file");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.compare_baseline_path)
                             .hint_text("path to the older design file")
-                            .desired_width(260.0),
+                            .desired_width(ui.available_width()),
                     )
                     .on_hover_text(
                         "The saved design you want to diff against; your open design is the newer side.",
                     );
-                    });
                 }
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if !picks && ui
                         .button("Run compare")
                         .on_hover_text(
@@ -5775,13 +5839,19 @@ impl App {
                     }
                 });
                 ui.separator();
-                ui.label(
-                    "Legend: green tint means added, amber tint means changed. Removed items appear in the text report only.",
+                ui.add(
+                    egui::Label::new(
+                        "Legend: green tint means added, amber tint means changed. Removed items appear in the text report only.",
+                    )
+                    .wrap(),
                 );
                 if let Some(diff) = &self.compare_diff {
-                    ui.label(
-                        self.catalog
-                            .plural("menu.file.compare.report_records", diff.changes.len() as u64),
+                    ui.add(
+                        egui::Label::new(
+                            self.catalog
+                                .plural("menu.file.compare.report_records", diff.changes.len() as u64),
+                        )
+                        .wrap(),
                     );
                 }
             });
@@ -7101,6 +7171,9 @@ impl App {
                         v1 = name_of(b),
                         clearance = clearance
                     ));
+                    ui.label(
+                        crate::fonts::caption(t!("rules.fab.origin.pair")).color(self.muted()),
+                    );
                     if ui
                         .tap_button(t!("rules.rules_tab.clear"))
                         .on_hover_text(t!("rules.rules_tab.clear.tip"))
@@ -7362,6 +7435,9 @@ impl App {
                         clearance = clearance,
                         v0 = max_height.map_or(String::new(), |h| format!(" · up to {h} mm tall"))
                     ));
+                    ui.label(
+                        crate::fonts::caption(t!("rules.fab.origin.area")).color(self.muted()),
+                    );
                     if ui
                         .tap_button(t!("rules.rules_tab.erase_area"))
                         .on_hover_text(t!("rules.rules_tab.erase_area.tip"))
@@ -8217,7 +8293,10 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(8, 0)),
             )
             .show(ui, |ui| {
-                use ui_kit::{icons as kit_icons, status_item::status_item};
+                use ui_kit::{
+                    icons as kit_icons,
+                    status_item::{status_item, status_item_named},
+                };
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     self.footer_project(ui);
@@ -8260,7 +8339,15 @@ impl App {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let zoom_text = t!("board.footer.zoom_pct", zoom_pct = zoom_pct);
-                        status_item(ui, None, &zoom_text, &t!("board.footer.zoom_pct.tip"), true);
+                        let zoom_level = t!("board.footer.zoom_level");
+                        status_item_named(
+                            ui,
+                            None,
+                            &zoom_text,
+                            &t!("board.footer.zoom_pct.tip"),
+                            true,
+                            &zoom_level,
+                        );
                         if let Some(p) = self.cursor {
                             let text = t!(
                                 "board.footer.x_y_mm",
@@ -8494,31 +8581,45 @@ impl App {
         self.array_window(ui.ctx());
         self.file_dialog_window(ui.ctx());
         self.net_privacy_prompts(ui.ctx());
+        self.project_settings_window(ui.ctx());
+        self.preferences_window(ui.ctx());
         let chooser_was_open = self.chooser_open();
         if let Some(pick) = self.chooser_window(ui.ctx()) {
             self.chooser_done(ui.ctx(), pick);
         } else if chooser_was_open && !self.chooser_open() {
             self.library_export_cancel();
         }
-        self.project_settings_window(ui.ctx());
-        self.preferences_window(ui.ctx());
         self.store_library_source_prefs();
         if self.shortcuts_open {
             let muted = self.muted();
+            // The list is longer than a laptop screen, so it scrolls inside the window.
+            let tallest = ui.ctx().content_rect().height() * 0.7;
             egui::Window::new(t!("board.footer.keyboard_shortcuts"))
                 .open(&mut self.shortcuts_open)
+                .resizable(false)
                 .show(ui, |ui| {
-                    egui::Grid::new("shortcut-list")
-                        .num_columns(3)
-                        .spacing([16.0, 4.0])
+                    let width = ui.available_width();
+                    egui::ScrollArea::vertical()
+                        .max_height(tallest)
                         .show(ui, |ui| {
+                            ui.set_width(width);
                             for (keys, action, context) in
                                 self.preferences.active_keymap().rows_for_help()
                             {
-                                ui.label(egui::RichText::new(keys).monospace().strong());
-                                ui.label(action);
-                                ui.label(egui::RichText::new(context).small().color(muted));
-                                ui.end_row();
+                                ui.horizontal_top(|ui| {
+                                    ui.label(egui::RichText::new(keys).monospace().strong());
+                                    ui.vertical(|ui| {
+                                        ui.set_width(ui.available_width());
+                                        ui.add(egui::Label::new(action).wrap());
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(context).small().color(muted),
+                                            )
+                                            .wrap(),
+                                        );
+                                    });
+                                });
+                                ui.add_space(4.0);
                             }
                         });
                 });
@@ -8756,8 +8857,10 @@ impl App {
             || (self.library.catalog.is_some()
                 && (self.library.results.is_some() || self.library.path.is_empty())
                 && self.library.pending.is_none());
-        let sources_ready = !(self.tab == Tab::Library
+        let needs_library_sources = (self.tab == Tab::Library
             && self.libws.page == library_workspace::Page::Sources)
+            || self.edit.dialog.script.show.as_deref() == Some("preferences-libraries");
+        let sources_ready = !needs_library_sources
             || (self.library.sources.is_some() && self.library.pending.is_none());
         if self.capture.is_some()
             && self.frames >= 5
@@ -8983,6 +9086,9 @@ impl App {
         #[cfg(test)]
         self.icon_rects.clear();
         self.refresh();
+        // Folder linking finishes on a worker thread; poll every frame so the table
+        // updates when Preferences closes before `library_sources_poll` runs again.
+        self.library.poll();
         self.adopt_legacy_selection();
         self.tour_tick();
         icons::install(&ctx);
@@ -9004,6 +9110,7 @@ impl App {
         cloud::pump(self, &ctx);
         cloud::conflict_modal(self, &ctx);
         cloud::save_window(self, &ctx);
+        self.share_frame(&ctx);
         self.file_shortcuts(&ctx);
         self.shortcuts(&ctx);
         if self.compare_open {
@@ -9017,6 +9124,7 @@ impl App {
         self.footer(ui);
         self.renumber_window(&ctx);
         self.rules_dialog_window(&ctx);
+        self.protocol_template_dialog_window(&ctx);
         self.online_update_dialog_window(&ctx);
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);
@@ -9081,31 +9189,16 @@ impl eframe::App for App {
             storage.remove_string("recovery");
             self.browser_recovery_forget = false;
         }
-        if self.browser
-            && let Ok(session) = self.session.lock()
-        {
-            store_recovery(storage, &session.project);
+        if self.browser {
+            let outcome = self
+                .session
+                .lock()
+                .ok()
+                .map(|session| browser_recovery::store_recovery(storage, &session.project));
+            if let Some(outcome) = outcome {
+                browser_recovery::note_recovery_store_outcome(self, outcome);
+            }
         }
-    }
-}
-
-/// Write the open project into the browser's page storage under the key `recovery`.
-///
-/// The browser keeps no files, so this copy is how a reload brings the work back: the
-/// web entry point reads the same key before it builds the first session. A project over
-/// the size limit is not stored and the earlier copy stays.
-///
-/// # Rules
-/// - Called from `App::save` for the browser build only; the desktop build uses the
-///   recovery folder instead.
-///
-/// # Dependencies
-/// - apps/pcbcraft-web/src/main.rs (`opening_session` reads the key back)
-pub(crate) fn store_recovery(storage: &mut dyn eframe::Storage, project: &pcbcraft_doc::Project) {
-    if let Ok(text) = serde_json::to_string(project)
-        && text.len() <= pcbcraft_io_limit()
-    {
-        storage.set_string("recovery", text);
     }
 }
 

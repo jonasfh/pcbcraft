@@ -163,6 +163,45 @@ pub(crate) fn painted_text_at(
     Ok(None)
 }
 
+/// Center of the leftmost on-screen text shape whose label is exactly `word`.
+///
+/// Contract: crates/ui-egui/src/e2e/support.rs
+pub(crate) fn leftmost_painted_text_center(
+    ctx: &egui::Context,
+    app: &mut App,
+    word: &str,
+) -> Result<Option<egui::Pos2>, String> {
+    leftmost_painted_text_center_filtered(ctx, app, word, |_| true)
+}
+
+/// Like [`leftmost_painted_text_center`], but only shapes whose centre passes `keep`.
+pub(crate) fn leftmost_painted_text_center_filtered(
+    ctx: &egui::Context,
+    app: &mut App,
+    word: &str,
+    keep: impl Fn(egui::Pos2) -> bool,
+) -> Result<Option<egui::Pos2>, String> {
+    let mut best: Option<(f32, egui::Pos2)> = None;
+    for _ in 0..3 {
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape
+                && text.galley.text() == word
+            {
+                let center = text.pos + text.galley.size() / 2.0;
+                if !shape.clip_rect.contains(center) || !keep(center) {
+                    continue;
+                }
+                match best {
+                    Some((x, _)) if text.pos.x >= x => {}
+                    _ => best = Some((text.pos.x, center)),
+                }
+            }
+        }
+    }
+    Ok(best.map(|(_, center)| center))
+}
+
 /// Screen position of the library footprint quality badge when its label is
 /// a whole-number error count plus `{errors} to fix` in the catalog.
 pub(crate) fn painted_quality_errors_badge_at(
@@ -277,13 +316,37 @@ pub(crate) fn scrolled_to_left(
 ) -> Result<bool, String> {
     scrolled_to_at(ctx, app, needle, left_aside() / 2.0)
 }
-/// Same, but over a panel whose horizontal centre is at `x`: 150 is the
-/// left dock, 700 the middle page (Rules, Settings, Checks).
+
+/// Scroll one panel until `needle` matches a visible label exactly.
+///
+/// Contract: crates/ui-egui/src/e2e/support.rs
+pub(crate) fn scrolled_to_exact_at(
+    ctx: &egui::Context,
+    app: &mut App,
+    needle: &str,
+    x: f32,
+) -> Result<bool, String> {
+    scroll_panel_until_text(ctx, app, x, |label| label == needle)
+}
+
+/// Scroll one panel until `needle` appears as a substring in visible text.
+///
+/// `x` is the panel horizontal centre: 150 is the left dock, 700 the Rules page.
+/// For an exact label match, use `scrolled_to_exact_at`.
 pub(crate) fn scrolled_to_at(
     ctx: &egui::Context,
     app: &mut App,
     needle: &str,
     x: f32,
+) -> Result<bool, String> {
+    scroll_panel_until_text(ctx, app, x, |label| label.contains(needle))
+}
+
+fn scroll_panel_until_text(
+    ctx: &egui::Context,
+    app: &mut App,
+    x: f32,
+    matches: impl Fn(&str) -> bool,
 ) -> Result<bool, String> {
     // One fixed pointer can land on a text field, which swallows the
     // wheel; step down the same column so the scroll always finds a gap.
@@ -304,7 +367,7 @@ pub(crate) fn scrolled_to_at(
         let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
         let clickable = output.shapes.iter().any(|shape| {
             if let egui::Shape::Text(text) = &shape.shape
-                && text.galley.text().contains(needle)
+                && matches(text.galley.text())
             {
                 let center = text.pos + text.galley.size() / 2.0;
                 return shape.clip_rect.contains(center);
@@ -1250,6 +1313,94 @@ pub(crate) fn waits_for_library_read(ctx: &egui::Context, app: &mut App) -> Resu
     } else {
         Err("the collection browser never finished reading".into())
     }
+}
+
+/// Where a world point sits on screen on the active tab canvas.
+pub(crate) fn canvas_screen(app: &App, world: pcbcraft_geom::Point) -> egui::Pos2 {
+    if app.tab == Tab::Pcb {
+        app.pcb.screen(world, app.canvas_rect)
+    } else {
+        app.schematic.screen(world, app.canvas_rect)
+    }
+}
+
+/// Drag a selection box on the canvas so it covers the world rectangle from `lo` to `hi`.
+pub(crate) fn box_select_by_drag(
+    ctx: &egui::Context,
+    app: &mut App,
+    lo: pcbcraft_geom::Point,
+    hi: pcbcraft_geom::Point,
+) -> Result<(), String> {
+    use crate::canvas::gestures::Hit;
+    let zoom = if app.tab == Tab::Pcb {
+        app.pcb.zoom
+    } else {
+        app.schematic.zoom
+    };
+    let empty = |app: &App, p: pcbcraft_geom::Point| matches!(app.hit_at(p, zoom), Hit::Empty);
+    let mut from_world = lo;
+    if !empty(app, from_world) {
+        // Start northwest of the target rect so the drag diagonal covers lo..hi.
+        from_world = (0..24)
+            .find_map(|i| {
+                let d = i as f64 * 1.5;
+                let p = pcbcraft_geom::Point::new(lo.x - d, lo.y - d);
+                empty(app, p).then_some(p)
+            })
+            .ok_or("no empty canvas spot to start a selection box")?;
+    }
+    let from = canvas_screen(app, from_world);
+    let to = canvas_screen(app, hi);
+    if !app.canvas_rect.contains(from) || !app.canvas_rect.contains(to) {
+        return Err("the selection box corners must sit on the canvas".into());
+    }
+    for _ in 0..2 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(from)],
+            egui::Modifiers::NONE,
+        );
+    }
+    frame(
+        ctx,
+        app,
+        vec![
+            egui::Event::PointerMoved(from),
+            egui::Event::PointerButton {
+                pos: from,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        egui::Modifiers::NONE,
+    );
+    for step in 1..=6 {
+        let at = from + (to - from) * (step as f32 / 8.0);
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(at)],
+            egui::Modifiers::NONE,
+        );
+    }
+    frame(
+        ctx,
+        app,
+        vec![
+            egui::Event::PointerMoved(to),
+            egui::Event::PointerButton {
+                pos: to,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        egui::Modifiers::NONE,
+    );
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    Ok(())
 }
 
 /// Alpha of every line, outline or text painted inside the board on the Layout canvas in one

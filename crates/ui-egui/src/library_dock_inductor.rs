@@ -149,6 +149,7 @@ impl App {
         } else {
             self.dock.passive.close();
             self.dock.series.close();
+            self.dock.network.close();
             self.dock.inductor.start();
         }
     }
