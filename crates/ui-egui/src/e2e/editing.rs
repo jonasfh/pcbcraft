@@ -335,9 +335,10 @@ fn a_newcomer_finds_editing_shortcuts_in_the_keyboard_list() -> Result<(), Strin
             _ => None,
         })
         .ok_or("the list opens on its first row")?;
-    let mut seen = String::new();
+    // Each row is a key cell and an action cell on one line.
+    let mut rows = Vec::new();
     for _ in 0..40 {
-        frame(
+        let output = frame(
             &ctx,
             &mut app,
             vec![
@@ -351,39 +352,40 @@ fn a_newcomer_finds_editing_shortcuts_in_the_keyboard_list() -> Result<(), Strin
             ],
             egui::Modifiers::NONE,
         );
-        seen.push_str(&painted_text_blob(&ctx, &mut app));
-        seen.push('\n');
+        let cells: Vec<(f32, String)> = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(t) => Some((t.pos.y, t.galley.text().to_owned())),
+                _ => None,
+            })
+            .collect();
+        for (y, key) in &cells {
+            for (other, action) in &cells {
+                if (y - other).abs() < 4.0 {
+                    rows.push((key.clone(), action.clone()));
+                }
+            }
+        }
     }
-    let lower = seen.to_lowercase();
-    for needle in [
-        "ctrl+c",
-        "ctrl+v",
-        "ctrl+a",
-        "shift+click",
-        "ctrl+click",
-        "drag on empty canvas",
+    for (key, action) in [
+        ("Ctrl+C", "Copy the selected objects as text"),
+        ("Ctrl+V", "Paste the copied objects, ready to move"),
+        ("Ctrl+A", "Select every object that is not locked or hidden"),
+        ("Shift+click", "Add an object to the selection"),
+        (
+            "Ctrl+click",
+            "Add an object to the selection or take it out",
+        ),
+        (
+            "Drag on empty canvas",
+            "Draw a box and select what it touches",
+        ),
+        ("U", "Measure tool: click two points to read the distance"),
     ] {
         assert!(
-            lower.contains(needle),
-            "the keyboard shortcuts window should list {needle}"
-        );
-    }
-    assert!(
-        seen.split_whitespace().any(|word| word == "U"),
-        "the keyboard shortcuts window should list the measure key U"
-    );
-    for needle in [
-        "Copy the selected objects as text",
-        "Paste the copied objects, ready to move",
-        "Select every object that is not locked or hidden",
-        "Add an object to the selection",
-        "Add an object to the selection or take it out",
-        "Draw a box and select what it touches",
-        "Measure tool: click two points to read the distance",
-    ] {
-        assert!(
-            seen.lines().any(|line| line == needle),
-            "scrolling the keyboard shortcuts window should reach: {needle}"
+            rows.iter().any(|(k, a)| k == key && a == action),
+            "scrolling the keyboard shortcuts window should reach {key}: {action}"
         );
     }
     Ok(())
