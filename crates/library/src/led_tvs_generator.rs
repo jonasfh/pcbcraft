@@ -155,6 +155,7 @@ pub fn generate_led(
     let mut footprint =
         generate_footprint_from_key(&key, LandPatternDensity::Nominal, &generic_name)?;
     footprint.name.clone_from(&generic_name);
+    strip_default_pin1_silk_dot(&mut footprint);
     apply_cathode_mark(&mut footprint, pinout.cathode_pad)?;
     let symbol = polar_symbol(
         &generic_name,
@@ -211,6 +212,7 @@ pub fn generate_tvs(
     };
     let mut footprint = generate_footprint("sod_tvs", LandPatternDensity::Nominal, &params)?;
     footprint.name.clone_from(&generic_name);
+    strip_default_pin1_silk_dot(&mut footprint);
     if topology == TvsTopology::OneWay {
         apply_cathode_mark(&mut footprint, pinout.cathode_pad)?;
     }
@@ -310,12 +312,13 @@ fn tvs_land(package: &str) -> Result<TvsLand, String> {
             pad_length: 0.8,
             pad_width: 0.7,
         }),
+        // Nominal SOD-123 outline: 2.7 mm body, 3.2 mm terminal span (showcase uses the same method).
         "SOD-123" => Ok(TvsLand {
-            body_length: 3.2,
+            body_length: 2.7,
             body_width: 1.6,
-            pad_pitch: 2.8,
-            pad_length: 1.0,
-            pad_width: 0.65,
+            pad_pitch: 3.2,
+            pad_length: 1.1,
+            pad_width: 0.9,
         }),
         "SMA" => Ok(TvsLand {
             body_length: 5.2,
@@ -326,6 +329,20 @@ fn tvs_land(package: &str) -> Result<TvsLand, String> {
         }),
         _ => Err(format!("unknown TVS package {package}")),
     }
+}
+
+/// Drop the generic pin-1 silk dot; these parts use the cathode bar or no polarity mark.
+fn strip_default_pin1_silk_dot(footprint: &mut FootprintDefinition) {
+    footprint.graphics.retain(|g| {
+        !matches!(
+            g,
+            Graphic::Circle {
+                layer,
+                fill,
+                ..
+            } if layer == SILK && fill.is_empty()
+        )
+    });
 }
 
 fn apply_cathode_mark(
@@ -548,14 +565,51 @@ mod tests {
     use super::*;
     use crate::Graphic;
 
+    fn has_pin1_silk_dot(footprint: &FootprintDefinition) -> bool {
+        footprint.graphics.iter().any(|g| {
+            matches!(
+                g,
+                Graphic::Circle {
+                    layer,
+                    fill,
+                    ..
+                } if layer == SILK && fill.is_empty()
+            )
+        })
+    }
+
+    fn cathode_silk_bar_x(footprint: &FootprintDefinition) -> Option<f64> {
+        footprint.graphics.iter().find_map(|g| {
+            if let Graphic::Line {
+                start,
+                end,
+                width,
+                layer,
+            } = g
+                && layer == SILK
+                && (width - 0.2).abs() < 1e-6
+                && (start.x - end.x).abs() < 1e-6
+            {
+                Some(start.x)
+            } else {
+                None
+            }
+        })
+    }
+
     fn cathode_pad_marked(footprint: &FootprintDefinition, cathode_pad: &str) -> bool {
         if cathode_pad.is_empty() {
             return true;
         }
-        footprint
-            .pads
-            .iter()
-            .any(|p| p.number == cathode_pad && p.chamfer.is_some())
+        let Some(pad) = footprint.pads.iter().find(|p| p.number == cathode_pad) else {
+            return false;
+        };
+        let chamfer = pad.chamfer.is_some();
+        let bar = cathode_silk_bar_x(footprint);
+        match bar {
+            Some(bx) => chamfer && bx.signum() == pad.position.x.signum(),
+            None => false,
+        }
     }
 
     const LED_COLOURS: [&str; 5] = ["Red", "Green", "Blue", "Amber", "White"];
@@ -591,6 +645,30 @@ mod tests {
                 false
             }
         })
+    }
+
+    #[test]
+    fn polar_footprints_drop_the_pin1_dot_and_keep_the_cathode_silk_bar() -> Result<(), String> {
+        for pinout in offered_pinouts(LedTvsKind::Led, TvsTopology::OneWay) {
+            let part = generate_led("Green", "0603", pinout.id)?;
+            if has_pin1_silk_dot(&part.footprint) {
+                return Err("chip LED still draws a pin 1 silk dot".into());
+            }
+            if !cathode_pad_marked(&part.footprint, pinout.cathode_pad) {
+                return Err(format!("LED pinout {} cathode silk missing", pinout.id));
+            }
+        }
+        for package in TVS_PACKAGES {
+            let one = generate_tvs(5.0, TvsTopology::OneWay, package, POLAR_PINOUTS[0].id)?;
+            if has_pin1_silk_dot(&one.footprint) {
+                return Err(format!("{package} one way TVS still has a pin 1 dot"));
+            }
+            let two = generate_tvs(12.0, TvsTopology::TwoWay, package, SYMMETRIC_PINOUT.id)?;
+            if has_pin1_silk_dot(&two.footprint) {
+                return Err(format!("{package} two way TVS still has a pin 1 dot"));
+            }
+        }
+        Ok(())
     }
 
     #[test]
@@ -630,7 +708,7 @@ mod tests {
         // Nominal lands from package outline drawings (millimetres, pad centres on the x axis).
         const EXPECTED: [(&str, f64, f64, f64); 3] = [
             ("SOD-323", 1.05, 0.8, 0.7),
-            ("SOD-123", 1.4, 1.0, 0.65),
+            ("SOD-123", 1.6, 1.1, 0.9),
             ("SMA", 2.3, 2.0, 2.2),
         ];
         for (package, half, pad_l, pad_w) in EXPECTED {
