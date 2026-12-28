@@ -291,13 +291,21 @@ impl Workspace for LayoutWorkspace {
         drawing_left(app, tab, ui);
     }
     fn center(&self, app: &mut App, ui: &mut egui::Ui) {
+        let rect = ui.available_rect_before_wrap();
         if app.tab == Tab::Board3d {
+            // The floating cards go first so Tab walks the upper left presets,
+            // the view card, the viewport and then the lower right buttons.
+            let ctx = ui.ctx().clone();
+            let placed_on = app.view3d.rect;
+            app.layout_view_toggles(&ctx, rect);
             app.board3d_tab(ui);
+            if app.view3d.rect != placed_on {
+                ctx.request_repaint();
+            }
+            app.view3d_viewport_chrome(&ctx, app.view3d.rect);
         } else {
             app.canvas(ui);
-        }
-        if app.tab == Tab::Board3d {
-            app.view3d_viewport_chrome(ui.ctx(), app.view3d.rect);
+            app.layout_view_toggles(ui.ctx(), rect);
         }
     }
     fn default_layout(&self) -> RegionLayout {
@@ -491,14 +499,9 @@ impl App {
         if !on_3d {
             panel = panel.exact_size(crate::theme::BAR_HEIGHT);
         }
-        let ctx = ui.ctx().clone();
         panel.show(ui, |ui| {
             self.workspace().toolbar(self, ui);
         });
-        if matches!(self.tab, Tab::Pcb | Tab::Board3d) {
-            let rect = self.drawing_rect_for_layout_chrome(&ctx);
-            self.layout_view_toggles(&ctx, rect);
-        }
     }
 
     /// The 2D | 3D toggle plus, in 2D only, Top | Bottom, rotate and reset on a
@@ -584,6 +587,8 @@ impl App {
                         .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS_CARD))
                         .inner_margin(egui::Margin::same(4))
                         .show(ui, |ui| {
+                            // A narrow viewport shows the presets as icons only.
+                            ui.set_max_width((viewport.width() - inset - 10.0).max(0.0));
                             let r = segmented_styled(
                                 ui,
                                 "layout-3d-view-angle",
@@ -810,62 +815,98 @@ impl App {
         }
     }
 
-    /// The 3D controls that replace the Layout toolbar in 3D: icon buttons like
-    /// the 2D rotate buttons, each with a tooltip.
+    /// The 3D controls that replace the Layout toolbar in 3D: one checkbox per
+    /// layer and the part marking button. A window too narrow for the row keeps
+    /// them in a menu under one button.
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/ui_kit/checkbox.rs
+    /// - crates/ui-egui/src/ui_kit/button.rs
     /// - crates/ui-egui/src/icons.rs (`icon_button_named`; icon `text` for part marking)
     fn view3d_controls(&mut self, ui: &mut egui::Ui) {
-        use crate::ui_kit::checkbox::checkbox;
+        use crate::ui_kit::button::{Size, secondary_button};
+        const GAP: f32 = 12.0;
+        let title = t!("board.board3d.show_layers");
+        let row_width = [
+            t!("board.board3d.show_parts"),
+            t!("board.board3d.show_silk"),
+            t!("board.board3d.show_copper"),
+            t!("board.board3d.show_mask"),
+        ]
+        .iter()
+        .map(|label| crate::ui_kit::checkbox::labeled_width(ui, label) + GAP)
+        .sum::<f32>()
+            + ui.painter()
+                .layout_no_wrap(
+                    title.clone(),
+                    crate::fonts::Role::Body.font(),
+                    egui::Color32::PLACEHOLDER,
+                )
+                .size()
+                .x
+            + GAP
+            + crate::theme::CONTROL_HEIGHT
+            + GAP
+            + Self::PAGE_GUTTER;
         ui.horizontal_centered(|ui| {
             ui.add_space(Self::PAGE_GUTTER - 8.0);
-            ui.spacing_mut().item_spacing.x = 12.0;
-            ui.set_max_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                ui.label(t!("board.board3d.show_layers"));
-                let v = &mut self.view3d;
-                for (field, label, tip) in [
-                    (
-                        &mut v.show_bodies,
-                        t!("board.board3d.show_parts"),
-                        t!("board.board3d.show_parts.tip"),
-                    ),
-                    (
-                        &mut v.show_silk,
-                        t!("board.board3d.show_silk"),
-                        t!("board.board3d.show_silk.tip"),
-                    ),
-                    (
-                        &mut v.show_copper,
-                        t!("board.board3d.show_copper"),
-                        t!("board.board3d.show_copper.tip"),
-                    ),
-                    (
-                        &mut v.show_mask,
-                        t!("board.board3d.show_mask"),
-                        t!("board.board3d.show_mask.tip"),
-                    ),
-                ] {
-                    ui.horizontal(|ui| {
-                        checkbox(ui, field, &label, &tip);
-                        ui.label(label);
-                    });
-                }
-                let marking_tip = t!("board.board3d.part_marking.tip");
-                if crate::icons::icon_button_named(
-                    ui,
-                    "text",
-                    &t!("board.board3d.part_marking"),
-                    &marking_tip,
-                    v.show_marking,
-                )
-                .clicked()
-                {
-                    v.show_marking = !v.show_marking;
-                }
-            });
+            ui.spacing_mut().item_spacing.x = GAP;
+            if row_width <= ui.max_rect().width() {
+                ui.label(title);
+                self.view3d_layer_toggles(ui);
+            } else {
+                let tip = t!("board.board3d.show_layers.tip");
+                let button = secondary_button(ui, None, &title, &tip, Size::Normal, true);
+                egui::Popup::menu(&button)
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                    .show(|ui| self.view3d_layer_toggles(ui));
+            }
         });
+    }
+
+    /// The layer checkboxes and the part marking button, laid out by the caller.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/board3d.rs (`View3d` layer flags)
+    fn view3d_layer_toggles(&mut self, ui: &mut egui::Ui) {
+        use crate::ui_kit::checkbox::labeled_checkbox;
+        let v = &mut self.view3d;
+        for (field, label, tip) in [
+            (
+                &mut v.show_bodies,
+                t!("board.board3d.show_parts"),
+                t!("board.board3d.show_parts.tip"),
+            ),
+            (
+                &mut v.show_silk,
+                t!("board.board3d.show_silk"),
+                t!("board.board3d.show_silk.tip"),
+            ),
+            (
+                &mut v.show_copper,
+                t!("board.board3d.show_copper"),
+                t!("board.board3d.show_copper.tip"),
+            ),
+            (
+                &mut v.show_mask,
+                t!("board.board3d.show_mask"),
+                t!("board.board3d.show_mask.tip"),
+            ),
+        ] {
+            labeled_checkbox(ui, field, &label, &tip);
+        }
+        let marking_tip = t!("board.board3d.part_marking.tip");
+        if crate::icons::icon_button_named(
+            ui,
+            "text",
+            &t!("board.board3d.part_marking"),
+            &marking_tip,
+            v.show_marking,
+        )
+        .clicked()
+        {
+            v.show_marking = !v.show_marking;
+        }
     }
 
     /// Turn, Fit and zoom at the lower right of the 3D viewport, and the drag hint.
