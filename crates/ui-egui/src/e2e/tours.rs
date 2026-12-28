@@ -307,8 +307,9 @@ fn a_newcomer_tries_the_highlighted_control_from_the_tour_card() -> Result<(), S
         );
     }
     key(&ctx, &mut app, egui::Key::ArrowRight);
+    let step_one = pcbcraft_text::lookup("tour.runner.step", &[("step", "1"), ("total", "1")]);
     assert!(
-        paints_text(&ctx, &mut app, "Step 1 of 3")?,
+        paints_text(&ctx, &mut app, &step_one)?,
         "arrow keys on the highlighted control do not advance the tour"
     );
     Ok(())

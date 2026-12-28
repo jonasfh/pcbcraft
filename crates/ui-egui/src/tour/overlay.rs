@@ -50,6 +50,15 @@ fn return_focus_key() -> Id {
     Id::new("tour-return-focus")
 }
 
+fn card_buttons_key() -> Id {
+    Id::new("tour-card-buttons")
+}
+
+/// Drop any tour modal layer so the shell accepts input again when no overlay paints.
+pub(crate) fn release_modal_layer(ctx: &Context) {
+    ctx.memory_mut(|mem| mem.set_modal_layer(tour_modal_clear_layer()));
+}
+
 fn tour_modal_clear_layer() -> LayerId {
     LayerId::new(Order::Background, Id::new("tour-modal-clear"))
 }
@@ -237,6 +246,7 @@ fn paint_card(
         base.kind(UiKind::Modal)
     };
     let layer = area.layer();
+    let mut button_ids = Vec::new();
     area.show(ctx, |ui| {
         ui.set_min_size(layout.card.size());
         ui.set_max_size(layout.card.size());
@@ -265,7 +275,6 @@ fn paint_card(
                     node.set_live(accesskit::Live::Polite);
                     node.set_label(step_text.as_str());
                 });
-                let mut buttons = Vec::new();
                 ui.horizontal_wrapped(|ui| {
                     if index > 0 {
                         let back = ui
@@ -274,7 +283,7 @@ fn paint_card(
                         if back.clicked() {
                             on_back(ctrl, progress);
                         }
-                        buttons.push(back.id);
+                        button_ids.push(back.id);
                     }
                     let skip = ui
                         .button(t!("tour.runner.skip"))
@@ -282,7 +291,7 @@ fn paint_card(
                     if skip.clicked() {
                         end_and_focus(ctx, ctrl, progress, &step.target);
                     }
-                    buttons.push(skip.id);
+                    button_ids.push(skip.id);
                     if step.wait_for.is_some() {
                         let try_it = ui
                             .button(t!("tour.runner.try_it"))
@@ -290,7 +299,7 @@ fn paint_card(
                         if try_it.clicked() {
                             focus_target(ctx, &step.target);
                         }
-                        buttons.push(try_it.id);
+                        button_ids.push(try_it.id);
                     }
                     // Nothing watches `wait_for` yet, so Next stays the way on.
                     let next = ui
@@ -299,12 +308,17 @@ fn paint_card(
                     if next.clicked() {
                         on_advance(ctx, ctrl, progress, &step.target);
                     }
-                    buttons.push(next.id);
+                    button_ids.push(next.id);
                 });
-                let try_target = step.wait_for.is_some().then_some(step.target.as_str());
-                keep_focus_in_card(ui, &buttons, try_target);
+                let try_target = step
+                    .wait_for
+                    .is_some()
+                    .then(|| step.target.as_str())
+                    .filter(|t| !t.is_empty() && *t != "none");
+                keep_focus_in_card(ui, &button_ids, try_target);
             });
     });
+    ctx.data_mut(|d| d.insert_temp(card_buttons_key(), button_ids));
     if spotlight_step { None } else { Some(layer) }
 }
 
@@ -406,12 +420,14 @@ fn handle_keyboard(
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         end_and_focus(ctx, ctrl, progress, target);
     }
-    if ctrl.active().is_some() {
-        // A card button always holds focus; only a text field wants the arrows.
-        let on_highlight = ctx
-            .memory(|m| m.focused())
-            .is_some_and(|id| super::anchor::lookup_focus(ctx, target) == Some(id));
-        if !ctx.text_edit_focused() && !on_highlight {
+    if ctrl.active().is_some() && !ctx.text_edit_focused() {
+        let on_card = ctx.memory(|m| m.focused()).is_some_and(|id| {
+            ctx.data(|d| {
+                d.get_temp::<Vec<Id>>(card_buttons_key())
+                    .is_some_and(|buttons| buttons.contains(&id))
+            })
+        });
+        if on_card {
             if ctx.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
                 on_advance(ctx, ctrl, progress, target);
             } else if ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
