@@ -299,7 +299,7 @@ pub fn validate_pin_pad_map_for_labels(
         }
     }
 
-    for pad in &pad_labels {
+    for pad in pad_labels {
         let role = map.pad_role(pad);
         let claimed = pad_claimed(map, pad);
         if role == PadRole::Electrical && !claimed {

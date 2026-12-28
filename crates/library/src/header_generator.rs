@@ -21,8 +21,7 @@ use crate::footprint_generate::{
 };
 use crate::online_import::generic_symbol_for;
 use crate::pin_pad_map::{
-    PinPadMap, auto_fill, footprint_pad_labels, validate_pin_pad_map,
-    validate_pin_pad_map_for_labels,
+    PinPadMap, auto_fill, footprint_pad_labels, validate_pin_pad_map_for_labels,
 };
 use crate::{FootprintDefinition, SymbolDefinition};
 
@@ -238,7 +237,7 @@ pub fn swap_pin_pad_on_strip(map: &mut PinPadMap, pin: &str, pad: &str) {
     if let Some(other) = other {
         for row in &mut map.rows {
             if row.pin == other {
-                row.pads = prior.map(|p| vec![p]).unwrap_or_default();
+                row.pads = prior.clone().map(|p| vec![p]).unwrap_or_default();
             } else if row.pin == pin {
                 row.pads = vec![pad.to_owned()];
             }
@@ -519,6 +518,7 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
         symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
     }
     align_pin1_silk_mark(&mut footprint);
+    let name_suffix = map_name_suffix(&default_map, &user_map);
     let pin_pad_map = if custom_map {
         let mut stored = user_map;
         stored.pad_roles = default_map.pad_roles;
@@ -539,12 +539,7 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
             .map(|f| f.message.clone())
             .unwrap_or_else(|| "pin to pad map is not valid".into()));
     }
-    let name = part_name(
-        input,
-        &voltage_rating,
-        &current_rating,
-        map_name_suffix(&default_map, &user_map),
-    );
+    let name = part_name(input, &voltage_rating, &current_rating, name_suffix);
     footprint.name.clone_from(&name);
     symbol.name.clone_from(&name);
     symbol.value.clone_from(&name);
