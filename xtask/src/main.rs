@@ -247,6 +247,7 @@ fn board3d_bench() -> Result<(), String> {
         "cargo",
         &[
             "test",
+            "--release",
             "-p",
             "pcbcraft-ui-egui",
             "--test",

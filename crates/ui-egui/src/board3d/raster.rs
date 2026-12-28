@@ -1204,10 +1204,6 @@ impl ParallelRenderProbeSlot {
         Self(RenderProbeSlot::for_cap(cap))
     }
 
-    pub(crate) fn for_cap_with_witness(cap: usize) -> Self {
-        Self(RenderProbeSlot::for_cap_with_witness(cap))
-    }
-
     pub(crate) fn with_witness() -> Self {
         Self(RenderProbeSlot::with_witness())
     }

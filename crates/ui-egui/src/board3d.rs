@@ -1211,10 +1211,9 @@ mod tests {
         let avail = std::thread::available_parallelism()
             .map(|p| p.get())
             .unwrap_or(1);
-        if avail < 3 {
-            return Ok(());
-        }
-        let _env_guard = super::PictureBandThreadsEnvOverride::enter(Some("3"));
+        let cap = 3usize.min(avail);
+        let cap_env = cap.to_string();
+        let _env_guard = super::PictureBandThreadsEnvOverride::enter(Some(&cap_env));
         let project = Project::default();
         let mesh = pcbcraft_io::board_mesh(&project, MeshLayers::default())?;
         let mut view = View3d {
@@ -1232,20 +1231,21 @@ mod tests {
         };
         let ctx = egui::Context::default();
         let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(200.0, 150.0));
-        let want = 3usize.min(avail);
         let probe = raster::ParallelRenderProbeSlot::probe_only();
         let _probe_guard = super::TabPictureRenderProbeGuard::enter(probe.clone());
         let _tex = super::picture(&mut view, &ctx, rect, &env, false).ok_or("no picture")?;
         assert_eq!(
             raster::test_last_band_threads(),
-            Some(Some(want)),
+            Some(Some(cap)),
             "picture() must forward PCBCRAFT_3D_THREADS into raster::render"
         );
         let snap = probe.snapshot()?;
-        assert!(
-            snap.capped_pool_stages > 0,
-            "a three worker env cap must install a dedicated rayon pool"
-        );
+        if cap >= 2 {
+            assert!(
+                snap.capped_pool_stages > 0,
+                "a multi-worker env cap must install a dedicated rayon pool"
+            );
+        }
         Ok(())
     }
 
