@@ -1311,7 +1311,9 @@ mod tests {
                         .as_f64()
                         .ok_or_else(|| format!("layer {name} has no power_max"))?;
                     if power != 0.0 {
-                        return Err(format!("{name} must stay at power 0 before tuning, not {power}"));
+                        return Err(format!(
+                            "{name} must stay at power 0 before tuning, not {power}"
+                        ));
                     }
                 }
             }
