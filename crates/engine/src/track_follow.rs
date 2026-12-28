@@ -415,8 +415,7 @@ impl Pass<'_> {
     }
 
     /// Copper whose every loose end sits on pads that moved the same way is
-    /// carried with them, shape and all. When all those pads changed to the
-    /// same other face and no via is involved, the copper changes face too.
+    /// carried with them, shape and all.
     fn move_islands(&mut self, untouched_vias: &BTreeSet<Id>) {
         let mut seen: BTreeSet<Id> = BTreeSet::new();
         let seeds: Vec<Id> = self.eligible.iter().copied().collect();
@@ -428,8 +427,6 @@ impl Pass<'_> {
             let mut vias: Vec<Id> = vec![];
             let mut rigid = true;
             let mut motion: Option<Motion> = None;
-            // The faces each pad under the island left and reached.
-            let mut faces: Option<(Vec<Layer>, Vec<Layer>)> = None;
             seen.insert(seed);
             let mut at = 0;
             while at < island.len() {
@@ -480,9 +477,8 @@ impl Pass<'_> {
                     }
                     match self.pad_at(end, t.net, t.layer, t.width / 2.0) {
                         Some(pad) => {
-                            let face = (pad.was.layers.clone(), pad.now.layers.clone());
-                            rigid &= faces.as_ref().is_none_or(|f| *f == face);
-                            faces = Some(face);
+                            // Copper cannot be carried to the other side.
+                            rigid &= pad.was.layers == pad.now.layers;
                             match motion {
                                 Some(m) => rigid &= m.same(&pad.motion),
                                 None => motion = Some(pad.motion),
@@ -495,32 +491,13 @@ impl Pass<'_> {
             let Some(motion) = motion.filter(|_| rigid) else {
                 continue;
             };
-            let flipped = faces.filter(|(was, now)| was != now);
-            let face = match &flipped {
-                None => None,
-                // A via joins two faces, so it cannot be carried across.
-                Some((was, now)) => {
-                    let one_face = vias.is_empty()
-                        && self
-                            .p
-                            .board
-                            .tracks
-                            .iter()
-                            .filter(|t| island.contains(&t.id))
-                            .all(|t| was.contains(&t.layer));
-                    match now.first().filter(|_| one_face) {
-                        Some(to) => Some(*to),
-                        None => continue,
-                    }
-                }
-            };
             let clean = island.iter().all(|id| {
                 self.p.board.tracks.iter().any(|t| {
                     t.id == *id
                         && self.clean(
                             &[motion.map(t.start), motion.map(t.end)],
                             t.net,
-                            face.unwrap_or(t.layer),
+                            t.layer,
                             t.width,
                             false,
                         )
@@ -534,7 +511,6 @@ impl Pass<'_> {
                     t.start = motion.map(t.start);
                     t.end = motion.map(t.end);
                     t.arc = t.arc.map(|q| motion.map(q));
-                    t.layer = face.unwrap_or(t.layer);
                     self.eligible.remove(&t.id);
                 }
             }
