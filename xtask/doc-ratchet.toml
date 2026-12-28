@@ -1,10 +1,11 @@
 # Missing-docs warnings per crate. CI fails if a count rises above its number.
 # Lower the number in the same commit that removes warnings.
 [missing_docs]
+pcbcraft-platform = 0
 pcbcraft-geom = 0
 pcbcraft-sim = 0
 pcbcraft-doc = 335
-pcbcraft-library = 758
+pcbcraft-library = 748
 pcbcraft-datasheet = 30
 pcbcraft-rules = 87
 pcbcraft-plugin = 20
@@ -26,8 +27,7 @@ unmentioned = 132
 
 [pending_traits]
 KeyStore = true
-HttpClient = true
-Clock = true
+FilePicker = true
 ChatBackend = true
 PartSource = true
 commands = true
