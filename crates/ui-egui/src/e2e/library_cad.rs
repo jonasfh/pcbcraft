@@ -86,6 +86,11 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
     for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
+    assert_eq!(
+        app.libws.model_view.model_status(1),
+        Some(pcbcraft_io::ModelStatus::Loaded),
+        "the Library model viewport loads the folder-relative companion export"
+    );
     assert!(
         paints_text(&ctx, &mut app, "Open in the CAD app")?,
         "after export the page offers Open in the CAD app"
@@ -521,7 +526,10 @@ fn a_newcomer_model_page_leaves_mirrored_scale_unchanged() -> Result<(), String>
         "the mirror preset flips the model scale on X"
     );
     assert!(
-        app.tool_call("library.footprint.embed_model", json!({"name": fp_name}),),
+        app.tool_call(
+            "library.footprint.embed_model",
+            json!({"name": fp_name, "design_path": app.path}),
+        ),
         "the footprint carries an embedded mesh copy"
     );
     let (want_scale, want_embedded) = {

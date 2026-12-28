@@ -43,7 +43,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         ("library.footprint.set_model","Attach or replace a 3D model reference on a project-library footprint: a file path with an optional offset, scale and rotation in millimetres and degrees; placed instances keep their embedded copy",schema(json!({"name":{"type":"string"},"path":{"type":"string","maxLength":1024},"offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"scale":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"rotate":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"cad_part":{"type":"string","maxLength":128},"body_id":{"type":"string","maxLength":128}}),&["name","path"])),
         ("library.footprint.attach_starter_model","Attach a bundled starter 3D model to a project-library footprint when one matches its name or an explicit starter id, materializing the file into the user cache and recording the licence notice",schema(json!({"name":{"type":"string"},"id":{"type":"string","description":"starter model id; omit to match by footprint name"}}),&["name"])),
         ("library.footprint.set_model_transform","Change the offset, scale or rotation on an existing project-library 3D model without replacing its file path; use preset rotate_90, mirror or pin1_cycle for quick alignment, or give offset, scale and rotate arrays in millimetres and degrees; placed instances keep their embedded copy until footprint.refresh",schema(json!({"name":{"type":"string"},"offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"scale":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"rotate":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"preset":{"type":"string","enum":["rotate_90","mirror","pin1_cycle"]}}),&["name"])),
-        ("library.footprint.embed_model","Store the converted compact model on a project-library footprint so the project renders without the original file; reads from the footprint path or an override on the desktop",schema(json!({"name":{"type":"string"},"path":{"type":"string","maxLength":1024}}),&["name"])),
+        ("library.footprint.embed_model","Store the converted compact model on a project-library footprint so the project renders without the original file; reads from the footprint path or an override on the desktop; optional design_path resolves companion paths relative to the saved design folder",schema(json!({"name":{"type":"string"},"path":{"type":"string","maxLength":1024},"design_path":{"type":"string","maxLength":1024}}),&["name"])),
         ("library.footprint.export_body_step","Write the parametric body of a project-library footprint as an AP214 STEP file on disk without changing the design; the solid is the axis-aligned bounding box of the body",schema(json!({"name":{"type":"string"},"directory":{"type":"string","maxLength":1024}}),&["name","directory"])),
         ("library.footprint.clear_model","Remove the 3D model reference from a project-library footprint",schema(json!({"name":{"type":"string"}}),&["name"])),
         ("library.footprint.model_auto_align","Fit a footprint's 3D model to its pads from a triangle list in model space: tries quarter turns and an optional mirror, reports the residual in millimetres, and when apply is true writes the new offset, rotation and scale as one undoable step",schema(json!({"name":{"type":"string"},"positions":{"type":"array","items":{"type":"number"},"description":"model vertex positions as x,y,z triples in millimetres"},"indices":{"type":"array","items":{"type":"integer"},"description":"triangle corner indices, three per face"},"allow_flip":{"type":"boolean","description":"when true, also try mirroring the model about Y"},"apply":{"type":"boolean","description":"when false, preview only; default true"}}),&["name","positions"])),
@@ -904,6 +904,8 @@ struct EmbedModelParams {
     name: String,
     #[serde(default)]
     path: Option<String>,
+    #[serde(default)]
+    design_path: Option<String>,
 }
 /// Input of `library.footprint.export_body_step`.
 /// `directory` is 1 to 1024 bytes on the desktop.
@@ -1381,10 +1383,12 @@ pub(super) fn run(
                     .ok_or_else(|| {
                         Error::Invalid("set a model path on the footprint first".into())
                     })?;
-                let path = path_owned.as_str();
-                if path.len() > 1024 {
+                if path_owned.len() > 1024 {
                     return Err(Error::Invalid("model path must be 1 to 1024 bytes".into()));
                 }
+                let design_dir = companion_design_dir(a.design_path.as_deref());
+                let resolved = pcbcraft_io::resolve_model_path(p, &path_owned, None, design_dir);
+                let path = resolved.as_str();
                 let bytes = std::fs::read(path)
                     .map_err(|_| Error::Invalid(format!("the model file {path} was not found")))?;
                 let (load_path, source) = if path

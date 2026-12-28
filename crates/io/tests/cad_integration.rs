@@ -812,6 +812,63 @@ fn a_newcomer_reimports_companion_cad_using_a_relative_path_and_design_folder() 
 }
 
 #[test]
+fn a_newcomer_embed_model_reads_a_folder_relative_companion_path() -> Check {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let design_path = dir.path().join("design.pcbcraft");
+    let design = design_path.to_str().ok_or("design path")?;
+    std::fs::write(&design_path, b"{}").map_err(|e| e.to_string())?;
+    let mut session = pcbcraft_engine::Session::default();
+    let mut def = resistor_footprint();
+    def.name = "R_embed_rel".into();
+    def.validate().map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.upsert",
+            serde_json::json!({"definition": def}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let export_dir = dir
+        .path()
+        .join("companion-cad")
+        .join("design")
+        .join("R_embed_rel_pkg");
+    std::fs::create_dir_all(&export_dir).map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.export_companion_cad",
+            serde_json::json!({
+                "name": "R_embed_rel",
+                "directory": export_dir.to_str().ok_or("export dir")?,
+                "base_name": "R_embed_rel_pkg",
+                "design_path": design,
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.embed_model",
+            serde_json::json!({"name": "R_embed_rel", "design_path": design}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let stored = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "R_embed_rel")
+        .and_then(|f| f.model.as_ref())
+        .ok_or("export attaches a model")?;
+    assert!(
+        !stored.embedded.is_empty(),
+        "embed_model resolves a folder-relative companion path against the saved design"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_companion_export_survives_moving_the_design_folder() -> Check {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let design_path = dir.path().join("design.pcbcraft");

@@ -297,13 +297,14 @@ impl App {
                         self.libws.model_view.fit();
                     }
                 });
+                let design_dir = std::path::Path::new(&self.path).parent();
                 let mut env = board3d::Env {
                     project: &self.libws.model_project,
                     revision: self.libws.model_rev,
                     selected: None,
                     bg: self.surface(),
                     muted: t.muted,
-                    design_dir: None,
+                    design_dir,
                     message: None,
                 };
                 if let Some(why) = self.libws.model_view.build_error() {
@@ -321,9 +322,10 @@ impl App {
                     Some(pcbcraft_io::ModelStatus::Failed(why)) => Some(why.clone()),
                     _ => None,
                 };
-                match pcbcraft_io::board_mesh(
+                match pcbcraft_io::board_mesh_with_dir(
                     &self.libws.model_project,
                     pcbcraft_io::MeshLayers::default(),
+                    design_dir,
                 ) {
                     Ok(mesh) => {
                         let (low, high) = mesh.bounds().unwrap_or(([0.0; 3], [0.0; 3]));
