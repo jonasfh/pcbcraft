@@ -2,6 +2,7 @@
 //! picker, clicks and drags on the canvas, and the Properties buttons.
 
 use super::super::*;
+use super::board::right_click;
 use super::modifiers::{click, drag, screen_of};
 use super::support::*;
 use egui::Modifiers;
@@ -159,6 +160,36 @@ fn a_newcomer_moves_a_side_by_dragging_and_with_the_arrows() -> Result<(), Strin
     app.tool_call("undo", json!({}));
     app.refresh();
     spans(&app, (10.0, 10.0), (30.0, 22.0))
+}
+
+#[test]
+fn a_newcomer_removes_a_corner_from_the_right_click_menu_without_picking_first(
+) -> Result<(), String> {
+    let (ctx, mut app) = selected_box()?;
+    right_click(&ctx, &mut app, screen_of(&app, Point::new(30.0, 22.0)));
+    assert!(
+        paints_text(&ctx, &mut app, "Remove corner")?,
+        "right click on a corner opens remove: {}",
+        app.message
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        Modifiers::NONE,
+    );
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    }
+    let cut = app.project.board.cutouts.first().ok_or("the cut stays")?;
+    assert_eq!(cut.edges().0.len(), 3, "{}", app.message);
+    Ok(())
 }
 
 #[test]

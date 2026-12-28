@@ -2135,10 +2135,11 @@ impl App {
     fn open_canvas_menu(&mut self, screen: Pos2, pos: Point, zoom: f32) {
         let kind = self.canvas_menu_target(pos, zoom);
         match &kind {
-            // The corner is already picked; the selection stays as it is.
             CanvasMenuKind::Corner => {
                 if self.selected.is_none() {
                     self.try_pick_outline(pos, zoom);
+                } else {
+                    self.try_pick_edited_shape_corner(pos, zoom);
                 }
             }
             CanvasMenuKind::Empty => {}

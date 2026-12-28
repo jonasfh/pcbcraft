@@ -318,6 +318,22 @@ impl App {
         false
     }
 
+    /// When the corner menu opens on a selected cut-out or drawn polygon, pick
+    /// the corner under `pos` so Remove corner and Delete act on it.
+    pub(crate) fn try_pick_edited_shape_corner(&mut self, pos: Point, zoom: f32) -> bool {
+        if self.tab != Tab::Pcb || !matches!(self.tool, Tool::Select) {
+            return false;
+        }
+        let Some(shape) = self.edited_shape() else {
+            return false;
+        };
+        let Some(CutoutHandle::Corner(i)) = part_at(&shape, pos, zoom) else {
+            return false;
+        };
+        self.cutout_ui.picked = Some((shape.id, CutoutHandle::Corner(i)));
+        true
+    }
+
     /// True when `pos` is on a corner of the shape being edited.
     pub(crate) fn corner_at(&self, pos: Point, zoom: f32) -> bool {
         if self.tab != Tab::Pcb || !matches!(self.tool, Tool::Select) {
