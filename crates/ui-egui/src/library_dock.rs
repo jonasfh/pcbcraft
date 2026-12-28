@@ -2563,12 +2563,6 @@ impl App {
         self.dock_act(ctx, card, CardAction::Import);
     }
 
-    /// Test hook: import an online part the way the Import button does.
-    #[cfg(test)]
-    pub(crate) fn import_online_for_test(&mut self, ctx: &egui::Context, part: &PartResult) {
-        self.dock_fetch_online_import(ctx, part);
-    }
-
     /// True while a library card worker read has not finished yet.
     #[cfg(test)]
     pub(crate) fn dock_worker_busy(&self) -> bool {
