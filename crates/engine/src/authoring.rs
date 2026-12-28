@@ -1498,11 +1498,21 @@ pub(super) fn run(
             let height = a
                 .height_mm
                 .unwrap_or(pcbcraft_io::part_bodies::DEFAULT_BODY_HEIGHT_MM);
+            if a.base_name.is_empty() || a.base_name.len() > 128 {
+                return Err(Error::Invalid(
+                    "the export name must be 1 to 128 characters".into(),
+                ));
+            }
             let body_id = def
                 .model
                 .as_ref()
                 .and_then(|m| m.body_id.clone())
                 .unwrap_or_else(|| format!("{}-body", def.name));
+            if body_id.is_empty() || body_id.len() > 128 {
+                return Err(Error::Invalid(
+                    "the body id must be 1 to 128 characters".into(),
+                ));
+            }
             let (project, _step) = pcbcraft_io::write_footprint_body(
                 &def,
                 std::path::Path::new(&a.directory),

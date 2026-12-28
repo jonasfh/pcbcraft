@@ -152,8 +152,12 @@ pub fn companion_model_cache_key(
         .unwrap_or_else(|_| crate::companion_cad::content_sha256_hex(project_bytes));
     let step_hash = crate::companion_cad::companion_step_sidecar_digest(path, project_bytes)
         .unwrap_or_else(|_| "no-step".into());
-    let digest =
-        crate::companion_cad::companion_cache_token(&format!("{stub_hash}::{step_hash}"), cad_part);
+    let extra_hash = crate::companion_cad::companion_stub_lookup_extra_digest(project_bytes)
+        .unwrap_or_else(|_| String::new());
+    let digest = crate::companion_cad::companion_cache_token(
+        &format!("{stub_hash}::{step_hash}::{extra_hash}"),
+        cad_part,
+    );
     ModelCacheKey {
         path: path.to_string(),
         len: project_bytes.len() as u64,

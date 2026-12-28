@@ -199,21 +199,12 @@ fn a_newcomer_attaches_a_companion_project_through_use_file() -> Result<(), Stri
             model.cad_part.clone(),
         )
     };
-    assert!(
-        app.tool_call("library.footprint.clear_model", json!({"name": fp_name})),
-        "clearing the model leaves the export files on disk"
-    );
+    type_into(&ctx, &mut app, "spinbutton:Offset X", "0.25")?;
     app.refresh();
     app.libws.model_rev += 1;
     for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    type_into(
-        &ctx,
-        &mut app,
-        "textinput:Model file path",
-        model_path.as_str(),
-    )?;
     tap_id(&ctx, &mut app, "button:Use file")?;
     app.refresh();
     app.libws.model_rev += 1;
@@ -235,6 +226,10 @@ fn a_newcomer_attaches_a_companion_project_through_use_file() -> Result<(), Stri
     assert_eq!(
         model.path, model_path,
         "Use file keeps the companion project path"
+    );
+    assert_eq!(
+        model.offset[0], 0.25,
+        "Use file with the same path keeps the model offset"
     );
     assert_eq!(
         model.body_id, want_body,

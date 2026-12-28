@@ -6,7 +6,7 @@
 //! # Rules
 //! - Units are millimetres, Z up, the same frame as [`crate::board_mesh`].
 //! - A model load resolves a STEP byte stream, then uses [`crate::step_read`].
-//! - Cache keys use stub integrity plus STEP sidecar content, not mtime alone.
+//! - Cache keys use stub integrity, STEP sidecar content, and CAD-owned document fields.
 //!
 //! # Dependencies
 //! - crates/io/src/step_read.rs, crates/io/src/model_load.rs
@@ -465,6 +465,27 @@ pub fn load_companion_stub_model(
     let step_bytes = resolve_step_bytes(project_path, project_bytes, cad_part, cache_root)
         .map_err(crate::model_load::ModelError)?;
     crate::step_read::read_step(&step_bytes)
+}
+
+/// Digest of stub document fields that change loading but not [`companion_integrity_hash`].
+pub fn companion_stub_lookup_extra_digest(project_bytes: &[u8]) -> Result<String, String> {
+    if !is_companion_interop_stub(project_bytes) {
+        return Ok(String::new());
+    }
+    let value: Value = serde_json::from_slice(project_bytes)
+        .map_err(|_| "The companion project file is not valid JSON.".to_string())?;
+    let root = value
+        .as_object()
+        .ok_or_else(|| "The companion project file is not valid JSON.".to_string())?;
+    let mut extra = Map::new();
+    for key in ["features", "components", "params"] {
+        if let Some(v) = root.get(key) {
+            extra.insert(key.into(), v.clone());
+        }
+    }
+    let bytes = serde_json::to_vec(&Value::Object(extra))
+        .map_err(|_| "The companion project stub could not be encoded.".to_string())?;
+    Ok(content_sha256_hex(&bytes))
 }
 
 /// Cache key fragment for a companion project file from its content hash.
