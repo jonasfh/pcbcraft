@@ -119,6 +119,18 @@ impl App {
                             return;
                         };
                         panel.machine = Some(id.clone());
+                        if secondary_button(
+                            ui,
+                            None,
+                            &t!("laser.write"),
+                            &t!("laser.write.tip"),
+                            Size::Normal,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            write = Some((id, installed));
+                        }
                         let o = &mut panel.options;
                         egui::CollapsingHeader::new(t!("laser.settings"))
                             .id_salt("laser-output-settings")
@@ -196,18 +208,6 @@ impl App {
                                     }
                                 });
                             });
-                        if secondary_button(
-                            ui,
-                            None,
-                            &t!("laser.write"),
-                            &t!("laser.write.tip"),
-                            Size::Normal,
-                            true,
-                        )
-                        .clicked()
-                        {
-                            write = Some((id, installed));
-                        }
                         for line in panel.checks.iter().chain(&panel.not_done) {
                             ui.label(crate::fonts::caption(line).color(self.muted()));
                         }

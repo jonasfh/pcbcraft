@@ -1540,12 +1540,16 @@ mod tests {
         let bottom_min = min_layer_x(bottom_copper, "isolation-cut")?;
         let half = machine.laser.field_x_mm.ok_or("no field")? / 2.0;
         const BOARD_CENTRE_X: f64 = 10.0;
-        // Front pad at board x = 5; back track starts at board x = 3 on a 20 mm wide board.
+        // Front pad at board x = 5. Bottom copper includes a back track to x = 8 and a
+        // via there (1.2 mm pad). Mirrored, the leftmost isolation x comes from that
+        // right-hand copper, not the track start at x = 3.
         const EPS: f64 = 0.05;
         const PAD_RADIUS: f64 = 0.8;
+        const VIA_RADIUS: f64 = 0.6;
+        const BACK_TRACK_END_X: f64 = 8.0;
         let isolation = FiberLaserOptions::default().isolation_width_mm;
         let expect_top = half + (5.0 - PAD_RADIUS - isolation - BOARD_CENTRE_X);
-        let expect_bottom = half - (3.0 - BOARD_CENTRE_X);
+        let expect_bottom = half - (BACK_TRACK_END_X + VIA_RADIUS + isolation - BOARD_CENTRE_X);
         if (top_min - expect_top).abs() > EPS {
             return Err(format!(
                 "top isolation min x {top_min}, expected {expect_top}"
