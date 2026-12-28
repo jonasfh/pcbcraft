@@ -2896,7 +2896,7 @@
   "libws.ds.reader_tab.tip": "Show the Datasheet page for {name}.",
   "libws.ds.reader_for": "Datasheet: {name}",
   "libws.ds.split_one": "One",
-  "libws.ds.split_one.tip": "Show one reader.",
+  "libws.ds.split_one.tip": "Show a single datasheet reader.",
   "libws.ds.split_two": "Two",
   "libws.ds.split_two.tip": "Show two readers side by side.",
   "libws.ds.split_three": "Three",
