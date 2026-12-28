@@ -190,8 +190,7 @@ fn pour(
             let Some(hole) = ring(&flat) else {
                 return Err(format!(
                     "zone {} cannot knock out shaped board cut-out {}",
-                    zone.id,
-                    cutout.id
+                    zone.id, cutout.id
                 ));
             };
             let grown = poly::offset(&[vec![hole]], project.board.clearance).ok_or_else(|| {
