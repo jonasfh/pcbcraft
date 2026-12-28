@@ -220,6 +220,17 @@ fn click_label(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(), St
     Ok(())
 }
 
+/// The middle of the painted letters of `label`. A link that follows other words in a
+/// wrapped row starts indented inside its own galley, so the galley's middle misses it.
+fn centre_of_ink(output: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {
+    output.shapes.iter().find_map(|shape| match &shape.shape {
+        egui::Shape::Text(t) if t.galley.text() == label => {
+            Some(t.pos + t.galley.mesh_bounds.center().to_vec2())
+        }
+        _ => None,
+    })
+}
+
 fn browser_app() -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None)
@@ -278,7 +289,7 @@ fn a_newcomer_sees_the_datasheet_link_when_fetch_is_blocked() -> Result<(), Stri
         "the library reader should paint the link-out message"
     );
     let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let at = centre_of(&out, url, f32::MAX).ok_or("link-out URL should be visible")?;
+    let at = centre_of_ink(&out, url).ok_or("link-out URL should be visible")?;
     let mut opened_new_tab = false;
     for pressed in [true, false] {
         let out = frame(
@@ -425,12 +436,15 @@ fn a_newcomer_cannot_attach_a_drop_while_the_import_window_is_open() -> Result<(
     let url = "https://example.com/maker.pdf";
     let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
         .map_err(|e| format!("read fixture pdf: {e}"))?;
-    app.open_datasheet(&ctx, url.to_owned());
-    assert!(
-        app.library_link_out_on_screen(),
-        "link-out attach should be allowed before the import window opens"
-    );
+    // The menus hide while the reader shows, so the window opens first and the reader
+    // opens behind it.
     open_import_dialog(&ctx, &mut app, "DXF drawing")?;
+    app.open_datasheet(&ctx, url.to_owned());
+    assert_eq!(
+        app.datasheet.link_out_url(),
+        Some(url),
+        "the reader behind the window should be showing the blocked link"
+    );
     assert!(
         !app.library_link_out_on_screen(),
         "an open import window should block link-out attach"
