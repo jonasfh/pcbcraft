@@ -291,13 +291,11 @@ impl Workspace for LayoutWorkspace {
         drawing_left(app, tab, ui);
     }
     fn center(&self, app: &mut App, ui: &mut egui::Ui) {
-        let rect = ui.available_rect_before_wrap();
         if app.tab == Tab::Board3d {
             app.board3d_tab(ui);
         } else {
             app.canvas(ui);
         }
-        app.layout_view_toggles(ui.ctx(), rect);
         if app.tab == Tab::Board3d {
             app.view3d_viewport_chrome(ui.ctx(), app.view3d.rect);
         }
@@ -453,6 +451,23 @@ impl App {
         self.message = t!("workspace.layout_reset");
     }
 
+    /// Last frame's drawing rect, or the content rect on the first pass.
+    ///
+    /// Why: floating Layout chrome is built before the side docks so Tab order
+    /// follows top-left to bottom-right, while positions still track the viewport.
+    fn drawing_rect_for_layout_chrome(&self, ctx: &egui::Context) -> egui::Rect {
+        let stored = if self.tab == Tab::Board3d {
+            self.view3d.rect
+        } else {
+            self.canvas_rect
+        };
+        if stored.is_finite() && stored.width() > 1.0 && stored.height() > 1.0 {
+            stored
+        } else {
+            ctx.content_rect()
+        }
+    }
+
     /// The full-width tool bar under the tab nav, for the workspaces that have one.
     ///
     /// # Rules
@@ -468,16 +483,22 @@ impl App {
             return;
         }
         let tokens = crate::theme::tokens(ui.ctx());
-        egui::Panel::top("tool-bar")
-            .exact_size(crate::theme::BAR_HEIGHT)
-            .frame(
-                egui::Frame::NONE
-                    .fill(tokens.panel)
-                    .stroke(Stroke::new(crate::theme::BORDER, tokens.line)),
-            )
-            .show(ui, |ui| {
-                self.workspace().toolbar(self, ui);
-            });
+        let frame = egui::Frame::NONE
+            .fill(tokens.panel)
+            .stroke(Stroke::new(crate::theme::BORDER, tokens.line));
+        let on_3d = self.tab == Tab::Board3d;
+        let mut panel = egui::TopBottomPanel::top("tool-bar").frame(frame);
+        if !on_3d {
+            panel = panel.exact_size(crate::theme::BAR_HEIGHT);
+        }
+        let ctx = ui.ctx().clone();
+        panel.show(ui, |ui| {
+            self.workspace().toolbar(self, ui);
+        });
+        if matches!(self.tab, Tab::Pcb | Tab::Board3d) {
+            let rect = self.drawing_rect_for_layout_chrome(&ctx);
+            self.layout_view_toggles(&ctx, rect);
+        }
     }
 
     /// The 2D | 3D toggle plus, in 2D only, Top | Bottom, rotate and reset on a
@@ -800,53 +821,50 @@ impl App {
         ui.horizontal_centered(|ui| {
             ui.add_space(Self::PAGE_GUTTER - 8.0);
             ui.spacing_mut().item_spacing.x = 12.0;
-            egui::ScrollArea::horizontal()
-                .id_salt("board3d-layer-toggles")
-                .show(ui, |ui| {
+            ui.set_max_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(t!("board.board3d.show_layers"));
+                let v = &mut self.view3d;
+                for (field, label, tip) in [
+                    (
+                        &mut v.show_bodies,
+                        t!("board.board3d.show_parts"),
+                        t!("board.board3d.show_parts.tip"),
+                    ),
+                    (
+                        &mut v.show_silk,
+                        t!("board.board3d.show_silk"),
+                        t!("board.board3d.show_silk.tip"),
+                    ),
+                    (
+                        &mut v.show_copper,
+                        t!("board.board3d.show_copper"),
+                        t!("board.board3d.show_copper.tip"),
+                    ),
+                    (
+                        &mut v.show_mask,
+                        t!("board.board3d.show_mask"),
+                        t!("board.board3d.show_mask.tip"),
+                    ),
+                ] {
                     ui.horizontal(|ui| {
-                        ui.label(t!("board.board3d.show_layers"));
-                        let v = &mut self.view3d;
-                        for (field, label, tip) in [
-                            (
-                                &mut v.show_bodies,
-                                t!("board.board3d.show_parts"),
-                                t!("board.board3d.show_parts.tip"),
-                            ),
-                            (
-                                &mut v.show_silk,
-                                t!("board.board3d.show_silk"),
-                                t!("board.board3d.show_silk.tip"),
-                            ),
-                            (
-                                &mut v.show_copper,
-                                t!("board.board3d.show_copper"),
-                                t!("board.board3d.show_copper.tip"),
-                            ),
-                            (
-                                &mut v.show_mask,
-                                t!("board.board3d.show_mask"),
-                                t!("board.board3d.show_mask.tip"),
-                            ),
-                        ] {
-                            ui.horizontal(|ui| {
-                                checkbox(ui, field, &label, &tip);
-                                ui.label(label);
-                            });
-                        }
-                        let marking_tip = t!("board.board3d.part_marking.tip");
-                        if crate::icons::icon_button_named(
-                            ui,
-                            "text",
-                            &t!("board.board3d.part_marking"),
-                            &marking_tip,
-                            v.show_marking,
-                        )
-                        .clicked()
-                        {
-                            v.show_marking = !v.show_marking;
-                        }
+                        checkbox(ui, field, &label, &tip);
+                        ui.label(label);
                     });
-                });
+                }
+                let marking_tip = t!("board.board3d.part_marking.tip");
+                if crate::icons::icon_button_named(
+                    ui,
+                    "text",
+                    &t!("board.board3d.part_marking"),
+                    &marking_tip,
+                    v.show_marking,
+                )
+                .clicked()
+                {
+                    v.show_marking = !v.show_marking;
+                }
+            });
         });
     }
 
