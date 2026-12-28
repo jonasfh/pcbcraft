@@ -474,7 +474,9 @@ impl App {
             self.edit.clip_sources = self.selection();
             self.edit.pastes = 0;
             self.edit.clip_origin = self.selection_centre();
-            self.message = t!("status.copy_selection.copied_len_objects", len = ids.len());
+            self.message = self
+                .catalog
+                .plural("status.copy_selection.copied_objects", ids.len() as u64);
             return true;
         }
         false
@@ -558,7 +560,7 @@ impl App {
 
     /// Cut, copy, paste, select all and the measure key.
     pub(super) fn edit_events(&mut self, ctx: &egui::Context) {
-        if ctx.egui_wants_keyboard_input() || ctx.current_pass_index() > 0 {
+        if self.field_has_keyboard(ctx) || ctx.current_pass_index() > 0 {
             return;
         }
         let (cut, copy, paste, select_all, measure) = ctx.input(|i| {

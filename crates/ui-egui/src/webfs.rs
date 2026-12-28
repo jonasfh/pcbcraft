@@ -27,16 +27,6 @@ use serde_json::json;
 /// How long a requested file picker is waited on before polling stops, in seconds.
 const PICK_WAIT_SECONDS: f64 = 120.0;
 
-/// What a picked file is for.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Want {
-    #[default]
-    Design,
-    Library,
-    Import,
-    RuleProfile,
-}
-
 /// What the app remembers about a picker it asked the host to show.
 #[derive(Default)]
 pub(crate) struct State {
@@ -45,7 +35,23 @@ pub(crate) struct State {
     /// Frame time after which the app stops polling for the picked file.
     until: Option<f64>,
     /// What the file being waited on is for.
-    want: Want,
+    purpose: Purpose,
+}
+
+/// Where a picked file goes.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    /// Open it as the design (the picker and drag and drop).
+    #[default]
+    Design,
+    /// Load it as a library collection.
+    Library,
+    /// Compare the open design against it.
+    Baseline,
+    /// Fill the Import window when it arrives.
+    Import,
+    /// Preview as a rule profile.
+    RuleProfile,
 }
 
 impl App {
@@ -81,11 +87,37 @@ impl App {
         if !self.host.takes_bytes() {
             return false;
         }
-        self.host.request_open();
-        self.webfs.requested = true;
-        self.webfs.want = Want::Design;
+        self.webfs_request(Purpose::Design);
         self.message = t!("webfs.pick_waiting");
         true
+    }
+
+    fn webfs_request(&mut self, purpose: Purpose) {
+        self.host.request_open();
+        self.webfs.requested = true;
+        self.webfs.purpose = purpose;
+    }
+
+    fn webfs_request_types(&mut self, accept: &str, purpose: Purpose) {
+        self.host.request_open_types(accept);
+        self.webfs.requested = true;
+        self.webfs.purpose = purpose;
+    }
+
+    /// Stop waiting for a baseline or library pick; later drops open as a design again.
+    pub(crate) fn webfs_clear_pick_wait(&mut self) {
+        self.webfs.requested = false;
+        self.webfs.until = None;
+        self.webfs.purpose = Purpose::Design;
+    }
+
+    /// Ask the host for the older design to compare against.
+    ///
+    /// # Rules
+    /// - Only for hosts that move bytes; the file arrives on a later frame through `webfs_frame`.
+    pub(crate) fn webfs_pick_baseline(&mut self) {
+        self.webfs_request(Purpose::Baseline);
+        self.message = t!("webfs.pick_waiting");
     }
 
     /// Ask the host for a library collection file; false when the host reads through paths.
@@ -96,29 +128,29 @@ impl App {
         if !self.host.takes_bytes() {
             return false;
         }
-        self.host.request_open();
-        self.webfs.requested = true;
-        self.webfs.want = Want::Library;
+        self.webfs_request(Purpose::Library);
         true
     }
 
     /// Ask the host for a file the Import window brings in; it arrives in that window.
     pub(crate) fn webfs_pick_import(&mut self, accept: &str) {
-        self.host.request_open_types(accept);
-        self.webfs.requested = true;
-        self.webfs.want = Want::Import;
+        self.webfs_request_types(accept, Purpose::Import);
     }
 
     /// Ask the host for a rule profile file; it is previewed when it arrives.
     pub(crate) fn webfs_pick_profile(&mut self) {
-        self.host.request_open_types(".toml");
-        self.webfs.requested = true;
-        self.webfs.want = Want::RuleProfile;
+        self.webfs_request_types(".toml", Purpose::RuleProfile);
     }
 
     /// Per frame: collect a picked or dropped file from the host and open it.
     pub(crate) fn webfs_frame(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
+        if !self.compare_open
+            && matches!(self.webfs.purpose, Purpose::Baseline)
+            && self.webfs.until.is_some()
+        {
+            self.webfs_clear_pick_wait();
+        }
         if std::mem::take(&mut self.webfs.requested) {
             self.webfs.until = Some(now + PICK_WAIT_SECONDS);
         }
@@ -126,25 +158,36 @@ impl App {
             self.webfs.until = None;
             // An open Import window takes every file, picked or dropped on the page.
             if self.import_window_open() {
-                self.webfs.want = Want::Design;
+                self.webfs.purpose = Purpose::Design;
                 self.import_take(name, bytes);
                 return;
             }
-            match std::mem::take(&mut self.webfs.want) {
-                Want::Design => self.webfs_open_bytes(&name, &bytes, ctx),
-                Want::Library => self.library_load_text(&name, &bytes),
-                Want::RuleProfile => match String::from_utf8(bytes) {
+            match std::mem::take(&mut self.webfs.purpose) {
+                Purpose::Design => self.webfs_open_bytes(&name, &bytes, ctx),
+                Purpose::Library => self.library_load_text(&name, &bytes),
+                Purpose::Baseline => self.webfs_compare_bytes(&name, &bytes),
+                Purpose::RuleProfile => match String::from_utf8(bytes) {
                     Ok(text) => self.preview_profile(json!({ "text": text })),
                     Err(_) => self.message = t!("import.not_text", name = name),
                 },
                 // The window was closed before the file arrived.
-                Want::Import => {}
+                Purpose::Import => {}
             }
-        }
-        if self.webfs.until.is_some_and(|until| now < until) {
+        } else if self.webfs.until.is_some() && self.host.take_open_cancelled() {
+            self.webfs_clear_pick_wait();
+        } else if self.webfs.until.is_some_and(|until| now < until) {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
-        } else {
-            self.webfs.until = None;
+        } else if self.webfs.until.is_some() {
+            self.webfs_clear_pick_wait();
+        }
+    }
+
+    /// Compare the open design with a picked design file, leaving the design as it is.
+    fn webfs_compare_bytes(&mut self, name: &str, bytes: &[u8]) {
+        match pcbcraft_io::open_document(bytes, name) {
+            Ok(pcbcraft_io::OpenKind::Project(baseline)) => self.compare_with(&baseline),
+            Ok(_) => self.message = t!("webfs.not_a_design", name = name),
+            Err(e) => self.message = t!("webfs.open_failed", name = name, reason = e),
         }
     }
 

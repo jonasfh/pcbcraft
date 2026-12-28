@@ -4940,7 +4940,7 @@ pub fn parts_table_csv(
     let columns = bom_field_columns(p, fields)?;
     let mut rows: Vec<(&pcbcraft_doc::Component, String)> = Vec::new();
     for c in &p.components {
-        if variant.is_some_and(|v| v.dnp.contains(&c.id)) {
+        if c.is_bare_pad() || variant.is_some_and(|v| v.dnp.contains(&c.id)) {
             continue;
         }
         rows.push((c, component_footprint_export(c, variant)));
@@ -4981,7 +4981,7 @@ pub fn parts_table_csv_layout(p: &Project, variant: Option<&str>) -> Result<Stri
         let c = refs
             .get(&f.component)
             .ok_or("footprint references an unknown component")?;
-        if variant.is_some_and(|v| v.dnp.contains(&c.id)) {
+        if c.is_bare_pad() || variant.is_some_and(|v| v.dnp.contains(&c.id)) {
             continue;
         }
         let package = match &c.library_footprint {
@@ -9810,6 +9810,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             ..Default::default()
         });
         project.labels.push(pcbcraft_doc::Label {
@@ -10403,6 +10404,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             ..Default::default()
         });
         project.labels.push(pcbcraft_doc::Label {
@@ -11317,6 +11319,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             ..Default::default()
         });
         project.board.zones.push(pcbcraft_doc::CopperZone {
@@ -12266,6 +12269,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 50,
             name: "PWR".into(),
+            private: false,
             target_length: None,
             length_tolerance: None,
             current: Default::default(),
@@ -12444,6 +12448,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 50,
             name: "P&&R".into(),
+            private: false,
             target_length: None,
             length_tolerance: None,
             current: Default::default(),
@@ -15033,6 +15038,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 50,
             name: "PWR".into(),
+            private: false,
             target_length: None,
             length_tolerance: None,
             current: Default::default(),
@@ -15371,6 +15377,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             current: Default::default(),
             impedance_target: Default::default(),
             impedance_tolerance_pct: Default::default(),
@@ -15416,6 +15423,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "VCC".into(),
+            private: false,
             current: Default::default(),
             impedance_target: Default::default(),
             impedance_tolerance_pct: Default::default(),
@@ -17740,6 +17748,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             ..Default::default()
         });
         project.board.via_covering_default = default;
@@ -17852,6 +17861,7 @@ mod tests {
         p.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             ..Default::default()
         });
         let ring = |x0: f64, y0: f64, x1: f64, y1: f64| {
