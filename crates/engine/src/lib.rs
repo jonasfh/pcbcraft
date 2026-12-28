@@ -5934,8 +5934,8 @@ struct GraphicPointParams {
 #[serde(deny_unknown_fields)]
 struct LabelParams {
     /// Schematic page the new object sits on; read when the edit is recorded.
-    #[serde(default, rename = "sheet")]
-    _sheet: Option<Id>,
+    #[serde(default)]
+    sheet: Option<Id>,
     kind: String,
     #[serde(default)]
     net: Option<Id>,
@@ -5946,8 +5946,6 @@ struct LabelParams {
     rotation: f64,
     #[serde(default)]
     style: Option<String>,
-    #[serde(default)]
-    sheet: Option<Id>,
 }
 /// Parameters of `wire.draw_bus`: draw a polyline bus wire and place its bus label.
 ///
