@@ -278,11 +278,7 @@ impl Workspace for LayoutWorkspace {
         "layout"
     }
     fn toolbar(&self, app: &mut App, ui: &mut egui::Ui) {
-        if app.tab == Tab::Board3d {
-            app.view3d_controls(ui);
-        } else {
-            app.tool_strip(ui);
-        }
+        app.tool_strip(ui);
     }
     fn left_tabs(&self) -> &'static [RegionTab] {
         &DRAWING_TABS
@@ -497,13 +493,14 @@ impl App {
             .fill(tokens.panel)
             .stroke(Stroke::new(crate::theme::BORDER, tokens.line));
         let on_3d = self.tab == Tab::Board3d;
-        let mut panel = egui::Panel::top("tool-bar").frame(frame);
-        if !on_3d {
-            panel = panel.exact_size(crate::theme::BAR_HEIGHT);
-        }
-        panel.show(ui, |ui| {
-            self.workspace().toolbar(self, ui);
-        });
+        egui::Panel::top("tool-bar")
+            .frame(frame)
+            .exact_size(crate::theme::BAR_HEIGHT)
+            .show(ui, |ui| {
+                if !on_3d {
+                    self.workspace().toolbar(self, ui);
+                }
+            });
     }
 
     /// The 2D | 3D toggle plus, in 2D only, Top | Bottom, rotate and reset on a
@@ -640,6 +637,20 @@ impl App {
                 });
             if angle_idx < NO_VIEW_PRESET && (angle_idx != was_angle || angle_preset_changed) {
                 self.view3d.set_view_angle(angle_idx);
+            }
+            // After the preset card so Tab walks upper left, then this row, then
+            // the 2D/3D card and viewport. The empty tool-bar panel reserves space.
+            if let Some(bar) = ctx
+                .memory(|m| m.area_rect(egui::Id::new("tool-bar")))
+                .filter(|r| r.is_positive())
+            {
+                egui::Area::new(egui::Id::new("board3d-layer-toolbar"))
+                    .pivot(egui::Align2::CENTER_TOP)
+                    .fixed_pos(bar.center_top())
+                    .order(egui::Order::Background)
+                    .show(ctx, |ui| {
+                        self.view3d_controls(ui);
+                    });
             }
         }
         let toggles = egui::Id::new("layout-view-toggles");
