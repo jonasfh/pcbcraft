@@ -280,18 +280,18 @@ fn a_newcomer_places_a_pad_and_sees_bare_copper_with_no_part_fields() -> Result<
     let (id, component) = (f.id, f.component);
     app.select(Some(id));
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    for text in [
+    let forbidden = [
         "Sourcing",
         "SOURCING",
         "Include in parts list",
         "Include in placement file",
         "Assign footprint in Library",
-    ] {
-        assert!(
-            !scrolled_to(&ctx, &mut app, text)?,
-            "a bare pad's Properties has no {text}"
-        );
-    }
+    ];
+    assert_eq!(
+        first_properties_label_visible(&ctx, &mut app, &forbidden)?,
+        None,
+        "a bare pad's Properties has no part-list fields"
+    );
     let reference = app
         .project
         .component(component)
