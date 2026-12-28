@@ -36,6 +36,7 @@ mod schematic_wiring;
 mod wire_follow;
 mod wire_repair;
 pub use net_merge::NetMerge;
+pub use schematic_connections::junction_on_wire_vertex;
 pub use schematic_wiring::{SchematicWiringBreak, schematic_wiring_breaks};
 pub use wire_repair::WiringRepair;
 mod corner;
@@ -7536,12 +7537,7 @@ impl Project {
             if !l.rotation.is_finite() || l.rotation.abs() > 360_000.0 {
                 return Err("invalid label rotation".into());
             }
-            if l.kind == "junction"
-                && !self
-                    .drawn_wires
-                    .iter()
-                    .any(|w| w.net == Some(l.net) && w.points.contains(&l.position))
-            {
+            if l.kind == "junction" && !junction_on_wire_vertex(self, l.net, l.position) {
                 return Err("junction must sit on a vertex of a drawn wire of its net".into());
             }
         }

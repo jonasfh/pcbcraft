@@ -774,7 +774,10 @@ impl Pass<'_> {
 
     /// A path from `anchor` to `to` that stays off other nets and does not turn
     /// back on the copper it continues.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "routing keeps anchor, beyond, and layer context separate"
+    )]
     fn path(
         &self,
         anchor: Point,

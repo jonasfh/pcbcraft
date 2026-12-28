@@ -5,6 +5,7 @@ use super::super::*;
 use super::modifiers::{click, drag, screen_of};
 use super::support::*;
 use egui::Modifiers;
+use pcbcraft_doc::junction_on_wire_vertex;
 use pcbcraft_geom::Point;
 
 const DX: f64 = 6.0;
@@ -358,6 +359,79 @@ fn a_newcomer_nudges_a_mounting_hole_with_an_arrow_key() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_nudges_a_port_with_an_arrow_key() -> Result<(), String> {
+    let sda = net_id("SDA")?;
+    let was = pt(20.0, 15.0);
+    let (mut app, ctx) = bench(
+        Tab::Schematic,
+        &[
+            net("SDA"),
+            (
+                "schematic.place_port",
+                json!({"name":"SDA","net":sda,"sheet":0,"position":was}),
+            ),
+        ],
+    )?;
+    let at = screen_of(&app, was);
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    key(&ctx, &mut app, egui::Key::ArrowRight);
+    let now = app
+        .project
+        .ports
+        .first()
+        .map(|p| p.position)
+        .ok_or("the port should remain")?;
+    let want = pt(20.5, 15.0);
+    assert!(
+        now.distance(want) < 0.05,
+        "moved from {was:?} to {now:?}, wanted {want:?}: {}",
+        app.message
+    );
+    undo(&mut app)?;
+    assert_eq!(
+        app.project.ports.first().map(|p| p.position),
+        Some(was),
+        "one undo puts it back"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_nudges_a_fiducial_with_an_arrow_key() -> Result<(), String> {
+    let was = pt(20.0, 15.0);
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[(
+            "board.fiducial_place",
+            json!({"position":was,"diameter":1.0}),
+        )],
+    )?;
+    let at = screen_of(&app, was);
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    key(&ctx, &mut app, egui::Key::ArrowRight);
+    let now = app
+        .project
+        .board
+        .fiducials
+        .first()
+        .map(|f| f.position)
+        .ok_or("the fiducial should remain")?;
+    let want = pt(20.5, 15.0);
+    assert!(
+        now.distance(want) < 0.05,
+        "moved from {was:?} to {now:?}, wanted {want:?}: {}",
+        app.message
+    );
+    undo(&mut app)?;
+    assert_eq!(
+        app.project.board.fiducials.first().map(|f| f.position),
+        Some(was),
+        "one undo puts it back"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_drags_a_port_and_its_wire_follows() -> Result<(), String> {
     let sda = net_id("SDA")?;
     let anchor = pt(10.0, 15.0);
@@ -541,9 +615,36 @@ fn a_newcomer_drags_a_junction() -> Result<(), String> {
             ),
         ],
     )?;
-    dragged(&ctx, &mut app, start, |p| {
-        p.labels.first().map(|l| l.position)
-    })
+    let was = app
+        .project
+        .labels
+        .first()
+        .map(|l| l.position)
+        .ok_or("the junction should be there")?;
+    move_by(&ctx, &mut app, start);
+    let now = app
+        .project
+        .labels
+        .first()
+        .map(|l| l.position)
+        .ok_or("the junction should remain")?;
+    let want = pt(was.x + DX, was.y + DY);
+    assert!(
+        now.distance(want) < 0.8,
+        "moved from {was:?} to {now:?}, wanted {want:?}: {}",
+        app.message
+    );
+    assert!(
+        junction_on_wire_vertex(&app.project, sda, now),
+        "the junction should stay on a wire vertex after drag: {now:?}"
+    );
+    undo(&mut app)?;
+    assert_eq!(
+        app.project.labels.first().map(|l| l.position),
+        Some(was),
+        "one undo puts it back"
+    );
+    Ok(())
 }
 
 #[test]

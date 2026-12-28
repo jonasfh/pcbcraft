@@ -23,6 +23,14 @@ pub(crate) fn same_spot(a: Point, b: Point) -> bool {
     a.distance(b) < SAME_SPOT
 }
 
+/// True when `at` sits on a vertex of a drawn wire on `net`.
+pub fn junction_on_wire_vertex(project: &Project, net: Id, at: Point) -> bool {
+    project
+        .drawn_wires
+        .iter()
+        .any(|w| w.net == Some(net) && w.points.iter().any(|q| same_spot(*q, at)))
+}
+
 /// Which kind of thing owns a connection point.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ConnectionOwner<'a> {
