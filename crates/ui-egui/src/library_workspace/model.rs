@@ -392,25 +392,34 @@ impl App {
                     .clicked()
                     {
                         let trimmed = path.trim().to_owned();
-                        let same_path = model.as_ref().is_some_and(|m| m.path == trimmed);
+                        let design_dir = std::path::Path::new(&self.path).parent();
+                        let resolved = pcbcraft_io::resolve_model_path(
+                            &self.project,
+                            &trimmed,
+                            None,
+                            design_dir,
+                        );
+                        let same_path = model
+                            .as_ref()
+                            .is_some_and(|m| m.path == trimmed || m.path == resolved);
+                        let read_stub = |file_path: &str| {
+                            pcbcraft_io::read_companion_project_file(file_path)
+                                .ok()
+                                .and_then(|b| pcbcraft_io::parse_stub(&b).ok())
+                        };
                         if pcbcraft_io::is_companion_project_path(&trimmed) {
                             let body_id = if same_path {
                                 model
                                     .as_ref()
                                     .and_then(|m| m.body_id.clone().filter(|id| !id.is_empty()))
                                     .or_else(|| {
-                                        std::fs::read(&trimmed).ok().and_then(|b| {
-                                            pcbcraft_io::parse_stub(&b)
-                                                .ok()
-                                                .and_then(|s| s.body_id)
-                                                .filter(|id| !id.is_empty())
+                                        read_stub(&resolved).and_then(|s| {
+                                            s.body_id.filter(|id| !id.is_empty())
                                         })
                                     })
                                     .unwrap_or_else(|| format!("{}-body", def.name))
                             } else {
-                                std::fs::read(&trimmed)
-                                    .ok()
-                                    .and_then(|b| pcbcraft_io::parse_stub(&b).ok())
+                                read_stub(&resolved)
                                     .and_then(|s| s.body_id)
                                     .filter(|id| !id.is_empty())
                                     .unwrap_or_else(|| format!("{}-body", def.name))
@@ -418,10 +427,7 @@ impl App {
                             let cad_part = if same_path {
                                 model.as_ref().and_then(|m| m.cad_part.clone())
                             } else {
-                                std::fs::read(&trimmed)
-                                    .ok()
-                                    .and_then(|b| pcbcraft_io::parse_stub(&b).ok())
-                                    .and_then(|s| s.cad_part)
+                                read_stub(&resolved).and_then(|s| s.cad_part)
                             };
                             let (offset, scale, rotate) = if same_path {
                                 (
@@ -436,7 +442,7 @@ impl App {
                                 "library.footprint.link_companion_cad",
                                 json!({
                                     "name": def.name,
-                                    "path": trimmed,
+                                    "path": resolved,
                                     "body_id": body_id,
                                     "cad_part": cad_part,
                                     "offset": offset,

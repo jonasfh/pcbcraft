@@ -155,9 +155,10 @@ pub use cam_drill::{
 pub use cam_shapes::{LayerShape, layer_shapes as cam_layer_shapes};
 pub use companion_cad::{
     COMPANION_FORMAT_STAMP, COMPANION_METADATA_KEY, COMPANION_SCHEMA, companion_cache_token,
-    companion_integrity_hash, content_sha256_hex, is_companion_interop_stub,
-    is_companion_project_path, load_companion_stub_model, model_reference, parse_stub,
-    read_companion_project_file, resolve_step_bytes, restamp_companion_integrity, write_board_sink,
+    companion_integrity_hash, companion_step_sidecar_recheck_paths, content_sha256_hex,
+    is_companion_interop_stub, is_companion_project_path, load_companion_stub_model,
+    model_reference, parse_stub, read_companion_project_file, resolve_step_bytes,
+    restamp_companion_integrity, write_board_sink,
     write_footprint_body,
 };
 pub use compliance_list::{
@@ -170,7 +171,6 @@ pub use compliance_report::{
     ComplianceReportFormat, ComplianceReportOptions, RuleSetLine, SnapshotLine, WaiverLine,
     compliance_report_bytes, compliance_report_markdown,
 };
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(not(target_arch = "wasm32"))]
 pub use datasheet::HttpDatasheetTransport;
 pub use datasheet_cache::{DatasheetCacheResult, fetch_datasheet_cache};

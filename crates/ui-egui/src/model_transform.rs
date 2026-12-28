@@ -61,9 +61,17 @@ fn companion_export_directory(app: &App, footprint_name: &str) -> Option<String>
     if app.path.is_empty() {
         return None;
     }
-    let parent = Path::new(&app.path).parent()?;
+    let design = Path::new(&app.path);
+    let parent = design.parent()?;
+    let design_slug = design
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(companion_export_slug)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "design".into());
     let dir = parent
         .join("companion-cad")
+        .join(design_slug)
         .join(companion_export_slug(footprint_name));
     if std::fs::create_dir_all(&dir).is_ok() {
         dir.to_str().map(str::to_owned)

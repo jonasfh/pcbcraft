@@ -432,6 +432,17 @@ pub fn companion_step_sidecar_path(project_path: &str, project_bytes: &[u8]) -> 
         .find(|candidate| candidate.is_file())
 }
 
+/// STEP sidecar paths to recheck when the stub had no sidecar on the first lookup.
+pub fn companion_step_sidecar_recheck_paths(
+    project_path: &str,
+    project_bytes: &[u8],
+) -> Vec<PathBuf> {
+    let Ok(stub) = parse_stub(project_bytes) else {
+        return Vec::new();
+    };
+    sidecar_candidates(Path::new(project_path), &stub)
+}
+
 /// Size and modification time of the resolved STEP sidecar, when present.
 pub fn companion_step_sidecar_file_stat(
     project_path: &str,

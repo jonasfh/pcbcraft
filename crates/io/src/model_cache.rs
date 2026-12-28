@@ -25,6 +25,7 @@ struct SolidcraftKeyHint {
     step_mtime_nanos: Option<u128>,
     step_len: Option<u64>,
     sidecar_path: Option<std::path::PathBuf>,
+    sidecar_recheck_paths: Vec<std::path::PathBuf>,
     /// When false, the stub is a native design and STEP neighbours are ignored for the hint.
     tracks_step_sidecar: bool,
     /// After a read, no STEP file was beside this interop stub; recheck with cheap stats only.
@@ -247,14 +248,16 @@ impl ModelCache {
                         })
                         .is_some_and(|(m, l)| m == step_mtime && l == step_len),
                     _ if h.sidecar_absent => {
-                        let project = std::path::Path::new(path);
-                        if let Some(sidecar) = h.sidecar_path.as_ref() {
-                            !sidecar.is_file()
+                        let paths = if h.sidecar_recheck_paths.is_empty() {
+                            crate::companion_cad::companion_default_step_sidecar_paths(
+                                std::path::Path::new(path),
+                            )
                         } else {
-                            crate::companion_cad::companion_default_step_sidecar_paths(project)
-                                .iter()
-                                .all(|candidate| !candidate.is_file())
-                        }
+                            h.sidecar_recheck_paths.clone()
+                        };
+                        paths
+                            .iter()
+                            .all(|candidate| !candidate.is_file())
                     }
                     _ => false,
                 }
@@ -264,6 +267,9 @@ impl ModelCache {
             }
         }
         let fallback = model_cache_key_with_part(path, meta.len(), mtime, cad_part);
+        if meta.len() as usize > crate::model_load::MAX_MODEL_BYTES {
+            return fallback;
+        }
         let Ok(bytes) = std::fs::read(path) else {
             return fallback;
         };
@@ -279,6 +285,11 @@ impl ModelCache {
         let step_path = interop
             .then(|| crate::companion_cad::companion_step_sidecar_path(path, &bytes))
             .flatten();
+        let sidecar_recheck_paths = if interop {
+            crate::companion_cad::companion_step_sidecar_recheck_paths(path, &bytes)
+        } else {
+            Vec::new()
+        };
         let step_hint = interop
             .then(|| crate::companion_cad::companion_step_sidecar_file_stat(path, &bytes))
             .flatten();
@@ -292,6 +303,7 @@ impl ModelCache {
                     step_mtime_nanos: step_hint.map(|s| s.0),
                     step_len: step_hint.map(|s| s.1),
                     sidecar_path: step_path,
+                    sidecar_recheck_paths,
                     tracks_step_sidecar: interop,
                     sidecar_absent,
                     key: key.clone(),

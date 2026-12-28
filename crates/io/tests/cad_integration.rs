@@ -419,7 +419,7 @@ fn a_newcomer_reimport_keeps_embedded_mesh_when_the_sidecar_is_missing() -> Chec
 }
 
 #[test]
-fn a_newcomer_reimport_clears_embedded_companion_mesh() -> Check {
+fn a_newcomer_reimport_refreshes_embedded_companion_mesh() -> Check {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let mut def = resistor_footprint();
     def.validate().map_err(|e| e.to_string())?;
@@ -494,8 +494,8 @@ fn a_newcomer_reimport_clears_embedded_companion_mesh() -> Check {
         .and_then(|f| f.model.as_ref())
         .ok_or("model missing after reimport")?;
     assert!(
-        stored.embedded.is_empty(),
-        "reimport drops the stale embedded copy so the view reads the STEP sidecar"
+        !stored.embedded.is_empty(),
+        "reimport re-embeds geometry from the edited STEP sidecar"
     );
     let bytes_after = std::fs::read(&project).map_err(|e| e.to_string())?;
     let reloaded = load_model_with_part(path, &bytes_after, Some("pkg")).map_err(|e| e.0)?;
@@ -503,13 +503,19 @@ fn a_newcomer_reimport_clears_embedded_companion_mesh() -> Check {
         before_embed.positions, reloaded.positions,
         "reimport picks up geometry from the edited STEP sidecar"
     );
+    let decoded = pcbcraft_io::decode_compact_base64(&stored.embedded).map_err(|e| e.0)?;
+    assert_eq!(
+        decoded.positions, reloaded.positions,
+        "the embedded copy matches the fresh sidecar geometry"
+    );
     Ok(())
 }
 
 #[test]
-#[test]
 fn a_newcomer_model_cache_loads_geometry_when_a_sidecar_appears() -> Check {
-    use pcbcraft_io::{COMPANION_METADATA_KEY, COMPANION_SCHEMA, COMPANION_FORMAT_STAMP, ModelCache};
+    use pcbcraft_io::{
+        COMPANION_FORMAT_STAMP, COMPANION_METADATA_KEY, COMPANION_SCHEMA, ModelCache,
+    };
     use serde_json::json;
 
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -850,7 +856,6 @@ fn a_newcomer_reexporting_regenerates_step_when_pads_change() -> Check {
     Ok(())
 }
 
-#[test]
 #[test]
 fn a_newcomer_replace_refuses_when_export_files_survive_a_cad_stub_edit() -> Check {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;

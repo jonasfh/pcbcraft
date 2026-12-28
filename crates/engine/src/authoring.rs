@@ -1565,7 +1565,7 @@ pub(super) fn run(
         }
         "library.footprint.reimport_companion_cad" => {
             let a: Name = parse(params)?;
-            let (stored_path, cad_part) = {
+            let (stored_path, cad_part, had_embedded) = {
                 let model = p
                     .library
                     .footprints
@@ -1578,13 +1578,17 @@ pub(super) fn run(
                     .ok_or_else(|| {
                         Error::Invalid("this footprint has no companion CAD model".into())
                     })?;
-                (model.path.clone(), model.cad_part.clone())
+                (
+                    model.path.clone(),
+                    model.cad_part.clone(),
+                    !model.embedded.is_empty(),
+                )
             };
             let path = pcbcraft_io::resolve_model_path(p, &stored_path, None, None);
-            let bytes = pcbcraft_io::read_companion_project_file(&path).map_err(|_| {
+            let mut bytes = pcbcraft_io::read_companion_project_file(&path).map_err(|_| {
                 Error::Invalid("the companion project file could not be read".into())
             })?;
-            if pcbcraft_io::is_companion_interop_stub(&bytes) {
+            let loaded = if pcbcraft_io::is_companion_interop_stub(&bytes) {
                 let def = p
                     .library
                     .footprints
@@ -1599,7 +1603,7 @@ pub(super) fn run(
                 let baseline = pcbcraft_io::content_sha256_hex(step_text.as_bytes());
                 pcbcraft_io::restamp_companion_integrity(&path, Some(&baseline))
                     .map_err(Error::Invalid)?;
-                let bytes = pcbcraft_io::read_companion_project_file(&path).map_err(|_| {
+                bytes = pcbcraft_io::read_companion_project_file(&path).map_err(|_| {
                     Error::Invalid("the companion project file could not be read".into())
                 })?;
                 pcbcraft_io::load_model_with_part(&path, &bytes, cad_part.as_deref()).map_err(
@@ -1609,7 +1613,7 @@ pub(super) fn run(
                             e.0
                         ))
                     },
-                )?;
+                )?
             } else {
                 pcbcraft_io::load_model_with_part(&path, &bytes, cad_part.as_deref()).map_err(
                     |e| {
@@ -1618,8 +1622,8 @@ pub(super) fn run(
                             e.0
                         ))
                     },
-                )?;
-            }
+                )?
+            };
             if let Some(m) = p
                 .library
                 .footprints
@@ -1627,7 +1631,25 @@ pub(super) fn run(
                 .find(|s| s.name == a.name)
                 .and_then(|s| s.model.as_mut())
             {
-                m.embedded.clear();
+                if had_embedded {
+                    let step_bytes = pcbcraft_io::resolve_step_bytes(
+                        &path,
+                        &bytes,
+                        cad_part.as_deref(),
+                        None,
+                    )
+                    .map_err(Error::Invalid)?;
+                    let digest = pcbcraft_io::source_digest(&step_bytes);
+                    m.embedded = pcbcraft_io::encode_compact_base64(
+                        &loaded,
+                        pcbcraft_io::LOADER_VERSION,
+                        pcbcraft_io::STEP_TOLERANCE_MM,
+                        &digest,
+                    )
+                    .map_err(|e| Error::Invalid(e.0))?;
+                } else {
+                    m.embedded.clear();
+                }
             }
             Ok(json!({"name": a.name, "path": stored_path, "reload": true}))
         }
