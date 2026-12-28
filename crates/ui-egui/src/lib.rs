@@ -4600,9 +4600,9 @@ impl App {
                 &t!("menu.file.generate_fabrication"),
                 "",
                 if artifacts {
-                    t!("menu.file.generate_fabrication.tip")
+                    &t!("menu.file.generate_fabrication.tip")
                 } else {
-                    t!("menu.file.generate_fabrication.none")
+                    &t!("menu.file.generate_fabrication.none")
                 },
                 artifacts,
                 &t!("menu.file.generate_fabrication.none"),
