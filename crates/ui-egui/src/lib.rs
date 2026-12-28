@@ -69,6 +69,8 @@ mod library;
 mod library_builtin;
 mod library_collection_file;
 mod library_dock;
+mod library_dock_led_tvs;
+mod library_dock_network;
 mod library_dock_passive;
 mod library_dock_series;
 mod library_drop;
@@ -106,6 +108,7 @@ mod probe_tool;
 mod project_settings;
 mod project_status;
 mod properties;
+mod protocol_template_dialog;
 mod reference_panel;
 mod route_drag;
 mod rule_profiles;
@@ -1597,6 +1600,8 @@ pub struct App {
     renumber_open: bool,
     /// The Rules and checks window, opened from the Edit menu.
     rules_dialog: rules_dialog::State,
+    /// Apply protocol template for nets picked in the Layers tree.
+    protocol_template: protocol_template_dialog::State,
     setup_wizard: setup_wizard::State,
     /// Left edge of the central page, so tests can check text keeps its margin.
     page_left: f32,
@@ -2538,6 +2543,7 @@ impl App {
             sync_behind: None,
             renumber_open: false,
             rules_dialog: rules_dialog::State::default(),
+            protocol_template: protocol_template_dialog::State::default(),
             setup_wizard: setup_wizard::State::default(),
             active_page: 0,
             main_view: std::sync::Mutex::new(page_scope::MainViewCache::default()),
@@ -2710,6 +2716,7 @@ impl App {
             || self.compare_open
             || self.renumber_open
             || self.rules_dialog.open
+            || self.protocol_template.open
             || self.edit.dialog.open
             || self.edit.dialog.preview_open
     }
@@ -3047,6 +3054,9 @@ impl App {
             self.note_merged_nets(&result);
         }
         self.refresh();
+        if success && name == "open" {
+            self.note_reroute();
+        }
         if success && name == "save" {
             self.assistant_save();
         }
@@ -5769,8 +5779,12 @@ impl App {
             .open(&mut open)
             .collapsible(false)
             .show(ctx, |ui| {
-                ui.label(
-                    "Compare the open design against an older saved file. Changed parts highlight on the schematic and board.",
+                ui.set_width(ui.available_width());
+                ui.add(
+                    egui::Label::new(
+                        "Compare the open design against an older saved file. Changed parts highlight on the schematic and board.",
+                    )
+                    .wrap(),
                 );
                 let picks = self.host.takes_bytes();
                 if picks
@@ -5782,19 +5796,17 @@ impl App {
                     self.webfs_pick_baseline();
                 }
                 if !picks {
-                    ui.horizontal(|ui| {
                     ui.label("Baseline file");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.compare_baseline_path)
                             .hint_text("path to the older design file")
-                            .desired_width(260.0),
+                            .desired_width(ui.available_width()),
                     )
                     .on_hover_text(
                         "The saved design you want to diff against; your open design is the newer side.",
                     );
-                    });
                 }
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if !picks && ui
                         .button("Run compare")
                         .on_hover_text(
@@ -5828,13 +5840,19 @@ impl App {
                     }
                 });
                 ui.separator();
-                ui.label(
-                    "Legend: green tint means added, amber tint means changed. Removed items appear in the text report only.",
+                ui.add(
+                    egui::Label::new(
+                        "Legend: green tint means added, amber tint means changed. Removed items appear in the text report only.",
+                    )
+                    .wrap(),
                 );
                 if let Some(diff) = &self.compare_diff {
-                    ui.label(
-                        self.catalog
-                            .plural("menu.file.compare.report_records", diff.changes.len() as u64),
+                    ui.add(
+                        egui::Label::new(
+                            self.catalog
+                                .plural("menu.file.compare.report_records", diff.changes.len() as u64),
+                        )
+                        .wrap(),
                     );
                 }
             });
@@ -7154,6 +7172,9 @@ impl App {
                         v1 = name_of(b),
                         clearance = clearance
                     ));
+                    ui.label(
+                        crate::fonts::caption(t!("rules.fab.origin.pair")).color(self.muted()),
+                    );
                     if ui
                         .tap_button(t!("rules.rules_tab.clear"))
                         .on_hover_text(t!("rules.rules_tab.clear.tip"))
@@ -7415,6 +7436,9 @@ impl App {
                         clearance = clearance,
                         v0 = max_height.map_or(String::new(), |h| format!(" · up to {h} mm tall"))
                     ));
+                    ui.label(
+                        crate::fonts::caption(t!("rules.fab.origin.area")).color(self.muted()),
+                    );
                     if ui
                         .tap_button(t!("rules.rules_tab.erase_area"))
                         .on_hover_text(t!("rules.rules_tab.erase_area.tip"))
@@ -8562,14 +8586,14 @@ impl App {
         self.array_window(ui.ctx());
         self.file_dialog_window(ui.ctx());
         self.net_privacy_prompts(ui.ctx());
+        self.project_settings_window(ui.ctx());
+        self.preferences_window(ui.ctx());
         let chooser_was_open = self.chooser_open();
         if let Some(pick) = self.chooser_window(ui.ctx()) {
             self.chooser_done(ui.ctx(), pick);
         } else if chooser_was_open && !self.chooser_open() {
             self.library_export_cancel();
         }
-        self.project_settings_window(ui.ctx());
-        self.preferences_window(ui.ctx());
         self.store_library_source_prefs();
         if self.shortcuts_open {
             let muted = self.muted();
@@ -8579,22 +8603,29 @@ impl App {
                 .open(&mut self.shortcuts_open)
                 .resizable(false)
                 .show(ui, |ui| {
+                    let width = ui.available_width();
                     egui::ScrollArea::vertical()
                         .max_height(tallest)
                         .show(ui, |ui| {
-                            egui::Grid::new("shortcut-list")
-                                .num_columns(3)
-                                .spacing([16.0, 4.0])
-                                .show(ui, |ui| {
-                                    for (keys, action, context) in
-                                        self.preferences.active_keymap().rows_for_help()
-                                    {
-                                        ui.label(egui::RichText::new(keys).monospace().strong());
-                                        ui.label(action);
-                                        ui.label(egui::RichText::new(context).small().color(muted));
-                                        ui.end_row();
-                                    }
+                            ui.set_width(width);
+                            for (keys, action, context) in
+                                self.preferences.active_keymap().rows_for_help()
+                            {
+                                ui.horizontal_top(|ui| {
+                                    ui.label(egui::RichText::new(keys).monospace().strong());
+                                    ui.vertical(|ui| {
+                                        ui.set_width(ui.available_width());
+                                        ui.add(egui::Label::new(action).wrap());
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(context).small().color(muted),
+                                            )
+                                            .wrap(),
+                                        );
+                                    });
                                 });
+                                ui.add_space(4.0);
+                            }
                         });
                 });
         }
@@ -8831,8 +8862,10 @@ impl App {
             || (self.library.catalog.is_some()
                 && (self.library.results.is_some() || self.library.path.is_empty())
                 && self.library.pending.is_none());
-        let sources_ready = !(self.tab == Tab::Library
+        let needs_library_sources = (self.tab == Tab::Library
             && self.libws.page == library_workspace::Page::Sources)
+            || self.edit.dialog.script.show.as_deref() == Some("preferences-libraries");
+        let sources_ready = !needs_library_sources
             || (self.library.sources.is_some() && self.library.pending.is_none());
         if self.capture.is_some()
             && self.frames >= 5
@@ -9058,6 +9091,9 @@ impl App {
         #[cfg(test)]
         self.icon_rects.clear();
         self.refresh();
+        // Folder linking finishes on a worker thread; poll every frame so the table
+        // updates when Preferences closes before `library_sources_poll` runs again.
+        self.library.poll();
         self.adopt_legacy_selection();
         self.tour_tick();
         icons::install(&ctx);
@@ -9093,6 +9129,7 @@ impl App {
         self.footer(ui);
         self.renumber_window(&ctx);
         self.rules_dialog_window(&ctx);
+        self.protocol_template_dialog_window(&ctx);
         self.online_update_dialog_window(&ctx);
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);
@@ -9157,31 +9194,16 @@ impl eframe::App for App {
             storage.remove_string("recovery");
             self.browser_recovery_forget = false;
         }
-        if self.browser
-            && let Ok(session) = self.session.lock()
-        {
-            store_recovery(storage, &session.project);
+        if self.browser {
+            let outcome = self
+                .session
+                .lock()
+                .ok()
+                .map(|session| browser_recovery::store_recovery(storage, &session.project));
+            if let Some(outcome) = outcome {
+                browser_recovery::note_recovery_store_outcome(self, outcome);
+            }
         }
-    }
-}
-
-/// Write the open project into the browser's page storage under the key `recovery`.
-///
-/// The browser keeps no files, so this copy is how a reload brings the work back: the
-/// web entry point reads the same key before it builds the first session. A project over
-/// the size limit is not stored and the earlier copy stays.
-///
-/// # Rules
-/// - Called from `App::save` for the browser build only; the desktop build uses the
-///   recovery folder instead.
-///
-/// # Dependencies
-/// - apps/pcbcraft-web/src/main.rs (`opening_session` reads the key back)
-pub(crate) fn store_recovery(storage: &mut dyn eframe::Storage, project: &pcbcraft_doc::Project) {
-    if let Ok(text) = serde_json::to_string(project)
-        && text.len() <= pcbcraft_io_limit()
-    {
-        storage.set_string("recovery", text);
     }
 }
 

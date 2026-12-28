@@ -211,7 +211,7 @@ impl App {
     /// True when the project has no file of its own yet: it was never saved
     /// and its path is still the placeholder name, so Save has to ask where.
     /// A path the person chose (a command-line file, a typed name) is written to directly.
-    fn project_never_saved(&self) -> bool {
+    pub(crate) fn project_never_saved(&self) -> bool {
         self.saved_revision.is_none()
             && self.path == DEFAULT_PROJECT_PATH
             && !Path::new(&self.path).exists()
@@ -1108,6 +1108,14 @@ impl App {
             .collect();
         if !items.is_empty() {
             self.message = t!("schematic.merge.notice", list = items.join(", "));
+        }
+    }
+
+    /// Name the parts whose pads moved when an older design was opened.
+    pub(crate) fn note_reroute(&mut self) {
+        if !self.project.reroute_parts.is_empty() {
+            let list = self.project.reroute_parts.join(", ");
+            self.message = t!("status.open.reroute", list = list);
         }
     }
 }

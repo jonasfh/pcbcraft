@@ -105,6 +105,28 @@ impl From<String> for Error {
         Self::Invalid(s)
     }
 }
+
+static COMPANION_CAD_LAUNCHER_OVERRIDE: std::sync::Mutex<Option<String>> =
+    std::sync::Mutex::new(None);
+
+/// Overrides the companion CAD launcher program for integration tests.
+#[doc(hidden)]
+pub fn set_companion_cad_launcher_override(program: Option<String>) {
+    if let Ok(mut guard) = COMPANION_CAD_LAUNCHER_OVERRIDE.lock() {
+        *guard = program;
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn companion_cad_launcher_program() -> String {
+    if let Ok(guard) = COMPANION_CAD_LAUNCHER_OVERRIDE.lock()
+        && let Some(program) = guard.as_deref().filter(|p| !p.is_empty())
+    {
+        return program.to_owned();
+    }
+    std::env::var("PCBCRAFT_COMPANION_CAD").unwrap_or_else(|_| "solidcraft".into())
+}
+
 /// One engine command: the id and its JSON parameters.
 ///
 /// # Rules
@@ -2515,7 +2537,8 @@ pub fn commands() -> Vec<CommandSpec> {
                 json!({
                     "id":{"type":"string","minLength":1,"maxLength":64,"description":"built-in or library profile id"},
                     "path":{"type":"string","minLength":1,"maxLength":4096,"description":"path to profile TOML"},
-                    "text":{"type":"string","minLength":1,"description":"profile TOML as text"}
+                    "text":{"type":"string","minLength":1,"description":"profile TOML as text"},
+                    "nets_override":{"type":"array","items":{"type":"string","minLength":1,"maxLength":128},"maxItems":128,"description":"limit matched classes and pairs to these net names"}
                 }),
                 &[],
             ),
@@ -2529,7 +2552,16 @@ pub fn commands() -> Vec<CommandSpec> {
                     "path":{"type":"string","minLength":1,"maxLength":4096,"description":"path to profile TOML"},
                     "text":{"type":"string","minLength":1,"description":"profile TOML as text"},
                     "nets_override":{"type":"array","items":{"type":"string","minLength":1,"maxLength":128},"maxItems":128,"description":"only assign nets in this list"},
-                    "dry_run":{"type":"boolean","default":false}
+                    "dry_run":{"type":"boolean","default":false},
+                    "limits":{"type":"object","description":"optional bus limit edits applied with the profile",
+                        "properties":{
+                            "impedance_ohm":{"type":"number","minimum":1,"maximum":2000},
+                            "skew_budget_ps":{"type":"number","minimum":0,"maximum":1000000},
+                            "max_stub_mm":{"type":"number","minimum":0,"maximum":100},
+                            "max_vias":{"type":"integer","minimum":0,"maximum":1024},
+                            "reference_plane":{"type":"string","enum":["required","recommended","optional"]},
+                            "edge_rate_band":{"type":"string","minLength":1,"maxLength":64}
+                        }}
                 }),
                 &[],
             ),
@@ -10125,6 +10157,7 @@ fn command_never_edits(command: &str) -> bool {
         command,
         "library.export"
             | "library.footprint.export_body_step"
+            | "library.companion.open_project"
             | "selection.copy_text"
             | "plugins.export"
             | "plugins.approve"
@@ -20713,7 +20746,7 @@ fn run_command_part_14(
                 front.add(f.position.x, f.position.y);
                 all.add(f.position.x, f.position.y);
                 for pad in &f.pads {
-                    let world = f.position.offset(pad.offset.rotate(-f.rotation));
+                    let world = f.place(pad.offset);
                     let radius = pad
                         .geometry
                         .as_ref()
@@ -25152,7 +25185,7 @@ fn run_command_part_22(
                 } else if let Some(f) = p.footprint(*id) {
                     f.drawing_points(p)
                         .into_iter()
-                        .map(|point| point.rotate(f.rotation).offset(f.position))
+                        .map(|point| f.place(point))
                         .collect()
                 } else {
                     return Err(missing());
@@ -38144,13 +38177,13 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn counterclockwise_pad_rotation_matches_y_down_board_coordinates() -> Result<(), Error> {
+    fn a_positive_footprint_rotation_turns_counterclockwise_on_the_board() -> Result<(), Error> {
         let mut s = Session::sample()?;
         s.execute("footprint.rotate", json!({"id":11,"degrees":90}), None)?;
         let f = s.project.footprint(11).ok_or_else(missing)?;
         let pin = f.pad_position("1").ok_or_else(missing)?;
         assert!((pin.x - 28.0).abs() < 1e-6);
-        assert!((pin.y - 14.5).abs() < 1e-6);
+        assert!((pin.y - 9.5).abs() < 1e-6);
         Ok(())
     }
     #[test]
