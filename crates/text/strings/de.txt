@@ -4464,6 +4464,7 @@ status.project.unsaved.tip = Dieses Projekt hat Änderungen, die nicht gespeiche
 status.done.new_design = Neues Projekt begonnen
 status.done.sample_design = Arbeitsbeispiel geöffnet
 status.done.open = {name} geöffnet
+status.open.reroute = Beim Aktualisieren dieses älteren Entwurfs haben sich Bauteile verschoben. Prüfen Sie die Leiterbahnen von {list}.
 status.done.save = Gespeichert nach {file}
 status.done.undo = Letzte Änderung rückgängig gemacht
 status.done.redo = Änderung wiederholt

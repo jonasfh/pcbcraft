@@ -4443,6 +4443,7 @@ status.project.unsaved.tip = Este proyecto tiene cambios que no están guardados
 status.done.new_design = Proyecto nuevo iniciado
 status.done.sample_design = Ejemplo abierto
 status.done.open = Se abrió {name}
+status.open.reroute = Al actualizar este diseño antiguo se movieron componentes. Revise las pistas de {list}.
 status.done.save = Guardado en {file}
 status.done.undo = Se deshizo el último cambio
 status.done.redo = Se rehizo el cambio

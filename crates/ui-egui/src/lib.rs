@@ -3051,6 +3051,9 @@ impl App {
             self.note_merged_nets(&result);
         }
         self.refresh();
+        if success && name == "open" {
+            self.note_reroute();
+        }
         if success && name == "save" {
             self.assistant_save();
         }

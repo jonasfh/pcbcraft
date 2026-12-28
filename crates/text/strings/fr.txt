@@ -5146,6 +5146,7 @@ status.project.unsaved.tip = Ce projet a des modifications qui ne sont pas enreg
 status.done.new_design = Nouveau projet démarré
 status.done.sample_design = Exemple ouvert
 status.done.open = Ouvert {name}
+status.open.reroute = La mise à jour de cet ancien projet a déplacé des composants. Vérifiez les pistes de {list}.
 status.done.save = Enregistré dans {file}
 status.done.undo = Dernière modification annulée
 status.done.redo = Modification rétablie

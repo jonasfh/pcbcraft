@@ -4364,6 +4364,7 @@
   "status.done.new_design": "New project started",
   "status.done.sample_design": "Worked example opened",
   "status.done.open": "Opened {name}",
+  "status.open.reroute": "Parts moved when this older design was updated. Check the routes of {list}.",
   "status.done.save": "Saved to {file}",
   "status.done.undo": "Undid the last change",
   "status.done.redo": "Redid the change",
