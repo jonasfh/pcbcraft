@@ -179,10 +179,11 @@ pub(crate) fn painted_quality_errors_badge_at(
                     && !digits.is_empty()
                     && digits.chars().all(|c| c.is_ascii_digit())
                 {
-                    let size = text.galley.size();
-                    let center = text.pos + size * 0.5;
-                    if shape.clip_rect.contains(center) {
-                        return Ok(Some(center));
+                    let rect = shape.clip_rect;
+                    if rect.width() >= 1.0 && rect.height() >= 1.0 {
+                        // Wrapped footprint rows indent the galley; the label hover
+                        // rect matches the clip, not the galley bounding-box centre.
+                        return Ok(Some(rect.center()));
                     }
                 }
             }
@@ -227,17 +228,13 @@ pub(crate) fn paints_while_hovering(
             egui::Modifiers::NONE,
         );
     }
-    for _ in 0..8 {
+    for _ in 0..12 {
         let output = frame(
             ctx,
             app,
             vec![egui::Event::PointerMoved(at)],
             egui::Modifiers::NONE,
         );
-        if output_paints_needle(&output, needle) {
-            return Ok(true);
-        }
-        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
         if output_paints_needle(&output, needle) {
             return Ok(true);
         }

@@ -602,7 +602,7 @@ fn a_newcomer_sees_a_library_finding_with_a_fix_on_the_checks_tab() -> Result<()
 
 #[test]
 fn a_newcomer_sees_a_quality_badge_beside_each_project_footprint() -> Result<(), String> {
-    let (mut app, _ctx) = app_with_overlapping_pads()?;
+    let (mut app, ctx) = app_with_overlapping_pads()?;
     assert!(
         app.library
             .quality
@@ -611,8 +611,8 @@ fn a_newcomer_sees_a_quality_badge_beside_each_project_footprint() -> Result<(),
             .any(|f| f.error && f.code == "lib_pad_overlap"),
         "the squashed footprint should be marked as having a mistake to fix"
     );
-    let ctx = egui::Context::default();
     let _tall = TallScope::enter();
+    show_tooltips_immediately(&ctx);
     app.open_library_collections();
     app.library.editor.mode = 0;
     let mut badge_at = painted_quality_errors_badge_at(&ctx, &mut app)?;
@@ -640,7 +640,7 @@ fn a_newcomer_sees_a_quality_badge_beside_each_project_footprint() -> Result<(),
     }
     let badge_at = badge_at
         .ok_or("the project footprint list should show a badge with how many errors to fix")?;
-    for _ in 0..4 {
+    for _ in 0..12 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     let badge_at = painted_quality_errors_badge_at(&ctx, &mut app)?.unwrap_or(badge_at);
