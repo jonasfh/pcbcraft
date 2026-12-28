@@ -203,7 +203,7 @@ fn a_newcomer_drops_a_pdf_and_sees_page_one() -> Result<(), String> {
 }
 
 #[test]
-fn a_blocked_fetch_shows_a_message_with_the_link() -> Result<(), String> {
+fn a_newcomer_sees_the_datasheet_link_when_fetch_is_blocked() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/maker.pdf";
@@ -251,7 +251,7 @@ fn a_blocked_fetch_shows_a_message_with_the_link() -> Result<(), String> {
 }
 
 #[test]
-fn a_blocked_fetch_with_a_spaced_url_still_shows_the_link() -> Result<(), String> {
+fn a_newcomer_sees_a_spaced_datasheet_url_when_fetch_is_blocked() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/my part.pdf";
@@ -274,7 +274,7 @@ fn a_blocked_fetch_with_a_spaced_url_still_shows_the_link() -> Result<(), String
 }
 
 #[test]
-fn a_spaced_url_drop_opens_the_pdf_without_caching() -> Result<(), String> {
+fn a_newcomer_opens_a_spaced_url_drop_without_caching_it() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/my part.pdf";
@@ -309,7 +309,7 @@ fn a_spaced_url_drop_opens_the_pdf_without_caching() -> Result<(), String> {
 }
 
 #[test]
-fn a_pdf_dropped_after_leaving_the_library_reader_is_not_attached() -> Result<(), String> {
+fn a_newcomer_cannot_attach_a_drop_after_leaving_the_library_reader() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/maker.pdf";
@@ -336,7 +336,7 @@ fn a_pdf_dropped_after_leaving_the_library_reader_is_not_attached() -> Result<()
 }
 
 #[test]
-fn a_pdf_dropped_after_switching_to_schematic_is_not_attached() -> Result<(), String> {
+fn a_newcomer_cannot_attach_a_drop_after_switching_to_schematic() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/maker.pdf";
@@ -363,7 +363,7 @@ fn a_pdf_dropped_after_switching_to_schematic_is_not_attached() -> Result<(), St
 }
 
 #[test]
-fn a_pdf_dropped_after_switching_library_page_is_not_attached() -> Result<(), String> {
+fn a_newcomer_cannot_attach_a_drop_after_switching_library_page() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/maker.pdf";
@@ -469,7 +469,7 @@ fn label_visible(ctx: &egui::Context, app: &mut App, label: &str) -> Result<bool
 }
 
 #[test]
-fn an_oversize_attach_still_opens_in_the_library_reader() -> Result<(), String> {
+fn a_newcomer_still_opens_an_oversize_attach_in_the_library_reader() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/maker.pdf";
@@ -498,7 +498,7 @@ fn an_oversize_attach_still_opens_in_the_library_reader() -> Result<(), String> 
 }
 
 #[test]
-fn a_drop_over_the_pdf_byte_limit_is_refused_on_attach() -> Result<(), String> {
+fn a_newcomer_is_refused_an_oversize_pdf_on_attach() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/maker.pdf";
@@ -523,7 +523,7 @@ fn a_drop_over_the_pdf_byte_limit_is_refused_on_attach() -> Result<(), String> {
 }
 
 #[test]
-fn a_drop_over_the_pdf_byte_limit_is_refused_in_the_reader_pane() -> Result<(), String> {
+fn a_newcomer_is_refused_an_oversize_pdf_in_the_reader_pane() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());
     let bytes = fixture_pdf::padded_one_page(gate::MAX_PDF_BYTES + 1);
@@ -542,7 +542,7 @@ fn a_drop_over_the_pdf_byte_limit_is_refused_in_the_reader_pane() -> Result<(), 
 }
 
 #[test]
-fn a_pdf_dropped_on_the_home_screen_is_not_attached() -> Result<(), String> {
+fn a_newcomer_cannot_attach_a_drop_on_the_home_screen() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/maker.pdf";
@@ -560,7 +560,45 @@ fn a_pdf_dropped_on_the_home_screen_is_not_attached() -> Result<(), String> {
 }
 
 #[test]
-fn browser_save_yields_datasheet_cache_before_writing_recovery() -> Result<(), String> {
+fn a_newcomer_does_not_see_clear_saved_copy_after_save_evicts_the_cache() -> Result<(), String> {
+    let (ctx, mut app) = browser_app();
+    use_test_page_store(BTreeMap::new());
+    let url = "https://example.com/maker.pdf";
+    let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
+        .map_err(|e| format!("read fixture pdf: {e}"))?;
+    app.open_datasheet(&ctx, url.to_owned());
+    app.webfs_open_bytes("maker.pdf", &bytes, &ctx);
+    assert!(
+        map_cache_err(load_by_url(url))?.is_some(),
+        "the attach should be in page storage before save"
+    );
+    assert!(
+        label_visible(&ctx, &mut app, &t!("library.datasheet_reader.forget_cache"))?,
+        "clear saved copy should show while the cache still holds the PDF"
+    );
+    {
+        let mut session = app
+            .session
+            .lock()
+            .map_err(|_| "the session lock should open".to_string())?;
+        session.project.library.notices.push("x".repeat(3_100_000));
+    }
+    let mut storage = MemoryStorage::default();
+    eframe::App::save(&mut app, &mut storage);
+    assert!(
+        map_cache_err(load_by_url(url))?.is_none(),
+        "browser save should evict the datasheet cache for a large design"
+    );
+    assert!(
+        !label_visible(&ctx, &mut app, &t!("library.datasheet_reader.forget_cache"))?,
+        "clear saved copy should hide when save evicted the cache but the PDF is still open"
+    );
+    clear_test_page_store();
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_save_yields_datasheet_cache_before_writing_recovery() -> Result<(), String> {
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/part.pdf";
     map_cache_err(store_pdf(
@@ -593,7 +631,7 @@ fn browser_save_yields_datasheet_cache_before_writing_recovery() -> Result<(), S
 }
 
 #[test]
-fn a_cached_datasheet_loads_from_browser_storage() -> Result<(), String> {
+fn a_newcomer_loads_a_cached_datasheet_from_browser_storage() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/cached.pdf";

@@ -96,13 +96,6 @@ impl State {
         self.link_out_url.as_deref()
     }
 
-    /// Clear a pending link-out attach when the library reader is not on screen.
-    pub(crate) fn suspend_link_out_attach(&mut self) {
-        if self.document.is_none() {
-            self.link_out_url = None;
-        }
-    }
-
     /// Show a dropped PDF in the library reader when it could not be cached.
     pub(crate) fn open_attached_bytes(&mut self, source: &str, bytes: &[u8]) -> Result<(), String> {
         gate::validate_pdf_bytes(bytes)?;
@@ -153,12 +146,22 @@ impl State {
         Ok(())
     }
 
-    fn shows_cached_browser_copy(&self) -> bool {
-        self.browser
+    fn shows_cached_browser_copy(&mut self) -> bool {
+        if !(self.browser
             && self.saved_in_page_storage
             && self.document.is_some()
             && self.link_out_url.is_none()
-            && gate::http_url(Some(self.source.as_str())).is_some()
+            && gate::http_url(Some(self.source.as_str())).is_some())
+        {
+            return false;
+        }
+        match crate::browser::load_by_url(&self.source) {
+            Ok(Some(_)) => true,
+            Ok(None) | Err(_) => {
+                self.saved_in_page_storage = false;
+                false
+            }
+        }
     }
 
     pub fn open_source(&mut self, ctx: &Context, source: String) {

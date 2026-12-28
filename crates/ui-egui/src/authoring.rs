@@ -1528,7 +1528,6 @@ impl App {
             }
             _ => {
                 self.library.editor.mode = 0;
-                self.datasheet.suspend_link_out_attach();
                 self.unified_library(ui);
                 self.library_starter_symbols(ui);
             }
