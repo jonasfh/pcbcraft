@@ -14,6 +14,7 @@ thread_local! {
 
 struct ActiveStore;
 
+#[cfg(target_arch = "wasm32")]
 fn page_store_err(msg: impl Into<String>) -> PageStoreError {
     PageStoreError::Message(msg.into())
 }

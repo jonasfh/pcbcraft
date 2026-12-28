@@ -29,6 +29,8 @@ use std::sync::{Arc, Mutex};
 /// How long a requested file picker is waited on before polling stops, in seconds.
 const PICK_WAIT_SECONDS: f64 = 120.0;
 
+type PdfDropInbox = Arc<Mutex<Vec<(String, Result<Vec<u8>, String>)>>>;
+
 /// What the app remembers about a picker it asked the host to show.
 pub(crate) struct State {
     /// Set when the user asked for a picker; the next frame starts the wait.
@@ -38,7 +40,7 @@ pub(crate) struct State {
     /// What the file being waited on is for.
     purpose: Purpose,
     /// PDF bytes read from egui drops; filled asynchronously on the web.
-    pdf_drop_inbox: Arc<Mutex<Vec<(String, Result<Vec<u8>, String>)>>>,
+    pdf_drop_inbox: PdfDropInbox,
 }
 
 impl Default for State {
