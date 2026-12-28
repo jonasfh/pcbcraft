@@ -1705,6 +1705,7 @@ mod area_tests {
             ("editing.rs", "shift_click"),
             ("editing.rs", "move_selection"),
             ("editing.rs", "delete_selection"),
+            ("editing.rs", "cut_selection"),
             ("editing.rs", "duplicate_selection"),
             ("editing.rs", "copy_selection"),
             ("editing.rs", "paste_last_copy_at"),
@@ -1716,7 +1717,6 @@ mod area_tests {
             ("lib.rs", "write_uv_print_files"),
             ("lib.rs", "write_job_file"),
             ("lib.rs", "capture"),
-            ("lib.rs", "copy_plot_to_clipboard"),
         ])
     }
 }
