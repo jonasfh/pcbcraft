@@ -54,6 +54,7 @@ mod footprint_wizard;
 mod hover_affordance;
 mod icons;
 mod impedance_panel;
+mod keyboard_cursor;
 mod keymap;
 mod label_edit;
 mod layer_picker;
@@ -1526,6 +1527,8 @@ pub struct App {
     net_editor: Option<pcbcraft_doc::Id>,
     pin_pick: Option<String>,
     net_draft: Option<(pcbcraft_doc::Id, String)>,
+    net_split_prompt: Option<properties::NetSplitPrompt>,
+    net_join_prompt: Option<properties::NetJoinPrompt>,
     wire_route: Vec<Point>,
     wire_place_pending: Option<wire_canvas::WirePlacePending>,
     bus_draft: Vec<Point>,
@@ -1576,6 +1579,10 @@ pub struct App {
     symbol_resize: Option<symbol_resize::SymbolGrab>,
     drag_offset: Point,
     cursor: Option<Point>,
+    /// Grid-step pointer on the board tab when the person routes without a mouse.
+    key_cursor: Option<Point>,
+    /// The board canvas response id this frame, for keyboard focus checks.
+    layout_board_key_id: Option<egui::Id>,
     /// What the armed Add tool shows under the pointer this frame.
     ghost: Option<canvas::ghost::PlacementGhost>,
     /// The armed library part's outline paths: the library path, the part name
@@ -2449,6 +2456,8 @@ impl App {
             net_editor: None,
             pin_pick: None,
             net_draft: None,
+            net_split_prompt: None,
+            net_join_prompt: None,
             wire_route: Vec::new(),
             wire_place_pending: None,
             bus_draft: Vec::new(),
@@ -2504,6 +2513,8 @@ impl App {
             symbol_resize: None,
             drag_offset: Point::default(),
             cursor: None,
+            key_cursor: None,
+            layout_board_key_id: None,
             ghost: None,
             ghost_paths: None,
             capture_ghost: false,
@@ -2894,7 +2905,9 @@ impl App {
                         len = skipped.len()
                     );
                 }
-                if let Some(id) = v.pointer("/result/id").and_then(Value::as_u64) {
+                if command != "net.set_private"
+                    && let Some(id) = v.pointer("/result/id").and_then(Value::as_u64)
+                {
                     if self.selected != Some(id) {
                         self.selected_unit = 1;
                     }
@@ -3112,6 +3125,9 @@ impl App {
             // Checks live in the bottom sheet, not on a page of their own.
             self.open_sheet(bottom_sheet::SheetTab::Findings);
             return;
+        }
+        if tab != Tab::Pcb {
+            self.key_cursor = None;
         }
         if tab == Tab::Pcb
             && let Some(c) = self.selected.and_then(|id| self.project.component(id))
@@ -3958,9 +3974,15 @@ impl App {
             });
             return;
         }
-        if ctx.egui_wants_keyboard_input() || self.prefs_ui.open {
+        if self.prefs_ui.open {
             return;
         }
+        if self.field_has_keyboard(ctx) {
+            return;
+        }
+        // The cursor goes first and consumes what it takes; a focused board
+        // still answers every other shortcut.
+        self.keyboard_cursor_input(ctx);
         let map = self.preferences.active_keymap().clone();
         let tab = self.tab;
         let command_open = self.command_open;
@@ -4414,7 +4436,7 @@ impl App {
             self.home_open = false;
         }
     }
-    /// The File menu: new, open, save, import, export and copy picture.
+    /// The File menu: new, open, save, compare, import, export and copy picture.
     ///
     /// # Rules
     /// - Save and export use the same engine tools as non-interactive callers; the browser uses webfs where needed.
@@ -4522,6 +4544,20 @@ impl App {
                 if !self.webfs_save() {
                     self.open_dialog(file_dialogs::Mode::SaveAs, None, None, vec![]);
                 }
+                ui.close();
+            }
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.compare"),
+                "",
+                &t!("menu.file.compare.tip"),
+                true,
+                "",
+            )
+            .clicked()
+            {
+                self.compare_open = true;
                 ui.close();
             }
             ui.separator();
@@ -5382,6 +5418,14 @@ impl App {
                     {
                         self.highlight_net = if lit { None } else { Some(net.id) };
                     }
+                    if net.private {
+                        ui.label(
+                            egui::RichText::new(t!("schematic.nets_tab.private_badge"))
+                                .small()
+                                .color(self.muted()),
+                        )
+                        .on_hover_text(t!("schematic.nets_tab.private_badge.tip"));
+                    }
                     if ui
                         .tap_button(t!("schematic.nets_tab.rename"))
                         .on_hover_text(t!("schematic.nets_tab.rename.tip"))
@@ -5612,7 +5656,13 @@ impl App {
             return Err("pick a baseline design file to compare against".into());
         }
         let baseline = pcbcraft_io::load(std::path::Path::new(path))?;
-        let diff = pcbcraft_io::project_diff(&baseline, &self.project);
+        self.compare_with(&baseline);
+        Ok(())
+    }
+
+    /// Diff the open design against `baseline`, tint what changed and report the count.
+    pub(crate) fn compare_with(&mut self, baseline: &Project) {
+        let diff = pcbcraft_io::project_diff(baseline, &self.project);
         let count = diff.changes.len();
         self.compare_diff = Some(diff);
         self.refresh_compare_tints();
@@ -5622,10 +5672,10 @@ impl App {
             self.catalog
                 .plural("menu.file.compare.changes", count as u64)
         };
-        Ok(())
     }
 
     fn compare_window(&mut self, ctx: &egui::Context) {
+        let was_open = self.compare_open;
         let mut open = self.compare_open;
         egui::Window::new("Compare design")
             .open(&mut open)
@@ -5634,7 +5684,17 @@ impl App {
                 ui.label(
                     "Compare the open design against an older saved file. Changed parts highlight on the schematic and board.",
                 );
-                ui.horizontal(|ui| {
+                let picks = self.host.takes_bytes();
+                if picks
+                    && ui
+                        .button(t!("menu.file.compare.choose"))
+                        .on_hover_text(t!("menu.file.compare.choose.tip"))
+                        .clicked()
+                {
+                    self.webfs_pick_baseline();
+                }
+                if !picks {
+                    ui.horizontal(|ui| {
                     ui.label("Baseline file");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.compare_baseline_path)
@@ -5644,9 +5704,10 @@ impl App {
                     .on_hover_text(
                         "The saved design you want to diff against; your open design is the newer side.",
                     );
-                });
+                    });
+                }
                 ui.horizontal(|ui| {
-                    if ui
+                    if !picks && ui
                         .button("Run compare")
                         .on_hover_text(
                             "Load the baseline file and highlight what changed in the open design.",
@@ -5674,6 +5735,7 @@ impl App {
                         self.compare_tint.clear();
                         self.compare_open = false;
                         self.compare_report_open = false;
+                        self.webfs_clear_pick_wait();
                         self.message = "Compare ended.".into();
                     }
                 });
@@ -5689,6 +5751,9 @@ impl App {
                 }
             });
         self.compare_open = open;
+        if was_open && !self.compare_open {
+            self.webfs_clear_pick_wait();
+        }
         if self.compare_report_open {
             let mut report_open = self.compare_report_open;
             egui::Window::new("Compare report")
@@ -8122,6 +8187,12 @@ impl App {
                             &t!("shape.status.tip"),
                             false,
                         );
+                    } else if let Some(text) = self.keyboard_cursor_status() {
+                        let layer = self.route_layer_status();
+                        let tip = t!("board.footer.key_cursor_xy_mm.tip");
+                        let cursor = status_item(ui, None, &text, &tip, false);
+                        status_item(ui, None, &layer, &t!("view.layer_status.tip"), false);
+                        a11y::announce_status(ui.ctx(), &cursor, &text);
                     } else if !matches!(self.tool, Tool::Select) {
                         status_item(
                             ui,
@@ -8295,6 +8366,21 @@ impl App {
                                     ui.label(egui::RichText::new(line).small().color(self.muted()));
                                 }
                             }
+                            if self.tab == Tab::Pcb {
+                                ui.add_space(8.0);
+                                ui.label(
+                                    egui::RichText::new(t!(
+                                        "board.footer.keyboard_on_board_heading"
+                                    ))
+                                    .strong(),
+                                )
+                                .on_hover_text(t!("board.footer.keyboard_on_board_heading.tip"));
+                                ui.label(
+                                    egui::RichText::new(t!("board.footer.keyboard_on_board_line"))
+                                        .small()
+                                        .color(self.muted()),
+                                );
+                            }
                             for (cmd, list_key) in self.tour.command_entries() {
                                 let label = pcbcraft_text::lookup(&list_key, &[]);
                                 if !query.is_empty()
@@ -8345,6 +8431,7 @@ impl App {
         brand::about_window(ui, &mut self.about_open, about_muted);
         self.array_window(ui.ctx());
         self.file_dialog_window(ui.ctx());
+        self.net_privacy_prompts(ui.ctx());
         let chooser_was_open = self.chooser_open();
         if let Some(pick) = self.chooser_window(ui.ctx()) {
             self.chooser_done(ui.ctx(), pick);
@@ -10960,6 +11047,227 @@ mod tests {
             s1.x,
             s1.y
         );
+    }
+
+    #[test]
+    fn keyboard_cursor_steps_by_the_grid() {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.key_cursor = Some(Point::new(0.0, 0.0));
+        app.keyboard_cursor_move(1, 0);
+        assert_eq!(app.key_cursor, Some(Point::new(0.5, 0.0)));
+        app.keyboard_cursor_move(0, 2);
+        assert_eq!(app.key_cursor, Some(Point::new(0.5, 1.0)));
+    }
+
+    #[test]
+    fn escape_cancels_a_half_route() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.tab = Tab::Pcb;
+        let from = app
+            .project
+            .footprint(10)
+            .and_then(|f| f.pad_position("1"))
+            .ok_or("missing pad")?;
+        let to = app
+            .project
+            .footprint(11)
+            .and_then(|f| f.pad_position("1"))
+            .ok_or("missing second pad")?;
+        let before = app.project.board.tracks.len();
+        app.key_cursor = Some(from);
+        let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(
+            matches!(app.tool, Tool::Route(Some(_))),
+            "Enter on the first pad should start a route"
+        );
+        app.key_cursor = Some(to);
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(matches!(app.tool, Tool::Select));
+        assert!(
+            !app.route_drag.active(),
+            "Escape should clear the half-made route drag state"
+        );
+        assert_eq!(app.project.board.tracks.len(), before);
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert_eq!(
+            app.project.board.tracks.len(),
+            before,
+            "Enter after Escape must not finish the cancelled route"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn keys_do_nothing_while_the_command_palette_is_open() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tab = Tab::Pcb;
+        app.command_open = true;
+        app.command_focus = true;
+        let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::K,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(
+            app.key_cursor.is_none(),
+            "K must not arm the keyboard cursor while the command palette is open"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn arrow_keys_do_not_nudge_while_the_layers_tree_has_focus() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.change_tab(Tab::Pcb);
+        app.select(Some(10));
+        let before = app
+            .project
+            .footprint(10)
+            .map(|f| f.position)
+            .ok_or("footprint 10 should exist")?;
+        app.region().left_tab = "layers".to_owned();
+        let ctx = egui::Context::default();
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let row_key = "side:top";
+        let row_id = egui::Id::new(("layers-tree-row", row_key));
+        for _ in 0..12 {
+            app.tree.focus_row(row_key);
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            if app.tree.keyboard_focused() || ctx.memory(|m| m.has_focus(row_id)) {
+                break;
+            }
+        }
+        assert!(
+            app.tree.keyboard_focused() || ctx.memory(|m| m.has_focus(row_id)),
+            "the Layers tree should hold keyboard focus before arrows are tested"
+        );
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::ArrowRight,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        let after = app
+            .project
+            .footprint(10)
+            .map(|f| f.position)
+            .ok_or("footprint 10 should still exist")?;
+        assert_eq!(
+            after, before,
+            "arrows must not nudge a part while the Layers tree has focus"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn k_and_l_follow_the_single_key_shortcuts_preference() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tab = Tab::Pcb;
+        app.preferences.single_key_shortcuts = false;
+        let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::K,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(
+            app.key_cursor.is_none(),
+            "K must not toggle the keyboard cursor when single-key shortcuts are off"
+        );
+        let press = |app: &mut App, key: egui::Key| {
+            frame(
+                &ctx,
+                app,
+                vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                egui::Modifiers::NONE,
+            );
+        };
+        let layer = app.route_layer;
+        press(&mut app, egui::Key::L);
+        assert_eq!(app.route_layer, layer, "L is a single-key shortcut too");
+        app.preferences.single_key_shortcuts = true;
+        press(&mut app, egui::Key::L);
+        assert_ne!(app.route_layer, layer, "L changes the route layer");
+        press(&mut app, egui::Key::K);
+        assert!(app.key_cursor.is_some(), "K arms the keyboard cursor");
+        app.change_tab(Tab::Schematic);
+        assert!(
+            app.key_cursor.is_none(),
+            "the cursor stays on the Layout tab"
+        );
+        Ok(())
     }
 
     #[test]
