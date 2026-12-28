@@ -514,7 +514,7 @@ pub fn finding_row(ui: &mut Ui, finding: &Finding<'_>) -> FindingResponse {
         let mut press_show = false;
         let mut press_hide = false;
         let mut press_mute = false;
-        let add = |actions_ui: &mut Ui, left_to_right: bool| {
+        let mut add = |actions_ui: &mut Ui, left_to_right: bool| {
             if left_to_right {
                 press_show = button::secondary_button(
                     actions_ui,
