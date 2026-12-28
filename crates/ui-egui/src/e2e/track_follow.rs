@@ -150,12 +150,12 @@ fn draw_sample_schematic_wires(app: &mut App) -> Result<(), String> {
             .project
             .component(from_id)
             .and_then(|c| c.pin_position(from.1))
-            .ok_or_else(|| format!("{from.0} pin {}", from.1))?;
+            .ok_or_else(|| format!("{} pin {}", from.0, from.1))?;
         let b = app
             .project
             .component(to_id)
             .and_then(|c| c.pin_position(to.1))
-            .ok_or_else(|| format!("{to.0} pin {}", to.1))?;
+            .ok_or_else(|| format!("{} pin {}", to.0, to.1))?;
         let points = if (a.x - b.x).abs() < 1e-6 || (a.y - b.y).abs() < 1e-6 {
             vec![a, b]
         } else {
@@ -288,7 +288,7 @@ fn a_newcomer_sees_every_picked_symbol_and_its_wires_move_while_dragging() -> Re
         .project
         .component(j1)
         .map(|c| c.position)
-        .ok_or_else(|| "J1".into())?;
+        .ok_or_else(|| "J1".to_string())?;
     let r1 = component(&app, "R1")?;
     app.set_selection(vec![j1, r1]);
     let wires = app.project.drawn_wires.clone();
