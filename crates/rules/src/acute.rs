@@ -1,4 +1,4 @@
-//! Acute copper corner check: track joints sharper than a right angle.
+//! Acute copper corner check: sharp track joints and shallow rectangular pad joins.
 //!
 //! Context: called once from `drc` in `lib.rs` after stub length. Flags joints
 //! where two track segments on the same net and layer meet with an internal
@@ -62,14 +62,33 @@ fn angle_between_deg(ax: f64, ay: f64, bx: f64, by: f64) -> Option<f64> {
     Some(between)
 }
 
-fn on_outline_vertex(point: Point, outline: &[Point], tol: f64) -> bool {
-    outline.iter().any(|v| point.distance(*v) <= tol)
-}
-
-/// True when the struck edge's endpoint lies inside the track's width at `hit`.
-fn track_half_width_spans_edge_vertex(hit: Point, v0: Point, v1: Point, half_width: f64) -> bool {
+/// True when track half-width along the pad edge reaches the vertex the track
+/// leans toward, so centreline-only geometry would falsely flag a join.
+fn track_width_covers_lean_vertex(
+    hit: Point,
+    v0: Point,
+    v1: Point,
+    dx: f64,
+    dy: f64,
+    angle_deg: f64,
+    half_width: f64,
+) -> bool {
     let tol = PAD_EDGE_TOUCH_MM;
-    hit.distance(v0) <= half_width + tol || hit.distance(v1) <= half_width + tol
+    let to_v0x = v0.x - hit.x;
+    let to_v0y = v0.y - hit.y;
+    let to_v1x = v1.x - hit.x;
+    let to_v1y = v1.y - hit.y;
+    let lean_v = if dx * to_v1x + dy * to_v1y > dx * to_v0x + dy * to_v0y {
+        v1
+    } else {
+        v0
+    };
+    let dist = hit.distance(lean_v);
+    let sin_a = angle_deg.to_radians().sin();
+    if sin_a <= 1e-9 {
+        return false;
+    }
+    dist <= half_width / sin_a + tol
 }
 
 /// Interior corner where a track meets a sharp rectangular pad edge, in degrees.
@@ -229,15 +248,9 @@ fn acute_rect_pad_findings(
                         let Some((hit, edge)) = entry_on_rect_pad(other, end, &outline) else {
                             continue;
                         };
-                        if on_outline_vertex(hit, &outline, PAD_EDGE_TOUCH_MM) {
-                            continue;
-                        }
                         let v0 = outline[edge];
                         let v1 = outline[edge + 1];
                         let half_width = track.width / 2.0;
-                        if track_half_width_spans_edge_vertex(hit, v0, v1, half_width) {
-                            continue;
-                        }
                         let Some((ex, ey)) = edge_unit_tangent(v0, v1) else {
                             continue;
                         };
@@ -246,6 +259,9 @@ fn acute_rect_pad_findings(
                         };
                         let limit = MIN_INTERNAL_ANGLE_DEG - NEAR_PERP_PAD_SLACK_DEG;
                         if angle + 1e-6 >= limit {
+                            continue;
+                        }
+                        if track_width_covers_lean_vertex(hit, v0, v1, dx, dy, angle, half_width) {
                             continue;
                         }
                         let pad_ref = footprint_pad_reference(project, footprint, pad);
@@ -804,7 +820,7 @@ mod tests {
             ..Default::default()
         });
         let roundrect = rect_pad_geom("1", "roundrect", Some(0.25));
-        let circle = rect_pad_geom("2", "circle", None);
+        let circle = rect_pad_geom_sized("2", "circle", None, Point::new(4.0, 4.0));
         rect_pad_with_options(
             &mut p,
             40,
@@ -822,7 +838,16 @@ mod tests {
             &[("1".into(), Point::default(), circle)],
         )?;
         track(&mut p, 90, Point::new(-10.0, 3.0), Point::new(-5.0, 0.0));
-        track(&mut p, 91, Point::new(2.0, 0.5), Point::new(10.0, 0.5));
+        p.board.tracks.push(Track {
+            id: 91,
+            net: 1,
+            start: Point::new(2.0, 0.5),
+            end: Point::new(10.0, 0.5),
+            width: 0.05,
+            layer: Layer::Front,
+            arc: None,
+            preserved: Default::default(),
+        });
         p.validate()?;
         assert!(acute(&p).is_empty());
         Ok(())
@@ -904,6 +929,25 @@ mod tests {
         track(&mut p, 96, Point::new(0.0, 0.0), Point::new(8.0, 8.0));
         p.validate()?;
         assert!(acute(&p).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn near_corner_shallow_join_leans_away_from_vertex_is_reported() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        rect_pad_at(&mut p, 40, Point::default())?;
+        track(&mut p, 108, Point::new(-8.0, -3.1), Point::new(-1.0, 0.9));
+        p.validate()?;
+        assert_eq!(
+            acute(&p).len(),
+            1,
+            "shallow join near a vertex must report when the acute notch is on the far side of the edge"
+        );
         Ok(())
     }
 
