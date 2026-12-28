@@ -684,7 +684,11 @@ impl Pass<'_> {
     /// Lead every track at the attachment to its new place. False when one of
     /// them has no path clear of other nets.
     fn follow(&mut self, a: &Attachment) -> Result<bool, Error> {
-        while let Some(t) = self.track_from(a) {
+        for _ in 0..512 {
+            let Some(t) = self.track_from(a) else {
+                return Ok(true);
+            };
+            let id = t.id;
             if t.arc.is_some() || self.p.is_locked(t.id) {
                 self.eligible.remove(&t.id);
                 if !self.stub(a, t.width)? {
@@ -695,8 +699,13 @@ impl Pass<'_> {
             if !self.relay(&t, a)? {
                 return Ok(false);
             }
+            // A pad that changed side may keep the first piece eligible for
+            // another pass; when relay leaves the same segment waiting, stop.
+            if self.track_from(a).is_some_and(|u| u.id == id) {
+                return Ok(false);
+            }
         }
-        Ok(true)
+        Ok(false)
     }
 
     /// The straight run that leaves `a.from` along `first`: its tracks and its
