@@ -43,11 +43,25 @@ pub fn builtin_machine_profiles() -> &'static [MachineProfile] {
     builtin_machines()
 }
 
+/// Map a requested machine id to the id used for lookup in the project and library.
+///
+/// # Rules
+/// - Retired built-in ids that still appear in old designs or scripts map to the
+///   current preset with the same machine and lens.
+pub fn machine_profile_lookup_id(id: &str) -> &str {
+    if id == "commarker-b6-mopa-150" {
+        "commarker-b6-mopa"
+    } else {
+        id
+    }
+}
+
 /// A copy of one shipped machine, parsed and validated; an unknown id is refused.
 ///
 /// # Dependencies
 /// - machine-profiles/SCHEMA.md
 pub fn builtin_machine_profile(id: &str) -> Result<MachineProfile, String> {
+    let id = machine_profile_lookup_id(id);
     builtin_machines()
         .iter()
         .find(|m| m.id == id)
@@ -139,6 +153,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_shipped_preset_file_records_source_and_retrieved_comments() -> Result<(), String> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../machine-profiles");
+        for id in builtin_machine_profile_ids() {
+            let path = root.join(format!("{id}.toml"));
+            let text = std::fs::read_to_string(&path)
+                .map_err(|e| format!("read preset file {id}: {e}"))?;
+            let mut lines = text.lines();
+            let source = lines.next().ok_or_else(|| format!("{id}.toml is empty"))?;
+            let retrieved = lines
+                .next()
+                .ok_or_else(|| format!("{id}.toml has no retrieved line"))?;
+            if !source.starts_with("# Source:") {
+                return Err(format!("{id}.toml must start with a Source comment"));
+            }
+            if !retrieved.starts_with("# Retrieved:") {
+                return Err(format!("{id}.toml must have a Retrieved comment on line 2"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn each_builtin_preset_parses_and_validates() -> Result<(), String> {
         for id in builtin_machine_profile_ids() {
             let profile = builtin_machine_profile(&id)?;
@@ -163,6 +199,70 @@ mod tests {
                 return Err(format!(
                     "machine-profiles/{id}.toml does not match the compiled built-in preset"
                 ));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn each_laser_machine_and_lens_is_listed_once() -> Result<(), String> {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut names = std::collections::BTreeSet::new();
+        for m in builtin_machine_profiles() {
+            if !m.kind.starts_with("laser") {
+                continue;
+            }
+            if !names.insert(m.name.clone()) {
+                return Err(format!("two machines are named {}", m.name));
+            }
+            for lens in &m.laser.lens_options_mm {
+                let key = format!(
+                    "{} {} {:?} W, {lens} mm lens",
+                    m.vendor, m.model, m.laser.source_watts
+                );
+                if !seen.insert(key.clone()) {
+                    return Err(format!("listed twice: {key}"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_b6_mopa_carries_the_supplied_passes_and_no_others_claim_a_source() -> Result<(), String>
+    {
+        let m = builtin_machine_profile("commarker-b6-mopa-150")?;
+        if m.id != "commarker-b6-mopa" || m.laser.source_watts != Some(60.0) {
+            return Err("the former id resolves to the 60 W entry".into());
+        }
+        let pass = |name: &str| {
+            m.laser.operation.iter().find(|o| o.name == name).map(|o| {
+                (
+                    o.power_percent,
+                    o.speed_mm_s,
+                    o.frequency_khz,
+                    o.pulse_width_ns,
+                    o.line_interval_mm,
+                    o.passes,
+                )
+            })
+        };
+        if pass("legend") != Some((100.0, 1000.0, 40.0, 200.0, Some(0.05), 4))
+            || pass("cleaning") != Some((20.0, 1500.0, 100.0, 200.0, Some(0.01), 2))
+        {
+            return Err("marking and cleaning differ from the supplied settings".into());
+        }
+        for name in ["drill-cut", "outline-cut"] {
+            if pass(name).is_none() {
+                return Err(format!(
+                    "the preset must list {name} so drilling and cutting can be tuned"
+                ));
+            }
+        }
+        for o in &m.laser.operation {
+            let supplied = o.name == "legend" || o.name == "cleaning";
+            if o.source.is_empty() == supplied || o.verified != supplied {
+                return Err(format!("{} states the wrong source", o.name));
             }
         }
         Ok(())

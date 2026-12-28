@@ -44,13 +44,13 @@ and keyboard editing lands (#132).
 | 1.4.1 Use of Color | A | Gap | Yes | Canvas, docks | Layers tree and findings also use words. | Layer, net and status identity still lean on colour. The colour-only count is ratcheted. | [#133](https://github.com/wdunn001/pcbcraft/issues/133), [#397](https://github.com/wdunn001/pcbcraft/issues/397) |
 | 1.4.2 Audio Control | A | Not applicable | No | none | No audio. | none | none |
 | 1.4.3 Contrast (Minimum) | AA | Audit | Yes | Desktop window, browser build | Theme token pairs are checked at 4.5:1 for text and 3:1 for large text. The exemption list is empty. | Canvas colours still need the contrast issue. | [#193](https://github.com/wdunn001/pcbcraft/issues/193) |
-| 1.4.4 Resize Text | AA | Met | Yes | Desktop window, browser build | Settings scale the interface from 75 to 200 percent. Keyboard zoom keys change the same scale. | Owner test of #40 is still open. | [#40](https://github.com/wdunn001/pcbcraft/issues/40) |
+| 1.4.4 Resize Text | AA | Met | Yes | Desktop window, browser build | Settings scale the interface from 75 to 200 percent. Keyboard zoom keys change the same scale. | #40 is still open. | [#40](https://github.com/wdunn001/pcbcraft/issues/40) |
 | 1.4.5 Images of Text | AA | Met | Yes | Canvas, docks | Labels are real text. The canvas draws vector text. | none | none |
 | 1.4.10 Reflow | AA | Gap | Yes | Docks, dialogs, browser build | The board canvas is a two-dimensional view, which the criterion exempts. | Docks and dialogs still need a 320 point width audit. | [#217](https://github.com/wdunn001/pcbcraft/issues/217) |
 | 1.4.11 Non-text Contrast | AA | Audit | Yes | Focus ring, icons, canvas | Theme parts are checked at 3:1. A 2 point focus ring is painted. | Focus ring, icons and canvas selection still need the contrast issue on every theme. | [#193](https://github.com/wdunn001/pcbcraft/issues/193) |
 | 1.4.12 Text Spacing | AA | Gap | Yes | Desktop window, browser build | The toolkit draws its own line and letter spacing. | Accepted limitation of the toolkit. Revisit at a text engine change. | none |
 | 1.4.13 Content on Hover or Focus | AA | Audit | Yes | Tooltips | Every control has a tooltip. | Hoverable, dismissible and persistent tooltip behaviour still needs a test. | [#197](https://github.com/wdunn001/pcbcraft/issues/197), [#198](https://github.com/wdunn001/pcbcraft/issues/198) |
-| 2.1.1 Keyboard | A | Gap | Yes | Desktop window, canvas | Shortcuts exist for tools and file actions. Tab reaches named controls. | Canvas editing without a pointer is still missing. | [#132](https://github.com/wdunn001/pcbcraft/issues/132) |
+| 2.1.1 Keyboard | A | Gap | Yes | Desktop window, canvas | Shortcuts exist for tools and file actions. Tab reaches named controls. On the Layout tab a keyboard cursor routes pad to pad and arrows move the selected part. | Adding track corners and editing the schematic canvas without a pointer are still missing. | [#132](https://github.com/wdunn001/pcbcraft/issues/132) |
 | 2.1.2 No Keyboard Trap | A | Audit | Yes | Dialogs, text boxes | The accessibility gate fails on a Tab trap. | Dialogs still need a person to leave them with Tab or Esc. | [#134](https://github.com/wdunn001/pcbcraft/issues/134) |
 | 2.1.4 Character Key Shortcuts | A | Audit | Yes | Desktop window, browser build | Settings can remap or clear a shortcut. Menus pause single-key tools. | A dedicated off switch for letter shortcuts is still open. | [#218](https://github.com/wdunn001/pcbcraft/issues/218) |
 | 2.2.1 Timing Adjustable | A | Audit | Yes | Status line | No session time limit. | Status message auto-dismiss still needs a check. | [#194](https://github.com/wdunn001/pcbcraft/issues/194) |
@@ -63,12 +63,12 @@ and keyboard editing lands (#132).
 | 2.4.5 Multiple Ways | AA | Met | Judgement | Desktop window, browser build | Tabs, menus, the Layers tree and command search reach the same work. | none | none |
 | 2.4.6 Headings and Labels | AA | Audit | Yes | Docks, dialogs | Kit fields take a name. The accessible-name exemption list is empty. | Combo boxes and remaining field labels still need #134. | [#134](https://github.com/wdunn001/pcbcraft/issues/134) |
 | 2.4.7 Focus Visible | AA | Audit | Yes | Desktop window, browser build | A 2 point ring is painted on the focused control. | The ring still needs a contrast check on every theme. | [#193](https://github.com/wdunn001/pcbcraft/issues/193) |
-| 2.4.11 Focus Not Obscured (Minimum) | AA | Gap | Yes | Docks, floating windows, canvas overlays | none confirmed | Docks, floating windows and canvas overlays can cover a focused control. | [#219](https://github.com/wdunn001/pcbcraft/issues/219) |
+| 2.4.11 Focus Not Obscured (Minimum) | AA | Audit | Yes | Docks, floating windows, canvas overlays, dialogs, status messages | `tabbing_through_the_docks_never_leaves_focus_under_a_floating_window` in `crates/ui-egui/src/e2e/workbench.rs` tabs Schematic, Layout, Rules, Checks and Settings with a part selected, including Layout with the command console open; five probe points on each focused control must sit on its layer, not under a higher one. | Toasts and every dialog are not in the walk yet. | [#219](https://github.com/wdunn001/pcbcraft/issues/219) |
 | 2.5.1 Pointer Gestures | A | Gap | Yes | Canvas | Zoom in, Zoom out and Fit are single-pointer buttons. | Pinch and multi-finger canvas gestures still need a full single-pointer path. | [#132](https://github.com/wdunn001/pcbcraft/issues/132) |
 | 2.5.2 Pointer Cancellation | A | Gap | Yes | Canvas, docks | Escape cancels a canvas press in some edit paths. | Actions must fire on release, and a drag must cancel with Esc. | [#220](https://github.com/wdunn001/pcbcraft/issues/220) |
 | 2.5.3 Label in Name | A | Audit | Yes | Named controls | Visible text is the accessible name for labelled kit controls. | Remaining custom widgets still need the name pass. | [#134](https://github.com/wdunn001/pcbcraft/issues/134), [#216](https://github.com/wdunn001/pcbcraft/issues/216) |
 | 2.5.4 Motion Actuation | A | Not applicable | No | none | No motion sensors. | none | none |
-| 2.5.7 Dragging Movements | AA | Gap | Yes | Canvas, docks | Place, resize and dock still use drag. | Each drag needs a click alternative. | [#221](https://github.com/wdunn001/pcbcraft/issues/221), [#178](https://github.com/wdunn001/pcbcraft/issues/178) |
+| 2.5.7 Dragging Movements | AA | Audit | Yes | Canvas, docks | Library place, dock resize and many canvas drags have a click path. See the table below. | Canvas drags without a click path remain open. | [#221](https://github.com/wdunn001/pcbcraft/issues/221), [#132](https://github.com/wdunn001/pcbcraft/issues/132), [#178](https://github.com/wdunn001/pcbcraft/issues/178) |
 | 2.5.8 Target Size (Minimum) | AA | Audit | Yes | Docks, dialogs, canvas buttons | `interact_size` is 28 by 28. Compact buttons and fields use a 24 point minimum. The size exemption list is empty. | Canvas handles that stay small still belong to #194. | [#194](https://github.com/wdunn001/pcbcraft/issues/194) |
 | 3.1.1 Language of Page | A | Met | Yes | Desktop window, browser build | The browser page language is English. The app language defaults to the system setting and can be changed. | Catalog work is still open. | [#46](https://github.com/wdunn001/pcbcraft/issues/46) |
 | 3.1.2 Language of Parts | AA | Not applicable | No | none | No mixed-language screen. | none | none |
@@ -88,13 +88,27 @@ and keyboard editing lands (#132).
 
 Every Gap row names an open issue, except 1.4.12.
 
+## 2.5.7 Dragging alternatives
+
+WCAG 2.5.7 asks for a single-pointer alternative to each dragging movement that
+is essential. This table lists the drags called out in the #192 gap list that
+this issue covers. Workbench docking of the main tabs is tracked in [#203](https://github.com/wdunn001/pcbcraft/issues/203).
+
+| Drag | Where | Single-pointer alternative |
+| --- | --- | --- |
+| Library card onto schematic or board | Library left aside | **Place** on the card, then click the drawing; or **Place on schematic** / **Place on board** in the card menu |
+| Left or right dock width | Aside inner edge | Edit > Preferences > Appearance > Side docks: width in points, or **Wider left** / **Narrower left** / **Wider right** / **Narrower right** |
+| Move a part on the sheet | Schematic or board canvas | **Move** tool (toolbar or handle on the selection): select the part, arm Move, click the destination |
+| Resize a schematic symbol body | Schematic canvas handle | Properties: body width and height fields |
+| Pan the drawing | Canvas | Hold **Space** and drag, middle-drag, the scroll wheel (zoom), and the canvas **Fit** control |
+
 ## Desktop equivalents
 
 WCAG talks about browsers. The desktop app uses these platform equivalents.
 
 - **Screen reader.** The desktop build compiles the AccessKit adapter. Narrator on Windows and VoiceOver on macOS can read named controls. Linux screen reader support is not claimed. Nothing is sent until a screen reader asks. Headless tests turn AccessKit on and read `FullOutput.platform_output.accesskit_update`.
 - **High contrast, reduced motion, text scale.** egui does not read those OS settings by itself. The app reads a Linux reduce-motion hint for a new profile, offers Reduce motion in Settings, and scales the interface from 75 to 200 percent. A high-contrast theme is still #133.
-- **Keyboard focus.** egui keeps focus. The app paints a ring on the focused control. Dialogs that already call `request_focus` keep that call.
+- **Keyboard focus.** egui keeps focus. The app paints a ring on the focused control. Dialogs that already call `request_focus` keep that call. The workbench tab walk in `crates/ui-egui/src/e2e/workbench.rs` checks that focus is not fully hidden under a higher layer.
 
 ## Browser build
 

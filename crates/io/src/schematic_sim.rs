@@ -339,6 +339,15 @@ pub fn spice_netlist(p: &Project) -> Result<String, String> {
                 to,
                 amps,
             } => format!("{name} {from} {to} {}\n", spice_value(*amps)),
+            Element::Capacitor { name, a, b, farads } => {
+                format!("{name} {a} {b} {}\n", spice_value(*farads))
+            }
+            Element::Inductor {
+                name,
+                a,
+                b,
+                henries,
+            } => format!("{name} {a} {b} {}\n", spice_value(*henries)),
         };
         out.push_str(&line);
     }
@@ -365,6 +374,7 @@ mod tests {
                 Net {
                     id: 1,
                     name: "GND".into(),
+                    private: false,
                     current: Default::default(),
                     impedance_target: Default::default(),
                     impedance_tolerance_pct: Default::default(),
@@ -382,6 +392,7 @@ mod tests {
                 Net {
                     id: 2,
                     name: "MID".into(),
+                    private: false,
                     current: Default::default(),
                     impedance_target: Default::default(),
                     impedance_tolerance_pct: Default::default(),
@@ -399,6 +410,7 @@ mod tests {
                 Net {
                     id: 3,
                     name: "VIN".into(),
+                    private: false,
                     current: Default::default(),
                     impedance_target: Default::default(),
                     impedance_tolerance_pct: Default::default(),

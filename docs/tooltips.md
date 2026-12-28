@@ -23,7 +23,7 @@ If all four will not fit in two lines, cut the why, not the limit.
 
 ## Where the text lives
 
-- Shipped English tooltip text lives in `crates/text/strings/en.txt` as `key.tip`, next to the control label key. The UI passes it through `t!(...)`.
+- Shipped English tooltip text lives in `crates/text/strings/en.json` as `key.tip`, next to the control label key. The UI passes it through `t!(...)`.
 - Controls backed by an engine command take their sentence from the command registry through `command_tip(id)` in `crates/ui-egui/src/lib.rs`. The registry description is the what. The control adds the why, the shortcut and the limits in the same call when needed.
 - A few tips are still literals next to `on_hover_text` in Rust until they move into the catalog.
 
@@ -33,7 +33,7 @@ A disabled control uses `on_disabled_hover_text` and says what to do to enable i
 
 ## Examples
 
-Each example names a control in the app, the catalog key in `crates/text/strings/en.txt`, and the live English string.
+Each example names a control in the app, the catalog key in `crates/text/strings/en.json`, and the live English string.
 
 **A button: Save** (`menu.file.save.tip`, File menu in `crates/ui-egui/src/lib.rs`)
 

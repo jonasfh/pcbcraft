@@ -63,6 +63,7 @@ mod drawn;
 mod export_validate;
 mod fab_drawing;
 mod fab_export;
+mod fiber_laser;
 mod generate;
 mod gerber;
 mod gerber_arc;
@@ -94,11 +95,13 @@ mod registry;
 mod schematic_import;
 mod schematic_sim;
 mod si_export;
+mod spice_netlist;
 mod step_merge;
 mod step_read;
 pub use part_bodies::part_boxes;
 mod uv_print;
 mod vrml_read;
+mod wave_csv;
 pub use bitmap_trace::{
     MAX_IMAGE_SIDE, MAX_TRACE_CONTOURS, MAX_TRACE_VERTICES, TraceOptions, bitmap_trace_polygons,
     decode_embedded_png, decode_png, embedded_bytes, read_png_base64,
@@ -108,6 +111,7 @@ pub use bitmap_trace::{
 /// - crates/io/src/bitmap_trace.rs
 pub use schematic_import::{
     import_summary, read_schematic_interchange, read_schematic_interchange_path,
+    read_schematic_interchange_text,
 };
 mod cam;
 mod cam_drill;
@@ -197,6 +201,12 @@ pub use export_validate::{
 };
 pub use fab_drawing::{fab_drawing_pdf, fab_drawing_svg};
 pub use fab_export::{DrillFunction, via_mask_opening, via_mask_opening_on_face};
+/// Laser marking job types, profiles, and export functions.
+/// # Dependencies
+/// - crates/io/src/laser.rs
+pub use fiber_laser::{
+    FIBER_CUT_NOTE, FIBER_LASER_STEPS, FiberLaserOptions, FiberLaserPackage, fiber_laser_package,
+};
 pub use firmware_target::{firmware_config_compare, firmware_target_files};
 pub use gcode_stats::{GcodeStats, ToolpathSegment, gcode_stats, gcode_toolpath};
 pub use generate::{
@@ -221,9 +231,6 @@ pub use import_cache::{ImportCache, default_import_cache_dir};
 pub use interface_profile::{
     interface_profile_content_hash, interface_profile_from_toml, interface_profile_to_toml,
 };
-/// Laser marking job types, profiles, and export functions.
-/// # Dependencies
-/// - crates/io/src/laser.rs
 pub use laser::{
     LaserGalvoProfile, LaserJobExportOptions, MirrorAxis, commarker_b6_mopa_profile,
     laser_galvo_builtin_profile, laser_galvo_profile_for_export, laser_job_lcproj, laser_job_svg,
@@ -340,6 +347,7 @@ pub use solidcraft_format::{
     read_solidcraft, read_solidcraft_container, read_solidcraft_json, write_solidcraft_container,
     write_solidcraft_json,
 };
+pub use spice_netlist::{TranCard, spice_number, write_spice_netlist};
 pub use starter_models::{cache_subdir, materialize, resolve_path};
 pub use stencil::{
     AreaRatioWarning, StencilManifest, StencilOptions, area_ratio_warnings, paste_gerber_files,
@@ -358,6 +366,7 @@ pub use uv_print::{
     UvPrintArtwork, UvPrintExperiment, UvPrintOptions, UvPrintSide, UvPrintWhiteLayer,
     eufymake_e1_profile, uv_print_artwork, write_uv_print_job_files,
 };
+pub use wave_csv::{read_wave_csv, write_wave_csv};
 
 /// Maximum size in bytes for project files, 8 MiB.
 pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
@@ -1275,7 +1284,17 @@ pub(crate) fn pdf_draw(page: &mut impl DrawPage, p: &Project, view: &str) -> Res
             }
         }
         for c in &p.board.cutouts {
-            page.circle(c.center, c.radius, [1.0, 1.0, 1.0], 0.1, true)?;
+            match c.as_circle() {
+                Some((center, radius)) => {
+                    page.circle(center, radius, [1.0, 1.0, 1.0], 0.1, true)?
+                }
+                None => page.path(
+                    &c.ring(pcbcraft_doc::CUTOUT_CHORD_ERROR),
+                    [1.0, 1.0, 1.0],
+                    0.1,
+                    true,
+                )?,
+            }
         }
         for z in &p.board.zones {
             let rgb = if z.layer == pcbcraft_doc::Layer::Front {
@@ -2117,16 +2136,17 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
         }
     }
     for c in &p.board.cutouts {
-        for i in 0..32 {
-            let a1 = std::f64::consts::TAU * i as f64 / 32.0;
-            let a2 = std::f64::consts::TAU * (i + 1) as f64 / 32.0;
-            misc.line(
-                0.1,
-                c.center.x + c.radius * a1.cos(),
-                c.center.y + c.radius * a1.sin(),
-                c.center.x + c.radius * a2.cos(),
-                c.center.y + c.radius * a2.sin(),
-            )?;
+        let ring = match c.as_circle() {
+            Some((center, radius)) => (0..32)
+                .map(|i| {
+                    let a = std::f64::consts::TAU * f64::from(i) / 32.0;
+                    Point::new(center.x + radius * a.cos(), center.y + radius * a.sin())
+                })
+                .collect(),
+            None => c.ring(pcbcraft_doc::CUTOUT_CHORD_ERROR),
+        };
+        for (from, to) in pcbcraft_geom::polygon_edges(&ring) {
+            misc.line(0.1, from.x, from.y, to.x, to.y)?;
         }
     }
     let matrix = format!(
@@ -2995,14 +3015,39 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
         )),
     }
     for c in &b.cutouts {
-        s.push_str(&format!(
-            " (gr_circle (center {} {}) (end {} {}) (stroke (width 0.05) (type solid)) (fill none) (layer \"Edge.Cuts\") (uuid {}))\n",
-            f64s(c.center.x),
-            f64s(c.center.y),
-            f64s(c.center.x + c.radius),
-            f64s(c.center.y),
-            uuid(c.id, 1)
-        ));
+        if let Some((center, radius)) = c.as_circle() {
+            s.push_str(&format!(
+                " (gr_circle (center {} {}) (end {} {}) (stroke (width 0.05) (type solid)) (fill none) (layer \"Edge.Cuts\") (uuid {}))\n",
+                f64s(center.x),
+                f64s(center.y),
+                f64s(center.x + radius),
+                f64s(center.y),
+                uuid(c.id, 1)
+            ));
+            continue;
+        }
+        let at = |name: &str, p: Point| format!("({name} {} {})", f64s(p.x), f64s(p.y));
+        for (i, segment) in board_edge::cutout_segments(c).iter().enumerate() {
+            let (shape, ends) = match segment {
+                board_edge::EdgeSegment::Line { from, to } => (
+                    "gr_line",
+                    format!("{} {}", at("start", *from), at("end", *to)),
+                ),
+                board_edge::EdgeSegment::Arc { from, to, arc } => (
+                    "gr_arc",
+                    format!(
+                        "{} {} {}",
+                        at("start", *from),
+                        at("mid", arc.point_at(0.5)),
+                        at("end", *to)
+                    ),
+                ),
+            };
+            s.push_str(&format!(
+                " ({shape} {ends} (stroke (width 0.05) (type solid)) (layer \"Edge.Cuts\") (uuid {}))\n",
+                uuid(c.id, 100 + i)
+            ));
+        }
     }
     s.push_str(")\n");
     Ok(s)
@@ -4001,6 +4046,27 @@ fn gerber_files_core(
         outline.stroke(edge_code, &board_edge_points(p), true)?;
     }
     for c in &p.board.cutouts {
+        let Some((center, radius)) = c.as_circle() else {
+            if opts.arcs {
+                let (draws, ops) =
+                    board_edge::gerber_segments(scale, &board_edge::cutout_segments(c))?;
+                outline.ops += ops;
+                if outline.ops > MAX_OPS {
+                    return Err("gerber export exceeds the object limit".into());
+                }
+                outline.arcs.push_str(&draws);
+                report.record_written();
+            } else {
+                let ring: Vec<(f64, f64)> = c
+                    .ring(pcbcraft_doc::CUTOUT_CHORD_ERROR)
+                    .iter()
+                    .map(|q| (q.x, q.y))
+                    .collect();
+                outline.stroke(edge_code, &ring, true)?;
+                report.record_flattened(pcbcraft_doc::CUTOUT_CHORD_ERROR);
+            }
+            continue;
+        };
         if opts.arcs {
             outline.ops += 1;
             if outline.ops > MAX_OPS {
@@ -4008,10 +4074,10 @@ fn gerber_files_core(
             }
             outline.arcs.push_str(&format!(
                 "G75*\nX{x}Y{y}D02*\nG02*\nX{x}Y{y}I{}J{}D01*\nG01*\n",
-                coordinate(c.radius * scale),
+                coordinate(radius * scale),
                 0,
-                x = coordinate((c.center.x - c.radius) * scale),
-                y = coordinate(c.center.y * scale),
+                x = coordinate((center.x - radius) * scale),
+                y = coordinate(center.y * scale),
             ));
             report.record_written();
         } else {
@@ -4019,14 +4085,11 @@ fn gerber_files_core(
             let ring: Vec<(f64, f64)> = (0..=n)
                 .map(|i| {
                     let a = std::f64::consts::TAU * i as f64 / n as f64;
-                    (
-                        c.center.x + c.radius * a.cos(),
-                        c.center.y + c.radius * a.sin(),
-                    )
+                    (center.x + radius * a.cos(), center.y + radius * a.sin())
                 })
                 .collect();
             outline.stroke(edge_code, &ring, false)?;
-            report.record_flattened(c.radius * (1.0 - (std::f64::consts::PI / n as f64).cos()));
+            report.record_flattened(radius * (1.0 - (std::f64::consts::PI / n as f64).cos()));
         }
     }
     let hits = project_drill_hits(p)?;
@@ -4135,7 +4198,7 @@ fn gerber_files_core(
     let mut names: Vec<String> = files.keys().cloned().collect();
     names.push("README-fabrication.txt".into());
     names.sort();
-    let mut readme = fab_export::fab_readme_text(p, &names)?;
+    let mut readme = fab_export::fab_readme_text(p, &names, None)?;
     if !warnings.is_empty() {
         readme.push_str("\nExport warnings\n");
         for warning in &warnings {
@@ -4152,8 +4215,12 @@ pub fn drill_map_plot(p: &Project) -> Result<String, String> {
 }
 
 /// Plain-text fabrication readme for the gerber bundle.
-pub fn fab_readme_text(p: &Project, file_names: &[String]) -> Result<String, String> {
-    fab_export::fab_readme_text(p, file_names)
+pub fn fab_readme_text(
+    p: &Project,
+    file_names: &[String],
+    variant: Option<&str>,
+) -> Result<String, String> {
+    fab_export::fab_readme_text(p, file_names, variant)
 }
 
 /// Generic CSV bill of materials. Identical parts share one row.
@@ -4392,6 +4459,35 @@ pub fn bom_rows(
     fields: &[String],
     variant: Option<&str>,
 ) -> Result<BomArtifact, String> {
+    bom_rows_grouped(p, fields, variant, true)
+}
+
+/// Compute the bill of materials rows for a project, optionally leaving each
+/// component on its own line when `group` is false.
+///
+/// # What
+/// Collects assembled and DNP rows, either grouped by value, footprint, MPN
+/// and requested properties, or one row per component.
+///
+/// # Why
+/// Artifact settings can turn grouping off to list one row per reference.
+///
+/// # Rules
+/// - Same validation, variant resolution and field limits as `bom_rows`.
+/// - When `group` is false, each component becomes its own line with quantity 1.
+///
+/// # Dependencies
+/// - `crates/io/src/bom_sheet.rs` for validation and variant resolution.
+/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+///
+/// # Do not
+/// - Do not change the grouped key rule when `group` is true.
+pub fn bom_rows_grouped(
+    p: &Project,
+    fields: &[String],
+    variant: Option<&str>,
+    group: bool,
+) -> Result<BomArtifact, String> {
     p.validate()?;
     if fields.len() > 16 {
         return Err("a bill of materials lists at most 16 properties".into());
@@ -4410,8 +4506,9 @@ pub fn bom_rows(
     } else {
         fields.to_vec()
     };
-    let mut groups: BTreeMap<(String, String, String, Vec<String>), BomGroup> = BTreeMap::new();
-    let mut dnp_groups: BTreeMap<(String, String, String, Vec<String>), BomGroup> = BTreeMap::new();
+    type BomRowKey = (String, String, String, Vec<String>, String);
+    let mut groups: BTreeMap<BomRowKey, BomGroup> = BTreeMap::new();
+    let mut dnp_groups: BTreeMap<BomRowKey, BomGroup> = BTreeMap::new();
     for c in &p.components {
         if !c.in_bom() {
             continue;
@@ -4430,19 +4527,24 @@ pub fn bom_rows(
                         "yes" | "y" | "true" | "x" | "dnp" | "1"
                     )
             });
-        let key = (c.value.clone(), footprint, mpn, property_values);
-        let group = if is_dnp {
+        let apart = if group {
+            String::new()
+        } else {
+            format!("{}\0{}", c.reference, c.id)
+        };
+        let key = (c.value.clone(), footprint, mpn, property_values, apart);
+        let entry = if is_dnp {
             dnp_groups.entry(key).or_default()
         } else {
             groups.entry(key).or_default()
         };
-        if !manufacturer.is_empty() && group.manufacturer.is_empty() {
-            group.manufacturer = manufacturer;
+        if !manufacturer.is_empty() && entry.manufacturer.is_empty() {
+            entry.manufacturer = manufacturer;
         }
         if !distributor_pn.is_empty() {
-            group.distributor_pns.insert(distributor_pn);
+            entry.distributor_pns.insert(distributor_pn);
         }
-        group.references.push(c.reference.clone());
+        entry.references.push(c.reference.clone());
     }
     let lines = build_bom_lines(groups);
     let dnp_lines = build_bom_lines(dnp_groups);
@@ -4465,10 +4567,10 @@ struct BomGroup {
 }
 
 fn build_bom_lines(
-    groups: BTreeMap<(String, String, String, Vec<String>), BomGroup>,
+    groups: BTreeMap<(String, String, String, Vec<String>, String), BomGroup>,
 ) -> Vec<BomLine> {
     let mut lines: Vec<BomLine> = Vec::new();
-    for ((value, footprint, mpn, property_values), group) in groups {
+    for ((value, footprint, mpn, property_values, _), group) in groups {
         let mut references = group.references;
         references.sort_by(|a, b| natural_key(a, b));
         let quantity = references.len();
@@ -4542,7 +4644,30 @@ pub fn bom_artifact_table(
     variant: Option<&str>,
     dnp: BomDnp,
 ) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
-    let artifact = bom_rows(p, fields, variant)?;
+    bom_artifact_table_grouped(p, fields, variant, dnp, true)
+}
+
+/// Build the header and body rows shared by the CSV and workbook writers,
+/// optionally leaving each component on its own row when `group` is false.
+///
+/// # Rules
+/// - Same columns, DNP handling and summary row as `bom_artifact_table`.
+/// - Passes `group` through to `bom_rows_grouped`.
+///
+/// # Dependencies
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
+/// - crates/doc/src/lib.rs for Project and BomDnp.
+///
+/// # Do not
+/// - Add formatting or escaping; callers do that per their format.
+pub fn bom_artifact_table_grouped(
+    p: &Project,
+    fields: &[String],
+    variant: Option<&str>,
+    dnp: BomDnp,
+    group: bool,
+) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
+    let artifact = bom_rows_grouped(p, fields, variant, group)?;
     let columns = bom_field_columns(p, fields)?;
     let mut header = vec![
         "Designator".to_string(),
@@ -4619,7 +4744,29 @@ pub fn bom_artifact_csv(
     variant: Option<&str>,
     dnp: BomDnp,
 ) -> Result<String, String> {
-    let (header, rows) = bom_artifact_table(p, fields, variant, dnp)?;
+    bom_artifact_csv_grouped(p, fields, variant, dnp, true)
+}
+
+/// Write the bill of materials as a CSV string, optionally leaving each
+/// component on its own row when `group` is false.
+///
+/// # Rules
+/// - Same quoting, DNP section and summary line as `bom_artifact_csv`.
+///
+/// # Dependencies
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
+/// - crates/doc/src/lib.rs for Project and BomDnp.
+///
+/// # Do not
+/// - Add a BOM or change the line ending.
+pub fn bom_artifact_csv_grouped(
+    p: &Project,
+    fields: &[String],
+    variant: Option<&str>,
+    dnp: BomDnp,
+    group: bool,
+) -> Result<String, String> {
+    let (header, rows) = bom_artifact_table_grouped(p, fields, variant, dnp, group)?;
     let mut out = String::new();
     out.push_str(
         &header
@@ -4666,7 +4813,29 @@ pub fn bom_xlsx(
     variant: Option<&str>,
     dnp: BomDnp,
 ) -> Result<Vec<u8>, String> {
-    let (header, rows) = bom_artifact_table(p, fields, variant, dnp)?;
+    bom_xlsx_grouped(p, fields, variant, dnp, true)
+}
+
+/// Write the bill of materials as an XLSX workbook, optionally leaving each
+/// component on its own row when `group` is false.
+///
+/// # Rules
+/// - Same sheet limits, inline strings and zip entries as `bom_xlsx`.
+///
+/// # Dependencies
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
+/// - crates/doc/src/lib.rs for Project and BomDnp.
+///
+/// # Do not
+/// - Add compression or change the zip entry order.
+pub fn bom_xlsx_grouped(
+    p: &Project,
+    fields: &[String],
+    variant: Option<&str>,
+    dnp: BomDnp,
+    group: bool,
+) -> Result<Vec<u8>, String> {
+    let (header, rows) = bom_artifact_table_grouped(p, fields, variant, dnp, group)?;
     if header.len() > 702 || rows.len() > 65_536 {
         return Err("the bill of materials workbook exceeds the sheet limits".into());
     }
@@ -4829,7 +4998,7 @@ pub fn parts_table_csv(
     let columns = bom_field_columns(p, fields)?;
     let mut rows: Vec<(&pcbcraft_doc::Component, String)> = Vec::new();
     for c in &p.components {
-        if variant.is_some_and(|v| v.dnp.contains(&c.id)) {
+        if c.is_bare_pad() || variant.is_some_and(|v| v.dnp.contains(&c.id)) {
             continue;
         }
         rows.push((c, component_footprint_export(c, variant)));
@@ -4870,7 +5039,7 @@ pub fn parts_table_csv_layout(p: &Project, variant: Option<&str>) -> Result<Stri
         let c = refs
             .get(&f.component)
             .ok_or("footprint references an unknown component")?;
-        if variant.is_some_and(|v| v.dnp.contains(&c.id)) {
+        if c.is_bare_pad() || variant.is_some_and(|v| v.dnp.contains(&c.id)) {
             continue;
         }
         let package = match &c.library_footprint {
@@ -6270,7 +6439,7 @@ pub(crate) struct DxfWriter {
 }
 impl DxfWriter {
     /// An empty drawing whose extents grow with the first entity.
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             entities: String::new(),
             count: 0,
@@ -6405,7 +6574,7 @@ pub fn dxf_board(p: &Project) -> Result<String, String> {
     let mut w = DxfWriter::new();
     write_dxf_edge(&mut w, p)?;
     for c in &p.board.cutouts {
-        w.circle("Edge", c.center.x, c.center.y, c.radius)?;
+        board_edge::write_dxf_cutout(&mut w, c)?;
     }
     for t in &p.board.tracks {
         let layer = if t.layer == pcbcraft_doc::Layer::Back {
@@ -6875,7 +7044,17 @@ pub fn svg(p: &Project, view: &str) -> Result<String, String> {
             None => s.push_str(&format!("<rect width=\"{}\" height=\"{}\" rx=\"0.4\" fill=\"#193a36\" stroke=\"#5ae0bc\" stroke-width=\"0.15\"/>",p.board.width,p.board.height)),
         }
         for c in &p.board.cutouts {
-            s.push_str(&format!("<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"#131c29\" stroke=\"#5ae0bc\" stroke-width=\"0.1\"/>",c.center.x,c.center.y,c.radius));
+            match c.as_circle() {
+                Some((center, radius)) => s.push_str(&format!("<circle cx=\"{}\" cy=\"{}\" r=\"{radius}\" fill=\"#131c29\" stroke=\"#5ae0bc\" stroke-width=\"0.1\"/>",center.x,center.y)),
+                None => {
+                    let points: Vec<String> = c
+                        .ring(pcbcraft_doc::CUTOUT_CHORD_ERROR)
+                        .iter()
+                        .map(|pt| format!("{} {}", pt.x, pt.y))
+                        .collect();
+                    s.push_str(&format!("<polygon points=\"{}\" fill=\"#131c29\" stroke=\"#5ae0bc\" stroke-width=\"0.1\"/>", points.join(" ")));
+                }
+            }
         }
         for z in &p.board.zones {
             let color = if z.layer == pcbcraft_doc::Layer::Front {
@@ -7890,12 +8069,19 @@ pub fn preview_png(p: &Project, view: &str) -> Result<Vec<u8>, String> {
             }
         }
         for c in &p.board.cutouts {
-            disk(
-                &mut image,
-                to_pixel(c.center),
-                c.radius * scale,
-                [19, 28, 41],
-            );
+            match c.as_circle() {
+                Some((center, radius)) => {
+                    disk(&mut image, to_pixel(center), radius * scale, [19, 28, 41])
+                }
+                None => {
+                    let points: Vec<Point> = c
+                        .ring(pcbcraft_doc::CUTOUT_CHORD_ERROR)
+                        .iter()
+                        .map(|pt| to_pixel(*pt))
+                        .collect();
+                    fill_polygon(&mut image, &points, [19, 28, 41]);
+                }
+            }
         }
         for z in &p.board.zones {
             let color = if z.layer == pcbcraft_doc::Layer::Front {
@@ -9650,8 +9836,8 @@ mod tests {
         };
         p.validate()?;
         let names = vec!["pcb-F.Cu.gbr".into(), "pcb-B.Cu.gbr".into()];
-        let from_lib = fab_readme_text(&p, &names)?;
-        let from_export = fab_export::fab_readme_text(&p, &names)?;
+        let from_lib = fab_readme_text(&p, &names, None)?;
+        let from_export = fab_export::fab_readme_text(&p, &names, None)?;
         assert_eq!(from_lib, from_export);
         Ok(())
     }
@@ -9699,6 +9885,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             ..Default::default()
         });
         project.labels.push(pcbcraft_doc::Label {
@@ -10292,6 +10479,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             ..Default::default()
         });
         project.labels.push(pcbcraft_doc::Label {
@@ -11206,6 +11394,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             ..Default::default()
         });
         project.board.zones.push(pcbcraft_doc::CopperZone {
@@ -11376,11 +11565,10 @@ mod tests {
             pour: Default::default(),
             preserved: Default::default(),
         });
-        project.board.cutouts.push(pcbcraft_doc::Cutout {
-            id: 6,
-            center: Point::new(46.0, 20.0),
-            radius: 2.0,
-        });
+        project
+            .board
+            .cutouts
+            .push(pcbcraft_doc::Cutout::circle(6, Point::new(46.0, 20.0), 2.0));
         let through_pad = pcbcraft_doc::Pad {
             number: "1".into(),
             offset: Point::new(0.0, 0.0),
@@ -12155,6 +12343,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 50,
             name: "PWR".into(),
+            private: false,
             target_length: None,
             length_tolerance: None,
             current: Default::default(),
@@ -12333,6 +12522,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 50,
             name: "P&&R".into(),
+            private: false,
             target_length: None,
             length_tolerance: None,
             current: Default::default(),
@@ -14922,6 +15112,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 50,
             name: "PWR".into(),
+            private: false,
             target_length: None,
             length_tolerance: None,
             current: Default::default(),
@@ -15260,6 +15451,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             current: Default::default(),
             impedance_target: Default::default(),
             impedance_tolerance_pct: Default::default(),
@@ -15305,6 +15497,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "VCC".into(),
+            private: false,
             current: Default::default(),
             impedance_target: Default::default(),
             impedance_tolerance_pct: Default::default(),
@@ -16623,6 +16816,30 @@ mod tests {
     }
 
     #[test]
+    fn gerber_files_every_plot_opens_with_file_function_attribute() -> Result<(), String> {
+        let project = Project::default();
+        project.validate()?;
+        let files = gerber_files(&project)?;
+        let mut checked = 0usize;
+        for (name, text) in &files {
+            if !name.ends_with(".gbr") {
+                continue;
+            }
+            let header: String = text.lines().take(24).collect::<Vec<_>>().join("\n");
+            assert!(
+                header.contains("%TF.FileFunction,"),
+                "{name} should open with its file function attribute"
+            );
+            checked += 1;
+        }
+        assert!(
+            checked >= 10,
+            "copper, mask, paste, silk, edge, drill map and assembly layers were checked"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn gerber_files_plated_and_unplated_drill_files_list_only_their_tools() -> Result<(), String> {
         let mut project = Project::default();
         project.nets.push(pcbcraft_doc::Net {
@@ -16743,18 +16960,54 @@ mod tests {
         Ok(())
     }
 
+    const PANEL_MOUSE_BITE_DIAMETER_MM: f64 = 0.6;
+    const PANEL_TOOLING_DIAMETER_MM: f64 = 3.0;
+
+    fn excellon_hit_count(text: &str) -> Result<usize, String> {
+        let (_, hits) = parse_excellon_drill(text)?;
+        Ok(hits.len())
+    }
+
+    fn classify_npth_hits(text: &str) -> Result<(usize, usize, usize), String> {
+        let (tools, hits) = parse_excellon_drill(text)?;
+        let diameter_mm = |tool: u32| -> Option<f64> {
+            tools
+                .iter()
+                .find(|t| t.number == tool)
+                .map(|t| t.diameter_mm)
+        };
+        let mut board_hits = 0usize;
+        let mut breakout_hits = 0usize;
+        let mut tooling_hits = 0usize;
+        for hit in &hits {
+            let Some(d) = diameter_mm(hit.tool) else {
+                continue;
+            };
+            if (d - PANEL_MOUSE_BITE_DIAMETER_MM).abs() < 0.05 {
+                breakout_hits += 1;
+            } else if (d - PANEL_TOOLING_DIAMETER_MM).abs() < 0.05 {
+                tooling_hits += 1;
+            } else {
+                board_hits += 1;
+            }
+        }
+        Ok((board_hits, breakout_hits, tooling_hits))
+    }
+
     #[test]
     fn panel_two_by_two_sample_board_drill_and_placement() -> Result<(), String> {
         let p = sample_board_with_two_by_two_panel()?;
-        let hit_count = |files: &BTreeMap<String, String>| -> usize {
-            ["pcb-Plated.drl", "pcb-NPTH.drl"]
-                .iter()
-                .filter_map(|name| files.get(*name))
-                .flat_map(|text| text.lines())
-                .filter(|line| line.starts_with('X'))
-                .count()
-        };
-        let single_hits = hit_count(&gerber_files(&p)?);
+        let single = gerber_files(&p)?;
+        let single_plated = excellon_hit_count(
+            single
+                .get("pcb-Plated.drl")
+                .ok_or("single board plated drill missing")?,
+        )?;
+        let single_npth = excellon_hit_count(
+            single
+                .get("pcb-NPTH.drl")
+                .ok_or("single board unplated drill missing")?,
+        )?;
         let files = panel_fabrication_files(&p)?;
         assert!(
             !files.contains_key("pcb-Drill.drl"),
@@ -16771,17 +17024,36 @@ mod tests {
             drill.contains("MechanicalDrill,Tooling"),
             "tooling holes must carry the tooling aperture function"
         );
-        let panel_hits = hit_count(&files);
+        let panel_plated = excellon_hit_count(
+            files
+                .get("pcb-Plated.drl")
+                .ok_or("panel plated drill missing")?,
+        )?;
+        assert_eq!(
+            panel_plated,
+            single_plated * 4,
+            "panel plated hits are four copies of the board drills"
+        );
+        let (panel_board_npth, breakout_hits, tooling_hits) = classify_npth_hits(drill)?;
+        assert_eq!(
+            panel_board_npth,
+            single_npth * 4,
+            "panel repeats each board unplated hit on every copy"
+        );
         assert!(
-            panel_hits > single_hits * 4,
-            "panel drill must repeat every board hit on each copy plus mechanical holes"
+            breakout_hits > 0 && tooling_hits > 0,
+            "breakaway and tooling holes sit outside the four board copies"
         );
         let placement = panel_placement_text(&p)?;
-        for reference in ["J1_1", "R1_2", "D1_3", "J1_4"] {
-            assert!(
-                placement.contains(reference),
-                "placement must suffix {reference}"
-            );
+        for reference in ["J1", "R1", "D1"] {
+            for suffix in 1u8..=4 {
+                let line_ref = format!("{reference}_{suffix}");
+                let count = placement.matches(&line_ref).count();
+                assert_eq!(
+                    count, 1,
+                    "placement lists {line_ref} exactly once among four copies"
+                );
+            }
         }
         assert!(
             !placement.contains("FID"),
@@ -17550,6 +17822,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             ..Default::default()
         });
         project.board.via_covering_default = default;
@@ -17662,6 +17935,7 @@ mod tests {
         p.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             ..Default::default()
         });
         let ring = |x0: f64, y0: f64, x1: f64, y1: f64| {

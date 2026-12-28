@@ -69,9 +69,19 @@ fn a_newcomer_records_the_finish_and_thickness_of_the_board() -> Result<(), Stri
     app.notes_thick = 1.2;
     app.notes_er = 4.2;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Set thickness")?;
+    tap_named_holding(
+        &ctx,
+        &mut app,
+        "Button Apply thickness",
+        egui::Modifiers::NONE,
+    )?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Set substrate")?;
+    tap_named_holding(
+        &ctx,
+        &mut app,
+        "Button Apply substrate",
+        egui::Modifiers::NONE,
+    )?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         (app.project.board.thickness - 1.2).abs() < 1e-9
@@ -141,7 +151,7 @@ fn a_newcomer_records_a_multilayer_board_stackup() -> Result<(), String> {
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.stack_edit = Some(("L2".into(), "copper".into(), 0.05));
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Apply")?;
+    tap_named_holding(&ctx, &mut app, "Button Apply layer", egui::Modifiers::NONE)?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let l2 = app
         .project
@@ -463,10 +473,10 @@ fn a_newcomer_cuts_a_round_hole_in_the_board() -> Result<(), String> {
         .board
         .cutouts
         .iter()
-        .find(|h| (h.center.x - 25.0).abs() < 1e-9 && (h.center.y - 20.0).abs() < 1e-9)
+        .find(|h| h.center().distance(pcbcraft_geom::Point::new(25.0, 20.0)) < 1e-9)
         .ok_or("the hole should sit exactly where it was placed")?;
     assert!(
-        (hole.radius - 1.5).abs() < 1e-9,
+        hole.as_circle().is_some_and(|c| (c.1 - 1.5).abs() < 1e-9),
         "the hole should be exactly the size that was typed"
     );
     Ok(())

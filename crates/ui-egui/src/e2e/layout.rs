@@ -10,6 +10,9 @@
 //! - crates/ui-egui/src/e2e/support.rs
 use super::super::*;
 use super::support::*;
+use crate::file_dialogs::Mode;
+use crate::preferences;
+use crate::project_settings;
 
 #[test]
 fn a_newcomer_copies_a_part_with_one_click() -> Result<(), String> {
@@ -254,23 +257,25 @@ fn a_newcomer_lengthens_a_wire_to_match_its_partner() -> Result<(), String> {
     Ok(())
 }
 
-/// One frame at an explicit window size (`support::frame` is fixed at 1440 by 940).
-fn frame_sized(
-    ctx: &egui::Context,
-    app: &mut App,
-    size: Vec2,
-    events: Vec<egui::Event>,
-) -> egui::FullOutput {
-    let mut output = ctx.run_ui(
-        egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)),
-            events,
-            ..Default::default()
-        },
-        |ui| app.show(ui),
-    );
-    output.textures_delta.clear();
-    output
+const REFLOW_SIZE: Vec2 = Vec2::new(320.0, 640.0);
+
+fn practice() -> (egui::Context, App) {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let ctx = egui::Context::default();
+    frame_at(&ctx, &mut app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
+    (ctx, app)
+}
+
+/// A few frames at `REFLOW_SIZE` so layout settles before measuring spill.
+fn settled_at(ctx: &egui::Context, app: &mut App) -> egui::FullOutput {
+    let mut out = frame_at(ctx, app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
+    for _ in 0..2 {
+        out = frame_at(ctx, app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
+    }
+    out
 }
 
 /// Words painted this frame that spill past the window's right edge or past
@@ -282,8 +287,7 @@ fn spilled_text(output: &egui::FullOutput, width: f32) -> Vec<String> {
             let rect = text.galley.rect.translate(text.pos.to_vec2());
             let edge = width.min(clipped.clip_rect.max.x);
             if rect.max.x > edge + 1.0 && rect.min.x < width {
-                let words: String = text.galley.text().chars().take(30).collect();
-                spilled.push(format!("\"{words}\" ends at {:.0}", rect.max.x));
+                spilled.push(spill_line(text.galley.text(), rect.max.x));
             }
         }
     }
@@ -292,39 +296,179 @@ fn spilled_text(output: &egui::FullOutput, width: f32) -> Vec<String> {
     spilled
 }
 
-/// Text that spills past a 320 point window today (issue #647 report); none is left. The
-/// walk fails on a new spill and on a listed one that no longer happens, so
-/// the list shrinks as the layout is fixed.
-const KNOWN_REFLOW_DEFECTS: [&str; 0] = [];
+/// One spill as the line the baseline holds. The palette's match summary counts the
+/// engine's commands, so its numbers and its end, which follows them, are left out.
+fn spill_line(text: &str, end: f32) -> String {
+    let summary = text.contains(" commands match");
+    if summary {
+        let words: Vec<&str> = text
+            .split(' ')
+            .map(|w| match w.parse::<usize>() {
+                Ok(_) => "#",
+                Err(_) => w,
+            })
+            .collect();
+        let words: String = words.join(" ").chars().take(30).collect();
+        format!("\"{words}\" spills")
+    } else {
+        let words: String = text.chars().take(30).collect();
+        format!("\"{words}\" ends at {end:.0}")
+    }
+}
 
-#[test]
-fn a_newcomer_zooms_to_four_hundred_percent_and_every_dock_still_fits() -> Result<(), String> {
-    let size = Vec2::new(320.0, 640.0);
-    let mut walked = Vec::new();
-    let mut defects = Vec::new();
+/// Text that spills past a 320 point window today (issue #217 audit). The walk fails on a
+/// new spill and on a listed one that no longer happens, so the list shrinks as layouts are fixed.
+const KNOWN_REFLOW_DEFECTS: &[&str] = &[
+    "Analyze dock: \"Cursors\" ends at 352",
+    "PlotFiles dock: \"Load a folder of plot files to\" ends at 370",
+    "PlotFiles dock: \"Load\" ends at 340",
+    "PlotFiles dock: \"middle-drag: pan · scroll: zoo\" ends at 436",
+    "Shortcuts dialog: \"Load the hovered or selected o\" ends at 433",
+    "Shortcuts dialog: \"Move tool: drop the selection \" ends at 365",
+    "Shortcuts dialog: \"Return to the select tool and \" ends at 402",
+    "Shortcuts dialog: \"Rotate the hovered or selected\" ends at 424",
+    "Shortcuts dialog: \"Route tool: click two pads to \" ends at 357",
+    "Shortcuts dialog: \"Step through copper on the sam\" ends at 381",
+    "Shortcuts dialog: \"Via tool: click to place a via\" ends at 353",
+    "Shortcuts dialog: \"Wire tool: click two pins to c\" ends at 356",
+    "Shortcuts dialog: \"Zoom the view so the whole des\" ends at 345",
+    "Shortcuts dialog: \"Zoom the view to the current s\" ends at 344",
+    "Compare dialog: \"Legend: green tint means added\" ends at 340",
+    "Compare dialog: \"Stop comparing\" ends at 359",
+    "Rules and checks dialog: \"Show\" ends at 346",
+    "Preferences, Appearance: \"Changes apply at once.\" ends at 393",
+    "Preferences, Language and units: \"Changes apply at once.\" ends at 393",
+    "Preferences, Language and units: \"English, Español, Deutsch, Fra\" ends at 424",
+    "Preferences, Keys: \"Changes apply at once.\" ends at 393",
+    "Preferences, Keys: \"View\" ends at 323",
+    "Preferences, Assistant: \"Auto-allow design edits\" ends at 326",
+    "Preferences, Assistant: \"Changes apply at once.\" ends at 378",
+    "Project settings, Board: \"60.0 × 40.0 mm\" ends at 406",
+    "Project settings, Board: \"Rectangle, 4 corners\" ends at 425",
+    "Project settings, Board: \"Title block\" ends at 367",
+    "Project settings, Design rules: \"0.250\" ends at 327",
+    "Project settings, Design rules: \"0.300\" ends at 327",
+    "Project settings, Design rules: \"0.500\" ends at 327",
+    "Project settings, Design rules: \"mm\" ends at 327",
+    "Project settings, Net classes: \"Make one for power or fast sig\" ends at 418",
+    "Project settings, Electrical rules: \"Each cell is what happens when\" ends at 427",
+    "Project settings, Machines: \"A project keeps its own copy o\" ends at 408",
+    "Project settings, Machines: \"Add one from the library. The \" ends at 325",
+];
+
+fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
+    let out = settled_at(ctx, app);
+    spilled_text(&out, REFLOW_SIZE.x)
+        .into_iter()
+        .map(|line| format!("{screen}: {line}"))
+        .collect()
+}
+
+/// Visit every dock page and dialog at 320 points wide; `collect` gathers spill lines.
+fn each_reflow_screen(
+    collect: &mut dyn FnMut(&str, &egui::Context, &mut App),
+) -> Result<(), String> {
     for tab in [
         Tab::Files,
         Tab::Schematic,
         Tab::Pcb,
         Tab::Board3d,
+        Tab::Analyze,
         Tab::Rules,
+        Tab::Checks,
         Tab::Settings,
+        Tab::PlotFiles,
+        Tab::Library,
     ] {
-        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-        let mut app = App::create(shared, Preferences::default(), None, None);
-        app.refresh();
-        app.tool_call("sample_design", json!({}));
+        let (ctx, mut app) = practice();
         app.change_tab(tab);
-        let ctx = egui::Context::default();
-        let mut out = frame_sized(&ctx, &mut app, size, vec![]);
-        for _ in 0..2 {
-            out = frame_sized(&ctx, &mut app, size, vec![]);
-        }
-        walked.push(format!("{tab:?}"));
-        for line in spilled_text(&out, size.x) {
-            defects.push(format!("{tab:?}: {line}"));
-        }
+        collect(&format!("{tab:?} dock"), &ctx, &mut app);
     }
+    let (ctx, mut app) = practice();
+    app.change_tab(Tab::Pcb);
+    app.preferences.aside_lower_tab = 1;
+    collect("Pcb, lower dock page 2", &ctx, &mut app);
+    let (ctx, mut app) = practice();
+    app.home_open = true;
+    collect("Start page", &ctx, &mut app);
+    let (ctx, mut app) = practice();
+    app.about_open = true;
+    collect("About dialog", &ctx, &mut app);
+    let (ctx, mut app) = practice();
+    app.shortcuts_open = true;
+    collect("Shortcuts dialog", &ctx, &mut app);
+    let (ctx, mut app) = practice();
+    app.command_open = true;
+    collect("Command palette", &ctx, &mut app);
+    let (ctx, mut app) = practice();
+    app.renumber_open = true;
+    collect("Renumber dialog", &ctx, &mut app);
+    let (ctx, mut app) = practice();
+    app.compare_open = true;
+    collect("Compare dialog", &ctx, &mut app);
+    let (ctx, mut app) = practice();
+    app.open_rules_dialog();
+    collect("Rules and checks dialog", &ctx, &mut app);
+    for (screen, tab) in [
+        ("Preferences, Appearance", preferences::TAB_APPEARANCE),
+        ("Preferences, Language and units", preferences::TAB_LANGUAGE),
+        ("Preferences, Keys", preferences::TAB_KEYS),
+        ("Preferences, Assistant", preferences::TAB_ASSISTANT),
+    ] {
+        let (ctx, mut app) = practice();
+        app.open_preferences(tab);
+        collect(screen, &ctx, &mut app);
+    }
+    for (screen, tab) in [
+        ("Project settings, Board", project_settings::TAB_BOARD),
+        (
+            "Project settings, Design rules",
+            project_settings::TAB_RULES,
+        ),
+        (
+            "Project settings, Net classes",
+            project_settings::TAB_CLASSES,
+        ),
+        (
+            "Project settings, Electrical rules",
+            project_settings::TAB_ELECTRICAL,
+        ),
+        ("Project settings, Machines", project_settings::TAB_MACHINES),
+        ("Project settings, Title block", project_settings::TAB_TITLE),
+        ("Project settings, Builds", project_settings::TAB_BUILDS),
+    ] {
+        let (ctx, mut app) = practice();
+        app.open_project_settings(tab);
+        collect(screen, &ctx, &mut app);
+    }
+    for (screen, mode) in [
+        ("Export dialog", Mode::Export),
+        ("Import dialog", Mode::Import),
+        ("Save as dialog", Mode::SaveAs),
+    ] {
+        let (ctx, mut app) = practice();
+        app.open_dialog(mode, None, None, vec![]);
+        collect(screen, &ctx, &mut app);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_keeps_the_reflow_baseline_when_commands_are_added() {
+    let now = spill_line("539 of 538 commands match; click one", 479.0);
+    let later = spill_line("1201 of 1200 commands match; click one", 488.0);
+    assert_eq!(now, later);
+    assert_eq!(spill_line("Load", 340.0), "\"Load\" ends at 340");
+}
+
+#[test]
+fn a_newcomer_zooms_to_four_hundred_percent_and_every_dock_still_fits() -> Result<(), String> {
+    let mut walked = Vec::new();
+    let mut defects = Vec::new();
+    each_reflow_screen(&mut |screen, ctx, app| {
+        walked.push(screen.to_owned());
+        defects.extend(spill_at(screen, ctx, app));
+    })?;
     let (new, fixed): (Vec<&String>, Vec<&str>) = (
         defects
             .iter()
@@ -340,6 +484,72 @@ fn a_newcomer_zooms_to_four_hundred_percent_and_every_dock_still_fits() -> Resul
         new.is_empty() && fixed.is_empty(),
         "walked {walked:?}; new spills: {new:?}; fixed, so delete from KNOWN_REFLOW_DEFECTS: {fixed:?}"
     );
+    Ok(())
+}
+
+/// After zooming in on a wide window, narrowing to 320 points refits the sample
+/// schematic so value labels such as the green LED stay inside the view.
+#[test]
+fn a_newcomer_narrows_the_window_and_still_sees_the_whole_sample_schematic() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.preferences.reduced_motion = true;
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Schematic);
+    let ctx = egui::Context::default();
+    let wide = Vec2::new(1280.0, 800.0);
+    for _ in 0..3 {
+        frame_at(&ctx, &mut app, wide, vec![], egui::Modifiers::NONE);
+    }
+    let zoom_before = app.schematic.zoom;
+    let at = app.canvas_rect.center();
+    for _ in 0..12 {
+        frame_at(
+            &ctx,
+            &mut app,
+            wide,
+            vec![
+                egui::Event::PointerMoved(at),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, 80.0),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            egui::Modifiers::NONE,
+        );
+    }
+    assert!(
+        app.schematic.zoom > zoom_before * 1.8,
+        "scrolling over the canvas zooms in before the window narrows: {} to {}",
+        zoom_before,
+        app.schematic.zoom
+    );
+    let narrow = Vec2::new(320.0, 640.0);
+    let mut out = frame_at(&ctx, &mut app, narrow, vec![], egui::Modifiers::NONE);
+    for _ in 0..2 {
+        out = frame_at(&ctx, &mut app, narrow, vec![], egui::Modifiers::NONE);
+    }
+    let spills = spilled_text(&out, narrow.x);
+    assert!(
+        spills.is_empty(),
+        "the fitted schematic keeps labels inside a 320 point window: {spills:?}"
+    );
+    let rect = app.canvas_rect;
+    assert!(
+        rect.width() > 40.0 && rect.height() > 40.0,
+        "the schematic canvas has a drawable area at this width"
+    );
+    for c in &app.sheet_view().components {
+        let spot = app.schematic.screen(c.position, rect);
+        assert!(
+            rect.contains(spot),
+            "part {} stays inside the canvas after the window narrows",
+            c.reference
+        );
+    }
     Ok(())
 }
 
@@ -373,9 +583,10 @@ fn a_newcomer_reads_every_start_tile_on_one_line_at_any_window_size() -> Result<
             app.home_open = true;
             let ctx = egui::Context::default();
             ctx.set_pixels_per_point(scale);
-            let mut out = frame_sized(&ctx, &mut app, Vec2::new(w, h), vec![]);
+            let size = Vec2::new(w, h);
+            let mut out = frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
             for _ in 0..3 {
-                out = frame_sized(&ctx, &mut app, Vec2::new(w, h), vec![]);
+                out = frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
             }
             let at = format!("{px_w}x{px_h} at {scale}x");
             let rects: Vec<Rect> = ctx
@@ -571,6 +782,292 @@ fn a_newcomer_lets_the_app_arrange_the_unlocked_parts() -> Result<(), String> {
         places(&app),
         before,
         "undo puts every part back where it was"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_latin_net_name_inside_a_pseudo_rtl_sentence_stays_in_order() -> Result<(), String> {
+    use crate::mixed_line;
+    use pcbcraft_text::{Catalog, FIXTURE_RTL_TAG, activate};
+    use std::sync::Arc;
+
+    let catalog = Arc::new(Catalog::for_language(FIXTURE_RTL_TAG));
+    activate(&catalog);
+    let ctx = egui::Context::default();
+    theme::apply(&ctx, &theme::Tokens::DARK);
+    crate::fonts::install(&ctx);
+    let mut pieces = Vec::new();
+    for _ in 0..2 {
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(640.0, 120.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                mixed_line::show_styled(
+                    ui,
+                    &catalog,
+                    "mixed_line.net_sentence",
+                    &[("name", "SCL_NET_1")],
+                    |text| egui::RichText::new(text),
+                );
+            },
+        );
+        out.textures_delta.clear();
+        for shape in &out.shapes {
+            if let egui::Shape::Text(t) = &shape.shape {
+                pieces.push((t.pos.x, t.galley.text().to_owned()));
+            }
+        }
+        pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if pieces.iter().any(|(_, text)| text == "SCL_NET_1") {
+            break;
+        }
+        pieces.clear();
+    }
+    let net = pieces
+        .iter()
+        .find(|(_, text)| *text == "SCL_NET_1")
+        .map(|(_, text)| text.as_str())
+        .ok_or("the net name should appear as its own label")?;
+    assert_eq!(net, "SCL_NET_1", "Latin characters stay in order");
+    assert!(
+        pieces.first().is_some_and(|(_, t)| t.contains("teN")),
+        "pseudo RTL text anchors on the left while the sentence reads right to left: {pieces:?}"
+    );
+    Ok(())
+}
+
+fn layout_key(ctx: &egui::Context, app: &mut App, key: egui::Key) {
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        egui::Modifiers::NONE,
+    );
+}
+
+fn walk_keyboard_cursor_to(
+    ctx: &egui::Context,
+    app: &mut App,
+    target: Point,
+    limit: usize,
+) -> Result<(), String> {
+    for _ in 0..limit {
+        let at = app
+            .key_cursor
+            .ok_or("the keyboard cursor should be on for walking")?;
+        if (at.x - target.x).abs() < 0.01 && (at.y - target.y).abs() < 0.01 {
+            return Ok(());
+        }
+        if at.x + 0.25 < target.x {
+            layout_key(ctx, app, egui::Key::ArrowRight);
+        } else if at.x > target.x + 0.25 {
+            layout_key(ctx, app, egui::Key::ArrowLeft);
+        } else if at.y + 0.25 < target.y {
+            layout_key(ctx, app, egui::Key::ArrowUp);
+        } else if at.y > target.y + 0.25 {
+            layout_key(ctx, app, egui::Key::ArrowDown);
+        } else {
+            return Err(format!(
+                "the cursor stopped one step from the target: {:?} wanted {:?}",
+                at, target
+            ));
+        }
+    }
+    Err(format!(
+        "the keyboard cursor did not reach {:?} after {limit} steps",
+        target
+    ))
+}
+
+#[test]
+fn a_newcomer_routes_a_track_with_the_keyboard_only() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Pcb);
+    let from = app
+        .project
+        .footprint(10)
+        .and_then(|f| f.pad_position("1"))
+        .ok_or("the sample should have footprint 10 pad 1")?;
+    let to = app
+        .project
+        .footprint(11)
+        .and_then(|f| f.pad_position("1"))
+        .ok_or("the sample should have footprint 11 pad 1")?;
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let before = app.project.board.tracks.len();
+    layout_key(&ctx, &mut app, egui::Key::K);
+    assert!(
+        app.key_cursor.is_some(),
+        "K should turn the keyboard cursor on"
+    );
+    walk_keyboard_cursor_to(&ctx, &mut app, from, 120)?;
+    layout_key(&ctx, &mut app, egui::Key::Enter);
+    assert!(
+        matches!(
+            &app.tool,
+            Tool::Route(Some(route_drag::RouteEnd::Pad(10, pad))) if pad == "1"
+        ),
+        "Enter on the first pad should start a route: {:?}",
+        app.tool
+    );
+    walk_keyboard_cursor_to(&ctx, &mut app, to, 120)?;
+    layout_key(&ctx, &mut app, egui::Key::Enter);
+    assert!(
+        app.project.board.tracks.len() > before,
+        "Enter on the second pad should finish a track: {}",
+        app.message
+    );
+    assert!(
+        matches!(app.tool, Tool::Select),
+        "a finished route returns to Select: {:?}",
+        app.tool
+    );
+    assert!(
+        app.tool_call("undo", json!({})),
+        "the finished route should undo in one step: {}",
+        app.message
+    );
+    assert_eq!(
+        app.project.board.tracks.len(),
+        before,
+        "undo removes the keyboard route"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_nudges_a_part_with_the_arrow_keys() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Pcb);
+    app.select(Some(10));
+    let before = app
+        .project
+        .footprint(10)
+        .map(|f| f.position)
+        .ok_or("footprint 10 should exist")?;
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        app.key_cursor.is_none(),
+        "the keyboard cursor should stay off for nudging"
+    );
+    layout_key(&ctx, &mut app, egui::Key::ArrowRight);
+    let after = app
+        .project
+        .footprint(10)
+        .map(|f| f.position)
+        .ok_or("footprint 10 should exist")?;
+    assert!(
+        (after.x - before.x - 0.5).abs() < 0.01,
+        "one ArrowRight should move one grid step: {:?} -> {:?}",
+        before,
+        after
+    );
+    assert!(
+        app.tool_call("undo", json!({})),
+        "one undo should be available: {}",
+        app.message
+    );
+    let back = app
+        .project
+        .footprint(10)
+        .map(|f| f.position)
+        .ok_or("footprint 10 should exist")?;
+    assert!(
+        (back.x - before.x).abs() < 0.01 && (back.y - before.y).abs() < 0.01,
+        "undo should restore the old place: {:?} -> {:?} -> {:?}",
+        before,
+        after,
+        back
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_nudges_a_part_after_clicking_the_board_with_two_arrows() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Pcb);
+    app.select(Some(10));
+    let before = app
+        .project
+        .footprint(10)
+        .map(|f| f.position)
+        .ok_or("footprint 10 should exist")?;
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    // A click on empty board lets go of the selection, so the click that gives
+    // the board the keyboard lands on the part.
+    let on_part = app.pcb.screen(before, app.canvas_rect);
+    tap_at(&ctx, &mut app, on_part)?;
+    assert_eq!(
+        app.selected,
+        Some(10),
+        "the click keeps the part selected: {}",
+        app.message
+    );
+    layout_key(&ctx, &mut app, egui::Key::ArrowRight);
+    layout_key(&ctx, &mut app, egui::Key::ArrowRight);
+    let after = app
+        .project
+        .footprint(10)
+        .map(|f| f.position)
+        .ok_or("footprint 10 should exist")?;
+    assert!(
+        (after.x - before.x - 1.0).abs() < 0.01,
+        "two ArrowRight presses after focusing the board should move two grid steps: {:?} -> {:?}",
+        before,
+        after
+    );
+    let turned = |app: &App| app.project.footprint(10).map(|f| f.rotation);
+    let upright = turned(&app);
+    layout_key(&ctx, &mut app, egui::Key::R);
+    assert!(
+        turned(&app) != upright,
+        "other shortcuts still work while the board holds the keyboard: {}",
+        app.message
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Copy],
+        egui::Modifiers::NONE,
+    );
+    assert!(
+        app.edit.clip.is_some(),
+        "copy still works while the board holds the keyboard: {}",
+        app.message
+    );
+    // With a route being drawn, the arrows leave the part where it is.
+    app.tool = Tool::Route(None);
+    let held = app.project.footprint(10).map(|f| f.position);
+    layout_key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert_eq!(
+        app.project.footprint(10).map(|f| f.position),
+        held,
+        "arrows must not move a part while routing"
     );
     Ok(())
 }
