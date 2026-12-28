@@ -285,6 +285,7 @@ pub fn bench_render(
             ss: 2,
             mask: raster::MASK_SRGB,
             silk: raster::SILK_SRGB,
+            show_mask: true,
         },
         raster::ViewOutline {
             band: outline.band.as_ref(),
@@ -464,6 +465,7 @@ impl View3d {
             ss: 1,
             mask: raster::MASK_SRGB,
             silk: raster::SILK_SRGB,
+            show_mask: self.show_mask,
         };
         Some(raster::render(
             mesh,
@@ -819,6 +821,7 @@ fn picture_look(ctx: &egui::Context, env: &Env<'_>) -> raster::Look {
         ss: 1,
         mask: project_colour(env.project, "mask_colour", raster::MASK_SRGB),
         silk: project_colour(env.project, "silk_colour", raster::SILK_SRGB),
+        show_mask: true,
     }
 }
 
@@ -833,6 +836,7 @@ fn render_picture_image(
     let (_, mesh) = view.mesh.as_ref()?;
     let mut look = picture_look(ctx, env);
     look.ss = ss.max(1);
+    look.show_mask = view.show_mask;
     let top_rings = if outline.shadow {
         view.outline_rings.as_slice()
     } else {
@@ -1500,6 +1504,7 @@ mod tests {
                 ss,
                 mask: raster::MASK_SRGB,
                 silk: raster::SILK_SRGB,
+                show_mask: true,
             };
             let mut best = f64::MAX;
             for _ in 0..12 {

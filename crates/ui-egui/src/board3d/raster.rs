@@ -33,6 +33,8 @@ pub(super) struct Look {
     pub mask: [u8; 3],
     /// Silkscreen ink colour, sRGB 0..255.
     pub silk: [u8; 3],
+    /// When false, upward board slab faces use FR4 instead of solder mask tint.
+    pub show_mask: bool,
 }
 
 /// Default solder mask: a deep green.
@@ -233,7 +235,7 @@ fn surface(
             rough: 0.22,
         },
         PartKind::Board => {
-            if up_facing {
+            if up_facing && look.show_mask {
                 plastic(mats.mask, 0.7)
             } else {
                 plastic(mats.fr4, 0.96)
@@ -1141,6 +1143,7 @@ mod mark_tests {
                     ss: 1,
                     mask: MASK_SRGB,
                     silk: SILK_SRGB,
+                    show_mask: true,
                 },
                 ViewOutline {
                     band: view.outline_band.as_ref(),
@@ -1208,6 +1211,7 @@ mod mark_tests {
             ss: 1,
             mask: MASK_SRGB,
             silk: SILK_SRGB,
+            show_mask: true,
         };
         let full = render(
             mesh,

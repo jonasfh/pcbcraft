@@ -1001,6 +1001,16 @@ fn board3d_env<'a>(app: &'a App) -> crate::board3d::Env<'a> {
     }
 }
 
+/// Sum of per-channel distances from an sRGB triplet after tone mapping.
+fn colour_distance(p: egui::Color32, rgb: [u8; 3]) -> u32 {
+    let [r, g, b, _] = p.to_array();
+    u32::from(r.abs_diff(rgb[0])) + u32::from(g.abs_diff(rgb[1])) + u32::from(b.abs_diff(rgb[2]))
+}
+
+/// Default soldermask and FR4 colours from the 3D raster (`board3d/raster.rs`).
+const DEFAULT_MASK_SRGB: [u8; 3] = [23, 86, 52];
+const FR4_BOARD_SRGB: [u8; 3] = [186, 158, 102];
+
 fn count_edge_band_pixels(picture: &egui::ColorImage, edge: [u8; 3]) -> usize {
     picture
         .pixels
@@ -1346,6 +1356,23 @@ fn a_newcomer_toggles_silk_copper_and_mask_in_3d() -> Result<(), String> {
             app.view3d.mesh_includes_layer(kind),
             "the practice board should show {label} before it is toggled"
         );
+        if *label == "Mask" {
+            super::support::tap_segment(&ctx, &mut app, "3D view", 0.0, f32::INFINITY, 1, 4)?;
+            for _ in 0..3 {
+                frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            }
+            let env = board3d_env(&app);
+            let picture = app
+                .view3d
+                .themed_picture(&ctx, &env, [400, 400], false, false)
+                .ok_or("the board should paint from the Top preset")?;
+            let centre = 200 * 400 + 200;
+            let top = picture.pixels[centre];
+            assert!(
+                colour_distance(top, DEFAULT_MASK_SRGB) < colour_distance(top, FR4_BOARD_SRGB),
+                "with Mask on the bare board top should read solder mask, not FR4"
+            );
+        }
         let before = [
             app.view3d.show_silk,
             app.view3d.show_copper,
@@ -1369,6 +1396,22 @@ fn a_newcomer_toggles_silk_copper_and_mask_in_3d() -> Result<(), String> {
             after,
             "the rebuilt mesh {label} visibility matches the checkbox"
         );
+        if *label == "Mask" && !after {
+            for _ in 0..3 {
+                frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            }
+            let env = board3d_env(&app);
+            let picture = app
+                .view3d
+                .themed_picture(&ctx, &env, [400, 400], false, false)
+                .ok_or("the board should repaint after Mask is turned off")?;
+            let centre = 200 * 400 + 200;
+            let top = picture.pixels[centre];
+            assert!(
+                colour_distance(top, FR4_BOARD_SRGB) < colour_distance(top, DEFAULT_MASK_SRGB),
+                "with Mask off the bare board top should read FR4, not solder mask"
+            );
+        }
     }
     Ok(())
 }
