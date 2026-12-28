@@ -274,8 +274,8 @@ pub fn commands() -> Vec<CommandSpec> {
             "project.import",
             "Replace the open design from an interchange board or schematic file on disk in one undo step",
             schema(
-                json!({"format":{"type":"string","enum":["board","schematic"]},"path":{"type":"string","minLength":1,"maxLength":4096}}),
-                &["format", "path"],
+                json!({"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB, in place of reading path"},"format":{"type":"string","enum":["board","schematic"]},"path":{"type":"string","minLength":1,"maxLength":4096}}),
+                &["format"],
             ),
         ),
         (
@@ -953,8 +953,8 @@ pub fn commands() -> Vec<CommandSpec> {
             "dxf.import",
             "Import a DXF drawing from disk as board graphics (lines, arcs, circles, polylines and text); with use_outline a closed Edge polyline also traces the board outline and the whole drawing shifts to the first quadrant",
             schema(
-                json!({"path":{"type":"string","minLength":1,"maxLength":1024},"use_outline":{"type":"boolean"}}),
-                &["path"],
+                json!({"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB, in place of reading path"},"path":{"type":"string","minLength":1,"maxLength":1024},"use_outline":{"type":"boolean"}}),
+                &[],
             ),
         ),
         (
@@ -987,8 +987,8 @@ pub fn commands() -> Vec<CommandSpec> {
             "svg.import",
             "Import an SVG drawing from disk as board graphics (lines, polylines, polygons, rectangles, circles, simple paths and text, in millimetres with the page flipping y up); with use_outline a closed polygon also traces the board outline and the whole drawing shifts to the first quadrant",
             schema(
-                json!({"path":{"type":"string","minLength":1,"maxLength":1024},"use_outline":{"type":"boolean"}}),
-                &["path"],
+                json!({"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB, in place of reading path"},"path":{"type":"string","minLength":1,"maxLength":1024},"use_outline":{"type":"boolean"}}),
+                &[],
             ),
         ),
         (
@@ -1178,8 +1178,8 @@ pub fn commands() -> Vec<CommandSpec> {
             "schematic.import_sheet",
             "Import a sheet file from disk as a new schematic page: components built from the built-in symbol templates with their positions, rotations and properties, and hierarchy ports that join existing nets by name",
             schema(
-                json!({"path":{"type":"string","minLength":1,"maxLength":1024},"name":{"type":"string","minLength":1,"maxLength":128}}),
-                &["path"],
+                json!({"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB, in place of reading path"},"path":{"type":"string","minLength":1,"maxLength":1024},"name":{"type":"string","minLength":1,"maxLength":128}}),
+                &[],
             ),
         ),
         (
@@ -1607,10 +1607,10 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "symbol.refresh",
-            "Re-read a symbol from its library file and refresh every placed component that carries it, in one undo step, so symbol artwork and pin geometry edits propagate; components whose pin numbers or units no longer match are skipped and reported",
+            "Re-read a symbol from its library file and refresh every placed component that carries it, in one undo step, so symbol artwork and pin geometry edits propagate; components whose pin numbers or units no longer match are skipped and reported; give a project library name instead of a path to apply the edited project copy",
             schema(
-                json!({"path":{"type":"string","description":"symbol library file, nickname paths allowed"},"symbol":{"type":"string","description":"symbol name inside that file"}}),
-                &["path", "symbol"],
+                json!({"path":{"type":"string","description":"symbol library file, nickname paths allowed"},"symbol":{"type":"string","description":"symbol name inside that file"},"name":{"type":"string","description":"project library symbol name; give this alone, not path and symbol"}}),
+                &[] as &[&str],
             ),
         ),
         (
@@ -2510,7 +2510,8 @@ pub fn commands() -> Vec<CommandSpec> {
             schema(
                 json!({
                     "id":{"type":"string","minLength":1,"maxLength":64,"description":"built-in or library profile id"},
-                    "path":{"type":"string","minLength":1,"maxLength":4096,"description":"path to profile TOML"}
+                    "path":{"type":"string","minLength":1,"maxLength":4096,"description":"path to profile TOML"},
+                    "text":{"type":"string","minLength":1,"description":"profile TOML as text"}
                 }),
                 &[],
             ),
@@ -2522,6 +2523,7 @@ pub fn commands() -> Vec<CommandSpec> {
                 json!({
                     "id":{"type":"string","minLength":1,"maxLength":64,"description":"built-in profile id"},
                     "path":{"type":"string","minLength":1,"maxLength":4096,"description":"path to profile TOML"},
+                    "text":{"type":"string","minLength":1,"description":"profile TOML as text"},
                     "nets_override":{"type":"array","items":{"type":"string","minLength":1,"maxLength":128},"maxItems":128,"description":"only assign nets in this list"},
                     "dry_run":{"type":"boolean","default":false}
                 }),
@@ -2672,6 +2674,22 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
+            "laser_job.package",
+            "Build the fiber laser package of a laser_galvo machine: copper removal, drills, outline and stencil setups in run order, test grids and notes. Writes the files into a directory, or returns them",
+            schema(
+                json!({
+                    "profile_id":{"type":"string","minLength":1,"maxLength":64},
+                    "isolation_width_mm":{"type":"number","minimum":0.01,"maximum":2.0},
+                    "clearing":{"type":"string","enum":["full","isolation"]},
+                    "copper_oz":{"type":"number","minimum":0.25,"maximum":6.0},
+                    "stencil_reduction_pct":{"type":"number","minimum":0,"maximum":50},
+                    "order":{"type":"array","items":{"type":"string","enum":pcbcraft_io::FIBER_LASER_STEPS.to_vec()},"maxItems":9},
+                    "directory":{"type":"string","minLength":1,"maxLength":4096}
+                }),
+                &["profile_id"],
+            ),
+        ),
+        (
             "laser_job.export",
             "Export a galvo laser job as millimetre SVG or LaserCraft JSON using a laser_galvo profile",
             schema(
@@ -2796,8 +2814,8 @@ pub fn commands() -> Vec<CommandSpec> {
             "machine.import",
             "Read a machine profile TOML file from disk and upsert it on the design by profile id",
             schema(
-                json!({"path":{"type":"string","minLength":1,"maxLength":4096}}),
-                &["path"],
+                json!({"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB, in place of reading path"},"path":{"type":"string","minLength":1,"maxLength":4096}}),
+                &[],
             ),
         ),
         (
@@ -3613,7 +3631,7 @@ impl Session {
     }
     fn checks_with(&self, (drc, airwires): (Vec<Value>, Vec<pcbcraft_rules::Airwire>)) -> Value {
         let compliance = pcbcraft_rules::compliance_check(&self.project);
-        json!({"revision":self.revision,"erc":pcbcraft_rules::erc(&self.project),"drc":drc,"peripheral":pcbcraft_rules::peripheral(&self.project),"compliance":compliance,"airwires":airwires,"scope":"Initial checks: pin assignment (suppressed for pins flagged no-connect), net population, pin-type connection matrix conflicts and undriven inputs on each net, power inputs driven from a power output, power symbol or connector, decoupling capacitors on IC power nets with pad-centre distance when the IC is placed, open-drain pull-ups to a driven power rail, labels with no wires or pins, companion-part intent checks along schematic net paths (series resistors, pull-ups, termination, protection and decoupling), capsule tracks sampled along their curve when curved, board outline edge (traced polygon or rectangle) and circular cutout clearance. Copper clearance uses the strictest of the board default and the clearance of the net classes on either side. A clearance rule set between two named nets can demand a stricter gap. Tracks on classified nets are checked against the class minimum and maximum width when set, and against the class maximum stub length on each copper layer when set. Noncircular pads use sampled convex outlines with conservative chord-error clearance and inscribed connectivity bounds. Plated pads bridge the same physical pad between F.Cu/B.Cu; traces wholly inside circular/oval drills do not contact copper. Part courtyards that overlap on the same side, and board text or drawn silk that covers or sits close to a pad opening, are reported with text sizes estimated. Drills that touch or overlap each other are an error. When fabrication rules are recorded on the board, track width, drill size, annular ring, copper-to-routed-edge spacing, unlike-net spacing, aspect ratio, and drawn silk text height are compared to those limits, and copper pour neck widths thinner than the minimum track are reported. Conservative false findings remain possible. Drawn cut and perforation figures are checked against via copper and pad outlines, mask figures against exposed pad openings, and cut, perforation and mask figures against the board edge. Each check code can be re-levelled to warning or silenced entirely through project severity overrides. Pin-type rules, hole-to-hole spacing against a fab table, mask dams, and hierarchy are not fully checked."})
+        json!({"revision":self.revision,"erc":pcbcraft_rules::erc(&self.project),"drc":drc,"peripheral":pcbcraft_rules::peripheral(&self.project),"compliance":compliance,"airwires":airwires,"scope":"Initial checks: pin assignment (suppressed for pins flagged no-connect), net population, pin-type connection matrix conflicts and undriven inputs on each net, power inputs driven from a power output, power symbol or connector, decoupling capacitors on IC power nets with pad-centre distance when the IC is placed, open-drain pull-ups to a driven power rail, labels with no wires or pins, companion-part intent checks along schematic net paths (series resistors, pull-ups, termination, protection and decoupling), capsule tracks sampled along their curve when curved, board outline edge (traced polygon or rectangle), board cutout clearance to the outline, and copper overlapping board cutouts (any closed shape). Copper clearance uses the strictest of the board default and the clearance of the net classes on either side. A clearance rule set between two named nets can demand a stricter gap. Tracks on classified nets are checked against the class minimum and maximum width when set, and against the class maximum stub length on each copper layer when set. Noncircular pads use sampled convex outlines with conservative chord-error clearance and inscribed connectivity bounds. Plated pads bridge the same physical pad between F.Cu/B.Cu; traces wholly inside circular/oval drills do not contact copper. Part courtyards that overlap on the same side, and board text or drawn silk that covers or sits close to a pad opening, are reported with text sizes estimated. Drills that touch or overlap each other are an error. When fabrication rules are recorded on the board, track width, drill size, annular ring, copper-to-routed-edge spacing, unlike-net spacing, aspect ratio, and drawn silk text height are compared to those limits, and copper pour neck widths thinner than the minimum track are reported. Conservative false findings remain possible. Drawn cut and perforation figures are checked against via copper and pad outlines, mask figures against exposed pad openings, and cut, perforation and mask figures against the board edge. Each check code can be re-levelled to warning or silenced entirely through project severity overrides. Pin-type rules, hole-to-hole spacing against a fab table, mask dams, and hierarchy are not fully checked."})
     }
     pub fn sample() -> Result<Self, Error> {
         let mut s = Self::default();
@@ -3679,6 +3697,24 @@ impl Session {
         s.redo.clear();
         s.project.auto_sync = true;
         Ok(s)
+    }
+}
+
+/// The contents of a file to import: the text given, else the file at `path`.
+///
+/// Why: a browser has no path to hand over, so it sends the chosen file's text; `path`
+/// then only names the file and nothing is read from disk.
+///
+/// # Rules
+/// - Given text holds at most 8 MiB.
+///
+/// # Dependencies
+/// - crates/io/src/lib.rs (`read_text`, `MAX_FILE_BYTES`)
+fn import_source(path: &str, text: Option<String>) -> Result<String, Error> {
+    match text {
+        Some(text) if text.len() as u64 <= pcbcraft_io::MAX_FILE_BYTES => Ok(text),
+        Some(_) => Err(Error::Invalid("the file exceeds 8 MiB".into())),
+        None => pcbcraft_io::read_text(std::path::Path::new(path)).map_err(Error::Invalid),
     }
 }
 
@@ -4089,24 +4125,22 @@ fn render_kind(
             .into_bytes(),
         )),
         "laser_job" => {
-            let profile = pcbcraft_io::laser_galvo_profile_for_export(p, "commarker-b6-mopa")
+            let id = p
+                .machine_profiles
+                .iter()
+                .find(|m| m.kind == "laser_galvo")
+                .map_or("commarker-b6-mopa", |m| m.id.as_str());
+            let machine = pcbcraft_io::resolve_machine_profile(&p.machine_profiles, &[], id)
                 .map_err(Error::Invalid)?;
-            let mut operations = std::collections::BTreeSet::new();
-            for id in pcbcraft_doc::LaserJobSettings::OPERATION_IDS {
-                operations.insert(id.to_string());
+            let package = pcbcraft_io::fiber_laser_package(
+                p,
+                &machine,
+                &pcbcraft_io::FiberLaserOptions::default(),
+            )
+            .map_err(Error::Invalid)?;
+            for (name, text) in package.files {
+                out.push((name, text.into_bytes()));
             }
-            let options = pcbcraft_io::LaserJobExportOptions {
-                side: pcbcraft_doc::Layer::Front,
-                operations,
-                mirror_axis: pcbcraft_io::MirrorAxis::Y,
-                margin_mm: 1.0,
-                isolation_width_mm: 0.05,
-                rubout: true,
-                stencil_reduction_pct: 10.0,
-            };
-            let text =
-                pcbcraft_io::laser_job_svg(p, pcbcraft_doc::Layer::Front, &profile, &options)?;
-            out.push(("laser-job.svg".into(), text.into_bytes()));
         }
         "panel" => {
             for (name, text) in pcbcraft_io::panel_fabrication_files(p)? {
@@ -4661,6 +4695,7 @@ struct BoardClearanceParams {
 /// # Rules
 /// - A locked object (`Project::is_locked`) is refused, never skipped.
 /// - A result outside the valid coordinate range is refused.
+/// - A board cut-out must still pass `Cutout::check` after the move.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs#is_locked
@@ -4739,10 +4774,12 @@ fn translate_object(p: &mut Project, id: Id, dx: f64, dy: f64) -> Result<(), Err
         return Ok(());
     }
     if let Some(c) = p.board.cutouts.iter_mut().find(|c| c.id == id) {
-        if !shift(c.center()).valid() {
-            return Err(Error::Invalid("nudged position is out of range".into()));
-        }
-        c.translate(dx, dy);
+        let mut moved = c.clone();
+        moved.translate(dx, dy);
+        moved
+            .check(p.board.width, p.board.height)
+            .map_err(Error::Invalid)?;
+        *c = moved;
         return Ok(());
     }
     if let Some(d) = p.board.datums.iter_mut().find(|d| d.id == id) {
@@ -4812,8 +4849,12 @@ struct AssignPatternParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RefreshSymbolParams {
-    path: String,
-    symbol: String,
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    symbol: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
 }
 /// Parameters of `footprint.refresh`: reload a footprint onto every matching placed component.
 ///
@@ -5412,8 +5453,35 @@ struct ArchivePathParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProjectImportParams {
+    #[serde(default)]
     path: String,
+    #[serde(default)]
+    text: Option<String>,
     format: String,
+}
+/// Parameters of `laser_job.package`: the fiber laser package of one machine.
+///
+/// # Rules
+/// - Omitted options take `FiberLaserOptions::default`.
+///
+/// # Dependencies
+/// - crates/io/src/fiber_laser.rs
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LaserPackageParams {
+    profile_id: String,
+    #[serde(default)]
+    isolation_width_mm: Option<f64>,
+    #[serde(default)]
+    clearing: Option<String>,
+    #[serde(default)]
+    copper_oz: Option<f64>,
+    #[serde(default)]
+    stencil_reduction_pct: Option<f64>,
+    #[serde(default)]
+    order: Vec<String>,
+    #[serde(default)]
+    directory: Option<String>,
 }
 /// Parameters of `export.laser_job`: export the board as a laser cutting job.
 ///
@@ -6004,11 +6072,6 @@ struct MachineIdParams {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MachinePathParams {
-    path: String,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct MachineExportParams {
     id: String,
     path: String,
@@ -6116,6 +6179,15 @@ struct OutputJobPackageParams {
     #[serde(default)]
     variant: Option<String>,
 }
+/// Parameters of `machine.import`: a profile file on disk, or its text.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MachineImportParams {
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    text: Option<String>,
+}
 /// Parameters of `dxf.import`: read a DXF drawing into board graphics and optionally the board outline.
 ///
 /// # Rules
@@ -6129,7 +6201,10 @@ struct OutputJobPackageParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DxfImportParams {
+    #[serde(default)]
     path: String,
+    #[serde(default)]
+    text: Option<String>,
     #[serde(default)]
     use_outline: bool,
 }
@@ -6160,7 +6235,10 @@ struct EnclosureTransformParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SvgImportParams {
+    #[serde(default)]
     path: String,
+    #[serde(default)]
+    text: Option<String>,
     #[serde(default)]
     use_outline: bool,
 }
@@ -6176,7 +6254,10 @@ struct SvgImportParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ImportSheetParams {
+    #[serde(default)]
     path: String,
+    #[serde(default)]
+    text: Option<String>,
     #[serde(default)]
     name: Option<String>,
 }
@@ -9973,14 +10054,15 @@ pub(crate) fn class_width(p: &Project, net: Id) -> f64 {
 }
 fn class_via_size(p: &Project, net: Id) -> Result<(f64, f64), Error> {
     let class = p.net_class(net);
+    let (default_diameter, default_drill) = p.rivet_via_size().unwrap_or((0.8, 0.4));
     let diameter = class
         .and_then(|c| c.via_diameter)
         .filter(|d| d.is_finite() && *d > 0.0 && *d <= 100.0)
-        .unwrap_or(0.8);
+        .unwrap_or(default_diameter);
     let drill = class
         .and_then(|c| c.via_drill)
         .filter(|d| d.is_finite() && *d >= 0.0)
-        .unwrap_or(0.4);
+        .unwrap_or(default_drill);
     if drill >= diameter {
         return Err(Error::Invalid(
             "via drill must be smaller than its pad".into(),
@@ -10077,6 +10159,7 @@ fn command_never_edits(command: &str) -> bool {
             | "netlist.export"
             | "components.table.export"
             | "laser_job.export"
+            | "laser_job.package"
     ) || machines::writes_folder_only(command)
         || collab::reads_the_design(command)
 }
@@ -12513,7 +12596,8 @@ fn run_command(
         | "datasheet.review"
         | "file.attach"
         | "file.remove"
-        | "laser_job.export" => {
+        | "laser_job.export"
+        | "laser_job.package" => {
             run_command_part_18(config, p, next, command, params, record_revision, mutating)
         }
         "output_job.add"
@@ -12982,18 +13066,26 @@ fn run_command_part_1(
         "project.import" => {
             let a: ProjectImportParams = parse(params)?;
             let path = std::path::Path::new(&a.path);
-            let text = pcbcraft_io::read_text(path).map_err(Error::Invalid)?;
+            let given = a.text.is_some();
+            let text = import_source(&a.path, a.text)?;
             match a.format.as_str() {
                 "schematic" => {
-                    let imported = pcbcraft_io::read_schematic_interchange_path(path, &text)
-                        .map_err(Error::Invalid)?;
+                    // Given text stands alone, so no sub-sheet is read from disk.
+                    let imported = if given {
+                        pcbcraft_io::read_schematic_interchange_text(&text)
+                    } else {
+                        pcbcraft_io::read_schematic_interchange_path(path, &text)
+                    }
+                    .map_err(Error::Invalid)?;
                     let preserved_bytes = 0usize;
                     let summary = pcbcraft_io::import_summary(&imported, preserved_bytes);
                     *p = imported;
                     Ok(summary)
                 }
                 "board" => {
-                    let rules = pcbcraft_io::read_text(&path.with_extension("kicad_pro")).ok();
+                    let rules = (!given)
+                        .then(|| pcbcraft_io::read_text(&path.with_extension("kicad_pro")).ok())
+                        .flatten();
                     let (imported, report) =
                         pcbcraft_io::read_board_interchange_with_rules(&text, rules.as_deref())
                             .map_err(Error::Invalid)?;
@@ -13218,30 +13310,64 @@ fn run_command_part_2(
         }
         "symbol.refresh" => {
             let a: RefreshSymbolParams = parse(params)?;
-            if a.path.is_empty() || a.path.len() > 1024 {
-                return Err(Error::Invalid("path must be 1 to 1024 bytes".into()));
+            let by_name = a.name.as_ref().is_some_and(|n| !n.is_empty());
+            let by_path = a.path.as_ref().is_some_and(|p| !p.is_empty())
+                && a.symbol.as_ref().is_some_and(|s| !s.is_empty());
+            if by_name == by_path {
+                return Err(Error::Invalid(
+                    "give exactly one of a project library name or a library file path and symbol name".into(),
+                ));
             }
-            if a.symbol.is_empty() || a.symbol.len() > 64 {
-                return Err(Error::Invalid("symbol name must be 1 to 64 bytes".into()));
-            }
-            let resolved = resolve_library_path(p, &a.path);
-            let path = std::path::Path::new(&resolved);
-            let definition = library::symbol(path, &a.symbol)?;
-            definition
-                .validate()
-                .map_err(|e| Error::Invalid(e.to_string()))?;
-            if !definition.unsupported.is_empty() {
-                return Err(Error::Invalid(format!(
-                    "unsupported symbol features: {}",
-                    definition.unsupported.join(", ")
-                )));
-            }
-            let library_name = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("library")
-                .to_string();
-            let symbol = a.symbol.clone();
+            let (library_name, definition, symbol) = if by_name {
+                let item = a.name.clone().unwrap_or_default();
+                if item.len() > 128 {
+                    return Err(Error::Invalid("symbol names must be 1 to 128 bytes".into()));
+                }
+                let definition = p
+                    .library
+                    .symbols
+                    .iter()
+                    .find(|s| s.name == item)
+                    .cloned()
+                    .ok_or_else(missing)?;
+                definition
+                    .validate()
+                    .map_err(|e| Error::Invalid(e.to_string()))?;
+                if !definition.unsupported.is_empty() {
+                    return Err(Error::Invalid(format!(
+                        "unsupported symbol features: {}",
+                        definition.unsupported.join(", ")
+                    )));
+                }
+                ("project".to_string(), definition, item)
+            } else {
+                let path = a.path.clone().unwrap_or_default();
+                let symbol = a.symbol.clone().unwrap_or_default();
+                if path.is_empty() || path.len() > 1024 {
+                    return Err(Error::Invalid("path must be 1 to 1024 bytes".into()));
+                }
+                if symbol.is_empty() || symbol.len() > 64 {
+                    return Err(Error::Invalid("symbol name must be 1 to 64 bytes".into()));
+                }
+                let resolved = resolve_library_path(p, &path);
+                let file = std::path::Path::new(&resolved);
+                let definition = library::symbol(file, &symbol)?;
+                definition
+                    .validate()
+                    .map_err(|e| Error::Invalid(e.to_string()))?;
+                if !definition.unsupported.is_empty() {
+                    return Err(Error::Invalid(format!(
+                        "unsupported symbol features: {}",
+                        definition.unsupported.join(", ")
+                    )));
+                }
+                let library_name = file
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("library")
+                    .to_string();
+                (library_name, definition, symbol)
+            };
             let ids: Vec<u64> = p
                 .components
                 .iter()
@@ -15726,8 +15852,7 @@ fn run_command_part_6(
         }
         "dxf.import" => {
             let a: DxfImportParams = parse(params)?;
-            let text =
-                pcbcraft_io::read_text(std::path::Path::new(&a.path)).map_err(Error::Invalid)?;
+            let text = import_source(&a.path, a.text)?;
             let entities = pcbcraft_io::dxf_entities(&text).map_err(Error::Invalid)?;
             if entities.is_empty() {
                 return Err(Error::Invalid(
@@ -16120,8 +16245,7 @@ fn run_command_part_7(
     match command {
         "svg.import" => {
             let a: SvgImportParams = parse(params)?;
-            let text =
-                pcbcraft_io::read_text(std::path::Path::new(&a.path)).map_err(Error::Invalid)?;
+            let text = import_source(&a.path, a.text)?;
             let entities = pcbcraft_io::svg_entities(&text).map_err(Error::Invalid)?;
             if entities.is_empty() {
                 return Err(Error::Invalid(
@@ -17813,8 +17937,7 @@ fn run_command_part_10(
         }
         "schematic.import_sheet" => {
             let a: ImportSheetParams = parse(params)?;
-            let text =
-                pcbcraft_io::read_text(std::path::Path::new(&a.path)).map_err(Error::Invalid)?;
+            let text = import_source(&a.path, a.text)?;
             let file = pcbcraft_io::sheet_file(&text).map_err(Error::Invalid)?;
             let name = a
                 .name
@@ -19773,6 +19896,7 @@ fn run_command_part_13(
             let diameter = a
                 .diameter
                 .or_else(|| class.and_then(|c| c.via_diameter))
+                .or_else(|| p.rivet_via_size().map(|(diameter, _)| diameter))
                 .ok_or_else(|| {
                     Error::Invalid(
                         "give a via diameter or classify the net with a default via size".into(),
@@ -19781,6 +19905,7 @@ fn run_command_part_13(
             let drill = a
                 .drill
                 .or_else(|| class.and_then(|c| c.via_drill))
+                .or_else(|| p.rivet_via_size().map(|(_, drill)| drill))
                 .unwrap_or(0.0);
             if !diameter.is_finite() || diameter <= 0.0 || diameter > 100.0 {
                 return Err(Error::Invalid("via diameter must be within 0–100mm".into()));
@@ -22927,6 +23052,57 @@ fn run_command_part_18(
             files.remove(index);
             Ok(json!({"name": name, "count": files.len()}))
         }
+        "laser_job.package" => {
+            let a: LaserPackageParams = parse(params)?;
+            let defaults = pcbcraft_io::FiberLaserOptions::default();
+            let options = pcbcraft_io::FiberLaserOptions {
+                isolation_width_mm: a.isolation_width_mm.unwrap_or(defaults.isolation_width_mm),
+                full_clearing: match a.clearing.as_deref() {
+                    None | Some("full") => true,
+                    Some("isolation") => false,
+                    Some(_) => {
+                        return Err(Error::Invalid("clearing must be full or isolation".into()));
+                    }
+                },
+                copper_oz: a.copper_oz.unwrap_or(defaults.copper_oz),
+                stencil_reduction_pct: a
+                    .stencil_reduction_pct
+                    .unwrap_or(defaults.stencil_reduction_pct),
+                order: a.order,
+            };
+            let machine =
+                pcbcraft_io::resolve_machine_profile(&p.machine_profiles, &[], &a.profile_id)
+                    .map_err(Error::Invalid)?;
+            let package =
+                pcbcraft_io::fiber_laser_package(p, &machine, &options).map_err(Error::Invalid)?;
+            let names: Vec<&str> = package.files.iter().map(|(n, _)| n.as_str()).collect();
+            let mut result = json!({
+                "names": names,
+                "steps": package.steps,
+                "checks": package.checks,
+                "not_done": package.not_done,
+            });
+            if let Some(directory) = a.directory {
+                if directory.is_empty() || directory.len() > 4096 {
+                    return Err(Error::Invalid("laser job directory is out of range".into()));
+                }
+                let directory = std::path::Path::new(&directory);
+                std::fs::create_dir_all(directory).map_err(|e| Error::Invalid(e.to_string()))?;
+                for (name, text) in &package.files {
+                    pcbcraft_io::atomic_write(&directory.join(name), text.as_bytes())
+                        .map_err(Error::Invalid)?;
+                }
+                result["directory"] = json!(directory.to_string_lossy());
+            } else {
+                let files: Vec<Value> = package
+                    .files
+                    .iter()
+                    .map(|(name, text)| json!({"name": name, "text": text}))
+                    .collect();
+                result["files"] = json!(files);
+            }
+            Ok(result)
+        }
         "laser_job.export" => {
             let a: LaserJobExportParams = parse(params)?;
             let settings = pcbcraft_doc::LaserJobSettings {
@@ -23101,12 +23277,11 @@ fn run_command_part_19(
             Ok(json!({"profiles": profiles, "count": profiles.len()}))
         }
         "machine.import" => {
-            let a: MachinePathParams = parse(params)?;
-            if a.path.is_empty() || a.path.len() > 4096 {
+            let a: MachineImportParams = parse(params)?;
+            if a.path.len() > 4096 || (a.path.is_empty() && a.text.is_none()) {
                 return Err(Error::Invalid("import path must be 1 to 4096 bytes".into()));
             }
-            let text =
-                pcbcraft_io::read_text(std::path::Path::new(&a.path)).map_err(Error::Invalid)?;
+            let text = import_source(&a.path, a.text)?;
             let profile = pcbcraft_io::machine_profile_from_toml(&text).map_err(Error::Invalid)?;
             let replaced = upsert_machine_profile(&mut p.machine_profiles, profile.clone())?;
             Ok(json!({"id": profile.id, "replaced": replaced}))
@@ -29935,8 +30110,8 @@ mod tests {
             .ok_or(Error::Invalid("page id".into()))?;
         for (field, value) in [
             ("revision", "B"),
-            ("company", "Quasarke"),
-            ("drawn_by", "William"),
+            ("company", "Example Works"),
+            ("drawn_by", "Alex"),
             ("size", "a3"),
             ("title_shown", "false"),
             ("line_width", "0.5"),
@@ -31913,6 +32088,33 @@ mod tests {
         assert_eq!(keeper.project, before, "a refused import changes nothing");
         std::fs::remove_file(&plain).ok();
         std::fs::remove_file(&path).ok();
+        Ok(())
+    }
+
+    #[test]
+    fn imports_read_given_text_without_a_file() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        let before = s.project.graphics.len();
+        let svg = "<svg width=\"20mm\" height=\"20mm\"><line x1=\"1mm\" y1=\"1mm\" x2=\"9mm\" y2=\"1mm\"/></svg>";
+        s.execute("svg.import", json!({"text": svg}), None)?;
+        assert_eq!(s.project.graphics.len(), before + 1);
+        s.execute(
+            "schematic.import_sheet",
+            json!({"path": "power.json", "text": "{\"components\":[{\"kind\":\"led\",\"position\":{\"x\":1,\"y\":2}}]}"}),
+            None,
+        )?;
+        assert!(s.project.sheets.iter().any(|sheet| sheet.name == "power"));
+        let toml = include_str!("../../io/tests/fixtures/machine-profiles/commarker-b6-mopa.toml");
+        s.execute("machine.import", json!({"text": toml}), None)?;
+        assert!(!s.project.machine_profiles.is_empty());
+        assert!(s.execute("dxf.import", json!({}), None).is_err());
+        let profile = include_str!("../profiles/usb2.toml");
+        let preview = s.profile_preview(&json!({"text": profile}))?;
+        assert_eq!(preview["id"], "usb2");
+        assert!(
+            s.profile_preview(&json!({"text": profile, "id": "usb2"}))
+                .is_err()
+        );
         Ok(())
     }
 
@@ -44826,6 +45028,75 @@ mod tests {
     }
 
     #[test]
+    fn symbol_refresh_from_the_project_library_reaches_placed_parts() -> Result<(), Error> {
+        let mut s = Session::default();
+        const DEVICE: &str = include_str!("../../library/tests/fixtures/device.kicad_sym");
+        const R0805: &str =
+            include_str!("../../library/tests/fixtures/R_0805_2012Metric.kicad_mod");
+        const NOTICE: &str = "Imported symbol from Open library (open-library): Device.kicad_symdir/R.kicad_sym. Licence CC-BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).";
+        let symbol = pcbcraft_library::read_symbols(DEVICE)
+            .map_err(|e| Error::Invalid(e.to_string()))?
+            .into_iter()
+            .find(|sym| sym.name == "R")
+            .ok_or_else(missing)?;
+        let footprint =
+            pcbcraft_library::read_footprint(R0805).map_err(|e| Error::Invalid(e.to_string()))?;
+        s.execute(
+            "library.import_online",
+            json!({"symbol": symbol, "footprint": footprint, "notices": [NOTICE]}),
+            None,
+        )?;
+        let placed = s
+            .project
+            .library
+            .symbols
+            .iter()
+            .find(|sym| sym.name == "R")
+            .cloned()
+            .ok_or_else(missing)?;
+        let id = s.execute(
+            "part.place",
+            json!({
+                "symbol": placed,
+                "target": "schematic",
+                "position": {"x": 30.0, "y": 30.0}
+            }),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "library.symbol.set_properties",
+            json!({"name": "R", "description": "Updated at source"}),
+            None,
+        )?;
+        let before = s
+            .project
+            .component(id)
+            .ok_or_else(missing)?
+            .library_symbol
+            .as_ref()
+            .map(|l| l.definition.description.clone())
+            .ok_or_else(missing)?;
+        assert_ne!(before, "Updated at source");
+        let refreshed = s.execute("symbol.refresh", json!({"name": "R"}), None)?;
+        assert_eq!(
+            refreshed["result"]["assigned"].as_array().map(Vec::len),
+            Some(1)
+        );
+        let after = s
+            .project
+            .component(id)
+            .ok_or_else(missing)?
+            .library_symbol
+            .as_ref()
+            .map(|l| l.definition.description.clone())
+            .ok_or_else(missing)?;
+        assert_eq!(after, "Updated at source");
+        Ok(())
+    }
+
+    #[test]
     fn library_footprint_pads_move_turn_and_flip_one_by_one() -> Result<(), Error> {
         let mut s = Session::default();
         s.execute(
@@ -47933,18 +48204,40 @@ mod tests {
             pcbcraft_io::laser_job_validate_work_area(&profile, width, height).is_err(),
             "160 mm board must not fit a 150 mm field"
         );
-        let err = s.execute(
-            "laser_job.export",
-            json!({
-                "side":"front",
-                "profile_id":"commarker-b6-mopa-150",
-                "format":"svg",
-                "operations":["isolation-cut"],
-                "margin_mm":1.0
-            }),
-            None,
+        let err = s
+            .execute(
+                "laser_job.export",
+                json!({
+                    "side":"front",
+                    "profile_id":"commarker-b6-mopa-150",
+                    "format":"svg",
+                    "operations":["isolation-cut"],
+                    "margin_mm":1.0
+                }),
+                None,
+            )
+            .err()
+            .ok_or_else(|| Error::Invalid("export must refuse an oversize board".into()))?;
+        let message = err.to_string();
+        assert!(
+            message.contains("work area") || message.contains("lens field"),
+            "oversize refusal must mention the field limit, not: {message}"
         );
-        assert!(err.is_err(), "export must refuse an oversize board");
+        Ok(())
+    }
+
+    #[test]
+    fn a_rivet_laser_on_the_design_sizes_new_vias() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
+        let net = s.project.nets.first().map(|n| n.id).ok_or_else(missing)?;
+        s.execute(
+            "via.place",
+            json!({"net": net, "position": {"x": 5.0, "y": 5.0}}),
+            None,
+        )?;
+        let via = s.project.board.vias.last().ok_or_else(missing)?;
+        assert_eq!((via.diameter, via.drill), (1.8, 0.95));
         Ok(())
     }
 
@@ -47953,7 +48246,13 @@ mod tests {
         let mut s = Session::sample()?;
         s.project.board.width = 160.0;
         s.project.board.height = 160.0;
-        let profile = pcbcraft_io::commarker_b6_mopa_profile().map_err(Error::Invalid)?;
+        // Another lens is a setting the owner of the machine adds to their own copy.
+        s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
+        for m in &mut s.project.machine_profiles {
+            m.laser.lens_options_mm = vec![150.0, 300.0];
+        }
+        let profile = pcbcraft_io::laser_galvo_profile_for_export(&s.project, "commarker-b6-mopa")
+            .map_err(Error::Invalid)?;
         let (width, height) =
             pcbcraft_io::laser_job_work_area_mm(&s.project, 1.0).map_err(Error::Invalid)?;
         pcbcraft_io::laser_job_validate_work_area(&profile, width, height)

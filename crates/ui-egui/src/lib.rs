@@ -39,6 +39,7 @@ mod bus_entry_tool;
 mod canvas;
 pub mod cloud;
 mod contrast;
+mod cutout_edit;
 mod datasheet;
 mod datasheet_reader;
 mod datums;
@@ -46,6 +47,7 @@ mod distributors;
 mod draw_target;
 mod drill_table;
 mod editing;
+mod fiber_laser_ui;
 mod file_dialogs;
 mod files_home;
 mod finding_set;
@@ -71,10 +73,12 @@ mod library_dock_passive;
 mod library_dock_series;
 mod library_drop;
 mod library_online;
+mod library_online_update;
 mod library_quality;
 mod library_rank;
 mod library_workspace;
 mod minimap;
+mod mixed_line;
 mod model_transform;
 mod modifier_ui;
 mod motion;
@@ -1575,6 +1579,7 @@ pub struct App {
     drag: Option<(Id, Point)>,
     route_drag: route_drag::State,
     outline_ui: outline_arcs::OutlineUi,
+    cutout_ui: cutout_edit::CutoutUi,
     /// The symbol corner handle being dragged, and the part it belongs to.
     symbol_resize: Option<symbol_resize::SymbolGrab>,
     drag_offset: Point,
@@ -2510,6 +2515,7 @@ impl App {
             drag: None,
             route_drag: route_drag::State::default(),
             outline_ui: outline_arcs::OutlineUi::default(),
+            cutout_ui: cutout_edit::CutoutUi::default(),
             symbol_resize: None,
             drag_offset: Point::default(),
             cursor: None,
@@ -4474,9 +4480,7 @@ impl App {
             )
             .clicked()
             {
-                if !self.webfs_open() {
-                    self.show_files(files_home::Page::Open);
-                }
+                self.files_run(files_home::Command::Open);
                 ui.close();
             }
             let recent_ready = !self.recent_designs.is_empty();
@@ -5580,13 +5584,13 @@ impl App {
         if let Some(lit) = self.highlight_net
             && let Some(net) = self.project.nets.iter().find(|n| n.id == lit)
         {
-            ui.label(
-                egui::RichText::new(t!(
-                    "schematic.nets_tab.spotlighting_name_on_the_board",
-                    name = net.name
-                ))
-                .size(10.0)
-                .color(self.accent()),
+            let accent = self.accent();
+            mixed_line::show_styled(
+                ui,
+                &self.catalog,
+                "schematic.nets_tab.spotlighting_name_on_the_board",
+                &[("name", net.name.as_str())],
+                move |text| egui::RichText::new(text).size(10.0).color(accent),
             );
         }
     }
@@ -6126,34 +6130,50 @@ impl App {
                 self.run("board.clear_outline", json!({}));
             }
         }
-        ui.horizontal(|ui| {
-            ui.add(
-                crate::targets::text_field(&mut self.svg_path)
-                    .hint_text(t!("settings.settings_tab.drawing_file_path_svg"))
-                    .desired_width(150.0),
-            )
-            .named("drawing file path (.svg)")
-            .on_hover_text(t!("settings.settings_tab.drawing_file_path_svg.tip"));
-        });
-        if ui
-            .button(t!("settings.settings_tab.import_drawing"))
-            .on_hover_text(t!("settings.settings_tab.import_drawing.tip"))
-            .clicked()
-        {
-            self.run(
-                "svg.import",
-                json!({"path": self.svg_path.clone(), "use_outline": false}),
-            );
-        }
-        if ui
-            .button(t!("settings.settings_tab.import_as_board_edge"))
-            .on_hover_text(t!("settings.settings_tab.import_as_board_edge.tip"))
-            .clicked()
-        {
-            self.run(
-                "svg.import",
-                json!({"path": self.svg_path.clone(), "use_outline": true}),
-            );
+        // A browser has no paths to type: the Import window picks the drawing.
+        if self.host.takes_bytes() {
+            if ui
+                .button(t!("settings.settings_tab.choose_drawing"))
+                .on_hover_text(t!("settings.settings_tab.choose_drawing.tip"))
+                .clicked()
+            {
+                self.open_dialog(
+                    file_dialogs::Mode::Import,
+                    Some("svg_drawing"),
+                    None,
+                    vec![],
+                );
+            }
+        } else {
+            ui.horizontal(|ui| {
+                ui.add(
+                    crate::targets::text_field(&mut self.svg_path)
+                        .hint_text(t!("settings.settings_tab.drawing_file_path_svg"))
+                        .desired_width(150.0),
+                )
+                .named("drawing file path (.svg)")
+                .on_hover_text(t!("settings.settings_tab.drawing_file_path_svg.tip"));
+            });
+            if ui
+                .button(t!("settings.settings_tab.import_drawing"))
+                .on_hover_text(t!("settings.settings_tab.import_drawing.tip"))
+                .clicked()
+            {
+                self.run(
+                    "svg.import",
+                    json!({"path": self.svg_path.clone(), "use_outline": false}),
+                );
+            }
+            if ui
+                .button(t!("settings.settings_tab.import_as_board_edge"))
+                .on_hover_text(t!("settings.settings_tab.import_as_board_edge.tip"))
+                .clicked()
+            {
+                self.run(
+                    "svg.import",
+                    json!({"path": self.svg_path.clone(), "use_outline": true}),
+                );
+            }
         }
         ui.horizontal(|ui| {
             ui.label(t!("settings.settings_tab.cutout_radius"));
@@ -7844,7 +7864,10 @@ impl App {
                 {
                     let ui = &mut padded.content_ui;
                     ui.spacing_mut().item_spacing.y = theme::ASIDE_ROW_GAP;
-                    if matches!(self.tool, Tool::DrawLayer | Tool::Hole | Tool::Fiducial) {
+                    if matches!(
+                        self.tool,
+                        Tool::DrawLayer | Tool::Hole | Tool::Fiducial | Tool::Cutout
+                    ) {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::ZERO)
                             .show(ui, |ui| self.draw_tool_options(ui));
@@ -7912,6 +7935,8 @@ impl App {
                             self.part_properties(ui, id, &c);
                         } else {
                             self.object_general(ui, id);
+                            self.cutout_properties(ui, id);
+                            self.make_cutout_button(ui, id);
                             self.via_span_controls(ui, id);
                             self.via_covering_controls(ui, id);
                             self.via_backdrill_controls(ui, id);
@@ -8274,96 +8299,102 @@ impl App {
                                 || fuzzy_match(&query, spec.description)
                         })
                         .collect();
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(t!("board.footer.search"))
-                                .small()
-                                .color(self.accent()),
-                        );
-                        let search = ui
-                            .add(
-                                crate::targets::text_field(&mut self.command_query)
-                                    .hint_text(t!(
-                                        "board.footer.filter_command_names_and_descriptions"
-                                    ))
-                                    .desired_width(300.0),
-                            )
-                            .named("filter command names and descriptions");
-                        if self.command_focus {
-                            search.request_focus();
-                            self.command_focus = false;
-                        }
-                        ui.label(
-                            egui::RichText::new(t!("board.footer.parameters"))
-                                .small()
-                                .color(self.accent()),
-                        );
-                        let fields = ui
-                            .add(
-                                egui::TextEdit::multiline(&mut self.params)
-                                    .hint_text(t!("board.footer.parameters_as_json_one_line"))
-                                    .desired_width(380.0)
-                                    .desired_rows(3)
-                                    .interactive(true),
-                            )
-                            .named(&t!("board.footer.parameters_as_json_one_line"))
-                            .on_hover_text(t!("board.footer.parameters_as_json_one_line.tip"));
-                        if ui
-                            .button(t!("board.footer.execute"))
-                            .on_hover_text(t!("board.footer.execute.tip"))
-                            .clicked()
-                        {
-                            self.execute_palette_params();
-                        }
-                        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        if query != self.command_query {
-                            self.command_index = 0;
-                        }
-                        let stepped = ui.input(|i| {
-                            i.key_pressed(egui::Key::ArrowDown) as isize
-                                - i.key_pressed(egui::Key::ArrowUp) as isize
-                        });
-                        if stepped != 0 {
-                            self.command_index =
-                                step_index(self.command_index, matches.len(), stepped);
-                            self.command_scroll = true;
-                            if !search.has_focus() {
-                                search.request_focus();
-                            }
-                        }
-                        if enter
-                            && search.lost_focus()
-                            && let Some(spec) =
-                                matches.get(step_index(self.command_index, matches.len(), 0))
-                        {
-                            self.command = spec.id.into();
-                            self.params = params_template(spec);
-                            fields.request_focus();
-                        } else if enter
-                            && ((tool_modifiers::held_now(ui.ctx()).primary && fields.has_focus())
-                                || fields.lost_focus())
-                        {
-                            self.execute_palette_params();
-                        }
-                    });
+                    ui.set_width(ui.available_width());
+                    let row_w = ui.available_width();
                     ui.label(
-                        egui::RichText::new(t!(
-                            "board.footer.len_of_len2_commands_match",
-                            len = matches.len(),
-                            len2 = pcbcraft_engine::commands().len()
-                        ))
-                        .small()
-                        .color(self.muted()),
+                        egui::RichText::new(t!("board.footer.search"))
+                            .small()
+                            .color(self.accent()),
+                    );
+                    let search = ui
+                        .add(
+                            crate::targets::text_field(&mut self.command_query)
+                                .hint_text(t!("board.footer.filter_command_names_and_descriptions"))
+                                .desired_width(row_w),
+                        )
+                        .named("filter command names and descriptions");
+                    if self.command_focus {
+                        search.request_focus();
+                        self.command_focus = false;
+                    }
+                    ui.label(
+                        egui::RichText::new(t!("board.footer.parameters"))
+                            .small()
+                            .color(self.accent()),
+                    );
+                    let fields = ui
+                        .add(
+                            egui::TextEdit::multiline(&mut self.params)
+                                .hint_text(t!("board.footer.parameters_as_json_one_line"))
+                                .desired_width(row_w)
+                                .desired_rows(3)
+                                .interactive(true),
+                        )
+                        .named(&t!("board.footer.parameters_as_json_one_line"))
+                        .on_hover_text(t!("board.footer.parameters_as_json_one_line.tip"));
+                    if ui
+                        .button(t!("board.footer.execute"))
+                        .on_hover_text(t!("board.footer.execute.tip"))
+                        .clicked()
+                    {
+                        self.execute_palette_params();
+                    }
+                    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if query != self.command_query {
+                        self.command_index = 0;
+                    }
+                    let stepped = ui.input(|i| {
+                        i.key_pressed(egui::Key::ArrowDown) as isize
+                            - i.key_pressed(egui::Key::ArrowUp) as isize
+                    });
+                    if stepped != 0 {
+                        self.command_index = step_index(self.command_index, matches.len(), stepped);
+                        self.command_scroll = true;
+                        if !search.has_focus() {
+                            search.request_focus();
+                        }
+                    }
+                    if enter
+                        && search.lost_focus()
+                        && let Some(spec) =
+                            matches.get(step_index(self.command_index, matches.len(), 0))
+                    {
+                        self.command = spec.id.into();
+                        self.params = params_template(spec);
+                        fields.request_focus();
+                    } else if enter
+                        && ((tool_modifiers::held_now(ui.ctx()).primary && fields.has_focus())
+                            || fields.lost_focus())
+                    {
+                        self.execute_palette_params();
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(t!(
+                                "board.footer.len_of_len2_commands_match",
+                                len = matches.len(),
+                                len2 = pcbcraft_engine::commands().len()
+                            ))
+                            .small()
+                            .color(self.muted()),
+                        )
+                        .wrap(),
                     );
                     egui::ScrollArea::vertical()
                         .max_height(180.0)
                         .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
                             if let Some(spec) = pcbcraft_engine::commands()
                                 .into_iter()
                                 .find(|spec| spec.id == self.command)
                             {
                                 for line in param_help(&spec) {
-                                    ui.label(egui::RichText::new(line).small().color(self.muted()));
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(line).small().color(self.muted()),
+                                        )
+                                        .wrap(),
+                                    );
                                 }
                             }
                             if self.tab == Tab::Pcb {
@@ -8391,7 +8422,7 @@ impl App {
                                 }
                                 let row_text = t!("tour.command.row", label = label);
                                 if ui
-                                    .selectable_label(false, row_text)
+                                    .add(egui::Button::selectable(false, row_text).wrap())
                                     .on_hover_text(t!("tour.command.row.tip"))
                                     .clicked()
                                 {
@@ -8412,7 +8443,7 @@ impl App {
                                 let on_row = self.command == spec.id
                                     || row == step_index(self.command_index, matches.len(), 0);
                                 let response = ui
-                                    .selectable_label(on_row, row_text)
+                                    .add(egui::Button::selectable(on_row, row_text).wrap())
                                     .on_hover_text(t!("board.footer.id_description.tip"));
                                 if row == self.command_index && self.command_scroll {
                                     response.scroll_to_me(Some(egui::Align::Center));
@@ -8853,6 +8884,9 @@ impl App {
             }
             ui.separator();
         }
+        if matches!(self.tool, Tool::Cutout) {
+            self.cutout_tool_options(ui);
+        }
         if matches!(self.tool, Tool::Hole) {
             ui.label(t!("board.draw_tool_options.mounting_hole_size"));
             ui.add(crate::number_entry::localized_active(
@@ -8952,6 +8986,7 @@ impl App {
         self.footer(ui);
         self.renumber_window(&ctx);
         self.rules_dialog_window(&ctx);
+        self.online_update_dialog_window(&ctx);
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);
         if self.home_open {
@@ -10211,7 +10246,7 @@ mod tests {
                 "second pad",
             ),
             (Tool::Move, "drop"),
-            (Tool::Cutout, "cutout"),
+            (Tool::Cutout, "shape"),
             (Tool::Hole, "mounting hole"),
             (Tool::Keepout, "keepout"),
             (Tool::NoConnect, "unused"),

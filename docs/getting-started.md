@@ -100,7 +100,7 @@ Limits: some findings can be false alarms. When fabrication limits are set on th
 
 ## The 3D view
 
-A cut-out can be any closed shape: a circle, a preset shape, or straight and arced segments you give point by point. `board.cutout.add` makes one, `board.cutout.from_shape` turns drawn board shapes into one, and the other `board.cutout.*` commands move, resize and edit it.
+A cut-out can be any closed shape: a circle, a preset shape, or straight and arced segments you give point by point. On the Layout tab, pick the Cutout tool, choose a shape and click on the board; a freehand shape closes on its first point or with Enter. Select a cut-out to drag its corners, bend its sides or set its size. A selected drawn shape has a Cut out this shape button. `board.cutout.add` makes one, `board.cutout.from_shape` turns drawn board shapes into one, and the other `board.cutout.*` commands move, resize and edit it.
 
 The 3D view cuts drills, mounting holes and cutouts through the board. A cutout that crosses the board edge shows as a notch. When something cannot be cut, the line under the view says what was left out and how many.
 
@@ -119,6 +119,14 @@ still need a package. Used geometry is embedded in the project file.
 library. `.pcbcraft-lib` collections are reusable. Placed definitions do not
 change until you reassign. Formats, pad limits and fixture licenses:
 [kicad-libraries.md](kicad-libraries.md).
+
+## Import a file
+
+File, Import brings in a board or schematic interchange file, a DXF or SVG drawing, a
+schematic sheet, a symbol library file, a footprint file or a machine profile. Pick the
+kind, press Choose file… (or drop the file on the window), then press Import. The window
+says why when a file cannot be read. In the web build a schematic with sub-sheets cannot
+be imported from one chosen file.
 
 ## Keyboard
 

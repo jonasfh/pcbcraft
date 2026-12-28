@@ -53,7 +53,7 @@ pub(crate) struct State {
 }
 
 /// Where a picked file goes.
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum Purpose {
     /// Open it as the design (the picker and drag and drop).
     #[default]
@@ -62,6 +62,10 @@ enum Purpose {
     Library,
     /// Compare the open design against it.
     Baseline,
+    /// Fill the Import window when it arrives.
+    Import,
+    /// Preview as a rule profile.
+    RuleProfile,
 }
 
 impl App {
@@ -108,6 +112,12 @@ impl App {
         self.webfs.purpose = purpose;
     }
 
+    fn webfs_request_types(&mut self, accept: &str, purpose: Purpose) {
+        self.host.request_open_types(accept);
+        self.webfs.requested = true;
+        self.webfs.purpose = purpose;
+    }
+
     /// Stop waiting for a baseline or library pick; later drops open as a design again.
     pub(crate) fn webfs_clear_pick_wait(&mut self) {
         self.webfs.requested = false;
@@ -136,6 +146,16 @@ impl App {
         true
     }
 
+    /// Ask the host for a file the Import window brings in; it arrives in that window.
+    pub(crate) fn webfs_pick_import(&mut self, accept: &str) {
+        self.webfs_request_types(accept, Purpose::Import);
+    }
+
+    /// Ask the host for a rule profile file; it is previewed when it arrives.
+    pub(crate) fn webfs_pick_profile(&mut self) {
+        self.webfs_request_types(".toml", Purpose::RuleProfile);
+    }
+
     /// Per frame: collect a picked or dropped file from the host and open it.
     pub(crate) fn webfs_frame(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
@@ -151,10 +171,18 @@ impl App {
         let picked = self.host.pick_open();
         if let Some((name, bytes)) = picked {
             self.webfs.until = None;
+            let import_open = self.import_window_open();
             match std::mem::take(&mut self.webfs.purpose) {
+                Purpose::Import if import_open => self.import_take(name, bytes),
+                Purpose::Import => self.message = t!("import.pick_after_close"),
+                Purpose::Design if import_open => self.import_take(name, bytes),
                 Purpose::Design => self.webfs_open_bytes(&name, &bytes, ctx),
                 Purpose::Library => self.library_load_text(&name, &bytes),
                 Purpose::Baseline => self.webfs_compare_bytes(&name, &bytes),
+                Purpose::RuleProfile => match String::from_utf8(bytes) {
+                    Ok(text) => self.preview_profile(json!({ "text": text })),
+                    Err(_) => self.message = t!("import.not_text", name = name),
+                },
             }
         } else {
             self.webfs_tick_design_open(ctx);
