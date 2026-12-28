@@ -3,6 +3,7 @@
 //! # Rules
 //! - Every request runs on a worker thread, except the browser build and tests with
 //!   `App::browser` set, which refuse installed-folder reads without spawning.
+//! - End-to-end tests may set `worker_send_hold` so a worker blocks on the channel until the test releases it.
 //! - Search results are limited to 100 items per request.
 //!
 //! # Dependencies
@@ -35,6 +36,9 @@ pub(super) struct Browser {
     pub(super) quality: super::library_quality::Quality,
     /// Refuse installed-folder reads like the wasm build; follows `App::browser` in tests.
     pub(super) refuse_installed_roots: bool,
+    /// When set before a request, the worker waits on this receiver before sending its reply (end-to-end tests only).
+    #[cfg(test)]
+    pub(super) worker_send_hold: Option<std::sync::mpsc::Receiver<()>>,
 }
 impl Browser {
     /// Start one library read on a worker, unless a request is already pending.
@@ -62,15 +66,22 @@ impl Browser {
         } else {
             #[cfg(not(target_arch = "wasm32"))]
             {
-                let (tx, rx) = std::sync::mpsc::channel();
                 let ctx = ctx.clone();
-                let name = name.to_owned();
+                let thread_name = name.to_owned();
                 let config = self.config.clone();
+                #[cfg(test)]
+                let send_hold = self.worker_send_hold.take();
+                let (tx, rx) = std::sync::mpsc::channel();
                 match std::thread::Builder::new()
                     .name("pcbcraft-library".into())
                     .spawn(move || {
-                        let result = pcbcraft_engine::library::read_tool(&config, &name, &args);
-                        let _ = tx.send((name, result));
+                        let result =
+                            pcbcraft_engine::library::read_tool(&config, &thread_name, &args);
+                        #[cfg(test)]
+                        if let Some(hold_rx) = send_hold {
+                            let _ = hold_rx.recv();
+                        }
+                        let _ = tx.send((thread_name, result));
                         ctx.request_repaint();
                     }) {
                     Ok(_) => self.pending = Some(rx),
@@ -446,7 +457,7 @@ impl App {
                         right.heading(&def.name);right.label(&def.description);
                         if right.add_enabled(preview.get("source_truncated").and_then(Value::as_bool)!=Some(true),egui::Button::new(t!("library.collection_browser.edit_a_copy"))).clicked() {let mut copy=def.clone();copy.name.push_str("_custom");self.library.editor.notice=Some(format!("Edited copy of {} from {}. KiCad-derived data credits the KiCad community contributors; custom sources retain their original license. Official collections: https://gitlab.com/kicad/libraries/kicad-symbols and https://gitlab.com/kicad/libraries/kicad-footprints.\n{}",def.name,path,include_str!("../../library/tests/fixtures/LICENSE-kicad-libraries.md")));self.library.editor.draft=Some(super::authoring::Draft::Footprint(copy));self.library_show_editor();}
                         self.library_preview(right,None,Some(&def));
-                        let name=def.name.clone();crate::model_transform::footprint_model_transform_panel(right, self, &name, &mut def);
+                        let name=def.name.clone();crate::model_transform::footprint_model_transform_panel(right, self, &name, &mut def, false);
                         right.label(t!("library.collection_browser.len_pads_len2_graphics", len = def.pads.len(), len2 = def.graphics.len()));
                         let supported=pcbcraft_doc::validate_footprint_support(&def);
                         if let Err(e)=&supported {right.label(e);}
