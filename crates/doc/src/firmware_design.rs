@@ -370,12 +370,8 @@ mcu_record = "stm32f405-fixture.mcu.toml"
             "# keep me\nunmapped = [\"UNKNOWN_PART\"]\n\n{MINIMAL_BOARD}[[assignment]]\npin = \"PA6\"\nfunction = \"USART1_TX\"\n\n[[serial]]\nport = 0\ntx = \"PA6\"\nrx = \"PA10\"\nfunction = \"USART1\"\n"
         );
         let original = original.as_str();
-        let patched = apply_assignment_fix_to_text(
-            original,
-            "PA6",
-            "USART1_TX",
-            AssignmentFix::Move("PA9"),
-        )?;
+        let patched =
+            apply_assignment_fix_to_text(original, "PA6", "USART1_TX", AssignmentFix::Move("PA9"))?;
         assert!(patched.contains("# keep me"), "the comment should stay");
         assert!(
             patched.contains("pin = \"PA9\""),
@@ -472,7 +468,12 @@ mcu_record = "stm32f405-fixture.mcu.toml"
             AssignmentFix::Drop { keep: "PA9" },
         )?;
         assert_eq!(patched.matches("[[assignment]]").count(), 1, "{patched}");
-        for kept in ["# spare row", "# gyro wiring", "[[ gyro ]]", "# end of file"] {
+        for kept in [
+            "# spare row",
+            "# gyro wiring",
+            "[[ gyro ]]",
+            "# end of file",
+        ] {
             assert!(patched.contains(kept), "{kept} is lost: {patched}");
         }
         assert!(
