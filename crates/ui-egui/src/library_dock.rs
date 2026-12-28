@@ -6,7 +6,7 @@
 //! - Load installed libraries on a worker. Debounce typing. Drop stale replies.
 //! - Show built-in and project parts until the person types or picks a category.
 //! - Keep filters in `App::dock`. Hide a set from this list only.
-//! - Dragging a card places the symbol or footprint as one undo step (`part.place`). An installed part is copied into the project library.
+//! - Dragging a card places the symbol or footprint as one undo step (`part.place`). An installed part is copied into the project library. While the pointer is over the schematic canvas during the drag, `canvas.rs` paints a ghost outline at the snapped drop point; elsewhere a name pill follows the pointer.
 //! - Cache footprint cards as top-view textures. Store favourites in preferences. Rank typed searches with `library_rank`.
 //!
 //! # Dependencies
@@ -18,6 +18,7 @@ use super::*;
 use crate::library_builtin;
 use crate::library_dock_series::SeriesRow;
 use crate::library_workspace::Active;
+use crate::targets::TapLink;
 use pcbcraft_library::passive_series::PassiveKind;
 use pcbcraft_library::polarized_capacitor_generator::PolarCapKind;
 use pcbcraft_library::sources::PartResult;
@@ -255,6 +256,18 @@ impl Default for Dock {
             pending: None,
             online_update: Default::default(),
         }
+    }
+}
+
+impl Dock {
+    /// Cached schematic paths for a library card key.
+    pub(crate) fn drawing(&self, key: &str) -> Option<&[Vec<Point>]> {
+        self.drawings.get(key).map(Vec::as_slice)
+    }
+
+    /// The library card being dragged toward the canvas, if any.
+    pub(crate) fn dragged_card(&self) -> Option<&Card> {
+        self.dragged.as_ref()
     }
 }
 
@@ -606,6 +619,7 @@ impl App {
     /// - Call `pcbcraft_engine::library` on the frame thread.
     pub(crate) fn library_dock_body(&mut self, ui: &mut egui::Ui, viewport: Rect) {
         let now = ui.input(|i| i.time);
+        self.dock_drag_clear_stale(ui.ctx());
         self.dock_poll(ui.ctx());
         self.dock_follow_tab();
         let field = egui::Margin {
@@ -792,7 +806,7 @@ impl App {
         self.dock_library_notices(ui);
         ui.add_space(6.0);
         if ui
-            .link(t!("library.browser.browse_component_libraries"))
+            .tap_link(t!("library.browser.browse_component_libraries"))
             .on_hover_text(t!("library.browser.browse_component_libraries.tip"))
             .clicked()
         {
@@ -1117,18 +1131,16 @@ impl App {
     fn dock_sets(&mut self, ui: &mut egui::Ui, sets: &BTreeMap<String, usize>) {
         for (set, count) in sets {
             let mut shown = !self.hidden_sets.contains(set);
+            let parts = self
+                .catalog
+                .plural("library.browser.set_len.parts", *count as u64);
             let row = ui
                 .checkbox(
                     &mut shown,
-                    egui::RichText::new(t!(
-                        "library.browser.set_len_part_v1",
-                        set = set,
-                        len = count,
-                        v1 = if *count == 1 { "" } else { "s" }
-                    ))
-                    .strong(),
+                    egui::RichText::new(t!("library.browser.set_len", set = set, parts = parts))
+                        .strong(),
                 )
-                .on_hover_text(t!("library.browser.set_len_part_v1.tip"));
+                .on_hover_text(t!("library.browser.set_len.tip"));
             if row.changed() {
                 if shown {
                     self.hidden_sets.retain(|h| h != set);
@@ -1783,6 +1795,49 @@ impl App {
         false
     }
 
+    /// True while a library card drag payload is in flight.
+    pub(crate) fn dock_part_dnd_active(ctx: &egui::Context) -> bool {
+        egui::DragAndDrop::payload::<Value>(ctx)
+            .is_some_and(|p| p.get("kind").and_then(Value::as_str) == Some("dock_part"))
+    }
+
+    /// Clears a card left over from a drag that did not land on the drawing.
+    pub(crate) fn dock_drag_clear_stale(&mut self, ctx: &egui::Context) {
+        if self.dock.dragged.is_some() && !Self::dock_part_dnd_active(ctx) {
+            self.dock.dragged = None;
+        }
+    }
+
+    /// A small name pill that follows the pointer while a library card is
+    /// dragged where the schematic does not paint its symbol ghost.
+    fn paint_library_dock_drag_pill(&self, ui: &egui::Ui, name: &str, accent: Color32) {
+        let Some(pointer) = ui.input(|i| i.pointer.interact_pos()) else {
+            return;
+        };
+        let layer = egui::LayerId::new(
+            egui::Order::Tooltip,
+            egui::Id::new("library-dock-drag-ghost"),
+        );
+        let ghost = ui.ctx().layer_painter(layer);
+        let galley = ghost.layout_no_wrap(
+            name.to_owned(),
+            crate::fonts::Role::Body.font(),
+            ui.visuals().strong_text_color(),
+        );
+        let pill = Rect::from_min_size(
+            pointer + egui::vec2(12.0, 12.0),
+            galley.size() + egui::vec2(16.0, 8.0),
+        );
+        ghost.rect_filled(pill, 6.0, self.surface());
+        ghost.rect_stroke(
+            pill,
+            6.0,
+            Stroke::new(1.0, accent),
+            egui::StrokeKind::Inside,
+        );
+        ghost.galley(pill.min + egui::vec2(8.0, 4.0), galley, Color32::WHITE);
+    }
+
     /// Draw the card's footprint picture inside `rect`. Returns false while
     /// the footprint is unknown or still being looked up.
     ///
@@ -2226,29 +2281,17 @@ impl App {
         }
         if response.dragged() {
             response.dnd_set_drag_payload(json!({"kind": "dock_part", "name": facts.name}));
-            if let Some(pointer) = ui.input(|i| i.pointer.interact_pos()) {
-                let layer = egui::LayerId::new(
-                    egui::Order::Tooltip,
-                    egui::Id::new("library-dock-drag-ghost"),
-                );
-                let ghost = ui.ctx().layer_painter(layer);
-                let galley = ghost.layout_no_wrap(
-                    facts.name.clone(),
-                    crate::fonts::Role::Body.font(),
-                    ui.visuals().strong_text_color(),
-                );
-                let pill = Rect::from_min_size(
-                    pointer + egui::vec2(12.0, 12.0),
-                    galley.size() + egui::vec2(16.0, 8.0),
-                );
-                ghost.rect_filled(pill, 6.0, self.surface());
-                ghost.rect_stroke(
-                    pill,
-                    6.0,
-                    Stroke::new(1.0, accent),
-                    egui::StrokeKind::Inside,
-                );
-                ghost.galley(pill.min + egui::vec2(8.0, 4.0), galley, Color32::WHITE);
+            let on_schematic_canvas = self.tab == Tab::Schematic
+                && ui
+                    .ctx()
+                    .input(|i| i.pointer.interact_pos())
+                    .is_some_and(|p| {
+                        self.canvas_rect.is_positive() && self.canvas_rect.contains(p)
+                    });
+            let ghost_on_schematic =
+                on_schematic_canvas && self.library_dock_schematic_ghost_will_paint(card);
+            if !ghost_on_schematic {
+                self.paint_library_dock_drag_pill(ui, &facts.name, accent);
             }
         }
         if action.is_none() && response.double_clicked() && self.tab == Tab::Library {
