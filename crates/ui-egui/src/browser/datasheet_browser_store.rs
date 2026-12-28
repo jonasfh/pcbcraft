@@ -1,7 +1,7 @@
 //! Page storage bridge for the browser datasheet cache.
 
-use pcbcraft_datasheet::browser_cache::{self, PageStoreError, StringStore};
-use pcbcraft_datasheet::BrowserCacheError;
+use pcbcraft_datasheet::browser_cache::{self, StringStore};
+use pcbcraft_datasheet::{BrowserCacheError, PageStoreError};
 #[cfg(not(target_arch = "wasm32"))]
 use std::cell::RefCell;
 #[cfg(not(target_arch = "wasm32"))]
@@ -136,6 +136,13 @@ pub(crate) fn use_test_page_store(map: BTreeMap<String, String>) {
 #[cfg(test)]
 pub(crate) fn clear_test_page_store() {
     TEST_PAGE_STORE.with(|slot| *slot.borrow_mut() = None);
+}
+
+/// List page-storage keys used by the datasheet cache (headless stories).
+#[cfg(test)]
+pub(crate) fn test_datasheet_cache_keys() -> Result<Vec<String>, PageStoreError> {
+    let store = ActiveStore;
+    store.keys_with_prefix("pcbcraft.datasheet.")
 }
 
 fn now_rfc3339() -> String {

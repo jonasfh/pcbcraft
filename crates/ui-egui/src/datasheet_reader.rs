@@ -138,7 +138,8 @@ impl State {
         if gate::http_url(Some(url.as_str())).is_none() {
             return Ok(());
         }
-        crate::browser::remove_by_url(&url).map_err(|e| e.to_string())?;
+        crate::browser::remove_by_url(&url)
+            .map_err(|e| crate::browser::browser_cache_message(&e))?;
         self.document = None;
         self.load_rx = None;
         self.textures.clear();

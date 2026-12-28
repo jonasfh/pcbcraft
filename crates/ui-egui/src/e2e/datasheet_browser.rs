@@ -1,21 +1,25 @@
 //! Browser datasheet reader: drop, link-out and page storage cache.
 
 use super::super::browser::{
-    clear_test_page_store, load_by_digest, load_by_url, store_pdf, use_test_page_store,
+    clear_test_page_store, load_by_digest, load_by_url, store_pdf, test_datasheet_cache_keys,
+    use_test_page_store,
 };
 use super::super::*;
 use super::support::{WORKER_ANSWER_LIMIT, frame, waits_for_text};
 use super::workbench::centre_of;
 use eframe::Storage as _;
-use pcbcraft_datasheet::{
-    BrowserCacheError, browser_cache::CACHE_CAP_BYTES, fixture_pdf, gate,
-};
+use pcbcraft_datasheet::{BrowserCacheError, browser_cache::CACHE_CAP_BYTES, fixture_pdf, gate};
 
-impl From<BrowserCacheError> for String {
-    fn from(e: BrowserCacheError) -> Self {
-        e.to_string()
-    }
+fn map_cache_err<T>(result: Result<T, BrowserCacheError>) -> Result<T, String> {
+    result.map_err(|e| e.to_string())
 }
+
+fn map_page_store_err<T>(
+    result: Result<T, pcbcraft_datasheet::PageStoreError>,
+) -> Result<T, String> {
+    result.map_err(|e| e.to_string())
+}
+
 use pcbcraft_mcp::MemHost;
 use pcbcraft_text::t;
 use std::collections::{BTreeMap, HashSet};
@@ -168,7 +172,7 @@ fn a_newcomer_drops_a_pdf_and_sees_page_one() -> Result<(), String> {
     );
     let digest = gate::sha256_hex(&bytes);
     assert!(
-        load_by_digest(&digest)?.is_none(),
+        map_cache_err(load_by_digest(&digest))?.is_none(),
         "a drop without a blocked link should not use page storage"
     );
     clear_test_page_store();
@@ -239,8 +243,8 @@ fn a_blocked_fetch_with_a_spaced_url_still_shows_the_link() -> Result<(), String
         "the library reader should paint the link-out message for a spaced URL"
     );
     assert!(
-        load_by_url(url)?.is_none(),
-        "a spaced URL must not be cached until a PDF is attached with a gated address"
+        map_page_store_err(test_datasheet_cache_keys())?.is_empty(),
+        "link-out on a spaced URL must not create datasheet cache keys"
     );
     clear_test_page_store();
     Ok(())
@@ -254,10 +258,15 @@ fn a_spaced_url_drop_opens_the_pdf_without_caching() -> Result<(), String> {
     let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
         .map_err(|e| format!("read fixture pdf: {e}"))?;
     app.open_datasheet(&ctx, url.to_owned());
+    let digest = gate::sha256_hex(&bytes);
     drop_pdf_on_app(&ctx, &mut app, bytes);
     assert!(
-        load_by_url(url)?.is_none(),
-        "a spaced URL must not receive a cache entry even after a drop"
+        map_cache_err(load_by_digest(&digest))?.is_none(),
+        "a spaced URL drop must not store PDF bytes in page storage"
+    );
+    assert!(
+        map_page_store_err(test_datasheet_cache_keys())?.is_empty(),
+        "a spaced URL drop must not create datasheet cache keys"
     );
     assert!(
         app.datasheet.has_document(),
@@ -298,7 +307,7 @@ fn a_pdf_dropped_after_leaving_the_reader_is_not_attached() -> Result<(), String
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.webfs_open_bytes("maker.pdf", &bytes, &ctx);
     assert!(
-        load_by_url(url)?.is_none(),
+        map_cache_err(load_by_url(url))?.is_none(),
         "a PDF dropped after link-out attach was suspended should not cache under the old link"
     );
     clear_test_page_store();
@@ -318,9 +327,9 @@ fn a_newcomer_attaches_a_dropped_pdf_to_a_blocked_datasheet_link() -> Result<(),
         Some(url),
         "the blocked link should be showing before the drop"
     );
-    app.webfs_open_bytes("maker.pdf", &bytes, &ctx);
-    let cached =
-        load_by_url(url)?.ok_or("the dropped PDF should be cached under the blocked link")?;
+    drop_pdf_on_app(&ctx, &mut app, bytes.clone());
+    let cached = map_cache_err(load_by_url(url))?
+        .ok_or("the dropped PDF should be cached under the blocked link")?;
     assert_eq!(cached, bytes);
     assert_eq!(
         app.datasheet.link_out_url(),
@@ -358,7 +367,7 @@ fn a_newcomer_can_clear_a_wrong_datasheet_attachment() -> Result<(), String> {
     app.open_datasheet(&ctx, url.to_owned());
     app.webfs_open_bytes("maker.pdf", &bytes, &ctx);
     assert!(
-        load_by_url(url)?.is_some(),
+        map_cache_err(load_by_url(url))?.is_some(),
         "the first drop should cache under the maker link"
     );
     click_label(&ctx, &mut app, &t!("library.datasheet_reader.forget_cache"))?;
@@ -368,11 +377,12 @@ fn a_newcomer_can_clear_a_wrong_datasheet_attachment() -> Result<(), String> {
         "clearing the saved copy should bring link-out back"
     );
     assert!(
-        load_by_url(url)?.is_none(),
+        map_cache_err(load_by_url(url))?.is_none(),
         "the saved copy should be gone from page storage"
     );
     app.webfs_open_bytes("other.pdf", &other, &ctx);
-    let cached = load_by_url(url)?.ok_or("a second drop after clear should cache the new file")?;
+    let cached = map_cache_err(load_by_url(url))?
+        .ok_or("a second drop after clear should cache the new file")?;
     assert_eq!(cached, other);
     clear_test_page_store();
     Ok(())
@@ -393,7 +403,7 @@ fn an_oversize_attach_still_opens_in_the_library_reader() -> Result<(), String> 
     app.open_datasheet(&ctx, url.to_owned());
     app.webfs_open_bytes("big.pdf", &bytes, &ctx);
     assert!(
-        load_by_url(url)?.is_none(),
+        map_cache_err(load_by_url(url))?.is_none(),
         "an oversize attach should not be written to page storage"
     );
     assert!(
@@ -421,7 +431,7 @@ fn a_drop_over_the_pdf_byte_limit_is_refused_on_attach() -> Result<(), String> {
     app.open_datasheet(&ctx, url.to_owned());
     app.webfs_open_bytes("huge.pdf", &bytes, &ctx);
     assert!(
-        load_by_url(url)?.is_none(),
+        map_cache_err(load_by_url(url))?.is_none(),
         "a PDF over the byte limit should not be cached"
     );
     assert!(
@@ -467,7 +477,7 @@ fn a_pdf_dropped_on_the_home_screen_is_not_attached() -> Result<(), String> {
     app.home_open = true;
     drop_pdf_on_app(&ctx, &mut app, bytes);
     assert!(
-        load_by_url(url)?.is_none(),
+        map_cache_err(load_by_url(url))?.is_none(),
         "a PDF dropped on the home screen should not attach to a blocked link behind it"
     );
     clear_test_page_store();
@@ -478,8 +488,12 @@ fn a_pdf_dropped_on_the_home_screen_is_not_attached() -> Result<(), String> {
 fn browser_save_yields_datasheet_cache_before_writing_recovery() -> Result<(), String> {
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/part.pdf";
-    store_pdf(fixture_pdf::padded_one_page(900 * 1024), Some(url), 0)?;
-    load_by_url(url)?.ok_or("the cache should hold the PDF before save")?;
+    map_cache_err(store_pdf(
+        fixture_pdf::padded_one_page(900 * 1024),
+        Some(url),
+        0,
+    ))?;
+    map_cache_err(load_by_url(url))?.ok_or("the cache should hold the PDF before save")?;
     let (ctx, mut app) = browser_app();
     {
         let mut session = app
@@ -491,7 +505,7 @@ fn browser_save_yields_datasheet_cache_before_writing_recovery() -> Result<(), S
     let mut storage = MemoryStorage::default();
     eframe::App::save(&mut app, &mut storage);
     assert!(
-        load_by_url(url)?.is_none(),
+        map_cache_err(load_by_url(url))?.is_none(),
         "browser save should yield datasheet cache before writing recovery"
     );
     assert!(
@@ -510,7 +524,7 @@ fn a_cached_datasheet_loads_from_browser_storage() -> Result<(), String> {
     let url = "https://example.com/cached.pdf";
     let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
         .map_err(|e| format!("read fixture pdf: {e}"))?;
-    store_pdf(bytes, Some(url), 0)?;
+    map_cache_err(store_pdf(bytes, Some(url), 0))?;
     app.open_datasheet(&ctx, url.to_owned());
     assert!(
         waits_for_text(&ctx, &mut app, "of 1")?,

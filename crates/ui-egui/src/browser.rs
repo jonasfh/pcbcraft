@@ -37,10 +37,10 @@ pub(crate) fn start_message() -> String {
 }
 
 mod datasheet_browser_store;
-#[cfg(test)]
-pub(crate) use datasheet_browser_store::{
-    clear_test_page_store, load_by_digest, use_test_page_store,
-};
 pub(crate) use datasheet_browser_store::{
     browser_cache_message, load_by_url, remove_by_url, store_pdf, yield_storage_for_recovery,
+};
+#[cfg(test)]
+pub(crate) use datasheet_browser_store::{
+    clear_test_page_store, load_by_digest, test_datasheet_cache_keys, use_test_page_store,
 };

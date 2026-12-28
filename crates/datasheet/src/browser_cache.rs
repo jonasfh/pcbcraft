@@ -55,7 +55,10 @@ fn read_index(store: &mut dyn StringStore) -> Result<Vec<CacheRecord>, BrowserCa
     Ok(doc.records)
 }
 
-fn write_index(store: &mut dyn StringStore, records: &[CacheRecord]) -> Result<(), BrowserCacheError> {
+fn write_index(
+    store: &mut dyn StringStore,
+    records: &[CacheRecord],
+) -> Result<(), BrowserCacheError> {
     let text = serde_json::to_string(&IndexDoc {
         records: records.to_vec(),
     })
@@ -150,16 +153,17 @@ pub fn recovery_shares_page_storage_with_cache(recovery_chars: usize) -> bool {
 
 /// Drop least-recently-used cache entries until recovery fits beside them in page storage.
 ///
-/// When recovery alone cannot fit beside the slack allowance, cached PDFs are left alone
-/// because clearing them would not make room for recovery. When recovery fits alone but not
-/// with the current cache, the whole cache is cleared so the recovery write can succeed.
+/// Design recovery takes priority over cached PDFs. When recovery cannot share the budget
+/// with cache slack, the whole cache is cleared so recovery can use the full estimate. When
+/// recovery fits alone but not with the current cache, eviction then a full clear if needed
+/// lets the recovery write succeed.
 pub fn yield_for_recovery(
     store: &mut dyn StringStore,
     recovery_chars: usize,
 ) -> Result<(), BrowserCacheError> {
     const SLACK: usize = 250_000;
     if !recovery_shares_page_storage_with_cache(recovery_chars) {
-        return Ok(());
+        return clear_all(store);
     }
     while recovery_chars
         .saturating_add(datasheet_storage_weight(store)?)
@@ -284,9 +288,7 @@ pub fn store_pdf(
         return Err(BrowserCacheError::DoesNotFitInCache);
     }
     let blob_key = bytes_key(&key);
-    let previous_blob = store
-        .get(&blob_key)
-        .map_err(BrowserCacheError::Store)?;
+    let previous_blob = store.get(&blob_key).map_err(BrowserCacheError::Store)?;
     let mut freed: Vec<(String, String)> = Vec::new();
     for digest in dropped {
         let evict_key = bytes_key(&digest);
@@ -535,7 +537,7 @@ mod tests {
             small.clone(),
             Some(url_small.to_owned()),
             "2026-01-01T00:00:00Z",
-        0,
+            0,
         )?;
         let index_before = store
             .get(INDEX_KEY)?
@@ -551,7 +553,7 @@ mod tests {
                 too_large,
                 Some("https://example.com/large.pdf".to_owned()),
                 "2026-01-02T00:00:00Z",
-            0,
+                0,
             )
             .is_err(),
             "oversize PDFs should be rejected before the index changes"
@@ -578,14 +580,14 @@ mod tests {
             crate::fixture_pdf::padded_one_page_labeled(raw_each, "a"),
             Some(url_a.to_owned()),
             "2026-01-01T00:00:00Z",
-        0,
+            0,
         )?;
         store_pdf(
             &mut store,
             crate::fixture_pdf::padded_one_page_labeled(raw_each, "b"),
             Some(url_b.to_owned()),
             "2026-01-02T00:00:00Z",
-        0,
+            0,
         )?;
         load_by_url(&mut store, url_a, "2026-01-03T00:00:00Z")?
             .ok_or("touch should keep the first entry fresh")?;
@@ -594,7 +596,7 @@ mod tests {
             crate::fixture_pdf::padded_one_page_labeled(raw_each, "c"),
             Some(url_c.to_owned()),
             "2026-01-04T00:00:00Z",
-        0,
+            0,
         )?;
         assert!(
             load_by_url(&mut store, url_b, "2026-01-05T00:00:00Z")?.is_none(),
@@ -632,7 +634,7 @@ mod tests {
                 bytes,
                 Some("https://example.com/border.pdf".to_owned()),
                 "2026-01-01T00:00:00Z",
-            0,
+                0,
             )
             .is_err(),
             "PDFs that do not fit once encoded should be rejected"
@@ -656,14 +658,14 @@ mod tests {
             bytes_a.clone(),
             Some(url_a.to_owned()),
             "2026-01-01T00:00:00Z",
-        0,
+            0,
         )?;
         store_pdf(
             &mut store,
             bytes_b,
             Some(url_b.to_owned()),
             "2026-01-02T00:00:00Z",
-        0,
+            0,
         )?;
         remove_by_url(&mut store, url_a)?;
         assert!(
@@ -687,14 +689,14 @@ mod tests {
             first,
             Some(url.to_owned()),
             "2026-01-01T00:00:00Z",
-        0,
+            0,
         )?;
         store_pdf(
             &mut store,
             second.clone(),
             Some(url.to_owned()),
             "2026-01-02T00:00:00Z",
-        0,
+            0,
         )?;
         let loaded = load_by_url(&mut store, url, "2026-01-03T00:00:00Z")?
             .ok_or("the latest file for a URL should load")?;
@@ -721,14 +723,14 @@ mod tests {
             crate::fixture_pdf::padded_one_page_labeled(raw_each, "a"),
             Some(url_a.to_owned()),
             "2026-01-01T00:00:00Z",
-        0,
+            0,
         )?;
         store_pdf(
             &mut store,
             crate::fixture_pdf::padded_one_page_labeled(raw_each, "b"),
             Some(url_b.to_owned()),
             "2026-01-02T00:00:00Z",
-        0,
+            0,
         )?;
         load_by_url(&mut store, url_a, "2026-01-03T00:00:00Z")?
             .ok_or("touch the first entry before forcing eviction")?;
@@ -738,7 +740,7 @@ mod tests {
                 crate::fixture_pdf::padded_one_page_labeled(raw_each, "c"),
                 Some(url_c.to_owned()),
                 "2026-01-04T00:00:00Z",
-            0,
+                0,
             )
             .is_err(),
             "the third blob write should fail once the cache is full"
@@ -759,7 +761,7 @@ mod tests {
             sample_pdf(),
             Some(url_a.to_owned()),
             "2026-01-01T00:00:00Z",
-        0,
+            0,
         )?;
         let index_before = store
             .get(INDEX_KEY)?
@@ -772,7 +774,7 @@ mod tests {
                 crate::fixture_pdf::padded_one_page(8192),
                 Some("https://example.com/b.pdf".to_owned()),
                 "2026-01-02T00:00:00Z",
-            0,
+                0,
             )
             .is_err(),
             "a full page store should report the write failure"
@@ -823,14 +825,14 @@ mod tests {
             bytes.clone(),
             Some(url_a.to_owned()),
             "2026-01-01T00:00:00Z",
-        0,
+            0,
         )?;
         store_pdf(
             &mut store,
             bytes.clone(),
             Some(url_b.to_owned()),
             "2026-01-02T00:00:00Z",
-        0,
+            0,
         )?;
         let from_a = load_by_url(&mut store, url_a, "2026-01-03T00:00:00Z")?
             .ok_or("the first URL should still load the shared PDF")?;
@@ -851,7 +853,7 @@ mod tests {
             bytes.clone(),
             Some(url.to_owned()),
             "2026-01-01T00:00:00Z",
-        0,
+            0,
         )?;
         let loaded = load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?
             .ok_or("cached bytes should be present")?;
@@ -869,14 +871,14 @@ mod tests {
             crate::fixture_pdf::padded_one_page_labeled(512 * 1024, "a"),
             Some(url_a.to_owned()),
             "2026-01-01T00:00:00Z",
-        0,
+            0,
         )?;
         store_pdf(
             &mut store,
             crate::fixture_pdf::padded_one_page_labeled(512 * 1024, "b"),
             Some(url_b.to_owned()),
             "2026-01-02T00:00:00Z",
-        0,
+            0,
         )?;
         load_by_url(&mut store, url_a, "2026-01-03T00:00:00Z")?
             .ok_or("touch the older URL so it survives one eviction")?;
@@ -907,7 +909,7 @@ mod tests {
             sample_pdf(),
             Some(url.to_owned()),
             "2026-01-01T00:00:00Z",
-        0,
+            0,
         )?;
         let cache_chars = datasheet_storage_weight(&store)?;
         const SLACK: usize = 250_000;
@@ -922,8 +924,39 @@ mod tests {
         Ok(())
     }
 
+    struct CharBudgetStore {
+        inner: MapStore,
+        max_chars: usize,
+    }
+
+    fn store_char_weight(map: &BTreeMap<String, String>) -> usize {
+        map.iter()
+            .map(|(k, v)| k.len().saturating_add(v.len()))
+            .sum()
+    }
+
+    impl StringStore for CharBudgetStore {
+        fn get(&self, key: &str) -> Result<Option<String>, PageStoreError> {
+            self.inner.get(key)
+        }
+        fn set(&mut self, key: &str, value: &str) -> Result<(), PageStoreError> {
+            let mut trial = self.inner.0.clone();
+            trial.insert(key.to_owned(), value.to_owned());
+            if store_char_weight(&trial) > self.max_chars {
+                return Err(PageStoreError::Message("page storage is full".into()));
+            }
+            self.inner.set(key, value)
+        }
+        fn remove(&mut self, key: &str) -> Result<(), PageStoreError> {
+            self.inner.remove(key)
+        }
+        fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, PageStoreError> {
+            self.inner.keys_with_prefix(prefix)
+        }
+    }
+
     #[test]
-    fn yielding_for_recovery_keeps_the_cache_when_recovery_cannot_fit() -> Result<(), String> {
+    fn yielding_for_recovery_clears_the_cache_when_recovery_cannot_share() -> Result<(), String> {
         let mut store = MapStore(BTreeMap::new());
         let url = "https://example.com/part.pdf";
         store_pdf(
@@ -936,14 +969,14 @@ mod tests {
         let recovery_chars = PAGE_STORAGE_SHARED_BUDGET_CHARS;
         yield_for_recovery(&mut store, recovery_chars)?;
         assert!(
-            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_some(),
-            "yield should not clear cached PDFs when recovery alone cannot share page storage"
+            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_none(),
+            "yield should clear cached PDFs when recovery cannot share page storage with cache"
         );
         Ok(())
     }
 
     #[test]
-    fn yielding_for_recovery_keeps_the_cache_when_recovery_is_just_over_the_fit_threshold()
+    fn yielding_for_recovery_clears_the_cache_when_recovery_leaves_no_slack_beside_budget()
     -> Result<(), String> {
         let mut store = MapStore(BTreeMap::new());
         let url = "https://example.com/part.pdf";
@@ -960,9 +993,41 @@ mod tests {
             .saturating_add(1);
         yield_for_recovery(&mut store, recovery_chars)?;
         assert!(
-            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_some(),
-            "yield should not clear cached PDFs when recovery leaves no slack beside the budget"
+            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_none(),
+            "yield should clear cached PDFs when recovery leaves no slack beside the budget"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn yielding_for_recovery_clears_cache_so_recovery_fits_a_tight_page_quota() -> Result<(), String>
+    {
+        let mut store = CharBudgetStore {
+            inner: MapStore(BTreeMap::new()),
+            max_chars: 5_000_000,
+        };
+        let url = "https://example.com/part.pdf";
+        store_pdf(
+            &mut store,
+            sample_pdf(),
+            Some(url.to_owned()),
+            "2026-01-01T00:00:00Z",
+            0,
+        )?;
+        let recovery_chars = 4_300_000;
+        let recovery_blob = "x".repeat(recovery_chars);
+        assert!(
+            store.set("recovery", &recovery_blob).is_err(),
+            "recovery should not fit beside a cached PDF within the tight quota before yield"
+        );
+        yield_for_recovery(&mut store, recovery_chars)?;
+        assert!(
+            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_none(),
+            "yield should drop cached PDFs when recovery needs the shared quota"
+        );
+        store
+            .set("recovery", &recovery_blob)
+            .map_err(|e| e.to_string())?;
         Ok(())
     }
 
