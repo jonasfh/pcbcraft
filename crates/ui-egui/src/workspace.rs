@@ -300,7 +300,7 @@ impl Workspace for LayoutWorkspace {
             app.layout_view_toggles(&ctx, rect);
             app.board3d_tab(ui);
             if app.view3d.rect != placed_on {
-                ctx.request_discard("3D viewport moved under its cards");
+                ctx.request_repaint();
             }
             app.view3d_viewport_chrome(&ctx, app.view3d.rect);
         } else {
@@ -570,7 +570,7 @@ impl App {
                         .inner_margin(egui::Margin::same(4))
                         .show(ui, |ui| {
                             // A narrow viewport shows the presets as icons only.
-                            ui.set_max_width((viewport.width() - 2.0 * inset - 10.0).max(0.0));
+                            ui.set_max_width((viewport.width() - inset - 10.0).max(0.0));
                             let r = segmented_styled(
                                 ui,
                                 "layout-3d-view-angle",
