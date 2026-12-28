@@ -1578,7 +1578,14 @@ mod tests {
                 ),
             },
         ];
-        let plans = layout(&ctx, &drafts, &[], &obstacles, 10.0);
+        let side_blocks = pads(&[(
+            5,
+            vec![pad_rect(Rect::from_min_max(
+                Pos2::new(-500.0, ref_natural.y - 8.0),
+                Pos2::new(own_body.left() - 2.0, ref_natural.y + 8.0),
+            ))],
+        )]);
+        let plans = layout(&ctx, &drafts, &side_blocks, &obstacles, 10.0);
         let reference = plans[0].reference.ok_or_else(|| {
             "the reference paints to the left of the part when other courtyard sides are blocked"
                 .to_owned()
