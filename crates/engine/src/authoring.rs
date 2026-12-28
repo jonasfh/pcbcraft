@@ -1369,16 +1369,21 @@ pub(super) fn run(
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let a: EmbedModelParams = parse(params)?;
-                let def = p
+                let index = p
                     .library
                     .footprints
-                    .iter_mut()
-                    .find(|s| s.name == a.name)
+                    .iter()
+                    .position(|s| s.name == a.name)
                     .ok_or_else(missing)?;
                 let path_owned: String = a
                     .path
                     .clone()
-                    .or_else(|| def.model.as_ref().map(|m| m.path.clone()))
+                    .or_else(|| {
+                        p.library.footprints[index]
+                            .model
+                            .as_ref()
+                            .map(|m| m.path.clone())
+                    })
                     .filter(|p| !p.is_empty())
                     .ok_or_else(|| {
                         Error::Invalid("set a model path on the footprint first".into())
@@ -1388,6 +1393,7 @@ pub(super) fn run(
                 }
                 let design_dir = companion_design_dir(a.design_path.as_deref());
                 let resolved = pcbcraft_io::resolve_model_path(p, &path_owned, None, design_dir);
+                let def = p.library.footprints.get_mut(index).ok_or_else(missing)?;
                 let path = resolved.as_str();
                 let bytes = std::fs::read(path)
                     .map_err(|_| Error::Invalid(format!("the model file {path} was not found")))?;

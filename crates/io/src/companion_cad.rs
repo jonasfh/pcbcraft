@@ -24,6 +24,7 @@ pub const COMPANION_METADATA_KEY: &str = "org.pcbcraft";
 /// Schema stamp under [`COMPANION_METADATA_KEY`].
 pub const COMPANION_SCHEMA: &str = "pcbcraft-interop/1";
 /// Oldest companion project format number used in stubs.
+#[cfg(test)]
 pub const COMPANION_FORMAT: u32 = 22;
 /// File format stamp written into companion project stubs.
 pub const COMPANION_FORMAT_STAMP: &str = "solidcraft/22";
