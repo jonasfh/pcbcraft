@@ -351,6 +351,72 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
 }
 
 #[test]
+fn a_newcomer_reimport_keeps_embedded_mesh_when_the_sidecar_is_missing() -> Check {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut def = resistor_footprint();
+    def.validate().map_err(|e| e.to_string())?;
+    let (project, _) =
+        write_footprint_body(&def, dir.path(), "pkg", "body", 1.0).map_err(|e| e.to_string())?;
+    let path = project.to_str().ok_or("path")?;
+    let step_path = dir.path().join("pkg.step");
+    let mut session = pcbcraft_engine::Session::default();
+    def.name = "R_sidecar".into();
+    session
+        .execute(
+            "library.footprint.upsert",
+            serde_json::json!({"definition": def}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.set_model",
+            serde_json::json!({
+                "name": "R_sidecar",
+                "path": path,
+                "body_id": "body",
+                "cad_part": "pkg",
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.embed_model",
+            serde_json::json!({"name": "R_sidecar"}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    std::fs::remove_file(&step_path).map_err(|e| e.to_string())?;
+    let err = session
+        .execute(
+            "library.footprint.reimport_companion_cad",
+            serde_json::json!({"name": "R_sidecar"}),
+            None,
+        )
+        .map_err(|e| e.to_string())
+        .err()
+        .ok_or("reimport should fail without a STEP sidecar")?;
+    assert!(
+        err.contains("could not be loaded"),
+        "reimport reports the missing geometry: {err}"
+    );
+    let stored = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "R_sidecar")
+        .and_then(|f| f.model.as_ref())
+        .ok_or("model missing after failed reimport")?;
+    assert!(
+        !stored.embedded.is_empty(),
+        "a failed reimport keeps the embedded copy on the footprint"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_reimport_clears_embedded_companion_mesh() -> Check {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let mut def = resistor_footprint();

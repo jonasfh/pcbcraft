@@ -936,7 +936,7 @@ struct LibraryFile {
 /// `library.footprint.set_model` stores; `library.import_online` shares it.
 ///
 /// # Rules
-/// - The path is 1 to 1024 bytes; offsets and rotations are finite and at most 100000 in size; scales are non-zero.
+/// - The path is 1 to 1024 bytes; offsets and rotations are finite and at most 100000 in size; scales are finite and non-zero.
 /// # Do not
 /// - Touch the project; this only builds the value.
 pub(super) fn build_model(a: &ModelParams) -> Result<pcbcraft_library::Model3D, Error> {
@@ -1565,18 +1565,21 @@ pub(super) fn run(
         }
         "library.footprint.reimport_companion_cad" => {
             let a: Name = parse(params)?;
-            let stored_path = p
-                .library
-                .footprints
-                .iter()
-                .find(|s| s.name == a.name)
-                .ok_or_else(missing)?
-                .model
-                .as_ref()
-                .filter(|m| pcbcraft_io::is_companion_project_path(&m.path))
-                .ok_or_else(|| Error::Invalid("this footprint has no companion CAD model".into()))?
-                .path
-                .clone();
+            let (stored_path, cad_part) = {
+                let model = p
+                    .library
+                    .footprints
+                    .iter()
+                    .find(|s| s.name == a.name)
+                    .ok_or_else(missing)?
+                    .model
+                    .as_ref()
+                    .filter(|m| pcbcraft_io::is_companion_project_path(&m.path))
+                    .ok_or_else(|| {
+                        Error::Invalid("this footprint has no companion CAD model".into())
+                    })?;
+                (model.path.clone(), model.cad_part.clone())
+            };
             let path = pcbcraft_io::resolve_model_path(p, &stored_path, None, None);
             let bytes = pcbcraft_io::read_companion_project_file(&path).map_err(|_| {
                 Error::Invalid("the companion project file could not be read".into())
@@ -1596,6 +1599,26 @@ pub(super) fn run(
                 let baseline = pcbcraft_io::content_sha256_hex(step_text.as_bytes());
                 pcbcraft_io::restamp_companion_integrity(&path, Some(&baseline))
                     .map_err(Error::Invalid)?;
+                let bytes = pcbcraft_io::read_companion_project_file(&path).map_err(|_| {
+                    Error::Invalid("the companion project file could not be read".into())
+                })?;
+                pcbcraft_io::load_model_with_part(&path, &bytes, cad_part.as_deref()).map_err(
+                    |e| {
+                        Error::Invalid(format!(
+                            "the companion model could not be loaded from disk: {}",
+                            e.0
+                        ))
+                    },
+                )?;
+            } else {
+                pcbcraft_io::load_model_with_part(&path, &bytes, cad_part.as_deref()).map_err(
+                    |e| {
+                        Error::Invalid(format!(
+                            "the companion model could not be loaded from disk: {}",
+                            e.0
+                        ))
+                    },
+                )?;
             }
             if let Some(m) = p
                 .library
@@ -1618,19 +1641,20 @@ pub(super) fn run(
                     "the path must name a companion CAD project file".into(),
                 ));
             }
+            let path = pcbcraft_io::resolve_model_path(p, &a.path, None, None);
             #[cfg(not(target_arch = "wasm32"))]
             {
-                open_companion_project(&a.path).map_err(Error::Invalid)?;
+                open_companion_project(&path).map_err(Error::Invalid)?;
             }
             #[cfg(target_arch = "wasm32")]
             {
-                let _ = a;
+                let _ = path;
                 Err(Error::Invalid(
                     "Opening a companion CAD project cannot be used in the browser yet.".into(),
                 ))
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Ok(json!({"path": a.path}))
+            Ok(json!({"path": path}))
         }
         "library.footprint.set_rules" => {
             let a: RulesParams = parse(params)?;

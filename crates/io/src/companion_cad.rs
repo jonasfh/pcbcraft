@@ -87,6 +87,62 @@ const INTEGRITY_META_KEYS: &[&str] = &[
     "export_step_sha256",
 ];
 
+const STUB_ALLOWED_TOP_LEVEL: &[&str] = &[
+    "format",
+    "name",
+    "units",
+    "metadata",
+    "next_id",
+    "features",
+    "components",
+    "params",
+];
+
+/// True when an interop stub carries document fields PCBCraft did not write.
+fn companion_stub_has_foreign_fields(bytes: &[u8]) -> Result<bool, String> {
+    if !is_companion_interop_stub(bytes) {
+        return Ok(false);
+    }
+    let value: Value = serde_json::from_slice(bytes)
+        .map_err(|_| "The companion project file is not valid JSON.".to_string())?;
+    let Some(root) = value.as_object() else {
+        return Ok(true);
+    };
+    for key in root.keys() {
+        if !STUB_ALLOWED_TOP_LEVEL.contains(&key.as_str()) {
+            return Ok(true);
+        }
+    }
+    for key in ["features", "components", "params"] {
+        if let Some(items) = root.get(key).and_then(Value::as_array)
+            && !items.is_empty()
+        {
+            return Ok(true);
+        }
+    }
+    let Some(meta_root) = root.get("metadata").and_then(Value::as_object) else {
+        return Ok(false);
+    };
+    for key in meta_root.keys() {
+        if key != COMPANION_METADATA_KEY {
+            return Ok(true);
+        }
+    }
+    let Some(pcbcraft) = meta_root
+        .get(COMPANION_METADATA_KEY)
+        .and_then(Value::as_object)
+    else {
+        return Ok(false);
+    };
+    for key in pcbcraft.keys() {
+        let allowed = INTEGRITY_META_KEYS.contains(&key.as_str()) || key == "content_sha256";
+        if !allowed {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// JSON document whose hash becomes `content_sha256` on companion stubs.
 ///
 /// Only PCBCraft-owned top-level fields and [`COMPANION_METADATA_KEY`] entries are included so a
@@ -419,6 +475,13 @@ pub fn write_footprint_body(
                 .as_ref()
                 .is_some_and(|want| want == &integrity);
             if !hash_ok {
+                return Err(
+                    "This folder already has a companion CAD project that was edited in the CAD app. \
+                     Reimport or remove those files before replacing."
+                        .into(),
+                );
+            }
+            if companion_stub_has_foreign_fields(&existing)? {
                 return Err(
                     "This folder already has a companion CAD project that was edited in the CAD app. \
                      Reimport or remove those files before replacing."
@@ -944,6 +1007,105 @@ mod tests {
         assert_eq!(design.format, COMPANION_FORMAT_STAMP);
         assert_eq!(design.name, "pkg");
         assert_eq!(design.units, "mm");
+        Ok(())
+    }
+
+    #[test]
+    fn export_refuses_stub_with_foreign_top_level_fields() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let mut value: Value =
+            serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        value
+            .as_object_mut()
+            .ok_or("object")?
+            .insert("user_materials".into(), json!([]));
+        let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
+        std::fs::write(&project, &out).map_err(|e| e.to_string())?;
+        match write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0) {
+            Err(message) => {
+                assert!(
+                    message.contains("edited in the CAD app"),
+                    "foreign stub fields block replace: {message}"
+                );
+            }
+            Ok(_) => {
+                return Err("expected replace refusal when the stub gained foreign fields".into());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn cad_saved_design_with_geometry_loads_with_the_export_slug() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let mut value: Value =
+            serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        value.as_object_mut().ok_or("object")?.insert(
+            "features".into(),
+            json!([{
+                "id": 1,
+                "name": "Body",
+                "type": "mesh_import",
+                "file": "test",
+                "meshes": [{
+                    "name": "Body",
+                    "positions": [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                    "triangles": [0, 1, 2]
+                }]
+            }]),
+        );
+        value.as_object_mut().ok_or("object")?.insert(
+            "components".into(),
+            json!([{"id": 0, "name": "Part", "parent": 0}]),
+        );
+        let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
+        std::fs::write(&project, &out).map_err(|e| e.to_string())?;
+        let path = project.to_str().ok_or("path")?;
+        let bytes = std::fs::read(&project).map_err(|e| e.to_string())?;
+        assert!(
+            !is_companion_interop_stub(&bytes),
+            "geometry in the project file is treated as a native design"
+        );
+        let loaded =
+            crate::model_load::load_model_with_part(path, &bytes, Some("pkg")).map_err(|e| e.0)?;
+        assert!(
+            !loaded.indices.is_empty(),
+            "a CAD-saved companion body still loads with the export slug part name"
+        );
         Ok(())
     }
 
