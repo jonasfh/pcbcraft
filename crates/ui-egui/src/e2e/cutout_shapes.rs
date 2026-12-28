@@ -217,6 +217,72 @@ fn a_newcomer_removes_a_corner_with_delete_and_keeps_the_cutout() -> Result<(), 
 }
 
 #[test]
+fn a_newcomer_moves_a_side_and_removes_a_corner_on_a_drawn_board_polygon() -> Result<(), String> {
+    let (ctx, mut app) = bare_board()?;
+    app.run(
+        "graphic.add",
+        json!({
+            "layer": "board",
+            "shape": "polygon",
+            "points": [
+                {"x": 10.0, "y": 10.0},
+                {"x": 25.0, "y": 10.0},
+                {"x": 25.0, "y": 20.0},
+                {"x": 10.0, "y": 20.0}
+            ],
+            "width": 0.15,
+            "sublayer": "F.SilkS"
+        }),
+    );
+    app.refresh();
+    let id = app
+        .project
+        .graphics
+        .iter()
+        .find(|g| g.layer == "board" && g.shape == "polygon")
+        .ok_or("a board polygon")?
+        .id;
+    app.tool = Tool::Select;
+    app.select(Some(id));
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    let from = screen_of(&app, Point::new(25.0, 14.0));
+    let to = screen_of(&app, Point::new(30.0, 14.0));
+    drag(&ctx, &mut app, from, to, Modifiers::NONE);
+    let graphic = app
+        .project
+        .graphics
+        .iter()
+        .find(|g| g.id == id)
+        .ok_or("the polygon stays")?;
+    let hi_x = graphic
+        .points
+        .iter()
+        .map(|p| p.x)
+        .fold(f64::NEG_INFINITY, f64::max);
+    if (hi_x - 30.0).abs() > 0.6 {
+        return Err(format!(
+            "the right side moved outward to about 30 mm, not {hi_x}: {}",
+            app.message
+        ));
+    }
+    click_board(&ctx, &mut app, 30.0, 20.0);
+    key(&ctx, &mut app, egui::Key::Delete);
+    let graphic = app
+        .project
+        .graphics
+        .iter()
+        .find(|g| g.id == id)
+        .ok_or("the polygon stays")?;
+    assert_eq!(
+        graphic.points.len(),
+        3,
+        "corner delete leaves three corners: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_deletes_a_board_corner() -> Result<(), String> {
     let (ctx, mut app) = bare_board()?;
     app.tool = Tool::Select;

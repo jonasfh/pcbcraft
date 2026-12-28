@@ -5328,5 +5328,6 @@
   "shape.side.move": "Move side",
   "shape.side.move.tip": "Move the picked side by the typed offset.",
   "shape.side.crosses": "That would make the shape cross itself.",
-  "shape.side.out_of_bounds": "That side cannot move past the board origin."
+  "shape.side.out_of_bounds": "That side cannot move past the board origin.",
+  "shape.side.invalid": "A corner coordinate is out of range."
 }

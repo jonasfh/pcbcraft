@@ -790,4 +790,146 @@ mod tests {
         assert!(cut.contains(Point::new(25.0, 14.0)));
         Ok(())
     }
+
+    #[test]
+    fn set_points_updates_a_cutout_in_one_step() -> Result<(), Error> {
+        let mut s = board()?;
+        let id = id_of(&s.execute(
+            "board.cutout.add",
+            json!({"kind":"rectangle","width":10.0,"height":6.0,"at":{"x":20.0,"y":20.0}}),
+            None,
+        )?);
+        s.execute(
+            "board.cutout.set_points",
+            json!({
+                "id": id,
+                "points": [
+                    {"x":18.0,"y":17.0},
+                    {"x":28.0,"y":17.0},
+                    {"x":28.0,"y":23.0},
+                    {"x":18.0,"y":23.0}
+                ],
+                "arcs": []
+            }),
+            None,
+        )?;
+        near(extent(&s, id)?, (18.0, 17.0, 28.0, 23.0));
+        Ok(())
+    }
+
+    #[test]
+    fn set_points_leaves_the_cutout_unchanged_when_check_fails() -> Result<(), Error> {
+        let mut s = board()?;
+        let id = id_of(&s.execute(
+            "board.cutout.add",
+            json!({"kind":"rectangle","width":10.0,"height":6.0,"at":{"x":20.0,"y":20.0}}),
+            None,
+        )?);
+        let before = find(&s.project, id)?.clone();
+        assert!(
+            s.execute(
+                "board.cutout.set_points",
+                json!({
+                    "id": id,
+                    "points": [
+                        {"x":-2.0,"y":17.0},
+                        {"x":28.0,"y":17.0},
+                        {"x":28.0,"y":23.0},
+                        {"x":-2.0,"y":23.0}
+                    ],
+                    "arcs": []
+                }),
+                None,
+            )
+            .is_err()
+        );
+        assert_eq!(find(&s.project, id)?, before);
+        Ok(())
+    }
+
+    #[test]
+    fn graphic_set_points_updates_a_board_polygon() -> Result<(), Error> {
+        let mut s = board()?;
+        s.execute(
+            "graphic.add",
+            json!({
+                "layer":"board",
+                "shape":"polygon",
+                "points":[{"x":10.0,"y":10.0},{"x":20.0,"y":10.0},{"x":20.0,"y":18.0}],
+                "width":0.15,
+                "sublayer":"F.SilkS"
+            }),
+            None,
+        )?;
+        let id = s
+            .project
+            .graphics
+            .last()
+            .map(|g| g.id)
+            .ok_or_else(|| bad("graphic missing"))?;
+        s.execute(
+            "graphic.set_points",
+            json!({
+                "id": id,
+                "points": [
+                    {"x":10.0,"y":10.0},
+                    {"x":24.0,"y":10.0},
+                    {"x":24.0,"y":18.0}
+                ]
+            }),
+            None,
+        )?;
+        let graphic = s
+            .project
+            .graphics
+            .iter()
+            .find(|g| g.id == id)
+            .ok_or_else(|| bad("graphic missing"))?;
+        assert_eq!(graphic.points.len(), 3);
+        assert!((graphic.points[1].x - 24.0).abs() < 1e-9);
+        Ok(())
+    }
+
+    #[test]
+    fn graphic_set_points_refuses_too_few_corners_or_a_crossing_ring() -> Result<(), Error> {
+        let mut s = board()?;
+        s.execute(
+            "graphic.add",
+            json!({
+                "layer":"board",
+                "shape":"polygon",
+                "points":[{"x":10.0,"y":10.0},{"x":20.0,"y":10.0},{"x":20.0,"y":18.0}],
+                "width":0.15,
+                "sublayer":"F.SilkS"
+            }),
+            None,
+        )?;
+        let id = s
+            .project
+            .graphics
+            .last()
+            .map(|g| g.id)
+            .ok_or_else(|| bad("graphic missing"))?;
+        let before = s.project.graphics.clone();
+        for points in [
+            json!([{"x":10.0,"y":10.0},{"x":20.0,"y":10.0}]),
+            json!([
+                {"x":10.0,"y":10.0},
+                {"x":20.0,"y":18.0},
+                {"x":20.0,"y":10.0},
+                {"x":10.0,"y":18.0}
+            ]),
+        ] {
+            assert!(
+                s.execute(
+                    "graphic.set_points",
+                    json!({"id": id, "points": points}),
+                    None,
+                )
+                .is_err()
+            );
+        }
+        assert_eq!(s.project.graphics, before);
+        Ok(())
+    }
 }

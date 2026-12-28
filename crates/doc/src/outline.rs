@@ -23,6 +23,8 @@ pub const VALIDATION_CHORD_ERROR: f64 = 0.02;
 pub const MOVE_SIDE_CROSS: &str = "that would make the shape cross itself";
 /// Doc-layer refusal when an outline move would put a vertex outside the first quadrant.
 pub const MOVE_SIDE_BOUNDS: &str = "vertices must stay in the first quadrant";
+/// Doc-layer refusal when a vertex coordinate is not finite or in range.
+pub const MOVE_SIDE_INVALID: &str = "corner coordinates are out of range";
 /// Most chords one arc is cut into.
 const MAX_CHORDS: usize = 64;
 
@@ -220,7 +222,7 @@ fn checked(
         arcs.clear();
     }
     if !points.iter().all(|p| p.valid()) {
-        return Err(MOVE_SIDE_CROSS.into());
+        return Err(MOVE_SIDE_INVALID.into());
     }
     if first_quadrant && !points.iter().all(|p| p.x >= 0.0 && p.y >= 0.0) {
         return Err(MOVE_SIDE_BOUNDS.into());
@@ -480,6 +482,19 @@ mod tests {
         assert_eq!(moved[0], Point::new(2.0, 0.0));
         assert_eq!(moved[1], Point::new(22.0, 0.0));
         Ok(())
+    }
+
+    #[test]
+    fn invalid_vertices_refuse_with_a_distinct_message() {
+        let points = vec![
+            Point::new(f64::NAN, 0.0),
+            Point::new(10.0, 0.0),
+            Point::new(10.0, 10.0),
+        ];
+        assert_eq!(
+            super::checked(points, vec![], true),
+            Err(MOVE_SIDE_INVALID.into())
+        );
     }
 
     #[test]

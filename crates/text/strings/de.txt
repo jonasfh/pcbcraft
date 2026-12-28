@@ -5357,3 +5357,4 @@ shape.side.move = Seite verschieben
 shape.side.move.tip = Die gewählte Seite um den Versatz verschieben.
 shape.side.crosses = Dabei würde sich die Form selbst schneiden.
 shape.side.out_of_bounds = Diese Seite kann nicht über den Board-Ursprung hinaus verschoben werden.
+shape.side.invalid = Eine Eckkoordinate liegt außerhalb des gültigen Bereichs.

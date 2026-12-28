@@ -34,6 +34,7 @@ pub(crate) fn side_move_message(err: &str) -> String {
     match err {
         pcbcraft_doc::MOVE_SIDE_CROSS => t!("shape.side.crosses"),
         pcbcraft_doc::MOVE_SIDE_BOUNDS => t!("shape.side.out_of_bounds"),
+        pcbcraft_doc::MOVE_SIDE_INVALID => t!("shape.side.invalid"),
         other => other.to_owned(),
     }
 }
@@ -44,6 +45,7 @@ pub(crate) fn corner_remove_message(err: &str) -> String {
         "a shape needs at least three corners" => t!("shape.corner.too_few"),
         pcbcraft_doc::MOVE_SIDE_CROSS => t!("shape.side.crosses"),
         pcbcraft_doc::MOVE_SIDE_BOUNDS => t!("shape.side.out_of_bounds"),
+        pcbcraft_doc::MOVE_SIDE_INVALID => t!("shape.side.invalid"),
         other => other.to_owned(),
     }
 }
@@ -333,6 +335,12 @@ impl App {
             };
             match removed {
                 Ok((points, arcs)) => {
+                    if !shape.drawn
+                        && let Err(err) = self.cutout_path_check(&points, &arcs)
+                    {
+                        self.message = err;
+                        return true;
+                    }
                     self.cutout_ui.picked = None;
                     self.store_shape(&shape, &points, &arcs);
                 }
