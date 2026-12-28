@@ -40,6 +40,32 @@ fn a_newcomer_writes_the_fiber_laser_files() -> Result<(), String> {
     let notes =
         std::fs::read_to_string(written.join("laser-notes.txt")).map_err(|e| e.to_string())?;
     assert!(notes.contains("ComMarker B6 MOPA 60 W"), "{notes}");
+    let cut_note = "exported at power 0 until you run the test grid and enter values under Manufacture, Machines";
+    assert!(
+        notes.contains(&format!("drill-cut: {cut_note}")),
+        "drilling must warn before power is set: {notes}"
+    );
+    assert!(
+        notes.contains(&format!("outline-cut: {cut_note}")),
+        "the outline must warn before power is set: {notes}"
+    );
+    let job_value: serde_json::Value =
+        serde_json::from_str(&job).map_err(|e| format!("the job file reads back: {e}"))?;
+    for page in job_value["pages"].as_array().into_iter().flatten() {
+        for layer in page["doc"]["layers"].as_array().into_iter().flatten() {
+            let name = layer["name"].as_str().unwrap_or_default();
+            if name.starts_with("drill-cut") || name.starts_with("outline-cut") {
+                let power = layer["power_max"]
+                    .as_f64()
+                    .ok_or_else(|| format!("layer {name} has no power_max"))?;
+                if power != 0.0 {
+                    return Err(format!(
+                        "{name} must be at power 0 until tuned from the test grid, not {power}"
+                    ));
+                }
+            }
+        }
+    }
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }

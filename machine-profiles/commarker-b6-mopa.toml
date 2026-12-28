@@ -123,6 +123,28 @@ kerf_offset_mm = 0.02
 verified = false
 
 [[laser.operation]]
+name = "drill-cut"
+mode = "line"
+speed_mm_s = 750.0
+power_percent = 100.0
+passes = 2
+frequency_khz = 25.0
+pulse_width_ns = 200.0
+kerf_offset_mm = 0.0
+verified = false
+
+[[laser.operation]]
+name = "outline-cut"
+mode = "line"
+speed_mm_s = 750.0
+power_percent = 100.0
+passes = 2
+frequency_khz = 25.0
+pulse_width_ns = 200.0
+kerf_offset_mm = 0.0
+verified = false
+
+[[laser.operation]]
 name = "cleaning"
 mode = "fill"
 speed_mm_s = 1500.0

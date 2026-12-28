@@ -245,6 +245,11 @@ mod tests {
         {
             return Err("marking and cleaning differ from the supplied settings".into());
         }
+        for name in ["drill-cut", "outline-cut"] {
+            if pass(name).is_none() {
+                return Err(format!("the preset must list {name} so drilling and cutting can be tuned"));
+            }
+        }
         for o in &m.laser.operation {
             let supplied = o.name == "legend" || o.name == "cleaning";
             if o.source.is_empty() == supplied || o.verified != supplied {

@@ -730,6 +730,10 @@ fn settings_line(machine: &MachineProfile, setting: &str) -> String {
             },
             r.source
         ),
+        None if setting == "drill-cut" || setting == "outline-cut" => {
+            "exported at power 0 until you run the test grid and enter values under Manufacture, Machines"
+                .to_string()
+        }
         None => "needs a test grid; power is 0 until you set it".to_string(),
     }
 }
@@ -1286,7 +1290,32 @@ mod tests {
         }
         // At least the cleaning pass of each face.
         assert!(confirmed >= 2);
-        assert!(notes.contains("drill-cut: needs a test grid"));
+        assert!(notes.contains(
+            "drill-cut: exported at power 0 until you run the test grid and enter values under Manufacture, Machines"
+        ));
+        assert!(notes.contains(
+            "outline-cut: exported at power 0 until you run the test grid and enter values under Manufacture, Machines"
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn drill_and_outline_cut_layers_stay_at_power_zero_until_sourced() -> Result<(), String> {
+        let package =
+            fiber_laser_package(&two_sided(), &machine()?, &FiberLaserOptions::default())?;
+        for page in pages(&package)? {
+            for layer in page["doc"]["layers"].as_array().into_iter().flatten() {
+                let name = layer["name"].as_str().unwrap_or_default();
+                if name.starts_with("drill-cut") || name.starts_with("outline-cut") {
+                    let power = layer["power_max"]
+                        .as_f64()
+                        .ok_or_else(|| format!("layer {name} has no power_max"))?;
+                    if power != 0.0 {
+                        return Err(format!("{name} must stay at power 0 before tuning, not {power}"));
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
