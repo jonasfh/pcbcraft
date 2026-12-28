@@ -3972,6 +3972,7 @@ dependencies = [
  "pcbcraft-clock",
  "pcbcraft-datasheet",
  "pcbcraft-geom",
+ "pcbcraft-platform",
  "serde",
  "serde_json",
  "sha1",
@@ -3996,6 +3997,14 @@ dependencies = [
  "pcbcraft-library",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "pcbcraft-platform"
+version = "0.1.0"
+dependencies = [
+ "pcbcraft-clock",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
