@@ -223,8 +223,8 @@ pub(crate) fn scrolled_to_left(
 ) -> Result<bool, String> {
     scrolled_to_at(ctx, app, needle, left_aside() / 2.0)
 }
-/// Same as [`scrolled_to_at`], but `needle` must match a visible text shape
-/// label exactly, not as a substring.
+
+/// Scroll one panel until `needle` matches a visible label exactly.
 ///
 /// Contract: crates/ui-egui/src/e2e/support.rs
 pub(crate) fn scrolled_to_exact_at(
@@ -236,8 +236,8 @@ pub(crate) fn scrolled_to_exact_at(
     scroll_panel_until_text(ctx, app, needle, x, |label| label == needle)
 }
 
-/// Same, but over a panel whose horizontal centre is at `x`: 150 is the
-/// left dock, 700 the middle page (Rules, Settings, Checks).
+/// Scroll one panel until `needle` appears as a substring in visible text.
+/// `x` is the panel horizontal centre: 150 is the left dock, 700 the Rules page.
 pub(crate) fn scrolled_to_at(
     ctx: &egui::Context,
     app: &mut App,

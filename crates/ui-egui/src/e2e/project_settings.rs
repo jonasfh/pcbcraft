@@ -56,11 +56,11 @@ fn pick(ctx: &egui::Context, app: &mut App, dropdown: &str, entry: &str) -> Resu
     authoring::tests::tap(ctx, app, entry)
 }
 
-/// Two output pins on one net, connected with the same commands as the schematic.
-fn two_outputs_on_one_net(
-    app: &mut App,
-    shared: &pcbcraft_mcp::SharedSession,
-) -> Result<(u64, u64), String> {
+/// Two output pins on one net: place library op-amps and connect their outputs.
+fn two_outputs_on_one_net(app: &mut App) -> Result<(u64, u64), String> {
+    let sym = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../library/tests/fixtures/lm358.kicad_sym");
+    let sym = sym.to_string_lossy();
     app.run("net.create", json!({"name": "FIGHT"}));
     if app.message.contains("refused") {
         return Err(format!("the net was refused: {}", app.message));
@@ -72,14 +72,20 @@ fn two_outputs_on_one_net(
         .find(|n| n.name == "FIGHT")
         .map(|n| n.id)
         .ok_or("the net exists on the project")?;
-    app.run(
-        "component.add",
-        json!({"kind": "resistor", "reference": "U1", "position": {"x": 0.0, "y": 0.0}}),
-    );
-    app.run(
-        "component.add",
-        json!({"kind": "resistor", "reference": "U2", "position": {"x": 20.0, "y": 0.0}}),
-    );
+    for (reference, x) in [("U1", 0.0), ("U2", 20.0)] {
+        app.run(
+            "component.place_library",
+            json!({
+                "path": sym,
+                "symbol": "LM358",
+                "reference": reference,
+                "position": {"x": x, "y": 0.0}
+            }),
+        );
+        if app.message.contains("refused") {
+            return Err(format!("{reference} was refused: {}", app.message));
+        }
+    }
     let u1 = app
         .project
         .components
@@ -98,23 +104,8 @@ fn two_outputs_on_one_net(
         "net.connect",
         json!({"net": net, "pins": [{"component": u1, "pin": "1"}, {"component": u2, "pin": "1"}]}),
     );
-    {
-        let mut s = shared.lock().map_err(|_| "session is busy".to_owned())?;
-        for id in [u1, u2] {
-            let component = s
-                .project
-                .components
-                .iter_mut()
-                .find(|c| c.id == id)
-                .ok_or("the part is still on the sheet")?;
-            let pin = component
-                .pins
-                .iter_mut()
-                .find(|p| p.number == "1")
-                .ok_or("pin 1 is on the part")?;
-            pin.electrical_type = "output".into();
-        }
-        s.revision += 1;
+    if app.message.contains("refused") {
+        return Err(format!("the connect was refused: {}", app.message));
     }
     app.refresh();
     Ok((u1, u2))
@@ -517,7 +508,7 @@ fn a_newcomer_sees_two_outputs_fighting() -> Result<(), String> {
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let before = app.findings().counts().errors;
-    two_outputs_on_one_net(&mut app, &shared)?;
+    two_outputs_on_one_net(&mut app)?;
     let set = app.findings();
     let errors = set.counts().errors;
     assert!(
@@ -557,7 +548,7 @@ fn a_newcomer_lets_two_outputs_share_a_net() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     app.refresh();
-    two_outputs_on_one_net(&mut app, &shared)?;
+    two_outputs_on_one_net(&mut app)?;
     pin_conflict_message(&app)?;
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
