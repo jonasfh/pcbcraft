@@ -1384,11 +1384,7 @@ fn check_strings_with(
     for entry in entries.flatten() {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.ends_with(".txt")
-            || name == "converted-fns.txt"
-            || name == "plural-known.txt"
-            || name == "i18n-ratchet.txt"
-        {
+        if !name.ends_with(".txt") || name == "converted-fns.txt" || name == "i18n-ratchet.txt" {
             continue;
         }
         let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
