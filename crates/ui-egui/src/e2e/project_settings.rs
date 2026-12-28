@@ -56,8 +56,8 @@ fn pick(ctx: &egui::Context, app: &mut App, dropdown: &str, entry: &str) -> Resu
     authoring::tests::tap(ctx, app, entry)
 }
 
-/// Two output pins on one net: place library op-amps and connect their outputs.
-fn two_outputs_on_one_net(app: &mut App) -> Result<(u64, u64), String> {
+/// Place two LM358 parts on a net named FIGHT, ready to connect pin 1 of each.
+fn place_two_lm358_on_fight_net(app: &mut App) -> Result<(u64, u64, u64), String> {
     let sym = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../library/tests/fixtures/lm358.kicad_sym");
     let sym = sym.to_string_lossy();
@@ -100,6 +100,16 @@ fn two_outputs_on_one_net(app: &mut App) -> Result<(u64, u64), String> {
         .find(|c| c.reference == "U2")
         .map(|c| c.id)
         .ok_or("U2 is on the sheet")?;
+    Ok((net, u1, u2))
+}
+
+/// Tie both parts' output pins to the fight net and refresh checks.
+fn connect_lm358_outputs_on_fight(
+    app: &mut App,
+    net: u64,
+    u1: u64,
+    u2: u64,
+) -> Result<(), String> {
     app.run(
         "net.connect",
         json!({"net": net, "pins": [{"component": u1, "pin": "1"}, {"component": u2, "pin": "1"}]}),
@@ -108,6 +118,13 @@ fn two_outputs_on_one_net(app: &mut App) -> Result<(u64, u64), String> {
         return Err(format!("the connect was refused: {}", app.message));
     }
     app.refresh();
+    Ok(())
+}
+
+/// Two output pins on one net: place library op-amps and connect their outputs.
+fn two_outputs_on_one_net(app: &mut App) -> Result<(u64, u64), String> {
+    let (net, u1, u2) = place_two_lm358_on_fight_net(app)?;
+    connect_lm358_outputs_on_fight(app, net, u1, u2)?;
     Ok((u1, u2))
 }
 
@@ -507,13 +524,16 @@ fn a_newcomer_sees_two_outputs_fighting() -> Result<(), String> {
     app.refresh();
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let (net, u1, u2) = place_two_lm358_on_fight_net(&mut app)?;
+    app.refresh();
     let before = app.findings().counts().errors;
-    two_outputs_on_one_net(&mut app)?;
+    connect_lm358_outputs_on_fight(&mut app, net, u1, u2)?;
     let set = app.findings();
     let errors = set.counts().errors;
-    assert!(
-        errors > before,
-        "the footer error count rises when two outputs share a net (before {before}, after {errors})"
+    assert_eq!(
+        errors,
+        before + 1,
+        "connecting the two output pins adds one error (before {before}, after {errors})"
     );
     let conflict = set
         .visible(SeverityFilter::All)

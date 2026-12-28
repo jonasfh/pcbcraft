@@ -237,7 +237,9 @@ pub(crate) fn scrolled_to_exact_at(
 }
 
 /// Scroll one panel until `needle` appears as a substring in visible text.
+///
 /// `x` is the panel horizontal centre: 150 is the left dock, 700 the Rules page.
+/// For an exact label match, use `scrolled_to_exact_at`.
 pub(crate) fn scrolled_to_at(
     ctx: &egui::Context,
     app: &mut App,
