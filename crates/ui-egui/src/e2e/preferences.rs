@@ -96,6 +96,31 @@ fn touch_all(ctx: &egui::Context, app: &mut App, prefix: &str) -> Result<usize, 
     Ok(ids.len())
 }
 
+/// Click a field and replace its text without leaving the field.
+fn replace_field_text(
+    ctx: &egui::Context,
+    app: &mut App,
+    id: &str,
+    text: &str,
+) -> Result<(), String> {
+    tap_id(ctx, app, id)?;
+    let select_all = egui::Event::Key {
+        key: egui::Key::A,
+        physical_key: Some(egui::Key::A),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::COMMAND,
+    };
+    frame(ctx, app, vec![select_all], egui::Modifiers::COMMAND);
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::Text(text.to_owned())],
+        egui::Modifiers::NONE,
+    );
+    Ok(())
+}
+
 /// A key going down and up, as a hand does.
 fn press_key(ctx: &egui::Context, app: &mut App, key: egui::Key) {
     for pressed in [true, false] {
@@ -805,6 +830,29 @@ fn a_newcomer_keeps_preferences_open_while_the_folder_chooser_handles_keys() -> 
         "Escape with the chooser open keeps Preferences open"
     );
     assert!(!app.chooser_open(), "Escape closes the folder chooser");
+    let _ = std::fs::remove_dir_all(folder);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_closes_the_folder_chooser_with_escape_while_typing_the_path() -> Result<(), String> {
+    let shelf = std::fs::canonicalize(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../library/tests/fixtures"),
+    )
+    .map(|p| p.to_string_lossy().into_owned())
+    .map_err(|e| format!("fixture shelf missing: {e}"))?;
+    let (folder, mut app, ctx) = libraries_open("prefs-chooser-escape-path")?;
+    tap_id(&ctx, &mut app, "button:Choose folder")?;
+    replace_field_text(&ctx, &mut app, "textinput:Folder path", &shelf)?;
+    press_key(&ctx, &mut app, egui::Key::Escape);
+    assert!(
+        app.prefs_ui.open,
+        "Escape with the path field focused keeps Preferences open"
+    );
+    assert!(
+        !app.chooser_open(),
+        "Escape closes the folder chooser while the path field has focus"
+    );
     let _ = std::fs::remove_dir_all(folder);
     Ok(())
 }
