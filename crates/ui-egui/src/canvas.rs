@@ -1078,12 +1078,16 @@ impl App {
         });
         self.refresh_placement_ghost(ghost_at);
         self.paint_placement_ghost(&painter, rect, camera);
-        if self.tab == Tab::Schematic
-            && Self::dock_part_dnd_active(ui.ctx())
-            && let (Some(card), Some(pos)) = (self.dock.dragged_card(), cursor)
-        {
-            let snapped = self.constrained(snap(pos));
-            self.paint_library_dock_drag_ghost(&painter, rect, camera, card, snapped);
+        if self.tab == Tab::Schematic && Self::dock_part_dnd_active(ui.ctx()) {
+            let dock_drag_world = response
+                .hover_pos()
+                .or_else(|| ui.input(|i| i.pointer.hover_pos()))
+                .filter(|p| rect.contains(*p) || response.dnd_hover_payload::<Value>().is_some())
+                .map(|p| camera.world(p, rect));
+            if let (Some(card), Some(pos)) = (self.dock.dragged_card(), dock_drag_world) {
+                let snapped = self.constrained(snap(pos));
+                self.paint_library_dock_drag_ghost(&painter, rect, camera, card, snapped);
+            }
         }
         if let Some(pos) = cursor {
             let snapped = self.constrained(snap(pos));

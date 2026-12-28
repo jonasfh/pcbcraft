@@ -319,6 +319,10 @@ fn a_newcomer_does_not_see_a_library_ghost_after_a_drag_ends_off_the_schematic()
     type_in_library_search(&ctx, &mut app, "resistor")?;
     let cancel = egui::pos2(220.0, 400.0);
     drag_card_cancel_on_dock(&ctx, &mut app, "Resistor", cancel)?;
+    assert!(
+        app.dock.dragged_card().is_none(),
+        "a drag that ends on the dock must clear the stored card"
+    );
     let on_canvas = egui::pos2(900.0, 500.0);
     let primary = egui::PointerButton::Primary;
     frame(

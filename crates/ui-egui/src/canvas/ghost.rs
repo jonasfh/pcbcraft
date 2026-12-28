@@ -301,6 +301,29 @@ impl App {
         self.accent().gamma_multiply(0.6)
     }
 
+    /// True when [`Self::paint_library_dock_drag_ghost`] would draw for this card.
+    pub(crate) fn library_dock_schematic_ghost_will_paint(&self, card: &Card) -> bool {
+        match card {
+            Card::BuiltIn(kind, _) => {
+                pcbcraft_doc::component_template(kind, 1, "preview".into(), Point::new(0.0, 0.0))
+                    .is_some()
+            }
+            Card::Project(d) => !library_geometry_paths(Some(d), None, 1).is_empty(),
+            Card::Installed(i) => {
+                let key = format!("installed/{}/{}", i.path, i.name);
+                self.dock
+                    .drawing(&key)
+                    .is_some_and(|paths| !paths.is_empty())
+            }
+            Card::Online(p, _) => {
+                let key = format!("online/{}", p.sku);
+                self.dock
+                    .drawing(&key)
+                    .is_some_and(|paths| !paths.is_empty())
+            }
+        }
+    }
+
     /// Paint the symbol outline for a library card being dragged over the
     /// schematic, centred on the grid-snapped drop point.
     ///
@@ -322,20 +345,8 @@ impl App {
         let tint = self.ghost_tint();
         match card {
             Card::BuiltIn(kind, _) => {
-                if let Some(part) =
-                    pcbcraft_doc::component_template(kind, 0, String::new(), Point::new(0.0, 0.0))
-                {
-                    for view in part.schematic_views() {
-                        if let Some(lib) = &view.library_symbol {
-                            let unit = lib.unit.max(1);
-                            let paths = library_geometry_paths(Some(&lib.definition), None, unit);
-                            let moved: Vec<Vec<Point>> = paths
-                                .iter()
-                                .map(|path| path.iter().map(|p| p.offset(at)).collect())
-                                .collect();
-                            paint_library_paths(painter, rect, camera, &moved, tint);
-                        }
-                    }
+                if let Some(c) = pcbcraft_doc::component_template(kind, 1, "preview".into(), at) {
+                    self.symbol(painter, rect, camera, &c, false, true);
                 }
             }
             Card::Project(d) => {

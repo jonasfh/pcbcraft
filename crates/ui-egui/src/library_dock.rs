@@ -2227,7 +2227,9 @@ impl App {
                     .is_some_and(|p| {
                         self.canvas_rect.is_positive() && self.canvas_rect.contains(p)
                     });
-            if !on_schematic_canvas {
+            let ghost_on_schematic =
+                on_schematic_canvas && self.library_dock_schematic_ghost_will_paint(card);
+            if !ghost_on_schematic {
                 self.paint_library_dock_drag_pill(ui, &facts.name, accent);
             }
         }
