@@ -1,8 +1,8 @@
 ---
-type: feat
+type: feature
 area: layout
-issues: [1228]
+issues: [1228, 1200]
 user_visible: true
 docs: [docs/getting-started.md]
-summary: Shape corners and curve markers look different, sides can be moved, and corners can be removed.
+summary: Move shape sides and remove corners on the board outline, layer shapes and cut-outs, with clear corner and curve handles.
 ---
