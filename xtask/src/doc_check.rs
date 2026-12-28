@@ -1,7 +1,8 @@
 //! The documentation standard check behind `cargo xtask docs check`.
-//! Five checks: paths named in doc blocks exist, trait implementation lists
+//! Six checks: paths named in doc blocks exist, trait implementation lists
 //! match the code, AGENTS.md stays small, relative links in root docs resolve,
-//! and missing-docs warnings only fall.
+//! missing-docs warnings only fall, and docs/doc-standard.md links plus Contracts
+//! paths stay aligned with `PartSource` and `ChatBackend` trait blocks.
 //!
 //! # Rules
 //! - Every check is a pure function over text and an existence closure; only `run` touches the disk.
@@ -696,7 +697,7 @@ pub fn check_doc_standard_markdown(
     errors
 }
 
-/// Entry point: runs the five checks; `--static` skips (e), `--write-ratchet` rewrites the counts.
+/// Entry point: runs the six checks; `--static` skips (5), `--write-ratchet` rewrites the counts.
 pub fn run(args: &[String]) -> Result<(), String> {
     let root = crate::root()?;
     let mut paths = Vec::new();
