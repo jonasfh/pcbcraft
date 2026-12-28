@@ -317,7 +317,7 @@ impl App {
                 ui.add(egui::DragValue::new(&mut form.threshold).range(0..=255))
                     .named("Threshold")
                     .on_hover_text(
-                        "Pixels darker than this count as ink. Raise it to catch lighter greys.",
+                        "Pixels darker than this count as ink, from 0 to 255. Raise it to catch lighter greys.",
                     );
                 ui.label("Smoothing");
                 ui.add(

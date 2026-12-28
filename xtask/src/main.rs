@@ -25,6 +25,7 @@ mod ci_select;
 mod commands;
 mod coverage;
 mod doc_check;
+mod doc_hitl_serial_usb;
 mod doc_issue_refs;
 mod e2e;
 mod i18n;
@@ -1194,6 +1195,7 @@ fn lint_stage(args: &[String]) -> Result<(), String> {
         lint::timed("layers", layers),
         lint::timed("docs-check", || doc_check::run(&[])),
         lint::timed("strings-check", || strings(Some("check"))),
+        lint::timed("tooltips", || tooltips::run(&[String::from("--strict")])),
     ];
     if args.iter().any(|a| a == "--json") {
         println!("{}", lint::to_json(&results));
