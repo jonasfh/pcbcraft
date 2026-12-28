@@ -50,9 +50,19 @@ fn return_focus_key() -> Id {
     Id::new("tour-return-focus")
 }
 
-/// Full-screen dim steps claim the modal layer for the tour card only while that step paints.
-fn set_full_screen_tour_modal(ctx: &Context, card_layer: LayerId) {
-    ctx.memory_mut(|mem| mem.set_modal_layer(card_layer));
+fn tour_modal_clear_layer() -> LayerId {
+    LayerId::new(Order::Background, Id::new("tour-modal-clear"))
+}
+
+/// Spotlight steps lower the modal floor so a prior full-screen step does not block the cutout.
+/// Full-screen dim steps claim the tour card layer. Idle overlay passes do not touch modal state.
+fn sync_tour_modal_layer(ctx: &Context, layout: &StepLayout, full_screen_card: Option<LayerId>) {
+    let layer = if layout.hole.is_some() {
+        tour_modal_clear_layer()
+    } else {
+        full_screen_card.unwrap_or_else(tour_modal_clear_layer)
+    };
+    ctx.memory_mut(|mem| mem.set_modal_layer(layer));
 }
 
 /// Paint the overlay and card for the running tour step.
@@ -85,11 +95,8 @@ pub(crate) fn paint_step_overlay(
     let shown = Shown { tour, step, index };
     let modal_layer = paint_card(ctx, ctrl, progress, &shown, &layout, muted, accent);
     handle_keyboard(ctx, ctrl, progress, &step.target);
-    if ctrl.active().is_some()
-        && layout.hole.is_none()
-        && let Some(card_layer) = modal_layer
-    {
-        set_full_screen_tour_modal(ctx, card_layer);
+    if ctrl.active().is_some() {
+        sync_tour_modal_layer(ctx, &layout, modal_layer);
     }
     true
 }
