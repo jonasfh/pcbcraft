@@ -90,11 +90,13 @@ fn footprint_courtyard_screen_rect(
     footprint: &pcbcraft_doc::Footprint,
     app: &App,
 ) -> Result<Rect, String> {
-    let canvas = app.canvas_rect;
-    let camera = board_camera(app);
-    let mut bounds = Rect::NOTHING;
-    for screen in courtyard_corners_screen(footprint, camera, canvas)? {
-        bounds = bounds.union(Rect::from_center_size(screen, egui::Vec2::ZERO));
+    let corners = courtyard_corners_screen(footprint, board_camera(app), app.canvas_rect)?;
+    let first = corners
+        .first()
+        .ok_or("the footprint courtyard has no corners")?;
+    let mut bounds = Rect::from_min_max(*first, *first);
+    for corner in corners.iter().skip(1) {
+        bounds.extend_with(*corner);
     }
     if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
         return Err("the footprint courtyard has no screen area".into());
@@ -102,12 +104,26 @@ fn footprint_courtyard_screen_rect(
     Ok(bounds)
 }
 
+/// Screen anchors from the pad courtyard; matches `board_part_label_anchors` when boxes are used.
+fn board_part_label_anchors_e2e(
+    footprint: &pcbcraft_doc::Footprint,
+    app: &App,
+    gap: f32,
+) -> Result<(Pos2, Pos2), String> {
+    let corners = courtyard_corners_screen(footprint, board_camera(app), app.canvas_rect)?;
+    let top = corners.iter().fold(f32::INFINITY, |m, q| m.min(q.y));
+    let bottom = corners.iter().fold(f32::NEG_INFINITY, |m, q| m.max(q.y));
+    let mid = corners.iter().map(|q| q.x).sum::<f32>() / corners.len().max(1) as f32;
+    Ok((Pos2::new(mid, top - gap), Pos2::new(mid, bottom + gap)))
+}
+
 /// Screen y of the courtyard top edge beside the reference label; matches `board_part_label_anchors`.
 fn courtyard_reference_edge_screen_y(
     footprint: &pcbcraft_doc::Footprint,
     app: &App,
 ) -> Result<f32, String> {
-    footprint_courtyard_screen_rect(footprint, app).map(|bounds| bounds.min.y)
+    let corners = courtyard_corners_screen(footprint, board_camera(app), app.canvas_rect)?;
+    Ok(corners.iter().fold(f32::INFINITY, |m, q| m.min(q.y)))
 }
 
 fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
@@ -617,14 +633,32 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
         .first()
         .ok_or("a footprint exists after sync")?
         .clone();
+    let anchor_near = crate::canvas::edge_gap_px(18.0);
+    let anchor_far = crate::canvas::edge_gap_px(7.0);
     let near = board_output(&mut app, &ctx, 18.0, center);
+    let (expected_near, _) = board_part_label_anchors_e2e(&footprint, &app, anchor_near)?;
+    let painted_near = board_text_rect(&app, &near, "R_SCALE")
+        .ok_or("the reference R_SCALE is painted at zoom 18")?;
+    assert!(
+        (painted_near.max.y - expected_near.y).abs() < 2.0,
+        "the reference anchor must follow the courtyard top: painted {:?} expected {:?}",
+        painted_near.max.y,
+        expected_near.y
+    );
     let gap_near = reference_gap_above_courtyard(&app, &near, &footprint, "R_SCALE")?;
     let courtyard_near = footprint_courtyard_screen_rect(&footprint, &app)?;
     let far = board_output(&mut app, &ctx, 7.0, center);
+    let (expected_far, _) = board_part_label_anchors_e2e(&footprint, &app, anchor_far)?;
+    let painted_far = board_text_rect(&app, &far, "R_SCALE")
+        .ok_or("the reference R_SCALE is painted at zoom 7")?;
+    assert!(
+        (painted_far.max.y - expected_far.y).abs() < 2.0,
+        "the reference anchor must follow the courtyard top: painted {:?} expected {:?}",
+        painted_far.max.y,
+        expected_far.y
+    );
     let gap_far = reference_gap_above_courtyard(&app, &far, &footprint, "R_SCALE")?;
     let courtyard_far = footprint_courtyard_screen_rect(&footprint, &app)?;
-    let anchor_near = crate::canvas::edge_gap_px(18.0);
-    let anchor_far = crate::canvas::edge_gap_px(7.0);
     assert!(
         anchor_near > anchor_far,
         "the layout gap grows with zoom: {anchor_near} vs {anchor_far}"
@@ -896,8 +930,22 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     assert_eq!(
         values.len(),
         VALUE_SLOTS,
-        "only seven nudge slots exist for stacked equal-width values: got {:?}",
+        "only six nudge slots exist for stacked equal-width values: got {:?}",
         values.iter().map(|(v, _)| v).collect::<Vec<_>>()
+    );
+    let mut slots = Vec::new();
+    for (value, rect) in &values {
+        for (other, other_rect) in &slots {
+            assert!(
+                !rect.intersects(*other_rect),
+                "value {value} must not share a nudge slot with {other}"
+            );
+        }
+        slots.push((value.clone(), *rect));
+    }
+    assert!(
+        board_text_rect(&app, &output, "0006").is_some(),
+        "the sixth stacked value paints before later ones hide"
     );
     let overlap = painted_values_overlap(&values);
     assert!(

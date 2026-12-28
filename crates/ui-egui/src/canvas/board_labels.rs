@@ -808,16 +808,20 @@ mod tests {
                     .expand(LABEL_CLEARANCE_PAD_PX)
             })
         };
-        let mut pad_block = Rect::NOTHING;
+        let natural_rect = measured(
+            &tight[0].value,
+            val_slot(val_natural),
+            TextRole::BoardValue,
+        );
+        let mut lowest_candidate_bottom = natural_rect.max.y;
         for at in value_candidates(&tight[0], &mut measured) {
             let rect = measured(&tight[0].value, val_slot(at), TextRole::BoardValue);
-            pad_block = pad_block.union(rect);
+            lowest_candidate_bottom = lowest_candidate_bottom.max(rect.max.y);
         }
-        assert!(
-            pad_block.width() > 0.0 && pad_block.height() > 0.0,
-            "the fixture must define a blocking pad from every value candidate"
+        let pad_block = Rect::from_min_max(
+            Pos2::new(-500.0, natural_rect.min.y - LABEL_CLEARANCE_PAD_PX),
+            Pos2::new(500.0, lowest_candidate_bottom + LABEL_CLEARANCE_PAD_PX + 1.0),
         );
-        pad_block = pad_block.expand(LABEL_CLEARANCE_PAD_PX + 1.0);
         for at in value_candidates(&tight[0], &mut measured) {
             let rect = measured(&tight[0].value, val_slot(at), TextRole::BoardValue)
                 .expand(LABEL_CLEARANCE_PAD_PX);
