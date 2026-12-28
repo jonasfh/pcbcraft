@@ -8,6 +8,8 @@
 //! Local rules: the chooser never reads or writes a file; it only lists folders and hands one
 //! path back. The caller runs the engine command and shows its answer. In the browser build
 //! there is no disk, so callers use the project host (`webfs.rs`) and never open this window.
+//! While a modal preferences or project-settings dialog is open, the chooser paints above it
+//! so a click on the dialog does not hide the chooser behind the modal.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/ui_kit (buttons, list rows)
@@ -44,6 +46,8 @@ pub(crate) enum Purpose {
     PreviousPackage,
     /// Pick an interface rule profile file to preview.
     RuleProfile,
+    /// Pick the file the Import window reads, by its ending.
+    ImportFile(&'static str),
 }
 
 /// What the chooser takes.
@@ -60,7 +64,7 @@ enum Kind {
 impl Purpose {
     fn kind(self) -> Kind {
         match self {
-            Self::LoadLibrary => Kind::File,
+            Self::LoadLibrary | Self::ImportFile(_) => Kind::File,
             Self::SaveLibrary | Self::ExportSymbol => Kind::Save,
             Self::AddSource | Self::ExportFootprint => Kind::Folder,
             Self::PreviousPackage | Self::RuleProfile => Kind::File,
@@ -73,6 +77,7 @@ impl Purpose {
             Self::ExportSymbol => "kicad_sym",
             Self::ExportFootprint => LIBRARY_EXTENSION,
             Self::RuleProfile => "toml",
+            Self::ImportFile(ending) => ending,
             _ => LIBRARY_EXTENSION,
         }
     }
@@ -85,6 +90,7 @@ impl Purpose {
             Self::ExportFootprint => t!("chooser.title.export_footprint"),
             Self::PreviousPackage => t!("chooser.title.previous_package"),
             Self::RuleProfile => t!("chooser.title.rule_profile"),
+            Self::ImportFile(_) => t!("chooser.title.import"),
         }
     }
     fn file_tip(self) -> String {
@@ -100,6 +106,7 @@ impl Purpose {
             Self::ExportSymbol => t!("chooser.export_symbol.empty"),
             Self::ExportFootprint => t!("chooser.export_footprint.empty"),
             Self::RuleProfile => t!("chooser.empty.profiles"),
+            Self::ImportFile(_) => t!("chooser.empty.import"),
             _ => t!("chooser.empty"),
         }
     }
@@ -264,14 +271,22 @@ impl App {
         let mut open = true;
         let mut confirm: Option<String> = None;
         let mut cancel = false;
+        let order = if self.prefs_ui.open || self.project_settings.open {
+            egui::Order::Tooltip
+        } else {
+            egui::Order::Foreground
+        };
         egui::Window::new(purpose.title())
             .id(egui::Id::new("path-chooser"))
             .collapsible(false)
             .resizable(true)
-            .order(egui::Order::Foreground)
+            .order(order)
             .default_width(520.0)
             .open(&mut open)
             .show(ctx, |ui| {
+                if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                    cancel = true;
+                }
                 let s = &mut self.chooser;
                 let mut go = false;
                 ui.horizontal(|ui| {
