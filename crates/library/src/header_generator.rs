@@ -589,6 +589,7 @@ pub fn pin_pad_preview_rows(symbol: &SymbolDefinition, map: &PinPadMap) -> Vec<(
 mod tests {
     use super::*;
     use crate::footprint_check::check_footprint;
+    use crate::validate_pin_pad_map;
     fn base_input(
         kind: HeaderConnectorKind,
         rows: u32,
