@@ -64,7 +64,10 @@ const FOOTER_NOTE_MIN_BESIDE: f32 = 64.0;
 
 /// Last footer `Rect` from [`show_with_extra`], for unit tests that assert layout.
 #[cfg(test)]
-static LAST_FOOTER_RECT: std::sync::Mutex<Option<egui::Rect>> = std::sync::Mutex::new(None);
+thread_local! {
+    static LAST_FOOTER_RECT: std::cell::RefCell<Option<egui::Rect>> =
+        const { std::cell::RefCell::new(None) };
+}
 
 enum FooterNotePlacement {
     Beside { note_width: f32 },
@@ -308,9 +311,7 @@ pub fn show_with_extra(
             let (footer, _) =
                 ui.allocate_exact_size(Vec2::new(dialog.width, footer_height), Sense::hover());
             #[cfg(test)]
-            if let Ok(mut slot) = LAST_FOOTER_RECT.lock() {
-                *slot = Some(footer);
-            }
+            LAST_FOOTER_RECT.with(|slot| *slot.borrow_mut() = Some(footer));
             ui.painter().hline(
                 footer.x_range(),
                 footer.min.y + 0.5,
@@ -318,7 +319,7 @@ pub fn show_with_extra(
             );
             let inner = footer.shrink2(Vec2::new(FOOTER_HPAD, 0.0));
             let inner_height = inner.height();
-            let paint_footer_actions = |ui: &mut Ui| {
+            let paint_reset = |ui: &mut Ui| {
                 if let Some((label, tip)) = extra {
                     extra_pressed = button::secondary_button(
                         ui,
@@ -330,6 +331,8 @@ pub fn show_with_extra(
                     )
                     .clicked();
                 }
+            };
+            let paint_primary_and_cancel = |ui: &mut Ui| {
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if button::primary_button(
                         ui,
@@ -357,6 +360,10 @@ pub fn show_with_extra(
                         outcome = Outcome::Cancel;
                     }
                 });
+            };
+            let paint_footer_actions = |ui: &mut Ui| {
+                paint_reset(ui);
+                paint_primary_and_cancel(ui);
             };
             match note_placement {
                 FooterNotePlacement::Above => {
@@ -386,17 +393,8 @@ pub fn show_with_extra(
                     );
                     footer_ui.spacing_mut().item_spacing.x = FOOTER_ITEM_GAP;
                     footer_ui.horizontal(|ui| {
-                        if let Some((label, tip)) = extra {
-                            extra_pressed = button::secondary_button(
-                                ui,
-                                Some(icons::REFRESH),
-                                label,
-                                tip,
-                                Size::Normal,
-                                !suppress_shortcuts,
-                            )
-                            .clicked();
-                        }
+                        ui.spacing_mut().item_spacing.x = FOOTER_ITEM_GAP;
+                        paint_reset(ui);
                         if let Some(note) = dialog.note
                             && note_width > 0.0
                         {
@@ -411,33 +409,7 @@ pub fn show_with_extra(
                                 },
                             );
                         }
-                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                            if button::primary_button(
-                                ui,
-                                None,
-                                dialog.primary.0,
-                                dialog.primary.1,
-                                Size::Normal,
-                                footer_actions_enabled,
-                            )
-                            .clicked()
-                            {
-                                outcome = Outcome::Primary;
-                            }
-                            if let Some((label, tip)) = dialog.cancel
-                                && button::secondary_button(
-                                    ui,
-                                    None,
-                                    label,
-                                    tip,
-                                    Size::Normal,
-                                    footer_actions_enabled,
-                                )
-                                .clicked()
-                            {
-                                outcome = Outcome::Cancel;
-                            }
-                        });
+                        paint_primary_and_cancel(ui);
                     });
                 }
             }
@@ -641,6 +613,73 @@ mod tests {
         if !reset_pressed {
             return Err(
                 "Reset runs when shortcuts are not suppressed and the button is clicked".into(),
+            );
+        }
+        Ok(())
+    }
+
+    /// Reset stays off in the stacked footer layout used at narrow dialog widths.
+    #[test]
+    fn reset_stays_off_with_stacked_footer_note_while_shortcuts_are_suppressed()
+    -> Result<(), String> {
+        use crate::ui_kit::testing::{click, frame};
+        use egui::pos2;
+
+        let ctx = context(true);
+        let mut tab = 0;
+        let tabs = [TabItem::new("Libraries", "Library sources")];
+        let spec = Dialog {
+            id: "overlay-reset-stacked",
+            title: "Preferences",
+            width: 280.0,
+            tabs: &tabs,
+            note: Some("Changes apply at once."),
+            cancel: None,
+            primary: ("Done", "Close preferences"),
+        };
+        let extra = Some(("Reset to defaults", "Reset the tab"));
+        let mut draw = |ui: &mut Ui, suppress: bool| {
+            show_with_extra(ui.ctx(), &spec, &mut tab, extra, suppress, |ui| {
+                ui.label("Body");
+            })
+        };
+        frame(&ctx, vec![], |ui| {
+            let _ = draw(ui, true);
+        });
+        let out = frame(&ctx, vec![], |ui| {
+            let _ = draw(ui, true);
+        });
+        let reset_center = out.platform_output.accesskit_update.and_then(|update| {
+            update.nodes.iter().find_map(|(_, node)| {
+                if node.label() != Some("Reset to defaults") {
+                    return None;
+                }
+                node.bounds().map(|bounds| {
+                    pos2(
+                        (bounds.x0 + bounds.x1) as f32 * 0.5,
+                        (bounds.y0 + bounds.y1) as f32 * 0.5,
+                    )
+                })
+            })
+        });
+        let reset_center = reset_center
+            .ok_or_else(|| "Reset to defaults was not in the accessibility tree".to_owned())?;
+        let mut reset_pressed = false;
+        frame(&ctx, click(reset_center), |ui| {
+            (_, reset_pressed) = draw(ui, true);
+        });
+        if reset_pressed {
+            return Err(
+                "Reset does not run while shortcuts are suppressed in the stacked footer".into(),
+            );
+        }
+        reset_pressed = false;
+        frame(&ctx, click(reset_center), |ui| {
+            (_, reset_pressed) = draw(ui, false);
+        });
+        if !reset_pressed {
+            return Err(
+                "Reset runs when shortcuts are not suppressed in the stacked footer".into(),
             );
         }
         Ok(())
@@ -865,17 +904,14 @@ mod tests {
     }
 
     fn take_recorded_footer_rect() -> Result<egui::Rect, String> {
-        LAST_FOOTER_RECT
-            .lock()
-            .map_err(|_| "footer layout probe lock failed".to_string())?
-            .take()
-            .ok_or_else(|| "dialog footer rect was not recorded".to_string())
+        LAST_FOOTER_RECT.with(|slot| {
+            slot.borrow_mut()
+                .take()
+                .ok_or_else(|| "dialog footer rect was not recorded".to_string())
+        })
     }
 
-    fn footer_content_bounds(
-        footer: &egui::Rect,
-        vertical_pad: f32,
-    ) -> (f64, f64, f64, f64) {
+    fn footer_content_bounds(footer: &egui::Rect, vertical_pad: f32) -> (f64, f64, f64, f64) {
         let pad = f64::from(vertical_pad);
         (
             f64::from(footer.min.x + FOOTER_HPAD),
@@ -891,8 +927,7 @@ mod tests {
         name: &str,
         bounds: egui::accesskit::Rect,
     ) -> Result<(), String> {
-        let (inner_x0, inner_x1, inner_y0, inner_y1) =
-            footer_content_bounds(footer, vertical_pad);
+        let (inner_x0, inner_x1, inner_y0, inner_y1) = footer_content_bounds(footer, vertical_pad);
         if bounds.x0 < inner_x0 - 1.0 || bounds.x1 > inner_x1 + 1.0 {
             return Err(format!(
                 "{name} spills past the footer horizontal padding ({bounds:?})"
