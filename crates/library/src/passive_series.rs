@@ -264,7 +264,10 @@ mod tests {
         for &mantissa in decade(ESeries::E96) {
             let value = mantissa * scale;
             let code = inductor_value_code(value)?;
-            assert!(codes.insert(code.clone()), "duplicate code {code} for {value}");
+            assert!(
+                codes.insert(code.clone()),
+                "duplicate code {code} for {value}"
+            );
         }
         Ok(())
     }
