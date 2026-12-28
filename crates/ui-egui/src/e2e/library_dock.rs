@@ -191,7 +191,7 @@ fn a_newcomer_leaves_footprints_when_a_search_hides_every_footprint() -> Result<
     assert_eq!(
         app.dock.view,
         library_dock::ViewKind::Symbols,
-        "the switch moves to Symbols when nothing matches has a board footprint"
+        "the switch moves to Symbols when the search leaves no part with a board footprint"
     );
     Ok(())
 }
