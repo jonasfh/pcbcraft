@@ -69,6 +69,35 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+/// Response rects from the last `show_with_extra` frame, for unit tests that click footer controls.
+#[cfg(test)]
+#[derive(Default, Clone, Copy)]
+pub(crate) struct FooterControlRects {
+    pub close: Option<egui::Rect>,
+    pub reset: Option<egui::Rect>,
+    pub primary: Option<egui::Rect>,
+    pub cancel: Option<egui::Rect>,
+    pub note: Option<egui::Rect>,
+}
+
+#[cfg(test)]
+thread_local! {
+    static LAST_FOOTER_CONTROLS: std::cell::RefCell<FooterControlRects> =
+        const { std::cell::RefCell::new(FooterControlRects {
+            close: None,
+            reset: None,
+            primary: None,
+            cancel: None,
+            note: None,
+        }) };
+}
+
+/// Take the footer control rects recorded on the previous `show_with_extra` frame.
+#[cfg(test)]
+pub(crate) fn take_footer_control_rects() -> FooterControlRects {
+    LAST_FOOTER_CONTROLS.with(|slot| slot.replace(FooterControlRects::default()))
+}
+
 enum FooterNotePlacement {
     Beside { note_width: f32 },
     Above,
@@ -233,6 +262,8 @@ pub fn show_with_extra(
         .backdrop_color(t.scrim)
         .frame(frame)
         .show(ctx, |ui| {
+            #[cfg(test)]
+            LAST_FOOTER_CONTROLS.with(|slot| *slot.borrow_mut() = FooterControlRects::default());
             ui.set_width(dialog.width);
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             // Header: title left, close right, rule under it.
@@ -250,16 +281,17 @@ pub fn show_with_extra(
                     .max_rect(inner)
                     .layout(Layout::right_to_left(egui::Align::Center)),
             );
-            if button::icon_button(
+            let close = button::icon_button(
                 &mut right,
                 icons::CLOSE,
                 "Close",
                 "Close without saving",
                 Size::Normal,
                 footer_actions_enabled,
-            )
-            .clicked()
-            {
+            );
+            #[cfg(test)]
+            LAST_FOOTER_CONTROLS.with(|slot| slot.borrow_mut().close = Some(close.rect));
+            if close.clicked() {
                 outcome = Outcome::Cancel;
             }
             ui.painter().hline(
@@ -321,43 +353,50 @@ pub fn show_with_extra(
             let inner_height = inner.height();
             let mut paint_reset = |ui: &mut Ui| {
                 if let Some((label, tip)) = extra {
-                    extra_pressed = button::secondary_button(
+                    let reset = button::secondary_button(
                         ui,
                         Some(icons::REFRESH),
                         label,
                         tip,
                         Size::Normal,
                         footer_actions_enabled,
-                    )
-                    .clicked();
+                    );
+                    #[cfg(test)]
+                    LAST_FOOTER_CONTROLS.with(|slot| slot.borrow_mut().reset = Some(reset.rect));
+                    extra_pressed = reset.clicked();
                 }
             };
             let mut paint_primary_and_cancel = |ui: &mut Ui| {
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    if button::primary_button(
+                    let primary = button::primary_button(
                         ui,
                         None,
                         dialog.primary.0,
                         dialog.primary.1,
                         Size::Normal,
                         footer_actions_enabled,
-                    )
-                    .clicked()
-                    {
+                    );
+                    #[cfg(test)]
+                    LAST_FOOTER_CONTROLS
+                        .with(|slot| slot.borrow_mut().primary = Some(primary.rect));
+                    if primary.clicked() {
                         outcome = Outcome::Primary;
                     }
-                    if let Some((label, tip)) = dialog.cancel
-                        && button::secondary_button(
+                    if let Some((label, tip)) = dialog.cancel {
+                        let cancel = button::secondary_button(
                             ui,
                             None,
                             label,
                             tip,
                             Size::Normal,
                             footer_actions_enabled,
-                        )
-                        .clicked()
-                    {
-                        outcome = Outcome::Cancel;
+                        );
+                        #[cfg(test)]
+                        LAST_FOOTER_CONTROLS
+                            .with(|slot| slot.borrow_mut().cancel = Some(cancel.rect));
+                        if cancel.clicked() {
+                            outcome = Outcome::Cancel;
+                        }
                     }
                 });
             };
@@ -380,6 +419,8 @@ pub fn show_with_extra(
                     if let Some(note) = dialog.note {
                         let r = footer_ui
                             .add(egui::Label::new(fonts::caption(note).color(t.muted)).wrap());
+                        #[cfg(test)]
+                        LAST_FOOTER_CONTROLS.with(|slot| slot.borrow_mut().note = Some(r.rect));
                         r.widget_info(|| {
                             egui::WidgetInfo::labeled(egui::WidgetType::Label, true, note)
                         });
@@ -407,6 +448,9 @@ pub fn show_with_extra(
                                 let r = ui.add(
                                     egui::Label::new(fonts::caption(note).color(t.muted)).wrap(),
                                 );
+                                #[cfg(test)]
+                                LAST_FOOTER_CONTROLS
+                                    .with(|slot| slot.borrow_mut().note = Some(r.rect));
                                 r.widget_info(|| {
                                     egui::WidgetInfo::labeled(egui::WidgetType::Label, true, note)
                                 });
@@ -547,7 +591,6 @@ mod tests {
     #[test]
     fn reset_stays_off_while_shortcuts_are_suppressed() -> Result<(), String> {
         use crate::ui_kit::testing::{click, frame};
-        use egui::pos2;
 
         let ctx = context(true);
         let mut tab = 0;
@@ -573,24 +616,13 @@ mod tests {
         frame(&ctx, vec![], |ui| {
             let _ = draw(ui, false);
         });
-        let out = frame(&ctx, vec![], |ui| {
+        frame(&ctx, vec![], |ui| {
             let _ = draw(ui, false);
         });
-        let reset_center = out.platform_output.accesskit_update.and_then(|update| {
-            update.nodes.iter().find_map(|(_, node)| {
-                if node.label() != Some("Reset to defaults") {
-                    return None;
-                }
-                node.bounds().map(|bounds| {
-                    pos2(
-                        (bounds.x0 + bounds.x1) as f32 * 0.5,
-                        (bounds.y0 + bounds.y1) as f32 * 0.5,
-                    )
-                })
-            })
-        });
-        let reset_center = reset_center
-            .ok_or_else(|| "Reset to defaults was not in the accessibility tree".to_owned())?;
+        let reset_center = take_footer_control_rects()
+            .reset
+            .ok_or_else(|| "Reset to defaults was not painted in the footer".to_owned())?
+            .center();
         let mut reset_pressed = false;
         frame(&ctx, click(reset_center), |ui| {
             (_, reset_pressed) = draw(ui, true);
@@ -615,7 +647,6 @@ mod tests {
     fn reset_stays_off_with_stacked_footer_note_while_shortcuts_are_suppressed()
     -> Result<(), String> {
         use crate::ui_kit::testing::{click, frame};
-        use egui::pos2;
 
         let ctx = context(true);
         let mut tab = 0;
@@ -641,24 +672,13 @@ mod tests {
         frame(&ctx, vec![], |ui| {
             let _ = draw(ui, false);
         });
-        let out = frame(&ctx, vec![], |ui| {
+        frame(&ctx, vec![], |ui| {
             let _ = draw(ui, false);
         });
-        let reset_center = out.platform_output.accesskit_update.and_then(|update| {
-            update.nodes.iter().find_map(|(_, node)| {
-                if node.label() != Some("Reset to defaults") {
-                    return None;
-                }
-                node.bounds().map(|bounds| {
-                    pos2(
-                        (bounds.x0 + bounds.x1) as f32 * 0.5,
-                        (bounds.y0 + bounds.y1) as f32 * 0.5,
-                    )
-                })
-            })
-        });
-        let reset_center = reset_center
-            .ok_or_else(|| "Reset to defaults was not in the accessibility tree".to_owned())?;
+        let reset_center = take_footer_control_rects()
+            .reset
+            .ok_or_else(|| "Reset to defaults was not painted in the stacked footer".to_owned())?
+            .center();
         let mut reset_pressed = false;
         frame(&ctx, click(reset_center), |ui| {
             (_, reset_pressed) = draw(ui, true);
@@ -684,7 +704,6 @@ mod tests {
     #[test]
     fn done_stays_off_while_shortcuts_are_suppressed() -> Result<(), String> {
         use crate::ui_kit::testing::{click, frame};
-        use egui::pos2;
 
         let ctx = context(true);
         let mut tab = 0;
@@ -710,24 +729,13 @@ mod tests {
         frame(&ctx, vec![], |ui| {
             let _ = draw(ui, false);
         });
-        let out = frame(&ctx, vec![], |ui| {
+        frame(&ctx, vec![], |ui| {
             let _ = draw(ui, false);
         });
-        let done_center = out.platform_output.accesskit_update.and_then(|update| {
-            update.nodes.iter().find_map(|(_, node)| {
-                if node.label() != Some("Done") {
-                    return None;
-                }
-                node.bounds().map(|bounds| {
-                    pos2(
-                        (bounds.x0 + bounds.x1) as f32 * 0.5,
-                        (bounds.y0 + bounds.y1) as f32 * 0.5,
-                    )
-                })
-            })
-        });
-        let done_center =
-            done_center.ok_or_else(|| "Done was not in the accessibility tree".to_owned())?;
+        let done_center = take_footer_control_rects()
+            .primary
+            .ok_or_else(|| "Done was not painted in the footer".to_owned())?
+            .center();
         let mut outcome = Outcome::Open;
         frame(&ctx, click(done_center), |ui| {
             outcome = draw(ui, true);
@@ -751,7 +759,6 @@ mod tests {
     #[test]
     fn close_stays_off_while_shortcuts_are_suppressed() -> Result<(), String> {
         use crate::ui_kit::testing::{click, frame};
-        use egui::pos2;
 
         let ctx = context(true);
         let mut tab = 0;
@@ -777,24 +784,13 @@ mod tests {
         frame(&ctx, vec![], |ui| {
             let _ = draw(ui, false);
         });
-        let out = frame(&ctx, vec![], |ui| {
+        frame(&ctx, vec![], |ui| {
             let _ = draw(ui, false);
         });
-        let close_center = out.platform_output.accesskit_update.and_then(|update| {
-            update.nodes.iter().find_map(|(_, node)| {
-                if node.label() != Some("Close") {
-                    return None;
-                }
-                node.bounds().map(|bounds| {
-                    pos2(
-                        (bounds.x0 + bounds.x1) as f32 * 0.5,
-                        (bounds.y0 + bounds.y1) as f32 * 0.5,
-                    )
-                })
-            })
-        });
-        let close_center =
-            close_center.ok_or_else(|| "Close was not in the accessibility tree".to_owned())?;
+        let close_center = take_footer_control_rects()
+            .close
+            .ok_or_else(|| "Close was not painted in the header".to_owned())?
+            .center();
         let mut outcome = Outcome::Open;
         frame(&ctx, click(close_center), |ui| {
             outcome = draw(ui, true);
@@ -818,7 +814,6 @@ mod tests {
     #[test]
     fn cancel_stays_off_while_shortcuts_are_suppressed() -> Result<(), String> {
         use crate::ui_kit::testing::{click, frame};
-        use egui::pos2;
 
         let ctx = context(true);
         let mut tab = 0;
@@ -844,24 +839,13 @@ mod tests {
         frame(&ctx, vec![], |ui| {
             let _ = draw(ui, false);
         });
-        let out = frame(&ctx, vec![], |ui| {
+        frame(&ctx, vec![], |ui| {
             let _ = draw(ui, false);
         });
-        let cancel_center = out.platform_output.accesskit_update.and_then(|update| {
-            update.nodes.iter().find_map(|(_, node)| {
-                if node.label() != Some("Cancel") {
-                    return None;
-                }
-                node.bounds().map(|bounds| {
-                    pos2(
-                        (bounds.x0 + bounds.x1) as f32 * 0.5,
-                        (bounds.y0 + bounds.y1) as f32 * 0.5,
-                    )
-                })
-            })
-        });
-        let cancel_center =
-            cancel_center.ok_or_else(|| "Cancel was not in the accessibility tree".to_owned())?;
+        let cancel_center = take_footer_control_rects()
+            .cancel
+            .ok_or_else(|| "Cancel was not painted in the footer".to_owned())?
+            .center();
         let mut outcome = Outcome::Open;
         frame(&ctx, click(cancel_center), |ui| {
             outcome = draw(ui, true);
@@ -881,30 +865,8 @@ mod tests {
         Ok(())
     }
 
-    fn accesskit_bounds(
-        out: &egui::FullOutput,
-        label: &str,
-    ) -> Result<egui::accesskit::Rect, String> {
-        let update = out
-            .platform_output
-            .accesskit_update
-            .as_ref()
-            .ok_or_else(|| "accessibility tree was missing".to_owned())?;
-        update
-            .nodes
-            .iter()
-            .find_map(|(_, node)| {
-                if node.label() == Some(label) {
-                    node.bounds()
-                } else {
-                    None
-                }
-            })
-            .ok_or_else(|| format!("{label} was not in the accessibility tree"))
-    }
-
-    fn rects_overlap(a: egui::accesskit::Rect, b: egui::accesskit::Rect) -> bool {
-        a.x1 > b.x0 && b.x1 > a.x0 && a.y1 > b.y0 && b.y1 > a.y0
+    fn rects_overlap(a: egui::Rect, b: egui::Rect) -> bool {
+        a.intersects(b)
     }
 
     fn take_recorded_footer_rect() -> Result<egui::Rect, String> {
@@ -929,15 +891,19 @@ mod tests {
         footer: &egui::Rect,
         vertical_pad: f32,
         name: &str,
-        bounds: egui::accesskit::Rect,
+        bounds: egui::Rect,
     ) -> Result<(), String> {
         let (inner_x0, inner_x1, inner_y0, inner_y1) = footer_content_bounds(footer, vertical_pad);
-        if bounds.x0 < inner_x0 - 1.0 || bounds.x1 > inner_x1 + 1.0 {
+        let x0 = f64::from(bounds.min.x);
+        let x1 = f64::from(bounds.max.x);
+        let y0 = f64::from(bounds.min.y);
+        let y1 = f64::from(bounds.max.y);
+        if x0 < inner_x0 - 1.0 || x1 > inner_x1 + 1.0 {
             return Err(format!(
                 "{name} spills past the footer horizontal padding ({bounds:?})"
             ));
         }
-        if bounds.y0 < inner_y0 - 1.0 || bounds.y1 > inner_y1 + 1.0 {
+        if y0 < inner_y0 - 1.0 || y1 > inner_y1 + 1.0 {
             return Err(format!(
                 "{name} spills past the footer vertical padding ({bounds:?})"
             ));
@@ -963,7 +929,7 @@ mod tests {
             primary: ("Done", "Close preferences"),
         };
         let extra = Some(("Reset to defaults", "Reset the tab"));
-        let out = frame(&ctx, vec![], |ui| {
+        frame(&ctx, vec![], |ui| {
             let _ = show_with_extra(ui.ctx(), &spec, &mut tab, extra, false, |ui| {
                 ui.label("Body");
             });
@@ -971,13 +937,20 @@ mod tests {
         let inner_w = spec.width - 2.0 * FOOTER_HPAD;
         let (_, _footer_height, vertical_pad) = footer_plan(&ctx, &spec, extra, inner_w);
         let footer = take_recorded_footer_rect()?;
-        let done = accesskit_bounds(&out, "Done")?;
-        let note = accesskit_bounds(&out, "Changes apply at once.")?;
+        let controls = take_footer_control_rects();
+        let done = controls
+            .primary
+            .ok_or_else(|| "Done was not painted in the footer".to_owned())?;
+        let note = controls
+            .note
+            .ok_or_else(|| "Changes apply at once. was not painted in the footer".to_owned())?;
         if rects_overlap(done, note) {
             return Err("The footer note overlaps Done at narrow width".into());
         }
-        let reset = accesskit_bounds(&out, "Reset to defaults")?;
-        if note.y1 > reset.y0 + 1.0 {
+        let reset = controls
+            .reset
+            .ok_or_else(|| "Reset to defaults was not painted in the footer".to_owned())?;
+        if note.max.y > reset.min.y + 1.0 {
             return Err("The footer note spills into the button row at narrow width".into());
         }
         bounds_must_fit_footer(&footer, vertical_pad, "Done", done)?;
@@ -1005,7 +978,7 @@ mod tests {
             primary: ("Done", "Close preferences"),
         };
         let extra = Some(("Reset to defaults", "Reset the tab"));
-        let out = frame(&ctx, vec![], |ui| {
+        frame(&ctx, vec![], |ui| {
             let _ = show_with_extra(ui.ctx(), &spec, &mut tab, extra, false, |ui| {
                 ui.label("Body");
             });
@@ -1013,13 +986,20 @@ mod tests {
         let inner_w = spec.width - 2.0 * FOOTER_HPAD;
         let (_, _footer_height, vertical_pad) = footer_plan(&ctx, &spec, extra, inner_w);
         let footer = take_recorded_footer_rect()?;
-        let note_bounds = accesskit_bounds(&out, note)?;
-        let done = accesskit_bounds(&out, "Done")?;
-        let reset = accesskit_bounds(&out, "Reset to defaults")?;
+        let controls = take_footer_control_rects();
+        let note_bounds = controls
+            .note
+            .ok_or_else(|| format!("{note} was not painted in the footer"))?;
+        let done = controls
+            .primary
+            .ok_or_else(|| "Done was not painted in the footer".to_owned())?;
+        let reset = controls
+            .reset
+            .ok_or_else(|| "Reset to defaults was not painted in the footer".to_owned())?;
         if rects_overlap(done, note_bounds) {
             return Err("The German footer note overlaps Done at narrow width".into());
         }
-        if note_bounds.y1 > reset.y0 + 1.0 {
+        if note_bounds.max.y > reset.min.y + 1.0 {
             return Err("The German footer note spills into the button row".into());
         }
         bounds_must_fit_footer(&footer, vertical_pad, "Done", done)?;
@@ -1046,7 +1026,7 @@ mod tests {
             cancel: Some(("Cancel", "Close without saving")),
             primary: ("Save", "Save project settings"),
         };
-        let out = frame(&ctx, vec![], |ui| {
+        frame(&ctx, vec![], |ui| {
             let _ = show_with_extra(ui.ctx(), &spec, &mut tab, None, false, |ui| {
                 ui.label("Body");
             });
@@ -1054,9 +1034,16 @@ mod tests {
         let inner_w = spec.width - 2.0 * FOOTER_HPAD;
         let (_, _footer_height, vertical_pad) = footer_plan(&ctx, &spec, None, inner_w);
         let footer = take_recorded_footer_rect()?;
-        let save = accesskit_bounds(&out, "Save")?;
-        let cancel = accesskit_bounds(&out, "Cancel")?;
-        let note_bounds = accesskit_bounds(&out, note)?;
+        let controls = take_footer_control_rects();
+        let save = controls
+            .primary
+            .ok_or_else(|| "Save was not painted in the footer".to_owned())?;
+        let cancel = controls
+            .cancel
+            .ok_or_else(|| "Cancel was not painted in the footer".to_owned())?;
+        let note_bounds = controls
+            .note
+            .ok_or_else(|| format!("{note} was not painted in the footer"))?;
         bounds_must_fit_footer(&footer, vertical_pad, "Save", save)?;
         bounds_must_fit_footer(&footer, vertical_pad, "Cancel", cancel)?;
         bounds_must_fit_footer(&footer, vertical_pad, "note", note_bounds)?;
@@ -1069,9 +1056,7 @@ mod tests {
         if rects_overlap(save, cancel) {
             return Err("Save overlaps Cancel".into());
         }
-        let save_cy = (save.y0 + save.y1) * 0.5;
-        let cancel_cy = (cancel.y0 + cancel.y1) * 0.5;
-        if (save_cy - cancel_cy).abs() > 2.0 {
+        if (save.center().y - cancel.center().y).abs() > 2.0 {
             return Err("Save and Cancel are not on the same row".into());
         }
         Ok(())
