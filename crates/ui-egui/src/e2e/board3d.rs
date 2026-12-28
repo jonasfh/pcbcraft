@@ -1462,3 +1462,42 @@ fn a_newcomer_can_return_to_isometric_after_orbiting_the_board() -> Result<(), S
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_at_the_minimum_window_size_clicks_every_3d_angle_preset_without_overlap(
+) -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Board3d);
+    let ctx = egui::Context::default();
+    let size = egui::Vec2::new(1000.0, 680.0);
+    for _ in 0..5 {
+        super::support::frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
+    }
+    let angle_id = egui::Id::new("layout-3d-view-angle");
+    let toggles_id = egui::Id::new("layout-view-toggles");
+    let angle = ctx
+        .memory(|m| m.area_rect(angle_id))
+        .ok_or("the angle preset card should be on screen")?;
+    let toggles = ctx
+        .memory(|m| m.area_rect(toggles_id))
+        .ok_or("the view toggle card should be on screen")?;
+    assert!(
+        !angle.intersects(toggles),
+        "the preset strip and view card must not overlap at the minimum window size"
+    );
+    for slot in 0..4 {
+        super::support::tap_segment(&ctx, &mut app, "3D view", 0.0, f32::INFINITY, slot, 4)?;
+        for _ in 0..2 {
+            super::support::frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
+        }
+        assert_eq!(
+            app.view3d.view_angle_preset(),
+            Some(slot),
+            "preset slot {slot} should apply at the minimum window size"
+        );
+    }
+    Ok(())
+}

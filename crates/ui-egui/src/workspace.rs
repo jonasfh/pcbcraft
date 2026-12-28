@@ -479,8 +479,9 @@ impl App {
             });
     }
 
-    /// The 2D | 3D and Top | Bottom toggles, a floating kit card at the top right
-    /// inside the canvas, inset from the rulers.
+    /// The 2D | 3D and Top | Bottom toggles, a floating kit card inset from the
+    /// rulers. In 3D the angle presets sit top left; when they would collide
+    /// with this card it drops to a second row under the presets.
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/ui_kit/segmented.rs
@@ -519,6 +520,7 @@ impl App {
         });
         let tokens = crate::theme::tokens(ctx);
         let inset = crate::canvas::RULER_SIZE + crate::theme::SPACE[2];
+        const ANGLE_AREA: &str = "layout-3d-view-angle";
         if view_3d {
             let group = t!("board.board3d.view_angle");
             let (iso_label, iso_tip, top_angle_tip, bottom_angle_tip, front_angle_tip) = (
@@ -538,7 +540,7 @@ impl App {
             let was_angle = angle_idx;
             let mut angle_preset_changed = false;
             let viewport = self.view3d.rect;
-            egui::Area::new(egui::Id::new("layout-3d-view-angle"))
+            egui::Area::new(egui::Id::new(ANGLE_AREA))
                 .pivot(egui::Align2::LEFT_TOP)
                 .fixed_pos(viewport.left_top() + egui::vec2(inset, inset))
                 .constrain_to(viewport)
@@ -601,9 +603,33 @@ impl App {
         }
         let toggles = egui::Id::new("layout-view-toggles");
         let last_size = ctx.memory(|m| m.area_rect(toggles)).map(|r| r.size());
+        let angle_rect = view_3d.then(|| {
+            ctx.memory(|m| m.area_rect(egui::Id::new(ANGLE_AREA)))
+        }).flatten();
+        let toggle_w = last_size
+            .map(|s| s.x)
+            .unwrap_or(if view_3d { 160.0 } else { 280.0 });
+        let stack_toggles_below_presets = angle_rect.is_some_and(|angle| {
+            let toggle_left = rect.right() - inset - toggle_w;
+            angle.right() > toggle_left + 1.0
+        });
+        let stack_key = egui::Id::new("layout-view-toggles-stacked");
+        let was_stacked = ctx.data(|d| d.get_temp::<bool>(stack_key)).unwrap_or(false);
+        if was_stacked != stack_toggles_below_presets {
+            ctx.data_mut(|d| d.insert_temp(stack_key, stack_toggles_below_presets));
+            ctx.request_discard("view toggles stack changed");
+        }
+        let toggle_pos = if let Some(angle) = angle_rect.filter(|_| stack_toggles_below_presets) {
+            egui::pos2(
+                rect.right() - inset,
+                angle.bottom() + crate::theme::SPACE[1],
+            )
+        } else {
+            rect.right_top() + egui::vec2(-inset, inset)
+        };
         let shown = egui::Area::new(toggles)
             .pivot(egui::Align2::RIGHT_TOP)
-            .fixed_pos(rect.right_top() + egui::vec2(-inset, inset))
+            .fixed_pos(toggle_pos)
             .constrain_to(rect)
             // Background: floating windows sit at Middle and menus and
             // popups at Foreground, so the toggles stay under both even
@@ -629,15 +655,17 @@ impl App {
                                     Segment::text(&view_3d_label, &view_3d_tip),
                                 ],
                             );
-                            segmented(
-                                ui,
-                                "layout-view-side",
-                                &mut side_idx,
-                                &[
-                                    Segment::text(&top_label, &top_tip),
-                                    Segment::text(&bottom_label, &bottom_tip),
-                                ],
-                            );
+                            if !view_3d {
+                                segmented(
+                                    ui,
+                                    "layout-view-side",
+                                    &mut side_idx,
+                                    &[
+                                        Segment::text(&top_label, &top_tip),
+                                        Segment::text(&bottom_label, &bottom_tip),
+                                    ],
+                                );
+                            }
                             if view_idx == 0 {
                                 if crate::icons::icon_button(
                                     ui,
