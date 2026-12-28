@@ -560,6 +560,9 @@ impl App {
         if !matches!(self.tab, Tab::Schematic | Tab::Pcb) || self.minimap.key_held {
             return;
         }
+        if matches!(self.tab, Tab::Pcb) && matches!(self.tool, Tool::Route(_)) {
+            return;
+        }
         if self.selection().is_empty() {
             self.select_hover();
         }

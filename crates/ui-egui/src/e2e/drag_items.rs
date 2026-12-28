@@ -432,6 +432,90 @@ fn a_newcomer_nudges_a_fiducial_with_an_arrow_key() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_nudges_a_footprint_and_a_hole_with_one_arrow_key() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let hole_at = pt(45.0, 25.0);
+    app.run(
+        "board.hole_place",
+        json!({"position": hole_at, "diameter": 3.2}),
+    );
+    let hole_id = app
+        .project
+        .board
+        .holes
+        .last()
+        .map(|h| h.id)
+        .ok_or_else(|| format!("the hole should exist: {}", app.message))?;
+    app.change_tab(Tab::Pcb);
+    app.needs_fit = true;
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    }
+    app.finish_board_check();
+    let fp_id: Id = 10;
+    let was_fp = app
+        .project
+        .footprint(fp_id)
+        .map(|f| f.position)
+        .ok_or("the sample part should be there")?;
+    app.selected = Some(fp_id);
+    app.edit.extra = vec![hole_id];
+    let revision_before = app.revision;
+    key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert_eq!(
+        app.revision,
+        revision_before + 1,
+        "one arrow key should be one undo step: {}",
+        app.message
+    );
+    let now_fp = app
+        .project
+        .footprint(fp_id)
+        .map(|f| f.position)
+        .ok_or("the sample part should remain")?;
+    let now_hole = app
+        .project
+        .board
+        .holes
+        .iter()
+        .find(|h| h.id == hole_id)
+        .map(|h| h.position)
+        .ok_or("the hole should remain")?;
+    let want_fp = pt(was_fp.x + 0.5, was_fp.y);
+    let want_hole = pt(hole_at.x + 0.5, hole_at.y);
+    assert!(
+        now_fp.distance(want_fp) < 0.05,
+        "the footprint should move one grid step: {was_fp:?} -> {now_fp:?}, wanted {want_fp:?}"
+    );
+    assert!(
+        now_hole.distance(want_hole) < 0.05,
+        "the hole should move with the footprint: {hole_at:?} -> {now_hole:?}, wanted {want_hole:?}"
+    );
+    undo(&mut app)?;
+    assert_eq!(
+        app.project.footprint(fp_id).map(|f| f.position),
+        Some(was_fp),
+        "one undo puts the footprint back"
+    );
+    assert_eq!(
+        app
+            .project
+            .board
+            .holes
+            .iter()
+            .find(|h| h.id == hole_id)
+            .map(|h| h.position),
+        Some(hole_at),
+        "one undo puts the hole back"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_drags_a_port_and_its_wire_follows() -> Result<(), String> {
     let sda = net_id("SDA")?;
     let anchor = pt(10.0, 15.0);
