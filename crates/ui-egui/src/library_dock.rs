@@ -2889,6 +2889,11 @@ impl App {
                 "library.dock.import_conflict.body_footprint",
                 name = pending.clash_name
             )
+        } else if pending.clash_what == "symbol" {
+            t!(
+                "library.dock.import_conflict.body_symbol",
+                name = pending.clash_name
+            )
         } else {
             t!(
                 "library.dock.import_conflict.body",

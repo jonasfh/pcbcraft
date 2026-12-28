@@ -2240,6 +2240,7 @@
   "library.dock.import_online.tip": "Copy this part's symbol, footprint and 3D model into the project library with its source and licence notices. Nothing is placed.",
   "library.dock.import_conflict.title": "Name already in use",
   "library.dock.import_conflict.body": "Another part named {name} is already in the project library. Replace it, keep both, or cancel.",
+  "library.dock.import_conflict.body_symbol": "Another symbol named {name} is already in the project library. Replace it, keep both, or cancel.",
   "library.dock.import_conflict.body_footprint": "Another footprint named {name} is already in the project library. Replace it, keep both, or cancel.",
   "library.dock.import_conflict.hint": "Choose what to do about {name}.",
   "library.dock.import.cancel": "Cancel",

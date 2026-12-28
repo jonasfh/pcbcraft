@@ -2149,10 +2149,9 @@ fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> 
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_id(&ctx, &mut app, "button:Import")?;
     wait_online_worker(&ctx, &mut app);
-    assert!(
-        app.message.contains("already"),
-        "re-importing from the Library tab says it is already in the library: {}",
-        app.message
+    assert_eq!(
+        app.message, "This part is already in the project library.",
+        "re-importing from the Library tab says it is already in the library"
     );
     app.part_search = "zeppelin_nonexistent_xyz".into();
     waits_until(&ctx, &mut app, |app| app.online_settled());
@@ -2166,7 +2165,9 @@ fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> 
     import_open_library_card(&ctx, &mut app, STM32_CARD)?;
     wait_online_worker(&ctx, &mut app);
     assert!(
-        app.message.contains("no connection") || app.message.contains("not saved"),
+        app.message
+            .contains("no connection to the open library, and")
+            && app.message.contains("is not saved on this computer yet"),
         "importing a part that is not cached offline says it needs a connection: {}",
         app.message
     );
@@ -2219,10 +2220,9 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_id(&ctx, &mut app, "button:Import")?;
     wait_online_worker(&ctx, &mut app);
-    assert!(
-        app.message.contains("already"),
-        "a second import from the Library tab toolbar is idempotent: {}",
-        app.message
+    assert_eq!(
+        app.message, "This part is already in the project library.",
+        "a second import from the Library tab toolbar is idempotent"
     );
     assert_eq!(
         app.project.library.symbols.len(),

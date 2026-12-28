@@ -2302,6 +2302,7 @@ library.dock.imported = Importada
 library.dock.import_online.tip = Copia el símbolo, la huella y el modelo 3D a la biblioteca del proyecto con sus avisos de fuente y licencia. No se coloca nada.
 library.dock.import_conflict.title = El nombre ya está en uso
 library.dock.import_conflict.body = Otra pieza llamada {name} ya está en la biblioteca del proyecto. Sustituir, conservar ambas o cancelar.
+library.dock.import_conflict.body_symbol = Otro símbolo llamado {name} ya está en la biblioteca del proyecto. Sustituir, conservar ambas o cancelar.
 library.dock.import_conflict.body_footprint = Otro footprint llamado {name} ya está en la biblioteca del proyecto. Sustituir, conservar ambas o cancelar.
 library.dock.import_conflict.hint = Elija qué hacer con {name}.
 library.dock.import.cancel = Cancelar

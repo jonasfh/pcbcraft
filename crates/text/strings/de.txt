@@ -2584,6 +2584,7 @@ library.dock.imported = Importiert
 library.dock.import_online.tip = Symbol, Footprint und 3D-Modell mit Quellen- und Lizenzhinweisen in die Projektbibliothek kopieren. Es wird nichts platziert.
 library.dock.import_conflict.title = Name schon vergeben
 library.dock.import_conflict.body = Ein anderes Bauteil mit dem Namen {name} ist schon in der Projektbibliothek. Ersetzen, beide behalten oder abbrechen.
+library.dock.import_conflict.body_symbol = Ein anderes Symbol mit dem Namen {name} ist schon in der Projektbibliothek. Ersetzen, beide behalten oder abbrechen.
 library.dock.import_conflict.body_footprint = Ein anderes Footprint mit dem Namen {name} ist schon in der Projektbibliothek. Ersetzen, beide behalten oder abbrechen.
 library.dock.import_conflict.hint = Entscheiden Sie, was mit {name} geschehen soll.
 library.dock.import.cancel = Abbrechen

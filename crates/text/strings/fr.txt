@@ -2513,6 +2513,7 @@ library.dock.imported = Importée
 library.dock.import_online.tip = Copier le symbole, l'empreinte et le modèle 3D dans la bibliothèque du projet avec les mentions de source et de licence. Rien n'est placé.
 library.dock.import_conflict.title = Nom déjà utilisé
 library.dock.import_conflict.body = Une autre pièce nommée {name} est déjà dans la bibliothèque du projet. Remplacer, garder les deux ou annuler.
+library.dock.import_conflict.body_symbol = Un autre symbole nommé {name} est déjà dans la bibliothèque du projet. Remplacer, garder les deux ou annuler.
 library.dock.import_conflict.body_footprint = Une autre empreinte nommée {name} est déjà dans la bibliothèque du projet. Remplacer, garder les deux ou annuler.
 library.dock.import_conflict.hint = Choisissez quoi faire pour {name}.
 library.dock.import.cancel = Annuler
