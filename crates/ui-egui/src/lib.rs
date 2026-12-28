@@ -844,6 +844,7 @@ pub fn reject_retired_startup_tab(tab: Option<&str>) -> Result<(), String> {
     }
     Ok(())
 }
+
 /// What the board canvas draws at each pad centre.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
 enum PadLabels {
