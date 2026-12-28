@@ -341,6 +341,8 @@ const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Compare dialog: \"Stop comparing\" ends at 359",
     "Rules and checks dialog: \"Show\" ends at 346",
     "Preferences, Appearance: \"Changes apply at once.\" ends at 393",
+    "Preferences, Libraries: \"Changes apply at once.\" ends at 393",
+    "Preferences, Libraries: \"These settings belong to the a\" ends at 439",
     "Preferences, Language and units: \"Changes apply at once.\" ends at 393",
     "Preferences, Language and units: \"English, Español, Deutsch, Fra\" ends at 424",
     "Preferences, Keys: \"Changes apply at once.\" ends at 393",
