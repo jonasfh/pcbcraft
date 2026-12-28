@@ -121,7 +121,7 @@ fn a_newcomer_drags_a_cut_out() -> Result<(), String> {
         )],
     )?;
     dragged(&ctx, &mut app, pt(23.0, 15.0), |p| {
-        p.board.cutouts.first().map(|c| c.center)
+        p.board.cutouts.first().map(|c| c.center())
     })
 }
 
@@ -519,8 +519,8 @@ fn a_newcomer_moves_two_shapes_and_is_told_why_the_locked_one_stayed() -> Result
     app.selected = Some(free);
     app.edit.extra = vec![locked];
     app.move_selection(3.0, 0.0);
-    let locked_center = app.project.board.cutouts[0].center;
-    let free_center = app.project.board.cutouts[1].center;
+    let locked_center = app.project.board.cutouts[0].center();
+    let free_center = app.project.board.cutouts[1].center();
     assert!(
         free_center.distance(pt(27.0, 15.0)) < 0.8,
         "the unlocked cut-out should move: {:?}",

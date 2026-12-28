@@ -177,7 +177,8 @@ impl App {
             return bounds_of_points(&z.outline);
         }
         if let Some(c) = b.cutouts.iter().find(|c| c.id == id) {
-            return Some(around(c.center, c.radius));
+            let (lo, hi) = c.extent();
+            return bounds_of_points(&[lo, hi]);
         }
         if let Some(h) = b.holes.iter().find(|h| h.id == id) {
             return Some(around(h.position, h.diameter / 2.0));
@@ -353,7 +354,7 @@ impl App {
             .and_then(|c| c.unit_placement(self.selected_unit).map(|p| p.0))
             .or_else(|| p.footprint(id).map(|f| f.position))
             .or_else(|| b.holes.iter().find(|h| h.id == id).map(|h| h.position))
-            .or_else(|| b.cutouts.iter().find(|c| c.id == id).map(|c| c.center))
+            .or_else(|| b.cutouts.iter().find(|c| c.id == id).map(|c| c.center()))
             .or_else(|| b.fiducials.iter().find(|f| f.id == id).map(|f| f.position))
             .or_else(|| b.netties.iter().find(|t| t.id == id).map(|t| t.position))
             .or_else(|| {
