@@ -321,16 +321,13 @@ fn spill_line(text: &str, end: f32) -> String {
 const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Findings sheet: \"40\" ends at 327",
     "Analyze dock: \"Cursors\" ends at 352",
-    "Compare dialog: \"Legend: green tint means added\" ends at 340",
-    "Compare dialog: \"Stop comparing\" ends at 359",
     "Rules and checks dialog: \"Show\" ends at 346",
-    "Preferences, Appearance: \"Changes apply at once.\" ends at 393",
-    "Preferences, Language and units: \"Changes apply at once.\" ends at 393",
-    "Preferences, Language and units: \"English, Español, Deutsch, Fra\" ends at 424",
-    "Preferences, Keys: \"Changes apply at once.\" ends at 393",
-    "Preferences, Keys: \"View\" ends at 323",
+    "Preferences, Language and units: \"1 234.5\" ends at 351",
+    "Preferences, Language and units: \"English, Español, Deutsch, Fra\" ends at 345",
+    "Preferences, Libraries: \"Searches look in every source \" ends at 363",
+    "Preferences, Keys: \"Reset all\" ends at 357",
+    "Preferences, Keys: \"View\" ends at 348",
     "Preferences, Assistant: \"Auto-allow design edits\" ends at 326",
-    "Preferences, Assistant: \"Changes apply at once.\" ends at 378",
     "Project settings, Board: \"60.0 × 40.0 mm\" ends at 406",
     "Project settings, Board: \"Rectangle, 4 corners\" ends at 425",
     "Project settings, Board: \"Title block\" ends at 367",
@@ -403,6 +400,7 @@ fn each_reflow_screen(
     for (screen, tab) in [
         ("Preferences, Appearance", preferences::TAB_APPEARANCE),
         ("Preferences, Language and units", preferences::TAB_LANGUAGE),
+        ("Preferences, Libraries", preferences::TAB_LIBRARIES),
         ("Preferences, Keys", preferences::TAB_KEYS),
         ("Preferences, Assistant", preferences::TAB_ASSISTANT),
     ] {
@@ -786,6 +784,60 @@ fn a_newcomer_lets_the_app_arrange_the_unlocked_parts() -> Result<(), String> {
         before,
         "undo puts every part back where it was"
     );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String> {
+    let (session, ids) = arrange_session()?;
+    let shared = pcbcraft_mcp::shared(session);
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.change_tab(Tab::Pcb);
+    let ctx = egui::Context::default();
+    let places = |app: &App| -> Vec<(u64, f64, f64, f64)> {
+        app.project
+            .board
+            .footprints
+            .iter()
+            .map(|f| (f.id, f.position.x, f.position.y, f.rotation))
+            .collect()
+    };
+    let errors = |app: &App| -> usize {
+        pcbcraft_rules::drc(&app.project)
+            .iter()
+            .filter(|f| f.severity == "error")
+            .count()
+    };
+    let at = |list: &[(u64, f64, f64, f64)], id: u64| list.iter().copied().find(|p| p.0 == id);
+    let (before, errors_before) = (places(&app), errors(&app));
+    tap_strip(&ctx, &mut app, "icon:tool-arrange")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.refresh();
+    let after = places(&app);
+    assert!(
+        at(&before, ids[0]) != at(&after, ids[0]) || at(&before, ids[1]) != at(&after, ids[1]),
+        "Arrange moved at least one resistor: {}",
+        app.message
+    );
+    assert!(
+        errors(&app) <= errors_before,
+        "polishing must not add a new error: {} -> {}",
+        errors_before,
+        errors(&app)
+    );
+    assert_eq!(
+        at(&before, ids[2]),
+        at(&after, ids[2]),
+        "the locked connector stayed put: {}",
+        app.message
+    );
+    assert!(
+        app.tool_call("undo", json!({})),
+        "one undo is available: {}",
+        app.message
+    );
+    assert_eq!(places(&app), before, "one undo puts every part back");
     Ok(())
 }
 
