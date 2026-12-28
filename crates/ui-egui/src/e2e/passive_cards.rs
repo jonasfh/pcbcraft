@@ -154,13 +154,13 @@ fn a_newcomer_opens_the_resistor_form_after_the_inductor_when_both_match_generat
     tap_id(&ctx, &mut app, "button:Inductor generator")?;
     settle(&ctx, &mut app);
     assert!(
-        paints_text(&ctx, &mut app, "Pin 1 goes to pad 1")?,
+        paints_text_tall(&ctx, &mut app, "Pin 1 goes to pad 1")?,
         "the inductor form is open"
     );
     tap_id(&ctx, &mut app, "button:Resistor generator")?;
     settle(&ctx, &mut app);
     assert!(
-        paints_text(&ctx, &mut app, "Makes RES-0603-10K-10, 10 kohm")?,
+        paints_text_tall(&ctx, &mut app, "Makes RES-0603-10K-10, 10 kohm")?,
         "the resistor form appears after switching from the inductor"
     );
     Ok(())
