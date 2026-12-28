@@ -27,8 +27,8 @@
 //! - Talk to a machine. This module only writes text.
 use crate::{DxfWriter, gerber};
 use pcbcraft_doc::{
-    DEFAULT_RIVET_CLEARANCE_MM, DEFAULT_RIVET_FLARE_MM, LaserOperation, Layer, MachineProfile,
-    Project, ViaRivet,
+    CUTOUT_CHORD_ERROR, DEFAULT_RIVET_CLEARANCE_MM, DEFAULT_RIVET_FLARE_MM, LaserOperation, Layer,
+    MachineProfile, Project, ViaRivet,
 };
 use pcbcraft_geom::Point;
 use pcbcraft_geom::poly::{self, Region, Ring};
@@ -907,7 +907,13 @@ pub fn fiber_laser_package(
         .board
         .cutouts
         .iter()
-        .map(|c| poly::circle(c.center, c.radius))
+        .map(|c| {
+            if let Some((center, radius)) = c.as_circle() {
+                poly::circle(center, radius)
+            } else {
+                vec![c.ring(CUTOUT_CHORD_ERROR)]
+            }
+        })
         .collect();
     let board = poly::difference(&[vec![outline]], &cutouts);
     let top = Frame {
