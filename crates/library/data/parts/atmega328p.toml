@@ -36,7 +36,7 @@ basis = "derived"
 
 [[package.pin]]
 number = "1"
-name = "PC6/PCINT14/RESET"
+name = "PC6/PCINT14/~RESET"
 kind = "bidirectional"
 
 [[package.pin]]
@@ -111,7 +111,7 @@ kind = "bidirectional"
 
 [[package.pin]]
 number = "16"
-name = "PB2/SS/OC1B/PCINT2"
+name = "PB2/~SS/OC1B/PCINT2"
 kind = "bidirectional"
 
 [[package.pin]]
@@ -258,7 +258,7 @@ kind = "bidirectional"
 
 [[package.pin]]
 number = "14"
-name = "PB2/SS/OC1B/PCINT2"
+name = "PB2/~SS/OC1B/PCINT2"
 kind = "bidirectional"
 
 [[package.pin]]
@@ -333,7 +333,7 @@ kind = "bidirectional"
 
 [[package.pin]]
 number = "29"
-name = "PC6/PCINT14/RESET"
+name = "PC6/PCINT14/~RESET"
 kind = "bidirectional"
 
 [[package.pin]]
