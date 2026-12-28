@@ -204,8 +204,7 @@ fn a_newcomer_hovering_with_an_add_tool_changes_nothing() -> Result<(), String> 
         hover(&ctx, &mut app, at);
     }
     assert!(app.ghost.is_some());
-    // Not `assert_eq!`: its failure path formats both designs on the test stack.
-    assert!(app.project == project, "the document is unchanged");
+    assert_eq!(app.project, project, "the document is unchanged");
     let s = app.session.lock().map_err(|_| "session is busy")?;
     assert_eq!(s.revision, revision, "no edit was made");
     assert_eq!(s.can_undo(), undoable, "the undo history is unchanged");

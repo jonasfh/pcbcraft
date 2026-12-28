@@ -115,7 +115,6 @@ pub fn read_project(text: &str) -> Result<Project, String> {
     let mut project: Project =
         serde_json::from_value(migrate(value)?).map_err(|e| e.to_string())?;
     project.adopt_legacy_page_titles();
-    project.record_schematic_pages();
     project.validate()?;
     Ok(project)
 }

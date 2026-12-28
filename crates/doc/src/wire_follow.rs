@@ -11,7 +11,6 @@
 //!   ends move the same way.
 //! - A label, port or other pin that sat on a moved point on the same net and
 //!   stayed behind is joined to it by a new wire.
-//! - A wire dragged by itself keeps its connected ends where they are.
 //! - A wire that shrinks to nothing is removed.
 //! - A wire or label keeps its page; it is not worked out again from whichever
 //!   pin happens to be nearest after a move.
@@ -101,89 +100,12 @@ struct Move<'a> {
 }
 
 impl Project {
-    /// Record the page of every drawn wire and label from where it shows now.
-    ///
-    /// # Rules
-    /// - Clears the map when there are no sheets.
-    /// - Otherwise rebuilds an entry for every drawn wire and label.
-    /// - Entries for deleted objects drop out on the next call.
-    pub fn record_schematic_pages(&mut self) {
-        if self.sheets.is_empty() {
-            self.schematic_pages.clear();
-            return;
-        }
-        let mut found = vec![];
-        for w in &self.drawn_wires {
-            found.push((w.id, self.infer_schematic_drawn_wire_page(w)));
-        }
-        for l in &self.labels {
-            found.push((l.id, self.infer_schematic_label_page(l)));
-        }
-        self.schematic_pages = found.into_iter().collect();
-    }
-
     /// The recorded page of a drawn wire or label, when that page still exists.
     pub(crate) fn recorded_page(&self, object: Id) -> Option<Id> {
         self.schematic_pages
             .get(&object)
             .copied()
             .filter(|page| *page == 0 || self.sheets.iter().any(|s| s.id == *page))
-    }
-
-    /// The vertices drawn wire `id` takes when it is dragged by `delta`: an end
-    /// that is connected stays put and a square leg reaches it.
-    ///
-    /// # Rules
-    /// - An end is connected when a pin, label, port or another wire of its net
-    ///   holds it. A free end moves with the wire.
-    /// - `None` when there is no such wire.
-    ///
-    /// # Do not
-    /// - Apply it to a pin to pin connection record; it has no vertices.
-    pub fn dragged_wire_points(&self, id: Id, delta: Point) -> Option<Vec<Point>> {
-        let wire = self.drawn_wires.iter().find(|w| w.id == id)?;
-        let page = self.schematic_drawn_wire_page(wire);
-        let (first, last) = (*wire.points.first()?, *wire.points.last()?);
-        let net = wire.net;
-        let points_of_net = anchors(self, true);
-        let held = |q: Point| {
-            points_of_net.iter().any(|a| {
-                a.page == page
-                    && (net.is_none() || a.net.is_none() || net == a.net)
-                    && same(a.at, q)
-            }) || self.drawn_wires.iter().any(|w| {
-                w.id != id
-                    && net.is_some()
-                    && w.net == net
-                    && self.schematic_drawn_wire_page(w) == page
-                    && w.points.iter().any(|x| same(*x, q))
-            })
-        };
-        let (hold_first, hold_last) = (held(first), held(last));
-        let mut points: Vec<Point> = wire
-            .points
-            .iter()
-            .map(|q| Point::new(q.x + delta.x, q.y + delta.y))
-            .collect();
-        if hold_first {
-            let next = *points.first()?;
-            points.splice(0..0, leg(first, next));
-        }
-        if hold_last {
-            let previous = *points.last()?;
-            let mut back = leg(last, previous);
-            back.reverse();
-            points.extend(back);
-        }
-        if hold_first || hold_last {
-            let others = |q: Point| {
-                self.drawn_wires
-                    .iter()
-                    .any(|w| w.id != id && w.points.iter().any(|x| same(*x, q)))
-            };
-            tidy(&mut points, &others);
-        }
-        Some(points)
     }
 
     /// Carry the drawn wiring along with every pin, label and port that is
@@ -403,15 +325,6 @@ impl Project {
             self.schematic_pages.remove(&id);
         }
     }
-}
-
-/// A square run from one point to another.
-fn leg(from: Point, to: Point) -> Vec<Point> {
-    let mut out = vec![from];
-    if (from.x - to.x).abs() > 1e-9 && (from.y - to.y).abs() > 1e-9 {
-        out.push(Point::new(to.x, from.y));
-    }
-    out
 }
 
 /// Move one end of a wire: slide the bend beside it when that keeps the run

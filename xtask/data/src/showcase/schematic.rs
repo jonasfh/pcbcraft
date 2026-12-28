@@ -142,14 +142,6 @@ fn gp(x: f64, y: f64) -> Point {
     Point::new(x * GRID, y * GRID)
 }
 
-fn snap_mm(v: f64) -> f64 {
-    (v / GRID).round() * GRID
-}
-
-fn snap(p: Point) -> Point {
-    Point::new(snap_mm(p.x), snap_mm(p.y))
-}
-
 /// Drawing state: the generator and the page being drawn.
 struct Pen<'a> {
     g: &'a mut Gen,
@@ -163,14 +155,12 @@ impl Pen<'_> {
     /// End of a pin, where a wire starts.
     fn at(&self, reference: &str, number: &str) -> Res<Point> {
         let id = self.g.id_of(reference)?;
-        let q = self
-            .g
+        self.g
             .s
             .project
             .component(id)
             .and_then(|c| c.pin_position(number))
-            .ok_or_else(|| format!("no pin {reference}.{number}"))?;
-        Ok(snap(q))
+            .ok_or_else(|| format!("no pin {reference}.{number}"))
     }
 
     fn net(&self, name: &str) -> Res<u64> {
@@ -190,7 +180,7 @@ impl Pen<'_> {
     /// Draw a wire of `net` through the points, in grid steps.
     fn wire(&mut self, net: &str, points: &[Point]) -> Res<()> {
         let net_id = self.net(net)?;
-        let list: Vec<_> = points.iter().map(|p| pt(snap(*p))).collect();
+        let list: Vec<_> = points.iter().map(|p| pt(*p)).collect();
         let r = self
             .g
             .cmd("wire.draw", json!({"points": list, "net": net_id}))?;
@@ -241,40 +231,31 @@ impl Pen<'_> {
         outward(self.g, reference, number)
     }
 
-    /// A pin, the point `len` grid steps straight out from it, and the way out.
-    fn reach(&self, reference: &str, number: &str, len: f64) -> Res<(Point, Point, Point)> {
+    /// A wire from a pin straight out for `len` grid steps; returns its end.
+    fn stub(&mut self, net: &str, reference: &str, number: &str, len: f64) -> Res<Point> {
         let start = self.at(reference, number)?;
         let d = self.out(reference, number)?;
         let end = Point::new(start.x + d.x * len * GRID, start.y + d.y * len * GRID);
-        Ok((start, end, d))
-    }
-
-    /// A wire from a pin straight out for `len` grid steps; returns its end.
-    fn stub(&mut self, net: &str, reference: &str, number: &str, len: f64) -> Res<Point> {
-        let (start, end, _) = self.reach(reference, number, len)?;
         self.wire(net, &[start, end])?;
         Ok(end)
     }
 
-    /// Stub plus a net label sitting above its outer part. The wire ends on the
-    /// label's anchor, so no end is left in empty space.
+    /// Stub plus a net label sitting above its outer part.
     fn sig(&mut self, net: &str, reference: &str, number: &str, len: f64) -> Res<()> {
-        let (start, end, d) = self.reach(reference, number, len)?;
+        let end = self.stub(net, reference, number, len)?;
+        let d = self.out(reference, number)?;
         let w = net.chars().count() as f64 * CHAR_MM;
-        let back = ((w / 2.0 + GRID / 2.0) / GRID).ceil() * GRID;
-        let anchor = snap(Point::new(end.x - d.x * back, end.y));
-        self.wire(net, &[start, anchor])?;
-        self.tag(net, anchor)
+        let back = w / 2.0 + 1.27;
+        self.tag(net, Point::new(end.x - d.x * back, end.y))
     }
 
-    /// Stub plus a page port that continues the line: the wire ends on the port.
+    /// Stub plus a page port that continues the line.
     fn off(&mut self, net: &str, reference: &str, number: &str, len: f64) -> Res<()> {
-        let (start, end, d) = self.reach(reference, number, len)?;
+        let end = self.stub(net, reference, number, len)?;
+        let d = self.out(reference, number)?;
         let w = (net.chars().count() + 2) as f64 * CHAR_MM;
-        let push = ((w / 2.0 + GRID / 2.0) / GRID).ceil() * GRID;
-        let anchor = snap(Point::new(end.x + d.x * push, end.y));
-        self.wire(net, &[start, anchor])?;
-        self.port(net, anchor)
+        let push = w / 2.0 + 1.27;
+        self.port(net, Point::new(end.x + d.x * push, end.y))
     }
 
     /// A top or bottom pin whose supply symbol stands off to the side, clear of

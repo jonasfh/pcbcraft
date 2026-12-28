@@ -3433,13 +3433,7 @@ impl Session {
         // Every command is one undo step, even when it leaves the design equal to
         // what it was (a link set to its current value, a glossary lookup). Only
         // commands that write files or the clipboard and never edit the design
-        // leave history alone, so the page records the wiring pass wrote for
-        // them are dropped again.
-        if commands.iter().all(|c| command_never_edits(&c.command)) {
-            candidate
-                .schematic_pages
-                .clone_from(&self.project.schematic_pages);
-        }
+        // leave history alone.
         if candidate != self.project || commands.iter().any(|c| !command_never_edits(&c.command)) {
             self.commit(candidate);
         }
@@ -4712,7 +4706,7 @@ struct BoardClearanceParams {
     clearance: f64,
 }
 /// Move one object by (dx, dy) millimetres: a part, footprint, track, via,
-/// zone, cutout, datum, board text, drawn graphic or schematic label. Shared by `object.nudge`
+/// zone, cutout, datum, board text or drawn graphic. Shared by `object.nudge`
 /// and `object.group_translate` so both honour the same lock and range rules.
 ///
 /// # Rules
@@ -4812,14 +4806,6 @@ fn translate_object(p: &mut Project, id: Id, dx: f64, dy: f64) -> Result<(), Err
         }
         d.position = position;
         d.hole = None;
-        return Ok(());
-    }
-    if let Some(l) = p.labels.iter_mut().find(|l| l.id == id) {
-        let position = shift(l.position);
-        if !position.valid() {
-            return Err(Error::Invalid("nudged position is out of range".into()));
-        }
-        l.position = position;
         return Ok(());
     }
     if let Some(t) = p.board.texts.iter_mut().find(|t| t.id == id) {
@@ -5861,9 +5847,6 @@ struct GraphicPointParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LabelParams {
-    /// Schematic page the new object sits on; read when the edit is recorded.
-    #[serde(default)]
-    sheet: Option<Id>,
     kind: String,
     #[serde(default)]
     net: Option<Id>,
@@ -5874,6 +5857,8 @@ struct LabelParams {
     rotation: f64,
     #[serde(default)]
     style: Option<String>,
+    #[serde(default)]
+    sheet: Option<Id>,
 }
 /// Parameters of `wire.draw_bus`: draw a polyline bus wire and place its bus label.
 ///
@@ -16857,33 +16842,34 @@ fn run_command_part_8(
             if !a.delta.valid() {
                 return Err(Error::Invalid("wire move is out of range".into()));
             }
-            let moved = p.dragged_wire_points(a.id, a.delta).ok_or_else(missing)?;
-            if !moved.iter().all(|point| point.valid()) {
-                return Err(Error::Invalid("wire vertex is out of range".into()));
-            }
             let wire = p
                 .drawn_wires
                 .iter()
                 .find(|w| w.id == a.id)
                 .ok_or_else(missing)?;
-            let old = wire.points.clone();
-            let net = wire.net;
-            // Dragging a held wire along its own run tidies back to where it was.
-            if a.delta.x == 0.0 && a.delta.y == 0.0 || moved == old {
+            let moved: Vec<Point> = wire
+                .points
+                .iter()
+                .map(|point| Point::new(point.x + a.delta.x, point.y + a.delta.y))
+                .collect();
+            if !moved.iter().all(|point| point.valid()) {
+                return Err(Error::Invalid("wire vertex is out of range".into()));
+            }
+            if moved == wire.points {
                 return Err(Error::Invalid("wire move is a no-op".into()));
             }
+            let old = wire.points.clone();
+            let net = wire.net;
             let wire = p
                 .drawn_wires
                 .iter_mut()
                 .find(|w| w.id == a.id)
                 .ok_or_else(missing)?;
-            let moved_points = moved.clone();
             wire.points = moved;
             for label in &mut p.labels {
                 if label.kind != "junction"
                     || net.is_none_or(|n| label.net != n)
                     || !old.contains(&label.position)
-                    || moved_points.contains(&label.position)
                 {
                     continue;
                 }

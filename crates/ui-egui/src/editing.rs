@@ -340,7 +340,7 @@ impl App {
                     return None;
                 }
                 let params = json!({"id":id,"dx":dx,"dy":dy});
-                if !schematic_group {
+                if !schematic_group || self.project.component(id).is_none() {
                     session.peek("object.nudge", params.clone()).ok()?;
                 }
                 Some(pcbcraft_engine::Command {
