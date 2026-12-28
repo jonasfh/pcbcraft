@@ -898,18 +898,20 @@ fn a_latin_net_name_inside_a_pseudo_rtl_sentence_stays_in_order() -> Result<(), 
 }
 
 fn layout_key(ctx: &egui::Context, app: &mut App, key: egui::Key) {
-    frame(
-        ctx,
-        app,
-        vec![egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        egui::Modifiers::NONE,
-    );
+    for pressed in [true, false] {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+    }
 }
 
 fn walk_keyboard_cursor_to(
