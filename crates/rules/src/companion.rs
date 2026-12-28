@@ -1047,7 +1047,6 @@ fn termination_on_scope(
             continue;
         };
         let Some(l) = project.nets.iter().find(|n| n.name == l_name) else {
-            any = true;
             return CompanionRoleStatus::Missing;
         };
         if l.id == h.id {

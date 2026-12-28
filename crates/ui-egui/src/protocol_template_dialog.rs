@@ -620,9 +620,13 @@ impl App {
     }
 
     fn apply_protocol_template(&mut self) {
-        if self.protocol_template.error.is_some() {
+        if self.protocol_template.preview.is_none() {
             return;
         }
+        if !self.sync_protocol_template_nets() {
+            return;
+        }
+        self.protocol_template.error = None;
         let id = self.active_profile_id();
         let nets = self.protocol_template.nets.clone();
         let mut params = json!({"id": id, "nets_override": nets});
