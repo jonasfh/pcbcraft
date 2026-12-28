@@ -143,6 +143,8 @@ impl App {
         if self.dock.inductor.is_open() {
             self.dock.inductor.open = false;
         } else {
+            self.dock.passive.open = None;
+            self.dock.series.open = None;
             self.dock.inductor.start();
         }
     }

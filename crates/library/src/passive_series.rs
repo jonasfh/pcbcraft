@@ -158,9 +158,13 @@ fn format_code(mantissa: f64, marker: char) -> Result<String, String> {
         if frac.is_empty() {
             return Ok(format!("{}{}", whole, marker));
         }
-        let digit = frac.chars().next().unwrap_or('0');
+        let frac: String = frac.chars().take(2).collect();
+        let frac = frac.trim_end_matches('0');
+        if frac.is_empty() {
+            return Ok(format!("{}{}", whole, marker));
+        }
         // The marker takes the place of the decimal point: 4.7 k is 4K7.
-        return Ok(format!("{}{}{}", whole, marker, digit));
+        return Ok(format!("{}{}{}", whole, marker, frac));
     }
     if s.len() == 1 {
         // A single digit has no fraction: 1 M is 1M0.
@@ -249,6 +253,19 @@ mod tests {
     #[test]
     fn inductor_value_code_of_ten_microhenries_is_10uh() -> Result<(), String> {
         assert_eq!(inductor_value_code(10e-6)?, "10UH");
+        Ok(())
+    }
+
+    #[test]
+    fn e96_inductor_codes_in_one_microhenry_decade_are_distinct() -> Result<(), String> {
+        let exp = -6;
+        let scale = 10f64.powi(exp);
+        let mut codes = std::collections::BTreeSet::new();
+        for &mantissa in decade(ESeries::E96) {
+            let value = mantissa * scale;
+            let code = inductor_value_code(value)?;
+            assert!(codes.insert(code), "duplicate code {code} for {value}");
+        }
         Ok(())
     }
 

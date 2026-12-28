@@ -151,9 +151,34 @@ fn normalize_current_rating(text: &str) -> Result<String, String> {
 }
 
 fn current_slug(text: &str) -> Result<String, String> {
-    let slug: String = text.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    if slug.is_empty() {
-        return Err("current rating must include a number or letter".into());
+    let normalized = text.trim().replace(['µ', 'μ'], "u");
+    if normalized.is_empty() {
+        return Err("current rating is required".into());
+    }
+    let mut slug = String::new();
+    let mut chars = normalized.chars().peekable();
+    let mut saw_digit = false;
+    while let Some(&c) = chars.peek() {
+        if c.is_ascii_digit() {
+            saw_digit = true;
+            slug.push(c);
+            chars.next();
+        } else if c == '.' && saw_digit {
+            slug.push('D');
+            chars.next();
+        } else if c.is_ascii_whitespace() {
+            chars.next();
+        } else {
+            break;
+        }
+    }
+    if !saw_digit {
+        return Err("current rating must include a number".into());
+    }
+    for c in chars {
+        if c.is_ascii_alphanumeric() {
+            slug.push(if c == 'µ' || c == 'μ' { 'u' } else { c });
+        }
     }
     if slug.len() > 16 {
         return Err("current rating is too long for the part number".into());
@@ -327,8 +352,39 @@ mod tests {
             "1.2 A",
             InductorPinout::Pin1AtPad1,
         )?;
-        assert_eq!(part.mpn, "IND-0603-10UH-12A-10");
+        assert_eq!(part.mpn, "IND-0603-10UH-1D2A-10");
         assert_eq!(part.current_rating, "1.2 A");
+        Ok(())
+    }
+
+    #[test]
+    fn different_current_ratings_get_different_part_numbers() -> Result<(), String> {
+        let a = generate_inductor(
+            ESeries::E12,
+            10e-6,
+            "0603",
+            10,
+            "1.2 A",
+            InductorPinout::Pin1AtPad1,
+        )?;
+        let b = generate_inductor(
+            ESeries::E12,
+            10e-6,
+            "0603",
+            10,
+            "12 A",
+            InductorPinout::Pin1AtPad1,
+        )?;
+        assert_ne!(a.mpn, b.mpn);
+        let micro = generate_inductor(
+            ESeries::E12,
+            10e-6,
+            "0603",
+            10,
+            "500 µA",
+            InductorPinout::Pin1AtPad1,
+        )?;
+        assert!(micro.mpn.contains("500uA"));
         Ok(())
     }
 
