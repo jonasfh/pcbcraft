@@ -525,17 +525,23 @@ fn a_newcomer_cannot_nudge_a_junction_off_its_wire_with_an_arrow_key() -> Result
 #[test]
 fn a_newcomer_drags_a_junction() -> Result<(), String> {
     let sda = net_id("SDA")?;
+    let start = pt(20.0, 15.0);
+    let end = pt(start.x + DX, start.y + DY);
     let (mut app, ctx) = bench(
         Tab::Schematic,
         &[
             net("SDA"),
             (
+                "wire.place",
+                json!({"points":[start, end, pt(30.0, 19.0)],"net":sda}),
+            ),
+            (
                 "label.place",
-                json!({"kind":"junction","net":sda,"position":pt(20.0, 15.0)}),
+                json!({"kind":"junction","net":sda,"position":start}),
             ),
         ],
     )?;
-    dragged(&ctx, &mut app, pt(20.0, 15.0), |p| {
+    dragged(&ctx, &mut app, start, |p| {
         p.labels.first().map(|l| l.position)
     })
 }
