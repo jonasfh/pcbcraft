@@ -84,19 +84,23 @@ sensor node with 55 parts on three schematic pages, a four-layer board with
 ground and power pours, stitching vias, a USB pair, two builds and no check
 findings. Open it from the Start page (**Showcase board**). Regenerate it with
 `cargo xtask showcase`; `examples/showcase-with-findings.pcbcraft` is the same
-design with one error and two warnings, for reading the Checks page.
+design with one error and two warnings, for reading the Findings sheet.
 
 ## What the checks cover
 
-The Checks tab runs after every edit and lists what it finds, grouped by check.
+Design checks run after every edit. Open the Findings sheet from View or the status counts to read what they found, grouped by check.
 
 - Pins with no connection (pins flagged no-connect are skipped), parts with no footprint, and power pins left floating.
 - Copper clearance, using the strictest of the board default and the net classes on either side. A rule between two named nets can ask for a bigger gap.
 - Track width, stub length and minimum arc radius against the net class limits when set, plus acute corners at track joints and shallow rect-pad joins.
 - Pads, drills, part courtyards, board text and silkscreen that touch or overlap, and cut, perforation and mask figures against copper, pads and the board edge.
-- Board outline edge and circular cutout clearance.
+- Board outline edge and cutout clearance.
 
 Limits: some findings can be false alarms. When fabrication limits are set on the board, minimum track width, drill size, and annular ring on vias and plated pads are checked, and drills that touch or overlap are errors. You can apply a named fabrication preset that sets all the limits at once and records where the values came from. Clearance between two named net classes can be set independently of the board default. Pin-type rules beyond ERC, zones and hierarchy are not covered yet. Each check can be set to warning or turned off in the project rules. Hide this hides one finding; Quiet this area hides a check inside a box around the finding.
+
+## Layout shapes and cut-outs
+
+A cut-out can be any closed shape: a circle, a preset shape, or straight and arced segments you give point by point. On the Layout tab, pick the Cutout tool, choose a shape and click on the board; a freehand shape closes on its first point or with Enter. Select a cut-out to drag its corners, bend its sides or set its size. A selected drawn shape has a Cut out this shape button. On the board outline, cut-outs and drawn polygons, square markers are corners and round markers bend a side. To bend a straight side, drag the circle slightly off the edge midline. Drag a side to move it or nudge the picked side with the arrow keys; click a corner and press Delete, or right click it, to remove it. `board.cutout.add` makes one, `board.cutout.from_shape` turns drawn board shapes into one, and the other `board.cutout.*` commands move, resize and edit it.
 
 ## The 3D view
 
@@ -117,6 +121,14 @@ still need a package. Used geometry is embedded in the project file.
 library. `.pcbcraft-lib` collections are reusable. Placed definitions do not
 change until you reassign. Formats, pad limits and fixture licenses:
 [kicad-libraries.md](kicad-libraries.md).
+
+## Import a file
+
+File, Import brings in a board or schematic interchange file, a DXF or SVG drawing, a
+schematic sheet, a symbol library file, a footprint file or a machine profile. Pick the
+kind, press Choose file… (or drop the file on the window), then press Import. The window
+says why when a file cannot be read. In the web build a schematic with sub-sheets cannot
+be imported from one chosen file.
 
 ## Keyboard
 
@@ -163,3 +175,5 @@ Every pull request also adds one change file under `.changes/`
 | Adapted code and library licenses | [ATTRIBUTION.md](../ATTRIBUTION.md) |
 | WCAG 2.2 map | [accessibility-wcag.md](accessibility-wcag.md) |
 | Doc map | [README.md](README.md) |
+
+Properties names each part kind in your language, for example Test point or Resistor, under the part reference.

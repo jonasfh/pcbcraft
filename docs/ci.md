@@ -48,21 +48,23 @@ A skipped job does not fail it.
 
 | Stage | Job | Command | What it enforces |
 | --- | --- | --- | --- |
-| 0 | Changes | a shell step | Decides which of the other jobs run |
-| 1 | Lint | `cargo xtask lint` (add `--json` for a per-step result array), then on pull requests `cargo xtask changeset require` | No committed conflict markers, every workflow file parses and every `needs:` names a job, the CI/CD pipeline contract (`ci-contract`, issue #41), rustfmt, workspace lint policy, crate dependency layers, the documentation standard (`docs check`), the text catalog (`strings check`). Then the change file rule (see below) |
+| 0 | Changes | a shell step, then on pull requests `cargo xtask ci-select` | Decides which of the other jobs run and which tests (see below) |
+| 1 | Lint | `cargo update --workspace --locked`, then `cargo xtask lint` (add `--json` for a per-step result array), then on pull requests `cargo xtask changeset require` | No committed conflict markers, a current `Cargo.lock`, every workflow file parses and every `needs:` names a job, the CI/CD pipeline contract (`ci-contract`, issue #41), rustfmt, workspace lint policy, crate dependency layers, the documentation standard (`docs check`), the text catalog (`strings check`). Then the change file rule (see below) |
 | 1 | Clippy | `cargo xtask clippy` | Clippy with `-D warnings` on all targets |
 | 1 | Licenses and advisories | `cargo xtask deny` | `deny.toml`: licence allow list, RustSec advisories, yanked crates, unknown sources. On pull requests only when dependencies, the policy or `ci.yml` change |
-| 2 | Unit tests | `cargo xtask test` | Workspace tests with cargo-nextest (profile `ci`, JUnit report uploaded), doctests, and the standalone `examples/datasheet-spike` harness (issue #368) |
+| 2 | Unit tests | `cargo xtask test --without-stories` | The tests of this run with cargo-nextest (profile `ci`, JUnit report uploaded) except the `ui-egui` stories, which the E2E job runs; doctests, and the standalone `examples/datasheet-spike` harness (issue #368) |
 | 3 | Check (wasm) | `cargo xtask wasm-check`, `cargo xtask wasm-deps` | The browser crates check for wasm32, wasm clippy blocks `std::time` clocks; the portable crates pass `cargo check` for wasm32 and the shared library revision is reported |
-| 3 | Build (wasm) | `cargo xtask wasm-bundle` | Trunk release build with hashed file names, without wasm-opt (see below), then the headless first-frame smoke. Uploads `web-dist` |
+| 3 | Build (wasm) | `cargo xtask wasm-bundle`, `cargo xtask sim-wasm` | A simulation transient runs as wasm under node. Trunk release build with hashed file names, without wasm-opt (see below), then the headless first-frame smoke. Uploads `web-dist` |
 | 3 | Build (Linux x86_64) | `cargo build --release --locked -p pcbcraft -p pcbcraft-cli` | The desktop app and CLI link. Runs on `main`, in the merge queue and on manual dispatch. Uploads `linux-x86_64` |
 | 3 | Build (Windows x86_64) | `cargo xwin build --release --locked --target x86_64-pc-windows-msvc -p pcbcraft -p pcbcraft-cli` | Cross-compiled on a Linux runner. Runs on `main`, in the merge queue and on manual dispatch, after the unit tests pass. Uploads `windows-x86_64` |
-| 4 | E2E | `cargo xtask e2e` | Every `a_newcomer_*` story and a walk of every page (see below) |
+| 4 | E2E shard 1, 2 | `cargo xtask e2e --shard k/n` | The `ui-egui` `a_newcomer_*` stories and the walk of every page, with cargo-nextest (see below) |
+| 4 | E2E | `cargo xtask e2e --gate` | Every shard passed, and the control coverage gate over their logs |
 | - | Site | the `npm run` checks in `site/` | Contrast, features, changelog reader, docs map, Astro check, build, links, content security policy, and a browser accessibility check |
 | - | CI result | none | The single required check |
 
-Clippy and Lint gate the unit tests. The two wasm jobs,
-the Linux build and E2E also wait only for Lint and Clippy. They run side by side
+The unit tests and the E2E shards wait only for Changes. The two wasm jobs and
+the Linux build wait for Lint and Clippy. A Lint or Clippy failure fails **CI
+result** whatever the tests say. The jobs run side by side
 instead of one stage after the other. The "stage" numbers are a reading order,
 not a chain. The wasm work is two jobs (Check and Build) so the dev-profile checks
 run while the release bundle compiles. The browser smoke runs once, in Build
@@ -76,6 +78,12 @@ use it (`cd.yml`, `release.yml`, `build-dist.yml`). Those check out an older com
 or a tag that may not contain the action. Two jobs on one runner
 cannot rewrite each other's registry, because each has its own cargo home. The unit and E2E jobs move the build output
 to a larger disk when the runner's work folder is small.
+
+### Caches on the runners
+
+The Rust cache key hashes the installed toolchains and every `CARGO_*`, `RUST*` and compiler variable, so two runners that differ in any of them cannot share a cache, and only runs on `main` save one. Every runner container must therefore carry the same set. Set the job and test thread counts nowhere: cargo and the test harness read the container's processor limit. The containers set `PCBCRAFT_ONE_TOOLCHAIN=1`, and the Rust setup action then removes every toolchain but the pinned one.
+
+The containers also compile through sccache, with a size cap, in a directory on the host. Runners reserved for `main` and runners that build pull requests mount different directories, so nothing a pull request compiles reaches a build of `main`. The deploy and coverage jobs set `RUSTC_WRAPPER` to empty and compile from source.
 
 ### Duration and cache tracking
 
@@ -161,6 +169,10 @@ The site builds its Changelog page from those files. `site/src/lib/changelog-cor
 
 The `publish-native` job in `cd.yml` writes the same entries into the notes of the `main-latest` release with `site/scripts/release-notes.mjs`. It lists the entries added since the commit named in the previous notes. `npm run test:changelog` in `site/` tests the reader and the notes.
 
+### xtask stays small
+
+`xtask` depends on no crate of the app beyond the clock and the text catalog, so `cargo xtask <job>` starts quickly in every job. The tasks that need the engine or the file formats live in `xtask/data` (package `xtask-data`): the sample projects, the compliance list check and the registry fixture check. `cargo xtask` runs that program for them.
+
 ## Nightly and off the pull request path
 
 These checks do not run per pull request. They run in `nightly.yml`, each with
@@ -172,6 +184,34 @@ its own `cargo xtask` command:
 - Test standards: `cargo xtask test-standards`
 - Minimum Rust version: `cargo xtask msrv`
 - UI screenshots: `cargo xtask screenshots --out target/screenshots`
+
+### Each test runs once
+
+The `ui-egui` stories (`a_newcomer_*`, `e2e_audit_walk` and the check of the real configuration folders) run in the E2E jobs only. The unit job runs every other test of the run, and `cargo xtask test` without the flag still runs everything, which is what to do before a push. The unit job writes the list of every test the run must run, and each test job writes the list of the tests its JUnit report says ran. **CI result** fails unless the lists of tests that ran, taken together, equal that list.
+
+### What a pull request runs
+
+Runs of `main`, the merge queue and manual dispatch run every test and every job. The nightly run measures coverage over every test. A pull request runs what `cargo xtask ci-select` chooses from the files it changes (`xtask/src/ci_select.rs`, which also has the tests of these rules):
+
+| Changed path | What runs |
+| --- | --- |
+| Documentation | No Rust job |
+| A manifest, the lock file, `.github/`, `.config/`, `xtask/`, `vendor/`, `examples/`, `assets/`, any path outside a package and `site/` | Everything |
+| The `doc`, `geom`, `clock` or `text` crate | Everything |
+| Another crate or app | Its tests and those of every package that depends on it. Every story when the app depends on it |
+| An integration test file (`tests/*.rs`) | That package's tests |
+| A `ui-egui` source file listed in `STORY_MAP` | The story modules listed for it, and the smoke set (`shell`, `audit`, `a11y_gate`, `i18n`) |
+| A story file under `ui-egui/src/e2e/` | That module and the smoke set. `mod.rs`, `support.rs` and `audit.rs` run every story |
+| Any other `ui-egui` file | Every story |
+| `site/` | The Site job, and the `text` and `xtask` tests |
+
+The wasm jobs run only when the change reaches what the web app is built from. Lint and Clippy always run over everything.
+
+When only some stories run, the control coverage gate adds the controls that the last run of `main` touched, saved in the Actions cache. When there is no such list, every story runs. Story modules changed on `main` since that list was made run too. A new control still needs a story in the modules that run.
+
+Add the label `full-ci` to a pull request to run everything from its next push.
+
+A selection can miss a break that a story in another module would have found. It then shows on `main`, where every story runs.
 
 ## Coverage gate
 
