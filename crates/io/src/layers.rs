@@ -163,20 +163,27 @@ fn footprint_pad_outline(f: &Footprint, pad: &pcbcraft_doc::Pad) -> Vec<Point> {
         .collect()
 }
 
-fn push_zone(shapes: &mut Vec<Shape>, zone: &CopperZone, p: &Project) {
+fn push_zone(shapes: &mut Vec<Shape>, zone: &CopperZone, p: &Project) -> Result<(), String> {
     if !zone.filled {
-        return;
+        return Ok(());
     }
-    let outline: Vec<Point> = zone
-        .outline
-        .iter()
-        .map(|pt| fabrication_point(p, *pt))
-        .collect();
-    shapes.push(Shape::Polygon(outline, ShapePolarity::Positive));
-    for cut in &zone.cutouts {
-        let ring: Vec<Point> = cut.iter().map(|pt| fabrication_point(p, *pt)).collect();
-        shapes.push(Shape::Polygon(ring, ShapePolarity::Negative));
+    let mut pieces = pcbcraft_doc::zone_fill(p, zone)?.pieces;
+    crate::gerber_pour::order_containers_first(&mut pieces);
+    for piece in &pieces {
+        for (ring_index, ring) in piece.iter().enumerate() {
+            let mapped: Vec<Point> = ring
+                .iter()
+                .map(|q| fabrication_point(p, Point::new(q.x, q.y)))
+                .collect();
+            let pol = if ring_index == 0 {
+                ShapePolarity::Positive
+            } else {
+                ShapePolarity::Negative
+            };
+            shapes.push(Shape::Polygon(mapped, pol));
+        }
     }
+    Ok(())
 }
 
 fn push_track(shapes: &mut Vec<Shape>, track: &Track, p: &Project) {
@@ -450,7 +457,7 @@ pub fn layer_shapes(p: &Project, layer: FabLayer) -> Result<LayerShapes, String>
             let top = matches!(layer, FabLayer::CopperTop);
             let copper = if top { Layer::Front } else { Layer::Back };
             for z in p.board.zones.iter().filter(|z| z.layer == copper) {
-                push_zone(&mut out.shapes, z, p);
+                push_zone(&mut out.shapes, z, p)?;
             }
             for t in p.board.tracks.iter().filter(|t| t.layer == copper) {
                 push_track(&mut out.shapes, t, p);
@@ -672,8 +679,10 @@ pub fn copper_shape_counts(p: &Project, top: bool) -> Result<(usize, usize), Str
         .iter()
         .filter(|z| z.layer == copper && z.filled)
     {
-        let _ = z;
-        regions += 1;
+        let fill = pcbcraft_doc::zone_fill(p, z)?;
+        for piece in &fill.pieces {
+            regions += piece.len();
+        }
     }
     for v in &p.board.vias {
         let _ = v;
