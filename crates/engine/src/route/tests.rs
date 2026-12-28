@@ -781,7 +781,11 @@ fn an_l_shaped_board_cutout_blocks_copper_through_its_leg() -> Result<(), String
         hulls.iter().any(|h| strictly_inside(h, inside_hole, 0.0)),
         "the wide leg of an L cutout must be a routing obstacle"
     );
-    let copper_pocket = Point::new(16.0, 16.0);
+    let copper_pocket = Point::new(18.0, 18.0);
+    assert!(
+        !cut.contains(copper_pocket),
+        "the pocket point must sit in the notch beside the L, not in the hole"
+    );
     assert!(
         !hulls.iter().any(|h| strictly_inside(h, copper_pocket, 0.0)),
         "copper in the notch beside the L must stay routable"
