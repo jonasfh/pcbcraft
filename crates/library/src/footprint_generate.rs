@@ -116,6 +116,9 @@ pub struct LandPatternParams {
     /// Terminal or pad width in millimetres; optional with family-specific defaults when zero.
     #[serde(default)]
     pub lead_width: f64,
+    /// Pad extent along the lead in millimetres for SOIC gull-wing rows; optional when zero.
+    #[serde(default)]
+    pub pad_length: f64,
     /// Lead or ball diameter in millimetres for through-hole drills and BGA balls; optional when zero.
     #[serde(default)]
     pub lead_diameter: f64,
@@ -675,6 +678,14 @@ fn to_single(
 fn optional_lead_width(params: &LandPatternParams, default: f64) -> Result<f64, String> {
     if params.lead_width > 0.0 {
         require_finite_positive(params.lead_width, "terminal width")
+    } else {
+        Ok(default)
+    }
+}
+
+fn optional_pad_length(params: &LandPatternParams, default: f64) -> Result<f64, String> {
+    if params.pad_length > 0.0 {
+        require_finite_positive(params.pad_length, "pad length")
     } else {
         Ok(default)
     }

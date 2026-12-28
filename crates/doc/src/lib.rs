@@ -31,6 +31,7 @@ mod material;
 mod net_members;
 mod net_merge;
 mod power_port;
+mod wire_follow;
 pub use net_merge::NetMerge;
 mod corner;
 mod cutout;
@@ -1960,8 +1961,38 @@ impl Footprint {
     }
     /// World position of a placed pad, including mechanical pads with no number.
     pub fn pad_world_position(&self, pad: &Pad) -> Point {
-        self.position.offset(pad.offset.rotate(-self.rotation))
+        self.place(pad.offset)
     }
+    /// Board position of a footprint-local point.
+    ///
+    /// # Rules
+    /// - This is the one conversion from footprint space to board space; see [`place_local`].
+    pub fn place(&self, local: Point) -> Point {
+        place_local(self.position, self.rotation, local)
+    }
+    /// A footprint-local direction or offset as it points on the board.
+    pub fn turn(&self, local: Point) -> Point {
+        place_local(Point::default(), self.rotation, local)
+    }
+    /// Footprint-local point under a board position; the inverse of [`Footprint::place`].
+    pub fn unplace(&self, world: Point) -> Point {
+        let turned =
+            Point::new(world.x - self.position.x, world.y - self.position.y).rotate(-self.rotation);
+        Point::new(turned.x, -turned.y)
+    }
+}
+/// Board position of a footprint-local point for a part at `position`.
+///
+/// # Rules
+/// - Footprint space is y down, as library files and datasheet top views draw it.
+///   The board is y up. Local y is negated first, so pin order seen from the top
+///   is the same in both.
+/// - Positive `rotation` turns counter clockwise seen from the top of the board.
+///
+/// # Do not
+/// - Apply this to board-space geometry or to schematic symbols.
+pub fn place_local(position: Point, rotation: f64, local: Point) -> Point {
+    position.offset(Point::new(local.x, -local.y).rotate(rotation))
 }
 /// Assembly side for a placed footprint: back when every SMD pad sits on back copper only.
 pub fn footprint_assembly_side(f: &Footprint) -> &'static str {
@@ -1980,7 +2011,7 @@ pub struct Layer(u8);
 
 /// The design file format version this build writes. The migration chain in
 /// the io crate reads older ones up to this.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// Maximum copper layers the document model supports.
 pub const MAX_COPPER_LAYERS: u8 = 32;
@@ -4661,6 +4692,10 @@ pub struct Project {
     /// Named hierarchy ports, ordered by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<Port>,
+    /// The page each drawn wire and label was drawn on, by object id. An
+    /// object with no entry shows on the page of the nearest pin of its net.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub schematic_pages: std::collections::BTreeMap<Id, Id>,
     /// Placed copies of template schematic pages, ordered by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sheet_instances: Vec<SheetInstance>,
@@ -4727,6 +4762,10 @@ pub struct Project {
     /// sorted types; values are `"ok"`, `"warning"` or `"error"`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pin_matrix: BTreeMap<String, String>,
+    /// References of parts whose pads moved when an older design was brought to
+    /// format 3, so their routes need another look.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reroute_parts: Vec<String>,
     /// Free-form project metadata such as title, revision, company or notes,
     /// keyed by lower-case name and carried with the saved design.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -5151,6 +5190,7 @@ impl Default for Project {
             root_sheet_name: None,
             page_settings: vec![],
             ports: vec![],
+            schematic_pages: Default::default(),
             sheet_instances: vec![],
             bom_fields: vec![],
             manufacturers: vec![],
@@ -5194,6 +5234,7 @@ impl Default for Project {
             board: Board::default(),
             auto_sync: true,
             board_only: false,
+            reroute_parts: vec![],
             collab_seq: None,
         }
     }
@@ -5533,11 +5574,7 @@ impl Project {
         Some(
             local
                 .iter()
-                .map(|corner| {
-                    footprint
-                        .position
-                        .offset(corner.rotate(-footprint.rotation))
-                })
+                .map(|corner| footprint.place(*corner))
                 .collect(),
         )
     }
@@ -6148,9 +6185,12 @@ impl Project {
         let to = self.component(wire.to.component)?.sheet;
         if from == to { Some(from) } else { None }
     }
-    /// The page a label shows on: the page of the nearest part pin or port on its net,
-    /// the Main page when none is found.
+    /// The page a label shows on: the recorded page, else the page of the nearest part pin
+    /// or port on its net, the Main page when none is found.
     pub fn schematic_label_page(&self, label: &Label) -> Id {
+        if let Some(page) = self.recorded_page(label.id) {
+            return page;
+        }
         if label.kind == "junction" {
             for wire in &self.wires {
                 if wire.net != label.net {
@@ -6193,6 +6233,9 @@ impl Project {
     ///
     /// A wire with no net, or with no matching pin or port, reports page 0.
     pub fn schematic_drawn_wire_page(&self, wire: &DrawnWire) -> Id {
+        if let Some(page) = self.recorded_page(wire.id) {
+            return page;
+        }
         let Some(net) = wire.net else {
             return 0;
         };
