@@ -960,8 +960,7 @@ pub use led_tvs_generator::{
 pub use passive_generator::{GeneratedPassive, generate_passive};
 pub use polarized_capacitor_generator::{
     ELECTROLYTIC_PITCHES, GeneratedPolarCap, POLAR_CAP_PINOUTS, PolarCapKind, PolarCapPinout,
-    TANTALUM_CASES, generate_electrolytic, generate_tantalum, offered_pinouts, pinout_by_id,
-    pins_match_pads,
+    TANTALUM_CASES, generate_electrolytic, generate_tantalum,
 };
 pub use resistor_network_generator::{
     GeneratedResistorNetwork, NetworkPinoutChoice, NetworkRatings, generate_bussed_network,

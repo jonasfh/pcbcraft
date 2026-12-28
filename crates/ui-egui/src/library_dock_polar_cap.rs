@@ -20,9 +20,10 @@ use crate::library_dock_passive::{SERIES, decade_values, nearest, tolerance_for,
 use crate::ui_kit::button::{self, Size};
 use crate::{App, Tab, fonts, t};
 use pcbcraft_library::passive_series::{ESeries, PassiveKind};
+use pcbcraft_library::polarized_capacitor_generator::offered_pinouts;
 use pcbcraft_library::{
     ELECTROLYTIC_PITCHES, GeneratedPolarCap, POLAR_CAP_PINOUTS, PolarCapKind, PolarCapPinout,
-    TANTALUM_CASES, generate_electrolytic, generate_tantalum, offered_pinouts,
+    TANTALUM_CASES, generate_electrolytic, generate_tantalum,
 };
 use serde_json::json;
 
