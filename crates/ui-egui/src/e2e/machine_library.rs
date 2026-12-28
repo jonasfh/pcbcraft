@@ -341,7 +341,8 @@ fn a_newcomer_moves_between_the_parts_and_machines_tabs_of_the_library_page() ->
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         !painted(&ctx, &mut app).contains("NeoDen YY1"),
-        "the Parts tab no longer shows the machine cards"
+        "the Parts tab no longer shows the machine cards: {}",
+        painted(&ctx, &mut app)
     );
     let _ = std::fs::remove_dir_all(folder);
     Ok(())
