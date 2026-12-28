@@ -5083,7 +5083,7 @@ pub fn parts_table_csv(
     let columns = bom_field_columns(p, fields)?;
     let mut rows: Vec<(&pcbcraft_doc::Component, String)> = Vec::new();
     for c in &p.components {
-        if variant.is_some_and(|v| v.dnp.contains(&c.id)) {
+        if c.is_bare_pad() || variant.is_some_and(|v| v.dnp.contains(&c.id)) {
             continue;
         }
         rows.push((c, component_footprint_export(c, variant)));
@@ -5124,7 +5124,7 @@ pub fn parts_table_csv_layout(p: &Project, variant: Option<&str>) -> Result<Stri
         let c = refs
             .get(&f.component)
             .ok_or("footprint references an unknown component")?;
-        if variant.is_some_and(|v| v.dnp.contains(&c.id)) {
+        if c.is_bare_pad() || variant.is_some_and(|v| v.dnp.contains(&c.id)) {
             continue;
         }
         let package = match &c.library_footprint {
