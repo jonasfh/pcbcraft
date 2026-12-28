@@ -1,8 +1,8 @@
 ---
 type: fix
 area: layout
-issues: [1197]
+issues: [1197, 1198, 1195, 1196, 1079, 1077]
 user_visible: true
 docs: [docs/layout.md]
-summary: Covered items can be selected by clicking again or with Alt, from a list in the right-click menu, and from the keyboard with Shift+F10; a selected track drags even under a part.
+summary: Covered items pick from the canvas stack; schematic wires stay joined on their page; tracks follow footprints; more placed board shapes drag and nudge.
 ---

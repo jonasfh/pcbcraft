@@ -184,6 +184,31 @@ fn a_newcomer_uses_alt_click_to_reach_the_track_under_a_part() -> Result<(), Str
 }
 
 #[test]
+fn a_newcomer_uses_alt_click_at_a_stack_when_something_else_is_selected() -> Result<(), String> {
+    let (mut app, ctx) = sample(Tab::Pcb);
+    let (spot, part, track) = covered(&mut app, &ctx)?;
+    let other = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.id != part)
+        .ok_or("another footprint on the sample board")?
+        .id;
+    app.select(Some(other));
+    let at = screen_of(&app, spot);
+    click(&ctx, &mut app, at, ALT);
+    assert_eq!(
+        app.selected,
+        Some(part),
+        "Alt+click at the stack picks the top item when the prior selection is not in the stack"
+    );
+    click(&ctx, &mut app, at, ALT);
+    assert_eq!(app.selected, Some(track), "{}", app.message);
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_drags_the_selected_track_even_with_a_part_on_top() -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Pcb);
     let (spot, part, track) = covered(&mut app, &ctx)?;
@@ -243,7 +268,7 @@ fn a_newcomer_drags_the_selected_track_even_with_a_part_on_top() -> Result<(), S
 fn a_newcomer_finds_a_covered_track_listed_under_its_net_in_the_layers_tree() -> Result<(), String>
 {
     let (mut app, ctx) = sample(Tab::Pcb);
-    let (spot, _, track) = covered(&mut app, &ctx)?;
+    let (spot, part, track) = covered(&mut app, &ctx)?;
     let net = app
         .project
         .board
@@ -252,6 +277,13 @@ fn a_newcomer_finds_a_covered_track_listed_under_its_net_in_the_layers_tree() ->
         .find(|t| t.id == track)
         .ok_or("the track")?
         .net;
+    app.select(None);
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    assert_eq!(
+        app.pick_object(spot, app.pcb.zoom),
+        Some(part),
+        "the part still covers the track before anything is selected from the canvas"
+    );
     app.tree.query = "UNDER".into();
     frame(&ctx, &mut app, vec![], Modifiers::NONE);
     assert!(
