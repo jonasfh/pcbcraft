@@ -71,7 +71,7 @@ pub(crate) fn symbol_outline(c: &Component, camera: Camera, rect: Rect) -> (Rect
     (drawn, bounds.expand(OUTLINE_MARGIN))
 }
 mod board_art;
-mod context;
+pub(crate) mod context;
 pub(crate) mod gestures;
 pub(crate) mod ghost;
 mod layer_shapes;
@@ -773,7 +773,7 @@ impl App {
         // Holding Space turns a plain drag into a pan. The canvas then senses hover only, so no
         // tool, selection or route gesture sees the drag; the pan itself reads the raw pointer.
         let space_pan =
-            ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().egui_wants_keyboard_input();
+            ui.input(|i| i.key_down(egui::Key::Space)) && !self.field_has_keyboard(ui.ctx());
         let (response, painter) = ui.allocate_painter(
             ui.available_size(),
             if space_pan {
@@ -783,12 +783,43 @@ impl App {
             },
         );
         let rect = response.rect;
+        if self.tab == Tab::Pcb {
+            self.layout_board_key_id = Some(response.id);
+            if response.clicked() {
+                response.request_focus();
+            }
+            if response.has_focus() {
+                ui.memory_mut(|m| {
+                    m.set_focus_lock_filter(
+                        response.id,
+                        egui::EventFilter {
+                            horizontal_arrows: true,
+                            vertical_arrows: true,
+                            escape: true,
+                            ..Default::default()
+                        },
+                    );
+                });
+            }
+        } else {
+            self.layout_board_key_id = None;
+        }
         self.canvas_rect = rect;
         let mut camera = if self.tab == Tab::Pcb {
             self.pcb
         } else {
             self.schematic
         };
+        // When side docks step aside for reflow, fit again so schematic labels stay inside.
+        let reflow_key = egui::Id::new("reflow-window-width");
+        let window_w = ui.ctx().content_rect().width().round() as i32;
+        let last_window_w: Option<i32> = ui.ctx().data(|d| d.get_temp(reflow_key));
+        if last_window_w.is_some_and(|last| {
+            !crate::aside::is_narrow(last as f32) && crate::aside::is_narrow(window_w as f32)
+        }) {
+            self.needs_fit = true;
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(reflow_key, window_w));
         // The window and the asides settle over the first frames, so an
         // automatic fit follows the canvas size until the user moves the view.
         let fit_key = egui::Id::new(("auto-fit", self.tab == Tab::Pcb));
@@ -1205,6 +1236,7 @@ impl App {
         self.paint_canvas_refusal(&painter, rect, camera, cursor);
         self.paint_layer_shapes(&painter, rect, camera, &self.project);
         self.paint_outline_handles(&painter, rect, camera);
+        self.paint_cutout_overlay(&painter, rect, camera, cursor);
         if response.drag_started_by(egui::PointerButton::Primary)
             && matches!(
                 self.tool,
@@ -1243,7 +1275,10 @@ impl App {
         let pressed_at = ui
             .input(|i| i.pointer.press_origin())
             .map(|p| camera.world(p, rect));
-        self.outline_canvas_drag(&response, cursor, pressed_at, camera.zoom);
+        self.cutout_canvas_drag(&response, cursor, pressed_at, camera.zoom);
+        if !self.cutout_ui.drag_active() {
+            self.outline_canvas_drag(&response, cursor, pressed_at, camera.zoom);
+        }
         // A corner handle on a selected symbol resizes its body. This runs
         // before the move press below, so grabbing a corner resizes rather
         // than dragging the whole part somewhere else.
@@ -1253,6 +1288,7 @@ impl App {
             && matches!(self.tool, Tool::Select)
             && !self.route_drag.active()
             && !self.outline_ui.drag_active()
+            && !self.cutout_ui.drag_active()
             && !self.symbol_resize_active()
             && let Some(pos) = ui
                 .input(|i| i.pointer.press_origin())
@@ -1281,6 +1317,12 @@ impl App {
                 (crate::draw_target::Target::User(_), None) => {}
                 _ => self.draw_finish(),
             }
+        }
+        if ui.input(|i| i.key_pressed(egui::Key::Enter)) && matches!(self.tool, Tool::Cutout) {
+            self.cutout_finish();
+        }
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) && matches!(self.tool, Tool::Cutout) {
+            self.cutout_ui.clear();
         }
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) && self.edit.press.is_some() {
             self.press_cancel();
@@ -1799,7 +1841,7 @@ impl App {
                 .cutouts
                 .iter()
                 .filter(|_| self.board_edge_shown())
-                .find(|c| (c.center.distance(pos) - c.radius).abs() * (zoom as f64) < 10.0)
+                .find(|c| c.edge_distance(pos) * (zoom as f64) < 10.0)
             {
                 return Some(c.id);
             }
@@ -2086,7 +2128,7 @@ impl App {
     fn open_canvas_menu(&mut self, screen: Pos2, pos: Point, zoom: f32) {
         let kind = self.canvas_menu_target(pos, zoom);
         match &kind {
-            CanvasMenuKind::Empty => self.select(None),
+            CanvasMenuKind::Empty => {}
             CanvasMenuKind::Pin(pin) => {
                 self.select(Some(pin.component));
                 self.load_properties();
@@ -2212,10 +2254,7 @@ impl App {
                 "board.hole_place",
                 json!({"position":snap(pos),"diameter":self.hole_diameter}),
             ),
-            Tool::Cutout => self.run(
-                "board.cutout.add",
-                json!({"center":snap(pos),"radius":self.cutout_radius}),
-            ),
+            Tool::Cutout => self.cutout_click(pos, zoom),
             Tool::DrawLayer
                 if !matches!(self.current_target(), crate::draw_target::Target::User(_)) =>
             {
@@ -2844,11 +2883,20 @@ impl App {
             .iter()
             .filter(|_| self.layer_shown("Cutouts"))
         {
-            let center = camera.screen(c.center, rect);
-            let radius = c.radius as f32 * camera.zoom;
-            painter.circle_filled(center, radius, art.bg);
-            painter.circle_stroke(center, radius, Stroke::new(1.5, art.edge));
-            self.paint_keepout_ring(painter, center, radius);
+            let edge = Stroke::new(1.5, art.edge);
+            if let Some((centre, radius)) = c.as_circle() {
+                let center = camera.screen(centre, rect);
+                let radius = radius as f32 * camera.zoom;
+                painter.circle_filled(center, radius, art.bg);
+                painter.circle_stroke(center, radius, edge);
+                self.paint_keepout_ring(painter, center, radius);
+            } else {
+                let ring = c.ring(pcbcraft_doc::CUTOUT_CHORD_ERROR);
+                let screen: Vec<egui::Pos2> =
+                    ring.iter().map(|q| camera.screen(*q, rect)).collect();
+                crate::shape_preview::fill_concave(painter, &ring, &screen, art.bg);
+                painter.add(egui::Shape::closed_line(screen, edge));
+            }
         }
         self.paint_ratsnest(painter, rect, camera, p);
         // Paint far to near as the viewer sees the stack; layers nearer than the
@@ -3228,6 +3276,7 @@ impl App {
         }
         self.paint_axis_glyph(painter, rect, camera);
         self.paint_rulers(painter, rect, camera);
+        self.paint_keyboard_cursor(painter, rect, camera);
     }
 }
 
