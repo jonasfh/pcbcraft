@@ -107,12 +107,27 @@ fn pinout_catalog_token(pinout: BjtPinout) -> String {
     }
 }
 
-fn catalog_name(polarity: BipolarPolarity, package: BipolarPackage, pinout: BjtPinout) -> String {
+fn ratings_catalog_token(ratings: &BipolarRatings) -> String {
     format!(
-        "GEN-{}-{}-{}",
+        "{}V-{}A-{}hFE",
+        trim_num(ratings.vceo_v),
+        trim_num(ratings.ic_a),
+        trim_num(ratings.gain)
+    )
+}
+
+fn catalog_name(
+    polarity: BipolarPolarity,
+    package: BipolarPackage,
+    pinout: BjtPinout,
+    ratings: &BipolarRatings,
+) -> String {
+    format!(
+        "GEN-{}-{}-{}-{}",
         polarity.token(),
         package.token().replace('-', ""),
-        pinout_catalog_token(pinout)
+        pinout_catalog_token(pinout),
+        ratings_catalog_token(ratings)
     )
 }
 
@@ -152,7 +167,7 @@ pub fn generate_bipolar(
     if !pinout.is_valid() {
         return Err("each terminal must use a different pad among 1, 2 and 3".into());
     }
-    let name = catalog_name(polarity, package, pinout);
+    let name = catalog_name(polarity, package, pinout, ratings);
     let params = footprint_params(package, &name);
     let family = land_family(package);
     let footprint = generate_footprint(family, LandPatternDensity::Nominal, &params)?;
@@ -244,6 +259,27 @@ mod tests {
             return Err(format!(
                 "SOT-23 must place pads on two rows, not one; pads sit at {coords:?}"
             ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn two_different_ratings_get_distinct_catalog_names() -> Result<(), String> {
+        let pinout = bjt_pinouts_for_package(BipolarPackage::Sot23)[0];
+        let low = BipolarRatings {
+            vceo_v: 40.0,
+            ic_a: 0.2,
+            gain: 100.0,
+        };
+        let high = BipolarRatings {
+            vceo_v: 100.0,
+            ic_a: 0.2,
+            gain: 100.0,
+        };
+        let first = generate_bipolar(BipolarPolarity::Npn, BipolarPackage::Sot23, pinout, &low)?;
+        let second = generate_bipolar(BipolarPolarity::Npn, BipolarPackage::Sot23, pinout, &high)?;
+        if first.catalog_name == second.catalog_name {
+            return Err("two ratings must not share one catalog name".into());
         }
         Ok(())
     }
