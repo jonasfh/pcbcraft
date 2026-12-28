@@ -60,6 +60,10 @@ impl SeriesState {
         self.positions
     }
 
+    pub(crate) fn close(&mut self) {
+        self.open = None;
+    }
+
     /// True when the form of this series is open.
     pub(crate) fn is_open(&self, id: &str) -> bool {
         self.open.as_deref() == Some(id)

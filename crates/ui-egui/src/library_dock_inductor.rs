@@ -145,10 +145,10 @@ impl App {
 
     pub(crate) fn dock_inductor_toggle(&mut self) {
         if self.dock.inductor.is_open() {
-            self.dock.inductor.open = false;
+            self.dock.inductor.close();
         } else {
-            self.dock.passive.open = None;
-            self.dock.series.open = None;
+            self.dock.passive.close();
+            self.dock.series.close();
             self.dock.inductor.start();
         }
     }

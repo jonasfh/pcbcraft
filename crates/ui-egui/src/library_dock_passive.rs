@@ -156,6 +156,10 @@ impl PassiveState {
         self.value
     }
 
+    pub(crate) fn close(&mut self) {
+        self.open = None;
+    }
+
     /// True when the form of this generator is open.
     pub(crate) fn is_open(&self, kind: PassiveKind) -> bool {
         self.open == Some(kind)
