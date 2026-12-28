@@ -167,6 +167,7 @@ impl<'a> PadSpatialIndex<'a> {
         })
     }
 
+    #[cfg(test)]
     fn pad_bucket_probe_count(&self, candidate: Rect) -> usize {
         let mut probes = 0usize;
         self.each_pad_in_buckets(candidate, |_, _| {
@@ -246,6 +247,7 @@ impl<'a> NeighbourSpatialIndex<'a> {
         })
     }
 
+    #[cfg(test)]
     fn neighbour_bucket_probe_count(&self, candidate: Rect) -> usize {
         let mut probes = 0usize;
         self.each_body_in_buckets(candidate, |_| {
