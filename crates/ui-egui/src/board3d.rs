@@ -605,33 +605,44 @@ const MAX_PICTURE_SIDE: usize = 2048;
 pub(crate) fn picture_band_threads_from_env(raw: Option<&str>) -> Option<usize> {
     let raw = raw?;
     let n = raw.parse::<usize>().ok()?;
-    Some(n.max(1))
+    let n = n.max(1);
+    let avail = std::thread::available_parallelism()
+        .map(|p| p.get())
+        .unwrap_or(1);
+    Some(n.min(avail))
 }
 
 #[cfg(test)]
 thread_local! {
-    static PICTURE_BAND_THREADS_IGNORE_ENV: std::cell::Cell<bool> =
-        const { std::cell::Cell::new(false) };
+    static PICTURE_BAND_THREADS_ENV_OVERRIDE: std::cell::RefCell<Option<Option<String>>> =
+        const { std::cell::RefCell::new(None) };
     static TAB_PICTURE_RENDER_PROBE: std::cell::RefCell<Option<raster::ParallelRenderProbeSlot>> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// While this guard lives, [`picture_band_threads`] ignores `PCBCRAFT_3D_THREADS`.
+/// While this guard lives, [`read_pcbcraft_3d_threads_env`] returns the scripted value.
 #[cfg(test)]
-struct PictureBandThreadsIgnoreEnv;
+struct PictureBandThreadsEnvOverride;
 
 #[cfg(test)]
-impl PictureBandThreadsIgnoreEnv {
-    fn enter() -> Self {
-        PICTURE_BAND_THREADS_IGNORE_ENV.set(true);
+impl PictureBandThreadsEnvOverride {
+    fn enter(raw: Option<&str>) -> Self {
+        PICTURE_BAND_THREADS_ENV_OVERRIDE.with(|o| {
+            *o.borrow_mut() = Some(raw.map(|s| s.to_string()));
+        });
+        Self
+    }
+
+    fn unset() -> Self {
+        PICTURE_BAND_THREADS_ENV_OVERRIDE.with(|o| *o.borrow_mut() = Some(None));
         Self
     }
 }
 
 #[cfg(test)]
-impl Drop for PictureBandThreadsIgnoreEnv {
+impl Drop for PictureBandThreadsEnvOverride {
     fn drop(&mut self) {
-        PICTURE_BAND_THREADS_IGNORE_ENV.set(false);
+        PICTURE_BAND_THREADS_ENV_OVERRIDE.with(|o| *o.borrow_mut() = None);
     }
 }
 
@@ -657,6 +668,10 @@ impl Drop for TabPictureRenderProbeGuard {
 /// Reads `PCBCRAFT_3D_THREADS` from the process environment on native targets.
 #[cfg(not(target_arch = "wasm32"))]
 fn read_pcbcraft_3d_threads_env() -> Option<String> {
+    #[cfg(test)]
+    if let Some(scripted) = PICTURE_BAND_THREADS_ENV_OVERRIDE.with(|o| o.borrow().clone()) {
+        return scripted;
+    }
     std::env::var("PCBCRAFT_3D_THREADS").ok()
 }
 
@@ -668,10 +683,6 @@ fn picture_band_threads_with_env(read: impl FnOnce() -> Option<String>) -> Optio
 
 /// Optional worker cap from the environment for live 3D pictures.
 fn picture_band_threads() -> Option<usize> {
-    #[cfg(all(test, not(target_arch = "wasm32")))]
-    if PICTURE_BAND_THREADS_IGNORE_ENV.get() {
-        return None;
-    }
     #[cfg(not(target_arch = "wasm32"))]
     {
         return picture_band_threads_with_env(read_pcbcraft_3d_threads_env);
@@ -1166,7 +1177,13 @@ mod tests {
         #[cfg(not(target_arch = "wasm32"))]
         {
             assert_eq!(super::picture_band_threads_from_env(None), None);
-            assert_eq!(super::picture_band_threads_from_env(Some("4")), Some(4));
+            let avail = std::thread::available_parallelism()
+                .map(|p| p.get())
+                .unwrap_or(1);
+            assert_eq!(
+                super::picture_band_threads_from_env(Some("4")),
+                Some(4.min(avail))
+            );
             assert_eq!(
                 super::picture_band_threads_from_env(Some("0")),
                 Some(1),
@@ -1187,6 +1204,55 @@ mod tests {
             Some(3)
         );
         assert_eq!(super::picture_band_threads_with_env(|| None), None);
+        let _env_guard = super::PictureBandThreadsEnvOverride::enter(Some("3"));
+        assert_eq!(
+            super::picture_band_threads(),
+            Some(3),
+            "picture_band_threads must read the same lookup as picture()"
+        );
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn picture_forwards_the_env_thread_cap_into_the_rasteriser() -> Result<(), String> {
+        let avail = std::thread::available_parallelism()
+            .map(|p| p.get())
+            .unwrap_or(1);
+        if avail < 3 {
+            return Ok(());
+        }
+        let _env_guard = super::PictureBandThreadsEnvOverride::enter(Some("3"));
+        let project = Project::default();
+        let mesh = pcbcraft_io::board_mesh(&project, MeshLayers::default())?;
+        let mut view = View3d {
+            mesh: Some((1, mesh)),
+            ..View3d::default()
+        };
+        let env = super::Env {
+            project: &project,
+            revision: 1,
+            selected: None,
+            bg: Color32::BLACK,
+            muted: Color32::GRAY,
+            design_dir: None,
+            message: None,
+        };
+        let ctx = egui::Context::default();
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(200.0, 150.0));
+        let probe = raster::ParallelRenderProbeSlot::with_witness();
+        let _probe_guard = super::TabPictureRenderProbeGuard::enter(probe.clone());
+        let _tex = super::picture(&mut view, &ctx, rect, &env, false).ok_or("no picture")?;
+        assert_eq!(
+            raster::test_last_band_threads(),
+            Some(Some(3)),
+            "picture() must forward PCBCRAFT_3D_THREADS into raster::render"
+        );
+        let snap = probe.snapshot()?;
+        assert!(
+            snap.capped_pool_stages > 0,
+            "a three worker env cap must install a dedicated rayon pool"
+        );
+        Ok(())
     }
 
     #[test]
@@ -1204,7 +1270,7 @@ mod tests {
             let w = 200usize;
             let h = 150usize;
             let (sh, sw) = (h * 2, w * 2);
-            let _env_guard = super::PictureBandThreadsIgnoreEnv::enter();
+            let _env_guard = super::PictureBandThreadsEnvOverride::unset();
             let band_threads = super::picture_band_threads();
             let expected_bands = raster::depth_band_count(sh, sw, band_threads);
             let probe = raster::ParallelRenderProbeSlot::with_witness();
