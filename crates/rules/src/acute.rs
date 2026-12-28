@@ -1044,8 +1044,7 @@ mod tests {
             name: "sig".into(),
             ..Default::default()
         });
-        let mut g = rect_pad_geom("1", "rect", None);
-        g.layers = vec!["B.Cu".into()];
+        let g = rect_pad_geom("1", "rect", None);
         rect_pad_with_options(
             &mut p,
             40,
@@ -1118,8 +1117,7 @@ mod tests {
             name: "sig".into(),
             ..Default::default()
         });
-        let mut g = rect_pad_geom("1", "rect", None);
-        g.layers = vec!["B.Cu".into()];
+        let g = rect_pad_geom("1", "rect", None);
         rect_pad_with_options(
             &mut p,
             40,
@@ -1149,8 +1147,7 @@ mod tests {
             name: "sig".into(),
             ..Default::default()
         });
-        let mut g = rect_pad_geom("1", "rect", None);
-        g.layers = vec!["B.Cu".into()];
+        let g = rect_pad_geom("1", "rect", None);
         rect_pad_with_options(
             &mut p,
             40,
