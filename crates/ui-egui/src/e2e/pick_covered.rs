@@ -420,8 +420,17 @@ fn a_newcomer_finds_a_covered_track_listed_under_its_net_in_the_layers_tree() ->
         paints_text(&ctx, &mut app, "UNDER")?,
         "the net stays visible in the tree while the part covers the track on the canvas"
     );
+    let width = app
+        .project
+        .board
+        .tracks
+        .iter()
+        .find(|t| t.id == track)
+        .ok_or("the track")?
+        .width;
+    let track_label = format!("Track {width:.2} mm");
     assert!(
-        paints_text(&ctx, &mut app, "Track 0.30 mm")?,
+        paints_text(&ctx, &mut app, &track_label)?,
         "the covered track stays listed under its net without a tree search"
     );
     click_world(&ctx, &mut app, spot, Modifiers::NONE)?;

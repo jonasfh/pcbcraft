@@ -3699,6 +3699,22 @@ impl Session {
                 None,
             )?;
         }
+        for w in s.project.wires.clone() {
+            let from = s
+                .project
+                .pin_position(&w.from)
+                .ok_or_else(|| Error::Invalid("sample wire start pin".into()))?;
+            let to = s
+                .project
+                .pin_position(&w.to)
+                .ok_or_else(|| Error::Invalid("sample wire end pin".into()))?;
+            let points = if (from.x - to.x).abs() < 1e-9 || (from.y - to.y).abs() < 1e-9 {
+                vec![from, to]
+            } else {
+                vec![from, Point::new(to.x, from.y), to]
+            };
+            s.execute("wire.draw", json!({"net": w.net, "points": points}), None)?;
+        }
         s.execute("board.sync", json!({}), None)?;
         for (id, x, y) in [(10, 12, 20), (11, 28, 12), (12, 44, 20)] {
             s.execute(
@@ -19096,15 +19112,32 @@ fn run_command_part_11(
                 .position(|l| l.id == a.id)
                 .ok_or_else(missing)?;
             let label = &p.labels[index];
-            if label.kind == "junction"
-                && !p
-                    .drawn_wires
-                    .iter()
-                    .any(|w| w.net == Some(label.net) && w.points.contains(&a.position))
-            {
-                return Err(Error::Invalid(
-                    "junction must sit on a vertex of a drawn wire of its net".into(),
-                ));
+            if label.kind == "junction" {
+                let old = label.position;
+                if old == a.position {
+                    return Err(Error::Invalid("junction is already there".into()));
+                }
+                let net = label.net;
+                let mut wire_id = None;
+                let mut vertex = None;
+                for (wi, wire) in p.drawn_wires.iter().enumerate() {
+                    if wire.net != Some(net) {
+                        continue;
+                    }
+                    if let Some(at) = wire.points.iter().position(|p| *p == old) {
+                        wire_id = Some(wi);
+                        vertex = Some(at);
+                        break;
+                    }
+                }
+                let (Some(wi), Some(at)) = (wire_id, vertex) else {
+                    return Err(Error::Invalid(
+                        "junction must sit on a vertex of a drawn wire of its net".into(),
+                    ));
+                };
+                p.drawn_wires[wi].points[at] = a.position;
+                p.labels[index].position = a.position;
+                return Ok(json!({"id": a.id}));
             }
             p.labels[index].position = a.position;
             Ok(json!({"id": a.id}))

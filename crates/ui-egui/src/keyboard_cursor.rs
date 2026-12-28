@@ -2,7 +2,7 @@
 //!
 //! # Rules
 //! - Enter calls `canvas_click` at the cursor so route tools reuse the pointer path.
-//! - Arrow keys nudge the selected footprint only when the keyboard cursor is off.
+//! - Arrow keys nudge the selection when the keyboard cursor is off.
 //! - Keys act only while the board surface owns the keyboard (see `layout_board_owns_keyboard`).
 //! - Keys are ignored while a text field holds focus; the caller checks that first.
 //! - `K` and `L` follow the single-key shortcuts preference.
@@ -148,8 +148,11 @@ impl App {
         if self.key_cursor.is_some() {
             return Some(KeyStep::Move(dx, dy));
         }
-        // A part never moves while a route is being drawn.
-        if !matches!(self.tool, Tool::Route(_)) && self.selected_footprint_for_nudge().is_some() {
+        if matches!(self.tool, Tool::Route(_)) {
+            return None;
+        }
+        if self.selected_footprint_for_nudge().is_some() || self.selected_object_for_nudge().is_some()
+        {
             return Some(KeyStep::Move(dx, dy));
         }
         None
@@ -199,17 +202,28 @@ impl App {
     }
 
     fn nudge_selected_footprint(&mut self, dx: f64, dy: f64) {
-        let Some(id) = self.selected_footprint_for_nudge() else {
+        if let Some(id) = self.selected_footprint_for_nudge()
+            && let Some(fp) = self.project.footprint(id)
+        {
+            let at = snap(Point::new(fp.position.x + dx, fp.position.y + dy));
+            self.run(
+                "footprint.move",
+                json!({"id": id, "position": {"x": at.x, "y": at.y}}),
+            );
+            return;
+        }
+        let Some(id) = self.selected_object_for_nudge() else {
             return;
         };
-        let Some(fp) = self.project.footprint(id) else {
-            return;
-        };
-        let at = snap(Point::new(fp.position.x + dx, fp.position.y + dy));
-        self.run(
-            "footprint.move",
-            json!({"id": id, "position": {"x": at.x, "y": at.y}}),
-        );
+        self.nudge_item(id, dx, dy);
+    }
+
+    fn selected_object_for_nudge(&self) -> Option<Id> {
+        let id = self.selected?;
+        if self.project.component(id).is_some() || self.project.footprint(id).is_some() {
+            return None;
+        }
+        Some(id)
     }
 
     fn toggle_keyboard_route_layer(&mut self) {

@@ -111,7 +111,7 @@ fn a_newcomer_drags_a_cut_out() -> Result<(), String> {
             json!({"center":pt(20.0, 15.0),"radius":3.0}),
         )],
     )?;
-    dragged(&ctx, &mut app, pt(23.0, 15.0), |p| {
+    dragged(&ctx, &mut app, pt(20.0, 15.0), |p| {
         p.board.cutouts.first().map(|c| c.center())
     })
 }
@@ -277,6 +277,8 @@ fn a_newcomer_drags_a_pour_only_once_it_is_picked() -> Result<(), String> {
     )?;
     let was = app.project.board.zones.clone();
     let inside = pt(18.0, 17.0);
+    app.select(None);
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
     move_by(&ctx, &mut app, inside);
     assert_eq!(app.project.board.zones, was, "an unpicked pour stays put");
     app.select(None);

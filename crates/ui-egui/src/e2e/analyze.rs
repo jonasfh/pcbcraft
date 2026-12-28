@@ -414,7 +414,7 @@ fn a_newcomer_shows_a_finding_and_reads_it_in_properties() -> Result<(), String>
         return Ok(());
     };
     press(&ctx, &mut app, "Electrical checks")?;
-    for level in ["Errors", "Warnings", "Notes", "All"] {
+    for level in ["Errors", "Warnings", "Notes", "All findings"] {
         press(&ctx, &mut app, level)?;
     }
     press(&ctx, &mut app, "Show")?;
