@@ -236,8 +236,11 @@ impl BenchBasis {
 
 /// View outline data for headless renders and performance tests.
 pub struct BenchOutline {
+    /// Carved outline band mesh, merged from [`Self::rings`] when non-empty.
     pub band: Option<MeshPart>,
+    /// Board outline rings in millimetres, from `board_carved_outline_rings`.
     pub rings: Vec<Vec<Point>>,
+    /// Board slab thickness in millimetres.
     pub thickness: f64,
 }
 
