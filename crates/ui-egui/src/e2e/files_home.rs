@@ -59,59 +59,52 @@ fn key(key: egui::Key) -> egui::Event {
     }
 }
 
-/// Press an item in the open app-menu popup (File, Edit, …), not a tool bar control
-/// that happens to use the same label.
-fn tap_file_menu_item(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(), String> {
-    use egui::accesskit::Role;
-    use std::collections::{HashMap, HashSet};
+/// Words that show only in the open File menu popup, not on the Files tool bar.
+const FILE_MENU_COLUMN_MARKERS: &[&str] = &[
+    "Open\u{2026}",
+    "Open recent",
+    "Save as\u{2026}",
+    "Compare with another design\u{2026}",
+    "Generate fabrication files",
+    "Project settings\u{2026}",
+    "Close project",
+];
 
-    ctx.enable_accesskit();
-    frame(ctx, app, vec![], egui::Modifiers::NONE);
+/// Press an item in the open File menu popup, not a tool bar control that shares
+/// its label.
+fn tap_file_menu_item(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(), String> {
     let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
-    let update = output
-        .platform_output
-        .accesskit_update
-        .as_ref()
-        .ok_or_else(|| "no accessibility tree while the menu is open".to_owned())?;
-    let menu_ids: HashSet<u64> = update
-        .nodes
-        .iter()
-        .filter(|(_, node)| node.role() == Role::Menu)
-        .map(|(id, _)| id.0)
-        .collect();
-    if menu_ids.is_empty() {
-        return Err("the menu popup is not open".to_owned());
-    }
-    let mut parent: HashMap<u64, u64> = HashMap::new();
-    for (id, node) in &update.nodes {
-        for child in node.children() {
-            parent.insert(child.0, id.0);
-        }
-    }
-    let in_menu = |node_id: u64| {
-        let mut current = Some(node_id);
-        while let Some(id) = current {
-            if menu_ids.contains(&id) {
-                return true;
-            }
-            current = parent.get(&id).copied();
-        }
-        false
-    };
-    for (id, node) in &update.nodes {
-        if node.role() != Role::MenuItem || node.label() != Some(label) || !in_menu(id.0) {
-            continue;
-        }
-        let Some(bounds) = node.bounds() else {
+    let mut markers: Vec<egui::Pos2> = Vec::new();
+    let mut targets: Vec<egui::Pos2> = Vec::new();
+    for shape in &output.shapes {
+        let egui::Shape::Text(text) = &shape.shape else {
             continue;
         };
-        let pos = egui::pos2(
-            (bounds.x0 as f32 + bounds.x1 as f32) / 2.0,
-            (bounds.y0 as f32 + bounds.y1 as f32) / 2.0,
-        );
-        return tap_at(ctx, app, pos);
+        let word = text.galley.text();
+        let center = text.pos + text.galley.size() / 2.0;
+        if !shape.clip_rect.contains(center) {
+            continue;
+        }
+        if FILE_MENU_COLUMN_MARKERS.contains(&word) {
+            markers.push(center);
+        }
+        if word == label {
+            targets.push(center);
+        }
     }
-    Err(format!("{label} is not in the open menu popup"))
+    if markers.is_empty() {
+        return Err("the File menu is not open".to_owned());
+    }
+    let column = markers
+        .iter()
+        .map(|at| at.x)
+        .max_by_key(|x| markers.iter().filter(|m| (m.x - x).abs() < 1.0).count())
+        .ok_or_else(|| "could not find the File menu column".to_owned())?;
+    let pos = targets
+        .into_iter()
+        .find(|at| (at.x - column).abs() < 1.0)
+        .ok_or_else(|| format!("{label} is not in the open File menu"))?;
+    tap_at(ctx, app, pos)
 }
 
 /// Row height on the Recent projects list (name plus when it was opened).
@@ -945,7 +938,7 @@ fn a_newcomer_runs_a_command_from_the_files_page_and_gets_the_menu_result() -> R
     app.message.clear();
     authoring::tests::tap(&ctx, &mut app, "File")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    tap_file_menu_item(&ctx, &mut app, "Save")?;
+    tap_file_menu_item(&ctx, &mut app, &t!("menu.file.save"))?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         app.message.starts_with("Saved to"),
