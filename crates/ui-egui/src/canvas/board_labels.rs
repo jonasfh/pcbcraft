@@ -649,6 +649,13 @@ mod tests {
             reference.at, drafts[1].ref_natural,
             "an enclosed part keeps its natural reference anchor"
         );
+        let value = plans[1]
+            .value
+            .ok_or_else(|| "a part inside a carrier courtyard keeps its value".to_owned())?;
+        assert_eq!(
+            value.at, drafts[1].val_natural,
+            "an enclosed part keeps its natural value anchor"
+        );
         Ok(())
     }
 
