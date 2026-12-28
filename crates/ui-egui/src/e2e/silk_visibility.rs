@@ -100,12 +100,15 @@ fn a_newcomer_hides_only_the_top_silkscreen_and_keeps_top_copper() -> Result<(),
 fn a_newcomer_hides_every_layer_and_no_silkscreen_stays_on_the_board() -> Result<(), String> {
     let (ctx, mut app) = showcase()?;
     let n = usize::from(app.project.copper_layer_count());
-    let hidden = &mut app.preferences.hidden_layers;
+    let mut copper_paths = Vec::with_capacity(n);
     for i in 0..n {
         let layer = Layer::from_index(i as u8)?;
-        let path = app.layer_path(layer);
-        lv::set_group_stored(hidden, &path, false);
-        lv::set_sub_stored(hidden, &path, lv::SubLayer::Silk, false);
+        copper_paths.push(app.layer_path(layer));
+    }
+    let hidden = &mut app.preferences.hidden_layers;
+    for path in &copper_paths {
+        lv::set_group_stored(hidden, path, false);
+        lv::set_sub_stored(hidden, path, lv::SubLayer::Silk, false);
     }
     for path in ["side:top", "side:bottom"] {
         lv::set_group_stored(hidden, path, false);
