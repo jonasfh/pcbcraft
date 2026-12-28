@@ -358,6 +358,7 @@ fn value_candidates<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
         n - Vec2::new(dx, dy),
         n + Vec2::new(dx, 0.0),
         n + Vec2::new(0.0, dy),
+        n + Vec2::new(-dx, dy),
         n + Vec2::new(dx, dy),
     ]
 }
@@ -808,11 +809,7 @@ mod tests {
                     .expand(LABEL_CLEARANCE_PAD_PX)
             })
         };
-        let natural_rect = measured(
-            &tight[0].value,
-            val_slot(val_natural),
-            TextRole::BoardValue,
-        );
+        let natural_rect = measured(&tight[0].value, val_slot(val_natural), TextRole::BoardValue);
         let mut lowest_candidate_bottom = natural_rect.max.y;
         for at in value_candidates(&tight[0], &mut measured) {
             let rect = measured(&tight[0].value, val_slot(at), TextRole::BoardValue);
@@ -820,7 +817,10 @@ mod tests {
         }
         let pad_block = Rect::from_min_max(
             Pos2::new(-500.0, natural_rect.min.y - LABEL_CLEARANCE_PAD_PX),
-            Pos2::new(500.0, lowest_candidate_bottom + LABEL_CLEARANCE_PAD_PX + 1.0),
+            Pos2::new(
+                500.0,
+                lowest_candidate_bottom + LABEL_CLEARANCE_PAD_PX + 1.0,
+            ),
         );
         for at in value_candidates(&tight[0], &mut measured) {
             let rect = measured(&tight[0].value, val_slot(at), TextRole::BoardValue)
@@ -1783,6 +1783,62 @@ mod tests {
             "straight down keeps the natural horizontal anchor: {:?} vs {:?}",
             value.at,
             drafts[0].val_natural
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn value_uses_down_left_when_only_that_slot_is_clear() -> Result<(), String> {
+        let ctx = test_fonts();
+        let gap = edge_gap_px(10.0);
+        let val_natural = Pos2::new(50.0, 100.0 + gap);
+        let mut measured = |body: &str, slot: LabelSlot, role: TextRole| {
+            ctx.fonts_mut(|fonts| {
+                let galley = fonts.layout_no_wrap(
+                    body.to_owned(),
+                    role_font(role, 10.0),
+                    egui::Color32::PLACEHOLDER,
+                );
+                slot.align
+                    .anchor_size(slot.at, galley.size())
+                    .expand(LABEL_CLEARANCE_PAD_PX)
+            })
+        };
+        let draft = PartLabelDraft {
+            footprint_id: 1,
+            mount_side: SIDE,
+            reference: "R1".into(),
+            value: "10k".into(),
+            ref_natural: Pos2::new(50.0, 40.0),
+            val_natural,
+            own_body: Rect::NOTHING,
+        };
+        let natural_rect = measured(&draft.value, val_slot(val_natural), TextRole::BoardValue);
+        let dx = natural_rect.width().max(MIN_HORIZONTAL_NUDGE_PX) + NUDGE_STEP_GAP_PX;
+        let dy = natural_rect.height().max(MIN_VERTICAL_NUDGE_PX) + NUDGE_STEP_GAP_PX;
+        let down_left = val_natural + Vec2::new(-dx, dy);
+        let mut block = Rect::NOTHING;
+        for at in value_candidates(&draft, &mut measured) {
+            if (at.x - down_left.x).abs() < 0.01 && (at.y - down_left.y).abs() < 0.01 {
+                continue;
+            }
+            let rect = measured(&draft.value, val_slot(at), TextRole::BoardValue);
+            block = if block.is_negative() {
+                rect
+            } else {
+                block.union(rect)
+            };
+        }
+        let footprint_pads = pads(&[(1, vec![pad_rect(block.expand(LABEL_CLEARANCE_PAD_PX))])]);
+        let plans = layout(&ctx, &[draft], &footprint_pads, &[], 10.0);
+        let value = plans[0].value.ok_or_else(|| {
+            "a value paints down-left when every other slot hits a pad".to_owned()
+        })?;
+        assert!(
+            (value.at.x - down_left.x).abs() < 0.5 && (value.at.y - down_left.y).abs() < 0.5,
+            "layout must pick the down-left slot: {:?} vs {:?}",
+            value.at,
+            down_left
         );
         Ok(())
     }

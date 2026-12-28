@@ -439,7 +439,9 @@ fn on_canvas_text_labels(output: &egui::FullOutput, canvas: Rect) -> Vec<(String
                 return None;
             };
             let rect = text_screen_rect(text);
-            canvas.intersects(rect).then(|| (text.galley.text().to_owned(), rect))
+            canvas
+                .intersects(rect)
+                .then(|| (text.galley.text().to_owned(), rect))
         })
         .collect()
 }
@@ -958,15 +960,15 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     settle_board_shell(&ctx, &mut app);
     let output = board_output(&mut app, &ctx, 20.0, center);
     let values = painted_equal_width_values(&app, &output);
-    const VALUE_SLOTS: usize = 6;
+    const VALUE_SLOTS: usize = 7;
     assert!(
         values.iter().any(|(value, _)| value == "0001"),
         "the first stacked value paints: got {:?}",
         values.iter().map(|(v, _)| v).collect::<Vec<_>>()
     );
     assert!(
-        !values.iter().any(|(value, _)| value == "0007"),
-        "the seventh stacked value hides when only six nudge slots exist: got {:?}",
+        !values.iter().any(|(value, _)| value == "0008"),
+        "the eighth stacked value hides when only seven nudge slots exist: got {:?}",
         values.iter().map(|(v, _)| v).collect::<Vec<_>>()
     );
     assert!(
@@ -977,7 +979,7 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     assert_eq!(
         values.len(),
         VALUE_SLOTS,
-        "only six nudge slots exist for stacked equal-width values: got {:?}",
+        "only seven nudge slots exist for stacked equal-width values: got {:?}",
         values.iter().map(|(v, _)| v).collect::<Vec<_>>()
     );
     let mut slots = Vec::new();
@@ -991,8 +993,8 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
         slots.push((value.clone(), *rect));
     }
     assert!(
-        board_text_rect(&app, &output, "0006").is_some(),
-        "the sixth stacked value paints before later ones hide"
+        board_text_rect(&app, &output, "0007").is_some(),
+        "the seventh stacked value paints before later ones hide"
     );
     let overlap = painted_values_overlap(&values);
     assert!(
@@ -1494,6 +1496,12 @@ fn a_newcomer_sees_showcase_part_labels_without_collision() -> Result<(), String
         references.len() * 10 >= part_count * 8,
         "at least eighty percent of in-view showcase references must paint at the indicator row zoom; hidden: {hidden_references:?}"
     );
+    for reference in ["R10", "R11", "R12", "R13", "R14", "R15"] {
+        assert!(
+            references.iter().any(|(label, _)| label == reference),
+            "showcase reference {reference} at the indicator row must paint at this zoom"
+        );
+    }
     let reference_hit = references_overlap(&references);
     assert!(
         reference_hit.is_none(),
