@@ -11252,7 +11252,7 @@ mod tests {
         if refs.len() != 2 {
             return Err("item defined transformation must name two placements".into());
         }
-        step_axis2_placement(&map, refs[0])
+        step_axis2_placement(&map, refs[1])
     }
 
     fn step_occurrence_representation_placements(

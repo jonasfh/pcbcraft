@@ -394,7 +394,7 @@ pub fn write_occurrence(
         &append_shape_representation_item(&vendor_shape_body, vendor_origin)?,
     )?;
     let transform = doc.add(&format!(
-        "ITEM_DEFINED_TRANSFORMATION('','',#{board_placement},#{vendor_origin})"
+        "ITEM_DEFINED_TRANSFORMATION('','',#{vendor_origin},#{board_placement})"
     ))?;
     let vendor_shape = links.shape_representation;
     let relation = doc.add(&format!(
@@ -708,11 +708,11 @@ mod tests {
             return Err("transform must name two placements".into());
         }
         assert_eq!(
-            transform_refs[0], board_placement,
-            "the board footprint placement is the first transform item"
+            transform_refs[1], board_placement,
+            "the board footprint placement is the second transform item"
         );
         assert!(
-            rep_after.contains(&format!("#{}", transform_refs[1])),
+            rep_after.contains(&format!("#{}", transform_refs[0])),
             "the vendor representation must list its identity placement: {rep_after}"
         );
         let relation = full
