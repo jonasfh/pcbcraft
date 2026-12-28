@@ -389,6 +389,42 @@ fn required_courtyard_bounds(def: &FootprintDefinition) -> (Point, Point) {
     )
 }
 
+/// Grows the courtyard rectangle so it encloses pads and other artwork with margin.
+///
+/// Contract: library generators that add silk after the courtyard was sized.
+pub(crate) fn expand_courtyard_to_fit(def: &mut FootprintDefinition) {
+    let (need_min, need_max) = required_courtyard_bounds(def);
+    if need_min.x > need_max.x {
+        return;
+    }
+    let snap_floor = |v: f64| (v / GRID_MM).floor() * GRID_MM;
+    let snap_ceil = |v: f64| (v / GRID_MM).ceil() * GRID_MM;
+    for graphic in &mut def.graphics {
+        let Graphic::Rectangle {
+            start, end, layer, ..
+        } = graphic
+        else {
+            continue;
+        };
+        if !is_courtyard_layer(layer) {
+            continue;
+        }
+        let cur_min = Point::new(start.x.min(end.x), start.y.min(end.y));
+        let cur_max = Point::new(start.x.max(end.x), start.y.max(end.y));
+        let new_min = Point::new(
+            snap_floor(cur_min.x.min(need_min.x)),
+            snap_floor(cur_min.y.min(need_min.y)),
+        );
+        let new_max = Point::new(
+            snap_ceil(cur_max.x.max(need_max.x)),
+            snap_ceil(cur_max.y.max(need_max.y)),
+        );
+        *start = new_min;
+        *end = new_max;
+        return;
+    }
+}
+
 fn check_silk_over_pad(def: &FootprintDefinition, findings: &mut Vec<FootprintFinding>) {
     let silk_segments: Vec<(Point, Point)> = def.graphics.iter().flat_map(silk_segments).collect();
     if silk_segments.is_empty() {

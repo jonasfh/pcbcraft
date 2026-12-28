@@ -575,12 +575,12 @@ fn app_with_overlapping_pads() -> Result<(App, egui::Context), String> {
 }
 
 #[test]
-fn a_newcomer_sees_a_library_finding_with_a_fix_on_the_checks_tab() -> Result<(), String> {
+fn a_newcomer_sees_a_library_finding_with_a_fix_in_the_findings_sheet() -> Result<(), String> {
     let (mut app, ctx) = app_with_overlapping_pads()?;
     app.home_open = false;
     app.change_tab(Tab::Pcb);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    app.change_tab(Tab::Checks);
+    app.open_sheet(crate::bottom_sheet::SheetTab::Findings);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     {
         let needle = "SquashedPair: Two pads share the same copper area";
@@ -864,6 +864,48 @@ fn a_newcomer_makes_an_msop_from_its_datasheet_numbers() -> Result<(), String> {
         .find(|f| f.name == "MSOP10_3X3")
         .ok_or("the library does not hold the new MSOP footprint")?;
     assert_eq!(saved.pads.len(), 10, "MSOP has one pad per pin");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_types_the_lead_span_of_an_soic() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(
+        shared.clone(),
+        Preferences::default(),
+        None,
+        Some("footprint-editor"),
+    );
+    app.refresh();
+    let ctx = egui::Context::default();
+    authoring::tests::tap(&ctx, &mut app, "Generate footprint")?;
+    app.library.editor.wizard.family = "soic";
+    app.library.editor.wizard.name = "SOIC8_WIDE_SPAN".into();
+    app.library.editor.wizard.pitch = 1.27;
+    app.library.editor.wizard.pin_count = 8;
+    app.library.editor.wizard.body_length = 4.9;
+    app.library.editor.wizard.body_width = 3.9;
+    app.library.editor.wizard.row_spacing = 6.2;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "Lead span")?,
+        "the form asks for the lead span of a gull wing package"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Create footprint")?;
+    authoring::tests::tap(&ctx, &mut app, "Save footprint to project library")?;
+    let session = shared.lock().map_err(|_| "session unavailable")?;
+    let first = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "SOIC8_WIDE_SPAN")
+        .and_then(|f| f.pads.iter().find(|p| p.number == "1"))
+        .ok_or("the library does not hold pad 1 of the new footprint")?;
+    assert!(
+        (first.position.x + 2.8).abs() < 0.005,
+        "pad 1 follows the lead span that was typed"
+    );
     Ok(())
 }
 
@@ -1355,8 +1397,17 @@ fn a_newcomer_exports_their_edited_part_to_a_file() -> Result<(), String> {
         std::process::id()
     ));
     let export_path = export_file.to_string_lossy().into_owned();
-    type_into(&ctx, &mut app, "textinput:Symbol export file", &export_path)?;
     authoring::tests::tap(&ctx, &mut app, "Export")?;
+    assert!(app.chooser_open(), "Export opens the chooser");
+    chooser_saves_export_file(
+        &ctx,
+        &mut app,
+        export_file.parent().ok_or("export folder missing")?,
+        export_file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("export name missing")?,
+    )?;
     assert!(
         export_file.exists(),
         "export wrote a symbol library file to the chosen path"
@@ -1409,18 +1460,20 @@ fn a_newcomer_exports_a_part_with_unknown_nodes_and_loses_none_of_them() -> Resu
     // The page grows as the browser's folder read lands; type only once the
     // export box is painted and switched on.
     waits_for_collections(&ctx, &mut app)?;
-    waits_for_control(&ctx, &mut app, "textinput:Symbol export file")?;
     let export_file = std::env::temp_dir().join(format!(
         "pcbcraft-lossless-symbol-{}.kicad_sym",
         std::process::id()
     ));
-    type_into(
+    authoring::tests::tap(&ctx, &mut app, "Export")?;
+    chooser_saves_export_file(
         &ctx,
         &mut app,
-        "textinput:Symbol export file",
-        &export_file.to_string_lossy(),
+        export_file.parent().ok_or("export folder missing")?,
+        export_file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("export name missing")?,
     )?;
-    authoring::tests::tap(&ctx, &mut app, "Export")?;
     let text = std::fs::read_to_string(&export_file)
         .map_err(|e| format!("export wrote no symbol file: {e}"))?;
     let _ = std::fs::remove_file(&export_file);
@@ -1449,15 +1502,12 @@ fn a_newcomer_exports_a_footprint_and_keeps_its_pad_details_and_extra_nodes() ->
     authoring::tests::tap(&ctx, &mut app, "Collections")?;
     let folder = std::env::temp_dir().join(format!("pcbcraft-lossless-fp-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     waits_for_collections(&ctx, &mut app)?;
-    waits_for_control(&ctx, &mut app, "textinput:Footprint export folder")?;
-    type_into(
-        &ctx,
-        &mut app,
-        "textinput:Footprint export folder",
-        &folder.to_string_lossy(),
-    )?;
     authoring::tests::tap(&ctx, &mut app, "Export")?;
+    assert!(app.chooser_open(), "Export opens the folder chooser");
+    chooser_goes_to(&ctx, &mut app, &folder)?;
+    tap_id(&ctx, &mut app, "button:Export to this folder")?;
     let text = std::fs::read_to_string(folder.join("UnknownNodes.kicad_mod"))
         .map_err(|e| format!("export wrote no footprint file: {e}"))?;
     let _ = std::fs::remove_dir_all(&folder);
@@ -1522,14 +1572,10 @@ fn a_newcomer_adds_a_folder_picks_its_library_and_searches_it() -> Result<(), St
     .map_err(|e| format!("fixture shelf missing: {e}"))?
     .to_string_lossy()
     .into_owned();
-    type_into(
-        &ctx,
-        &mut app,
-        "textinput:Folder to add as a library source",
-        &shelf,
-    )?;
-    // Enter in the box adds the folder. Wait for the add and the re-read it
-    // starts: the controls are switched off while the browser is reading.
+    tap_id(&ctx, &mut app, "button:Choose folder")?;
+    type_into(&ctx, &mut app, "textinput:Folder path", &shelf)?;
+    tap_id(&ctx, &mut app, "button:Go")?;
+    tap_id(&ctx, &mut app, "button:Add this folder")?;
     let added = waits_until(&ctx, &mut app, |app| app.library.notice.contains("Added"));
     assert!(
         added,
@@ -1538,7 +1584,7 @@ fn a_newcomer_adds_a_folder_picks_its_library_and_searches_it() -> Result<(), St
     );
     tap_id(&ctx, &mut app, "tab:Collections")?;
     waits_for_collections(&ctx, &mut app)?;
-    let added_path = app
+    let (added_path, collection_name) = app
         .library
         .catalog
         .as_ref()
@@ -1546,18 +1592,27 @@ fn a_newcomer_adds_a_folder_picks_its_library_and_searches_it() -> Result<(), St
         .and_then(Value::as_array)
         .and_then(|libs| {
             libs.iter().find_map(|lib| {
-                lib.get("path")
-                    .and_then(Value::as_str)
-                    .filter(|path| path.starts_with(&shelf))
-                    .map(str::to_owned)
+                let path = lib.get("path").and_then(Value::as_str)?;
+                if !path.starts_with(&shelf) || !path.contains("lm358.kicad_sym") {
+                    return None;
+                }
+                let name = lib.get("name").and_then(Value::as_str)?.to_owned();
+                Some((path.to_owned(), name))
             })
         })
-        .ok_or("the added collection is missing from the list")?;
-    // Opening the source list shows the collections to choose from.
+        .ok_or("the lm358 collection from the added folder is missing from the list")?;
+    assert!(
+        !on_screen(&ctx, &mut app, "textinput:Library path"),
+        "Collections shows no typed library path box"
+    );
     tap_id(&ctx, &mut app, "combobox:Library source")?;
-    tap_id(&ctx, &mut app, "combobox:Library source")?;
-    type_into(&ctx, &mut app, "textinput:Library path", &added_path)?;
-    assert_eq!(app.library.path, added_path, "the path is the one typed");
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, &collection_name)?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.library.path, added_path,
+        "the path is the collection picked in the dropdown"
+    );
     type_into(
         &ctx,
         &mut app,
@@ -1604,6 +1659,18 @@ fn story_folder(name: &str) -> Result<std::path::PathBuf, String> {
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     Ok(folder)
+}
+
+/// Save an export file through the chooser in the folder shown.
+fn chooser_saves_export_file(
+    ctx: &egui::Context,
+    app: &mut App,
+    folder: &std::path::Path,
+    filename: &str,
+) -> Result<(), String> {
+    chooser_goes_to(ctx, app, folder)?;
+    type_into(ctx, app, "textinput:File name", filename)?;
+    tap_id(ctx, app, "button:Export here")
 }
 
 /// The chooser window shows `folder`: type it into the path box and press Go.
@@ -1718,14 +1785,82 @@ fn a_newcomer_switches_the_collection_between_symbols_and_footprints_and_names_a
     let (_own, _shared, mut app, ctx) = libraries_page("kinds")?;
     tap_id(&ctx, &mut app, "button:Footprints")?;
     tap_id(&ctx, &mut app, "button:Symbols")?;
-    let folder = std::env::temp_dir().join(format!("pcbcraft-fp-export-{}", std::process::id()));
+    assert!(
+        !on_screen(&ctx, &mut app, "textinput:Footprint export folder"),
+        "Collections has no typed footprint export folder box"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_cancels_a_symbol_export_chooser_without_writing() -> Result<(), String> {
+    let (_shared, mut app, ctx) = authoring::tests::editor("symbol-editor")?;
+    authoring::tests::clear_symbol_draft(&mut app);
+    type_into(&ctx, &mut app, "textinput:Name", "CancelExport")?;
+    authoring::tests::tap(&ctx, &mut app, "Save")?;
+    authoring::tests::tap(&ctx, &mut app, "Collections")?;
+    waits_for_collections(&ctx, &mut app)?;
+    let export_file = std::env::temp_dir().join(format!(
+        "pcbcraft-cancel-export-{}.kicad_sym",
+        std::process::id()
+    ));
+    authoring::tests::tap(&ctx, &mut app, "Export")?;
+    assert!(app.chooser_open(), "Export opens the chooser");
+    chooser_goes_to(
+        &ctx,
+        &mut app,
+        export_file.parent().ok_or("export folder missing")?,
+    )?;
     type_into(
         &ctx,
         &mut app,
-        "textinput:Footprint export folder",
-        &folder.to_string_lossy(),
+        "textinput:File name",
+        export_file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("export name missing")?,
     )?;
-    let _ = std::fs::remove_dir_all(&folder);
+    tap_id(&ctx, &mut app, "button:Cancel")?;
+    assert!(!app.chooser_open(), "Cancel closes the chooser");
+    assert!(!export_file.exists(), "cancel left no export file on disk");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_exports_a_symbol_without_typing_a_path() -> Result<(), String> {
+    let (shared, mut app, ctx) = authoring::tests::editor("symbol-editor")?;
+    authoring::tests::clear_symbol_draft(&mut app);
+    type_into(&ctx, &mut app, "textinput:Name", "ChooserExport")?;
+    authoring::tests::tap(&ctx, &mut app, "Save")?;
+    {
+        let session = shared.lock().map_err(|_| "session unavailable")?;
+        assert_eq!(session.project.library.symbols.len(), 1);
+    }
+    authoring::tests::tap(&ctx, &mut app, "Collections")?;
+    waits_for_collections(&ctx, &mut app)?;
+    assert!(
+        !on_screen(&ctx, &mut app, "textinput:Symbol export file"),
+        "Collections has no typed symbol export path box"
+    );
+    let export_file = std::env::temp_dir().join(format!(
+        "pcbcraft-chooser-export-{}.kicad_sym",
+        std::process::id()
+    ));
+    authoring::tests::tap(&ctx, &mut app, "Export")?;
+    chooser_saves_export_file(
+        &ctx,
+        &mut app,
+        export_file.parent().ok_or("export folder missing")?,
+        export_file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("export name missing")?,
+    )?;
+    assert!(
+        export_file.is_file(),
+        "export wrote a symbol library file through the chooser"
+    );
+    let _ = std::fs::remove_file(&export_file);
     Ok(())
 }
 

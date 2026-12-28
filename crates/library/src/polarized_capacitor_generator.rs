@@ -15,6 +15,7 @@
 //! # Do not
 //! - Guess voltage rating or pick a pinout when the caller did not name one.
 
+use crate::footprint_check::{FindingSeverity, check_footprint, expand_courtyard_to_fit};
 use crate::footprint_generate::{LandPatternDensity, LandPatternParams, generate_footprint};
 use crate::ipc7351::generate_footprint_from_key;
 use crate::passive_series::{PassiveKind, value_code};
@@ -28,6 +29,12 @@ use std::collections::BTreeMap;
 
 const SILK: &str = "F.SilkS";
 const GENERIC_KEYWORD: &str = "generic generated";
+/// Half-length of each arm of the silk plus mark, in millimetres.
+const PLUS_MARK_ARM_MM: f64 = 0.35;
+/// Silk stroke width for the plus mark.
+const PLUS_MARK_STROKE_MM: f64 = 0.2;
+/// Gap from the positive pad copper edge to the inner end of the horizontal stroke.
+const PLUS_MARK_PAD_CLEARANCE_MM: f64 = 0.21;
 
 /// Which polarized capacitor generator card is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,21 +295,22 @@ fn apply_positive_mark(
         .ok_or_else(|| "footprint is missing the positive pad".to_string())?;
     let (cx, cy) = (pad.position.x, pad.position.y);
     let half_w = pad.size.x / 2.0;
+    let mark_offset = PLUS_MARK_PAD_CLEARANCE_MM + PLUS_MARK_ARM_MM;
     let mark_x = if cx >= 0.0 {
-        cx + half_w + 0.35
+        cx + half_w + mark_offset
     } else {
-        cx - half_w - 0.35
+        cx - half_w - mark_offset
     };
     footprint.graphics.push(Graphic::Line {
-        start: Point::new(mark_x, cy - 0.35),
-        end: Point::new(mark_x, cy + 0.35),
-        width: 0.2,
+        start: Point::new(mark_x, cy - PLUS_MARK_ARM_MM),
+        end: Point::new(mark_x, cy + PLUS_MARK_ARM_MM),
+        width: PLUS_MARK_STROKE_MM,
         layer: SILK.into(),
     });
     footprint.graphics.push(Graphic::Line {
-        start: Point::new(mark_x - 0.35, cy),
-        end: Point::new(mark_x + 0.35, cy),
-        width: 0.2,
+        start: Point::new(mark_x - PLUS_MARK_ARM_MM, cy),
+        end: Point::new(mark_x + PLUS_MARK_ARM_MM, cy),
+        width: PLUS_MARK_STROKE_MM,
         layer: SILK.into(),
     });
     if let Some(pad) = footprint.pads.iter_mut().find(|p| p.number == positive_pad) {
@@ -318,6 +326,7 @@ fn apply_positive_mark(
             },
         });
     }
+    expand_courtyard_to_fit(footprint);
     Ok(())
 }
 
@@ -496,6 +505,33 @@ mod tests {
         assert_ne!(a.generic_name, b.generic_name);
         assert!(a.generic_name.ends_with(POLAR_CAP_PINOUTS[0].id));
         assert!(b.generic_name.ends_with(POLAR_CAP_PINOUTS[1].id));
+        Ok(())
+    }
+
+    fn footprint_errors(part: &GeneratedPolarCap) -> Vec<String> {
+        check_footprint(&part.footprint)
+            .into_iter()
+            .filter(|f| f.severity == FindingSeverity::Error)
+            .map(|f| f.code.clone())
+            .collect()
+    }
+
+    #[test]
+    fn every_generated_polar_cap_passes_footprint_check() -> Result<(), String> {
+        for pitch in ELECTROLYTIC_PITCHES {
+            for pinout in offered_pinouts() {
+                let part = generate_electrolytic(10e-6, "16 V", pitch, pinout.id)?;
+                let errs = footprint_errors(&part);
+                assert!(errs.is_empty(), "{}: {errs:?}", part.generic_name);
+            }
+        }
+        for case in TANTALUM_CASES {
+            for pinout in offered_pinouts() {
+                let part = generate_tantalum(2.2e-6, "10 V", case, pinout.id)?;
+                let errs = footprint_errors(&part);
+                assert!(errs.is_empty(), "{}: {errs:?}", part.generic_name);
+            }
+        }
         Ok(())
     }
 }
