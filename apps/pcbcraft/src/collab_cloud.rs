@@ -260,4 +260,14 @@ mod tests {
             Some("https://pcb.example/".to_owned())
         );
     }
+
+    #[test]
+    fn worker_spawn_failure_maps_link_start_to_linked() -> Result<(), String> {
+        match super::failed(&Job::LinkStart, "thread did not start") {
+            Event::Linked(Err(_)) => Ok(()),
+            other => Err(format!(
+                "link start failure should report Linked, got {other:?}"
+            )),
+        }
+    }
 }

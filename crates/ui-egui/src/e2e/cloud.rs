@@ -1,9 +1,9 @@
 //! Stories for cloud open, share invites and read-only saves.
 
 use super::super::{App, Preferences};
-use super::support::{frame, paints_text, tap_named_holding, type_into, TallScope};
+use super::support::{TallScope, frame, paints_text, tap_named_holding, type_into};
 use crate::cloud::{
-    open_entry, save, start, status, Account, CloudBackend, Event, Fault, Job, Post,
+    Account, CloudBackend, Event, Fault, Job, Post, open_entry, save, start, status,
 };
 use craft_cloud::{Capability, Entry, EntryKind, Share, ShareTarget};
 use craft_ui::share::{Answer, Replier, Request, ShareBackend};
