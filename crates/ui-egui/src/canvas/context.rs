@@ -42,6 +42,7 @@ pub(crate) enum CanvasAct {
     ExportBomSelection,
     ToggleBomExclude,
     AddPad,
+    /// Pick one stacked object from the "Select what is here" submenu.
     PickItem(Id),
     Align(&'static str),
 }

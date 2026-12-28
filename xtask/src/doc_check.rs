@@ -571,6 +571,34 @@ fn crate_from_package_id(id: &str) -> Option<String> {
     id.split_whitespace().next().map(str::to_string)
 }
 
+/// Pulls rustc error lines from JSON cargo output when stderr is empty.
+fn render_compiler_errors(stdout: &str) -> String {
+    let mut lines = Vec::new();
+    for line in stdout.lines() {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        if value.get("reason").and_then(serde_json::Value::as_str) != Some("compiler-message") {
+            continue;
+        }
+        let Some(rendered) = value
+            .pointer("/message/rendered")
+            .and_then(serde_json::Value::as_str)
+        else {
+            continue;
+        };
+        if value
+            .pointer("/message/level")
+            .and_then(serde_json::Value::as_str)
+            != Some("error")
+        {
+            continue;
+        }
+        lines.push(rendered.to_string());
+    }
+    lines.join("\n")
+}
+
 /// Counts `missing_docs` compiler messages per crate in cargo's JSON output.
 fn parse_missing_docs(stdout: &str) -> BTreeMap<String, u64> {
     let mut counts = BTreeMap::new();
@@ -626,10 +654,17 @@ fn count_missing_docs(root: &Path) -> Result<BTreeMap<String, u64>, String> {
         .output()
         .map_err(|e| format!("cargo check: {e}"))?;
     if !output.status.success() {
-        return Err(format!(
-            "cargo check failed:\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        ));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let rendered = render_compiler_errors(&stdout);
+        let detail = if !rendered.is_empty() {
+            rendered
+        } else if !stderr.is_empty() {
+            stderr.into_owned()
+        } else {
+            stdout.into_owned()
+        };
+        return Err(format!("cargo check failed:\n{detail}"));
     }
     Ok(parse_missing_docs(&String::from_utf8_lossy(&output.stdout)))
 }
