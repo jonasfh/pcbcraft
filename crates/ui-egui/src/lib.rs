@@ -78,6 +78,7 @@ mod library_online_update;
 mod library_quality;
 mod library_rank;
 mod library_workspace;
+mod mcu_pin_table;
 mod minimap;
 mod mixed_line;
 mod model_transform;
