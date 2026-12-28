@@ -43,6 +43,30 @@ impl eframe::Storage for MemoryStorage {
     fn flush(&mut self) {}
 }
 
+/// Browser recovery shares page storage with the datasheet cache; refuse recovery until yield clears cache keys.
+struct RecoveryAfterYieldStorage(BTreeMap<String, String>);
+
+impl eframe::Storage for RecoveryAfterYieldStorage {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.0.get(key).cloned()
+    }
+    fn set_string(&mut self, key: &str, value: String) {
+        if key == "recovery" {
+            let cache_still_present = test_datasheet_cache_keys()
+                .map(|keys| !keys.is_empty())
+                .unwrap_or(true);
+            if cache_still_present {
+                return;
+            }
+        }
+        self.0.insert(key.to_owned(), value);
+    }
+    fn remove_string(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+    fn flush(&mut self) {}
+}
+
 fn is_datasheet_page_texture_name(name: &str) -> bool {
     name.starts_with("datasheet-page-")
         || name.starts_with("library-datasheet-page-")
@@ -51,9 +75,7 @@ fn is_datasheet_page_texture_name(name: &str) -> bool {
 
 fn datasheet_page_texture_ids(ctx: &egui::Context) -> HashSet<egui::TextureId> {
     let tex_mngr = ctx.tex_manager();
-    let Ok(mngr) = tex_mngr.read() else {
-        return HashSet::new();
-    };
+    let mngr = tex_mngr.read();
     mngr.allocated()
         .filter(|(_, meta)| is_datasheet_page_texture_name(&meta.name))
         .map(|(id, _)| *id)
@@ -555,7 +577,7 @@ fn browser_save_yields_datasheet_cache_before_writing_recovery() -> Result<(), S
             .map_err(|_| "the session lock should open".to_string())?;
         session.project.library.notices.push("x".repeat(3_100_000));
     }
-    let mut storage = MemoryStorage::default();
+    let mut storage = RecoveryAfterYieldStorage(BTreeMap::new());
     eframe::App::save(&mut app, &mut storage);
     assert!(
         map_cache_err(load_by_url(url))?.is_none(),

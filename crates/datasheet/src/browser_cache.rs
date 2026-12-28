@@ -1252,9 +1252,9 @@ mod tests {
             "the third index write should fail once eviction made room"
         );
         load_by_url(&mut store.inner, url_a, "2026-01-05T00:00:00Z")?
-            .ok_or("eviction rollback should keep the touched entry")?;
-        load_by_url(&mut store.inner, url_b, "2026-01-05T00:00:00Z")?
             .ok_or("eviction rollback should restore the evicted entry")?;
+        load_by_url(&mut store.inner, url_b, "2026-01-05T00:00:00Z")?
+            .ok_or("eviction rollback should keep the untouched entry")?;
         assert!(
             load_by_url(&mut store.inner, url_c, "2026-01-05T00:00:00Z")?.is_none(),
             "the failed store must not leave the third link indexed"
