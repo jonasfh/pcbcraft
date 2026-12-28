@@ -640,6 +640,14 @@ fn a_newcomer_sees_no_label_collisions_on_dense_board() -> Result<(), String> {
         "stacked values must not overlap each other: {:?}",
         value_hit
     );
+    for (reference, ref_rect) in &refs {
+        for (value, val_rect) in &values {
+            assert!(
+                !ref_rect.intersects(*val_rect),
+                "reference {reference} must not overlap value {value}"
+            );
+        }
+    }
     for (reference, _) in &refs {
         let footprint = app
             .project

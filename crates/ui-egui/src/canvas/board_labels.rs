@@ -1306,9 +1306,9 @@ mod tests {
             own_body: Rect::NOTHING,
         };
         let mut pad_clear_slots = 0usize;
-        for at in reference_candidates(&probe, &mut measured) {
-            let rect = measured("R0", ref_slot(at), TextRole::BoardReference);
-            if at.y + 0.01 >= ref_natural.y {
+        for slot in reference_candidates(&probe, &mut measured) {
+            let rect = measured("R0", slot, TextRole::BoardReference);
+            if slot.at.y + 0.01 >= ref_natural.y {
                 assert!(
                     rect.intersects(pad_block),
                     "every downward or natural candidate must start on the pad before layout: {:?} on {:?}",
