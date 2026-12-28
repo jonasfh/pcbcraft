@@ -248,11 +248,12 @@ pub(super) fn footprint_model_transform_panel(
     app: &mut App,
     footprint_name: &str,
     def: &mut FootprintDefinition,
+    companion_actions_editable: bool,
 ) {
     let Some(model) = def.model.as_mut() else {
         ui.label(t!("library.model_transform.no_model"));
         ui.horizontal(|ui| {
-            companion_cad_actions(ui, app, footprint_name, def, true);
+            companion_cad_actions(ui, app, footprint_name, def, companion_actions_editable);
         });
         return;
     };
@@ -363,7 +364,7 @@ pub(super) fn footprint_model_transform_panel(
     }
 
     ui.horizontal(|ui| {
-        companion_cad_actions(ui, app, footprint_name, def, true);
+        companion_cad_actions(ui, app, footprint_name, def, companion_actions_editable);
     });
     if let Some(path) = def.model.as_ref().map(|m| m.path.clone()) {
         ui.label(crate::fonts::caption(path).color(Color32::GRAY));

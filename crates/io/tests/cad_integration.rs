@@ -12,6 +12,24 @@ use std::path::Path;
 
 type Check = Result<(), String>;
 
+fn model_cache_ready(
+    cache: &pcbcraft_io::ModelCache,
+    path: &str,
+    cad_part: Option<&str>,
+) -> Result<std::sync::Arc<pcbcraft_io::LoadedModel>, String> {
+    use pcbcraft_io::board_mesh::ModelLookup;
+    use std::thread;
+    use std::time::Duration;
+    for _ in 0..2000 {
+        match cache.lookup(path, cad_part) {
+            ModelLookup::Ready(mesh) => return Ok(mesh),
+            ModelLookup::Failed(reason) => return Err(reason),
+            ModelLookup::Loading => thread::sleep(Duration::from_millis(5)),
+        }
+    }
+    Err("model cache lookup did not finish in time".into())
+}
+
 fn smd_pad(number: &str, x: f64, y: f64, width: f64, height: f64) -> FootprintPad {
     FootprintPad {
         number: number.into(),
@@ -132,12 +150,41 @@ fn a_newcomer_imports_a_cad_part_as_3d_model() -> Check {
 #[test]
 fn a_newcomer_exports_a_component_to_cad_app() -> Check {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let def = resistor_footprint();
+    let mut session = pcbcraft_engine::Session::default();
+    let mut def = resistor_footprint();
+    def.name = "R_export".into();
     def.validate().map_err(|e| e.to_string())?;
-    let (_project, _step) =
-        write_footprint_body(&def, dir.path(), "pkg", "body-1", 0.8).map_err(|e| e.to_string())?;
-    let stub_path = dir.path().join("pkg.solidcraft");
-    let stub_text = std::fs::read_to_string(&stub_path).map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.upsert",
+            serde_json::json!({"definition": def}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let directory = dir.path().to_str().ok_or("dir")?;
+    let out = session
+        .execute(
+            "library.footprint.export_companion_cad",
+            serde_json::json!({
+                "name": "R_export",
+                "directory": directory,
+                "base_name": "pkg",
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let path = out
+        .pointer("/result/path")
+        .and_then(Value::as_str)
+        .ok_or("export path")?;
+    let stub_text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let design = pcbcraft_io::read_solidcraft_json(&stub_text).map_err(|e| e.to_string())?;
+    assert_eq!(
+        design.format,
+        pcbcraft_io::COMPANION_FORMAT_STAMP,
+        "export writes a SolidCraft-format stamp"
+    );
+    assert_eq!(design.name, "pkg");
     let doc: Value = serde_json::from_str(&stub_text).map_err(|e| e.to_string())?;
     let frame = doc["metadata"]["org.pcbcraft"]["frame"]
         .as_str()
@@ -145,6 +192,16 @@ fn a_newcomer_exports_a_component_to_cad_app() -> Check {
     assert_eq!(frame, "footprint_pad_plane");
     let step = dir.path().join("pkg.step");
     assert!(step.is_file(), "STEP sidecar is written beside the stub");
+    let bytes = stub_text.as_bytes();
+    assert!(
+        pcbcraft_io::is_companion_interop_stub(bytes),
+        "fresh export remains an interop stub until the CAD app adds geometry"
+    );
+    let model = load_model_with_part(path, bytes, Some("pkg")).map_err(|e| e.0)?;
+    assert!(
+        !model.indices.is_empty(),
+        "export command attaches loadable companion geometry"
+    );
     Ok(())
 }
 
@@ -294,7 +351,6 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
 #[test]
 fn a_newcomer_model_cache_reloads_after_a_step_sidecar_change() -> Check {
     use pcbcraft_io::ModelCache;
-    use pcbcraft_io::board_mesh::ModelLookup;
 
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let def = resistor_footprint();
@@ -303,36 +359,14 @@ fn a_newcomer_model_cache_reloads_after_a_step_sidecar_change() -> Check {
         write_footprint_body(&def, dir.path(), "pkg", "body", 1.0).map_err(|e| e.to_string())?;
     let path = project.to_str().ok_or("path")?;
     let cache = ModelCache::default();
-    let mut first = None;
-    for _ in 0..500_000 {
-        match cache.lookup(path, Some("pkg")) {
-            ModelLookup::Ready(mesh) => {
-                first = Some(mesh);
-                break;
-            }
-            ModelLookup::Failed(reason) => return Err(reason),
-            ModelLookup::Loading => {}
-        }
-    }
-    let first = first.ok_or("the first model cache lookup should finish")?;
+    let first = model_cache_ready(&cache, path, Some("pkg"))?;
     let step_path = dir.path().join("pkg.step");
     std::fs::write(
         &step_path,
         include_bytes!("../tests/fixtures/offset_box.step"),
     )
     .map_err(|e| e.to_string())?;
-    let mut second = None;
-    for _ in 0..500_000 {
-        match cache.lookup(path, Some("pkg")) {
-            ModelLookup::Ready(mesh) => {
-                second = Some(mesh);
-                break;
-            }
-            ModelLookup::Failed(reason) => return Err(reason),
-            ModelLookup::Loading => {}
-        }
-    }
-    let second = second.ok_or("the second model cache lookup should finish")?;
+    let second = model_cache_ready(&cache, path, Some("pkg"))?;
     assert_ne!(
         first.positions, second.positions,
         "the model cache returns fresh geometry after a STEP sidecar edit"

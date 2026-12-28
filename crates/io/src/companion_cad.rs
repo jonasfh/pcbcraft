@@ -25,6 +25,8 @@ pub const COMPANION_METADATA_KEY: &str = "org.pcbcraft";
 pub const COMPANION_SCHEMA: &str = "pcbcraft-interop/1";
 /// Oldest companion project format number used in stubs.
 pub const COMPANION_FORMAT: u32 = 22;
+/// File format stamp written into companion project stubs.
+pub const COMPANION_FORMAT_STAMP: &str = "solidcraft/22";
 
 /// True when `path` names a companion CAD project file.
 pub fn is_companion_project_path(path: &str) -> bool {
@@ -37,17 +39,30 @@ pub fn is_companion_project_path(path: &str) -> bool {
 /// True when `bytes` are the JSON interop stub, not a native SolidCraft design.
 ///
 /// Native board exports share [`COMPANION_SCHEMA`] but use `kind: footprint_body` only on stubs.
+///
+/// A stub carries metadata only. Once the CAD app saves geometry into the project file,
+/// treat it as a native design instead.
 pub fn is_companion_interop_stub(bytes: &[u8]) -> bool {
     let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
         return false;
     };
-    value
+    let kind_ok = value
         .get("metadata")
         .and_then(|m| m.get(COMPANION_METADATA_KEY))
         .and_then(Value::as_object)
         .and_then(|meta| meta.get("kind"))
         .and_then(Value::as_str)
-        .is_some_and(|k| k == "footprint_body")
+        .is_some_and(|k| k == "footprint_body");
+    if !kind_ok {
+        return false;
+    }
+    let empty_list = |key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_array)
+            .is_none_or(|items| items.is_empty())
+    };
+    empty_list("features") && empty_list("components") && empty_list("params")
 }
 
 /// Hex SHA-256 of `bytes`.
@@ -391,7 +406,8 @@ pub fn write_footprint_body(
         "export_step_sha256": new_step_hash,
     });
     let body = json!({
-        "format": COMPANION_FORMAT,
+        "format": COMPANION_FORMAT_STAMP,
+        "name": base_name,
         "units": "mm",
         "metadata": { COMPANION_METADATA_KEY: stamped_meta },
     });
@@ -405,7 +421,8 @@ pub fn write_footprint_body(
         .ok_or_else(|| "The companion project metadata is missing.".to_string())?;
     meta_obj.insert("content_sha256".into(), Value::String(hash));
     let doc = json!({
-        "format": COMPANION_FORMAT,
+        "format": COMPANION_FORMAT_STAMP,
+        "name": base_name,
         "units": "mm",
         "metadata": { COMPANION_METADATA_KEY: meta_obj },
     });
@@ -561,7 +578,8 @@ pub fn write_board_sink(
         );
     }
     let doc = json!({
-        "format": COMPANION_FORMAT,
+        "format": COMPANION_FORMAT_STAMP,
+        "name": base_name,
         "units": "mm",
         "metadata": {
             COMPANION_METADATA_KEY: {
@@ -577,7 +595,8 @@ pub fn write_board_sink(
             .map_err(|_| "The companion project stub could not be encoded.".to_string())?,
     )?;
     let doc = json!({
-        "format": COMPANION_FORMAT,
+        "format": COMPANION_FORMAT_STAMP,
+        "name": base_name,
         "units": "mm",
         "metadata": {
             COMPANION_METADATA_KEY: {
@@ -623,10 +642,13 @@ mod tests {
             .map_err(|e| e.to_string())?;
         let project_path = dir.path().join("part.solidcraft");
         let stub = json!({
-            "format": 22,
+            "format": COMPANION_FORMAT_STAMP,
+            "name": "part",
+            "units": "mm",
             "metadata": {
                 COMPANION_METADATA_KEY: {
                     "schema": COMPANION_SCHEMA,
+                    "kind": "footprint_body",
                     "step_sidecar": "part.step",
                     "body_id": "body-1",
                     "frame": "footprint_pad_plane",
@@ -837,6 +859,67 @@ mod tests {
         assert_ne!(
             export, on_disk,
             "export stamp still records the PCBCraft export, not the CAD edit"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn exported_footprint_stub_reads_as_a_solidcraft_design() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let text = std::fs::read_to_string(&project).map_err(|e| e.to_string())?;
+        let design = crate::solidcraft_format::read_solidcraft_json(&text)?;
+        assert_eq!(design.format, COMPANION_FORMAT_STAMP);
+        assert_eq!(design.name, "pkg");
+        assert_eq!(design.units, "mm");
+        Ok(())
+    }
+
+    #[test]
+    fn cad_saved_design_with_geometry_is_not_an_interop_stub() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let mut value: Value =
+            serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)?;
+        value
+            .as_object_mut()
+            .ok_or("object")?
+            .insert("features".into(), json!([{"id": 1, "type": "mesh"}]));
+        rewrite_stub_integrity(&mut value)?;
+        let edited = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
+        assert!(
+            !is_companion_interop_stub(&edited),
+            "geometry saved into the project file stops treating it as a stub"
         );
         Ok(())
     }
@@ -1071,10 +1154,13 @@ mod tests {
             .map_err(|e| e.to_string())?;
         let project_path = dir.path().join("part.solidcraft");
         let stub = json!({
-            "format": 22,
+            "format": COMPANION_FORMAT_STAMP,
+            "name": "part",
+            "units": "mm",
             "metadata": {
                 COMPANION_METADATA_KEY: {
                     "schema": COMPANION_SCHEMA,
+                    "kind": "footprint_body",
                     "step_sidecar": "part.step",
                     "body_id": "body-1",
                 }
