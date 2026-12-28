@@ -936,15 +936,34 @@ mod pin_graphical_tests {
         assert!(!pin.decoration_paths().is_empty());
     }
 }
+pub mod bridge_generator;
+pub mod bridge_pinout;
 /// Generic pin header and socket strip generators.
 pub mod header_generator;
 pub mod passive_generator;
 pub mod passive_series;
+pub mod resistor_network_generator;
+pub mod resistor_network_pinout;
 #[cfg(feature = "vendor-integrations")]
 pub mod vendor_integrations;
+pub use bridge_generator::{BridgeRatings, GeneratedBridge, bridge_value_text, generate_bridge};
+pub use bridge_pinout::{
+    BridgePackage, BridgePinout, BridgeTerminal,
+    apply_terminal_names as apply_bridge_terminal_names, bridge_pinout_by_id, bridge_pinouts,
+    validate_bridge_geometry,
+};
 pub use header_generator::{
     GeneratedHeader, HeaderConnectorKind, HeaderGeneratorInput, HeaderPinout, PITCHES_MM,
     POSITIONS_PER_ROW_MAX, POSITIONS_PER_ROW_MIN, generate_header, header_physical_pad_labels,
     pin_pad_preview_rows, swap_pin_pad_on_strip,
 };
 pub use passive_generator::{GeneratedPassive, generate_passive};
+pub use resistor_network_generator::{
+    GeneratedResistorNetwork, NetworkPinoutChoice, NetworkRatings, generate_bussed_network,
+    generate_isolated_network, network_value_text,
+};
+pub use resistor_network_pinout::{
+    BussedPinout, BussedTerminal, IsolatedPinout, IsolatedTerminal, NetworkPackage, NetworkStyle,
+    apply_bussed_names, apply_isolated_names, bussed_pinout_by_id, bussed_pinouts,
+    isolated_pinout_by_id, isolated_pinouts, validate_bussed_geometry, validate_isolated_geometry,
+};

@@ -133,6 +133,8 @@ pub(crate) struct Dock {
     pub(crate) passive: crate::library_dock_passive::PassiveState,
     /// The pin header or socket generator being configured, if any.
     pub(crate) header: crate::library_dock_header::HeaderState,
+    /// Resistor network and bridge rectifier generators.
+    pub(crate) network: crate::library_dock_network::NetworkDockState,
     /// Frames left in which the row whose form was just opened scrolls to the top.
     reveal: u8,
     /// The "Add downloaded file" area.
@@ -236,6 +238,7 @@ impl Default for Dock {
             series: Default::default(),
             passive: Default::default(),
             header: Default::default(),
+            network: Default::default(),
             reveal: 0,
             drop: Default::default(),
             roots: None,
@@ -306,8 +309,10 @@ impl Card {
 enum Entry {
     Part(Card),
     Series(SeriesRow),
-    PassiveGenerator(PassiveKind),
+    Generator(PassiveKind),
     HeaderGenerator(HeaderConnectorKind),
+    ResistorNetworkGenerator,
+    BridgeGenerator,
 }
 
 impl Entry {
@@ -316,17 +321,23 @@ impl Entry {
         match self {
             Entry::Part(card) => card.key(),
             Entry::Series(row) => format!("series/{}", row.id),
-            Entry::PassiveGenerator(PassiveKind::Resistor) => "generator/resistor".into(),
-            Entry::PassiveGenerator(PassiveKind::Capacitor) => "generator/capacitor".into(),
+            Entry::Generator(PassiveKind::Resistor) => "generator/resistor".into(),
+            Entry::Generator(PassiveKind::Capacitor) => "generator/capacitor".into(),
             Entry::HeaderGenerator(HeaderConnectorKind::PinHeader) => "generator/pin_header".into(),
             Entry::HeaderGenerator(HeaderConnectorKind::Socket) => "generator/socket".into(),
+            Entry::ResistorNetworkGenerator => "generator/resistor-network".into(),
+            Entry::BridgeGenerator => "generator/bridge".into(),
         }
     }
 
     fn has_footprint(&self) -> bool {
         match self {
             Entry::Part(card) => card_has_footprint(card),
-            Entry::Series(_) | Entry::PassiveGenerator(_) | Entry::HeaderGenerator(_) => true,
+            Entry::Series(_)
+            | Entry::Generator(_)
+            | Entry::HeaderGenerator(_)
+            | Entry::ResistorNetworkGenerator
+            | Entry::BridgeGenerator => true,
         }
     }
 }
@@ -356,7 +367,7 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
                 },
                 None,
             ),
-            Entry::PassiveGenerator(kind) => {
+            Entry::Generator(kind) => {
                 let name = generator_words(*kind).0;
                 found_for(
                     &CardFacts {
@@ -373,6 +384,36 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
             }
             Entry::HeaderGenerator(kind) => {
                 let name = crate::library_dock_header::header_words(*kind).0;
+                found_for(
+                    &CardFacts {
+                        source: ListingSource::Generated,
+                        source_id: "generator",
+                        source_ref: &name,
+                        mpn: &name,
+                        manufacturer: "",
+                        description: "",
+                        package: "",
+                    },
+                    None,
+                )
+            }
+            Entry::ResistorNetworkGenerator => {
+                let name = t!("library.dock.network.row");
+                found_for(
+                    &CardFacts {
+                        source: ListingSource::Generated,
+                        source_id: "generator",
+                        source_ref: &name,
+                        mpn: &name,
+                        manufacturer: "",
+                        description: "",
+                        package: "",
+                    },
+                    None,
+                )
+            }
+            Entry::BridgeGenerator => {
+                let name = t!("library.dock.bridge.row");
                 found_for(
                     &CardFacts {
                         source: ListingSource::Generated,
@@ -754,8 +795,10 @@ impl App {
         // before and after it are laid out separately.
         let open = cards.iter().position(|e| match e {
             Entry::Series(row) => self.dock.series.is_open(&row.id),
-            Entry::PassiveGenerator(kind) => self.dock.passive.is_open(*kind),
+            Entry::Generator(kind) => self.dock.passive.is_open(*kind),
             Entry::HeaderGenerator(kind) => self.dock.header.is_open(*kind),
+            Entry::ResistorNetworkGenerator => self.dock.network.resistor.is_open(),
+            Entry::BridgeGenerator => self.dock.network.bridge.is_open(),
             Entry::Part(_) => false,
         });
         let split = open.map_or(cards.len(), |at| at + 1);
@@ -765,8 +808,10 @@ impl App {
             ui.spacing_mut().item_spacing.y = 4.0;
             match entry {
                 Entry::Series(row) => self.dock_series_panel(ui, &row.id),
-                Entry::PassiveGenerator(kind) => self.dock_passive_panel(ui, *kind),
+                Entry::Generator(kind) => self.dock_passive_panel(ui, *kind),
                 Entry::HeaderGenerator(kind) => self.dock_header_panel(ui, *kind),
+                Entry::ResistorNetworkGenerator => self.dock_resistor_network_panel(ui),
+                Entry::BridgeGenerator => self.dock_bridge_panel(ui),
                 Entry::Part(_) => {}
             }
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -912,13 +957,21 @@ impl App {
             cards.extend(
                 self.dock_passive_wanted(query)
                     .into_iter()
-                    .map(Entry::PassiveGenerator),
+                    .map(Entry::Generator),
             );
             cards.extend(
                 self.dock_header_wanted(query)
                     .into_iter()
                     .map(Entry::HeaderGenerator),
             );
+            for card in self.dock_network_wanted(query) {
+                cards.push(match card {
+                    crate::library_dock_network::NetworkCard::ResistorNetwork => {
+                        Entry::ResistorNetworkGenerator
+                    }
+                    crate::library_dock_network::NetworkCard::Bridge => Entry::BridgeGenerator,
+                });
+            }
         }
         if !self.dock.hide_installed && self.dock.tag.is_none() {
             for item in &self.dock.items {
@@ -1114,18 +1167,16 @@ impl App {
     fn dock_sets(&mut self, ui: &mut egui::Ui, sets: &BTreeMap<String, usize>) {
         for (set, count) in sets {
             let mut shown = !self.hidden_sets.contains(set);
+            let parts = self
+                .catalog
+                .plural("library.browser.set_len.parts", *count as u64);
             let row = ui
                 .checkbox(
                     &mut shown,
-                    egui::RichText::new(t!(
-                        "library.browser.set_len_part_v1",
-                        set = set,
-                        len = count,
-                        v1 = if *count == 1 { "" } else { "s" }
-                    ))
-                    .strong(),
+                    egui::RichText::new(t!("library.browser.set_len", set = set, parts = parts))
+                        .strong(),
                 )
-                .on_hover_text(t!("library.browser.set_len_part_v1.tip"));
+                .on_hover_text(t!("library.browser.set_len.tip"));
             if row.changed() {
                 if shown {
                     self.hidden_sets.retain(|h| h != set);
@@ -1354,9 +1405,11 @@ impl App {
         for entry in &entries[first..last] {
             match entry {
                 Entry::Part(card) => self.dock_card(ui, card),
-                Entry::Series(_) | Entry::PassiveGenerator(_) | Entry::HeaderGenerator(_) => {
-                    self.dock_form_card(ui, entry)
-                }
+                Entry::Series(_)
+                | Entry::Generator(_)
+                | Entry::HeaderGenerator(_)
+                | Entry::ResistorNetworkGenerator
+                | Entry::BridgeGenerator => self.dock_form_card(ui, entry),
             }
         }
         ui.add_space((entries.len() - last) as f32 * ROW_HEIGHT);
@@ -1379,7 +1432,7 @@ impl App {
                 "plug",
                 self.dock.series.is_open(&row.id),
             ),
-            Entry::PassiveGenerator(kind) => {
+            Entry::Generator(kind) => {
                 let (name, tip, summary, icon) = generator_words(*kind);
                 (
                     name.clone(),
@@ -1405,6 +1458,26 @@ impl App {
                     self.dock.header.is_open(*kind),
                 )
             }
+            Entry::ResistorNetworkGenerator => (
+                t!("library.dock.network.row"),
+                t!("library.dock.network.row.tip"),
+                t!("library.dock.network.row"),
+                t!("library.dock.network.summary"),
+                t!("library.dock.note.built_in"),
+                String::new(),
+                "omega",
+                self.dock.network.resistor.is_open(),
+            ),
+            Entry::BridgeGenerator => (
+                t!("library.dock.bridge.row"),
+                t!("library.dock.bridge.row.tip"),
+                t!("library.dock.bridge.row"),
+                t!("library.dock.bridge.summary"),
+                t!("library.dock.note.built_in"),
+                String::new(),
+                "omega",
+                self.dock.network.bridge.is_open(),
+            ),
             Entry::Part(_) => return,
         };
         let key = entry.key();
@@ -1453,8 +1526,10 @@ impl App {
             self.dock.reveal = if open { 0 } else { REVEAL_FRAMES };
             match entry {
                 Entry::Series(row) => self.dock_series_toggle(&row.id),
-                Entry::PassiveGenerator(kind) => self.dock_passive_toggle(*kind),
+                Entry::Generator(kind) => self.dock_passive_toggle(*kind),
                 Entry::HeaderGenerator(kind) => self.dock_header_toggle(*kind),
+                Entry::ResistorNetworkGenerator => self.dock_resistor_network_toggle(),
+                Entry::BridgeGenerator => self.dock_bridge_toggle(),
                 Entry::Part(_) => {}
             }
         }
