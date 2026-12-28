@@ -1752,6 +1752,7 @@ mod tests {
         )?;
         let zone = s.project.board.zones.last().ok_or_else(missing)?.clone();
         let before = pcbcraft_doc::zone_fill(&s.project, &zone).map_err(Error::Invalid)?;
+        let was = at;
         run(&mut s, "object.nudge", json!({"id":J1,"dx":4.0,"dy":0.0}))?;
         let after = pcbcraft_doc::zone_fill(&s.project, &zone).map_err(Error::Invalid)?;
         let here = pad(&s, J1, "2")?;
@@ -1760,7 +1761,11 @@ mod tests {
             "pour still reaches the pad at its new place"
         );
         assert!(
-            (before.area() - after.area()).abs() > 1e-6,
+            was.distance(here) > JOIN,
+            "the pad actually moved for this check"
+        );
+        assert_ne!(
+            before.pieces, after.pieces,
             "moving the pad changes the poured shape"
         );
         Ok(())
