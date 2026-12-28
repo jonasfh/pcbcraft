@@ -4285,6 +4285,7 @@
   "import.choose": "Choose file…",
   "import.choose.tip": "Pick the file to bring in. Accepts {types}.",
   "import.choose_first": "Choose a file first.",
+  "import.pick_after_close": "The Import window closed before the file arrived, so it was not read.",
   "import.done": "Imported {name}.",
   "import.drop_hint": "You can also drop a file on this window.",
   "import.file": "File",

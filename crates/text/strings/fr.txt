@@ -5,6 +5,7 @@ chooser.title.import = Choisir un fichier à importer
 import.choose = Choisir un fichier…
 import.choose.tip = Choisissez le fichier à importer. Accepte {types}.
 import.choose_first = Choisissez d'abord un fichier.
+import.pick_after_close = La fenêtre d'importation s'est fermée avant l'arrivée du fichier, qui n'a pas été lu.
 import.done = {name} a été importé.
 import.drop_hint = Vous pouvez aussi déposer un fichier sur cette fenêtre.
 import.file = Fichier

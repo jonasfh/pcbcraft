@@ -330,6 +330,9 @@ impl App {
         d.path = path;
         d.picked = None;
         d.error.clear();
+        if let Ok(mut inbox) = d.drop_inbox.lock() {
+            inbox.clear();
+        }
     }
 
     /// True while the Import window is on screen.

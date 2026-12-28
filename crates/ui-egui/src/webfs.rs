@@ -156,13 +156,11 @@ impl App {
         }
         if let Some((name, bytes)) = self.host.pick_open() {
             self.webfs.until = None;
-            // An open Import window takes every file, picked or dropped on the page.
-            if self.import_window_open() {
-                self.webfs.purpose = Purpose::Design;
-                self.import_take(name, bytes);
-                return;
-            }
+            let import_open = self.import_window_open();
             match std::mem::take(&mut self.webfs.purpose) {
+                Purpose::Import if import_open => self.import_take(name, bytes),
+                Purpose::Import => self.message = t!("import.pick_after_close"),
+                Purpose::Design if import_open => self.import_take(name, bytes),
                 Purpose::Design => self.webfs_open_bytes(&name, &bytes, ctx),
                 Purpose::Library => self.library_load_text(&name, &bytes),
                 Purpose::Baseline => self.webfs_compare_bytes(&name, &bytes),
@@ -170,8 +168,6 @@ impl App {
                     Ok(text) => self.preview_profile(json!({ "text": text })),
                     Err(_) => self.message = t!("import.not_text", name = name),
                 },
-                // The window was closed before the file arrived.
-                Purpose::Import => {}
             }
         } else if self.webfs.until.is_some() && self.host.take_open_cancelled() {
             self.webfs_clear_pick_wait();
