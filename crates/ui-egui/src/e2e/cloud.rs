@@ -5,6 +5,7 @@ use super::support::{TallScope, frame, on_screen, tap_named_holding, type_into};
 use crate::cloud::{
     Account, CloudBackend, Event, Fault, Job, Post, open_entry, save, start, status,
 };
+use crate::files_home::Command;
 use craft_cloud::{Capability, Entry, EntryKind, Share, ShareTarget};
 use craft_ui::share::{Answer, Replier, Request, ShareBackend};
 use pcbcraft_io::save_bytes;
@@ -409,6 +410,49 @@ fn a_read_only_shared_design_saves_as_a_copy() -> Result<(), String> {
     app.tool_call("new_design", serde_json::json!({}));
     if craft_ui::cloud::origin(&app).is_some() {
         return Err("a new design must not keep the old cloud entry".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_read_only_share_on_close_offers_save_as_a_copy() -> Result<(), String> {
+    let (mut app, ctx, _share, cloud) = app_with_cloud()?;
+    let theirs = entry("/shared/team.pcbcraft", false, Some("Owner"));
+    open_entry(&mut app, theirs, None);
+    pumped(&mut app, &ctx);
+    if app.saved_revision != Some(app.revision) {
+        return Err("the open share should start saved".into());
+    }
+    if app.revision == 0 {
+        return Err("the sample project should have a nonzero revision".into());
+    }
+    app.saved_revision = Some(app.revision - 1);
+    app.files_run(Command::Close);
+    pumped(&mut app, &ctx);
+    tap_named_holding(&ctx, &mut app, "Save and close", egui::Modifiers::NONE)?;
+    for _ in 0..8 {
+        pumped(&mut app, &ctx);
+    }
+    if !app.cloud_save_window {
+        return Err(format!(
+            "Close should offer save as a copy on a read-only share: {}",
+            app.message
+        ));
+    }
+    if app.home_open {
+        return Err("Close must not discard or save locally without a copy".into());
+    }
+    let jobs = cloud
+        .jobs
+        .lock()
+        .map_err(|_| "cloud job log unavailable".to_string())?;
+    if jobs.iter().any(|job| {
+        matches!(
+            job,
+            Job::Write { entry, .. } if entry.path.contains("/shared/team")
+        )
+    }) {
+        return Err("Close must not write the read-only share path in place".into());
     }
     Ok(())
 }

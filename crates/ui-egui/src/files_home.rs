@@ -297,6 +297,22 @@ impl App {
         }
     }
 
+    /// Save using the same rules as `save_or_ask`, then report whether the project may close.
+    fn save_before_close(&mut self) -> bool {
+        if self.read_only_share_needs_copy() {
+            return false;
+        }
+        if self.project_never_saved() {
+            self.open_dialog(file_dialogs::Mode::SaveAs, None, None, vec![]);
+            return false;
+        }
+        if self.webfs_save() {
+            return self.saved_revision == Some(self.revision);
+        }
+        let path = self.path.clone();
+        self.tool_call("save", json!({"path": path}))
+    }
+
     /// Keys that work on every tab: Open, Save, Save as.
     ///
     /// # Rules
@@ -1011,13 +1027,8 @@ impl App {
             )
             .clicked()
             {
-                if self.project_never_saved() {
-                    self.open_dialog(file_dialogs::Mode::SaveAs, None, None, vec![]);
-                } else {
-                    let path = self.path.clone();
-                    if self.tool_call("save", json!({"path": path})) {
-                        self.files_close_now();
-                    }
+                if self.save_before_close() {
+                    self.files_close_now();
                 }
             }
             if button::secondary_button(
