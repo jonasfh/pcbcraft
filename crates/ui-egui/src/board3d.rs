@@ -185,79 +185,31 @@ impl BenchBasis {
     }
 }
 
-fn bench_look_ss(ss: usize) -> raster::Look {
-    raster::Look {
-        gold: false,
-        selected: None,
-        ss,
-        mask: raster::MASK_SRGB,
-        silk: raster::SILK_SRGB,
-    }
+/// Headless render entry for performance tests: the resting picture.
+pub fn bench_render(mesh: &BoardMesh, basis: &BenchBasis, w: usize, h: usize) -> egui::ColorImage {
+    bench_render_supersample(mesh, basis, w, h, 2)
 }
 
-fn bench_band_threads_cap(band_threads: usize) -> Option<usize> {
-    if band_threads > 0 {
-        Some(band_threads)
-    } else {
-        None
-    }
-}
-
-/// Headless render entry for performance tests.
-///
-/// `band_threads` fixes native worker count for depth bands and row shading; zero uses rayon defaults.
-pub fn bench_render(
-    mesh: &BoardMesh,
-    basis: &BenchBasis,
-    w: usize,
-    h: usize,
-    band_threads: usize,
-) -> egui::ColorImage {
-    bench_render_supersample(mesh, basis, w, h, band_threads, 2)
-}
-
-/// Headless render for benchmarks; `ss` is 1 while the camera moves and 2 at rest.
+/// Headless render at `ss` samples per axis; 1 while the camera moves, 2 at rest.
 pub fn bench_render_supersample(
     mesh: &BoardMesh,
     basis: &BenchBasis,
     w: usize,
     h: usize,
-    band_threads: usize,
     ss: usize,
 ) -> egui::ColorImage {
-    raster::render(
-        mesh,
-        basis.inner(),
-        w,
-        h,
-        &bench_look_ss(ss),
-        bench_band_threads_cap(band_threads),
-    )
-}
-
-/// Records depth-band parallelism for one bench render; tests only.
-#[cfg(test)]
-fn bench_render_with_probe(
-    mesh: &BoardMesh,
-    basis: &BenchBasis,
-    w: usize,
-    h: usize,
-    band_threads: usize,
-    probe: raster::ParallelRenderProbeSlot,
-) -> egui::ColorImage {
-    raster::render_probed(
-        mesh,
-        basis.inner(),
-        w,
-        h,
-        &bench_look_ss(2),
-        bench_band_threads_cap(band_threads),
-        probe,
-    )
+    let look = raster::Look {
+        gold: false,
+        selected: None,
+        ss,
+        mask: raster::MASK_SRGB,
+        silk: raster::SILK_SRGB,
+    };
+    raster::render(mesh, basis.inner(), w, h, &look)
 }
 
 impl View3d {
-    pub(crate) fn basis(&self) -> Basis {
+    fn basis(&self) -> Basis {
         let (cp, sp) = (self.pitch.cos(), self.pitch.sin());
         let dir = [cp * self.yaw.cos(), cp * self.yaw.sin(), sp];
         let at = flip(self.target);
@@ -359,29 +311,19 @@ impl View3d {
         }
         best
     }
-    /// The picture at one sample per pixel, for tests that read colours from the open project.
+    /// The picture the view would rest on at this size, for tests that read colours.
     #[cfg(test)]
-    pub(crate) fn still_picture(
-        &self,
-        project: &Project,
-        w: usize,
-        h: usize,
-    ) -> Option<egui::ColorImage> {
+    pub(crate) fn still_picture(&self, w: usize, h: usize) -> Option<egui::ColorImage> {
         let (_, mesh) = self.mesh.as_ref()?;
-        Some(tab_picture_raster(
-            mesh,
-            &self.basis(),
-            w,
-            h,
-            &TabPictureFrame {
-                project,
-                selected: None,
-                ss: 1,
-            },
-            None,
-        ))
+        let look = raster::Look {
+            gold: true,
+            selected: None,
+            ss: 1,
+            mask: raster::MASK_SRGB,
+            silk: raster::SILK_SRGB,
+        };
+        Some(raster::render(mesh, &self.basis(), w, h, &look))
     }
-
     /// Why the mesh could not be built, if it could not.
     pub(crate) fn build_error(&self) -> Option<String> {
         self.error.clone()
@@ -617,162 +559,6 @@ fn project_colour(project: &Project, key: &str, default: [u8; 3]) -> [u8; 3] {
 /// Largest side of the rendered picture in pixels; 2048 is the smallest texture limit in use.
 const MAX_PICTURE_SIDE: usize = 2048;
 
-/// Process environment variable that caps native 3D raster worker threads.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) const PCBCRAFT_3D_THREADS_ENV: &str = "PCBCRAFT_3D_THREADS";
-
-/// Parses the optional `PCBCRAFT_3D_THREADS` cap for native picture renders.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn picture_band_threads_from_env(raw: Option<&str>) -> Option<usize> {
-    let raw = raw?;
-    let n = raw.parse::<usize>().ok()?;
-    let n = n.max(1);
-    let avail = std::thread::available_parallelism()
-        .map(|p| p.get())
-        .unwrap_or(1);
-    Some(n.min(avail))
-}
-
-#[cfg(test)]
-thread_local! {
-    static PICTURE_BAND_THREADS_ENV_OVERRIDE: std::cell::RefCell<Option<Option<String>>> =
-        const { std::cell::RefCell::new(None) };
-    static TAB_PICTURE_RENDER_PROBE: std::cell::RefCell<Option<raster::ParallelRenderProbeSlot>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-/// While this guard lives, [`read_pcbcraft_3d_threads_env`] returns the scripted value.
-#[cfg(test)]
-struct PictureBandThreadsEnvOverride;
-
-#[cfg(test)]
-impl PictureBandThreadsEnvOverride {
-    fn enter(raw: Option<&str>) -> Self {
-        PICTURE_BAND_THREADS_ENV_OVERRIDE.with(|o| {
-            *o.borrow_mut() = Some(raw.map(|s| s.to_string()));
-        });
-        Self
-    }
-
-    fn unset() -> Self {
-        PICTURE_BAND_THREADS_ENV_OVERRIDE.with(|o| *o.borrow_mut() = Some(None));
-        Self
-    }
-}
-
-#[cfg(test)]
-impl Drop for PictureBandThreadsEnvOverride {
-    fn drop(&mut self) {
-        PICTURE_BAND_THREADS_ENV_OVERRIDE.with(|o| *o.borrow_mut() = None);
-    }
-}
-
-/// While this guard lives, [`tab_picture_raster`] records parallelism hooks on the probe.
-#[cfg(test)]
-struct TabPictureRenderProbeGuard;
-
-#[cfg(test)]
-impl TabPictureRenderProbeGuard {
-    fn enter(probe: raster::ParallelRenderProbeSlot) -> Self {
-        TAB_PICTURE_RENDER_PROBE.with(|p| *p.borrow_mut() = Some(probe));
-        Self
-    }
-}
-
-#[cfg(test)]
-impl Drop for TabPictureRenderProbeGuard {
-    fn drop(&mut self) {
-        TAB_PICTURE_RENDER_PROBE.with(|p| *p.borrow_mut() = None);
-    }
-}
-
-/// Reads `PCBCRAFT_3D_THREADS` from the process environment on native targets.
-#[cfg(not(target_arch = "wasm32"))]
-fn read_pcbcraft_3d_threads_env() -> Option<String> {
-    #[cfg(test)]
-    if let Some(scripted) = PICTURE_BAND_THREADS_ENV_OVERRIDE.with(|o| o.borrow().clone()) {
-        return scripted;
-    }
-    std::env::var(PCBCRAFT_3D_THREADS_ENV).ok()
-}
-
-/// Optional worker cap from an environment lookup for live 3D pictures.
-#[cfg(not(target_arch = "wasm32"))]
-fn picture_band_threads_with_env(read: impl FnOnce() -> Option<String>) -> Option<usize> {
-    picture_band_threads_from_env(read().as_deref())
-}
-
-/// Optional worker cap from the environment for live 3D pictures.
-fn picture_band_threads() -> Option<usize> {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        picture_band_threads_with_env(read_pcbcraft_3d_threads_env)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        None
-    }
-}
-
-/// Colours and selection passed into one tab picture redraw.
-struct TabPictureFrame<'a> {
-    project: &'a Project,
-    selected: Option<pcbcraft_doc::Id>,
-    ss: usize,
-}
-
-fn tab_picture_look(frame: &TabPictureFrame<'_>) -> raster::Look {
-    let (gold, mask, silk) = project_picture_colours(frame.project);
-    raster::Look {
-        gold,
-        selected: frame.selected,
-        ss: frame.ss,
-        mask,
-        silk,
-    }
-}
-
-/// Gold plating plus mask and silk colours used in the tab picture cache key.
-fn project_picture_colours(project: &Project) -> (bool, [u8; 3], [u8; 3]) {
-    let gold = {
-        let f = project.board.finish.to_ascii_uppercase();
-        f.contains("ENIG") || f.contains("GOLD")
-    };
-    (
-        gold,
-        project_colour(project, "mask_colour", raster::MASK_SRGB),
-        project_colour(project, "silk_colour", raster::SILK_SRGB),
-    )
-}
-
-/// Software render for one tab picture frame with an explicit worker cap.
-fn tab_picture_raster(
-    mesh: &BoardMesh,
-    basis: &Basis,
-    w: usize,
-    h: usize,
-    frame: &TabPictureFrame<'_>,
-    band_threads: Option<usize>,
-) -> egui::ColorImage {
-    let look = tab_picture_look(frame);
-    #[cfg(all(test, not(target_arch = "wasm32")))]
-    if let Some(probe) = TAB_PICTURE_RENDER_PROBE.with(|p| p.borrow().clone()) {
-        return raster::render_probed(mesh, basis, w, h, &look, band_threads, probe);
-    }
-    raster::render(mesh, basis, w, h, &look, band_threads)
-}
-
-/// Raster step shared with [`picture`]; always uses [`picture_band_threads`].
-fn picture_render_tab(
-    mesh: &BoardMesh,
-    basis: &Basis,
-    w: usize,
-    h: usize,
-    frame: &TabPictureFrame<'_>,
-) -> egui::ColorImage {
-    tab_picture_raster(mesh, basis, w, h, frame, picture_band_threads())
-}
-
 /// Render the mesh for the current camera, reusing the last picture while
 /// nothing it depends on has changed.
 ///
@@ -801,7 +587,12 @@ fn picture(
     if size[0] < 8 || size[1] < 8 {
         return None;
     }
-    let (gold, mask, silk) = project_picture_colours(env.project);
+    let gold = {
+        let f = env.project.board.finish.to_ascii_uppercase();
+        f.contains("ENIG") || f.contains("GOLD")
+    };
+    let mask = project_colour(env.project, "mask_colour", raster::MASK_SRGB);
+    let silk = project_colour(env.project, "silk_colour", raster::SILK_SRGB);
     let key = FrameKey {
         revision,
         model_gen: view.model_gen,
@@ -827,15 +618,17 @@ fn picture(
         return Some(tex.id());
     }
     let (_, mesh) = view.mesh.as_ref()?;
-    let image = picture_render_tab(
+    let image = raster::render(
         mesh,
         &view.basis(),
         size[0],
         size[1],
-        &TabPictureFrame {
-            project: env.project,
+        &raster::Look {
+            gold,
             selected: env.selected,
             ss: key.ss,
+            mask,
+            silk,
         },
     );
     let tex = match view.frame.take() {
@@ -1142,201 +935,11 @@ mod tests {
             let mut best = f64::MAX;
             for _ in 0..12 {
                 let t = pcbcraft_clock::instant_now();
-                std::hint::black_box(raster::render(mesh, &basis, w, h, &look, None));
+                std::hint::black_box(raster::render(mesh, &basis, w, h, &look));
                 best = best.min(t.elapsed().as_secs_f64() * 1000.0);
             }
             println!("frame {name}: {best:.1} ms (best of 12)");
         }
         Ok(())
-    }
-
-    #[test]
-    #[cfg(not(target_arch = "wasm32"))]
-    fn bench_render_honours_the_worker_cap() -> Result<(), String> {
-        let mesh = pcbcraft_io::board_mesh(&Project::default(), MeshLayers::default())?;
-        let basis = BenchBasis::isometric([30.0, 20.0, 0.0], 280.0);
-        let serial_probe = raster::ParallelRenderProbeSlot::for_cap(1);
-        let _ = super::bench_render_with_probe(&mesh, &basis, 200, 150, 1, serial_probe.clone());
-        let serial_snap = serial_probe.snapshot()?;
-        assert_eq!(
-            serial_snap.depth_bands, 1,
-            "bench_render must keep depth on one band when the cap is one"
-        );
-        let _ = super::bench_render(&mesh, &basis, 200, 150, 1);
-        assert_eq!(
-            raster::test_last_band_threads(),
-            Some(Some(1)),
-            "bench_render must forward a single worker cap"
-        );
-        let parallel_probe = raster::ParallelRenderProbeSlot::for_cap(4);
-        let _ = super::bench_render_with_probe(&mesh, &basis, 200, 150, 4, parallel_probe.clone());
-        let parallel_snap = parallel_probe.snapshot()?;
-        assert!(
-            parallel_snap.depth_bands > 1,
-            "bench_render must shard depth when the cap is four"
-        );
-        let _ = super::bench_render(&mesh, &basis, 200, 150, 4);
-        assert_eq!(
-            raster::test_last_band_threads(),
-            Some(Some(4)),
-            "bench_render must forward a four worker cap"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn picture_band_threads_from_env_ignores_invalid_values() {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            assert_eq!(super::picture_band_threads_from_env(None), None);
-            let avail = std::thread::available_parallelism()
-                .map(|p| p.get())
-                .unwrap_or(1);
-            assert_eq!(
-                super::picture_band_threads_from_env(Some("4")),
-                Some(4.min(avail))
-            );
-            assert_eq!(
-                super::picture_band_threads_from_env(Some("0")),
-                Some(1),
-                "zero is treated as one worker, which keeps depth on one band"
-            );
-            assert_eq!(
-                super::picture_band_threads_from_env(Some("not-a-number")),
-                None
-            );
-        }
-    }
-
-    #[test]
-    #[cfg(not(target_arch = "wasm32"))]
-    fn picture_band_threads_honours_the_env_lookup() {
-        let avail = std::thread::available_parallelism()
-            .map(|p| p.get())
-            .unwrap_or(1);
-        let want = 3usize.min(avail);
-        assert_eq!(
-            super::picture_band_threads_with_env(|| Some("3".into())),
-            Some(want)
-        );
-        assert_eq!(super::picture_band_threads_with_env(|| None), None);
-        let _env_guard = super::PictureBandThreadsEnvOverride::enter(Some("3"));
-        assert_eq!(
-            super::picture_band_threads(),
-            Some(want),
-            "picture_band_threads must read the same lookup as picture()"
-        );
-    }
-
-    #[test]
-    #[cfg(not(target_arch = "wasm32"))]
-    fn picture_forwards_the_env_thread_cap_into_the_rasteriser() -> Result<(), String> {
-        let avail = std::thread::available_parallelism()
-            .map(|p| p.get())
-            .unwrap_or(1);
-        let cap = 3usize.min(avail);
-        let cap_env = cap.to_string();
-        let _env_guard = super::PictureBandThreadsEnvOverride::enter(Some(&cap_env));
-        let project = Project::default();
-        let mesh = pcbcraft_io::board_mesh(&project, MeshLayers::default())?;
-        let mut view = View3d {
-            mesh: Some((1, mesh)),
-            ..View3d::default()
-        };
-        let env = super::Env {
-            project: &project,
-            revision: 1,
-            selected: None,
-            bg: Color32::BLACK,
-            muted: Color32::GRAY,
-            design_dir: None,
-            message: None,
-        };
-        let ctx = egui::Context::default();
-        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(200.0, 150.0));
-        let probe = raster::ParallelRenderProbeSlot::probe_only();
-        let _probe_guard = super::TabPictureRenderProbeGuard::enter(probe.clone());
-        let _tex = super::picture(&mut view, &ctx, rect, &env, false).ok_or("no picture")?;
-        assert_eq!(
-            raster::test_last_band_threads(),
-            Some(Some(cap)),
-            "picture() must forward PCBCRAFT_3D_THREADS into raster::render"
-        );
-        let snap = probe.snapshot()?;
-        if cap >= 2 {
-            assert!(
-                snap.capped_pool_stages > 0,
-                "a multi-worker env cap must install a dedicated rayon pool"
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
-    #[cfg(not(target_arch = "wasm32"))]
-    fn tab_picture_overlaps_with_the_same_path_as_picture() -> Result<(), String> {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(4)
-            .build()
-            .map_err(|e| e.to_string())?;
-        pool.install(|| -> Result<(), String> {
-            let workers = rayon::current_num_threads();
-            if workers <= 1 {
-                return Err("the custom pool should expose more than one worker".into());
-            }
-            let w = 200usize;
-            let h = 150usize;
-            let (sh, sw) = (h * 2, w * 2);
-            let _env_guard = super::PictureBandThreadsEnvOverride::unset();
-            let band_threads = super::picture_band_threads();
-            let expected_bands = raster::depth_band_count(sh, sw, band_threads);
-            let probe = raster::ParallelRenderProbeSlot::probe_only();
-            let _probe_guard = super::TabPictureRenderProbeGuard::enter(probe.clone());
-            let project = Project::default();
-            let mesh = pcbcraft_io::board_mesh(&project, MeshLayers::default())?;
-            let mut view = View3d {
-                mesh: Some((1, mesh)),
-                ..View3d::default()
-            };
-            let env = super::Env {
-                project: &project,
-                revision: 1,
-                selected: None,
-                bg: Color32::BLACK,
-                muted: Color32::GRAY,
-                design_dir: None,
-                message: None,
-            };
-            let ctx = egui::Context::default();
-            let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
-            let _tex = super::picture(&mut view, &ctx, rect, &env, false).ok_or("no picture")?;
-            assert_eq!(
-                raster::test_last_band_threads(),
-                Some(band_threads),
-                "picture() must forward the live worker cap into raster::render"
-            );
-            let snap = probe.snapshot()?;
-            assert!(
-                expected_bands > 1,
-                "picture() must split this resting framebuffer into depth bands"
-            );
-            assert_eq!(
-                snap.depth_bands, expected_bands,
-                "every depth band must run once on the active global pool"
-            );
-            assert!(
-                raster::ParallelRenderProbe::workers_match_cap(&snap.depth_pool_sizes, workers),
-                "each depth band must run on the same pool picture() uses by default"
-            );
-            assert_eq!(
-                snap.capped_pool_stages, 0,
-                "picture() must not install a separate capped pool when the env cap is unset"
-            );
-            assert_eq!(
-                snap.shade_rows, h,
-                "row shading must touch every output row on the resting picture path"
-            );
-            Ok(())
-        })
     }
 }

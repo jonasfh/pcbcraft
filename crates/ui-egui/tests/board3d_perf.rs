@@ -5,7 +5,8 @@ use pcbcraft_io::{MeshLayers, bench_project_600_parts, board_mesh};
 const BASELINE_MS: u64 = 9000;
 const REGRESSION_RATIO: f64 = 1.30;
 
-fn six_hundred_part_mesh() -> Result<pcbcraft_io::BoardMesh, String> {
+#[test]
+fn six_hundred_parts_render_stays_within_the_baseline() -> Result<(), String> {
     let project = bench_project_600_parts();
     let mesh = board_mesh(&project, MeshLayers::default())?;
     let bodies = mesh
@@ -16,76 +17,21 @@ fn six_hundred_part_mesh() -> Result<pcbcraft_io::BoardMesh, String> {
     if bodies < 600 {
         return Err(format!("expected 600 bodies, got {bodies}"));
     }
-    Ok(mesh)
-}
-
-fn assert_render_within_baseline(
-    mesh: &pcbcraft_io::BoardMesh,
-    basis: &pcbcraft_ui_egui::board3d::BenchBasis,
-    band_threads: usize,
-    ss: usize,
-    label: &str,
-) -> Result<u64, String> {
-    let start = pcbcraft_clock::instant_now();
-    let _ = pcbcraft_ui_egui::board3d::bench_render_supersample(
-        mesh,
-        basis,
-        800,
-        600,
-        band_threads,
-        ss,
-    );
-    let elapsed = start.elapsed().as_millis() as u64;
-    let limit = regression_limit_ms();
-    println!("{label}: {elapsed} ms (regression gate {limit} ms)");
-    if elapsed > limit {
-        return Err(format!(
-            "{label} took {elapsed} ms, above the {limit} ms gate (baseline {BASELINE_MS} ms + 30%)"
-        ));
-    }
-    Ok(elapsed)
-}
-
-#[test]
-fn six_hundred_parts_render_stays_within_the_baseline() -> Result<(), String> {
-    let mesh = six_hundred_part_mesh()?;
     let basis = bench_camera();
-    assert_render_within_baseline(
-        &mesh,
-        &basis,
-        1,
-        2,
-        "single-threaded resting 3D render (ss 2)",
-    )?;
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        assert_render_within_baseline(
-            &mesh,
-            &basis,
-            0,
-            2,
-            "default-thread resting 3D render (ss 2)",
-        )?;
-        assert_render_within_baseline(
-            &mesh,
-            &basis,
-            1,
-            1,
-            "single-threaded moving 3D render (ss 1)",
-        )?;
-        assert_render_within_baseline(
-            &mesh,
-            &basis,
-            0,
-            1,
-            "default-thread moving 3D render (ss 1)",
-        )?;
+    let limit = ((BASELINE_MS as f64) * REGRESSION_RATIO).ceil() as u64;
+    // One sample per pixel while the camera moves, two when it rests.
+    for (label, ss) in [("resting", 2), ("moving", 1)] {
+        let start = pcbcraft_clock::instant_now();
+        let _ = pcbcraft_ui_egui::board3d::bench_render_supersample(&mesh, &basis, 800, 600, ss);
+        let elapsed = start.elapsed().as_millis() as u64;
+        println!("{label} 3D render: {elapsed} ms (gate {limit} ms)");
+        if elapsed > limit {
+            return Err(format!(
+                "{label} 3D render took {elapsed} ms, above the {limit} ms gate (baseline {BASELINE_MS} ms + 30%)"
+            ));
+        }
     }
     Ok(())
-}
-
-fn regression_limit_ms() -> u64 {
-    ((BASELINE_MS as f64) * REGRESSION_RATIO).ceil() as u64
 }
 
 fn bench_camera() -> pcbcraft_ui_egui::board3d::BenchBasis {
