@@ -516,8 +516,10 @@ impl State {
                         )
                         .sense(egui::Sense::click()),
                     );
-                    link.on_hover_text(t!("library.datasheet_reader.source.tip"));
-                    if link.clicked() {
+                    if link
+                        .on_hover_text(t!("library.datasheet_reader.source.tip"))
+                        .clicked()
+                    {
                         ui.ctx()
                             .open_url(egui::OpenUrl::new_tab(self.source.clone()));
                     }
@@ -541,8 +543,10 @@ impl State {
                     )
                     .sense(egui::Sense::click()),
                 );
-                link.on_hover_text(t!("library.datasheet_reader.link_out.tip"));
-                if link.clicked() {
+                if link
+                    .on_hover_text(t!("library.datasheet_reader.link_out.tip"))
+                    .clicked()
+                {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(url.clone()));
                 }
             });
