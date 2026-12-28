@@ -626,11 +626,12 @@ impl App {
                     })
             })
             .flatten();
+        let toggle_right = viewport_3d.map(|v| v.right()).unwrap_or(rect.right());
         let toggle_w = last_size
             .map(|s| s.x)
             .unwrap_or(if view_3d { 160.0 } else { 280.0 });
         let stack_toggles_below_presets = angle_rect.is_some_and(|angle| {
-            let toggle_left = rect.right() - inset - toggle_w;
+            let toggle_left = toggle_right - inset - toggle_w;
             angle.right() > toggle_left + 1.0
         });
         let stack_key = egui::Id::new("layout-view-toggles-stacked");
@@ -642,11 +643,11 @@ impl App {
         let toggle_top = viewport_3d.map(|v| v.top()).unwrap_or(rect.top());
         let toggle_pos = if let Some(angle) = angle_rect.filter(|_| stack_toggles_below_presets) {
             egui::pos2(
-                rect.right() - inset,
+                toggle_right - inset,
                 angle.bottom() + crate::theme::SPACE[1],
             )
         } else {
-            egui::pos2(rect.right() - inset, toggle_top + inset)
+            egui::pos2(toggle_right - inset, toggle_top + inset)
         };
         let shown = egui::Area::new(toggles)
             .pivot(egui::Align2::RIGHT_TOP)
