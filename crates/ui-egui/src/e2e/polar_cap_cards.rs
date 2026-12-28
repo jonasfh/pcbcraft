@@ -52,15 +52,14 @@ fn a_newcomer_makes_a_ten_microfarad_electrolytic_from_its_card_and_places_it() 
     press(&ctx, &mut app, "Button 1 uF")?;
     press(&ctx, &mut app, "Button 10 uF")?;
     let made = generate_electrolytic(10e-6, "16 V", "P2.5", "positive_pad_1")?;
+    let value_label = app.dock.polar_cap.value_label();
     assert!(
         paints_text_tall(
             &ctx,
             &mut app,
             &format!(
                 "Makes {}, {}, {}",
-                made.generic_name,
-                app.dock.polar_cap.value_label(),
-                made.voltage_rating
+                made.generic_name, value_label, made.voltage_rating
             )
         )?,
         "the form shows the generic name, value and voltage"
@@ -82,15 +81,14 @@ fn a_newcomer_makes_a_chip_tantalum_from_its_card_and_places_it() -> Result<(), 
     open_card(&ctx, &mut app, "Tantalum capacitor generator")?;
     press(&ctx, &mut app, "Button 2.2 uF")?;
     let made = generate_tantalum(2.2e-6, "16 V", "B", "positive_pad_1")?;
+    let value_label = app.dock.polar_cap.value_label();
     assert!(
         paints_text_tall(
             &ctx,
             &mut app,
             &format!(
                 "Makes {}, {}, {}",
-                made.generic_name,
-                app.dock.polar_cap.value_label(),
-                made.voltage_rating
+                made.generic_name, value_label, made.voltage_rating
             )
         )?,
         "the form shows the generic name, value and voltage"
