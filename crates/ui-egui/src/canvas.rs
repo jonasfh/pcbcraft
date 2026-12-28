@@ -3410,7 +3410,6 @@ impl App {
             && plan.reference.is_none()
         {
             let on_bottom = f.board_side() != Layer::Front;
-            let mount = crate::stack_view::mount_copper(copper_count, f.board_side());
             let silk_fade = stack.silk_alpha(on_bottom) * self.silk_view_alpha(on_bottom);
             let lit = self.lit_alpha(self.mount_layer(f));
             let boxes = Self::footprint_boxes(f, rect, camera);

@@ -310,11 +310,11 @@ fn courtyard_reference_slots(draft: &PartLabelDraft) -> Vec<LabelSlot> {
         },
         LabelSlot {
             at: Pos2::new(body.left() - side_gap, cy),
-            align: Align2::CENTER_RIGHT,
+            align: Align2::RIGHT_CENTER,
         },
         LabelSlot {
             at: Pos2::new(body.right() + side_gap, cy),
-            align: Align2::CENTER_LEFT,
+            align: Align2::LEFT_CENTER,
         },
     ]
 }
@@ -1595,7 +1595,7 @@ mod tests {
         })?;
         assert_eq!(
             reference.align,
-            Align2::CENTER_RIGHT,
+            Align2::RIGHT_CENTER,
             "only the courtyard left should stay clear"
         );
         assert!(

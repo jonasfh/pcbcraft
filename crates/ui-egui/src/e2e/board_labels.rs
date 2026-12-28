@@ -2,6 +2,8 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/e2e/support.rs
+use egui::Pos2;
+
 use super::super::*;
 use super::support::*;
 
