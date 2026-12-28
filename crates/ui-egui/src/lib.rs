@@ -8920,6 +8920,8 @@ impl App {
         #[cfg(test)]
         self.icon_rects.clear();
         self.refresh();
+        // Folder linking finishes on a worker thread; poll every frame so the table
+        // updates when Preferences closes before `library_sources_poll` runs again.
         self.library.poll();
         self.adopt_legacy_selection();
         self.tour_tick();
