@@ -80,6 +80,7 @@ pub use dry_run::{ChangeSummary, DryRun};
 pub use legalize::{MAX_PASSES, Plan, plan_moves};
 use pcbcraft_doc::*;
 use pcbcraft_geom::{Point, positive, segment_distance};
+pub use pin_map::{PinDetail, PinDetailRow, PinRowState, pin_map_detail, pin_row_state};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, VecDeque};
@@ -2579,6 +2580,17 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
+            "pinmap.assignment.relocate",
+            "Move one firmware pin assignment onto a free alternate pin that supports the same function",
+            schema(
+                json!({
+                    "pin":{"type":"string","minLength":1,"maxLength":32},
+                    "function":{"type":"string","minLength":1,"maxLength":64}
+                }),
+                &["pin", "function"],
+            ),
+        ),
+        (
             "bom.set_fields",
             "Define the extra bill-of-materials columns this project prints: each column names a component property and the header to show, falling back to the property key; at most 16 columns",
             schema(
@@ -2687,25 +2699,6 @@ pub fn commands() -> Vec<CommandSpec> {
                     "directory":{"type":"string","minLength":1,"maxLength":4096}
                 }),
                 &["profile_id"],
-            ),
-        ),
-        (
-            "laser_job.export",
-            "Export a galvo laser job as millimetre SVG or LaserCraft JSON using a laser_galvo profile",
-            schema(
-                json!({
-                    "side":{"type":"string","enum":["front","back"]},
-                    "profile_id":{"type":"string","minLength":1,"maxLength":64},
-                    "format":{"type":"string","enum":["svg","lcproj"]},
-                    "operations":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":6},
-                    "mirror_axis":{"type":"string","enum":["x","y"]},
-                    "margin_mm":{"type":"number"},
-                    "isolation_width_mm":{"type":"number"},
-                    "rubout":{"type":"boolean"},
-                    "stencil_reduction_pct":{"type":"number"},
-                    "path":{"type":"string","minLength":1,"maxLength":4096}
-                }),
-                &["side", "profile_id", "format", "operations"],
             ),
         ),
         (
@@ -5482,42 +5475,6 @@ struct LaserPackageParams {
     order: Vec<String>,
     #[serde(default)]
     directory: Option<String>,
-}
-/// Parameters of `export.laser_job`: export the board as a laser cutting job.
-///
-/// # Rules
-/// - The output path must be writable; the board must have a valid outline.
-///
-/// # Dependencies
-/// - crates/doc/src/lib.rs
-///
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LaserJobExportParams {
-    side: String,
-    profile_id: String,
-    format: String,
-    operations: Vec<String>,
-    #[serde(default = "laser_job_mirror_default")]
-    mirror_axis: String,
-    #[serde(default)]
-    margin_mm: f64,
-    #[serde(default = "laser_job_isolation_default")]
-    isolation_width_mm: f64,
-    #[serde(default)]
-    rubout: bool,
-    #[serde(default)]
-    stencil_reduction_pct: f64,
-    #[serde(default)]
-    path: Option<String>,
-}
-/// Default laser job mirror axis: y.
-fn laser_job_mirror_default() -> String {
-    "y".into()
-}
-/// Default laser job isolation width in mm.
-fn laser_job_isolation_default() -> f64 {
-    0.05
 }
 /// Parameters of `project.clear_meta`: remove one project metadata entry by key.
 ///
@@ -10158,7 +10115,6 @@ fn command_never_edits(command: &str) -> bool {
             | "gerber.files"
             | "netlist.export"
             | "components.table.export"
-            | "laser_job.export"
             | "laser_job.package"
     ) || machines::writes_folder_only(command)
         || collab::reads_the_design(command)
@@ -12567,6 +12523,7 @@ fn run_command(
         | "plugins.export"
         | "pinmap.export"
         | "pinmap.check"
+        | "pinmap.assignment.relocate"
         | "board.layer_add"
         | "board.layer_rename"
         | "board.layer_kind_set"
@@ -12596,7 +12553,6 @@ fn run_command(
         | "datasheet.review"
         | "file.attach"
         | "file.remove"
-        | "laser_job.export"
         | "laser_job.package" => {
             run_command_part_18(config, p, next, command, params, record_revision, mutating)
         }
@@ -22400,6 +22356,9 @@ fn run_command_part_17(
         "plugins.export" => plugins::plugins_export(p, params).map_err(Error::Invalid),
         "pinmap.export" => pin_map::pin_map_export(p, params).map_err(Error::Invalid),
         "pinmap.check" => pin_map::pin_map_check(p, params).map_err(Error::Invalid),
+        "pinmap.assignment.relocate" => {
+            pin_map::pin_map_assignment_relocate(p, params).map_err(Error::Invalid)
+        }
         "board.layer_add" => {
             let a: LayerAddParams = parse(params)?;
             if a.name.trim().is_empty() || a.name.len() > 64 {
@@ -23102,65 +23061,6 @@ fn run_command_part_18(
                 result["files"] = json!(files);
             }
             Ok(result)
-        }
-        "laser_job.export" => {
-            let a: LaserJobExportParams = parse(params)?;
-            let settings = pcbcraft_doc::LaserJobSettings {
-                side: a.side.clone(),
-                operations: a.operations.clone(),
-                format: a.format.clone(),
-                mirror_axis: a.mirror_axis.clone(),
-                margin_mm: a.margin_mm,
-                isolation_width_mm: a.isolation_width_mm,
-                rubout: a.rubout,
-                stencil_reduction_pct: a.stencil_reduction_pct,
-                profile_id: a.profile_id.clone(),
-            };
-            if !settings.valid() {
-                return Err(Error::Invalid(
-                    "laser job settings are out of range or list unknown operations".into(),
-                ));
-            }
-            let side = match a.side.as_str() {
-                "front" => pcbcraft_doc::Layer::Front,
-                "back" => pcbcraft_doc::Layer::Back,
-                _ => {
-                    return Err(Error::Invalid(
-                        "laser job side must be front or back".into(),
-                    ));
-                }
-            };
-            let profile = pcbcraft_io::laser_galvo_profile_for_export(p, &a.profile_id)
-                .map_err(Error::Invalid)?;
-            let mirror = pcbcraft_io::MirrorAxis::parse(&a.mirror_axis).map_err(Error::Invalid)?;
-            let options = pcbcraft_io::LaserJobExportOptions {
-                side,
-                operations: a.operations.iter().cloned().collect(),
-                mirror_axis: mirror,
-                margin_mm: a.margin_mm,
-                isolation_width_mm: a.isolation_width_mm,
-                rubout: a.rubout,
-                stencil_reduction_pct: a.stencil_reduction_pct,
-            };
-            let text = match a.format.as_str() {
-                "svg" => pcbcraft_io::laser_job_svg(p, side, &profile, &options),
-                "lcproj" => pcbcraft_io::laser_job_lcproj(p, side, &profile, &options),
-                _ => {
-                    return Err(Error::Invalid(
-                        "laser job format must be svg or lcproj".into(),
-                    ));
-                }
-            }
-            .map_err(Error::Invalid)?;
-            if let Some(path) = a.path {
-                if path.is_empty() || path.len() > 4096 {
-                    return Err(Error::Invalid("laser job path is out of range".into()));
-                }
-                pcbcraft_io::atomic_write(std::path::Path::new(&path), text.as_bytes())
-                    .map_err(Error::Invalid)?;
-                return Ok(json!({"format": a.format, "path": path, "bytes": text.len()}));
-            }
-            Ok(json!({"format": a.format, "text": text}))
         }
         _ => Err(Error::Invalid(format!("unknown command: {command}"))),
     }
@@ -48173,14 +48073,8 @@ mod tests {
         s.execute("netlist.export", json!({}), None)?;
         s.execute("components.table.export", json!({}), None)?;
         s.execute(
-            "laser_job.export",
-            json!({
-                "side":"front",
-                "profile_id":"commarker-b6-mopa",
-                "format":"svg",
-                "operations":["isolation-cut"],
-                "margin_mm":1.0
-            }),
+            "laser_job.package",
+            json!({"profile_id":"commarker-b6-mopa"}),
             None,
         )?;
         assert_eq!(s.revision, revision);
@@ -48191,38 +48085,29 @@ mod tests {
         Ok(())
     }
 
+    /// The old single side export removed wanted copper, so it is gone and
+    /// the saved output job writes the package.
     #[test]
-    fn laser_job_refuses_board_larger_than_field_without_lens_option() -> Result<(), Error> {
+    fn the_only_laser_export_is_the_package() -> Result<(), Error> {
+        assert!(commands().iter().all(|c| c.id != "laser_job.export"));
         let mut s = Session::sample()?;
-        s.project.board.width = 160.0;
-        s.project.board.height = 160.0;
-        let mut profile = pcbcraft_io::commarker_b6_mopa_profile().map_err(Error::Invalid)?;
-        profile.fields.retain(|field| field.width_mm <= 150.0);
-        let (width, height) =
-            pcbcraft_io::laser_job_work_area_mm(&s.project, 1.0).map_err(Error::Invalid)?;
-        assert!(
-            pcbcraft_io::laser_job_validate_work_area(&profile, width, height).is_err(),
-            "160 mm board must not fit a 150 mm field"
+        let old = s.execute(
+            "laser_job.export",
+            json!({
+                "side":"front",
+                "profile_id":"commarker-b6-mopa",
+                "format":"svg",
+                "operations":["copper-rubout"],
+                "rubout":true
+            }),
+            None,
         );
-        let err = s
-            .execute(
-                "laser_job.export",
-                json!({
-                    "side":"front",
-                    "profile_id":"commarker-b6-mopa-150",
-                    "format":"svg",
-                    "operations":["isolation-cut"],
-                    "margin_mm":1.0
-                }),
-                None,
-            )
-            .err()
-            .ok_or_else(|| Error::Invalid("export must refuse an oversize board".into()))?;
-        let message = err.to_string();
-        assert!(
-            message.contains("work area") || message.contains("lens field"),
-            "oversize refusal must mention the field limit, not: {message}"
-        );
+        assert!(old.is_err(), "the old export still runs");
+        let mut skipped = Vec::new();
+        let files = render_kind(&s.project, "laser_job", None, None, &mut skipped, None)?;
+        let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+        assert!(names.contains(&"laser-job.lcproj"), "{names:?}");
+        assert!(names.iter().all(|n| !n.ends_with(".svg")), "{names:?}");
         Ok(())
     }
 
@@ -48238,36 +48123,6 @@ mod tests {
         )?;
         let via = s.project.board.vias.last().ok_or_else(missing)?;
         assert_eq!((via.diameter, via.drill), (1.8, 0.95));
-        Ok(())
-    }
-
-    #[test]
-    fn laser_job_accepts_board_when_profile_lists_300mm_lens() -> Result<(), Error> {
-        let mut s = Session::sample()?;
-        s.project.board.width = 160.0;
-        s.project.board.height = 160.0;
-        // Another lens is a setting the owner of the machine adds to their own copy.
-        s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
-        for m in &mut s.project.machine_profiles {
-            m.laser.lens_options_mm = vec![150.0, 300.0];
-        }
-        let profile = pcbcraft_io::laser_galvo_profile_for_export(&s.project, "commarker-b6-mopa")
-            .map_err(Error::Invalid)?;
-        let (width, height) =
-            pcbcraft_io::laser_job_work_area_mm(&s.project, 1.0).map_err(Error::Invalid)?;
-        pcbcraft_io::laser_job_validate_work_area(&profile, width, height)
-            .map_err(Error::Invalid)?;
-        s.execute(
-            "laser_job.export",
-            json!({
-                "side":"front",
-                "profile_id":"commarker-b6-mopa",
-                "format":"svg",
-                "operations":["isolation-cut"],
-                "margin_mm":1.0
-            }),
-            None,
-        )?;
         Ok(())
     }
 

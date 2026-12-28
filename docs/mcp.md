@@ -78,7 +78,7 @@ How the server measures against the specification, and the test list, are in
 1. `design.summary`: a short, bounded view of the design (counts, board, parts, nets, findings). Read it first.
 2. `inspect_design`: read current revision, stable IDs and capability limits when you need a full record.
 3. `list_commands`: inspect schemas and millimetre/degree units.
-4. `execute` or `batch`: supply `expected_revision` when coordinating concurrent edits. Preview and export commands that only read the design (for example `gerber.files` with no directory, `netlist.export`, `components.table.export`, `laser_job.export`, `laser_job.package`, and `bom.export`) do not change the revision or undo history.
+4. `execute` or `batch`: supply `expected_revision` when coordinating concurrent edits. Preview and export commands that only read the design (for example `gerber.files` with no directory, `netlist.export`, `components.table.export`, `laser_job.package`, and `bom.export`) do not change the revision or undo history.
 5. `checks`: inspect scope, findings and object IDs; initial checks are not full ERC/DRC.
 6. `screenshot`: obtain a PNG design preview of `schematic` or `pcb`.
 7. `save` / `export`: use server-host paths. WSL paths differ from Windows paths.
@@ -263,7 +263,7 @@ when the reading is inside the range (a reading on a bound passes), `fail` when 
 `unchecked` when the probe has no range or the solve could not run or did not reach its net, in
 which case the reason says why and no number is made up. A probe that fails raises the finding
 `probe_out_of_range`, a warning by default, naming the probe, the reading and the range; it is
-listed with the other findings in the findings panel, on the Checks page and in `checks`, a
+listed with the other findings in the Findings sheet and in `checks`, a
 severity set with `rules.severity` applies to it, `off` hides it, and no finding is raised while
 the solve cannot run. An assistant can set expectations from a datasheet or from the intent of a
 rail (for example 3.3 V within 5 percent on the supply of a part), place the probes, and read back

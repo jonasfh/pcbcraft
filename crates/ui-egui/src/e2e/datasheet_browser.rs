@@ -802,6 +802,39 @@ fn a_newcomer_loads_a_cached_datasheet_from_browser_storage() -> Result<(), Stri
         waits_for_text(&ctx, &mut app, "of 1")?,
         "a cached web datasheet should render page one in the library reader"
     );
+    assert_eq!(
+        app.datasheet.link_out_url(),
+        None,
+        "a cached document should show the source link instead of link-out"
+    );
+    let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let at = centre_of(&out, url, f32::MAX).ok_or("cached source URL should be visible")?;
+    let mut opened_new_tab = false;
+    for pressed in [true, false] {
+        let out = frame(
+            &ctx,
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(at),
+                egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            egui::Modifiers::NONE,
+        );
+        opened_new_tab |= out
+            .platform_output
+            .commands
+            .iter()
+            .any(|c| matches!(c, egui::OutputCommand::OpenUrl(u) if u.new_tab));
+    }
+    assert!(
+        opened_new_tab,
+        "the cached source URL should open in a new tab"
+    );
     clear_test_page_store();
     Ok(())
 }
