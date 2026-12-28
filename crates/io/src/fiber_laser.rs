@@ -1633,32 +1633,25 @@ mod tests {
         let (_, bottom_max) = layer_x_bounds(bottom_copper, "isolation-cut")?;
         let half = machine.laser.field_x_mm.ok_or("no field")? / 2.0;
         const BOARD_CENTRE_X: f64 = 10.0;
-        // Front pad at board x = 5. Bottom copper includes a back track to x = 8 and a
-        // via there (1.2 mm pad). Mirrored, the leftmost isolation x comes from that
-        // right-hand copper, not the track start at x = 3.
+        // Top leftmost copper is the pad at board x = 5. Bottom leftmost is the back
+        // track start at x = 3 (0.2 mm wide). Mirroring maps that left edge to the
+        // right side of the field, not the via at the track end.
         const EPS: f64 = 0.05;
         const PAD_RADIUS: f64 = 0.8;
-        const VIA_RADIUS: f64 = 0.6;
-        const BACK_TRACK_END_X: f64 = 8.0;
+        const BACK_TRACK_START_X: f64 = 3.0;
+        const TRACK_HALF_WIDTH: f64 = 0.1;
         let isolation = FiberLaserOptions::default().isolation_width_mm;
         let expect_top = half + (5.0 - PAD_RADIUS - isolation - BOARD_CENTRE_X);
-        let expect_bottom_max = half - (BACK_TRACK_END_X + VIA_RADIUS + isolation - BOARD_CENTRE_X);
+        let expect_bottom_max =
+            half - (BACK_TRACK_START_X - TRACK_HALF_WIDTH - isolation - BOARD_CENTRE_X);
         if (top_min - expect_top).abs() > EPS {
             return Err(format!(
                 "top isolation min x {top_min}, expected {expect_top}"
             ));
         }
-        // Mirroring swaps left and right in the field; the leftmost board feature
-        // appears at the right edge on the bottom page.
         if (bottom_max - expect_bottom_max).abs() > EPS {
             return Err(format!(
-                "bottom isolation max x {bottom_max}, expected mirrored {expect_bottom_max} (unmirrored min would be {expect_top})"
-            ));
-        }
-        if (top_min + bottom_max - 2.0 * half).abs() > EPS {
-            return Err(format!(
-                "top min x {top_min} and bottom max x {bottom_max} should add to {}",
-                2.0 * half
+                "bottom isolation max x {bottom_max}, expected mirrored {expect_bottom_max} (top min is {top_min})"
             ));
         }
         Ok(())
