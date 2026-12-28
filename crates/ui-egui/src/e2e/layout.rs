@@ -453,6 +453,33 @@ fn a_newcomer_reads_the_shortcuts_dialog_without_spills_at_320_points() -> Resul
     Ok(())
 }
 
+/// Appearance side-dock rows sit below the Look card; scroll there so spill checks see them.
+#[test]
+fn a_newcomer_scrolls_to_appearance_side_docks_without_spills_at_320_points() -> Result<(), String>
+{
+    let (ctx, mut app) = practice();
+    app.open_preferences(preferences::TAB_APPEARANCE);
+    for _ in 0..3 {
+        frame_at(&ctx, &mut app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        scrolled_to(&ctx, &mut app, "Narrower right")?,
+        "the side-dock step buttons should scroll into view in Appearance"
+    );
+    let spills = spill_at("Preferences, Appearance side docks", &ctx, &mut app);
+    let dock_spills: Vec<_> = spills
+        .iter()
+        .filter(|line| {
+            line.contains("Narrower") || line.contains("Wider") || line.contains("aside width")
+        })
+        .collect();
+    assert!(
+        dock_spills.is_empty(),
+        "side-dock width controls should fit inside the dialog: {dock_spills:?}; all {spills:?}"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_zooms_to_four_hundred_percent_and_every_dock_still_fits() -> Result<(), String> {
     let mut walked = Vec::new();
