@@ -270,7 +270,8 @@ fn a_newcomer_cannot_press_the_dimmed_app_behind_a_tour_step() -> Result<(), Str
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let dimmed = anchor::lookup(&ctx, "shell.tab.layout").ok_or("the Layout tab is an anchor")?;
+    let dimmed =
+        anchor::lookup(&ctx, "shell.tab.schematic").ok_or("the Schematic tab is an anchor")?;
     tap_at(&ctx, &mut app, dimmed.center())?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(app.tab, Tab::Schematic, "a click on the dim does nothing");
@@ -386,7 +387,7 @@ fn a_newcomer_follows_a_tour_card_with_a_spotlight_and_leaves_it_with_skip() -> 
             steps: vec![
                 probe_step(
                     "one",
-                    "shell.tab.schematic",
+                    "shell.tab.layout",
                     "tour.card.first_launch.title",
                     "tour.card.first_launch.body",
                 ),
@@ -450,7 +451,7 @@ fn start_keyboard_probe(app: &mut App) {
             steps: vec![
                 probe_step(
                     "one",
-                    "shell.tab.schematic",
+                    "shell.tab.layout",
                     "tour.card.first_launch.title",
                     "tour.card.first_launch.body",
                 ),

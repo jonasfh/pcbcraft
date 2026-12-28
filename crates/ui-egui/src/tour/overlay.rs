@@ -50,6 +50,16 @@ fn return_focus_key() -> Id {
     Id::new("tour-return-focus")
 }
 
+fn tour_modal_clear_layer() -> LayerId {
+    LayerId::new(Order::Background, Id::new("tour-modal-clear"))
+}
+
+/// Spotlight steps keep the shell clickable; full-screen steps modal only the card layer.
+fn sync_tour_modal_layer(ctx: &Context, full_screen_card: Option<LayerId>) {
+    let layer = full_screen_card.unwrap_or_else(tour_modal_clear_layer);
+    ctx.memory_mut(|mem| mem.set_modal_layer(layer));
+}
+
 /// Paint the overlay and card for the running tour step.
 ///
 /// Returns true when a card was painted. False means no tour is running or the
@@ -64,6 +74,7 @@ pub(crate) fn paint_step_overlay(
 ) -> bool {
     apply_pending_focus_return(ctx);
     let Some((meta, index)) = ctrl.active().map(|(m, s)| (m.clone(), s as usize)) else {
+        sync_tour_modal_layer(ctx, None);
         return false;
     };
     let Some(tour) = tours.tour.iter().find(|t| t.id == meta.id) else {
@@ -80,14 +91,9 @@ pub(crate) fn paint_step_overlay(
     let shown = Shown { tour, step, index };
     let modal_layer = paint_card(ctx, ctrl, progress, &shown, &layout, muted, accent);
     handle_keyboard(ctx, ctrl, progress, &step.target);
-    // Set modal only while a full-screen step is still the one we painted this frame.
-    // Skipping after Back or Esc avoids leaving the shell modal until the next end_pass.
-    if let Some((_, active_index)) = ctrl.active()
-        && active_index as usize == index
-        && layout.hole.is_none()
-        && let Some(layer) = modal_layer
-    {
-        ctx.memory_mut(|m| m.set_modal_layer(layer));
+    if ctrl.active().is_some() {
+        let full_screen = layout.hole.is_none().then(|| modal_layer).flatten();
+        sync_tour_modal_layer(ctx, full_screen);
     }
     true
 }
@@ -140,7 +146,8 @@ fn animated_hole(ctx: &Context, target: Option<Rect>, tour_id: &str, step: usize
 fn paint_dim(ctx: &Context, screen: Rect, hole: Option<Rect>, accent: Color32) {
     let dim = crate::theme::tokens(ctx).scrim;
     let Some(hole) = hole else {
-        paint_dim_strip(ctx, 0, screen, dim);
+        // Full-screen dim is visual only; modal on the card blocks the shell.
+        paint_dim_strip(ctx, 0, screen, dim, false);
         return;
     };
     let strips = [
@@ -157,7 +164,7 @@ fn paint_dim(ctx: &Context, screen: Rect, hole: Option<Rect>, accent: Color32) {
     ];
     for (i, strip) in strips.into_iter().enumerate() {
         if strip.width() > 0.0 && strip.height() > 0.0 {
-            paint_dim_strip(ctx, i, strip, dim);
+            paint_dim_strip(ctx, i, strip, dim, true);
         }
     }
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("tour-hole-ring")));
@@ -169,21 +176,23 @@ fn paint_dim(ctx: &Context, screen: Rect, hole: Option<Rect>, accent: Color32) {
     );
 }
 
-fn paint_dim_strip(ctx: &Context, index: usize, rect: Rect, dim: Color32) {
+fn paint_dim_strip(ctx: &Context, index: usize, rect: Rect, dim: Color32, block_clicks: bool) {
     egui::Area::new(Id::new(("tour-dim", index)))
         .order(Order::Foreground)
         .fixed_pos(rect.min)
-        .interactable(true)
+        .interactable(block_clicks)
         .show(ctx, |ui| {
             ui.set_min_size(rect.size());
             ui.ctx()
                 .accesskit_node_builder(ui.unique_id(), |node| node.set_hidden());
-            let block = ui.interact(rect, Id::new(("tour-dim-hit", index)), Sense::click());
             ui.painter().rect_filled(rect, 0.0, dim);
-            block.ctx.accesskit_node_builder(block.id, |node| {
-                node.set_role(accesskit::Role::GenericContainer);
-                node.set_hidden();
-            });
+            if block_clicks {
+                let block = ui.interact(rect, Id::new(("tour-dim-hit", index)), Sense::click());
+                block.ctx.accesskit_node_builder(block.id, |node| {
+                    node.set_role(accesskit::Role::GenericContainer);
+                    node.set_hidden();
+                });
+            }
         });
 }
 
