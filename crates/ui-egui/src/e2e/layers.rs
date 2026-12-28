@@ -348,7 +348,7 @@ fn outline_handle_circles(app: &App) -> usize {
             egui::CentralPanel::default().show(root_ui, |ui| {
                 let rect = ui.max_rect();
                 let painter = ui.painter().clone();
-                app.paint_outline_handles(&painter, rect, app.pcb);
+                app.paint_outline_handles(&painter, rect, app.pcb, None);
             });
         },
     );
@@ -627,8 +627,26 @@ fn a_newcomer_draws_the_board_edge_from_the_tree() -> Result<(), String> {
         .as_ref()
         .ok_or_else(|| format!("Box on the board edge sets the outline: {}", app.message))?;
     assert_eq!(outline.len(), 4, "a box has four corners");
-    assert!((app.project.board.width - 58.0).abs() < 0.01);
-    assert!((app.project.board.height - 38.0).abs() < 0.01);
+    let (w, h) = app.project.board.extent_size();
+    assert!(
+        (w - 58.0).abs() < 0.01 && (h - 38.0).abs() < 0.01,
+        "the drawn box is 58 by 38 mm: {w} {h} {}",
+        app.message
+    );
+    assert!(
+        (outline[0].x - 1.0).abs() < 0.01 && (outline[0].y - 1.0).abs() < 0.01,
+        "the outline stays where it was drawn: {:?} {}",
+        outline[0],
+        app.message
+    );
+    assert!(
+        (app.project.board.width - 59.0).abs() < 0.01,
+        "width follows the far corner when the outline keeps its place"
+    );
+    assert!(
+        (app.project.board.height - 39.0).abs() < 0.01,
+        "height follows the far corner when the outline keeps its place"
+    );
     // Line on the board edge chains corners until Enter closes the outline.
     tap_strip(&ctx, &mut app, "icon:tool-line")?;
     for (x, y) in [(1.0, 1.0), (59.0, 1.0), (59.0, 39.0), (1.0, 39.0)] {
