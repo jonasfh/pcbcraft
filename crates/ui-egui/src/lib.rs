@@ -8303,12 +8303,9 @@ impl App {
                     if let Some(workspace) = workspace::workspace_for(self.tab) {
                         workspace.center(self, ui);
                     } else {
-                        match self.tab {
-                            Tab::Settings => {
-                                egui::ScrollArea::vertical()
-                                    .show(ui, |ui| Self::margined(ui, |ui| self.settings_tab(ui)));
-                            }
-                            _ => {}
+                        if self.tab == Tab::Settings {
+                            egui::ScrollArea::vertical()
+                                .show(ui, |ui| Self::margined(ui, |ui| self.settings_tab(ui)));
                         }
                     }
                 });
