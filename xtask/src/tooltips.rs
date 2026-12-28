@@ -551,6 +551,7 @@ pub fn check_tooltip_standard_doc(root: &Path) -> Result<(), String> {
 }
 
 /// `lint_stage` must keep the strict tooltip gate that CI relies on.
+#[cfg(test)]
 pub fn lint_stage_includes_tooltips_strict(source: &str) -> Result<(), String> {
     const NEEDLE: &str =
         r#"lint::timed("tooltips", || tooltips::run(&[String::from("--strict")]))"#;
