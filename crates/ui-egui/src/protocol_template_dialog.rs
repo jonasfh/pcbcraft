@@ -549,12 +549,19 @@ impl App {
         self.refresh_protocol_template_preview();
     }
 
-    fn sync_protocol_template_nets(&mut self) {
+    /// Updates scoped net names from the anchor selection. Returns false when pairing fails.
+    fn sync_protocol_template_nets(&mut self) -> bool {
         let id = self.active_profile_id();
         let board_nets: Vec<String> = self.project.nets.iter().map(|n| n.name.clone()).collect();
         match nets_with_pair_partners(id, &self.protocol_template.anchor_nets, &board_nets) {
-            Ok(names) => self.protocol_template.nets = names,
-            Err(reason) => self.protocol_template.error = Some(reason),
+            Ok(names) => {
+                self.protocol_template.nets = names;
+                true
+            }
+            Err(reason) => {
+                self.protocol_template.error = Some(reason);
+                false
+            }
         }
     }
 
@@ -586,7 +593,10 @@ impl App {
 
     fn refresh_protocol_template_preview(&mut self) {
         let id = self.active_profile_id().to_owned();
-        self.sync_protocol_template_nets();
+        if !self.sync_protocol_template_nets() {
+            self.protocol_template.preview = None;
+            return;
+        }
         let params = json!({"id": id, "nets_override": self.protocol_template.nets});
         let read = self
             .session
@@ -607,6 +617,9 @@ impl App {
     }
 
     fn apply_protocol_template(&mut self) {
+        if self.protocol_template.error.is_some() {
+            return;
+        }
         let id = self.active_profile_id();
         let nets = self.protocol_template.nets.clone();
         let mut params = json!({"id": id, "nets_override": nets});
@@ -635,15 +648,23 @@ impl App {
             .cloned()
             .unwrap_or_default();
         let id = self.active_profile_id();
-        let Ok(text) = pcbcraft_engine::profiles::profile_toml_for_project(
+        let text = match pcbcraft_engine::profiles::profile_toml_for_project(
             &self.project,
             &self.user_config(),
             id,
-        ) else {
-            return;
+        ) {
+            Ok(text) => text,
+            Err(reason) => {
+                self.protocol_template.error = Some(reason);
+                return;
+            }
         };
-        let Ok(doc) = interface_profile_from_toml(&text) else {
-            return;
+        let doc = match interface_profile_from_toml(&text) {
+            Ok(doc) => doc,
+            Err(reason) => {
+                self.protocol_template.error = Some(reason);
+                return;
+            }
         };
         let mut added = 0u32;
         let mut x = 30.0;
