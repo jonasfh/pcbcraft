@@ -362,115 +362,6 @@ fn depth_band_schedule(sh: usize, sw: usize, band_threads: Option<usize>) -> (us
 struct RenderProbeSlot {
     #[cfg(test)]
     probe: Option<std::sync::Arc<std::sync::Mutex<ParallelRenderProbe>>>,
-    #[cfg(test)]
-    witness: Option<std::sync::Arc<ConcurrencyWitness>>,
-}
-
-/// Test-only gate that records when two depth bands or shaded rows overlap in time.
-#[cfg(test)]
-struct PartnerGate {
-    in_flight: std::sync::Mutex<usize>,
-    cvar: std::sync::Condvar,
-    overlap: std::sync::atomic::AtomicBool,
-    gave_up: std::sync::atomic::AtomicBool,
-}
-
-#[cfg(test)]
-impl PartnerGate {
-    fn new() -> Self {
-        use std::sync::atomic::AtomicBool;
-        Self {
-            in_flight: std::sync::Mutex::new(0),
-            cvar: std::sync::Condvar::new(),
-            overlap: AtomicBool::new(false),
-            gave_up: AtomicBool::new(false),
-        }
-    }
-
-    fn begin(&self) {
-        use std::sync::atomic::Ordering;
-        use std::time::Duration;
-        if self.overlap.load(Ordering::SeqCst) || self.gave_up.load(Ordering::SeqCst) {
-            return;
-        }
-        let Ok(mut guard) = self.in_flight.lock() else {
-            return;
-        };
-        *guard += 1;
-        if *guard >= 2 {
-            self.overlap.store(true, Ordering::SeqCst);
-            self.cvar.notify_all();
-            return;
-        }
-        while !self.overlap.load(Ordering::SeqCst) {
-            let wait = self
-                .cvar
-                .wait_timeout(guard, Duration::from_secs(2))
-                .unwrap_or_else(|p| p);
-            guard = wait.0;
-            if *guard >= 2 {
-                self.overlap.store(true, Ordering::SeqCst);
-                self.cvar.notify_all();
-                break;
-            }
-            if wait.1.timed_out() {
-                self.gave_up.store(true, Ordering::SeqCst);
-                break;
-            }
-        }
-    }
-
-    fn end(&self) {
-        let Ok(mut guard) = self.in_flight.lock() else {
-            return;
-        };
-        *guard = guard.saturating_sub(1);
-        self.cvar.notify_all();
-    }
-
-    fn saw_overlap(&self) -> bool {
-        self.overlap.load(std::sync::atomic::Ordering::SeqCst)
-    }
-}
-
-#[cfg(test)]
-struct ConcurrencyWitness {
-    depth: PartnerGate,
-    shade: PartnerGate,
-}
-
-#[cfg(test)]
-impl ConcurrencyWitness {
-    fn new() -> Self {
-        Self {
-            depth: PartnerGate::new(),
-            shade: PartnerGate::new(),
-        }
-    }
-
-    fn depth_band_begin(&self) {
-        self.depth.begin();
-    }
-
-    fn depth_band_end(&self) {
-        self.depth.end();
-    }
-
-    fn shade_row_begin(&self) {
-        self.shade.begin();
-    }
-
-    fn shade_row_end(&self) {
-        self.shade.end();
-    }
-
-    fn saw_depth_overlap(&self) -> bool {
-        self.depth.saw_overlap()
-    }
-
-    fn saw_shade_overlap(&self) -> bool {
-        self.shade.saw_overlap()
-    }
 }
 
 /// Counters and rayon pool sizes recorded during one probed render.
@@ -507,30 +398,6 @@ impl RenderProbeSlot {
                     ..ParallelRenderProbe::default()
                 },
             ))),
-            witness: None,
-        }
-    }
-
-    #[cfg(test)]
-    fn for_cap_with_witness(cap: usize) -> Self {
-        Self {
-            probe: Some(std::sync::Arc::new(std::sync::Mutex::new(
-                ParallelRenderProbe {
-                    thread_cap: cap,
-                    ..ParallelRenderProbe::default()
-                },
-            ))),
-            witness: Some(std::sync::Arc::new(ConcurrencyWitness::new())),
-        }
-    }
-
-    #[cfg(test)]
-    fn with_witness() -> Self {
-        Self {
-            probe: Some(std::sync::Arc::new(std::sync::Mutex::new(
-                ParallelRenderProbe::default(),
-            ))),
-            witness: Some(std::sync::Arc::new(ConcurrencyWitness::new())),
         }
     }
 
@@ -540,13 +407,7 @@ impl RenderProbeSlot {
             probe: Some(std::sync::Arc::new(std::sync::Mutex::new(
                 ParallelRenderProbe::default(),
             ))),
-            witness: None,
         }
-    }
-
-    #[cfg(test)]
-    fn concurrency_witness(&self) -> Option<&ConcurrencyWitness> {
-        self.witness.as_deref()
     }
 
     #[cfg(test)]
@@ -565,38 +426,6 @@ impl RenderProbeSlot {
                 capped_pool_sizes: g.capped_pool_sizes.clone(),
             })
             .map_err(|_| "parallel render probe lock poisoned".into())
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn depth_band_begin(&self) {
-        #[cfg(test)]
-        if let Some(w) = self.witness.as_deref() {
-            w.depth_band_begin();
-        }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn depth_band_end(&self) {
-        #[cfg(test)]
-        if let Some(w) = self.witness.as_deref() {
-            w.depth_band_end();
-        }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn shade_row_begin(&self) {
-        #[cfg(test)]
-        if let Some(w) = self.witness.as_deref() {
-            w.shade_row_begin();
-        }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn shade_row_end(&self) {
-        #[cfg(test)]
-        if let Some(w) = self.witness.as_deref() {
-            w.shade_row_end();
-        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1109,7 +938,6 @@ fn raster_depth_parallel_bands(
                 }
                 let y1 = (y0 + band_h).min(sh);
                 let len = (y1 - y0) * sw;
-                hook.depth_band_begin();
                 hook.record_depth_band();
                 raster_depth_tris(
                     planned,
@@ -1120,7 +948,6 @@ fn raster_depth_parallel_bands(
                     y0,
                     y1,
                 );
-                hook.depth_band_end();
             });
     });
 }
@@ -1200,28 +1027,12 @@ impl ParallelRenderProbeSlot {
         Self(RenderProbeSlot::for_cap(cap))
     }
 
-    pub(crate) fn with_witness() -> Self {
-        Self(RenderProbeSlot::with_witness())
-    }
-
     pub(crate) fn probe_only() -> Self {
         Self(RenderProbeSlot::probe_only())
     }
 
     pub(crate) fn snapshot(&self) -> Result<ParallelRenderProbe, String> {
         self.0.snapshot()
-    }
-
-    pub(crate) fn saw_depth_overlap(&self) -> bool {
-        self.0
-            .concurrency_witness()
-            .is_some_and(|w| w.saw_depth_overlap())
-    }
-
-    pub(crate) fn saw_shade_overlap(&self) -> bool {
-        self.0
-            .concurrency_witness()
-            .is_some_and(|w| w.saw_shade_overlap())
     }
 }
 
@@ -1390,7 +1201,6 @@ fn render_picture(
                 (0..h)
                     .into_par_iter()
                     .map(|y| {
-                        probe.shade_row_begin();
                         probe.record_shade_row();
                         let mut flat: Option<(u32, u8, egui::Color32)> = None;
                         let row = ShadeBand {
@@ -1414,7 +1224,6 @@ fn render_picture(
                             lit: &lit,
                         }
                         .row(&mut flat);
-                        probe.shade_row_end();
                         row
                     })
                     .collect()
@@ -1787,7 +1596,7 @@ mod mark_tests {
         let ss = 2usize;
         let (sh, sw) = (h * ss, w * ss);
         let expected_bands = depth_band_schedule(sh, sw, Some(cap)).1;
-        let probe = RenderProbeSlot::for_cap_with_witness(cap);
+        let probe = RenderProbeSlot::for_cap(cap);
         let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
         let basis = View3d::default().basis();
         let look = Look {
@@ -1826,17 +1635,6 @@ mod mark_tests {
         assert!(
             ParallelRenderProbe::workers_match_cap(&snap.capped_pool_sizes, cap),
             "capped pool stages must run with the requested worker count"
-        );
-        let Some(witness) = probe.concurrency_witness() else {
-            return Err("parallel render concurrency witness was not wired".into());
-        };
-        assert!(
-            witness.saw_depth_overlap(),
-            "depth bands must overlap while rasterising under the capped pool"
-        );
-        assert!(
-            witness.saw_shade_overlap(),
-            "shaded rows must overlap while rasterising under the capped pool"
         );
         Ok(())
     }

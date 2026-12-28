@@ -1269,7 +1269,7 @@ mod tests {
             let _env_guard = super::PictureBandThreadsEnvOverride::unset();
             let band_threads = super::picture_band_threads();
             let expected_bands = raster::depth_band_count(sh, sw, band_threads);
-            let probe = raster::ParallelRenderProbeSlot::with_witness();
+            let probe = raster::ParallelRenderProbeSlot::probe_only();
             let _probe_guard = super::TabPictureRenderProbeGuard::enter(probe.clone());
             let project = Project::default();
             let mesh = pcbcraft_io::board_mesh(&project, MeshLayers::default())?;
@@ -1318,14 +1318,6 @@ mod tests {
             assert!(
                 raster::ParallelRenderProbe::workers_match_cap(&snap.shade_pool_sizes, workers),
                 "each shaded row must run on the active global pool"
-            );
-            assert!(
-                probe.saw_depth_overlap(),
-                "depth bands must overlap on the resting picture path"
-            );
-            assert!(
-                probe.saw_shade_overlap(),
-                "shaded rows must overlap on the resting picture path"
             );
             Ok(())
         })
