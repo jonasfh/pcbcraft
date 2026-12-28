@@ -2512,7 +2512,6 @@ library.datasheet_reader.source.tip = D'où ce document a été ouvert.
 library.datasheet_reader.loading = Chargement du document…
 library.datasheet_reader.ready = Document prêt.
 library.datasheet_reader.bad_page = Ce numéro de page n'est pas dans ce document.
-library.datasheet_reader.link_out = Cette fiche technique ne peut pas être lue ici. Ouvrez-la dans le navigateur : {url}
 library.datasheet_reader.link_out.lead = Cette fiche technique ne peut pas être lue ici. Ouvrez-la dans le navigateur :
 library.datasheet_reader.link_out.tip = Les téléchargements inter-origines sont bloqués. Ouvrez le lien, téléchargez le PDF, puis déposez le fichier sur ce lecteur pour l’attacher.
 library.datasheet_reader.forget_cache = Effacer la copie enregistrée

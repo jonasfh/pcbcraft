@@ -2583,7 +2583,6 @@ library.datasheet_reader.source.tip = Woher dieses Dokument geöffnet wurde.
 library.datasheet_reader.loading = Dokument wird geladen…
 library.datasheet_reader.ready = Dokument bereit.
 library.datasheet_reader.bad_page = Diese Seitenzahl ist in diesem Dokument nicht vorhanden.
-library.datasheet_reader.link_out = Dieses Datenblatt kann hier nicht gelesen werden. Öffnen Sie es im Browser: {url}
 library.datasheet_reader.link_out.lead = Dieses Datenblatt kann hier nicht gelesen werden. Öffnen Sie es im Browser:
 library.datasheet_reader.link_out.tip = Abrufe über andere Ursprünge sind blockiert. Öffnen Sie den Link, laden Sie das PDF herunter und legen Sie die Datei auf diesen Reader, um sie zuzuordnen.
 library.datasheet_reader.forget_cache = Gespeicherte Kopie löschen

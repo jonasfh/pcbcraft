@@ -246,7 +246,7 @@ fn a_spaced_url_drop_opens_the_pdf_without_caching() -> Result<(), String> {
     let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
         .map_err(|e| format!("read fixture pdf: {e}"))?;
     app.open_datasheet(&ctx, url.to_owned());
-    app.webfs_open_bytes("maker.pdf", &bytes, &ctx);
+    drop_pdf_on_app(&ctx, &mut app, bytes);
     assert!(
         load_by_url(url)?.is_none(),
         "a spaced URL must not receive a cache entry even after a drop"

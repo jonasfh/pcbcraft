@@ -2318,7 +2318,6 @@ library.datasheet_reader.source.tip = Desde dónde se abrió este documento.
 library.datasheet_reader.loading = Cargando el documento...
 library.datasheet_reader.ready = Documento listo.
 library.datasheet_reader.bad_page = Ese número de página no está en este documento.
-library.datasheet_reader.link_out = Esta hoja de datos no se puede leer aquí. Ábrala en el navegador: {url}
 library.datasheet_reader.link_out.lead = Esta hoja de datos no se puede leer aquí. Ábrala en el navegador:
 library.datasheet_reader.link_out.tip = Las descargas entre orígenes están bloqueadas. Abra el enlace, descargue el PDF y suelte el archivo en este lector para adjuntarlo.
 library.datasheet_reader.forget_cache = Borrar copia guardada
