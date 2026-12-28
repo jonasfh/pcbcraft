@@ -202,10 +202,10 @@ fn pair_leg_matches_net(leg: &str, net_name: &str) -> bool {
     }
     let leg_u = leg.to_ascii_uppercase();
     let net_u = net_name.to_ascii_uppercase();
-    if leg_u.contains("D+") && (net_u.contains("D+") || net_u.ends_with("DP")) {
+    if leg_u.contains("D+") && net_u.ends_with("DP") {
         return true;
     }
-    if leg_u.contains("D-") && (net_u.contains("D-") || net_u.ends_with("DM")) {
+    if leg_u.contains("D-") && net_u.ends_with("DM") {
         return true;
     }
     false

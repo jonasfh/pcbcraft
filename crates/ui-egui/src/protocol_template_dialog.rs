@@ -204,10 +204,10 @@ fn pair_leg_matches(leg: &str, net_name: &str) -> bool {
     }
     let leg_u = leg.to_ascii_uppercase();
     let net_u = net_name.to_ascii_uppercase();
-    if leg_u.contains("D+") && (net_u.contains("D+") || net_u.ends_with("DP")) {
+    if leg_u.contains("D+") && net_u.ends_with("DP") {
         return true;
     }
-    leg_u.contains("D-") && (net_u.contains("D-") || net_u.ends_with("DM"))
+    leg_u.contains("D-") && net_u.ends_with("DM")
 }
 
 fn resolve_pair_leg_on_board(leg: &str, pool: &[&str]) -> Result<Option<String>, String> {
@@ -814,7 +814,7 @@ impl App {
                         ui.label(impedance.clone());
                         ui.add(number_entry::localized_active(
                             egui::DragValue::new(&mut limits.impedance_ohm)
-                                .range(20.0..=200.0)
+                                .range(1.0..=2000.0)
                                 .speed(0.5),
                             1,
                         ))
@@ -1043,18 +1043,20 @@ mod tests {
     }
 
     #[test]
-    fn pair_partners_error_when_two_d_plus_nets_share_scope() -> Result<(), String> {
+    fn pair_partners_ignore_pcie_d_plus_when_anchor_is_not_a_usb_leg() -> Result<(), String> {
         let anchor = vec!["PCIE_D+".to_owned()];
         let board = vec![
             "PCIE_D+".to_owned(),
             "USB_D+".to_owned(),
             "USB_D-".to_owned(),
         ];
-        match nets_with_pair_partners("usb2", &anchor, &board) {
-            Ok(_) => Err("ambiguous D+ nets must not expand pair partners".into()),
-            Err(err) if err.contains("more than one net in scope") => Ok(()),
-            Err(err) => Err(format!("unexpected error: {err}")),
-        }
+        let names = nets_with_pair_partners("usb2", &anchor, &board)?;
+        assert_eq!(
+            names,
+            vec!["PCIE_D+"],
+            "PCIE_D+ must not expand into the USB differential pair"
+        );
+        Ok(())
     }
 
     #[test]

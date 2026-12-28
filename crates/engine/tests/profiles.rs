@@ -380,30 +380,64 @@ fn profile_apply_resolves_usb_dp_alias_names() -> Result<(), Error> {
 }
 
 #[test]
-fn profile_apply_rejects_ambiguous_usb_pair_leg_in_override() -> Result<(), Error> {
+fn profile_apply_uses_canonical_usb_legs_when_pcie_d_plus_is_also_in_scope() -> Result<(), Error> {
     let mut s = Session::default();
     for name in ["PCIE_D+", "USB_D+", "USB_D-"] {
         s.execute("net.create", json!({"name": name}), None)?;
     }
-    let err = match s.execute(
+    s.execute(
         "rules.profile_apply",
         json!({
             "id": "usb2",
             "nets_override": ["PCIE_D+", "USB_D+", "USB_D-"],
         }),
         None,
+    )?;
+    assert_eq!(s.project.board.diff_pairs.len(), 1);
+    let dp = s
+        .project
+        .nets
+        .iter()
+        .find(|n| n.name == "USB_D+")
+        .ok_or_else(missing)?
+        .id;
+    let dn = s
+        .project
+        .nets
+        .iter()
+        .find(|n| n.name == "USB_D-")
+        .ok_or_else(missing)?
+        .id;
+    let pair = &s.project.board.diff_pairs[0];
+    assert_eq!(pair.net_p, dp);
+    assert_eq!(pair.net_n, dn);
+    Ok(())
+}
+
+#[test]
+fn profile_apply_rejects_pcie_d_plus_with_usb_d_minus_without_usb_d_plus() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.execute("net.create", json!({"name":"PCIE_D+"}), None)?;
+    s.execute("net.create", json!({"name":"USB_D-"}), None)?;
+    let err = match s.execute(
+        "rules.profile_apply",
+        json!({
+            "id": "usb2",
+            "nets_override": ["PCIE_D+", "USB_D-"],
+        }),
+        None,
     ) {
         Ok(_) => {
             return Err(Error::Invalid(
-                "two D+ nets in scope must not bind one profile leg".into(),
+                "PCIE_D+ must not stand in for the USB_D+ profile leg".into(),
             ));
         }
         Err(e) => e,
     };
     let msg = err.to_string();
     assert!(
-        msg.contains("more than one net in scope"),
-        "ambiguous leg error was: {msg}"
+        msg.contains("pair needs net USB_D+"),
+        "missing canonical leg error was: {msg}"
     );
     assert_eq!(s.project.board.diff_pairs.len(), 0);
     Ok(())
@@ -476,7 +510,7 @@ fn can_profile_applies_bus_impedance_to_the_class() -> Result<(), Error> {
 }
 
 #[test]
-fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Result<(), Error> {
+fn profile_apply_usb2_adds_usb_class_companions_and_pair() -> Result<(), Error> {
     let mut s = Session::default();
     s.execute("net.create", json!({"name":"USB_D+"}), None)?;
     s.execute("net.create", json!({"name":"USB_D-"}), None)?;

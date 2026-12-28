@@ -145,5 +145,22 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
         embedded.toml.contains("edge_rate_band = \"full_speed\""),
         "USB 2.0 FS apply stores the full-speed edge-rate band on the embedded profile"
     );
+    app.tool_call("undo", json!({}));
+    assert!(
+        app.project.net_classes.is_empty(),
+        "one undo after apply template removes the USB class"
+    );
+    assert!(
+        app.project.board.diff_pairs.is_empty(),
+        "one undo removes the differential pair"
+    );
+    assert!(
+        !app.project
+            .library
+            .interface_profiles
+            .iter()
+            .any(|e| e.id == "usb2"),
+        "one undo drops the embedded usb2 profile copy"
+    );
     Ok(())
 }
