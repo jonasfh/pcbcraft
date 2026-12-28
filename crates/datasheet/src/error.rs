@@ -55,7 +55,7 @@ pub enum BrowserCacheError {
     /// LRU eviction could not make room for this PDF beside the others.
     #[error("That PDF does not fit in the datasheet cache with the other saved files.")]
     DoesNotFitInCache,
-    /// Base64 encoding of the index JSON failed.
+    /// Serializing or parsing the datasheet index JSON failed.
     #[error("Could not encode the datasheet index.")]
     EncodeIndex,
     /// A blob remove during eviction failed and the store was restored.

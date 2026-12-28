@@ -192,6 +192,31 @@ pub fn clear_all(store: &mut dyn StringStore) -> Result<(), BrowserCacheError> {
     clear_datasheet_blobs(store)
 }
 
+/// Copy every datasheet cache key and value for rollback after a failed recovery save.
+pub fn snapshot_storage(
+    store: &dyn StringStore,
+) -> Result<std::collections::BTreeMap<String, String>, BrowserCacheError> {
+    let mut snap = std::collections::BTreeMap::new();
+    for key in datasheet_prefix_keys(store)? {
+        if let Some(value) = store.get(&key).map_err(BrowserCacheError::Store)? {
+            snap.insert(key, value);
+        }
+    }
+    Ok(snap)
+}
+
+/// Put a [`snapshot_storage`] copy back after clearing the cache for recovery.
+pub fn restore_storage(
+    store: &mut dyn StringStore,
+    snap: &std::collections::BTreeMap<String, String>,
+) -> Result<(), BrowserCacheError> {
+    clear_all(store)?;
+    for (key, value) in snap {
+        store.set(key, value).map_err(BrowserCacheError::Store)?;
+    }
+    Ok(())
+}
+
 fn evict_one_lru(store: &mut dyn StringStore) -> Result<bool, BrowserCacheError> {
     let mut index = read_index(store)?;
     if index.is_empty() {
@@ -1074,6 +1099,31 @@ mod tests {
         assert!(
             load_by_url(&mut store, url_b, "2026-01-04T00:00:00Z")?.is_none(),
             "the untouched entry should be evicted first for recovery"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn restoring_a_snapshot_puts_evicted_datasheet_rows_back() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let url = "https://example.com/part.pdf";
+        store_pdf(
+            &mut store,
+            sample_pdf(),
+            Some(url.to_owned()),
+            "2026-01-01T00:00:00Z",
+            0,
+        )?;
+        let snap = snapshot_storage(&store)?;
+        clear_all(&mut store)?;
+        assert!(
+            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_none(),
+            "clearing should remove the cached PDF"
+        );
+        restore_storage(&mut store, &snap)?;
+        assert!(
+            load_by_url(&mut store, url, "2026-01-03T00:00:00Z")?.is_some(),
+            "restore should bring the cached PDF back"
         );
         Ok(())
     }

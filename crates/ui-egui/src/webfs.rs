@@ -208,6 +208,9 @@ impl App {
 
     /// Consume PDFs from egui's dropped-file list so picker and drag-and-drop share one path.
     fn webfs_take_dropped_pdfs(&mut self, ctx: &egui::Context) {
+        if self.import_window_open() {
+            return;
+        }
         let dropped = ctx.input_mut(|i| {
             let mut taken = Vec::new();
             i.raw.dropped_files.retain(|file| {

@@ -67,6 +67,25 @@ impl eframe::Storage for RecoveryFailsWhileDatasheetBlobsStorage {
     fn flush(&mut self) {}
 }
 
+/// Simulate page storage that never keeps a recovery write.
+struct RecoveryNeverSticksStorage(BTreeMap<String, String>);
+
+impl eframe::Storage for RecoveryNeverSticksStorage {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.0.get(key).cloned()
+    }
+    fn set_string(&mut self, key: &str, value: String) {
+        if key == "recovery" {
+            return;
+        }
+        self.0.insert(key.to_owned(), value);
+    }
+    fn remove_string(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+    fn flush(&mut self) {}
+}
+
 /// Browser recovery shares page storage with the datasheet cache; refuse recovery until yield clears cache keys.
 struct RecoveryAfterYieldStorage {
     map: BTreeMap<String, String>,
@@ -168,6 +187,14 @@ fn drop_pdf_on_app(ctx: &egui::Context, app: &mut App, bytes: Vec<u8>) {
     );
     output.textures_delta.clear();
     let _ = frame(ctx, app, vec![], egui::Modifiers::NONE);
+}
+
+/// File > Import > More…, then the entry named `entry`.
+fn open_import_dialog(ctx: &egui::Context, app: &mut App, entry: &str) -> Result<(), String> {
+    click_label(ctx, app, "File")?;
+    click_label(ctx, app, "Import")?;
+    click_label(ctx, app, "More…")?;
+    click_label(ctx, app, entry)
 }
 
 fn click_label(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(), String> {
@@ -386,6 +413,32 @@ fn a_newcomer_cannot_attach_a_drop_after_switching_to_schematic() -> Result<(), 
     assert!(
         map_cache_err(load_by_url(url))?.is_none(),
         "a PDF dropped on another tab should not attach to a blocked link behind the library tab"
+    );
+    clear_test_page_store();
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_cannot_attach_a_drop_while_the_import_window_is_open() -> Result<(), String> {
+    let (ctx, mut app) = browser_app();
+    use_test_page_store(BTreeMap::new());
+    let url = "https://example.com/maker.pdf";
+    let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
+        .map_err(|e| format!("read fixture pdf: {e}"))?;
+    app.open_datasheet(&ctx, url.to_owned());
+    assert!(
+        app.library_link_out_on_screen(),
+        "link-out attach should be allowed before the import window opens"
+    );
+    open_import_dialog(&ctx, &mut app, "DXF drawing")?;
+    assert!(
+        !app.library_link_out_on_screen(),
+        "an open import window should block link-out attach"
+    );
+    drop_pdf_on_app(&ctx, &mut app, bytes);
+    assert!(
+        map_cache_err(load_by_url(url))?.is_none(),
+        "a PDF dropped while import is open should not cache under the link behind the window"
     );
     clear_test_page_store();
     Ok(())
@@ -622,6 +675,35 @@ fn a_newcomer_does_not_see_clear_saved_copy_after_save_evicts_the_cache() -> Res
         !label_visible(&ctx, &mut app, &t!("library.datasheet_reader.forget_cache"))?,
         "clear saved copy should hide when save evicted the cache but the PDF is still open"
     );
+    clear_test_page_store();
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_keeps_the_datasheet_cache_when_recovery_write_still_fails() -> Result<(), String> {
+    use_test_page_store(BTreeMap::new());
+    let url = "https://example.com/part.pdf";
+    map_cache_err(store_pdf(fixture_pdf::padded_one_page(4096), Some(url), 0))?;
+    map_cache_err(load_by_url(url))?.ok_or("the cache should hold the PDF before save")?;
+    let (ctx, mut app) = browser_app();
+    {
+        let mut session = app
+            .session
+            .lock()
+            .map_err(|_| "the session lock should open".to_string())?;
+        session.project.library.notices.push("x".repeat(4_300_000));
+    }
+    let mut storage = RecoveryNeverSticksStorage(BTreeMap::new());
+    eframe::App::save(&mut app, &mut storage);
+    assert!(
+        storage.get_string("recovery").is_none(),
+        "page storage that refuses recovery should leave no recovery row"
+    );
+    assert!(
+        map_cache_err(load_by_url(url))?.is_some(),
+        "failed recovery save should put attached PDFs back in page storage"
+    );
+    let _ = ctx;
     clear_test_page_store();
     Ok(())
 }

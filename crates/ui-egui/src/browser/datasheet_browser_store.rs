@@ -224,7 +224,21 @@ pub(crate) fn clear_datasheet_cache() -> Result<(), BrowserCacheError> {
     browser_cache::clear_all(&mut store)
 }
 
-/// True when the index lists a URL and the blob key is still present.
+/// Copy datasheet cache keys from page storage for rollback after a failed recovery save.
+pub(crate) fn snapshot_datasheet_cache() -> Result<BTreeMap<String, String>, BrowserCacheError> {
+    let store = ActiveStore;
+    browser_cache::snapshot_storage(&store)
+}
+
+/// Restore a [`snapshot_datasheet_cache`] copy after recovery could not be stored.
+pub(crate) fn restore_datasheet_cache(
+    snap: &BTreeMap<String, String>,
+) -> Result<(), BrowserCacheError> {
+    let mut store = ActiveStore;
+    browser_cache::restore_storage(&mut store, snap)
+}
+
+/// True when the index lists a URL (does not read blob keys).
 pub(crate) fn url_cache_entry_present(url: &str) -> Result<bool, BrowserCacheError> {
     let store = ActiveStore;
     browser_cache::url_cache_entry_present(&store, url)

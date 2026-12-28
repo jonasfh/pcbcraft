@@ -9066,12 +9066,18 @@ pub(crate) fn store_recovery(storage: &mut dyn eframe::Storage, project: &pcbcra
     if text.len() > pcbcraft_io_limit() {
         return;
     }
+    let cache_snap = crate::browser::snapshot_datasheet_cache().ok();
     let _ = crate::browser::yield_storage_for_recovery(text.len());
     storage.set_string("recovery", text.clone());
     if storage.get_string("recovery").as_deref() != Some(text.as_str()) {
         let _ = crate::browser::clear_datasheet_cache();
         let _ = crate::browser::yield_storage_for_recovery(text.len());
-        storage.set_string("recovery", text);
+        storage.set_string("recovery", text.clone());
+    }
+    if storage.get_string("recovery").as_deref() != Some(text.as_str())
+        && let Some(snap) = cache_snap
+    {
+        let _ = crate::browser::restore_datasheet_cache(&snap);
     }
 }
 
