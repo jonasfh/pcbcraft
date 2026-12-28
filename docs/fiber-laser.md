@@ -11,6 +11,8 @@ A galvo fiber laser can remove the copper, drill the holes and cut the board out
 
 All sizes are true size in millimetres and the board is centred in the lens field.
 
+A recorded **laser job** output job writes the same package with default isolation (0.2 mm) and full copper clearing, not the single SVG the older job produced. Change isolation or clearing with `laser_job.package` or the Manufacture panel.
+
 ## Run order
 
 Alignment holes (two sided boards), top copper, bottom copper, top and bottom finish (mask opening, marking, cleaning), drills, outline and cut-outs, paste stencils. Put the blank on pins through the alignment holes and turn it over left to right for the bottom pages, which are already mirrored. You can change the order under Run order.

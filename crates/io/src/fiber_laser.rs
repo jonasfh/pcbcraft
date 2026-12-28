@@ -28,8 +28,8 @@
 //! - Talk to a machine. This module only writes text.
 use crate::{DxfWriter, gerber, stencil};
 use pcbcraft_doc::{
-    DEFAULT_RIVET_CLEARANCE_MM, DEFAULT_RIVET_FLARE_MM, LaserOperation, Layer, MachineProfile,
-    Project, ViaRivet,
+    CUTOUT_CHORD_ERROR, DEFAULT_RIVET_CLEARANCE_MM, DEFAULT_RIVET_FLARE_MM, LaserOperation, Layer,
+    MachineProfile, Project, ViaRivet,
 };
 use pcbcraft_geom::Point;
 use pcbcraft_geom::poly::{self, Region, Ring};
@@ -718,6 +718,10 @@ fn settings_line(machine: &MachineProfile, setting: &str) -> String {
             },
             r.source
         ),
+        None if setting == "drill-cut" || setting == "outline-cut" => {
+            "exported at power 0 until you run the test grid and enter values under Manufacture, Machines"
+                .to_string()
+        }
         None => "needs a test grid; power is 0 until you set it".to_string(),
     }
 }
@@ -737,9 +741,15 @@ fn notes(
     setups: &[Setup],
     checks: &[String],
     not_done: &[String],
+    two_sided: bool,
 ) -> String {
+    let stock = if two_sided {
+        "Put the stock on pins through the alignment holes and keep it there until the outline is cut."
+    } else {
+        "Keep the stock fixed on the bed until drilling and the outline are done; alignment pins are not in this job."
+    };
     let mut out = format!(
-        "Laser job for {}\nMachine: {}\nBlank copper: {} oz. Settings proven on one copper weight do not carry over to another.\nIsolation width: {} mm, {}.\n\n{}\n\nOpen laser-job.lcproj. Each page is one setup; run the pages and their layers in order.\nThe DXF files carry the same geometry with one layer per operation.\nAll sizes are true size in millimetres. Bottom pages are mirrored: turn the board over left to right.\nPut the stock on pins through the alignment holes and keep it there until the outline is cut.\n",
+        "Laser job for {}\nMachine: {}\nBlank copper: {} oz. Settings proven on one copper weight do not carry over to another.\nIsolation width: {} mm, {}.\n\n{}\n\nOpen laser-job.lcproj. Each page is one setup; run the pages and their layers in order.\nThe DXF files carry the same geometry with one layer per operation.\nAll sizes are true size in millimetres. Bottom pages are mirrored: turn the board over left to right.\n{stock}\n",
         p.name,
         machine.name,
         options.copper_oz,
@@ -885,9 +895,12 @@ pub fn fiber_laser_package(
         .board
         .cutouts
         .iter()
-        .map(|c| match c.as_circle() {
-            Some((center, radius)) => poly::circle(center, radius),
-            None => vec![closed_ring(c.ring(pcbcraft_doc::CUTOUT_CHORD_ERROR))],
+        .map(|c| {
+            if let Some((center, radius)) = c.as_circle() {
+                poly::circle(center, radius)
+            } else {
+                vec![closed_ring(c.ring(CUTOUT_CHORD_ERROR))]
+            }
         })
         .collect();
     let board = poly::difference(&[vec![outline]], &cutouts);
@@ -1102,7 +1115,7 @@ pub fn fiber_laser_package(
     ));
     files.push((
         "laser-notes.txt".to_string(),
-        notes(p, machine, options, &setups, &checks, &not_done),
+        notes(p, machine, options, &setups, &checks, &not_done, two_sided),
     ));
     Ok(FiberLaserPackage {
         files,
@@ -1292,21 +1305,30 @@ mod tests {
             .ok_or_else(|| format!("no layer {starts}"))
     }
 
-    fn min_layer_x(page: &Value, layer_prefix: &str) -> Result<f64, String> {
+    fn layer_x_bounds(page: &Value, layer_prefix: &str) -> Result<(f64, f64), String> {
         let index = layer(page, layer_prefix)?["index"].clone();
-        let low = page["doc"]["shapes"]
+        let mut low = f64::MAX;
+        let mut high = f64::MIN;
+        for s in page["doc"]["shapes"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|s| s["cut_index"] == index)
-            .filter_map(|s| s["geometry"]["Polyline"]["points"].as_array())
-            .flatten()
-            .filter_map(|p| p["x"].as_f64())
-            .fold(f64::MAX, f64::min);
+        {
+            let Some(points) = s["geometry"]["Polyline"]["points"].as_array() else {
+                continue;
+            };
+            for p in points {
+                if let Some(x) = p["x"].as_f64() {
+                    low = low.min(x);
+                    high = high.max(x);
+                }
+            }
+        }
         if low == f64::MAX {
             return Err(format!("no geometry on layer {layer_prefix}"));
         }
-        Ok(low)
+        Ok((low, high))
     }
 
     #[test]
@@ -1380,7 +1402,34 @@ mod tests {
         }
         // At least the cleaning pass of each face.
         assert!(confirmed >= 2);
-        assert!(notes.contains("drill-cut: needs a test grid"));
+        assert!(notes.contains(
+            "drill-cut: exported at power 0 until you run the test grid and enter values under Manufacture, Machines"
+        ));
+        assert!(notes.contains(
+            "outline-cut: exported at power 0 until you run the test grid and enter values under Manufacture, Machines"
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn drill_and_outline_cut_layers_stay_at_power_zero_until_sourced() -> Result<(), String> {
+        let package =
+            fiber_laser_package(&two_sided(), &machine()?, &FiberLaserOptions::default())?;
+        for page in pages(&package)? {
+            for layer in page["doc"]["layers"].as_array().into_iter().flatten() {
+                let name = layer["name"].as_str().unwrap_or_default();
+                if name.starts_with("drill-cut") || name.starts_with("outline-cut") {
+                    let power = layer["power_max"]
+                        .as_f64()
+                        .ok_or_else(|| format!("layer {name} has no power_max"))?;
+                    if power != 0.0 {
+                        return Err(format!(
+                            "{name} must stay at power 0 before tuning, not {power}"
+                        ));
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
@@ -1523,9 +1572,53 @@ mod tests {
             ..Default::default()
         };
         let package = fiber_laser_package(&two_sided(), &machine()?, &options)?;
-        let text = file(&package, "laser-job.lcproj")?;
-        assert!(text.contains("isolation-cut"));
-        assert!(!text.contains("copper-rubout"));
+        let pages = pages(&package)?;
+        let top = pages
+            .iter()
+            .find(|page| {
+                page["name"]
+                    .as_str()
+                    .is_some_and(|name| name.contains("Top copper"))
+            })
+            .ok_or("no top copper page")?;
+        let layers = top["doc"]["layers"]
+            .as_array()
+            .ok_or("top copper page has no layers")?;
+        let mut has_isolation = false;
+        for layer in layers {
+            let name = layer["name"]
+                .as_str()
+                .ok_or_else(|| format!("layer has no name: {layer}"))?;
+            if name.starts_with("copper-rubout") {
+                return Err(format!(
+                    "isolation-only export must not include a copper rubout layer ({name})"
+                ));
+            }
+            has_isolation |= name.starts_with("isolation-cut");
+        }
+        if has_isolation {
+            Ok(())
+        } else {
+            Err("top copper page has no isolation-cut layer".into())
+        }
+    }
+
+    #[test]
+    fn one_sided_copper_omits_alignment_pin_instructions() -> Result<(), String> {
+        let package = fiber_laser_package(
+            &laser_job_two_pad_one_track_project(),
+            &machine()?,
+            &FiberLaserOptions::default(),
+        )?;
+        let notes = file(&package, "laser-notes.txt")?;
+        if notes.contains("pins through the alignment holes") {
+            return Err(
+                "single-sided copper must not tell the operator to use alignment pins".into(),
+            );
+        }
+        if package.steps.iter().any(|step| step == "align-holes") {
+            return Err("single-sided copper must not include an alignment setup".into());
+        }
         Ok(())
     }
 
@@ -1536,8 +1629,8 @@ mod tests {
         let pages = pages(&package)?;
         let top_copper = pages.get(1).ok_or("no top copper page")?;
         let bottom_copper = pages.get(2).ok_or("no bottom copper page")?;
-        let top_min = min_layer_x(top_copper, "isolation-cut")?;
-        let bottom_min = min_layer_x(bottom_copper, "isolation-cut")?;
+        let (top_min, _) = layer_x_bounds(top_copper, "isolation-cut")?;
+        let (_, bottom_max) = layer_x_bounds(bottom_copper, "isolation-cut")?;
         let half = machine.laser.field_x_mm.ok_or("no field")? / 2.0;
         const BOARD_CENTRE_X: f64 = 10.0;
         // Front pad at board x = 5. Bottom copper includes a back track to x = 8 and a
@@ -1549,16 +1642,23 @@ mod tests {
         const BACK_TRACK_END_X: f64 = 8.0;
         let isolation = FiberLaserOptions::default().isolation_width_mm;
         let expect_top = half + (5.0 - PAD_RADIUS - isolation - BOARD_CENTRE_X);
-        let expect_bottom = half - (BACK_TRACK_END_X + VIA_RADIUS + isolation - BOARD_CENTRE_X);
+        let expect_bottom_max = half - (BACK_TRACK_END_X + VIA_RADIUS + isolation - BOARD_CENTRE_X);
         if (top_min - expect_top).abs() > EPS {
             return Err(format!(
                 "top isolation min x {top_min}, expected {expect_top}"
             ));
         }
-        if (bottom_min - expect_bottom).abs() > EPS {
+        // Mirroring swaps left and right in the field; the leftmost board feature
+        // appears at the right edge on the bottom page.
+        if (bottom_max - expect_bottom_max).abs() > EPS {
             return Err(format!(
-                "bottom isolation min x {bottom_min}, expected mirrored {expect_bottom} (unmirrored would be {})",
-                half + (3.0 - BOARD_CENTRE_X)
+                "bottom isolation max x {bottom_max}, expected mirrored {expect_bottom_max} (unmirrored min would be {expect_top})"
+            ));
+        }
+        if (top_min + bottom_max - 2.0 * half).abs() > EPS {
+            return Err(format!(
+                "top min x {top_min} and bottom max x {bottom_max} should add to {}",
+                2.0 * half
             ));
         }
         Ok(())

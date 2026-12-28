@@ -4909,7 +4909,7 @@ All sizes are true size in millimetres. Bottom pages are mirrored: turn the boar
 Put the stock on pins through the alignment holes and keep it there until the outline is cut.
 
 1. Alignment holes
-  align-holes: needs a test grid; power is 0 until you set it
+  align-holes: exported at power 0 until you run the test grid and enter values under Manufacture, Machines
 
 2. Top copper
   isolation-cut: needs a test grid; power is 0 until you set it
@@ -4928,10 +4928,10 @@ Put the stock on pins through the alignment holes and keep it there until the ou
   cleaning: power 20%, 1500 mm/s, 100 kHz, 200 ns, 2 passes, line spacing 0.01 mm; confirmed in use on a 60 W unit with the 150 mm lens, started from https://blog.commarker.com/archives/49730
 
 6. Drills
-  drill-cut: needs a test grid; power is 0 until you set it
+  drill-cut: exported at power 0 until you run the test grid and enter values under Manufacture, Machines
 
 7. Outline and cut-outs
-  outline-cut: needs a test grid; power is 0 until you set it
+  outline-cut: exported at power 0 until you run the test grid and enter values under Manufacture, Machines
 
 Drilling and cutting at this wavelength: glass epoxy tends to char and leave conductive edges, and gives off harmful fumes. Use extraction and check continuity across cut edges. Results depend on material and thickness.
 laser-test-grid.lcproj has test grids for copper removal, drilling and cutting.

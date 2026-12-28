@@ -226,6 +226,7 @@ impl App {
     /// Hand the package of machine `id` to the person: a download or a folder.
     fn write_fiber_laser_package(&mut self, id: &str, panel: &mut Panel) {
         let Some(machine) = self.project.machine_profiles.iter().find(|m| m.id == id) else {
+            self.message = t!("laser.machine.missing");
             return;
         };
         let package = match pcbcraft_io::fiber_laser_package(&self.project, machine, &panel.options)
