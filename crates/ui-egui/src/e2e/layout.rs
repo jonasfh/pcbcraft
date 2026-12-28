@@ -333,10 +333,6 @@ const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Shortcuts dialog: \"Wire tool: click two pins to c\" ends at 356",
     "Shortcuts dialog: \"Zoom the view so the whole des\" ends at 345",
     "Shortcuts dialog: \"Zoom the view to the current s\" ends at 344",
-    "Command palette: \"# of # commands match; click o\" spills",
-    "Command palette: \"PARAMETERS\" ends at 381",
-    "Command palette: \"design.summary   A short summa\" ends at 468",
-    "Command palette: \"kind (one of resistor or capac\" ends at 323",
     "Compare dialog: \"Legend: green tint means added\" ends at 340",
     "Compare dialog: \"Stop comparing\" ends at 359",
     "Rules and checks dialog: \"Show\" ends at 346",
@@ -358,7 +354,6 @@ const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Project settings, Electrical rules: \"Each cell is what happens when\" ends at 427",
     "Project settings, Machines: \"A project keeps its own copy o\" ends at 408",
     "Project settings, Machines: \"Add one from the library. The \" ends at 325",
-    "Save as dialog: \"The whole design in PCBCraft's\" ends at 461",
 ];
 
 fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
