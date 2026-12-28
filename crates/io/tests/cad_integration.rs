@@ -359,8 +359,12 @@ fn a_newcomer_reimport_clears_embedded_companion_mesh() -> Check {
         write_footprint_body(&def, dir.path(), "pkg", "body", 1.0).map_err(|e| e.to_string())?;
     let path = project.to_str().ok_or("path")?;
     let step_path = dir.path().join("pkg.step");
-    let before_embed = load_model_with_part(path, &std::fs::read(&project).map_err(|e| e.to_string())?, Some("pkg"))
-        .map_err(|e| e.0)?;
+    let before_embed = load_model_with_part(
+        path,
+        &std::fs::read(&project).map_err(|e| e.to_string())?,
+        Some("pkg"),
+    )
+    .map_err(|e| e.0)?;
     let mut session = pcbcraft_engine::Session::default();
     def.name = "R_embed".into();
     session
@@ -670,6 +674,62 @@ fn a_newcomer_links_an_attached_companion_stub_with_transform() -> Check {
     assert!(
         !loaded.indices.is_empty(),
         "link companion path loads STEP geometry"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reexporting_regenerates_step_when_pads_change() -> Check {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut session = pcbcraft_engine::Session::default();
+    let mut def = resistor_footprint();
+    def.name = "R_regen".into();
+    def.validate().map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.upsert",
+            serde_json::json!({"definition": def}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let directory = dir.path().to_str().ok_or("dir")?;
+    session
+        .execute(
+            "library.footprint.export_companion_cad",
+            serde_json::json!({
+                "name": "R_regen",
+                "directory": directory,
+                "base_name": "R_regen_pkg",
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let step_path = dir.path().join("R_regen_pkg.step");
+    let step_before = std::fs::read(&step_path).map_err(|e| e.to_string())?;
+    def.pads[0].position.x = 0.0;
+    def.validate().map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.upsert",
+            serde_json::json!({"definition": def}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.export_companion_cad",
+            serde_json::json!({
+                "name": "R_regen",
+                "directory": directory,
+                "base_name": "R_regen_pkg",
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let step_after = std::fs::read(&step_path).map_err(|e| e.to_string())?;
+    assert_ne!(
+        step_before, step_after,
+        "a footprint edit must regenerate the STEP sidecar without treating it as a CAD edit"
     );
     Ok(())
 }

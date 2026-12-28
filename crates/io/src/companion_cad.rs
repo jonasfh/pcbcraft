@@ -207,6 +207,17 @@ fn read_sidecar_bytes(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|_| "The STEP sidecar could not be read.".to_string())
 }
 
+/// Default STEP filenames beside a companion project when the stub has no `step_sidecar`.
+pub fn companion_default_step_sidecar_paths(project_path: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let (Some(dir), Some(stem)) = (project_path.parent(), project_path.file_stem()) {
+        let stem = stem.to_string_lossy();
+        out.push(dir.join(format!("{stem}.step")));
+        out.push(dir.join(format!("{stem}.solidcraft.step")));
+    }
+    out
+}
+
 fn sidecar_candidates(project_path: &Path, stub: &CompanionStub) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(name) = stub.step_sidecar.as_deref().and_then(relative_sidecar_name)
@@ -404,19 +415,13 @@ pub fn write_footprint_body(
                 let old_step = std::fs::read(&step_path)
                     .map_err(|_| "The STEP sidecar could not be read.".to_string())?;
                 let old_step_hash = content_sha256_hex(&old_step);
-                if stub
+                let step_edited_in_cad = stub
                     .export_step_sha256
                     .as_deref()
-                    .is_some_and(|want| old_step_hash != want)
-                    || stub.export_step_sha256.is_none()
-                        && stub
-                            .step_sha256
-                            .as_deref()
-                            .is_some_and(|want| old_step_hash != want)
-                    || stub.export_step_sha256.is_none()
-                        && stub.step_sha256.is_none()
-                        && old_step_hash != new_step_hash
-                {
+                    .or(stub.step_sha256.as_deref())
+                    .map(|baseline| old_step_hash != baseline)
+                    .unwrap_or(false);
+                if step_edited_in_cad {
                     return Err(
                         "This folder already has a companion CAD project with an edited STEP sidecar. \
                          Open it in the CAD app or remove those files before replacing."

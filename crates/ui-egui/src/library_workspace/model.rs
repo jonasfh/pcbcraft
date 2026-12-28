@@ -398,11 +398,7 @@ impl App {
                             let body_id = if same_path {
                                 model
                                     .as_ref()
-                                    .and_then(|m| {
-                                        m.body_id
-                                            .clone()
-                                            .filter(|id| !id.is_empty())
-                                    })
+                                    .and_then(|m| m.body_id.clone().filter(|id| !id.is_empty()))
                                     .or_else(|| {
                                         std::fs::read(&trimmed).ok().and_then(|b| {
                                             pcbcraft_io::parse_stub(&b)

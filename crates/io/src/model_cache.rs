@@ -27,6 +27,8 @@ struct SolidcraftKeyHint {
     sidecar_path: Option<std::path::PathBuf>,
     /// When false, the stub is a native design and STEP neighbours are ignored for the hint.
     tracks_step_sidecar: bool,
+    /// After a read, no STEP file was beside this interop stub; recheck with cheap stats only.
+    sidecar_absent: bool,
     key: ModelCacheKey,
 }
 
@@ -244,12 +246,15 @@ impl ModelCache {
                             mtime.map(|m| (m, len))
                         })
                         .is_some_and(|(m, l)| m == step_mtime && l == step_len),
-                    (None, None, None) => {
-                        let Ok(bytes) = std::fs::read(path) else {
-                            return true;
-                        };
-                        crate::companion_cad::companion_step_sidecar_file_stat(path, &bytes)
-                            .is_none()
+                    _ if h.sidecar_absent => {
+                        let project = std::path::Path::new(path);
+                        if let Some(sidecar) = h.sidecar_path.as_ref() {
+                            !sidecar.is_file()
+                        } else {
+                            crate::companion_cad::companion_default_step_sidecar_paths(project)
+                                .iter()
+                                .all(|candidate| !candidate.is_file())
+                        }
                     }
                     _ => false,
                 }
@@ -277,6 +282,7 @@ impl ModelCache {
         let step_hint = interop
             .then(|| crate::companion_cad::companion_step_sidecar_file_stat(path, &bytes))
             .flatten();
+        let sidecar_absent = interop && step_hint.is_none();
         if let Ok(mut hints) = self.shared.solidcraft_hints.lock() {
             hints.insert(
                 hint_key.to_string(),
@@ -287,6 +293,7 @@ impl ModelCache {
                     step_len: step_hint.map(|s| s.1),
                     sidecar_path: step_path,
                     tracks_step_sidecar: interop,
+                    sidecar_absent,
                     key: key.clone(),
                 },
             );
