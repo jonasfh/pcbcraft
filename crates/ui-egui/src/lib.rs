@@ -71,6 +71,7 @@ mod library_dock_passive;
 mod library_dock_series;
 mod library_drop;
 mod library_online;
+mod library_online_update;
 mod library_quality;
 mod library_rank;
 mod library_workspace;
@@ -8953,6 +8954,7 @@ impl App {
         self.renumber_window(&ctx);
         self.dock_import_conflict_frame(&ctx);
         self.rules_dialog_window(&ctx);
+        self.online_update_dialog_window(&ctx);
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);
         if self.home_open {
