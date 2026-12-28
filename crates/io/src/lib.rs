@@ -73,7 +73,6 @@ mod idf;
 mod import_cache;
 mod interface_profile;
 mod ipc2581_export;
-mod laser;
 mod layers;
 mod library_render;
 mod machine_library;
@@ -202,9 +201,9 @@ pub use export_validate::{
 };
 pub use fab_drawing::{fab_drawing_pdf, fab_drawing_svg};
 pub use fab_export::{DrillFunction, via_mask_opening, via_mask_opening_on_face};
-/// Laser marking job types, profiles, and export functions.
+/// The fiber laser package.
 /// # Dependencies
-/// - crates/io/src/laser.rs
+/// - crates/io/src/fiber_laser.rs
 pub use fiber_laser::{
     FIBER_CUT_NOTE, FIBER_LASER_STEPS, FiberLaserOptions, FiberLaserPackage, fiber_laser_package,
 };
@@ -231,11 +230,6 @@ pub use image::RgbaImage;
 pub use import_cache::{ImportCache, default_import_cache_dir};
 pub use interface_profile::{
     interface_profile_content_hash, interface_profile_from_toml, interface_profile_to_toml,
-};
-pub use laser::{
-    LaserGalvoProfile, LaserJobExportOptions, MirrorAxis, commarker_b6_mopa_profile,
-    laser_galvo_builtin_profile, laser_galvo_profile_for_export, laser_job_lcproj, laser_job_svg,
-    laser_job_validate_work_area, laser_job_work_area_mm,
 };
 /// Layer shape types and functions for extracting shapes from project layers.
 /// # Dependencies
@@ -355,10 +349,7 @@ pub use stencil::{
     stencil_cut_svg, stencil_files, stencil_manifest_text, stencil_options_from_settings,
     validate_stencil_options,
 };
-pub use stencil_laser::{
-    LaserBoardCutOptions, StencilPlotOptions, laser_board_cut_dxf, laser_board_cut_svg,
-    stencil_aperture_rings, stencil_plot_dxf, stencil_plot_svg,
-};
+pub use stencil_laser::{LaserBoardCutOptions, laser_board_cut_dxf, laser_board_cut_svg};
 pub use step_read::STEP_TOLERANCE_MM;
 /// UV printing types, profiles, and job file generation functions.
 /// # Dependencies

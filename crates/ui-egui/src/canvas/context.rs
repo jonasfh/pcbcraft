@@ -24,6 +24,7 @@ pub(crate) enum CanvasAct {
     FitView,
     Paste,
     ClearSelection,
+    RemoveCorner,
     Copy,
     StartWire,
     MarkNoConnect,
@@ -93,6 +94,15 @@ impl App {
         };
         let mut menu = Menu::new();
         match kind {
+            CanvasMenuKind::Corner => {
+                menu = menu.group([Item::new(
+                    CanvasAct::RemoveCorner,
+                    t!("cutout.remove_corner"),
+                    t!("cutout.remove_corner.tip"),
+                )
+                .icon(glyph::TRASH)
+                .into()]);
+            }
             CanvasMenuKind::Empty => {
                 let ready = self.edit.clip.is_some();
                 menu = menu
@@ -420,6 +430,9 @@ impl App {
             _ => None,
         };
         match (act, kind) {
+            (CanvasAct::RemoveCorner, _) => {
+                self.remove_picked_corner();
+            }
             (CanvasAct::FitView, _) => self.needs_fit = true,
             (CanvasAct::Paste, _) => {
                 if let Some(at) = self.edit.menu_at {
