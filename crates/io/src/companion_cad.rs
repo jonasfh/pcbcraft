@@ -779,7 +779,12 @@ pub fn restamp_companion_integrity(
     let probe = serde_json::to_vec(&value)
         .map_err(|_| "The companion project stub could not be encoded.".to_string())?;
     let integrity = companion_integrity_hash(&probe)?;
-    meta.insert("content_sha256".into(), Value::String(integrity));
+    value
+        .get_mut("metadata")
+        .and_then(|m| m.get_mut(COMPANION_METADATA_KEY))
+        .and_then(Value::as_object_mut)
+        .ok_or("The companion project metadata is missing.".to_string())?
+        .insert("content_sha256".into(), Value::String(integrity));
     let out = serde_json::to_vec_pretty(&value)
         .map_err(|_| "The companion project stub could not be encoded.".to_string())?;
     crate::atomic_write(path, &out)

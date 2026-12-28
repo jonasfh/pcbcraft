@@ -875,6 +875,32 @@ fn a_newcomer_embed_model_reads_a_folder_relative_companion_path() -> Check {
         !stored.embedded.is_empty(),
         "embed_model resolves a folder-relative companion path against the saved design"
     );
+    let relative = stored.path.clone();
+    assert!(
+        std::path::Path::new(&relative).is_relative(),
+        "export stores a folder-relative path: {relative}"
+    );
+    session
+        .execute(
+            "library.footprint.embed_model",
+            serde_json::json!({
+                "name": "R_embed_rel", "path": relative, "design_path": design
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let after = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "R_embed_rel")
+        .and_then(|f| f.model.as_ref())
+        .ok_or("embed keeps the model")?;
+    assert_eq!(
+        after.path, relative,
+        "embed_model must not replace a relative path with a local absolute one"
+    );
     Ok(())
 }
 

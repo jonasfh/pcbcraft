@@ -1425,15 +1425,16 @@ pub(super) fn run(
                 .map_err(|e| Error::Invalid(e.0))?;
                 match &mut def.model {
                     Some(m) => {
-                        if a.path.is_some() {
-                            m.path = path.to_owned();
+                        // Keep the caller's string: the resolved path is local to this machine.
+                        if let Some(given) = &a.path {
+                            m.path = given.clone();
                         }
                         m.embedded = embedded;
                     }
                     None => {
                         let mut m = build_model(&ModelParams {
                             name: a.name.clone(),
-                            path: path.to_owned(),
+                            path: path_owned.clone(),
                             offset: None,
                             scale: None,
                             rotate: None,
