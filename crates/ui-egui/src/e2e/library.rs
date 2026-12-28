@@ -1674,6 +1674,7 @@ fn a_newcomer_adds_a_folder_picks_its_library_and_searches_it() -> Result<(), St
         app.library.path, added_path,
         "the path is the collection picked in the dropdown"
     );
+    waits_for_collections(&ctx, &mut app)?;
     type_into(
         &ctx,
         &mut app,
