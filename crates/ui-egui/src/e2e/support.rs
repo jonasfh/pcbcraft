@@ -162,6 +162,129 @@ pub(crate) fn painted_text_at(
     }
     Ok(None)
 }
+
+/// Center of the leftmost on-screen text shape whose label is exactly `word`.
+///
+/// Contract: crates/ui-egui/src/e2e/support.rs
+pub(crate) fn leftmost_painted_text_center(
+    ctx: &egui::Context,
+    app: &mut App,
+    word: &str,
+) -> Result<Option<egui::Pos2>, String> {
+    leftmost_painted_text_center_filtered(ctx, app, word, |_| true)
+}
+
+/// Like [`leftmost_painted_text_center`], but only shapes whose centre passes `keep`.
+pub(crate) fn leftmost_painted_text_center_filtered(
+    ctx: &egui::Context,
+    app: &mut App,
+    word: &str,
+    keep: impl Fn(egui::Pos2) -> bool,
+) -> Result<Option<egui::Pos2>, String> {
+    let mut best: Option<(f32, egui::Pos2)> = None;
+    for _ in 0..3 {
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape
+                && text.galley.text() == word
+            {
+                let center = text.pos + text.galley.size() / 2.0;
+                if !shape.clip_rect.contains(center) || !keep(center) {
+                    continue;
+                }
+                match best {
+                    Some((x, _)) if text.pos.x >= x => {}
+                    _ => best = Some((text.pos.x, center)),
+                }
+            }
+        }
+    }
+    Ok(best.map(|(_, center)| center))
+}
+
+/// Screen position of the library footprint quality badge when its label is
+/// a whole-number error count plus `{errors} to fix` in the catalog.
+pub(crate) fn painted_quality_errors_badge_at(
+    ctx: &egui::Context,
+    app: &mut App,
+) -> Result<Option<egui::Pos2>, String> {
+    for _ in 0..3 {
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape {
+                let label = text.galley.text();
+                if let Some((digits, rest)) = label.split_once(' ')
+                    && rest == "to fix"
+                    && !digits.is_empty()
+                    && digits.chars().all(|c| c.is_ascii_digit())
+                {
+                    let bounds = shape.shape.visual_bounding_rect();
+                    let centre = bounds.center();
+                    if shape.clip_rect.contains(centre)
+                        && bounds.width() >= 1.0
+                        && bounds.height() >= 1.0
+                    {
+                        // The collections scroll clip is wide; aim at the badge glyphs,
+                        // not the clip rect centre.
+                        return Ok(Some(centre));
+                    }
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Make tooltips show on the next frame, for stories that assert hover help.
+pub(crate) fn show_tooltips_immediately(ctx: &egui::Context) {
+    ctx.all_styles_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.tooltip_grace_time = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+}
+
+fn output_paints_needle(output: &egui::FullOutput, needle: &str) -> bool {
+    output.shapes.iter().any(|shape| {
+        if let egui::Shape::Text(text) = &shape.shape {
+            text.galley.text().contains(needle)
+        } else {
+            false
+        }
+    })
+}
+
+/// True when `needle` is painted after the pointer rests on `at` long enough
+/// for an immediate tooltip.
+pub(crate) fn paints_while_hovering(
+    ctx: &egui::Context,
+    app: &mut App,
+    at: egui::Pos2,
+    needle: &str,
+) -> Result<bool, String> {
+    show_tooltips_immediately(ctx);
+    for _ in 0..2 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerGone],
+            egui::Modifiers::NONE,
+        );
+    }
+    for _ in 0..12 {
+        let output = frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(at)],
+            egui::Modifiers::NONE,
+        );
+        if output_paints_needle(&output, needle) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Default width of the left aside (`browser` panel) in the 1440 point test window.
 pub(crate) fn left_aside() -> f32 {
     aside::aside_widths(1440.0, false).left_default
@@ -193,13 +316,37 @@ pub(crate) fn scrolled_to_left(
 ) -> Result<bool, String> {
     scrolled_to_at(ctx, app, needle, left_aside() / 2.0)
 }
-/// Same, but over a panel whose horizontal centre is at `x`: 150 is the
-/// left dock, 700 the middle page (Rules, Settings, Checks).
+
+/// Scroll one panel until `needle` matches a visible label exactly.
+///
+/// Contract: crates/ui-egui/src/e2e/support.rs
+pub(crate) fn scrolled_to_exact_at(
+    ctx: &egui::Context,
+    app: &mut App,
+    needle: &str,
+    x: f32,
+) -> Result<bool, String> {
+    scroll_panel_until_text(ctx, app, x, |label| label == needle)
+}
+
+/// Scroll one panel until `needle` appears as a substring in visible text.
+///
+/// `x` is the panel horizontal centre: 150 is the left dock, 700 the Rules page.
+/// For an exact label match, use `scrolled_to_exact_at`.
 pub(crate) fn scrolled_to_at(
     ctx: &egui::Context,
     app: &mut App,
     needle: &str,
     x: f32,
+) -> Result<bool, String> {
+    scroll_panel_until_text(ctx, app, x, |label| label.contains(needle))
+}
+
+fn scroll_panel_until_text(
+    ctx: &egui::Context,
+    app: &mut App,
+    x: f32,
+    matches: impl Fn(&str) -> bool,
 ) -> Result<bool, String> {
     // One fixed pointer can land on a text field, which swallows the
     // wheel; step down the same column so the scroll always finds a gap.
@@ -220,7 +367,7 @@ pub(crate) fn scrolled_to_at(
         let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
         let clickable = output.shapes.iter().any(|shape| {
             if let egui::Shape::Text(text) = &shape.shape
-                && text.galley.text().contains(needle)
+                && matches(text.galley.text())
             {
                 let center = text.pos + text.galley.size() / 2.0;
                 return shape.clip_rect.contains(center);
@@ -239,6 +386,7 @@ pub(crate) fn scrolled_to_at(
     }
     Ok(false)
 }
+
 pub(crate) fn self_names(app: &App) -> Vec<String> {
     app.project
         .board
@@ -351,6 +499,99 @@ pub(crate) fn replay_frame(
     REPLAY_SCREEN.with(|cell| cell.set(None));
     output.textures_delta.clear();
     output
+}
+
+/// Interactive nodes from the AccessKit tree the frame published.
+///
+/// Why: name gates read `platform_output.accesskit_update` after
+/// `frame` so every story uses the same role filter.
+///
+/// # Rules
+/// - The output must come from a frame run with accesskit enabled.
+///
+/// # Dependencies
+/// - crates/ui-egui/src/a11y.rs (`audit::nodes`, role filter)
+///
+/// # Do not
+/// - Walk nodes by hand in a story; call this instead.
+pub(crate) fn accesskit_nodes(
+    output: &egui::FullOutput,
+) -> Vec<(u64, egui::accesskit::Role, String)> {
+    a11y::audit::nodes(output)
+}
+
+/// Fail when any interactive AccessKit node in this frame has an empty name.
+pub(crate) fn assert_named_accesskit_nodes(output: &egui::FullOutput) -> Result<(), String> {
+    let mut unnamed = Vec::new();
+    for (id, role, name) in accesskit_nodes(output) {
+        if name.is_empty() {
+            unnamed.push(format!("{id} | {role:?}"));
+        }
+    }
+    if unnamed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "a control has no accessible name; name it with a11y::name_combo or label it: {unnamed:?}"
+        ))
+    }
+}
+
+/// Select a via on the board so inspector combo boxes are on screen.
+pub(crate) fn select_first_via(app: &mut App) -> Result<(), String> {
+    if app.project.board.vias.is_empty() {
+        let net = app
+            .project
+            .nets
+            .first()
+            .map(|n| n.id)
+            .ok_or_else(|| "the board has no net for a via".to_owned())?;
+        app.run(
+            "via.place",
+            serde_json::json!({
+                "net": net,
+                "position": {"x": 10.0, "y": 10.0},
+                "diameter": 0.6,
+                "drill": 0.3
+            }),
+        );
+        app.refresh();
+    }
+    let id = app
+        .project
+        .board
+        .vias
+        .first()
+        .ok_or_else(|| "could not place a via to inspect".to_owned())?
+        .id;
+    app.select(Some(id));
+    Ok(())
+}
+
+/// Two saved assistant connections so the connection picker is on screen.
+pub(crate) fn seed_assistant_connection_picker(app: &mut App) {
+    use pcbcraft_assistant::{Connection, Protocol};
+    app.preferences.assistant_connections = vec![
+        Connection {
+            id: "conn-a".into(),
+            name: "First server".into(),
+            protocol: Protocol::OpenAi,
+            base_url: "http://localhost:11434/v1".into(),
+            model: "m".into(),
+            has_key: false,
+            images: false,
+        },
+        Connection {
+            id: "conn-b".into(),
+            name: "Second server".into(),
+            protocol: Protocol::OpenAi,
+            base_url: "http://localhost:8080/v1".into(),
+            model: "m".into(),
+            has_key: false,
+            images: false,
+        },
+    ];
+    app.preferences.assistant_default = "conn-a".into();
 }
 
 /// Every interactive control the last frame published to assistive
@@ -536,6 +777,37 @@ pub(crate) fn tap_properties(ctx: &egui::Context, app: &mut App, id: &str) -> Re
     tap_at(ctx, app, pos)
 }
 
+/// Press the Fix button on the same line as the Properties text `row`.
+pub(crate) fn tap_properties_fix(
+    ctx: &egui::Context,
+    app: &mut App,
+    row: &str,
+    fix: &str,
+) -> Result<(), String> {
+    let _tall = TallScope::enter();
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let centres = |word: &str| -> Vec<egui::Pos2> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(t) if t.galley.text() == word => {
+                    let c = t.pos + t.galley.size() / 2.0;
+                    (c.x > PROPERTIES_LEFT && shape.clip_rect.contains(c)).then_some(c)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let buttons = centres(fix);
+    let at = centres(row)
+        .into_iter()
+        .find_map(|r| buttons.iter().copied().find(|b| (b.y - r.y).abs() < 8.0))
+        .ok_or_else(|| format!("no {fix} button beside {row}"))?;
+    tap_at(ctx, app, at)
+}
+
 /// Press choice `slot` (counting from 0) of the `count`-choice segmented
 /// control named `group`.
 /// A segmented control is one radio group on the accessibility tree, so the
@@ -683,6 +955,118 @@ pub(crate) fn flips_to(
 
 /// Screen column right of which the Properties dock sits.
 pub(crate) const PROPERTIES_LEFT: f32 = 1000.0;
+
+/// Centre of the top visible row in an open combo popup and that row's clip
+/// rect, used to aim wheel scrolling at the list instead of the page behind it.
+fn combo_popup_wheel_site(
+    output: &egui::FullOutput,
+    combo_center: egui::Pos2,
+) -> Option<(egui::Pos2, egui::Rect)> {
+    let below = combo_center.y + 8.0;
+    let mut top: Option<(f32, egui::Pos2, egui::Rect)> = None;
+    for shape in &output.shapes {
+        if let egui::Shape::Text(text) = &shape.shape {
+            let center = text.pos + text.galley.size() * 0.5;
+            let clip = shape.clip_rect;
+            if clip.contains(center) && center.y > below {
+                match &top {
+                    None => top = Some((center.y, center, clip)),
+                    Some((best_y, ..)) if center.y < *best_y => {
+                        top = Some((center.y, center, clip));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    top.map(|(_, pos, clip)| (pos, clip))
+}
+
+/// Pick a labeled row in a drop-down, scrolling the list when the option
+/// sits below the visible fold of the popup.
+pub(crate) fn choose_combo_option(
+    ctx: &egui::Context,
+    app: &mut App,
+    combo_id: &str,
+    option: &str,
+) -> Result<(), String> {
+    tap_id(ctx, app, combo_id)?;
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let combo_center = control_center(ctx, app, combo_id)?;
+    let find = |output: &egui::FullOutput| -> Option<egui::Pos2> {
+        let mut found = None;
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape
+                && text.galley.text() == option
+            {
+                let center = text.pos + text.galley.size() / 2.0;
+                if shape.clip_rect.contains(center) {
+                    found = Some(center);
+                }
+            }
+        }
+        found
+    };
+    let witness = |output: &egui::FullOutput, list_clip: egui::Rect| -> Vec<(i32, i32)> {
+        let mut marks: Vec<(i32, i32)> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => {
+                    let center = text.pos + text.galley.size() * 0.5;
+                    list_clip
+                        .contains(center)
+                        .then_some((text.pos.x.round() as i32, text.pos.y.round() as i32))
+                }
+                _ => None,
+            })
+            .collect();
+        marks.sort_unstable();
+        marks.truncate(40);
+        marks
+    };
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    for direction in [-50.0f32, 60.0] {
+        let mut stills = 0;
+        while stills < 2 {
+            let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+            if let Some(pos) = find(&output) {
+                tap_at(ctx, app, pos)?;
+                frame(ctx, app, vec![], egui::Modifiers::NONE);
+                return Ok(());
+            }
+            let wheel_at;
+            let list_clip;
+            if let Some((at, clip)) = combo_popup_wheel_site(&output, combo_center) {
+                wheel_at = at;
+                list_clip = clip;
+            } else {
+                wheel_at = combo_center + egui::vec2(0.0, 40.0);
+                list_clip = egui::Rect::from_center_size(wheel_at, egui::vec2(240.0, 200.0));
+            }
+            let before = witness(&output, list_clip);
+            let wheel = egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, direction),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let after = frame(
+                ctx,
+                app,
+                vec![egui::Event::PointerMoved(wheel_at), wheel],
+                egui::Modifiers::NONE,
+            );
+            if witness(&after, list_clip) == before {
+                stills += 1;
+            } else {
+                stills = 0;
+            }
+            frame(ctx, app, vec![], egui::Modifiers::NONE);
+        }
+    }
+    Err(format!("{option} never appeared in {combo_id}"))
+}
 
 /// Click the control the gate calls `id`, like a person pressing it.
 pub(crate) fn tap_id(ctx: &egui::Context, app: &mut App, id: &str) -> Result<(), String> {
@@ -931,6 +1315,94 @@ pub(crate) fn waits_for_library_read(ctx: &egui::Context, app: &mut App) -> Resu
     }
 }
 
+/// Where a world point sits on screen on the active tab canvas.
+pub(crate) fn canvas_screen(app: &App, world: pcbcraft_geom::Point) -> egui::Pos2 {
+    if app.tab == Tab::Pcb {
+        app.pcb.screen(world, app.canvas_rect)
+    } else {
+        app.schematic.screen(world, app.canvas_rect)
+    }
+}
+
+/// Drag a selection box on the canvas so it covers the world rectangle from `lo` to `hi`.
+pub(crate) fn box_select_by_drag(
+    ctx: &egui::Context,
+    app: &mut App,
+    lo: pcbcraft_geom::Point,
+    hi: pcbcraft_geom::Point,
+) -> Result<(), String> {
+    use crate::canvas::gestures::Hit;
+    let zoom = if app.tab == Tab::Pcb {
+        app.pcb.zoom
+    } else {
+        app.schematic.zoom
+    };
+    let empty = |app: &App, p: pcbcraft_geom::Point| matches!(app.hit_at(p, zoom), Hit::Empty);
+    let mut from_world = lo;
+    if !empty(app, from_world) {
+        // Start northwest of the target rect so the drag diagonal covers lo..hi.
+        from_world = (0..24)
+            .find_map(|i| {
+                let d = i as f64 * 1.5;
+                let p = pcbcraft_geom::Point::new(lo.x - d, lo.y - d);
+                empty(app, p).then_some(p)
+            })
+            .ok_or("no empty canvas spot to start a selection box")?;
+    }
+    let from = canvas_screen(app, from_world);
+    let to = canvas_screen(app, hi);
+    if !app.canvas_rect.contains(from) || !app.canvas_rect.contains(to) {
+        return Err("the selection box corners must sit on the canvas".into());
+    }
+    for _ in 0..2 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(from)],
+            egui::Modifiers::NONE,
+        );
+    }
+    frame(
+        ctx,
+        app,
+        vec![
+            egui::Event::PointerMoved(from),
+            egui::Event::PointerButton {
+                pos: from,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        egui::Modifiers::NONE,
+    );
+    for step in 1..=6 {
+        let at = from + (to - from) * (step as f32 / 8.0);
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(at)],
+            egui::Modifiers::NONE,
+        );
+    }
+    frame(
+        ctx,
+        app,
+        vec![
+            egui::Event::PointerMoved(to),
+            egui::Event::PointerButton {
+                pos: to,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        egui::Modifiers::NONE,
+    );
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    Ok(())
+}
+
 /// Alpha of every line, outline or text painted inside the board on the Layout canvas in one
 /// colour (red, green and blue within three steps of `rgb`). Each entry is one
 /// painted mark, so a story can count what a person would see and how strongly.
@@ -970,4 +1442,41 @@ pub(crate) fn canvas_marks_of(app: &App, output: &egui::FullOutput, rgb: [u8; 3]
         walk(&clipped.shape, board, rgb, &mut out);
     }
     out
+}
+
+/// Sorted entry names in the real settings folder when the environment names one.
+pub(crate) fn real_settings_names() -> Result<Option<Vec<String>>, String> {
+    let folder = match pcbcraft_engine::user_config::UserConfig::from_environment().folder() {
+        Some(folder) => folder.to_path_buf(),
+        None => return Ok(None),
+    };
+    let entries = match std::fs::read_dir(&folder) {
+        Ok(entries) => entries,
+        Err(_) => return Ok(None),
+    };
+    let mut names: Vec<String> = Vec::new();
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) => continue,
+        };
+        names.push(entry.file_name().to_string_lossy().into_owned());
+    }
+    names.sort();
+    Ok(Some(names))
+}
+
+/// Recents and other host files stay in each test's own folder and never touch
+/// the machine's real settings directory.
+#[test]
+fn test_run_does_not_touch_the_real_config_dir() -> Result<(), String> {
+    let before = real_settings_names()?;
+    let (config, _folder) = private_config("config-dir-sentinel")?;
+    pcbcraft_engine::recents::record_recent_path(&config, "/tmp/example.pcbcraft");
+    assert_eq!(
+        real_settings_names()?,
+        before,
+        "the real settings folder gained nothing while a test used its own config"
+    );
+    Ok(())
 }

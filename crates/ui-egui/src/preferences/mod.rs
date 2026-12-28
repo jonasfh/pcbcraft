@@ -8,7 +8,7 @@
 //! Local rules: changes apply at once and are saved with the other preferences when the
 //! window saves its state. Done and Escape only close the dialog. Reset to defaults puts
 //! back the settings of the tab in view and never deletes a saved connection or its key.
-//! Text comes from the catalog (`prefs.*` in `crates/text/strings/en.txt`).
+//! Text comes from the catalog (`prefs.*` in `crates/text/strings/en.json`).
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/ui_kit/dialog.rs (frame, tabs, footer, keys)
@@ -172,6 +172,23 @@ impl App {
                 p.pad_labels = fresh.pad_labels;
                 p.offer_tours = fresh.offer_tours;
                 p.minimap.clear();
+                let window = ctx.content_rect().width();
+                let rule = crate::aside::aside_widths(window, false);
+                crate::aside::persist_panel_width(
+                    ctx,
+                    crate::aside::INSPECTOR_ID,
+                    rule.right_default,
+                );
+                crate::aside::persist_panel_width(
+                    ctx,
+                    crate::aside::LEFT_ASIDE_ID,
+                    rule.left_default,
+                );
+                crate::aside::persist_panel_width(
+                    ctx,
+                    crate::aside::LEFT_LIBRARY_ID,
+                    rule.left_default,
+                );
             }
             TAB_LANGUAGE => {
                 p.default_units = fresh.default_units;
