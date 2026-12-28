@@ -82,7 +82,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "board.cutout.remove_point",
-            description: "Remove one corner of a board cutout; at least three remain",
+            description: "Remove one corner of a board cutout; at least two remain when arcs close the loop, otherwise at least three",
             input_schema: schema(json!({"id":id_schema(),"index":index}), &["id", "index"]),
         },
         CommandSpec {

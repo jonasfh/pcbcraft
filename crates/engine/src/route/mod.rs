@@ -229,7 +229,8 @@ pub(super) fn cutout_hulls(cut: &Cutout, keep: f64) -> Vec<Vec<Point>> {
     if tris.is_empty() {
         return vec![octagon(&ring, keep)];
     }
-    tris.into_iter()
+    let hulls: Vec<Vec<Point>> = tris
+        .into_iter()
         .map(|tri| {
             let (Some(a), Some(b), Some(c)) =
                 (ring.get(tri[0]), ring.get(tri[1]), ring.get(tri[2]))
@@ -239,7 +240,11 @@ pub(super) fn cutout_hulls(cut: &Cutout, keep: f64) -> Vec<Vec<Point>> {
             octagon(&[*a, *b, *c], keep)
         })
         .filter(|h| h.len() >= 3)
-        .collect()
+        .collect();
+    if hulls.is_empty() {
+        return vec![octagon(&ring, keep)];
+    }
+    hulls
 }
 
 /// Hulls of every fixed copper item and cutout that a track of `net` and
