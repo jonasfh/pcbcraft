@@ -47,6 +47,7 @@ mod distributors;
 mod draw_target;
 mod drill_table;
 mod editing;
+mod fiber_laser_ui;
 mod file_dialogs;
 mod files_home;
 mod finding_set;
@@ -832,6 +833,21 @@ enum Tab {
     PlotFiles,
     Library,
 }
+
+/// Rejects `--tab` values that no longer map to a page.
+///
+/// # Rules
+/// Findings live in the bottom sheet; use `--tab pcb` with `--sheet` instead of `--tab checks`.
+/// `App::create` still maps `checks` to Layout with the Findings sheet for non-CLI launchers.
+pub fn reject_retired_startup_tab(tab: Option<&str>) -> Result<(), String> {
+    if tab == Some("checks") {
+        return Err(
+            "the checks page is gone: open Layout and use --sheet for the Findings panel".into(),
+        );
+    }
+    Ok(())
+}
+
 /// What the board canvas draws at each pad centre.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
 enum PadLabels {
@@ -5561,7 +5577,13 @@ impl App {
             return Err("pick a baseline design file to compare against".into());
         }
         let baseline = pcbcraft_io::load(std::path::Path::new(path))?;
-        let diff = pcbcraft_io::project_diff(&baseline, &self.project);
+        self.compare_with(&baseline);
+        Ok(())
+    }
+
+    /// Diff the open design against `baseline`, tint what changed and report the count.
+    pub(crate) fn compare_with(&mut self, baseline: &Project) {
+        let diff = pcbcraft_io::project_diff(baseline, &self.project);
         let count = diff.changes.len();
         self.compare_diff = Some(diff);
         self.refresh_compare_tints();
@@ -5571,7 +5593,6 @@ impl App {
             self.catalog
                 .plural("menu.file.compare.changes", count as u64)
         };
-        Ok(())
     }
 
     fn compare_window(&mut self, ctx: &egui::Context) {
