@@ -45,13 +45,23 @@ fn a_newcomer_makes_a_round_test_pad_and_places_it_on_the_schematic() -> Result<
     assert_eq!(app.project.components.len(), before + 1, "{}", app.message);
     let placed = app.project.components.last().ok_or("a part was placed")?;
     assert_eq!(placed.kind, "test_point");
-    assert!(
-        app.project
-            .library
-            .footprints
-            .iter()
-            .any(|f| f.name == made.footprint.name),
-        "the footprint joined the project library"
+    let linked = placed
+        .library_footprint
+        .as_ref()
+        .ok_or("the placed part keeps its library footprint")?;
+    assert_eq!(
+        linked.definition.name, made.footprint.name,
+        "placement must attach the generated footprint to the part"
+    );
+    let pad = linked
+        .definition
+        .pads
+        .first()
+        .ok_or("footprint needs one pad")?;
+    assert_eq!(
+        pad.number,
+        TestPointPinout::Pin1.pad_number(),
+        "the pad number must match the pinout chosen in the card"
     );
     Ok(())
 }

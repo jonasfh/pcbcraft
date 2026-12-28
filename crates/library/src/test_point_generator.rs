@@ -215,7 +215,6 @@ pub fn pin_pad_map_for(part: &GeneratedTestPoint) -> PinPadMap {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::check_footprint;
     use crate::pin_pad_map::validate_pin_pad_map;
 
     #[test]
@@ -240,12 +239,23 @@ mod tests {
     }
 
     #[test]
-    fn a_round_smd_test_point_has_no_paste_finding() -> Result<(), String> {
+    fn a_round_smd_test_point_has_mask_and_no_paste_layer() -> Result<(), String> {
         let part = generate_test_point(TestPointStyle::RoundSmd, 1.0, TestPointPinout::Pin1)?;
-        let missing_paste = check_footprint(&part.footprint)
-            .iter()
-            .any(|f| f.code == "lib_smd_pad_missing_mask_or_paste");
-        assert!(!missing_paste, "test pad must not require paste");
+        let pad = part
+            .footprint
+            .pads
+            .first()
+            .ok_or("footprint needs one pad")?;
+        assert!(
+            pad.layers.iter().any(|layer| layer.contains("Mask")),
+            "test pad needs a mask opening, layers: {:?}",
+            pad.layers
+        );
+        assert!(
+            !pad.layers.iter().any(|layer| layer.contains("Paste")),
+            "test pad must not include paste, layers: {:?}",
+            pad.layers
+        );
         Ok(())
     }
 
