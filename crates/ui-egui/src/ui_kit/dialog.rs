@@ -118,14 +118,17 @@ fn footer_plan(
     dialog: &Dialog<'_>,
     extra: Option<(&str, &str)>,
     inner_width: f32,
-) -> (FooterNotePlacement, f32) {
+) -> (FooterNotePlacement, f32, f32) {
     let note = dialog.note.unwrap_or("");
     let actions_w = footer_actions_width(ctx, dialog, extra);
     let beside_note_w = (inner_width - actions_w - FOOTER_ITEM_GAP).max(0.0);
     if note.is_empty() {
+        let button_row = theme::CONTROL_HEIGHT;
+        let vertical_pad = ((FOOTER_HEIGHT - button_row) * 0.5).max(0.0);
         return (
             FooterNotePlacement::Beside { note_width: 0.0 },
             FOOTER_HEIGHT,
+            vertical_pad,
         );
     }
     let stack = beside_note_w < FOOTER_NOTE_MIN_BESIDE;
@@ -148,7 +151,7 @@ fn footer_plan(
             note_width: beside_note_w,
         }
     };
-    (placement, height.max(FOOTER_HEIGHT))
+    (placement, height.max(FOOTER_HEIGHT), vertical_pad)
 }
 
 /// Show a modal dialog for one frame and report what happened.
@@ -203,7 +206,8 @@ pub fn show_with_extra(
     let typing_at_start = ctx.egui_wants_keyboard_input();
     let footer_actions_enabled = !suppress_shortcuts;
     let inner_footer_w = dialog.width - 2.0 * FOOTER_HPAD;
-    let (note_placement, footer_height) = footer_plan(ctx, dialog, extra, inner_footer_w);
+    let (note_placement, footer_height, footer_vertical_pad) =
+        footer_plan(ctx, dialog, extra, inner_footer_w);
     let frame = Frame::new()
         .fill(t.panel)
         .stroke(Stroke::new(theme::BORDER, t.edge))
@@ -348,9 +352,13 @@ pub fn show_with_extra(
             };
             match note_placement {
                 FooterNotePlacement::Above => {
+                    let stacked_inner = egui::Rect::from_min_max(
+                        egui::pos2(inner.min.x, inner.min.y + footer_vertical_pad),
+                        egui::pos2(inner.max.x, inner.max.y - footer_vertical_pad),
+                    );
                     let mut footer_ui = ui.new_child(
                         egui::UiBuilder::new()
-                            .max_rect(inner)
+                            .max_rect(stacked_inner)
                             .layout(Layout::top_down(egui::Align::Center)),
                     );
                     footer_ui.spacing_mut().item_spacing.y = FOOTER_ITEM_GAP;
@@ -871,6 +879,8 @@ mod tests {
                 ui.label("Body");
             });
         });
+        let inner_w = spec.width - 2.0 * FOOTER_HPAD;
+        let (_, footer_height, vertical_pad) = footer_plan(&ctx, &spec, extra, inner_w);
         let done = accesskit_bounds(&out, "Done")?;
         let note = accesskit_bounds(&out, "Changes apply at once.")?;
         if rects_overlap(done, note) {
@@ -883,6 +893,10 @@ mod tests {
         let footer_bottom = done.y1.max(reset.y1);
         if note.y1 > footer_bottom + 2.0 {
             return Err("The footer note extends below the footer at narrow width".into());
+        }
+        let footer_top = footer_bottom - f64::from(footer_height);
+        if note.y0 < footer_top + f64::from(vertical_pad) - 1.0 {
+            return Err("The footer note sits against the divider without top padding".into());
         }
         Ok(())
     }
@@ -911,6 +925,8 @@ mod tests {
                 ui.label("Body");
             });
         });
+        let inner_w = spec.width - 2.0 * FOOTER_HPAD;
+        let (_, footer_height, vertical_pad) = footer_plan(&ctx, &spec, extra, inner_w);
         let note_bounds = accesskit_bounds(&out, note)?;
         let done = accesskit_bounds(&out, "Done")?;
         let reset = accesskit_bounds(&out, "Reset to defaults")?;
@@ -923,6 +939,12 @@ mod tests {
         let footer_bottom = done.y1.max(reset.y1);
         if note_bounds.y1 > footer_bottom + 2.0 {
             return Err("The German footer note extends below the footer".into());
+        }
+        let footer_top = footer_bottom - f64::from(footer_height);
+        if note_bounds.y0 < footer_top + f64::from(vertical_pad) - 1.0 {
+            return Err(
+                "The German footer note sits against the divider without top padding".into(),
+            );
         }
         Ok(())
     }
@@ -950,19 +972,29 @@ mod tests {
                 ui.label("Body");
             });
         });
-        let footer_inner = egui::accesskit::Rect {
-            x0: 16.0,
-            y0: 0.0,
-            x1: f64::from(spec.width) - 16.0,
-            y1: f64::from(spec.width),
-        };
+        const SCREEN_WIDTH: f32 = 800.0;
+        let dialog_left = (SCREEN_WIDTH - spec.width) * 0.5;
+        let inner_x0 = f64::from(dialog_left + FOOTER_HPAD);
+        let inner_x1 = f64::from(dialog_left + spec.width - FOOTER_HPAD);
+        let inner_w = spec.width - 2.0 * FOOTER_HPAD;
+        let (_, footer_height, vertical_pad) = footer_plan(&ctx, &spec, None, inner_w);
         let save = accesskit_bounds(&out, "Save")?;
         let cancel = accesskit_bounds(&out, "Cancel")?;
         let note_bounds = accesskit_bounds(&out, note)?;
         for (name, bounds) in [("Save", save), ("Cancel", cancel), ("note", note_bounds)] {
-            if bounds.x0 < footer_inner.x0 || bounds.x1 > footer_inner.x1 {
+            if bounds.x0 < inner_x0 || bounds.x1 > inner_x1 {
                 return Err(format!(
                     "{name} spills past the dialog horizontal padding ({bounds:?})"
+                ));
+            }
+        }
+        let footer_bottom = save.y1.max(cancel.y1).max(note_bounds.y1);
+        let footer_top = footer_bottom - f64::from(footer_height);
+        let pad = f64::from(vertical_pad);
+        for (name, bounds) in [("Save", save), ("Cancel", cancel), ("note", note_bounds)] {
+            if bounds.y0 < footer_top + pad - 1.0 || bounds.y1 > footer_bottom - pad + 1.0 {
+                return Err(format!(
+                    "{name} spills past the footer vertical padding ({bounds:?})"
                 ));
             }
         }
