@@ -170,15 +170,15 @@ fn overlaps_own_body(draft: &PartLabelDraft, candidate: Rect) -> bool {
         && draft.own_body.intersects(candidate)
 }
 
-fn overlaps_placed_labels(blocked: &[(Layer, Rect)], candidate: Rect) -> bool {
-    blocked.iter().any(|(_, rect)| rect.intersects(candidate))
+fn overlaps_placed_labels(blocked: &[Rect], candidate: Rect) -> bool {
+    blocked.iter().any(|rect| rect.intersects(candidate))
 }
 
 fn slot_clear(
     draft: &PartLabelDraft,
     pad_index: &PadSpatialIndex<'_>,
     neighbour_bodies: &[NeighbourBody],
-    blocked: &[(Layer, Rect)],
+    blocked: &[Rect],
     rect: Rect,
 ) -> bool {
     !overlaps_placed_labels(blocked, rect)
@@ -252,7 +252,7 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
     measure: &mut M,
 ) -> Vec<PartLabelPlan> {
     let pad_index = PadSpatialIndex::new(footprint_pads);
-    let mut blocked: Vec<(Layer, Rect)> = Vec::new();
+    let mut blocked: Vec<Rect> = Vec::new();
     let mut references = vec![None; drafts.len()];
     let mut values = vec![None; drafts.len()];
 
@@ -271,7 +271,7 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
                 let rect = measure(&draft.reference, slot, TextRole::BoardReference);
                 if slot_clear(draft, &pad_index, neighbour_bodies, &blocked, rect) {
                     reference = Some(slot);
-                    blocked.push((draft.mount_side, rect));
+                    blocked.push(rect);
                     break;
                 }
             }
@@ -286,7 +286,7 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
                     let rect = measure(&draft.value, slot, TextRole::BoardValue);
                     if slot_clear(draft, &pad_index, neighbour_bodies, &blocked, rect) {
                         value = Some(slot);
-                        blocked.push((draft.mount_side, rect));
+                        blocked.push(rect);
                         break;
                     }
                 }

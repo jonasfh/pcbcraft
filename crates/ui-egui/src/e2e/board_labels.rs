@@ -95,11 +95,7 @@ fn courtyard_reference_edge_screen_y(
     app: &App,
 ) -> Result<f32, String> {
     let rect = footprint_courtyard_screen_rect(footprint, app)?;
-    if board_camera(app).up {
-        Ok(rect.min.y)
-    } else {
-        Ok(rect.max.y)
-    }
+    Ok(rect.min.y)
 }
 
 fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
@@ -412,7 +408,7 @@ fn place_hidden_value_board(app: &mut App) -> Result<Point, String> {
     Ok(at)
 }
 
-fn fill_hidden_reference_board(app: &mut App) -> Result<(Point, Id, Id), String> {
+fn fill_hidden_reference_board(app: &mut App) -> Result<(Point, Id), String> {
     let at = Point::new(BOARD_SPOT.0, BOARD_SPOT.1);
     app.change_tab(Tab::Pcb);
     app.refresh();
@@ -429,19 +425,7 @@ fn fill_hidden_reference_board(app: &mut App) -> Result<(Point, Id, Id), String>
     }
     app.run("board.sync", json!({}));
     move_board_footprints(app, at)?;
-    let first = app
-        .project
-        .board
-        .footprints
-        .iter()
-        .find_map(|f| {
-            app.project
-                .component(f.component)
-                .filter(|c| c.reference == "R1")
-                .map(|_| f.id)
-        })
-        .ok_or("R1 footprint exists on the board")?;
-    let last = app
+    let hidden = app
         .project
         .board
         .footprints
@@ -453,35 +437,55 @@ fn fill_hidden_reference_board(app: &mut App) -> Result<(Point, Id, Id), String>
                 .map(|_| f.id)
         })
         .ok_or("R11 footprint exists on the board")?;
-    Ok((at, first, last))
+    // A twelfth footprint at the same spot paints after R11 so selection fallback must run after the footprint loop.
+    app.run(
+        "component.add",
+        json!({
+            "kind": "resistor",
+            "reference": "R12",
+            "value": "12R",
+            "position": {"x": at.x, "y": at.y},
+        }),
+    );
+    app.run("board.sync", json!({}));
+    move_board_footprints(app, at)?;
+    Ok((at, hidden))
 }
 
 fn reference_not_obscured_by_later_shapes(
+    app: &App,
     output: &egui::FullOutput,
     reference: &str,
 ) -> Result<(), String> {
+    let canvas = app.canvas_rect;
     let mut label_rect = None;
     let mut after = false;
     for clipped in &output.shapes {
         if let egui::Shape::Text(text) = &clipped.shape {
             if text.galley.text() == reference {
-                label_rect = Some(text_screen_rect(text));
+                let rect = text_screen_rect(text);
+                if !canvas.intersects(rect) {
+                    continue;
+                }
+                label_rect = Some(rect);
                 after = true;
                 continue;
             }
         }
         if after {
             let bounds = clipped.shape.visual_bounding_rect();
-            if let Some(label) = label_rect {
-                if bounds.width() > 0.0 && bounds.height() > 0.0 && label.intersects(bounds) {
-                    return Err(format!(
-                        "a shape painted after {reference} covers the reference label"
-                    ));
-                }
+            if let Some(label) = label_rect
+                && bounds.width() > 0.0
+                && bounds.height() > 0.0
+                && label.intersects(bounds)
+            {
+                return Err(format!(
+                    "a shape painted after {reference} covers the reference label"
+                ));
             }
         }
     }
-    label_rect.ok_or_else(|| format!("the reference {reference} is not painted"))?;
+    label_rect.ok_or_else(|| format!("the reference {reference} is not painted on the canvas"))?;
     Ok(())
 }
 
@@ -706,26 +710,24 @@ fn a_newcomer_sees_selected_reference_when_layout_hides_it() -> Result<(), Strin
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     let ctx = egui::Context::default();
-    let (center, first_id, last_id) = fill_hidden_reference_board(&mut app)?;
+    let (center, hidden_id) = fill_hidden_reference_board(&mut app)?;
     settle_board_shell(&ctx, &mut app);
     let unselected = board_output(&mut app, &ctx, 20.0, center);
     assert!(
         board_text_rect(&app, &unselected, "R11").is_none(),
-        "the last stacked reference hides when every candidate is blocked"
+        "layout hides R11 when every candidate is blocked by earlier stacked references"
     );
-    app.select(Some(last_id));
-    let selected_last = board_output(&mut app, &ctx, 20.0, center);
     assert!(
-        board_text_rect(&app, &selected_last, "R11").is_some(),
-        "selecting the last stacked footprint paints its reference at the natural anchor when layout hides it"
+        board_text_rect(&app, &unselected, "R1").is_some(),
+        "R1 still paints because it is laid out first at a clear natural anchor"
     );
-    app.select(Some(first_id));
-    let selected_first = board_output(&mut app, &ctx, 20.0, center);
+    app.select(Some(hidden_id));
+    let selected = board_output(&mut app, &ctx, 20.0, center);
     assert!(
-        board_text_rect(&app, &selected_first, "R1").is_some(),
-        "selecting the first stacked footprint paints its reference when layout hides it"
+        board_text_rect(&app, &selected, "R11").is_some(),
+        "selecting the hidden footprint paints its reference above later footprint art"
     );
-    reference_not_obscured_by_later_shapes(&selected_first, "R1")?;
+    reference_not_obscured_by_later_shapes(&app, &selected, "R11")?;
     Ok(())
 }
 
