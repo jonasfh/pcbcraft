@@ -3988,18 +3988,12 @@ fn check_export_kinds(kinds: &[String]) -> Result<(), Error> {
 }
 
 /// Artifact id when a loaded project migrated one record for this job kind.
-fn linked_artifact_id_for_job_kind(
-    p: &Project,
-    job: &pcbcraft_doc::OutputJob,
-    kind: &str,
-) -> Option<Id> {
+fn linked_artifact_id_for_job_kind(p: &Project, job_name: &str, kind: &str) -> Option<Id> {
     let (artifact_kind, path) = pcbcraft_doc::legacy_output_kind_to_artifact(kind)?;
     p.artifacts
         .iter()
         .find(|art| {
-            art.job.as_deref() == Some(job.name.as_str())
-                && art.kind == artifact_kind
-                && art.path == path
+            art.job.as_deref() == Some(job_name) && art.kind == artifact_kind && art.path == path
         })
         .map(|art| art.id)
 }
@@ -23288,10 +23282,11 @@ fn run_command_part_19(
                 ));
             }
             let a: OutputJobRunParams = parse(params)?;
-            let job = p
+            let (job_name, job_kinds) = p
                 .output_jobs
                 .iter()
                 .find(|j| j.name == a.name)
+                .map(|job| (job.name.clone(), job.kinds.clone()))
                 .ok_or_else(missing)?;
             if a.directory.is_empty() || a.directory.len() > 4096 {
                 return Err(Error::Invalid("output directory is out of range".into()));
@@ -23300,7 +23295,7 @@ fn run_command_part_19(
             let mut written: Vec<String> = vec![];
             let mut skipped: Vec<String> = vec![];
             let mut failed: Vec<Value> = vec![];
-            for kind in &job.kinds {
+            for kind in &job_kinds {
                 if kind == "uv_print" {
                     let uv_result = (|| -> Result<Vec<String>, Error> {
                         let fallback: UvPrintJobParams = serde_json::from_value(json!({}))
@@ -23345,7 +23340,7 @@ fn run_command_part_19(
                     }
                     continue;
                 }
-                if let Some(id) = linked_artifact_id_for_job_kind(p, job, kind) {
+                if let Some(id) = linked_artifact_id_for_job_kind(p, &job_name, kind) {
                     match artifacts::export_artifact_record(p, id, directory, record_revision) {
                         Ok((files, _hash)) => written.extend(files),
                         Err(error) => {
@@ -43038,7 +43033,7 @@ mod tests {
 
     fn project_where_fab_drawing_pdf_refuses(project: &mut Project) -> Result<(), Error> {
         project.board.layer_records.clear();
-        for i in 0..32 {
+        for i in 0u32..32 {
             project.board.layer_records.push(LayerRecord {
                 name: format!("STACK{i}"),
                 kind: if i.is_multiple_of(2) {
