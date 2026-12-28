@@ -859,7 +859,7 @@ pub enum CompanionRoleStatus {
 
 fn finding_touches_scope(project: &Project, finding: &Finding, scope: &BTreeSet<Id>) -> bool {
     if scope.is_empty() {
-        return true;
+        return false;
     }
     finding.objects.iter().any(|&id| {
         if scope.contains(&id) {
@@ -1133,6 +1133,45 @@ mod tests {
         assert_eq!(
             companion_role_status(&p, "termination", &scope),
             CompanionRoleStatus::Satisfied
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn companion_role_status_unresolved_net_names_ignore_global_findings() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.extend([
+            net(1, "CANH"),
+            net(2, "CANL"),
+            net(3, "USB_D+"),
+            net(4, "USB_D-"),
+        ]);
+        p.components.push(part(
+            10,
+            "U1",
+            "ic",
+            "CAN",
+            vec![pin("1", Some(1), "passive"), pin("2", Some(2), "passive")],
+        ));
+        p.components.push(part(
+            11,
+            "R1",
+            "resistor",
+            "120",
+            vec![pin("1", Some(1), "passive"), pin("2", Some(2), "passive")],
+        ));
+        p.validate()?;
+        assert!(
+            companion_findings(&p)
+                .iter()
+                .any(|f| f.code == "missing_tvs"),
+            "bare USB nets still raise an unrelated TVS finding"
+        );
+        let miss = vec!["NO_NET".to_owned()];
+        assert_eq!(
+            companion_role_status(&p, "termination", &miss),
+            CompanionRoleStatus::Satisfied,
+            "unresolved dialog net names must not treat every board finding as in scope"
         );
         Ok(())
     }

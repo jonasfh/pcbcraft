@@ -72,12 +72,13 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
     authoring::tests::tap(&ctx, &mut app, "Skip")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        app.protocol_template.skipped.contains("series_resistor"),
-        "skip records the series resistor role"
+        app.protocol_template.skipped.contains("esd"),
+        "on USB HS, skip is only offered for missing roles such as ESD"
     );
     assert!(
-        paints_text(&ctx, &mut app, "ESD protection")? && paints_text(&ctx, &mut app, "Missing")?,
-        "ESD stays missing after skip on the series resistor"
+        paints_text(&ctx, &mut app, "Series resistor")?
+            && paints_text(&ctx, &mut app, "Optional")?,
+        "high-speed treats the series resistor as optional, not skippable"
     );
     let parts_before = app.project.components.len();
     authoring::tests::tap(&ctx, &mut app, "Add missing parts")?;
