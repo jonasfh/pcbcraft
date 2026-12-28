@@ -68,11 +68,14 @@ impl eframe::Storage for RecoveryFailsWhileDatasheetBlobsStorage {
 }
 
 /// Browser recovery shares page storage with the datasheet cache; refuse recovery until yield clears cache keys.
-struct RecoveryAfterYieldStorage(BTreeMap<String, String>);
+struct RecoveryAfterYieldStorage {
+    map: BTreeMap<String, String>,
+    recovery_attempts_while_blobs: std::cell::Cell<u32>,
+}
 
 impl eframe::Storage for RecoveryAfterYieldStorage {
     fn get_string(&self, key: &str) -> Option<String> {
-        self.0.get(key).cloned()
+        self.map.get(key).cloned()
     }
     fn set_string(&mut self, key: &str, value: String) {
         if key == "recovery" {
@@ -80,13 +83,15 @@ impl eframe::Storage for RecoveryAfterYieldStorage {
                 .map(|keys| !keys.is_empty())
                 .unwrap_or(true);
             if blobs_still_present {
+                self.recovery_attempts_while_blobs
+                    .set(self.recovery_attempts_while_blobs.get().saturating_add(1));
                 return;
             }
         }
-        self.0.insert(key.to_owned(), value);
+        self.map.insert(key.to_owned(), value);
     }
     fn remove_string(&mut self, key: &str) {
-        self.0.remove(key);
+        self.map.remove(key);
     }
     fn flush(&mut self) {}
 }
@@ -661,8 +666,16 @@ fn a_newcomer_save_yields_datasheet_cache_before_writing_recovery() -> Result<()
             .map_err(|_| "the session lock should open".to_string())?;
         session.project.library.notices.push("x".repeat(3_100_000));
     }
-    let mut storage = RecoveryAfterYieldStorage(BTreeMap::new());
+    let mut storage = RecoveryAfterYieldStorage {
+        map: BTreeMap::new(),
+        recovery_attempts_while_blobs: std::cell::Cell::new(0),
+    };
     eframe::App::save(&mut app, &mut storage);
+    assert_eq!(
+        storage.recovery_attempts_while_blobs.get(),
+        0,
+        "browser save should yield datasheet cache before the first recovery write"
+    );
     assert!(
         map_cache_err(load_by_url(url))?.is_none(),
         "browser save should yield datasheet cache before writing recovery"

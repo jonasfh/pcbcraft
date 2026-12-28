@@ -426,9 +426,9 @@ pub fn remove_by_url(store: &mut dyn StringStore, raw_url: &str) -> Result<(), B
     Ok(())
 }
 
-/// True when the index lists a URL and the blob key is still present.
+/// True when the index lists a URL.
 ///
-/// Does not decode PDF bytes or update LRU timestamps (safe to call every frame).
+/// Does not read blob keys, decode PDF bytes, or update LRU timestamps (safe to call every frame).
 pub fn url_cache_entry_present(
     store: &dyn StringStore,
     raw_url: &str,
@@ -437,16 +437,9 @@ pub fn url_cache_entry_present(
         return Ok(false);
     };
     let records = peek_index(store).unwrap_or_default();
-    let Some(record) = records
+    Ok(records
         .iter()
-        .find(|r| r.source_url.as_deref() == Some(url.as_str()))
-    else {
-        return Ok(false);
-    };
-    Ok(store
-        .get(&bytes_key(&record.sha256))
-        .map_err(BrowserCacheError::Store)?
-        .is_some())
+        .any(|r| r.source_url.as_deref() == Some(url.as_str())))
 }
 
 /// Read cached bytes for a web address when the index lists them.
@@ -504,6 +497,11 @@ mod tests {
     }
 
     struct MapStore(BTreeMap<String, String>);
+
+    struct BlobGetCountStore {
+        inner: MapStore,
+        blob_gets: std::cell::Cell<usize>,
+    }
 
     struct RefuseBlobWriteStore(MapStore);
 
@@ -604,6 +602,25 @@ mod tests {
         }
         fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, PageStoreError> {
             self.0.keys_with_prefix(prefix)
+        }
+    }
+
+    /// Contract: crates/datasheet/src/browser_cache.rs
+    impl StringStore for BlobGetCountStore {
+        fn get(&self, key: &str) -> Result<Option<String>, PageStoreError> {
+            if key.starts_with("pcbcraft.datasheet.bytes.") {
+                self.blob_gets.set(self.blob_gets.get().saturating_add(1));
+            }
+            self.inner.get(key)
+        }
+        fn set(&mut self, key: &str, value: &str) -> Result<(), PageStoreError> {
+            self.inner.set(key, value)
+        }
+        fn remove(&mut self, key: &str) -> Result<(), PageStoreError> {
+            self.inner.remove(key)
+        }
+        fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, PageStoreError> {
+            self.inner.keys_with_prefix(prefix)
         }
     }
 
@@ -991,8 +1008,11 @@ mod tests {
     }
 
     #[test]
-    fn url_cache_entry_present_lists_a_url_without_decoding_bytes() -> Result<(), String> {
-        let mut store = MapStore(BTreeMap::new());
+    fn url_cache_entry_present_lists_a_url_without_reading_blob_keys() -> Result<(), String> {
+        let mut store = BlobGetCountStore {
+            inner: MapStore(BTreeMap::new()),
+            blob_gets: std::cell::Cell::new(0),
+        };
         let url = "https://example.com/part.pdf";
         assert!(
             !url_cache_entry_present(&store, url)?,
@@ -1005,9 +1025,16 @@ mod tests {
             "2026-01-01T00:00:00Z",
             0,
         )?;
+        let blob_reads_before = store.blob_gets.get();
         assert!(
             url_cache_entry_present(&store, url)?,
-            "a stored URL should be listed when its blob key exists"
+            "a stored URL should be listed from the index alone"
+        );
+        url_cache_entry_present(&store, url)?;
+        assert_eq!(
+            store.blob_gets.get(),
+            blob_reads_before,
+            "presence checks should not read blob keys"
         );
         Ok(())
     }
