@@ -17,6 +17,7 @@ mod bus_entry;
 mod calc;
 pub mod collab;
 pub mod compliance_lists;
+mod cutout;
 mod datasheet_annotations;
 mod datasheet_extract;
 pub mod design_document;
@@ -1723,30 +1724,6 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
-            "board.cutout.add",
-            "Add a dimensioned circular Edge.Cuts cutout strictly within the board",
-            schema(
-                json!({"center":point_schema(),"radius":{"type":"number","exclusiveMinimum":0}}),
-                &["center", "radius"],
-            ),
-        ),
-        (
-            "board.cutout.move",
-            "Move an existing board cutout to a new centre, keeping it inside the board",
-            schema(
-                json!({"id":id_schema(),"center":point_schema()}),
-                &["id", "center"],
-            ),
-        ),
-        (
-            "board.cutout.resize",
-            "Change the radius of an existing board cutout, keeping it inside the board",
-            schema(
-                json!({"id":id_schema(),"radius":{"type":"number","exclusiveMinimum":0,"maximum":1000}}),
-                &["id", "radius"],
-            ),
-        ),
-        (
             "footprint.move",
             "Move a board footprint; tracks and vias joined to its pads follow, and locked copper is kept and led to the new place",
             schema(
@@ -2077,9 +2054,9 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "board.set_outline",
-            "Trace a free-form closed board outline of 3 to 64 distinct vertices, optionally bending segments into arcs; the rectangular width and height follow the outline's bounding box, and fabrication layers cut the board to the traced shape",
+            "Trace a free-form closed board outline of 3 to 64 distinct vertices, optionally bending segments into arcs; the rectangular width and height follow the outline's bounding box, and fabrication layers cut the board to the traced shape. A new trace is slid to the origin; pass keep_position when editing corners so nothing moves",
             schema(
-                json!({"points":{"type":"array","items":point_schema(),"maxItems":64},"arcs":{"type":"array","maxItems":64,"description":"optional, one entry per segment (vertex i to i+1, the last closing to vertex 0): a point the arc passes through, or null for a straight segment","items":{"oneOf":[point_schema(),{"type":"null"}]}}}),
+                json!({"points":{"type":"array","items":point_schema(),"maxItems":64},"arcs":{"type":"array","maxItems":64,"description":"optional, one entry per segment (vertex i to i+1, the last closing to vertex 0): a point the arc passes through, or null for a straight segment","items":{"oneOf":[point_schema(),{"type":"null"}]}},"keep_position":{"type":"boolean","description":"keep the given coordinates"}}),
                 &["points"],
             ),
         ),
@@ -3148,6 +3125,7 @@ pub fn commands() -> Vec<CommandSpec> {
         .chain(images::commands())
         .chain(packages::commands())
         .chain(outline::commands())
+        .chain(cutout::commands())
         .chain(layer_shape::commands())
         .chain(bus_entry::commands())
         .chain(wire_reconnect::commands())
@@ -4825,11 +4803,10 @@ fn translate_object(p: &mut Project, id: Id, dx: f64, dy: f64) -> Result<(), Err
         return Ok(());
     }
     if let Some(c) = p.board.cutouts.iter_mut().find(|c| c.id == id) {
-        let center = shift(c.center);
-        if !center.valid() {
+        if !shift(c.center()).valid() {
             return Err(Error::Invalid("nudged position is out of range".into()));
         }
-        c.center = center;
+        c.translate(dx, dy);
         return Ok(());
     }
     if let Some(d) = p.board.datums.iter_mut().find(|d| d.id == id) {
@@ -6625,7 +6602,7 @@ struct RepeatParams {
     dy: f64,
 }
 /// One object a step-and-repeat pattern copies: a hole, slotted or round, or
-/// a round cutout.
+/// a cutout.
 enum PatternSource {
     Hole(Hole),
     Cutout(Cutout),
@@ -7626,6 +7603,9 @@ struct OutlineParams {
     points: Vec<Point>,
     #[serde(default)]
     arcs: Vec<Option<Point>>,
+    /// Keep the coordinates as given instead of sliding the shape to the origin.
+    #[serde(default)]
+    keep_position: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -9927,45 +9907,6 @@ struct ClassPairRemoveParams {
 /// - crates/doc/src/lib.rs
 struct PresetApplyParams {
     name: String,
-}
-/// Parameters of `board.cutout.add`: add a circular cutout to the board.
-///
-/// # Rules
-/// - After the command, project validation requires a valid centre, a positive radius, and a circle strictly inside the board.
-///
-/// # Dependencies
-/// - crates/doc/src/lib.rs
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Cut {
-    center: Point,
-    radius: f64,
-}
-/// Parameters of `board.cutout.move`: reposition a circular board cutout.
-///
-/// # Rules
-/// - Centre must be in range and keep the full circle strictly inside the board outline.
-///
-/// # Dependencies
-/// - crates/doc/src/lib.rs
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CutoutMoveParams {
-    id: Id,
-    center: Point,
-}
-/// Parameters of `board.cutout.resize`: change the radius of a circular board cutout.
-///
-/// # Rules
-/// - Radius is positive and at most 1000 mm; the resized circle must stay strictly inside the board.
-///
-/// # Dependencies
-/// - crates/doc/src/lib.rs
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CutoutSizeParams {
-    id: Id,
-    radius: f64,
 }
 /// Parameters of `track.add`: add one straight copper segment between two points.
 ///
@@ -12328,6 +12269,9 @@ fn run_command(
     if layout::handles_mutating(command) {
         return layout::run_mutating(p, command, params, Some(record_revision));
     }
+    if let Some(result) = cutout::run(p, next, command, params) {
+        return result;
+    }
     if let Some(result) = outline::run(p, next, command, params) {
         return result;
     }
@@ -12699,9 +12643,6 @@ fn run_command(
         | "board.clearance.set"
         | "board.rules.set"
         | "board.fab_limits.set"
-        | "board.cutout.add"
-        | "board.cutout.move"
-        | "board.cutout.resize"
         | "footprint.move"
         | "footprint.rotate"
         | "footprint.set_pad"
@@ -19544,12 +19485,8 @@ fn run_command_part_12(
                             }
                             PatternSource::Cutout(cutout) => {
                                 let mut copy = cutout.clone();
-                                copy.center = copy.center.offset(delta);
-                                if copy.center.x - copy.radius <= 0.0
-                                    || copy.center.y - copy.radius <= 0.0
-                                    || copy.center.x + copy.radius >= p.board.width
-                                    || copy.center.y + copy.radius >= p.board.height
-                                {
+                                copy.translate(delta.x, delta.y);
+                                if copy.check(p.board.width, p.board.height).is_err() {
                                     return Err(Error::Invalid(
                                         "a pattern copy would leave the board".into(),
                                     ));
@@ -21225,7 +21162,11 @@ fn run_command_part_15(
         "board.set_outline" => {
             let a: OutlineParams = parse(params)?;
             let (lo, _) = layer_shape::checked_shape(&a.points, &a.arcs)?;
-            let (min_x, min_y) = (lo.x, lo.y);
+            let (min_x, min_y) = if a.keep_position {
+                (0.0, 0.0)
+            } else {
+                (lo.x, lo.y)
+            };
             let shift = |q: &Point| Point::new(q.x - min_x, q.y - min_y);
             let shifted: Vec<Point> = a.points.iter().map(shift).collect();
             let arcs: Vec<Option<Point>> = a.arcs.iter().map(|m| m.as_ref().map(shift)).collect();
@@ -23984,66 +23925,6 @@ fn run_command_part_20(
             let rules = p.board.rules.get_or_insert_with(FabRules::default);
             apply_fab_limits(rules, &a)?;
             Ok(json!({"rules": p.board.rules}))
-        }
-        "board.cutout.add" => {
-            let a: Cut = parse(params)?;
-            let id = allocate(next)?;
-            p.board.cutouts.push(Cutout {
-                id,
-                center: a.center,
-                radius: a.radius,
-            });
-            Ok(json!({"id":id}))
-        }
-        // Move a circular board cutout to a new position.
-        "board.cutout.move" => {
-            let a: CutoutMoveParams = parse(params)?;
-            if !a.center.valid() {
-                return Err(Error::Invalid("cutout centre is out of range".into()));
-            }
-            let cutout = p
-                .board
-                .cutouts
-                .iter_mut()
-                .find(|c| c.id == a.id)
-                .ok_or_else(missing)?;
-            if a.center.x - cutout.radius <= 0.0
-                || a.center.y - cutout.radius <= 0.0
-                || a.center.x + cutout.radius >= p.board.width
-                || a.center.y + cutout.radius >= p.board.height
-            {
-                return Err(Error::Invalid(
-                    "cutout must be strictly inside the board".into(),
-                ));
-            }
-            cutout.center = a.center;
-            Ok(json!({"id":a.id,"center":a.center}))
-        }
-        // Resize a circular board cutout.
-        "board.cutout.resize" => {
-            let a: CutoutSizeParams = parse(params)?;
-            if !a.radius.is_finite() || a.radius <= 0.0 || a.radius > 1000.0 {
-                return Err(Error::Invalid(
-                    "radius must be between 0 and 1000 millimetres".into(),
-                ));
-            }
-            let cutout = p
-                .board
-                .cutouts
-                .iter_mut()
-                .find(|c| c.id == a.id)
-                .ok_or_else(missing)?;
-            if cutout.center.x - a.radius <= 0.0
-                || cutout.center.y - a.radius <= 0.0
-                || cutout.center.x + a.radius >= p.board.width
-                || cutout.center.y + a.radius >= p.board.height
-            {
-                return Err(Error::Invalid(
-                    "cutout must be strictly inside the board".into(),
-                ));
-            }
-            cutout.radius = a.radius;
-            Ok(json!({"id":a.id,"radius":a.radius}))
         }
         // Move a footprint to a new position.
         "footprint.move" => {
@@ -39529,7 +39410,7 @@ mod tests {
             json!({"id":hole,"center":{"x":26.0,"y":20.0}}),
             None,
         )?;
-        assert_eq!(s.project.board.cutouts[0].center.x, 26.0);
+        assert_eq!(s.project.board.cutouts[0].center().x, 26.0);
         assert_eq!(
             tight(&s)?,
             1,
@@ -39546,7 +39427,10 @@ mod tests {
             json!({"id":hole,"radius":12.0}),
             None,
         )?;
-        assert_eq!(s.project.board.cutouts[0].radius, 12.0);
+        assert_eq!(
+            s.project.board.cutouts[0].as_circle().map(|c| c.1),
+            Some(12.0)
+        );
         assert_eq!(tight(&s)?, 1, "a bigger hole reaches the copper again");
         assert!(s.project.validate().is_ok());
         let before = s.inspect();
@@ -39574,12 +39458,16 @@ mod tests {
             assert!(s.execute("board.cutout.resize", params, None).is_err());
         }
         assert_eq!(
-            s.project.board.cutouts[0].radius, 12.0,
+            s.project.board.cutouts[0].as_circle().map(|c| c.1),
+            Some(12.0),
             "the corner cutout stays where it was"
         );
         assert_eq!(s.inspect(), before, "rejections change nothing");
         s.undo()?;
-        assert_eq!(s.project.board.cutouts[0].radius, 1.6);
+        assert_eq!(
+            s.project.board.cutouts[0].as_circle().map(|c| c.1),
+            Some(1.6)
+        );
         Ok(())
     }
     #[test]
