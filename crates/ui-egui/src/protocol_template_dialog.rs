@@ -373,7 +373,8 @@ fn aggregate_part_status(
     } else {
         targets.to_vec()
     };
-    let mut optional = false;
+    let mut optional_rows = 0u32;
+    let mut found_rows = 0u32;
     let mut placed_any = false;
     for target in &work {
         let status = part_status(
@@ -389,15 +390,15 @@ fn aggregate_part_status(
         match status {
             PartStatus::Skip => return PartStatus::Skip,
             PartStatus::Placed => placed_any = true,
-            PartStatus::Found => {}
+            PartStatus::Found => found_rows += 1,
             PartStatus::Missing => return PartStatus::Missing,
-            PartStatus::Optional => optional = true,
+            PartStatus::Optional => optional_rows += 1,
         }
     }
     if placed_any {
         return PartStatus::Placed;
     }
-    if optional && work.len() == 1 {
+    if optional_rows > 0 && found_rows == 0 {
         return PartStatus::Optional;
     }
     PartStatus::Found
@@ -1020,6 +1021,26 @@ mod tests {
             ),
             PartStatus::Placed,
             "add missing and status must share the same empty-target key"
+        );
+    }
+
+    #[test]
+    fn high_speed_series_resistor_stays_optional_with_two_profile_nets() {
+        let project = pcbcraft_doc::Project::default();
+        let nets = vec!["USB_D+".to_owned(), "USB_D-".to_owned()];
+        let targets = nets.clone();
+        assert_eq!(
+            aggregate_part_status(
+                &project,
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                "series_resistor",
+                &nets,
+                &targets,
+                Some(0),
+            ),
+            PartStatus::Optional,
+            "USB HS optional series resistor must not downgrade to Found when both legs are listed"
         );
     }
 

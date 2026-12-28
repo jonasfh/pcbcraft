@@ -1056,13 +1056,14 @@ fn termination_on_scope(
             continue;
         }
         any = true;
+        if termination_on_can_pair(project, graph, h.id, l.id) {
+            continue;
+        }
         let ends = bus_end_nets(project, graph, "CAN*");
         if ends.is_empty() {
             return CompanionRoleStatus::Missing;
         }
-        if !termination_on_can_pair(project, graph, h.id, l.id) {
-            return CompanionRoleStatus::Missing;
-        }
+        return CompanionRoleStatus::Missing;
     }
     if any {
         CompanionRoleStatus::Satisfied
@@ -1159,12 +1160,19 @@ mod tests {
             "120",
             vec![pin("1", Some(1), "passive"), pin("2", Some(2), "passive")],
         ));
+        p.components.push(part(
+            12,
+            "J1",
+            "connector",
+            "",
+            vec![pin("1", Some(3), "passive"), pin("2", Some(4), "passive")],
+        ));
         p.validate()?;
         assert!(
             companion_findings(&p)
                 .iter()
                 .any(|f| f.code == "missing_tvs"),
-            "bare USB nets still raise an unrelated TVS finding"
+            "USB connector without TVS still raises a TVS finding the dialog must not treat as in scope for unrelated nets"
         );
         let miss = vec!["NO_NET".to_owned()];
         assert_eq!(
