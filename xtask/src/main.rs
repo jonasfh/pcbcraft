@@ -13,15 +13,16 @@
 //! - xtask/src/i18n.rs
 //! - xtask/src/a11y.rs
 //! - xtask/src/commands.rs
+//! - xtask/src/test_partition.rs
 //!
 //! # Do not
 //! - Add a CI step with no matching `cargo xtask` subcommand.
 mod a11y;
 mod changeset;
 mod ci_contract;
+mod ci_select;
 #[cfg(test)]
 mod commands;
-mod compliance_lists;
 mod coverage;
 mod doc_check;
 mod doc_hitl_serial_usb;
@@ -30,12 +31,11 @@ mod e2e;
 mod i18n;
 mod lint;
 mod packaging_id;
-mod registry_check;
 mod release_signing;
-mod showcase;
 mod status_data;
 mod status_git;
 mod status_schema;
+mod test_partition;
 mod test_standards;
 mod tooltips;
 
@@ -51,12 +51,14 @@ pub(crate) const USAGE: &str = "usage: cargo xtask <command>
   layers       dependency layers only
   fmt          rustfmt check
   clippy       clippy on all targets with warnings denied
-  test         workspace tests (cargo-nextest when installed), datasheet-spike tests, and doctests
+  ci-select    <changed-files> [--full] [--baseline <file>] what a pull request tests and builds, as CI reads it
+  test         [--without-stories] workspace tests (cargo-nextest when installed), datasheet-spike tests, and doctests
   datasheet-spike  cargo test in examples/datasheet-spike (issue #368 harness)
   bench        timed large-board bench (release, ignored tests)
   wasm         [--optimize] wasm-check, then wasm-bundle
   wasm-check   WebAssembly check of the shared UI and browser entry point, and wasm clippy
   wasm-bundle  [--optimize] trunk release build (wasm-opt only with --optimize or PCBCRAFT_WASM_OPT=1) and browser smoke
+  sim-wasm     run a simulation transient as wasm under node; needs wasm-bindgen-test-runner
   wasm-deps    the portable crates must pass cargo check for wasm32; reports the craft-libs revision
   tooltips     [--strict] check tooltip text against docs/tooltips.md
   docs         rustdoc with warnings denied
@@ -232,6 +234,11 @@ fn has_cargo_subcommand(name: &str) -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
+/// Runs one task of `xtask-data`, the tasks that build the app's crates.
+fn data_task(task: &str) -> Result<(), String> {
+    cargo(&["run", "--locked", "--quiet", "-p", "xtask-data", "--", task])
+}
+
 /// Checks formatting of the whole workspace.
 fn fmt() -> Result<(), String> {
     cargo(&["fmt", "--all", "--", "--check"])
@@ -293,33 +300,177 @@ fn datasheet_spike() -> Result<(), String> {
 }
 
 /// Runs workspace tests with nextest when installed, plus doctests.
-fn test() -> Result<(), String> {
+///
+/// # Rules
+/// - `without_stories` leaves the `ui-egui` stories to `cargo xtask e2e`. CI passes it, so each
+///   story runs once per run. It needs nextest, and writes the lists `CI result` compares.
+fn test(without_stories: bool) -> Result<(), String> {
     // Exports stamp the creation time to the second, so tests that compare two
     // exports fail when the clock ticks between them. A fixed source date, the
     // standard reproducible-build setting, makes every test run see one time.
-    let pinned = [("SOURCE_DATE_EPOCH", "1700000000")];
+    let pinned = [SOURCE_DATE];
+    // Only CI passes a plan; `cargo xtask test` without the flag runs everything.
+    let plan = if without_stories {
+        ci_plan()?
+    } else {
+        ci_select::Plan::full("local run")
+    };
     if has_cargo_subcommand("nextest") {
-        run_env(
-            "cargo",
-            &[
-                "nextest",
-                "run",
-                "--workspace",
-                "--locked",
-                "--no-fail-fast",
-            ],
-            &pinned,
-        )?;
-        // nextest does not run doctests.
-        run_env(
-            "cargo",
-            &["test", "--workspace", "--locked", "--doc"],
-            &pinned,
-        )?;
+        let filter = test_partition::unit_filter(&plan);
+        let mut args = vec![
+            "nextest",
+            "run",
+            "--workspace",
+            "--locked",
+            "--no-fail-fast",
+        ];
+        if without_stories {
+            args.extend(["-E", &filter]);
+        }
+        println!("plan: {}", plan.reason);
+        let ran = run_env("cargo", &args, &pinned);
+        if without_stories {
+            record_tests("unit.txt")?;
+            record_all_tests(&test_partition::scope_filter(&plan))?;
+        }
+        ran?;
+        // nextest does not run doctests. Only libraries have them.
+        let mut doc = vec!["test", "--locked", "--doc"];
+        if plan.full {
+            doc.push("--workspace");
+        } else {
+            for package in &plan.packages {
+                if root()?
+                    .join("crates")
+                    .join(package.trim_start_matches("pcbcraft-"))
+                    .join("src/lib.rs")
+                    .is_file()
+                {
+                    doc.extend(["-p", package]);
+                }
+            }
+        }
+        run_env("cargo", &doc, &pinned)?;
+    } else if without_stories {
+        return Err("--without-stories needs cargo-nextest".into());
     } else {
         run_env("cargo", &["test", "--workspace", "--locked"], &pinned)?
     }
     datasheet_spike()
+}
+
+/// The plan `cargo xtask ci-select` made for this CI run. Without one, everything runs.
+fn ci_plan() -> Result<ci_select::Plan, String> {
+    match std::env::var("PCB_CI_PLAN") {
+        Ok(text) if !text.trim().is_empty() => {
+            serde_json::from_str(&text).map_err(|e| format!("PCB_CI_PLAN: {e}"))
+        }
+        _ => Ok(ci_select::Plan::full("no plan given")),
+    }
+}
+
+/// Prints the plan of a pull request and hands it to the later jobs.
+///
+/// The first argument is a file with one changed path per line. `--full` asks for
+/// everything. `--baseline <file>` says a list of the controls touched on `main`
+/// exists; the file has the paths changed since the commit it was made from.
+fn ci_select_run(args: &[String]) -> Result<(), String> {
+    let root = root()?;
+    let list = args
+        .first()
+        .ok_or("ci-select needs the file of changed paths")?;
+    let lines = |file: &String| -> Result<Vec<String>, String> {
+        Ok(std::fs::read_to_string(file)
+            .map_err(|e| format!("{file}: {e}"))?
+            .lines()
+            .map(str::to_owned)
+            .collect())
+    };
+    let changed = lines(list)?;
+    let baseline = match args.iter().position(|a| a == "--baseline") {
+        Some(at) => Some(lines(args.get(at + 1).ok_or("--baseline needs a file")?)?),
+        None => None,
+    };
+    let plan = if args.iter().any(|a| a == "--full") {
+        ci_select::Plan::full("asked for")
+    } else {
+        let output = Command::new("cargo")
+            .args(["metadata", "--no-deps", "--format-version", "1", "--locked"])
+            .current_dir(&root)
+            .stderr(std::process::Stdio::inherit())
+            .output()
+            .map_err(|e| format!("cargo metadata: {e}"))?;
+        if !output.status.success() {
+            return Err("cargo metadata failed".into());
+        }
+        let json = String::from_utf8(output.stdout).map_err(|e| e.to_string())?;
+        ci_select::select(
+            &changed,
+            &ci_select::Graph::from_metadata(&json)?,
+            &ci_select::story_modules(&root)?,
+            baseline.as_deref(),
+        )
+    };
+    let text = serde_json::to_string(&plan).map_err(|e| e.to_string())?;
+    println!("{text}");
+    if let Some(path) = std::env::var_os("GITHUB_OUTPUT") {
+        use std::io::Write as _;
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .map_err(|e| format!("GITHUB_OUTPUT: {e}"))?;
+        writeln!(
+            file,
+            "plan={text}\nwasm={}\nstories={}\nshards={:?}",
+            plan.wasm,
+            plan.stories != ci_select::Stories::None,
+            plan.shards(true),
+        )
+        .map_err(|e| format!("GITHUB_OUTPUT: {e}"))?;
+    }
+    Ok(())
+}
+
+/// The time every test run sees. See `test`.
+const SOURCE_DATE: (&str, &str) = ("SOURCE_DATE_EPOCH", "1700000000");
+
+/// Writes the list of the tests the last nextest run ran to `target/partition/<name>`.
+fn record_tests(name: &str) -> Result<(), String> {
+    let profile = std::env::var("NEXTEST_PROFILE").unwrap_or_default();
+    // Only the `ci` profile writes a report, so a local run has nothing to record.
+    if profile != "ci" {
+        return Ok(());
+    }
+    // nextest writes its reports under the workspace even when `CARGO_TARGET_DIR` points elsewhere.
+    let junit = root()?
+        .join("target")
+        .join("nextest")
+        .join(&profile)
+        .join("junit.xml");
+    test_partition::record_ran(&junit, &root()?.join("target").join("partition"), name)
+}
+
+/// Writes the list of the tests the run must run to `target/partition/all.txt`.
+fn record_all_tests(filter: &str) -> Result<(), String> {
+    let output = Command::new("cargo")
+        .args([
+            "nextest",
+            "list",
+            "--workspace",
+            "--locked",
+            "--message-format",
+            "json",
+            "-E",
+            filter,
+        ])
+        .stderr(std::process::Stdio::inherit())
+        .output()
+        .map_err(|e| format!("cargo nextest list: {e}"))?;
+    if !output.status.success() {
+        return Err("cargo nextest list failed".into());
+    }
+    let json = String::from_utf8(output.stdout).map_err(|e| e.to_string())?;
+    test_partition::record_all(&json, &root()?.join("target").join("partition"))
 }
 
 fn run_in_dir(bin: &str, args: &[&str], dir: &Path) -> Result<(), String> {
@@ -342,36 +493,118 @@ fn run_in_dir(bin: &str, args: &[&str], dir: &Path) -> Result<(), String> {
 
 /// Run every `a_newcomer_*` story and walk the whole UI, then fail on any
 /// control without a tooltip, a story or an id that is not exempted.
-fn e2e() -> Result<(), String> {
-    let root = root()?;
-    let dir = root.join("target").join("e2e");
+///
+/// CI splits this: `--shard k/n` runs one part of the stories the plan chose, and
+/// `--gate` checks the logs the shards left under `target/e2e-shards`.
+fn e2e(args: &[String]) -> Result<(), String> {
+    match args {
+        [] => {
+            let stories = e2e_stories(&ci_select::Plan::full("local run"), None);
+            let gate = e2e_gate(&root()?.join("target").join("e2e"), None);
+            stories.and(gate)
+        }
+        [flag, part] if flag == "--shard" => e2e_stories(&ci_plan()?, Some(part)),
+        [flag] if flag == "--gate" => e2e_merged_gate(&ci_plan()?),
+        _ => Err("usage: cargo xtask e2e [--shard k/n | --gate]".into()),
+    }
+}
+
+/// Runs the stories of the plan, or the `k/n` part of them.
+fn e2e_stories(plan: &ci_select::Plan, shard: Option<&String>) -> Result<(), String> {
+    let dir = root()?.join("target").join("e2e");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let touch = dir.join("touched.log");
     let walk = dir.join("walk.log");
     let _ = std::fs::remove_file(&touch);
     let _ = std::fs::remove_file(&walk);
-    // A failing story still leaves its touches in the log, so the gap report
-    // below is printed either way and the run fails on both.
-    let stories = run_env(
-        "cargo",
-        &[
-            "test",
-            "-p",
-            "pcbcraft-ui-egui",
-            "--locked",
-            "--",
-            "a_newcomer_",
-            "e2e_audit_walk",
-        ],
-        &[
-            ("PCBCRAFT_E2E_TOUCH_LOG", &touch.to_string_lossy()),
-            ("PCBCRAFT_E2E_WALK_LOG", &walk.to_string_lossy()),
-        ],
-    );
+    let touch_log = touch.to_string_lossy();
+    let walk_log = walk.to_string_lossy();
+    let envs = [
+        SOURCE_DATE,
+        ("PCBCRAFT_E2E_TOUCH_LOG", &*touch_log),
+        ("PCBCRAFT_E2E_WALK_LOG", &*walk_log),
+    ];
+    let Some(filter) = test_partition::e2e_filter(plan) else {
+        println!("e2e: this change needs no story");
+        return Ok(());
+    };
+    if !has_cargo_subcommand("nextest") {
+        if shard.is_some() {
+            return Err("--shard needs cargo-nextest".into());
+        }
+        return run_env(
+            "cargo",
+            &[
+                "test",
+                "-p",
+                "pcbcraft-ui-egui",
+                "--locked",
+                "--",
+                "a_newcomer_",
+                "e2e_audit_walk",
+                "the_ui_suite_leaves_the_real_configuration_folder_untouched",
+            ],
+            &envs,
+        );
+    }
+    let mut args = vec![
+        "nextest",
+        "run",
+        "-p",
+        "pcbcraft-ui-egui",
+        "--locked",
+        "--no-fail-fast",
+        "-E",
+        &filter,
+    ];
+    let partition = shard.map(|part| format!("count:{part}"));
+    if let Some(partition) = &partition {
+        args.extend(["--partition", partition]);
+    }
+    let ran = run_env("cargo", &args, &envs);
+    if let Some(part) = shard {
+        let number = part.split('/').next().unwrap_or_default();
+        record_tests(&format!("e2e-{number}.txt"))?;
+    }
+    ran
+}
+
+/// Joins the logs of the shards, adds the controls touched on `main` when only some
+/// stories ran, and checks the result.
+fn e2e_merged_gate(plan: &ci_select::Plan) -> Result<(), String> {
+    let target = root()?.join("target");
+    let dir = target.join("e2e");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for name in ["touched.log", "walk.log"] {
+        let joined = e2e::join_logs(&target.join("e2e-shards"), name)?;
+        std::fs::write(dir.join(name), joined).map_err(|e| format!("{name}: {e}"))?;
+    }
+    let baseline = match &plan.stories {
+        ci_select::Stories::Some(_) => Some(target.join("e2e-baseline").join("touched.log")),
+        ci_select::Stories::All | ci_select::Stories::None => None,
+    };
+    e2e_gate(&dir, baseline.as_deref())
+}
+
+/// The control coverage gate over `touched.log` and `walk.log` of `dir`.
+fn e2e_gate(dir: &Path, baseline: Option<&Path>) -> Result<(), String> {
+    let walk = dir.join("walk.log");
     let walk_text = std::fs::read_to_string(&walk)
-        .map_err(|e| format!("the UI walk wrote no log ({}): {e}", walk.display()))?;
-    let touch_text = std::fs::read_to_string(&touch).unwrap_or_default();
-    let exempt_path = root.join("e2e-exemptions.txt");
+        .ok()
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| format!("the UI walk wrote no log ({})", walk.display()))?;
+    let mut touch_text = std::fs::read_to_string(dir.join("touched.log")).unwrap_or_default();
+    if let Some(path) = baseline {
+        let main = std::fs::read_to_string(path).map_err(|e| {
+            format!(
+                "the list of controls touched on main ({}): {e}",
+                path.display()
+            )
+        })?;
+        touch_text.push('\n');
+        touch_text.push_str(&main);
+    }
+    let exempt_path = root()?.join("e2e-exemptions.txt");
     let exemptions = match std::fs::read_to_string(&exempt_path) {
         Ok(text) => e2e::Exemptions::parse(&text)?,
         Err(_) => e2e::Exemptions::default(),
@@ -389,7 +622,6 @@ fn e2e() -> Result<(), String> {
     for line in &lines {
         eprintln!("{line}");
     }
-    stories?;
     if report.is_clean() {
         return Ok(());
     }
@@ -458,6 +690,30 @@ fn wasm_check() -> Result<(), String> {
         "cargo",
         &clippy_args,
         &[("CLIPPY_CONF_DIR", conf.to_str().ok_or("clippy-wasm path")?)],
+    )
+}
+
+/// Runs a transient of the simulation engine as wasm, under node.
+fn sim_wasm() -> Result<(), String> {
+    if !has_program("wasm-bindgen-test-runner") {
+        return Err("wasm-bindgen-test-runner is not installed: see docs/ci.md".into());
+    }
+    run_env(
+        "cargo",
+        &[
+            "test",
+            "--locked",
+            "--target",
+            "wasm32-unknown-unknown",
+            "-p",
+            "pcbcraft-sim",
+            "--test",
+            "engine_wasm",
+        ],
+        &[(
+            "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER",
+            "wasm-bindgen-test-runner",
+        )],
     )
 }
 
@@ -668,7 +924,7 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
 /// clippy; this check makes sure nothing quietly opts out of it.
 fn lint_policy() -> Result<(), String> {
     let root = root()?;
-    compliance_lists::run(&root)?;
+    data_task("compliance-lists")?;
     let manifest = std::fs::read_to_string(root.join("Cargo.toml")).map_err(|e| e.to_string())?;
     if !manifest.contains("unsafe_code = \"forbid\"") {
         return Err("workspace lints must keep unsafe_code = \"forbid\"".into());
@@ -965,11 +1221,11 @@ fn run() -> Result<(), String> {
             lint_policy()?;
             fmt()?;
             clippy()?;
-            test()?;
+            test(false)?;
             wasm(&[])?;
             docs()?;
             doc_check::run(&[])?;
-            registry_check::run(&root()?, false)?;
+            data_task("registry-check")?;
         }
         "policy" => {
             layers()?;
@@ -980,13 +1236,15 @@ fn run() -> Result<(), String> {
         "changeset" => changeset::run_changeset(&root()?, args.get(1..).unwrap_or(&[]))?,
         "changelog" => changeset::run_changelog(&root()?, args.get(1..).unwrap_or(&[]))?,
         "wasm-deps" => wasm_deps()?,
+        "sim-wasm" => sim_wasm()?,
         "fmt" => fmt()?,
         "clippy" => clippy()?,
-        "test" => test()?,
+        "test" => test(args.iter().any(|a| a == "--without-stories"))?,
         "datasheet-spike" => datasheet_spike()?,
         "bench" => bench()?,
         "coverage" => coverage::run(&root()?, args.get(1..).unwrap_or(&[]))?,
-        "e2e" => e2e()?,
+        "e2e" => e2e(args.get(1..).unwrap_or(&[]))?,
+        "ci-select" => ci_select_run(args.get(1..).unwrap_or(&[]))?,
         "test-standards" => test_standards::run(&root()?, args.get(1..).unwrap_or(&[]))?,
         "a11y" => a11y_gate()?,
         "i18n" => i18n_gate(args.get(1..).unwrap_or(&[]))?,
@@ -1001,7 +1259,7 @@ fn run() -> Result<(), String> {
         "deny" => deny()?,
         "msrv" => msrv()?,
         "strings" => strings(args.get(1).map(String::as_str))?,
-        "showcase" => showcase::run(&root()?)?,
+        "showcase" => data_task("showcase")?,
         "status-data" => status_data::run(args.get(1..).unwrap_or(&[]), &root()?)?,
         "screenshots" => screenshots(args.get(1..).unwrap_or(&[]))?,
         "bless-parity" => {
@@ -1127,11 +1385,7 @@ fn check_strings_with(
     for entry in entries.flatten() {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.ends_with(".txt")
-            || name == "converted-fns.txt"
-            || name == "plural-known.txt"
-            || name == "i18n-ratchet.txt"
-        {
+        if !name.ends_with(".txt") || name == "converted-fns.txt" || name == "i18n-ratchet.txt" {
             continue;
         }
         let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
@@ -1175,72 +1429,6 @@ fn collect_rs(base: &Path, dir: &Path, out: &mut Vec<(String, String)>) -> Resul
         }
     }
     Ok(())
-}
-
-/// Compares current screenshots against baselines stored in target/baselines.
-/// Fails if any screenshot differs beyond tolerance.
-#[allow(dead_code)]
-fn visual_gate(_args: &[String]) -> Result<(), String> {
-    let root = root()?;
-    let baselines_dir = root.join("target").join("baselines");
-    if !baselines_dir.is_dir() {
-        return Err(format!(
-            "baselines directory not found: {}. Run `cargo xtask screenshots` first.",
-            baselines_dir.display()
-        ));
-    }
-
-    let current_dir = root.join("target").join("screenshots");
-
-    let mut differences = Vec::new();
-    let mut checked = 0;
-    for (stem, _) in VIEWS {
-        let baseline = baselines_dir.join(format!("{stem}.png"));
-        let current = current_dir.join(format!("{stem}.png"));
-
-        if !baseline.is_file() {
-            // Skip baselines that don't exist yet (not all views are captured)
-            continue;
-        }
-
-        if !current.is_file() {
-            differences.push(format!("current screenshot missing: {}", current.display()));
-            continue;
-        }
-
-        // Compare images by checking file sizes first (quick check)
-        let baseline_size = std::fs::metadata(&baseline)
-            .map_err(|e| e.to_string())?
-            .len();
-        let current_size = std::fs::metadata(&current)
-            .map_err(|e| e.to_string())?
-            .len();
-
-        // Allow 1% difference in file size (compression variations)
-        let max_diff = (baseline_size as f64 * 0.01) as u64;
-        if (baseline_size as i64 - current_size as i64).unsigned_abs() > max_diff {
-            differences.push(format!(
-                "screenshot differs: {} (baseline: {} bytes, current: {} bytes)",
-                stem, baseline_size, current_size
-            ));
-        }
-        checked += 1;
-    }
-
-    if checked == 0 {
-        return Err("no baselines found to compare. Run `cargo xtask screenshots --out target/baselines` first.".into());
-    }
-
-    if differences.is_empty() {
-        println!("visual gate: {checked} screenshots match baselines");
-        Ok(())
-    } else {
-        Err(format!(
-            "visual gate failed: {} differences\n{}",
-            differences.len(),
-            differences.join("\n")
-        ))
-    }
 }
 
 /// Runs the chosen subcommand and exits non-zero with the message on failure.

@@ -72,6 +72,37 @@ fn check_text(text: &str) -> Vec<String> {
     );
     need(
         &mut errors,
+        text.contains("4.10.1"),
+        "expected serialport crate version 4.10.1",
+    );
+    need(
+        &mut errors,
+        text.contains("default-features = false"),
+        "expected default-features = false on the serialport dependency line",
+    );
+    need(
+        &mut errors,
+        text.contains("libudev"),
+        "expected libudev default feature note",
+    );
+    need(
+        &mut errors,
+        text.contains("browser-compat-data/blob/main/api/Serial.json")
+            && text.contains("browser-compat-data/blob/main/api/USB.json"),
+        "expected MDN browser-compat-data URLs for Serial and USB APIs",
+    );
+    need(
+        &mut errors,
+        text.contains("CDC-ACM") && text.contains("nusb"),
+        "expected CDC-ACM and nusb native USB guidance",
+    );
+    need(
+        &mut errors,
+        text.contains("tests for the object, not the browser name"),
+        "expected feature detection rule (object, not browser name)",
+    );
+    need(
+        &mut errors,
         text.contains("no native USB dependency"),
         "expected version one adds no native USB dependency",
     );
@@ -99,10 +130,21 @@ mod tests {
         check(&root)
     }
 
+    fn sample_adr_pins() -> &'static str {
+        "SerialPort UsbDevice WebSerial WebUSB\n\
+         | WebSerial | 89 |\n| WebUSB | 61 |\nFirefox 151\n\
+         Unavailable navigator.serial navigator.usb\n\
+         serialport 4.10.1 MPL-2.0 default-features = false libudev\n\
+         no native USB dependency\n\
+         browser-compat-data/blob/main/api/Serial.json \
+         browser-compat-data/blob/main/api/USB.json\n\
+         CDC-ACM nusb tests for the object, not the browser name\n"
+    }
+
     #[test]
     fn missing_unavailable_fails() -> Result<(), String> {
-        let sample = "# ADR\nSerialPort UsbDevice WebSerial WebUSB\n| WebSerial | 89 |\n| WebUSB | 61 |\nFirefox 151\nserialport MPL-2.0\nno native USB dependency\nnavigator.serial navigator.usb\n";
-        let errs = check_text(sample);
+        let sample = sample_adr_pins().replace("Unavailable", "");
+        let errs = check_text(&sample);
         if errs.is_empty() {
             return Err("expected missing Unavailable to fail".into());
         }
@@ -110,9 +152,20 @@ mod tests {
     }
 
     #[test]
+    fn pinned_serial_version_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("4.10.1", "4.10.0");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("4.10.1")) {
+            Ok(())
+        } else {
+            Err(format!("expected 4.10.1 error, got {errs:?}"))
+        }
+    }
+
+    #[test]
     fn usb_syscalls_fail() -> Result<(), String> {
-        let sample = "SerialPort UsbDevice WebSerial WebUSB Unavailable navigator.serial navigator.usb serialport MPL-2.0 no native USB dependency | WebSerial | 89 | | WebUSB | 61 | Firefox 151 USB syscalls\n";
-        let errs = check_text(sample);
+        let sample = format!("{} USB syscalls", sample_adr_pins());
+        let errs = check_text(&sample);
         if errs.iter().any(|e| e.contains("USB syscalls")) {
             Ok(())
         } else {
