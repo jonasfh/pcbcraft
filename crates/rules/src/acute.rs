@@ -66,6 +66,12 @@ fn on_outline_vertex(point: Point, outline: &[Point], tol: f64) -> bool {
     outline.iter().any(|v| point.distance(*v) <= tol)
 }
 
+/// True when the struck edge's endpoint lies inside the track's width at `hit`.
+fn track_half_width_spans_edge_vertex(hit: Point, v0: Point, v1: Point, half_width: f64) -> bool {
+    let tol = PAD_EDGE_TOUCH_MM;
+    hit.distance(v0) <= half_width + tol || hit.distance(v1) <= half_width + tol
+}
+
 /// Interior corner where a track meets a sharp rectangular pad edge, in degrees.
 ///
 /// Uses `a.min(180.0 - a)` between the track direction and the edge tangent so
@@ -228,6 +234,10 @@ fn acute_rect_pad_findings(
                         }
                         let v0 = outline[edge];
                         let v1 = outline[edge + 1];
+                        let half_width = track.width / 2.0;
+                        if track_half_width_spans_edge_vertex(hit, v0, v1, half_width) {
+                            continue;
+                        }
                         let Some((ex, ey)) = edge_unit_tangent(v0, v1) else {
                             continue;
                         };
@@ -267,7 +277,7 @@ fn acute_rect_pad_findings(
     result
 }
 
-/// `acute_angle` findings for every track joint sharper than ninety degrees.
+/// `acute_angle` findings for track joints and shallow rectangular pad entries.
 ///
 /// Severity is `project.rule_severity("acute_angle", "warning")`.
 pub(crate) fn acute_angle_findings(project: &Project) -> Vec<Finding> {
@@ -894,6 +904,32 @@ mod tests {
         track(&mut p, 96, Point::new(0.0, 0.0), Point::new(8.0, 8.0));
         p.validate()?;
         assert!(acute(&p).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn near_pad_vertex_diagonal_route_to_centre_is_not_reported() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        let g = rect_pad_geom_sized("1", "rect", None, Point::new(2.0, 2.02));
+        rect_pad_with_options(
+            &mut p,
+            40,
+            Point::default(),
+            0.0,
+            None,
+            &[("1".into(), Point::default(), g)],
+        )?;
+        track(&mut p, 96, Point::new(-8.0, -8.0), Point::new(0.0, 0.0));
+        p.validate()?;
+        assert!(
+            acute(&p).is_empty(),
+            "centreline-only check must not warn when track width spans the corner"
+        );
         Ok(())
     }
 
