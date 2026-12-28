@@ -447,9 +447,12 @@ mod tests {
         assert!(arcs.is_empty());
         let out = side_offset(&square(), 1, 3.0).ok_or("no offset")?;
         assert!((out.x - 3.0).abs() < 1e-9 && out.y.abs() < 1e-9, "{out:?}");
-        // Shift the bottom side far to the right so the ring folds through itself.
+        // A square stays simple however one side is shifted, so cross a notch:
+        // the bottom side moves up past the point of the V in the top.
+        let mut notched = square();
+        notched.insert(3, Point::new(10.0, 10.0));
         assert_eq!(
-            move_side(&square(), &[], 0, Point::new(30.0, 0.0)),
+            move_side(&notched, &[], 0, Point::new(0.0, 15.0)),
             Err(MOVE_SIDE_CROSS.into())
         );
         assert_eq!(
