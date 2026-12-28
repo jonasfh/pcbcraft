@@ -1,7 +1,10 @@
 //! Stories for cloud open, share invites and read-only saves.
 
 use super::super::{App, Preferences};
-use super::support::{TallScope, frame, on_screen, tap_id, tap_named_holding, type_into};
+use super::support::{
+    TallScope, frame, painted_text_at, paints_text, tap_at, tap_named_holding, type_into,
+    waits_until,
+};
 use crate::cloud::{
     Account, CloudBackend, Event, Fault, Job, Post, open_entry, save, start, status,
 };
@@ -237,29 +240,40 @@ fn press_save_shortcut(ctx: &egui::Context, app: &mut App) {
     );
 }
 
+fn shared_invite_row(report: &serde_json::Value) -> Result<bool, String> {
+    let shared = report["shared"].as_array().ok_or("shared list missing")?;
+    Ok(shared.iter().any(|row| {
+        row["writable"].as_bool() == Some(false)
+            && row["sharedBy"].as_str() == Some("Owner")
+            && row["name"]
+                .as_str()
+                .is_some_and(|name| name.contains("design"))
+    }))
+}
+
+/// Cloud Open rows are painted, not accessibility buttons with `button:` ids.
+fn tap_cloud_file_name(ctx: &egui::Context, app: &mut App, name: &str) -> Result<(), String> {
+    let top_left = painted_text_at(ctx, app, name)?
+        .ok_or_else(|| format!("{name} is not listed on the cloud Open page"))?;
+    tap_at(ctx, app, top_left + egui::vec2(24.0, 12.0))
+}
+
 fn wait_for_shared_on_open(app: &mut App, ctx: &egui::Context) -> Result<(), String> {
     app.home_open = true;
     app.cloud_browse = false;
     crate::authoring::tests::tap(ctx, app, "Browse cloud files")?;
-    for _ in 0..30 {
-        pumped(app, ctx);
-        let report = status(app);
-        let shared = report["shared"].as_array().ok_or("shared list missing")?;
-        let invite_row = shared.iter().any(|row| {
-            row["writable"].as_bool() == Some(false)
-                && row["sharedBy"].as_str() == Some("Owner")
-                && row["name"]
-                    .as_str()
-                    .is_some_and(|name| name.contains("design"))
-        });
-        if invite_row && on_screen(ctx, app, "button:design.pcbcraft") {
-            return Ok(());
-        }
+    let ready = waits_until(ctx, app, |app| {
+        shared_invite_row(&status(app)).unwrap_or(false)
+            && paints_text(ctx, app, "design.pcbcraft").unwrap_or(false)
+    });
+    if ready {
+        Ok(())
+    } else {
+        Err(
+            "the invited person should see the shared design on the start-screen cloud Open page after sharing"
+                .into(),
+        )
     }
-    Err(
-        "the invited person should see the shared design on the start-screen cloud Open page after sharing"
-            .into(),
-    )
 }
 
 fn share_recipient_field() -> &'static str {
@@ -329,6 +343,10 @@ fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), Stri
         return Err("sharing should send a Grant request for the recipient".into());
     }
     drop(requests);
+    tap_named_holding(&ctx, &mut app, "Button Close", egui::Modifiers::NONE)?;
+    for _ in 0..4 {
+        pumped(&mut app, &ctx);
+    }
     wait_for_shared_on_open(&mut app, &ctx)?;
     let jobs = cloud
         .jobs
@@ -350,7 +368,7 @@ fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), Stri
         return Err("Shared with me should list the invite, not the owner's copy".into());
     }
     drop(jobs);
-    tap_id(&ctx, &mut app, "button:design.pcbcraft")?;
+    tap_cloud_file_name(&ctx, &mut app, "design.pcbcraft")?;
     Ok(())
 }
 
