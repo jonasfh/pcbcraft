@@ -1950,6 +1950,10 @@ fn no_checks_tab_remains() -> Result<(), String> {
         anchor::lookup(&ctx, id).ok_or_else(|| format!("the tab row is missing {id}"))?;
     }
     assert!(
+        anchor::lookup(&ctx, "shell.tab.checks").is_none(),
+        "there must be no Checks workbench tab anchor"
+    );
+    assert!(
         reject_retired_startup_tab(Some("checks")).is_err(),
         "--tab checks is no longer accepted"
     );
