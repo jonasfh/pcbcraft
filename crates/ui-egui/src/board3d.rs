@@ -419,7 +419,7 @@ impl View3d {
         self.frame.as_ref().and_then(|Held(k, _)| k.selected)
     }
 
-    /// Paints through [`picture_look`] at this size, for tests that read the live path.
+    /// Paints through [`render_picture_image`] at this size, for tests that read the live path.
     #[cfg(test)]
     pub(crate) fn themed_picture(
         &self,
@@ -429,31 +429,17 @@ impl View3d {
         include_shadow: bool,
         include_band: bool,
     ) -> Option<egui::ColorImage> {
-        let (_, mesh) = self.mesh.as_ref()?;
-        let mut look = picture_look(ctx, env);
-        look.ss = 1;
-        let top_rings = if include_shadow {
-            &self.outline_rings
-        } else {
-            &[]
-        };
-        let band = if include_band {
-            self.outline_band.as_ref()
-        } else {
-            None
-        };
-        Some(raster::render(
-            mesh,
-            &self.basis(),
-            size[0],
-            size[1],
-            &look,
-            raster::ViewOutline {
-                band,
-                top_rings,
-                thickness: env.project.board.thickness,
+        render_picture_image(
+            self,
+            ctx,
+            env,
+            size,
+            1,
+            OutlinePaint {
+                shadow: include_shadow,
+                band: include_band,
             },
-        ))
+        )
     }
 
     /// The picture the view would rest on at this size, for tests that read colours.
@@ -800,6 +786,22 @@ fn project_colour(project: &Project, key: &str, default: [u8; 3]) -> [u8; 3] {
 /// Largest side of the rendered picture in pixels; 2048 is the smallest texture limit in use.
 const MAX_PICTURE_SIDE: usize = 2048;
 
+/// Whether the view-only outline band and ground shadow are painted.
+#[derive(Clone, Copy)]
+struct OutlinePaint {
+    shadow: bool,
+    band: bool,
+}
+
+impl Default for OutlinePaint {
+    fn default() -> Self {
+        Self {
+            shadow: true,
+            band: true,
+        }
+    }
+}
+
 fn picture_look(ctx: &egui::Context, env: &Env<'_>) -> raster::Look {
     let gold = {
         let f = env.project.board.finish.to_ascii_uppercase();
@@ -821,10 +823,21 @@ fn render_picture_image(
     env: &Env<'_>,
     size: [usize; 2],
     ss: usize,
+    outline: OutlinePaint,
 ) -> Option<egui::ColorImage> {
     let (_, mesh) = view.mesh.as_ref()?;
     let mut look = picture_look(ctx, env);
     look.ss = ss.max(1);
+    let top_rings = if outline.shadow {
+        view.outline_rings.as_slice()
+    } else {
+        &[]
+    };
+    let band = if outline.band {
+        view.outline_band.as_ref()
+    } else {
+        None
+    };
     Some(raster::render(
         mesh,
         &view.basis(),
@@ -832,8 +845,8 @@ fn render_picture_image(
         size[1],
         &look,
         raster::ViewOutline {
-            band: view.outline_band.as_ref(),
-            top_rings: &view.outline_rings,
+            band,
+            top_rings,
             thickness: env.project.board.thickness,
         },
     ))
@@ -904,7 +917,7 @@ fn picture(
     {
         return Some(tex.id());
     }
-    let image = render_picture_image(view, ctx, env, size, key.ss)?;
+    let image = render_picture_image(view, ctx, env, size, key.ss, OutlinePaint::default())?;
     let tex = match view.frame.take() {
         Some(Held(_, mut tex)) => {
             tex.set(image, egui::TextureOptions::LINEAR);
@@ -1293,11 +1306,25 @@ mod tests {
             message: None,
         };
         crate::theme::apply(&ctx, &crate::theme::Tokens::DARK);
-        let dark_img = render_picture_image(&view, &ctx, &env(&project), [200, 160], 1)
-            .ok_or("render dark")?;
+        let dark_img = render_picture_image(
+            &view,
+            &ctx,
+            &env(&project),
+            [200, 160],
+            1,
+            OutlinePaint::default(),
+        )
+        .ok_or("render dark")?;
         crate::theme::apply(&ctx, &crate::theme::Tokens::LIGHT);
-        let light_img = render_picture_image(&view, &ctx, &env(&project), [200, 160], 1)
-            .ok_or("render light")?;
+        let light_img = render_picture_image(
+            &view,
+            &ctx,
+            &env(&project),
+            [200, 160],
+            1,
+            OutlinePaint::default(),
+        )
+        .ok_or("render light")?;
         let changed = dark_img
             .pixels
             .iter()
@@ -1307,6 +1334,58 @@ mod tests {
         assert!(
             changed > 40,
             "switching the active theme should change painted outline pixels through picture_look"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_live_render_path_darkens_the_backdrop_when_the_ground_shadow_is_on() -> Result<(), String>
+    {
+        let ctx = egui::Context::default();
+        let mut project = pcbcraft_doc::Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        let mesh = pcbcraft_io::board_mesh(&project, pcbcraft_io::MeshLayers::default())?;
+        let outline_rings = pcbcraft_io::board_carved_outline_rings(&project)?;
+        let outline_band = raster::merge_outline_bands(&outline_rings, project.board.thickness);
+        let view = View3d {
+            mesh: Some((1, mesh)),
+            outline_band,
+            outline_rings,
+            ..View3d::default()
+        };
+        let env = Env {
+            project: &project,
+            revision: 1,
+            selected: None,
+            bg: Color32::BLACK,
+            muted: Color32::GRAY,
+            design_dir: None,
+            message: None,
+        };
+        crate::theme::apply(&ctx, &crate::theme::Tokens::DARK);
+        let with = render_picture_image(&view, &ctx, &env, [240, 200], 1, OutlinePaint::default())
+            .ok_or("render with shadow")?;
+        let without = render_picture_image(
+            &view,
+            &ctx,
+            &env,
+            [240, 200],
+            1,
+            OutlinePaint {
+                shadow: false,
+                band: true,
+            },
+        )
+        .ok_or("render without shadow")?;
+        let probe_y = 140;
+        let probe_x = 100;
+        let at = probe_y * 240 + probe_x;
+        let lum = |p: &egui::Color32| i32::from(p.r()) + i32::from(p.g()) + i32::from(p.b());
+        let gain = lum(&without.pixels[at]) - lum(&with.pixels[at]);
+        assert!(
+            gain > 3,
+            "render_picture_image should darken a backdrop pixel beside the board when top rings are painted"
         );
         Ok(())
     }
