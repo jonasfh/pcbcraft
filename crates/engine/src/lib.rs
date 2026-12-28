@@ -30314,7 +30314,12 @@ mod tests {
             .ok_or_else(missing)?;
         let revision = s.revision;
         assert!(
-            s.execute("object.nudge", json!({"id":junction,"dx":1.0,"dy":0.0}), None).is_err(),
+            s.execute(
+                "object.nudge",
+                json!({"id":junction,"dx":1.0,"dy":0.0}),
+                None
+            )
+            .is_err(),
             "a junction must stay on a wire vertex"
         );
         assert_eq!(s.revision, revision);

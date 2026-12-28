@@ -470,8 +470,7 @@ impl App {
             let Some(origin) = self.drag_origin(id) else {
                 return vec![];
             };
-            let (command, params) =
-                self.move_by_delta(id, at.x - origin.x, at.y - origin.y);
+            let (command, params) = self.move_by_delta(id, at.x - origin.x, at.y - origin.y);
             return vec![pcbcraft_engine::Command {
                 command: command.into(),
                 params,
