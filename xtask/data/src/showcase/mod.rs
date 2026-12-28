@@ -622,13 +622,6 @@ mod tests {
         .map_err(Clone::clone)
     }
 
-    fn examples() -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("..")
-            .join("examples")
-    }
-
     fn saved_bytes(project: &Project) -> Result<Vec<u8>, String> {
         let dir = std::env::temp_dir().join(format!("showcase-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
