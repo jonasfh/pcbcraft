@@ -358,7 +358,6 @@ fn value_candidates<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
         n - Vec2::new(dx, dy),
         n + Vec2::new(dx, 0.0),
         n + Vec2::new(0.0, dy),
-        n + Vec2::new(0.0, dy * 2.0),
         n + Vec2::new(dx, dy),
     ]
 }

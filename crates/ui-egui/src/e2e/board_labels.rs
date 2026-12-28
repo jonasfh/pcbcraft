@@ -102,14 +102,12 @@ fn footprint_courtyard_screen_rect(
     Ok(bounds)
 }
 
-/// Screen y of the courtyard edge beside the reference label; matches `board_part_label_anchors`.
+/// Screen y of the courtyard top edge beside the reference label; matches `board_part_label_anchors`.
 fn courtyard_reference_edge_screen_y(
     footprint: &pcbcraft_doc::Footprint,
     app: &App,
 ) -> Result<f32, String> {
-    let camera = board_camera(app);
-    let courtyard = courtyard_corners_screen(footprint, camera, app.canvas_rect)?;
-    Ok(courtyard.iter().map(|q| q.y).fold(f32::INFINITY, f32::min))
+    footprint_courtyard_screen_rect(footprint, app).map(|bounds| bounds.min.y)
 }
 
 fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
@@ -582,9 +580,11 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
         .ok_or("a footprint exists after sync")?
         .clone();
     let near = board_output(&mut app, &ctx, 18.0, center);
-    let far = board_output(&mut app, &ctx, 7.0, center);
     let gap_near = reference_gap_above_courtyard(&app, &near, &footprint, "R_SCALE")?;
+    let courtyard_near = footprint_courtyard_screen_rect(&footprint, &app)?;
+    let far = board_output(&mut app, &ctx, 7.0, center);
     let gap_far = reference_gap_above_courtyard(&app, &far, &footprint, "R_SCALE")?;
+    let courtyard_far = footprint_courtyard_screen_rect(&footprint, &app)?;
     let anchor_near = crate::canvas::edge_gap_px(18.0);
     let anchor_far = crate::canvas::edge_gap_px(7.0);
     assert!(
@@ -594,15 +594,25 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
     let gap_delta = gap_near - gap_far;
     let anchor_delta = anchor_near - anchor_far;
     assert!(
-        (gap_delta - anchor_delta).abs() < 2.0,
+        (gap_delta - anchor_delta).abs() < 1.5,
         "painted gap must track the zoom-scaled anchor gap, not courtyard height alone: gap_delta {gap_delta} anchor_delta {anchor_delta}"
     );
     assert!(
-        (gap_near - anchor_near).abs() < 3.0,
+        gap_far < courtyard_far.height() * 0.35,
+        "the measured gap is the edge clearance, not the courtyard height: gap {gap_far} courtyard_h {}",
+        courtyard_far.height()
+    );
+    assert!(
+        gap_near < courtyard_near.height() * 0.35,
+        "the measured gap is the edge clearance, not the courtyard height: gap {gap_near} courtyard_h {}",
+        courtyard_near.height()
+    );
+    assert!(
+        (gap_near - anchor_near).abs() < 2.0,
         "zoom 18 keeps the painted gap near the layout anchor gap: painted {gap_near} anchor {anchor_near}"
     );
     assert!(
-        (gap_far - anchor_far).abs() < 3.0,
+        (gap_far - anchor_far).abs() < 2.0,
         "zoom 7 keeps the painted gap near the layout anchor gap: painted {gap_far} anchor {anchor_far}"
     );
     Ok(())
@@ -829,10 +839,15 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     settle_board_shell(&ctx, &mut app);
     let output = board_output(&mut app, &ctx, 20.0, center);
     let values = painted_equal_width_values(&app, &output);
-    const VALUE_SLOTS: usize = 7;
+    const VALUE_SLOTS: usize = 6;
     assert!(
         values.iter().any(|(value, _)| value == "0001"),
         "the first stacked value paints: got {:?}",
+        values.iter().map(|(v, _)| v).collect::<Vec<_>>()
+    );
+    assert!(
+        !values.iter().any(|(value, _)| value == "0007"),
+        "the seventh stacked value hides when only six nudge slots exist: got {:?}",
         values.iter().map(|(v, _)| v).collect::<Vec<_>>()
     );
     assert!(
