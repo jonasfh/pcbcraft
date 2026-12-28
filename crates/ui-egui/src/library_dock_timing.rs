@@ -104,8 +104,8 @@ impl Default for TimingState {
             package: TimingPackage::Chip3225,
             exp: 7,
             frequency_hz: 16e6,
-            crystal_pinout: CrystalPinout::CaseOn13,
-            oscillator_pinout: OscillatorPinout::VddOnPin1,
+            crystal_pinout: CrystalPinout::CaseOn24,
+            oscillator_pinout: OscillatorPinout::VddOnPin4,
             load_capacitance: "18 pF".into(),
             supply_voltage: "3.3 V".into(),
         }
@@ -150,8 +150,8 @@ impl TimingState {
         self.package = TimingPackage::Chip3225;
         self.exp = 7;
         self.frequency_hz = nearest(&frequencies_for_decade(7), 16e6);
-        self.crystal_pinout = CrystalPinout::CaseOn13;
-        self.oscillator_pinout = OscillatorPinout::VddOnPin1;
+        self.crystal_pinout = CrystalPinout::CaseOn24;
+        self.oscillator_pinout = OscillatorPinout::VddOnPin4;
         self.load_capacitance = "18 pF".into();
         self.supply_voltage = "3.3 V".into();
     }
@@ -336,9 +336,14 @@ impl App {
                 (TimingKind::Oscillator, _) => &["VDD", "GND", "OUT", "EN"],
             };
             for pin in logical_pins {
-                if let Some(pad) = match kind {
-                    TimingKind::Crystal => state.crystal_pinout.pad_for_logical(pin),
-                    TimingKind::Oscillator => state.oscillator_pinout.pad_for_logical(pin),
+                if let Some(pad) = match (kind, state.package) {
+                    (TimingKind::Crystal, TimingPackage::Hc49Can) => match *pin {
+                        "X1" => Some("1"),
+                        "X2" => Some("2"),
+                        _ => None,
+                    },
+                    (TimingKind::Crystal, _) => state.crystal_pinout.pad_for_logical(pin),
+                    (TimingKind::Oscillator, _) => state.oscillator_pinout.pad_for_logical(pin),
                 } {
                     ui.label(
                         fonts::caption(t!("library.dock.timing.pinmap", pin = pin, pad = pad))

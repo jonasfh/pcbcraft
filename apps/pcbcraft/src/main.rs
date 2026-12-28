@@ -116,7 +116,7 @@ fn main() -> eframe::Result {
     let project = |key: &str| option(key).or_else(|| first_bare_word(&args));
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "PCBCraft — one-window Rust EDA\n\n--sample | --project FILE\n--control 127.0.0.1:7991\n--size WxH\n--tab files|schematic|pcb|analyze|rules|settings|libraries|project-library|symbol-editor|footprint-editor|checks|3d\n--light\n--capture /absolute/path.png\n--select REFERENCE\n--search WORDS\n--place-first-online\n--left library|layers\n--context-menu\n--show file-export|export-dialog|export-documentation-package|export-flavour|settings-board|settings-rules|settings-classes|settings-electrical|settings-machines|settings-title\n--menu tree-layer|tree-part|tree-net|library-card|finding|page-tab\n--sheet | --sheet PAGE\n--target silk|edge\n--add-tool part|label|power|port|noconnect|pad|via|hole\n--view3d top|front|side|bottom\n--assistant run|run-done|run-open|review|applied|next\n--presence-roster id:Name,id:Name"
+            "PCBCraft — one-window Rust EDA\n\n--sample | --project FILE\n--control 127.0.0.1:7991\n--size WxH\n--tab files|schematic|pcb|analyze|rules|settings|libraries|project-library|symbol-editor|footprint-editor|3d\n--light\n--capture /absolute/path.png\n--select REFERENCE\n--search WORDS\n--place-first-online\n--left library|layers\n--context-menu\n--show file-export|export-dialog|export-documentation-package|export-flavour|settings-board|settings-rules|settings-classes|settings-electrical|settings-machines|settings-title\n--menu tree-layer|tree-part|tree-net|library-card|finding|page-tab\n--sheet | --sheet PAGE\n--target silk|edge\n--add-tool part|label|power|port|noconnect|pad|via|hole\n--view3d top|front|side|bottom\n--assistant run|run-done|run-open|review|applied|next\n--presence-roster id:Name,id:Name"
         );
         return Ok(());
     }
@@ -169,6 +169,12 @@ fn main() -> eframe::Result {
     }
     let capture = option("--capture");
     let tab = option("--tab");
+    if let Some(ref name) = tab
+        && let Err(reason) = pcbcraft_ui_egui::reject_retired_startup_tab(Some(name.as_str()))
+    {
+        eprintln!("{reason}");
+        std::process::exit(1);
+    }
     let light = args.iter().any(|a| a == "--light");
     let project_path = project("--project");
     let select = option("--select");
@@ -309,10 +315,27 @@ fn egui_viewport(size: Option<&str>) -> eframe::egui::ViewportBuilder {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::{first_bare_word, sheet_capture_flags};
 
     fn words(line: &str) -> Vec<String> {
         line.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_file_argument_opens_that_design() -> Result<(), String> {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/io/tests/fixtures/four_layer_saved_before_stackup_names.pcbcraft");
+        let path = fixture
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", fixture.display()))?;
+        let path_arg = path.to_string_lossy().to_string();
+        let bare = first_bare_word(&words(&path_arg)).ok_or("expected a bare project path")?;
+        let project = pcbcraft_io::load_for_open(Path::new(&bare))?;
+        let mut session = pcbcraft_engine::Session::default();
+        session.open_project(project).map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     #[test]
