@@ -197,6 +197,21 @@ fn a_newcomer_opens_the_covered_list_with_shift_f10_on_the_selection_alone() -> 
         paints_text(&ctx, &mut app, "Select what is here")?,
         "the covered-item list is visible"
     );
+    let row = app
+        .items_under(spot, app.pcb.zoom)
+        .iter()
+        .position(|id| *id == part)
+        .ok_or("the part on top is listed")?;
+    key(&ctx, &mut app, egui::Key::Home);
+    for _ in 0..row {
+        key(&ctx, &mut app, egui::Key::ArrowDown);
+    }
+    key(&ctx, &mut app, egui::Key::Enter);
+    assert_eq!(
+        app.selected,
+        Some(part),
+        "the keyboard can reach the item on top from the selection-centre menu"
+    );
     Ok(())
 }
 

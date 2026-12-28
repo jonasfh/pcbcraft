@@ -317,4 +317,78 @@ mod tests {
         assert_eq!(names, ["Compute", "Sensors and indicators"]);
         Ok(())
     }
+
+    #[test]
+    fn schematic_pages_survive_save_and_open() -> Result<(), String> {
+        use crate::save_bytes;
+        use pcbcraft_doc::{Component, DrawnWire, Net, Pin, Sheet};
+        use pcbcraft_geom::Point;
+
+        let page = 5;
+        let pin_at = Point::new(20.0, 20.0);
+        let mut project = Project::default();
+        project.sheets.push(Sheet {
+            id: page,
+            name: "Child".into(),
+            parent: None,
+            entry: None,
+            interchange_uuid: None,
+        });
+        project.nets.push(Net {
+            id: 10,
+            name: "SIG".into(),
+            ..Default::default()
+        });
+        project.components.push(Component {
+            id: 1,
+            reference: "R1".into(),
+            value: String::new(),
+            kind: "resistor".into(),
+            position: pin_at,
+            rotation: 0.0,
+            pins: vec![Pin {
+                number: "1".into(),
+                net: Some(10),
+                offset: Point::new(0.0, 0.0),
+                unit: 1,
+                ..Default::default()
+            }],
+            units: vec![],
+            library_symbol: None,
+            library_footprint: None,
+            part: None,
+            fields: vec![],
+            sourcing: Default::default(),
+            compliance: Default::default(),
+            sheet: page,
+            instance: None,
+            prototype: None,
+            include_in_bom: true,
+            include_in_placement: true,
+        });
+        project.drawn_wires.push(DrawnWire {
+            id: 20,
+            net: Some(10),
+            points: vec![pin_at, Point::new(35.0, 20.0)],
+        });
+        project.validate()?;
+        project.record_schematic_pages();
+        let want = project.schematic_pages.clone();
+        assert_eq!(
+            want.get(&20),
+            Some(&page),
+            "the wire on the child page is recorded"
+        );
+        let text = String::from_utf8(save_bytes(&project)?).map_err(|e| e.to_string())?;
+        assert!(
+            text.contains("\"schematic_pages\""),
+            "the map is written to the file"
+        );
+        let loaded = read_project(&text)?;
+        assert_eq!(
+            loaded.schematic_pages, want,
+            "opening recomputes the same page map"
+        );
+        Ok(())
+    }
 }
