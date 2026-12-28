@@ -210,19 +210,14 @@ pub fn recovery_shares_page_storage_with_cache(recovery_chars: usize) -> bool {
 
 /// Drop least-recently-used cache entries until recovery fits beside them in page storage.
 ///
-/// Design recovery takes priority over cached PDFs. When recovery alone meets or exceeds the
-/// shared budget estimate, cached PDFs stay because clearing cannot help. When recovery is
-/// large but still below that cap, disposable PDFs are cleared so a save can still fit in real
-/// page storage. Otherwise LRU eviction then a full clear runs while recovery can share the
-/// budget estimate with cache slack.
+/// Design recovery takes priority over cached PDFs. When recovery no longer fits the shared
+/// budget estimate with cache slack, the cache is cleared. Otherwise LRU eviction runs while
+/// recovery can share the estimate with cache slack, then a full clear if it still does not fit.
 pub fn yield_for_recovery(
     store: &mut dyn StringStore,
     recovery_chars: usize,
 ) -> Result<(), BrowserCacheError> {
     const SLACK: usize = 250_000;
-    if recovery_chars >= PAGE_STORAGE_SHARED_BUDGET_CHARS {
-        return Ok(());
-    }
     if !recovery_shares_page_storage_with_cache(recovery_chars) {
         clear_all(store)?;
         return Ok(());
@@ -1060,8 +1055,14 @@ mod tests {
     }
 
     #[test]
-    fn yielding_for_recovery_keeps_the_cache_when_recovery_cannot_share() -> Result<(), String> {
-        let mut store = MapStore(BTreeMap::new());
+    fn yielding_for_recovery_clears_cache_when_recovery_meets_the_budget_estimate()
+    -> Result<(), String> {
+        let recovery_chars = PAGE_STORAGE_SHARED_BUDGET_CHARS.saturating_add(50_000);
+        let recovery_blob = "x".repeat(recovery_chars);
+        let mut store = CharBudgetStore {
+            inner: MapStore(BTreeMap::new()),
+            max_chars: 5_000_000,
+        };
         let url = "https://example.com/part.pdf";
         store_pdf(
             &mut store,
@@ -1070,12 +1071,18 @@ mod tests {
             "2026-01-01T00:00:00Z",
             0,
         )?;
-        let recovery_chars = PAGE_STORAGE_SHARED_BUDGET_CHARS;
+        assert!(
+            store.set("recovery", &recovery_blob).is_err(),
+            "recovery above the budget estimate should not fit beside cached PDFs in a realistic page quota before yield"
+        );
         yield_for_recovery(&mut store, recovery_chars)?;
         assert!(
-            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_some(),
-            "yield should keep cached PDFs when recovery cannot share page storage even with an empty cache"
+            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_none(),
+            "yield should clear cached PDFs so a large recovery save can use real page storage above the budget estimate"
         );
+        store
+            .set("recovery", &recovery_blob)
+            .map_err(|e| e.to_string())?;
         Ok(())
     }
 
