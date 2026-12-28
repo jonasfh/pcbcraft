@@ -143,22 +143,41 @@ fn side_path(shape: &EditedShape, i: usize) -> Vec<Point> {
 /// What lies under `at`: a marker within eight screen points, else a side.
 pub(crate) fn part_at(shape: &EditedShape, at: Point, zoom: f32) -> Option<CutoutHandle> {
     let zoom = f64::from(zoom);
-    let marker = handles(shape)
-        .into_iter()
-        .filter(|(handle, _)| match handle {
-            CutoutHandle::Curve(i) => shape.arcs.get(*i).and_then(|m| *m).is_some(),
-            _ => true,
-        })
-        .find(|(_, p)| p.distance(at) * zoom <= 8.0)
-        .map(|(handle, _)| handle);
-    if marker.is_some() || shape.circle.is_some() {
-        return marker;
+    if shape.circle.is_some() {
+        return handles(shape)
+            .into_iter()
+            .find(|(_, p)| p.distance(at) * zoom <= 8.0)
+            .map(|(h, _)| h);
     }
-    (0..shape.points.len())
-        .find(|i| {
-            side_path(shape, *i)
+    let n = shape.points.len();
+    for (i, p) in shape.points.iter().enumerate() {
+        if p.distance(at) * zoom <= 8.0 {
+            return Some(CutoutHandle::Corner(i));
+        }
+    }
+    for i in 0..n {
+        if shape.arcs.get(i).and_then(|m| *m).is_none()
+            && side_path(shape, i)
                 .windows(2)
                 .any(|w| pcbcraft_geom::point_segment(at, w[0], w[1]) * zoom <= 6.0)
+        {
+            return Some(CutoutHandle::Side(i));
+        }
+    }
+    if !shape.drawn {
+        for i in 0..n {
+            let mid = curve_point(&shape.points, &shape.arcs, i);
+            if mid.distance(at) * zoom <= 8.0 {
+                return Some(CutoutHandle::Curve(i));
+            }
+        }
+    }
+    (0..n)
+        .find(|i| {
+            shape.arcs.get(*i).and_then(|m| *m).is_some()
+                && side_path(shape, *i)
+                    .windows(2)
+                    .any(|w| pcbcraft_geom::point_segment(at, w[0], w[1]) * zoom <= 6.0)
         })
         .map(CutoutHandle::Side)
 }
@@ -319,8 +338,9 @@ impl App {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
+        let held = crate::tool_modifiers::held_now(ctx);
         let (escape, step) = ctx.input(|i| {
-            let size = if i.modifiers.shift { 5.0 } else { 0.5 };
+            let size = if held.shift { 5.0 } else { 0.5 };
             let x = i8::from(i.key_pressed(egui::Key::ArrowRight))
                 - i8::from(i.key_pressed(egui::Key::ArrowLeft));
             let y = i8::from(i.key_pressed(egui::Key::ArrowDown))
@@ -505,7 +525,7 @@ impl App {
         let Some(pos) = cursor else {
             return;
         };
-        if (response.clicked() || response.secondary_clicked())
+        if response.clicked()
             && let Some(shape) = self.edited_shape()
             && let Some(part) = part_at(&shape, pos, zoom)
         {
@@ -834,5 +854,43 @@ impl App {
                 self.select(Some(made));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn box_shape() -> EditedShape {
+        EditedShape {
+            id: 1,
+            drawn: false,
+            circle: None,
+            points: vec![
+                Point::new(10.0, 10.0),
+                Point::new(30.0, 10.0),
+                Point::new(30.0, 22.0),
+                Point::new(10.0, 22.0),
+            ],
+            arcs: vec![None; 4],
+        }
+    }
+
+    #[test]
+    fn part_at_picks_a_straight_side_at_its_midpoint() {
+        let shape = box_shape();
+        assert_eq!(
+            part_at(&shape, Point::new(20.0, 10.0), 10.0),
+            Some(CutoutHandle::Side(0))
+        );
+    }
+
+    #[test]
+    fn part_at_picks_the_curve_marker_just_off_the_edge() {
+        let shape = box_shape();
+        assert_eq!(
+            part_at(&shape, Point::new(31.0, 13.5), 10.0),
+            Some(CutoutHandle::Curve(1))
+        );
     }
 }

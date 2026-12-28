@@ -332,23 +332,22 @@ fn shape_of(chosen: &[pcbcraft_doc::Graphic]) -> Result<CutoutShape, Error> {
                     radius: only.width,
                 });
             }
-            ("rect", [a, b]) => {
-                let (x0, x1) = (a.x.min(b.x), a.x.max(b.x));
-                let (y0, y1) = (a.y.min(b.y), a.y.max(b.y));
-                return Ok(path(
-                    vec![
-                        Point::new(x0, y0),
-                        Point::new(x1, y0),
-                        Point::new(x1, y1),
-                        Point::new(x0, y1),
-                    ],
-                    vec![],
-                ));
+            ("rect", _) => {
+                let mut ring = only
+                    .outline()
+                    .ok_or_else(|| bad("a rectangle outline is missing"))?;
+                if ring.len() > 3 && ring.first() == ring.last() {
+                    ring.pop();
+                }
+                return Ok(path(ring, vec![]));
             }
             ("polygon", points) => {
                 let mut points = points.to_vec();
                 if points.len() > 3 && points.first() == points.last() {
                     points.pop();
+                }
+                if points.len() < 3 {
+                    return Err(bad("a drawn polygon needs at least three corners"));
                 }
                 return Ok(path(points, vec![]));
             }
@@ -593,7 +592,12 @@ mod tests {
         let mut s = Session::default();
         s.execute(
             "board.set_outline",
-            json!({"points":[[0.0,0.0],[60.0,0.0],[60.0,40.0],[0.0,40.0]]}),
+            json!({"points":[
+                {"x":0.0,"y":0.0},
+                {"x":60.0,"y":0.0},
+                {"x":60.0,"y":40.0},
+                {"x":0.0,"y":40.0}
+            ]}),
             None,
         )?;
         Ok(s)

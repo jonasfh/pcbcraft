@@ -238,7 +238,7 @@ fn a_newcomer_edits_the_board_shape_when_the_layer_follows_it() -> Result<(), St
     authoring::tests::tap(&ctx, &mut app, "Add a corner")?;
     let added = app.project.board.outline.as_ref().map_or(0, Vec::len);
     assert_eq!(added, before + 1, "a corner was added: {}", app.message);
-    assert!(app.try_pick_outline(Point::new(45.0, 7.5), 20.0));
+    assert!(app.try_pick_outline(Point::new(30.0, 5.0), 20.0));
     authoring::tests::tap(&ctx, &mut app, "Remove this corner")?;
     let removed = app.project.board.outline.as_ref().map_or(0, Vec::len);
     assert_eq!(removed, before, "the corner was removed: {}", app.message);

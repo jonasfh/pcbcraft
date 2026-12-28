@@ -96,9 +96,9 @@ fn a_newcomer_reshapes_a_cutout_by_its_handles_and_undoes_it() -> Result<(), Str
     let to = screen_of(&app, Point::new(5.0, 5.0));
     drag(&ctx, &mut app, from, to, Modifiers::NONE);
     spans(&app, (5.0, 5.0), (30.0, 22.0))?;
-    // Drag the middle of the top side to bend it into an arc.
-    let from = screen_of(&app, Point::new(30.0, 16.0));
-    let to = screen_of(&app, Point::new(34.0, 16.0));
+    // Bend a side by dragging the curve marker just off the edge (the midpoint picks the side).
+    let from = screen_of(&app, Point::new(31.0, 13.5));
+    let to = screen_of(&app, Point::new(35.0, 13.5));
     drag(&ctx, &mut app, from, to, Modifiers::NONE);
     let (_, arcs) = app.project.board.cutouts.first().ok_or("a cut")?.edges();
     assert!(arcs.iter().any(Option::is_some), "{}", app.message);

@@ -390,7 +390,7 @@
   "board.tool_hint.route_drag": "LMB: pick the first pad, then the second, or press on a first pad and drag to a second pad of the same net{common}",
   "board.tool_hint.lmb_pick_the_second_pad": "LMB: pick the second pad to complete the track{common}",
   "board.tool_hint.lmb_drop_the_selected_object": "LMB: drop the selected object at the cursor{common}",
-  "board.tool_hint.lmb_place_a_circular_cutout": "LMB: cut out the chosen shape{common}",
+  "board.tool_hint.lmb_place_a_circular_cutout": "LMB: place a cutout in the chosen shape{common}",
   "board.tool_hint.lmb_drill_a_mounting_hole": "LMB: drill a mounting hole at the cursor{common}",
   "board.tool_hint.lmb_click_a_pin_to": "LMB: click a pin to mark it unused, or again to undo{common}",
   "board.tool_hint.lmb_place_an_assembly_mark": "LMB: place an assembly mark at the cursor{common}",
