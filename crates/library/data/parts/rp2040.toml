@@ -2,7 +2,7 @@ schema = 1
 
 [datasheet]
 url = "https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf"
-revision = "RP2040 Datasheet"
+revision = "1.4"
 retrieved = "2026-12-26"
 
 [part]

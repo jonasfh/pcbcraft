@@ -106,13 +106,13 @@ pub struct PackageVariant {
     pub pin: Vec<PackagePin>,
 }
 
-/// Pad arrangement, seen from the top of the board with +y up.
+/// Pad arrangement in footprint coordinates (y down, counterclockwise from pin 1 at top left).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LandStyle {
-    /// Through-hole, two rows, numbered counterclockwise from bottom left.
+    /// Through-hole, two rows along the left and right sides.
     Dip,
-    /// Surface mount, two rows, numbered counterclockwise from bottom left.
+    /// Surface mount, two rows along the left and right sides.
     Dual,
     /// Surface mount, four sides, pin 1 at the top of the left side.
     Quad,

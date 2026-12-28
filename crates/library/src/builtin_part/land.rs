@@ -18,6 +18,15 @@ use crate::footprint_generate::{
 use crate::{FootprintDefinition, FootprintPad, Graphic};
 use pcbcraft_geom::Point;
 
+/// Swap pad axes so a +y-up two-row layout matches footprint y-down coordinates.
+fn upright(mut pads: Vec<FootprintPad>) -> Vec<FootprintPad> {
+    for pad in &mut pads {
+        pad.position = Point::new(pad.position.y, pad.position.x);
+        pad.size = Point::new(pad.size.y, pad.size.x);
+    }
+    pads
+}
+
 const CORNER: f64 = 0.25;
 const MARK_GAP: f64 = 0.45;
 
@@ -86,26 +95,27 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                 return wrong_count();
             }
             let row = count / 2;
+            let y = off;
+            let mut row_pads = Vec::with_capacity(count);
             for i in 0..row {
                 let x = at(i, row);
-                let y = -off;
                 let number = (i + 1).to_string();
-                pads.push(if through {
-                    th_pad(&number, x, y, wide, land.drill_mm)
+                row_pads.push(if through {
+                    th_pad(&number, x, -y, wide, land.drill_mm)
                 } else {
-                    smd(i + 1, x, y, wide, long)
+                    smd(i + 1, x, -y, wide, long)
                 });
             }
             for i in 0..row {
                 let x = -at(i, row);
-                let y = off;
                 let number = (row + i + 1).to_string();
-                pads.push(if through {
+                row_pads.push(if through {
                     th_pad(&number, x, y, wide, land.drill_mm)
                 } else {
                     smd(row + i + 1, x, y, wide, long)
                 });
             }
+            pads = upright(row_pads);
         }
         LandStyle::Quad => {
             let thermal = land.thermal_size_mm;
@@ -144,19 +154,23 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                 return wrong_count();
             }
             for i in 0..3 {
-                pads.push(smd(i + 1, at(i, 3), -off, wide, long));
+                pads.push(smd(i + 1, at(i, 3), off, wide, long));
             }
-            pads.push(smd(4, 0.0, off, land.tab_width_mm, land.tab_length_mm));
+            pads.push(smd(4, 0.0, -off, land.tab_width_mm, land.tab_length_mm));
         }
         LandStyle::Sot25 => {
             if count != 5 {
                 return wrong_count();
             }
-            for i in 0..3 {
-                pads.push(smd(i + 1, at(i, 3), -off, wide, long));
-            }
-            pads.push(smd(4, pitch, off, wide, long));
-            pads.push(smd(5, -pitch, off, wide, long));
+            let y = off;
+            let row_pads = vec![
+                smd(1, -pitch, -y, wide, long),
+                smd(2, 0.0, -y, wide, long),
+                smd(3, pitch, -y, wide, long),
+                smd(4, pitch, y, wide, long),
+                smd(5, -pitch, y, wide, long),
+            ];
+            pads = upright(row_pads);
         }
     }
     Ok(pads)

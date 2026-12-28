@@ -74,6 +74,7 @@ Default keys: [docs/getting-started.md](docs/getting-started.md#keyboard).
 | [MCP](docs/mcp.md) | Client config and request shape |
 | [CI](docs/ci.md) | CI jobs, the deploy and the nightly checks |
 | [CONTRIBUTING](CONTRIBUTING.md) | Issue tags through merge |
+| [Code documentation standard](docs/doc-standard.md) | Layered rustdoc blocks and what CI checks |
 | [AGENTS](AGENTS.md) | Parallel agents, UI lane, honesty rules |
 
 Doc index: [docs/README.md](docs/README.md).
@@ -84,3 +85,6 @@ MIT OR Apache-2.0, at your option; see [LICENSE-MIT](LICENSE-MIT),
 [LICENSE-APACHE](LICENSE-APACHE) and [NOTICE](NOTICE). Third-party crates and
 assets keep their own licences ([THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt)). Provenance of adapted code and library fixtures:
 [ATTRIBUTION.md](ATTRIBUTION.md).
+
+The circuit simulation engine includes the BSIM3 and BSIM4 transistor models. PCBCraft
+acknowledges the UC Berkeley BSIM Research Group that developed them.

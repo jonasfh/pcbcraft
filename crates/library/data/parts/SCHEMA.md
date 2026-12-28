@@ -30,7 +30,7 @@ Optional `[limits]`: `vdd_min`, `vdd_max`, `vih_min`, `vil_max` as strings, left
 
 ## Generation
 
-Footprint pads come from `[package.land]`, numbered counterclockwise from pin 1 seen from the top, with +y up as on the board. Symbols place pins on a 2.54 mm grid with names and electrical types from the file.
+Footprint pads come from `[package.land]` in library coordinates (y down), numbered counterclockwise from pin 1 at the top left seen from above. Symbols place pins on a 2.54 mm grid with names and electrical types from the file.
 
 ## Tests
 

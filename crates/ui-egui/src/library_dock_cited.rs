@@ -62,8 +62,15 @@ pub(crate) fn cited_rows(query: &str, ic_allowed: bool) -> Vec<CitedRow> {
         .iter()
         .filter_map(|id| {
             let doc = load_builtin(id).ok()?;
-            let hay = format!("{} {} {}", doc.part.mpn, doc.part.manufacturer, doc.part.id)
-                .to_lowercase();
+            let hay = format!(
+                "{} {} {} {} {}",
+                doc.part.mpn,
+                doc.part.manufacturer,
+                doc.part.id,
+                doc.part.description,
+                doc.part.keywords
+            )
+            .to_lowercase();
             if !q.is_empty() && !hay.contains(&q) {
                 return None;
             }
