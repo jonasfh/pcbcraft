@@ -163,8 +163,8 @@ fn a_newcomer_moves_a_side_by_dragging_and_with_the_arrows() -> Result<(), Strin
 }
 
 #[test]
-fn a_newcomer_removes_a_corner_from_the_right_click_menu_without_picking_first(
-) -> Result<(), String> {
+fn a_newcomer_removes_a_corner_from_the_right_click_menu_without_picking_first()
+-> Result<(), String> {
     let (ctx, mut app) = selected_box()?;
     right_click(&ctx, &mut app, screen_of(&app, Point::new(30.0, 22.0)));
     assert!(

@@ -215,12 +215,7 @@ fn a_newcomer_moves_a_side_on_an_owned_layer_shape() -> Result<(), String> {
         "the bottom side is picked: {}",
         app.message
     );
-    drag(
-        &ctx,
-        &mut app,
-        Point::new(36.0, 0.0),
-        Point::new(36.0, 6.0),
-    );
+    drag(&ctx, &mut app, Point::new(36.0, 0.0), Point::new(36.0, 6.0));
     let own = app
         .project
         .board
@@ -228,11 +223,7 @@ fn a_newcomer_moves_a_side_on_an_owned_layer_shape() -> Result<(), String> {
         .get("F.Cu")
         .ok_or_else(|| format!("F.Cu keeps its shape: {}", app.message))?;
     assert!(
-        own.outline
-            .iter()
-            .filter(|p| p.y.abs() < 1e-6)
-            .count()
-            < 2,
+        own.outline.iter().filter(|p| p.y.abs() < 1e-6).count() < 2,
         "the bottom edge moved off y=0: {:?} {}",
         own.outline,
         app.message
