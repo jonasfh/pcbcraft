@@ -198,7 +198,7 @@ pub(super) fn pair_for_net(project: &Project, net: Id) -> Option<&DiffPair> {
         .find(|d| d.net_p == net || d.net_n == net)
 }
 
-fn outside_band(computed: f64, target: f64, tolerance_pct: f64) -> bool {
+pub(super) fn outside_band(computed: f64, target: f64, tolerance_pct: f64) -> bool {
     let band = target * tolerance_pct / 100.0;
     computed < target - band - 1e-9 || computed > target + band + 1e-9
 }
