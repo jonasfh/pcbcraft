@@ -608,7 +608,8 @@ impl App {
                             },
                         );
                     }
-                    let mut percent = m.scale[0] * 100.0;
+                    let mut scale_field_changed = false;
+                    let mut percent = m.scale[0].abs() * 100.0;
                     form_row(
                         ui,
                         FormWidth::Aside,
@@ -616,7 +617,7 @@ impl App {
                         None,
                         None,
                         |ui| {
-                            number_field(
+                            let response = number_field(
                                 ui,
                                 "lib-model-scale",
                                 &mut percent,
@@ -624,9 +625,13 @@ impl App {
                                 &t!("libws.model.scale"),
                                 &t!("libws.model.scale.tip"),
                             );
+                            scale_field_changed = response.changed();
                         },
                     );
-                    m.scale = [percent / 100.0; 3];
+                    if scale_field_changed {
+                        let magnitude = (percent / 100.0).abs();
+                        m.scale = m.scale.map(|s| if s < 0.0 { -magnitude } else { magnitude });
+                    }
                 });
                 if *m != before {
                     next = Some(m.clone());

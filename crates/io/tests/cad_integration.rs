@@ -328,8 +328,11 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
     assert_eq!(stored.body_id.as_deref(), Some(body_id));
     assert_eq!(stored.offset, [1.5, -0.5, 0.25]);
     assert_eq!(stored.rotate[2], 90.0);
-    let stub = pcbcraft_io::parse_stub(&bytes).map_err(|e| e.to_string())?;
-    assert_eq!(stub.body_id.as_deref(), Some(body_id));
+    assert_eq!(
+        stub_after.body_id.as_deref(),
+        Some(body_id),
+        "reimport keeps the stable body id in the companion stub"
+    );
     let reloaded = load_model_with_part(path, &bytes_after, Some("pkg")).map_err(|e| e.0)?;
     let stub_after_reimport = pcbcraft_io::parse_stub(&bytes_after).map_err(|e| e.to_string())?;
     let want_step = stub_after_reimport

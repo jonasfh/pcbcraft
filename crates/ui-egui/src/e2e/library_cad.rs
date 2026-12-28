@@ -122,3 +122,119 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_model_page_leaves_mirrored_scale_unchanged() -> Result<(), String> {
+    let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let file = tmp
+        .path()
+        .join(format!("pcbcraft-e2e-mirror-{}.pcbcraft", std::process::id()))
+        .to_string_lossy()
+        .into_owned();
+    app.path = file;
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Library);
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    tap_id(&ctx, &mut app, RESISTOR_CARD)?;
+    let card = app
+        .libws
+        .parts
+        .first()
+        .ok_or("a pick opens one part tab")?
+        .card
+        .clone();
+    let def = app
+        .dock_card_footprint(&card)
+        .ok_or("the resistor card carries a footprint")?;
+    let definition = serde_json::to_value(&def).map_err(|e| e.to_string())?;
+    assert!(
+        app.tool_call(
+            "library.footprint.upsert",
+            json!({"definition": definition})
+        ),
+        "the footprint is saved in the project library"
+    );
+    app.refresh();
+    app.libws.page = Page::Model;
+    for _ in 0..5 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    tap_named_holding(
+        &ctx,
+        &mut app,
+        "Button Replace with part",
+        egui::Modifiers::NONE,
+    )?;
+    app.refresh();
+    app.libws.model_rev += 1;
+    for _ in 0..5 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let fp_name = def.name.clone();
+    assert!(
+        app.tool_call(
+            "library.footprint.set_model_transform",
+            json!({"name": fp_name, "preset": "mirror"}),
+        ),
+        "the mirror preset flips the model scale on X"
+    );
+    assert!(
+        app.tool_call(
+            "library.footprint.embed_model",
+            json!({"name": fp_name}),
+        ),
+        "the footprint carries an embedded mesh copy"
+    );
+    let (want_scale, want_embedded) = {
+        let session = app
+            .session
+            .lock()
+            .map_err(|_| "session unavailable".to_string())?;
+        let model = session
+            .project
+            .library
+            .footprints
+            .iter()
+            .find(|f| f.name == fp_name)
+            .and_then(|f| f.model.as_ref())
+            .ok_or("export leaves a model on the footprint")?;
+        if model.scale[0] >= 0.0 {
+            return Err("mirror preset should negate X scale".into());
+        }
+        if model.embedded.is_empty() {
+            return Err("embed model should store a compact copy".into());
+        }
+        (model.scale, model.embedded.clone())
+    };
+    app.libws.page = Page::Model;
+    for _ in 0..20 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let session = app
+        .session
+        .lock()
+        .map_err(|_| "session unavailable".to_string())?;
+    let model = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == fp_name)
+        .and_then(|f| f.model.as_ref())
+        .ok_or("model still attached after viewing the page")?;
+    assert_eq!(
+        model.scale, want_scale,
+        "opening the model page must not rewrite mirrored scale"
+    );
+    assert_eq!(
+        model.embedded, want_embedded,
+        "opening the model page must not clear the embedded mesh"
+    );
+    Ok(())
+}
