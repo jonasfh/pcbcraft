@@ -6165,6 +6165,10 @@ impl Project {
         if let Some(page) = self.recorded_page(label.id) {
             return page;
         }
+        self.infer_schematic_label_page(label)
+    }
+    /// Works out a label's page from pins and ports only; ignores [`schematic_pages`].
+    pub(crate) fn infer_schematic_label_page(&self, label: &Label) -> Id {
         if label.kind == "junction" {
             for wire in &self.wires {
                 if wire.net != label.net {
@@ -6210,6 +6214,10 @@ impl Project {
         if let Some(page) = self.recorded_page(wire.id) {
             return page;
         }
+        self.infer_schematic_drawn_wire_page(wire)
+    }
+    /// Works out a drawn wire's page from its ends only; ignores [`schematic_pages`].
+    pub(crate) fn infer_schematic_drawn_wire_page(&self, wire: &DrawnWire) -> Id {
         let Some(net) = wire.net else {
             return 0;
         };

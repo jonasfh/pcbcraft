@@ -100,6 +100,27 @@ struct Move<'a> {
 }
 
 impl Project {
+    /// Record the page of every drawn wire and label from where it shows now.
+    ///
+    /// # Rules
+    /// - Clears the map when there are no sheets.
+    /// - Otherwise rebuilds an entry for every drawn wire and label.
+    /// - Entries for deleted objects drop out on the next call.
+    pub fn record_schematic_pages(&mut self) {
+        if self.sheets.is_empty() {
+            self.schematic_pages.clear();
+            return;
+        }
+        let mut found = vec![];
+        for w in &self.drawn_wires {
+            found.push((w.id, self.infer_schematic_drawn_wire_page(w)));
+        }
+        for l in &self.labels {
+            found.push((l.id, self.infer_schematic_label_page(l)));
+        }
+        self.schematic_pages = found.into_iter().collect();
+    }
+
     /// The recorded page of a drawn wire or label, when that page still exists.
     pub(crate) fn recorded_page(&self, object: Id) -> Option<Id> {
         self.schematic_pages
