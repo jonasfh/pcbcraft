@@ -969,7 +969,7 @@ mod tests {
             TimingPackage::Chip5032,
             TimingPackage::Chip7050,
         ] {
-            let (px, py, pad_w, pad_h) = chip_four_pad_layout(package);
+            let (px, py, _pad_w, pad_h) = chip_four_pad_layout(package);
             let part = generate_timing_part(
                 TimingKind::Crystal,
                 16e6,
