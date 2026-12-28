@@ -309,11 +309,11 @@ impl App {
         };
         match result {
             Ok((points, arcs)) => {
-                if !shape.drawn {
-                    if let Err(err) = self.cutout_path_check(&points, &arcs) {
-                        self.message = err;
-                        return;
-                    }
+                if !shape.drawn
+                    && let Err(err) = self.cutout_path_check(&points, &arcs)
+                {
+                    self.message = err;
+                    return;
                 }
                 self.store_shape(shape, &points, &arcs);
             }

@@ -175,7 +175,8 @@ fn a_newcomer_moves_a_side_with_the_typed_offset_in_properties() -> Result<(), S
 fn a_newcomer_removes_a_corner_from_the_right_click_menu_without_picking_first()
 -> Result<(), String> {
     let (ctx, mut app) = selected_box()?;
-    right_click(&ctx, &mut app, screen_of(&app, Point::new(30.0, 22.0)));
+    let corner = screen_of(&app, Point::new(30.0, 22.0));
+    right_click(&ctx, &mut app, corner);
     assert!(
         paints_text(&ctx, &mut app, "Remove corner")?,
         "right click on a corner opens remove: {}",

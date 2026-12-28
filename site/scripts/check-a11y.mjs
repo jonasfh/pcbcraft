@@ -94,8 +94,12 @@ for (const theme of ['dark', 'light']) {
     const t = await page.evaluate(() => document.documentElement.dataset.theme);
     if (t !== 'light') failures.push(`theme toggle on /${route}: data-theme is ${t} after click`);
   }
-  await page.click('button[data-open-modal]');
-  await page.waitForSelector('dialog[open] input', { timeout: 5000 }).catch(() => failures.push('docs search dialog did not open'));
+  const search_open = await page.waitForSelector('button[data-open-modal]', { timeout: 15000 }).catch(() => null);
+  if (!search_open) failures.push('docs search button missing');
+  else {
+    await search_open.click();
+    await page.waitForSelector('dialog[open] input', { timeout: 15000 }).catch(() => failures.push('docs search dialog did not open'));
+  }
   await page.keyboard.type('getting');
   await page.waitForTimeout(1500);
   const results = await page.locator('dialog[open] .pagefind-ui__result, dialog[open] li a').count();
