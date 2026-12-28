@@ -29,7 +29,7 @@ use super::*;
 use crate::fonts;
 use crate::theme;
 use crate::ui_kit::button::{
-    self, Kind, Look, Size, State, ghost_button, primary_button, secondary_button,
+    self, Kind, Look, Size, ghost_button, primary_button, secondary_button,
 };
 use crate::ui_kit::icons as kit_icons;
 use egui::{Rect, Sense, Vec2, pos2};
@@ -437,9 +437,9 @@ impl App {
                 let size = button::measure(ui, &look) + Vec2::new(16.0, 0.0);
                 let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
                 let state = if resp.hovered() {
-                    State::Hover
+                    button::State::Hover
                 } else {
-                    State::Rest
+                    button::State::Rest
                 };
                 button::paint_button(ui, rect, &look, state, &t);
                 let chev = Rect::from_center_size(
