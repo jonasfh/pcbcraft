@@ -35,6 +35,9 @@ use std::collections::BTreeMap;
 
 /// Distance under which two track ends are the same point.
 const JOIN: f64 = 1e-6;
+/// Longest gap, in millimetres, searched around obstacles. A longer one is a
+/// reroute, which costs seconds on a full board and is left to the router.
+const SEARCH_REACH: f64 = 20.0;
 const VIA_DIAMETER: f64 = 0.6;
 const VIA_DRILL: f64 = 0.3;
 const STUB_WIDTH: f64 = 0.25;
@@ -887,7 +890,8 @@ impl Pass<'_> {
             .map(|path| walk::tidy(&path))
             .filter(|path| self.clean(path, net, layer, width, keep_clear))
             .min_by_key(|path| (turns_back(path), path.len()));
-        if !search || best.as_ref().is_some_and(|path| turns_back(path) == 0) {
+        let settled = best.as_ref().is_some_and(|path| turns_back(path) == 0);
+        if !search || settled || anchor.distance(to) > SEARCH_REACH {
             return best;
         }
         let space = self.space(anchor, to, net, layer, width, keep_clear);
