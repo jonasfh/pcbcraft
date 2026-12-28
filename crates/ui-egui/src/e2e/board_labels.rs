@@ -383,6 +383,44 @@ fn references_overlap(shapes: &[(String, Rect)]) -> Option<(String, String)> {
     None
 }
 
+/// Indicator row on the showcase board, where references used to stack at medium zoom.
+const SHOWCASE_LABEL_SPOT: (f64, f64) = (42.0, 47.0);
+
+fn painted_component_reference(
+    app: &App,
+    output: &egui::FullOutput,
+) -> (Vec<(String, Rect)>, Vec<String>) {
+    let mut painted = Vec::new();
+    let mut hidden = Vec::new();
+    for footprint in &app.project.board.footprints {
+        let Some(component) = app.project.component(footprint.component) else {
+            continue;
+        };
+        let reference = &component.reference;
+        match board_text_rect(app, output, reference) {
+            Some(rect) => painted.push((reference.clone(), rect)),
+            None => hidden.push(reference.clone()),
+        }
+    }
+    (painted, hidden)
+}
+
+fn painted_component_values(app: &App, output: &egui::FullOutput) -> Vec<(String, Rect)> {
+    let mut painted = Vec::new();
+    for footprint in &app.project.board.footprints {
+        let Some(component) = app.project.component(footprint.component) else {
+            continue;
+        };
+        if component.value.is_empty() {
+            continue;
+        }
+        if let Some(rect) = board_text_rect(app, output, &component.value) {
+            painted.push((component.value.clone(), rect));
+        }
+    }
+    painted
+}
+
 fn painted_equal_width_values(app: &App, output: &egui::FullOutput) -> Vec<(String, Rect)> {
     let canvas = app.canvas_rect;
     output
@@ -1335,5 +1373,52 @@ fn a_newcomer_sees_near_side_reference_keep_anchor_when_mirrored() -> Result<(),
         solo_top,
         stacked_top
     );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_showcase_part_labels_without_collision() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    if !app.open_showcase() {
+        return Err(format!("the showcase did not open: {}", app.message));
+    }
+    app.change_tab(Tab::Pcb);
+    let ctx = egui::Context::default();
+    settle_board_shell(&ctx, &mut app);
+    let center = Point::new(SHOWCASE_LABEL_SPOT.0, SHOWCASE_LABEL_SPOT.1);
+    let output = board_output(&mut app, &ctx, 16.0, center);
+    let (references, hidden_references) = painted_component_reference(&app, &output);
+    let part_count = references.len() + hidden_references.len();
+    assert!(
+        part_count >= 50,
+        "the showcase board must expose labelled parts for this check: got {part_count}"
+    );
+    assert!(
+        references.len() * 10 >= part_count * 8,
+        "at least eighty percent of showcase references must paint at the indicator row zoom; hidden: {hidden_references:?}"
+    );
+    let reference_hit = references_overlap(&references);
+    assert!(
+        reference_hit.is_none(),
+        "showcase reference labels must not overlap: {:?}",
+        reference_hit
+    );
+    let values = painted_component_values(&app, &output);
+    let value_hit = painted_values_overlap(&values);
+    assert!(
+        value_hit.is_none(),
+        "showcase value labels must not overlap each other: {:?}",
+        value_hit
+    );
+    for (reference, ref_rect) in &references {
+        for (value, val_rect) in &values {
+            assert!(
+                !ref_rect.intersects(*val_rect),
+                "showcase reference {reference} must not overlap value {value}"
+            );
+        }
+    }
     Ok(())
 }
