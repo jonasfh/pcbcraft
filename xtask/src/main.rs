@@ -50,7 +50,7 @@ pub(crate) const USAGE: &str = "usage: cargo xtask <command>
   layers       dependency layers only
   fmt          rustfmt check
   clippy       clippy on all targets with warnings denied
-  ci-select    <changed-files> [--full] [--baseline] what a pull request tests and builds, as CI reads it
+  ci-select    <changed-files> [--full] [--baseline <file>] what a pull request tests and builds, as CI reads it
   test         [--without-stories] workspace tests (cargo-nextest when installed), datasheet-spike tests, and doctests
   datasheet-spike  cargo test in examples/datasheet-spike (issue #368 harness)
   bench        timed large-board bench (release, ignored tests)
@@ -370,18 +370,26 @@ fn ci_plan() -> Result<ci_select::Plan, String> {
 
 /// Prints the plan of a pull request and hands it to the later jobs.
 ///
-/// The argument is a file with one changed path per line. `--full` asks for
-/// everything; `--baseline` says a list of the controls touched on `main` exists.
+/// The first argument is a file with one changed path per line. `--full` asks for
+/// everything. `--baseline <file>` says a list of the controls touched on `main`
+/// exists; the file has the paths changed since the commit it was made from.
 fn ci_select_run(args: &[String]) -> Result<(), String> {
     let root = root()?;
     let list = args
         .first()
         .ok_or("ci-select needs the file of changed paths")?;
-    let changed: Vec<String> = std::fs::read_to_string(list)
-        .map_err(|e| format!("{list}: {e}"))?
-        .lines()
-        .map(str::to_owned)
-        .collect();
+    let lines = |file: &String| -> Result<Vec<String>, String> {
+        Ok(std::fs::read_to_string(file)
+            .map_err(|e| format!("{file}: {e}"))?
+            .lines()
+            .map(str::to_owned)
+            .collect())
+    };
+    let changed = lines(list)?;
+    let baseline = match args.iter().position(|a| a == "--baseline") {
+        Some(at) => Some(lines(args.get(at + 1).ok_or("--baseline needs a file")?)?),
+        None => None,
+    };
     let plan = if args.iter().any(|a| a == "--full") {
         ci_select::Plan::full("asked for")
     } else {
@@ -399,7 +407,7 @@ fn ci_select_run(args: &[String]) -> Result<(), String> {
             &changed,
             &ci_select::Graph::from_metadata(&json)?,
             &ci_select::story_modules(&root)?,
-            args.iter().any(|a| a == "--baseline"),
+            baseline.as_deref(),
         )
     };
     let text = serde_json::to_string(&plan).map_err(|e| e.to_string())?;

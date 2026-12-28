@@ -44,6 +44,7 @@ jobs:
       wasm: ${{ steps.select.outputs.wasm }}
       stories: ${{ steps.select.outputs.stories }}
       shards: ${{ steps.select.outputs.shards }}
+      baseline: ${{ steps.baseline.outputs.cache-matched-key }}
     steps:
       - name: Note the start time
         run: echo "PCB_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
@@ -122,7 +123,12 @@ jobs:
           FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
         run: |
           args=()
-          [ -z "$BASELINE" ] || args+=(--baseline)
+          # The key ends in the main commit the list was made from. Stories changed since
+          # then run too.
+          if [ -n "$BASELINE" ] &&
+            git diff --no-renames --name-only "${BASELINE#e2e-touched-}" HEAD > "$RUNNER_TEMP/since.txt"; then
+            args+=(--baseline "$RUNNER_TEMP/since.txt")
+          fi
           [ "$FULL" != true ] || args+=(--full)
           cargo xtask ci-select "$RUNNER_TEMP/changed.txt" "${args[@]}"
       - name: Job summary
@@ -600,12 +606,11 @@ jobs:
           pattern: e2e-shard-*
           path: target/e2e-shards
       - name: Restore the controls touched on main
-        if: github.event_name == 'pull_request' && needs.changes.outputs.stories != 'false'
+        if: needs.changes.outputs.baseline != '' && needs.changes.outputs.stories != 'false'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/e2e-baseline/touched.log
-          key: e2e-touched-${{ github.event.pull_request.base.sha }}
-          restore-keys: e2e-touched-
+          key: ${{ needs.changes.outputs.baseline }}
       - name: Check the controls
         if: needs.changes.outputs.stories != 'false'
         run: cargo xtask e2e --gate

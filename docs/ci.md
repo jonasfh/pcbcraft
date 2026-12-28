@@ -207,7 +207,7 @@ Runs of `main`, the merge queue and manual dispatch run every test and every job
 
 The wasm jobs run only when the change reaches what the web app is built from. Lint and Clippy always run over everything.
 
-When only some stories run, the control coverage gate adds the controls that the last run of `main` touched, saved in the Actions cache. When there is no such list, every story runs. A new control still needs a story in the modules that run.
+When only some stories run, the control coverage gate adds the controls that the last run of `main` touched, saved in the Actions cache. When there is no such list, every story runs. Story modules changed on `main` since that list was made run too. A new control still needs a story in the modules that run.
 
 Add the label `full-ci` to a pull request to run everything from its next push.
 

@@ -373,13 +373,14 @@ fn ui_stories(rest: &str, modules: &BTreeSet<String>) -> Option<BTreeSet<String>
 }
 
 /// The plan of a pull request that changes `changed`. `modules` are the story modules
-/// that exist; `baseline` says whether a list of controls touched on `main` is at hand,
-/// without which the control coverage gate needs every story.
+/// that exist. `baseline` is `None` without a list of the controls touched on `main`,
+/// which the control coverage gate needs when only some stories run; otherwise it is
+/// the paths that changed since the commit that list was made from.
 pub fn select(
     changed: &[String],
     graph: &Graph,
     modules: &BTreeSet<String>,
-    baseline: bool,
+    baseline: Option<&[String]>,
 ) -> Plan {
     let mut packages: BTreeSet<String> = ALWAYS.iter().map(|p| (*p).to_owned()).collect();
     let mut every_story = false;
@@ -430,7 +431,19 @@ pub fn select(
         wasm |= shipped_in_web.contains(package) || package == WEB;
         packages.extend(reached);
     }
-    let stories = if every_story || (!stories.is_empty() && !baseline) {
+    // A story changed since the list of touched controls was made may be the only one
+    // that touches a control the list does not have yet.
+    if !stories.is_empty() {
+        for path in baseline.into_iter().flatten() {
+            if let Some((UI, rest)) = graph.owner(path)
+                && rest.starts_with("src/e2e/")
+                && let Some(found) = ui_stories(rest, modules)
+            {
+                stories.extend(found);
+            }
+        }
+    }
+    let stories = if every_story || (!stories.is_empty() && baseline.is_none()) {
         packages.insert(UI.to_owned());
         Stories::All
     } else if stories.is_empty() {
@@ -489,7 +502,8 @@ mod tests {
             .iter()
             .map(|m| (*m).to_owned())
             .collect();
-        select(&changed, &graph(), &modules, baseline)
+        let since: &[String] = &[];
+        select(&changed, &graph(), &modules, baseline.then_some(since))
     }
 
     fn names(list: &[&str]) -> BTreeSet<String> {
@@ -587,6 +601,27 @@ mod tests {
         assert_eq!(
             plan(&["crates/ui-egui/src/minimap.rs"], false).stories,
             Stories::All
+        );
+    }
+
+    #[test]
+    fn stories_changed_since_the_baseline_run_too() {
+        let changed = vec!["crates/ui-egui/src/minimap.rs".to_owned()];
+        let since = vec![
+            "crates/ui-egui/src/e2e/nets.rs".to_owned(),
+            "crates/ui-egui/src/lib.rs".to_owned(),
+        ];
+        let modules = names(&["minimap", "nets"]);
+        assert_eq!(
+            select(&changed, &graph(), &modules, Some(&since)).stories,
+            Stories::Some(names(&[
+                "a11y_gate",
+                "audit",
+                "i18n",
+                "minimap",
+                "nets",
+                "shell"
+            ]))
         );
     }
 
