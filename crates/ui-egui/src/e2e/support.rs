@@ -182,7 +182,7 @@ pub(crate) fn painted_quality_errors_badge_at(
                     let size = text.galley.size();
                     let center = text.pos + size * 0.5;
                     if shape.clip_rect.contains(center) {
-                        return Ok(Some(text.pos));
+                        return Ok(Some(center));
                     }
                 }
             }
@@ -227,7 +227,7 @@ pub(crate) fn paints_while_hovering(
             egui::Modifiers::NONE,
         );
     }
-    for _ in 0..6 {
+    for _ in 0..8 {
         let output = frame(
             ctx,
             app,
@@ -237,8 +237,6 @@ pub(crate) fn paints_while_hovering(
         if output_paints_needle(&output, needle) {
             return Ok(true);
         }
-    }
-    for _ in 0..3 {
         let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
         if output_paints_needle(&output, needle) {
             return Ok(true);
@@ -861,6 +859,80 @@ pub(crate) fn flips_to(
 
 /// Screen column right of which the Properties dock sits.
 pub(crate) const PROPERTIES_LEFT: f32 = 1000.0;
+
+/// Pick a labeled row in a drop-down, scrolling the list when the option
+/// sits below the visible fold of the popup.
+pub(crate) fn choose_combo_option(
+    ctx: &egui::Context,
+    app: &mut App,
+    combo_id: &str,
+    option: &str,
+) -> Result<(), String> {
+    tap_id(ctx, app, combo_id)?;
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let anchor = control_center(ctx, app, combo_id)?;
+    let find = |output: &egui::FullOutput| -> Option<egui::Pos2> {
+        let mut found = None;
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape
+                && text.galley.text() == option
+            {
+                let center = text.pos + text.galley.size() / 2.0;
+                if shape.clip_rect.contains(center) {
+                    found = Some(center);
+                }
+            }
+        }
+        found
+    };
+    let witness = |output: &egui::FullOutput| -> Vec<(i32, i32)> {
+        let mut marks: Vec<(i32, i32)> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => {
+                    Some((text.pos.x.round() as i32, text.pos.y.round() as i32))
+                }
+                _ => None,
+            })
+            .collect();
+        marks.sort_unstable();
+        marks.truncate(40);
+        marks
+    };
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    for direction in [-50.0f32, 60.0] {
+        let mut stills = 0;
+        while stills < 2 {
+            let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+            if let Some(pos) = find(&output) {
+                tap_at(ctx, app, pos)?;
+                frame(ctx, app, vec![], egui::Modifiers::NONE);
+                return Ok(());
+            }
+            let before = witness(&output);
+            let wheel = egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, direction),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let after = frame(
+                ctx,
+                app,
+                vec![egui::Event::PointerMoved(anchor), wheel],
+                egui::Modifiers::NONE,
+            );
+            if witness(&after) == before {
+                stills += 1;
+            } else {
+                stills = 0;
+            }
+            frame(ctx, app, vec![], egui::Modifiers::NONE);
+        }
+    }
+    Err(format!("{option} never appeared in {combo_id}"))
+}
 
 /// Click the control the gate calls `id`, like a person pressing it.
 pub(crate) fn tap_id(ctx: &egui::Context, app: &mut App, id: &str) -> Result<(), String> {

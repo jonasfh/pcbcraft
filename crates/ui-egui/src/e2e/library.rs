@@ -612,6 +612,7 @@ fn a_newcomer_sees_a_quality_badge_beside_each_project_footprint() -> Result<(),
         "the squashed footprint should be marked as having a mistake to fix"
     );
     let ctx = egui::Context::default();
+    let _tall = TallScope::enter();
     app.open_library_collections();
     app.library.editor.mode = 0;
     let mut badge_at = painted_quality_errors_badge_at(&ctx, &mut app)?;
@@ -643,12 +644,11 @@ fn a_newcomer_sees_a_quality_badge_beside_each_project_footprint() -> Result<(),
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     let badge_at = painted_quality_errors_badge_at(&ctx, &mut app)?.unwrap_or(badge_at);
-    let hover = badge_at + egui::vec2(8.0, 6.0);
     assert!(
         paints_while_hovering(
             &ctx,
             &mut app,
-            hover,
+            badge_at,
             "This footprint has mistakes that can make a bad board"
         )?,
         "hovering the badge should paint its explanation"
@@ -818,8 +818,7 @@ fn a_newcomer_makes_a_qfn_from_its_datasheet_numbers() -> Result<(), String> {
         "the form tells a newcomer what to type"
     );
     // The datasheet says: 0.4 mm pitch, 48 pins, 6 by 7 mm body (not the wizard defaults).
-    tap_id(&ctx, &mut app, "combobox:Package family")?;
-    authoring::tests::tap(&ctx, &mut app, "SOIC")?;
+    choose_combo_option(&ctx, &mut app, "combobox:Package family", "SOIC")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(
         app.library.editor.wizard.family, "soic",
@@ -829,8 +828,7 @@ fn a_newcomer_makes_a_qfn_from_its_datasheet_numbers() -> Result<(), String> {
         paints_text(&ctx, &mut app, "Lead span")?,
         "SOIC shows the lead span field once it is selected"
     );
-    tap_id(&ctx, &mut app, "combobox:Package family")?;
-    authoring::tests::tap(&ctx, &mut app, "QFN")?;
+    choose_combo_option(&ctx, &mut app, "combobox:Package family", "QFN")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(
         app.library.editor.wizard.family, "qfn",
