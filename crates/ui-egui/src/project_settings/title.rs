@@ -11,7 +11,7 @@
 //!
 //! # Do not
 //! - Invent keys; the six below are the whole title block.
-use super::{SELECT_WIDTH, TEXT_WIDTH, note, text_field};
+use super::{SELECT_WIDTH, TEXT_WIDTH, control_width, note, text_field};
 use crate::App;
 use crate::theme;
 use crate::ui_kit::card::card;
@@ -52,7 +52,14 @@ impl App {
                         pcbcraft_text::lookup(&format!("settings.project.meta.{key}.hint"), &[]);
                     let current = self.project.meta.get(key).cloned().unwrap_or_default();
                     let written = form_row(ui, FormWidth::Page, &name, Some(&hint), None, |ui| {
-                        text_field(ui, ("meta", key), &current, TEXT_WIDTH, &name, &tip)
+                        text_field(
+                            ui,
+                            ("meta", key),
+                            &current,
+                            control_width(ui, TEXT_WIDTH),
+                            &name,
+                            &tip,
+                        )
                     });
                     if let Some(text) = written {
                         self.settings_meta(key, text.trim());
@@ -90,7 +97,7 @@ impl App {
                             &options,
                             &name,
                             &t!("settings.project.meta.paper.tip"),
-                            SELECT_WIDTH,
+                            control_width(ui, SELECT_WIDTH),
                         );
                     },
                 );
