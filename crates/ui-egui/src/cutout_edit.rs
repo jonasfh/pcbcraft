@@ -593,7 +593,10 @@ impl App {
             let grabbed = press.unwrap_or(pos);
             let hit = self
                 .edited_shape()
-                .and_then(|s| part_at(&s, grabbed, zoom).map(|h| (s.id, h)));
+                .and_then(|s| part_at(&s, grabbed, zoom).map(|h| (s.id, h)))
+                // A locked shape is not reshaped: the press goes on to the
+                // move gesture, which says why it stays.
+                .filter(|(id, _)| !self.project.is_locked(*id));
             if let Some((id, handle)) = hit {
                 self.edit.press = None;
                 self.cutout_ui.picked = Some((id, handle));

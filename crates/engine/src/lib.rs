@@ -27877,8 +27877,8 @@ mod tests {
             pcbcraft_doc::Layer::Back
         );
         assert!(
-            pcbcraft_rules::airwires(&s.project).is_empty(),
-            "copper follow keeps the front route joined after the flip"
+            !pcbcraft_rules::airwires(&s.project).is_empty(),
+            "bottom pads no longer meet the front copper"
         );
         assert!(
             s.execute(
@@ -27889,22 +27889,14 @@ mod tests {
             .is_err(),
             "front routing refuses bottom pads"
         );
-        let on_bottom = s
-            .project
-            .board
-            .tracks
-            .iter()
-            .any(|t| t.net == net && t.layer == pcbcraft_doc::Layer::Back);
-        if !on_bottom {
-            s.execute(
-                "track.route",
-                json!({"from":{"footprint":fp,"pad":"1"},"to":{"footprint":fp,"pad":"2"},"layer":"B.Cu"}),
-                None,
-            )?;
-        }
+        s.execute(
+            "track.route",
+            json!({"from":{"footprint":fp,"pad":"1"},"to":{"footprint":fp,"pad":"2"},"layer":"B.Cu"}),
+            None,
+        )?;
         assert!(
             pcbcraft_rules::airwires(&s.project).is_empty(),
-            "the net stays routed on the bottom"
+            "a bottom route reconnects the net"
         );
         let placement = pcbcraft_io::placement_text(&s.project).map_err(Error::Invalid)?;
         assert!(
@@ -27934,9 +27926,9 @@ mod tests {
                 && l.contains(&format!("X{}Y", (centre.x * 1e6).round() as i64))),
             "the front copper file no longer flashes that pad"
         );
-        for _ in 0..if on_bottom { 1 } else { 2 } {
-            s.undo()?;
-        }
+        // The last step was the bottom route; the second undo is the flip.
+        s.undo()?;
+        s.undo()?;
         let restored = s.project.footprint(fp).ok_or_else(missing)?;
         assert_eq!(restored.board_side(), pcbcraft_doc::Layer::Front);
         assert_eq!(restored.pads, before.pads);
