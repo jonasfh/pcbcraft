@@ -14,7 +14,7 @@
 //!
 //! Dependencies: `Track`, `Footprint` in `crates/doc/src/lib.rs`, `Point` in geom.
 use super::{Finding, inside};
-use pcbcraft_doc::{Id, Layer, Pad, Project, Track};
+use pcbcraft_doc::{Id, Pad, Project, Track};
 use pcbcraft_geom::{Point, point_segment};
 use std::collections::BTreeSet;
 
