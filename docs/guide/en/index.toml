@@ -6,7 +6,7 @@ pages = ["install-and-open.md"]
 
 [howto]
 title = "How-to guides"
-pages = []
+pages = ["files.md", "edit.md"]
 
 [reference]
 title = "Reference"
