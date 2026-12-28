@@ -296,6 +296,9 @@ pub fn bench_render(
 }
 
 /// Largest backdrop darkening from the ground shadow between two same-size pictures.
+///
+/// Only pixels that differ between the two images count, so a camera nudge cannot
+/// masquerade as a shadow when the shadow paint path is turned off.
 #[cfg(test)]
 pub(crate) fn backdrop_shadow_luminance_gain(
     with: &egui::ColorImage,
@@ -305,6 +308,7 @@ pub(crate) fn backdrop_shadow_luminance_gain(
     with.pixels
         .iter()
         .zip(without.pixels.iter())
+        .filter(|(shadowed, plain)| shadowed != plain)
         .map(|(shadowed, plain)| lum(plain) - lum(shadowed))
         .max()
         .unwrap_or(0)
@@ -1396,7 +1400,6 @@ mod tests {
             .ok_or("picture should keep its pixels for tests")?;
         view.outline_rings.clear();
         view.frame = None;
-        view.yaw += 0.001;
         assert!(
             picture(&mut view, &ctx, rect, &env, false).is_some(),
             "picture should repaint after the rings are cleared"
@@ -1409,6 +1412,64 @@ mod tests {
         assert!(
             gain > 3,
             "picture should darken a backdrop pixel when carved rings drive the ground shadow"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_picture_function_paints_the_outline_band() -> Result<(), String> {
+        let ctx = egui::Context::default();
+        let mut project = pcbcraft_doc::Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        let mesh = pcbcraft_io::board_mesh(&project, pcbcraft_io::MeshLayers::default())?;
+        let outline_rings = pcbcraft_io::board_carved_outline_rings(&project)?;
+        let outline_band = raster::merge_outline_bands(&outline_rings, project.board.thickness);
+        let mut view = View3d {
+            mesh: Some((1, mesh)),
+            outline_band,
+            outline_rings,
+            ..View3d::default()
+        };
+        view.fit();
+        let env = Env {
+            project: &project,
+            revision: 1,
+            selected: None,
+            bg: Color32::BLACK,
+            muted: Color32::GRAY,
+            design_dir: None,
+            message: None,
+        };
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(240.0, 200.0));
+        crate::theme::apply(&ctx, &crate::theme::Tokens::DARK);
+        assert!(
+            picture(&mut view, &ctx, rect, &env, false).is_some(),
+            "picture should paint a board frame with the outline band"
+        );
+        let with = view
+            .last_picture
+            .clone()
+            .ok_or("picture should keep its pixels for tests")?;
+        view.outline_band = None;
+        view.frame = None;
+        assert!(
+            picture(&mut view, &ctx, rect, &env, false).is_some(),
+            "picture should repaint after the outline band is removed"
+        );
+        let without = view
+            .last_picture
+            .clone()
+            .ok_or("the second picture should keep pixels")?;
+        let changed = with
+            .pixels
+            .iter()
+            .zip(without.pixels.iter())
+            .filter(|(left, right)| left != right)
+            .count();
+        assert!(
+            changed > 40,
+            "picture should paint theme edge pixels through the live cache path when the band mesh is present"
         );
         Ok(())
     }
