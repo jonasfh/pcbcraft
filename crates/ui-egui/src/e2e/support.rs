@@ -1049,16 +1049,12 @@ pub(crate) fn box_select_by_drag(
     let empty = |app: &App, p: pcbcraft_geom::Point| matches!(app.hit_at(p, zoom), Hit::Empty);
     let mut from_world = lo;
     if !empty(app, from_world) {
+        // Start northwest of the target rect so the drag diagonal covers lo..hi.
         from_world = (0..24)
             .find_map(|i| {
                 let d = i as f64 * 1.5;
-                [
-                    pcbcraft_geom::Point::new(lo.x - d, lo.y - d),
-                    pcbcraft_geom::Point::new(hi.x + d, lo.y - d),
-                    pcbcraft_geom::Point::new(lo.x - d, hi.y + d),
-                ]
-                .into_iter()
-                .find(|p| empty(app, *p))
+                let p = pcbcraft_geom::Point::new(lo.x - d, lo.y - d);
+                empty(app, p).then_some(p)
             })
             .ok_or("no empty canvas spot to start a selection box")?;
     }
