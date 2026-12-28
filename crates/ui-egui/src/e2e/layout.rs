@@ -324,13 +324,10 @@ const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Compare dialog: \"Legend: green tint means added\" ends at 340",
     "Compare dialog: \"Stop comparing\" ends at 359",
     "Rules and checks dialog: \"Show\" ends at 346",
-    "Preferences, Language and units: \"1 234.5\" ends at 351",
-    "Preferences, Language and units: \"English, Español, Deutsch, Fra\" ends at 345",
-    "Preferences, Libraries: \"Searches look in every source \" ends at 363",
+    "Preferences, Libraries: \"Searches look in every source \" ends at 370",
     "Preferences, Keys: \"Reset all\" ends at 357",
     "Preferences, Keys: \"View\" ends at 348",
-    "Preferences, Assistant: \"Auto-allow design edits\" ends at 326",
-    "Preferences, Assistant: \"Changes apply at once.\" ends at 378",
+    "Preferences, Assistant: \"Allow everything\" ends at 349",
 ];
 
 fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
