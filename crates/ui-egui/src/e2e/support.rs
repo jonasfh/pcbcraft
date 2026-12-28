@@ -162,6 +162,90 @@ pub(crate) fn painted_text_at(
     }
     Ok(None)
 }
+
+/// Screen position of the library footprint quality badge when its label is
+/// a whole-number error count plus `{errors} to fix` in the catalog.
+pub(crate) fn painted_quality_errors_badge_at(
+    ctx: &egui::Context,
+    app: &mut App,
+) -> Result<Option<egui::Pos2>, String> {
+    for _ in 0..3 {
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape {
+                let label = text.galley.text();
+                if let Some((digits, rest)) = label.split_once(' ')
+                    && rest == "to fix"
+                    && !digits.is_empty()
+                    && digits.chars().all(|c| c.is_ascii_digit())
+                {
+                    let bounds = shape.shape.visual_bounding_rect();
+                    let centre = bounds.center();
+                    if shape.clip_rect.contains(centre)
+                        && bounds.width() >= 1.0
+                        && bounds.height() >= 1.0
+                    {
+                        // The collections scroll clip is wide; aim at the badge glyphs,
+                        // not the clip rect centre.
+                        return Ok(Some(centre));
+                    }
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Make tooltips show on the next frame, for stories that assert hover help.
+pub(crate) fn show_tooltips_immediately(ctx: &egui::Context) {
+    ctx.all_styles_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.tooltip_grace_time = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+}
+
+fn output_paints_needle(output: &egui::FullOutput, needle: &str) -> bool {
+    output.shapes.iter().any(|shape| {
+        if let egui::Shape::Text(text) = &shape.shape {
+            text.galley.text().contains(needle)
+        } else {
+            false
+        }
+    })
+}
+
+/// True when `needle` is painted after the pointer rests on `at` long enough
+/// for an immediate tooltip.
+pub(crate) fn paints_while_hovering(
+    ctx: &egui::Context,
+    app: &mut App,
+    at: egui::Pos2,
+    needle: &str,
+) -> Result<bool, String> {
+    show_tooltips_immediately(ctx);
+    for _ in 0..2 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerGone],
+            egui::Modifiers::NONE,
+        );
+    }
+    for _ in 0..12 {
+        let output = frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(at)],
+            egui::Modifiers::NONE,
+        );
+        if output_paints_needle(&output, needle) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Default width of the left aside (`browser` panel) in the 1440 point test window.
 pub(crate) fn left_aside() -> f32 {
     aside::aside_widths(1440.0, false).left_default
@@ -239,6 +323,7 @@ pub(crate) fn scrolled_to_at(
     }
     Ok(false)
 }
+
 pub(crate) fn self_names(app: &App) -> Vec<String> {
     app.project
         .board
@@ -854,6 +939,118 @@ pub(crate) fn tap_library_workspace_import(
     const MIN_X: f32 = 520.0;
     let pos = control_center_within(ctx, app, "button:Import", MIN_X, f32::INFINITY)?;
     tap_at(ctx, app, pos)
+}
+
+/// Centre of the top visible row in an open combo popup and that row's clip
+/// rect, used to aim wheel scrolling at the list instead of the page behind it.
+fn combo_popup_wheel_site(
+    output: &egui::FullOutput,
+    combo_center: egui::Pos2,
+) -> Option<(egui::Pos2, egui::Rect)> {
+    let below = combo_center.y + 8.0;
+    let mut top: Option<(f32, egui::Pos2, egui::Rect)> = None;
+    for shape in &output.shapes {
+        if let egui::Shape::Text(text) = &shape.shape {
+            let center = text.pos + text.galley.size() * 0.5;
+            let clip = shape.clip_rect;
+            if clip.contains(center) && center.y > below {
+                match &top {
+                    None => top = Some((center.y, center, clip)),
+                    Some((best_y, ..)) if center.y < *best_y => {
+                        top = Some((center.y, center, clip));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    top.map(|(_, pos, clip)| (pos, clip))
+}
+
+/// Pick a labeled row in a drop-down, scrolling the list when the option
+/// sits below the visible fold of the popup.
+pub(crate) fn choose_combo_option(
+    ctx: &egui::Context,
+    app: &mut App,
+    combo_id: &str,
+    option: &str,
+) -> Result<(), String> {
+    tap_id(ctx, app, combo_id)?;
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let combo_center = control_center(ctx, app, combo_id)?;
+    let find = |output: &egui::FullOutput| -> Option<egui::Pos2> {
+        let mut found = None;
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape
+                && text.galley.text() == option
+            {
+                let center = text.pos + text.galley.size() / 2.0;
+                if shape.clip_rect.contains(center) {
+                    found = Some(center);
+                }
+            }
+        }
+        found
+    };
+    let witness = |output: &egui::FullOutput, list_clip: egui::Rect| -> Vec<(i32, i32)> {
+        let mut marks: Vec<(i32, i32)> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => {
+                    let center = text.pos + text.galley.size() * 0.5;
+                    list_clip
+                        .contains(center)
+                        .then_some((text.pos.x.round() as i32, text.pos.y.round() as i32))
+                }
+                _ => None,
+            })
+            .collect();
+        marks.sort_unstable();
+        marks.truncate(40);
+        marks
+    };
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    for direction in [-50.0f32, 60.0] {
+        let mut stills = 0;
+        while stills < 2 {
+            let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+            if let Some(pos) = find(&output) {
+                tap_at(ctx, app, pos)?;
+                frame(ctx, app, vec![], egui::Modifiers::NONE);
+                return Ok(());
+            }
+            let wheel_at;
+            let list_clip;
+            if let Some((at, clip)) = combo_popup_wheel_site(&output, combo_center) {
+                wheel_at = at;
+                list_clip = clip;
+            } else {
+                wheel_at = combo_center + egui::vec2(0.0, 40.0);
+                list_clip = egui::Rect::from_center_size(wheel_at, egui::vec2(240.0, 200.0));
+            }
+            let before = witness(&output, list_clip);
+            let wheel = egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, direction),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let after = frame(
+                ctx,
+                app,
+                vec![egui::Event::PointerMoved(wheel_at), wheel],
+                egui::Modifiers::NONE,
+            );
+            if witness(&after, list_clip) == before {
+                stills += 1;
+            } else {
+                stills = 0;
+            }
+            frame(ctx, app, vec![], egui::Modifiers::NONE);
+        }
+    }
+    Err(format!("{option} never appeared in {combo_id}"))
 }
 
 /// Click the control the gate calls `id`, like a person pressing it.
