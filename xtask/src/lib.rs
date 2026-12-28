@@ -1,6 +1,11 @@
 //! CI `cargo xtask` subcommands. Replay any workflow job locally.
+//!
+//! CI filters tests with `package(xtask)`; cargo-nextest builds each selected package with
+//! `--lib` and `--bins`. The dispatcher stays in this file; `main.rs` is the binary entry only.
+//!
 //! # Rules
 //! - One subcommand per CI job, added before the job. Print the command and exit non-zero on failure.
+//!
 //! # Dependencies
 //! - .github/workflows/ci.yml
 //! - docs/ci.md
@@ -26,6 +31,7 @@ mod ci_select;
 mod commands;
 mod coverage;
 mod doc_check;
+mod doc_hitl_serial_usb;
 mod doc_issue_refs;
 mod e2e;
 mod i18n;
