@@ -11,6 +11,7 @@ use super::lists::{
     framework_entry, parse_covered_countries, parse_framework, parse_radio_bands,
 };
 use super::{ComplianceFinding, ComplianceRuleSpec, load_failure, load_rule_set};
+use crate::FindingMarkers;
 use pcbcraft_doc::{Component, DeclarationStatus, OriginInterpretation, PartRole, Project};
 
 pub const BLUE_UAS_STYLE_DRONE_RULE_SET: &str =
@@ -357,5 +358,6 @@ fn push(
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned),
+        markers: FindingMarkers::default(),
     });
 }
