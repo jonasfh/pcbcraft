@@ -556,11 +556,11 @@ pub(super) fn render(
     let mut table: Vec<(usize, F3)> = Vec::new();
     let edge_part = outline.band.filter(|p| !p.indices.is_empty());
     let mut part_list: Vec<&MeshPart> = mesh.parts.iter().collect();
-    if let Some(ref edge) = edge_part {
+    if let Some(edge) = &edge_part {
         part_list.push(edge);
     }
     let mut scene = prepare(mesh, basis, sw, sh, focal, cx, cy, ss);
-    if let Some(ref edge) = edge_part {
+    if let Some(edge) = &edge_part {
         // Before board solids so equal depth keeps the edge colour instead of FR4.
         scene.drawables.insert(
             0,
@@ -1353,11 +1353,7 @@ mod mark_tests {
         let mut project = Project::default();
         project.board.width = 40.0;
         project.board.height = 30.0;
-        project.board.cutouts.push(Cutout {
-            id: 1,
-            center: Point::new(20.0, 15.0),
-            radius: 4.0,
-        });
+        project.board.cutouts.push(Cutout::circle(1, Point::new(20.0, 15.0), 4.0));
         let rings = board_carved_outline_rings(&project)?;
         assert_eq!(
             rings.len(),
@@ -1425,11 +1421,7 @@ mod mark_tests {
             let mut project = Project::default();
             project.board.width = 40.0;
             project.board.height = 20.0;
-            project.board.cutouts.push(Cutout {
-                id: 1,
-                center: Point::new(20.0, 2.99),
-                radius: 3.0,
-            });
+            project.board.cutouts.push(Cutout::circle(1, Point::new(20.0, 2.99), 3.0));
             let rings = board_carved_outline_rings(&project)?;
             let ring = rings.first().ok_or("carved outer ring")?.clone();
             let band = outline_edge_band_from_ring(&ring, project.board.thickness);
@@ -1464,11 +1456,7 @@ mod mark_tests {
             .map(|(x, y)| Point::new(x, y))
             .to_vec(),
         );
-        project.board.cutouts.push(Cutout {
-            id: 1,
-            center: Point::new(20.0, 25.0),
-            radius: 3.0,
-        });
+        project.board.cutouts.push(Cutout::circle(1, Point::new(20.0, 25.0), 3.0));
         let rings = board_carved_outline_rings(&project)?;
         let ring = rings.first().ok_or("carved outline")?;
         assert!(

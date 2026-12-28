@@ -1014,7 +1014,7 @@ fn count_edge_band_pixels(picture: &egui::ColorImage, edge: [u8; 3]) -> usize {
 
 /// Extra pixels in the theme edge colour when the outline band is on, through [`picture_look`].
 fn edge_band_pixel_gain(app: &App, ctx: &egui::Context) -> Result<usize, String> {
-    let edge = theme::tokens(ctx).board_edge;
+    let edge = theme::CanvasColors::for_dark(theme::tokens(ctx).is_dark()).board_edge;
     let edge = [edge.r(), edge.g(), edge.b()];
     let env = board3d_env(app);
     let with = app
@@ -1195,7 +1195,7 @@ fn a_newcomer_opens_3d_and_sees_the_outline_band_and_ground_shadow() -> Result<(
 #[test]
 fn a_newcomer_switches_theme_on_the_3d_tab_and_the_outline_edge_changes() -> Result<(), String> {
     let (ctx, mut app, _) = open_3d()?;
-    let dark_token = theme::tokens(&ctx).board_edge;
+    let dark_token = theme::CanvasColors::DARK.board_edge;
     let dark = edge_band_pixel_gain(&app, &ctx)?;
     assert!(dark > 30, "the dark theme should paint the edge band");
     open_preferences_appearance(&ctx, &mut app)?;
@@ -1207,7 +1207,7 @@ fn a_newcomer_switches_theme_on_the_3d_tab_and_the_outline_edge_changes() -> Res
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    let light_token = theme::tokens(&ctx).board_edge;
+    let light_token = theme::CanvasColors::LIGHT.board_edge;
     assert!(!theme::tokens(&ctx).is_dark(), "the theme is now light");
     assert_ne!(
         dark_token, light_token,

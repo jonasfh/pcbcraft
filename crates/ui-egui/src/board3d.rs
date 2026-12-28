@@ -1305,8 +1305,8 @@ mod tests {
             ..View3d::default()
         };
         view.fit();
-        let env = |project: &pcbcraft_doc::Project| Env {
-            project,
+        let env = Env {
+            project: &project,
             revision: 1,
             selected: None,
             bg: Color32::BLACK,
@@ -1318,7 +1318,7 @@ mod tests {
         let dark_img = render_picture_image(
             &view,
             &ctx,
-            &env(&project),
+            &env,
             [200, 160],
             1,
             OutlinePaint::default(),
@@ -1328,7 +1328,7 @@ mod tests {
         let light_img = render_picture_image(
             &view,
             &ctx,
-            &env(&project),
+            &env,
             [200, 160],
             1,
             OutlinePaint::default(),
