@@ -365,7 +365,7 @@ fn a_newcomer_drags_a_junction() -> Result<(), String> {
             net("SDA"),
             (
                 "wire.draw",
-                json!({"net":sda,"points":[pt(10.0, 15.0), pt(30.0, 15.0)]}),
+                json!({"net":sda,"points":[pt(10.0, 15.0), pt(20.0, 15.0), pt(30.0, 15.0)]}),
             ),
             (
                 "label.place",

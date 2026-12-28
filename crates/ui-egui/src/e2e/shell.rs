@@ -18,7 +18,10 @@ fn a_newcomer_reads_the_status_strip() -> Result<(), String> {
     app.refresh();
     app.tool_call("sample_design", json!({}));
     let ctx = egui::Context::default();
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    app.finish_board_check();
     // The "Tool: Pick" text left the status strip with the developer wording.
     let pct = (app.schematic.zoom / 15.0 * 100.0).round() as i32;
     let zoom_label = format!("{pct}%");

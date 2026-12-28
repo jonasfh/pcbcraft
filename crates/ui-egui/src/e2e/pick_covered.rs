@@ -30,9 +30,10 @@ fn covered(app: &mut App, ctx: &egui::Context) -> Result<(Point, Id, Id), String
         })
         .ok_or("the sample has R1")?
         .clone();
+    let (lo, hi) = app.bounds_of(part.id).ok_or("R1 has a box on the board")?;
+    let at = Point::new((lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0);
     app.run("net.create", json!({"name":"UNDER"}));
     let net = app.project.nets.last().ok_or("a net")?.id;
-    let at = part.position;
     app.run(
         "track.add",
         json!({"net":net,"width":0.3,
@@ -47,14 +48,55 @@ fn covered(app: &mut App, ctx: &egui::Context) -> Result<(Point, Id, Id), String
         .ok_or_else(|| format!("a track: {}", app.message))?
         .id;
     // Zoomed in, the middle of the part is clear of the reach of its pads.
+    app.needs_fit = false;
     app.pcb.center = at;
     app.pcb.zoom *= 3.0;
-    frame(ctx, app, vec![], Modifiers::NONE);
+    for _ in 0..3 {
+        frame(ctx, app, vec![], Modifiers::NONE);
+    }
     assert!(
         app.pick_pad(at, app.pcb.zoom).is_none(),
         "clear of the pads"
     );
+    let here = app.items_under(at, app.pcb.zoom);
+    if !here.contains(&part.id) || !here.contains(&track) {
+        return Err(format!(
+            "the stack at R1 should list the part and the track, not {here:?}"
+        ));
+    }
     Ok((at, part.id, track))
+}
+
+/// Where on screen a world point lands, clamped inside the canvas.
+fn screen_for_click(app: &App, world: Point) -> Result<egui::Pos2, String> {
+    let rect = app.canvas_rect;
+    if rect.width() < 40.0 || rect.height() < 40.0 {
+        return Err(format!(
+            "the canvas should have a size before a click: {rect:?}"
+        ));
+    }
+    let mut at = screen_of(app, world);
+    at.x = at.x.clamp(rect.min.x + 5.0, rect.max.x - 5.0);
+    at.y = at.y.clamp(rect.min.y + 5.0, rect.max.y - 5.0);
+    let back = app.pcb.world(at, rect);
+    if back.distance(world) * f64::from(app.pcb.zoom) > 6.0 {
+        return Err(format!(
+            "the click should land on the stack, not {back:?} (wanted {world:?})"
+        ));
+    }
+    Ok(at)
+}
+
+/// Click a world point with the pointer, keeping the hit on the canvas.
+fn click_world(
+    ctx: &egui::Context,
+    app: &mut App,
+    world: Point,
+    m: Modifiers,
+) -> Result<(), String> {
+    let at = screen_for_click(app, world)?;
+    click(ctx, app, at, m);
+    Ok(())
 }
 
 fn open_list(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
@@ -75,18 +117,17 @@ fn open_list(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
 fn a_newcomer_does_not_cycle_after_selecting_the_part_from_elsewhere() -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Pcb);
     let (spot, part, track) = covered(&mut app, &ctx)?;
-    let at = screen_of(&app, spot);
-    click(&ctx, &mut app, at, Modifiers::NONE);
-    click(&ctx, &mut app, at, Modifiers::NONE);
+    click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
+    click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
     assert_eq!(app.selected, Some(track), "the track is under the part");
     app.select(Some(part));
-    click(&ctx, &mut app, at, Modifiers::NONE);
+    click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
     assert_eq!(
         app.selected,
         Some(part),
         "the first click after a non-canvas selection should keep the top item, not cycle"
     );
-    click(&ctx, &mut app, at, Modifiers::NONE);
+    click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
     assert_eq!(app.selected, Some(track), "{}", app.message);
     Ok(())
 }
@@ -95,10 +136,9 @@ fn a_newcomer_does_not_cycle_after_selecting_the_part_from_elsewhere() -> Result
 fn a_newcomer_clicks_again_to_reach_the_track_under_a_part() -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Pcb);
     let (spot, part, track) = covered(&mut app, &ctx)?;
-    let at = screen_of(&app, spot);
-    click(&ctx, &mut app, at, Modifiers::NONE);
+    click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
     assert_eq!(app.selected, Some(part), "the part on top is first");
-    click(&ctx, &mut app, at, Modifiers::NONE);
+    click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
     assert_eq!(app.selected, Some(track), "{}", app.message);
     Ok(())
 }
@@ -107,7 +147,7 @@ fn a_newcomer_clicks_again_to_reach_the_track_under_a_part() -> Result<(), Strin
 fn a_newcomer_picks_the_covered_track_from_the_right_click_list() -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Pcb);
     let (spot, part, track) = covered(&mut app, &ctx)?;
-    let at = screen_of(&app, spot);
+    let at = screen_for_click(&app, spot)?;
     right_click(&ctx, &mut app, at);
     assert_eq!(
         app.selected,
@@ -126,7 +166,7 @@ fn a_newcomer_picks_the_covered_track_from_the_right_click_list() -> Result<(), 
 fn a_newcomer_picks_the_covered_track_from_the_menu_with_the_pointer_alone() -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Pcb);
     let (spot, part, track) = covered(&mut app, &ctx)?;
-    let at = screen_of(&app, spot);
+    let at = screen_for_click(&app, spot)?;
     right_click(&ctx, &mut app, at);
     assert_eq!(
         app.selected,
@@ -136,7 +176,7 @@ fn a_newcomer_picks_the_covered_track_from_the_menu_with_the_pointer_alone() -> 
     authoring::tests::tap(&ctx, &mut app, "Select what is here")?;
     authoring::tests::tap(&ctx, &mut app, "track on UNDER")?;
     assert_eq!(app.selected, Some(track), "{}", app.message);
-    click(&ctx, &mut app, at, Modifiers::NONE);
+    click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
     assert_eq!(
         app.selected,
         Some(part),
@@ -245,10 +285,9 @@ fn a_newcomer_opens_the_covered_list_with_shift_f10_on_the_selection_alone() -> 
 fn a_newcomer_uses_alt_click_to_reach_the_track_under_a_part() -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Pcb);
     let (spot, part, track) = covered(&mut app, &ctx)?;
-    let at = screen_of(&app, spot);
-    click(&ctx, &mut app, at, Modifiers::NONE);
+    click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
     assert_eq!(app.selected, Some(part), "the part on top is first");
-    click(&ctx, &mut app, at, ALT);
+    click_world(&ctx, &mut app, spot, ALT)?;
     assert_eq!(app.selected, Some(track), "{}", app.message);
     Ok(())
 }
@@ -258,12 +297,11 @@ fn a_newcomer_cycles_with_a_plain_click_after_alt_reached_the_track_under_a_part
 -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Pcb);
     let (spot, part, track) = covered(&mut app, &ctx)?;
-    let at = screen_of(&app, spot);
-    click(&ctx, &mut app, at, Modifiers::NONE);
+    click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
     assert_eq!(app.selected, Some(part), "the part on top is first");
-    click(&ctx, &mut app, at, ALT);
+    click_world(&ctx, &mut app, spot, ALT)?;
     assert_eq!(app.selected, Some(track), "{}", app.message);
-    click(&ctx, &mut app, at, Modifiers::NONE);
+    click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
     assert_eq!(
         app.selected,
         Some(part),
@@ -285,14 +323,13 @@ fn a_newcomer_uses_alt_click_at_a_stack_when_something_else_is_selected() -> Res
         .ok_or("another footprint on the sample board")?
         .id;
     app.select(Some(other));
-    let at = screen_of(&app, spot);
-    click(&ctx, &mut app, at, ALT);
+    click_world(&ctx, &mut app, spot, ALT)?;
     assert_eq!(
         app.selected,
         Some(part),
         "Alt+click at the stack picks the top item when the prior selection is not in the stack"
     );
-    click(&ctx, &mut app, at, ALT);
+    click_world(&ctx, &mut app, spot, ALT)?;
     assert_eq!(app.selected, Some(track), "{}", app.message);
     Ok(())
 }
@@ -310,9 +347,9 @@ fn a_newcomer_drags_the_selected_track_even_with_a_part_on_top() -> Result<(), S
         .ok_or("the part")?
         .position
         .y;
-    let at = screen_of(&app, spot);
-    click(&ctx, &mut app, at, Modifiers::NONE);
-    click(&ctx, &mut app, at, Modifiers::NONE);
+    let at = screen_for_click(&app, spot)?;
+    click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
+    click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
     assert_eq!(app.selected, Some(track), "the track is selected");
     let before = app
         .project
@@ -366,8 +403,7 @@ fn a_newcomer_finds_a_covered_track_listed_under_its_net_in_the_layers_tree() ->
         .find(|t| t.id == track)
         .ok_or("the track")?
         .net;
-    let at = screen_of(&app, spot);
-    click(&ctx, &mut app, at, Modifiers::NONE);
+    click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
     assert_eq!(
         app.selected,
         Some(part),
@@ -388,8 +424,8 @@ fn a_newcomer_finds_a_covered_track_listed_under_its_net_in_the_layers_tree() ->
         paints_text(&ctx, &mut app, "Track 0.30 mm")?,
         "the covered track stays listed under its net without a tree search"
     );
-    click(&ctx, &mut app, at, Modifiers::NONE);
-    click(&ctx, &mut app, at, Modifiers::NONE);
+    click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
+    click_world(&ctx, &mut app, spot, Modifiers::NONE)?;
     assert_eq!(app.selected, Some(track), "{}", app.message);
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], Modifiers::NONE);
