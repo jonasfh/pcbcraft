@@ -273,6 +273,19 @@ struct Attachment {
     layer: Layer,
 }
 
+/// When pads of `net` moved to another copper face, carry `layer` with them.
+fn copper_face_after_pad_flip(moved: &[MovedPad], net: Id, layer: Layer) -> Option<Layer> {
+    for m in moved {
+        if m.was.net != Some(net) || m.was.layers == m.now.layers {
+            continue;
+        }
+        if m.was.layers.contains(&layer) {
+            return m.now.layers.first().copied();
+        }
+    }
+    None
+}
+
 /// The work of one pass.
 struct Pass<'a> {
     p: &'a mut Project,
@@ -492,6 +505,9 @@ impl Pass<'_> {
                     t.start = motion.map(t.start);
                     t.end = motion.map(t.end);
                     t.arc = t.arc.map(|q| motion.map(q));
+                    if let Some(layer) = copper_face_after_pad_flip(&self.moved, t.net, t.layer) {
+                        t.layer = layer;
+                    }
                     self.eligible.remove(&t.id);
                 }
             }
