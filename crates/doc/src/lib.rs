@@ -85,8 +85,8 @@ pub use net_properties::{
 };
 pub use outline::{
     MIN_ARC_SAGITTA, ShapeEdges, VALIDATION_CHORD_ERROR, arc_after_move, arc_chord_worst_error,
-    arc_polyline, arc_sagitta, flatten_outline, move_side, outline_extent, remove_corner,
-    segment_arc, side_offset, validate_outline_arcs,
+    arc_polyline, arc_sagitta, flatten_outline, move_side, outline_extent, refine_outline_arcs,
+    remove_corner, segment_arc, side_offset, validate_outline_arcs,
 };
 pub use package_def::{
     MAX_PACKAGE_CONTENTS, MAX_PROJECT_PACKAGES, PACKAGE_CONTAINERS, PACKAGE_TOKENS, PackageContent,

@@ -2146,6 +2146,29 @@ mod tests {
     }
 
     #[test]
+    fn an_l_shaped_cutout_leaves_no_top_face_inside_its_opening() -> Check {
+        let mut p = base();
+        let pt = Point::new;
+        p.board.cutouts.push(Cutout::path(
+            202,
+            vec![
+                pt(10.0, 10.0),
+                pt(20.0, 10.0),
+                pt(20.0, 14.0),
+                pt(14.0, 14.0),
+                pt(14.0, 20.0),
+                pt(10.0, 20.0),
+            ],
+            vec![],
+        ));
+        let mesh = board_mesh(&p, slab_only())?;
+        let slab = part(&mesh, PartKind::Board)?;
+        assert!(!covered(slab, Point::new(12.0, 12.0)));
+        assert!(covered(slab, Point::new(25.0, 12.0)));
+        Ok(())
+    }
+
+    #[test]
     fn a_cutout_that_crosses_the_outline_notches_the_board_and_mask() -> Check {
         let mut p = base();
         // An L shape: the upper right quarter of the board is missing.

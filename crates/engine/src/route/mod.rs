@@ -207,25 +207,13 @@ pub(crate) fn bounds(p: &Project) -> (Point, Point) {
 /// Convex hulls that keep a centre line `keep` millimetres from a cut-out.
 ///
 /// # Rules
-/// - A circle or a convex shape is one hull.
-/// - A concave shape gets one hull per edge, so its notches stay routable.
-fn cutout_hulls(cut: &Cutout, keep: f64) -> Vec<Vec<Point>> {
+/// - One grown octagon around the whole opening; concave voids stay blocked.
+pub(super) fn cutout_hulls(cut: &Cutout, keep: f64) -> Vec<Vec<Point>> {
     if let Some((center, radius)) = cut.as_circle() {
         return vec![octagon(&[center], radius + keep)];
     }
     let ring = cut.ring(0.02);
-    let n = ring.len();
-    let turn = |i: usize| {
-        let (a, b, c) = (ring[i], ring[(i + 1) % n], ring[(i + 2) % n]);
-        (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
-    };
-    let convex = (0..n).all(|i| turn(i) >= -1e-9) || (0..n).all(|i| turn(i) <= 1e-9);
-    if convex {
-        return vec![octagon(&ring, keep)];
-    }
-    (0..n)
-        .map(|i| octagon(&[ring[i], ring[(i + 1) % n]], keep))
-        .collect()
+    vec![octagon(&ring, keep)]
 }
 
 /// Hulls of every fixed copper item and cutout that a track of `net` and

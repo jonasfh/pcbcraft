@@ -325,3 +325,40 @@ pub fn dxf_import_outline(
     let arcs: Vec<Option<Point>> = chain.iter().map(|s| s.mid).collect();
     Ok(Some((DxfOutlineSource::Chained, vertices, arcs)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pcbcraft_doc::Cutout;
+    use std::f64::consts::FRAC_1_SQRT_2;
+
+    #[test]
+    fn a_path_cutout_keeps_true_arcs_in_edge_segments() -> Result<(), String> {
+        let center = Point::new(15.0, 15.0);
+        let radius = 5.0;
+        let at = |x: f64, y: f64| Point::new(center.x + x, center.y + y);
+        let m = radius * FRAC_1_SQRT_2;
+        let cut = Cutout::path(
+            1,
+            vec![
+                at(radius, 0.0),
+                at(0.0, radius),
+                at(-radius, 0.0),
+                at(0.0, -radius),
+            ],
+            vec![
+                Some(at(m, m)),
+                Some(at(-m, m)),
+                Some(at(-m, -m)),
+                Some(at(m, -m)),
+            ],
+        );
+        let segs = cutout_segments(&cut);
+        assert_eq!(segs.len(), 4);
+        assert!(
+            segs.iter().all(|s| matches!(s, EdgeSegment::Arc { .. })),
+            "each quarter arc should export as a true arc"
+        );
+        Ok(())
+    }
+}
