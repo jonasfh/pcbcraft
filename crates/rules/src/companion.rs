@@ -1145,6 +1145,7 @@ mod tests {
             net(2, "CANL"),
             net(3, "USB_D+"),
             net(4, "USB_D-"),
+            net(5, "USB_MCU"),
         ]);
         p.components.push(part(
             10,
@@ -1166,6 +1167,20 @@ mod tests {
             "connector",
             "",
             vec![pin("1", Some(3), "passive"), pin("2", Some(4), "passive")],
+        ));
+        p.components.push(part(
+            13,
+            "R2",
+            "resistor",
+            "0",
+            vec![pin("1", Some(3), "passive"), pin("2", Some(5), "passive")],
+        ));
+        p.components.push(part(
+            14,
+            "U2",
+            "ic",
+            "USB",
+            vec![pin("1", Some(5), "passive")],
         ));
         p.validate()?;
         assert!(

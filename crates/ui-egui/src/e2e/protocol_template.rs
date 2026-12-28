@@ -30,6 +30,31 @@ fn open_dialog(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
     Ok(())
 }
 
+fn tap_skip_beside_row(ctx: &egui::Context, app: &mut App, row: &str) -> Result<(), String> {
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let centres = |word: &str| -> Vec<egui::Pos2> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(t) if t.galley.text() == word => {
+                    let c = t.pos + t.galley.size() / 2.0;
+                    shape.clip_rect.contains(c).then_some(c)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let skip_label = pcbcraft_text::lookup("rules.protocol.mark_skip", &[]);
+    let buttons = centres(&skip_label);
+    let at = centres(row)
+        .into_iter()
+        .find_map(|r| buttons.iter().copied().find(|b| (b.y - r.y).abs() < 12.0))
+        .ok_or_else(|| format!("no Skip button beside {row}"))?;
+    super::support::tap_at(ctx, app, at)
+}
+
 fn text_at(ctx: &egui::Context, app: &mut App, label: &str) -> Option<egui::Pos2> {
     let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
     for shape in &output.shapes {
@@ -98,7 +123,7 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
         paints_text(&ctx, &mut app, "Missing")?,
         "full-speed still lists missing series resistors on bare USB nets"
     );
-    authoring::tests::tap(&ctx, &mut app, "Skip")?;
+    tap_skip_beside_row(&ctx, &mut app, "Series resistor")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         app.protocol_template.skipped.contains("series_resistor"),
