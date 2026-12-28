@@ -264,9 +264,15 @@ fn header_land_pad_and_drill(pitch_mm: f64) -> (f64, f64) {
 
 fn rating_name_token(text: &str) -> String {
     let mut out = String::new();
-    for ch in text.trim().chars() {
+    let chars: Vec<char> = text.trim().chars().collect();
+    for (i, ch) in chars.iter().copied().enumerate() {
         if ch.is_ascii_alphanumeric() || ch == '.' || ch == '-' {
             out.push(ch);
+        } else if ch == ','
+            && out.chars().last().is_some_and(|c| c.is_ascii_digit())
+            && chars.get(i + 1).is_some_and(|next| next.is_ascii_digit())
+        {
+            out.push('p');
         } else if (ch.is_ascii_whitespace() || ch == '/') && !out.ends_with('-') && !out.is_empty()
         {
             out.push('-');
@@ -455,16 +461,17 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
     footprint.validate().map_err(|e| e.to_string())?;
     let mut symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
     let default_map = auto_fill(&symbol, &footprint);
-    let pin_pad_map = input
+    let user_map = input
         .pin_pad_map
         .clone()
         .unwrap_or_else(|| default_map.clone());
     if input.pin_pad_map.is_some() {
-        align_footprint_to_map(&mut footprint, &pin_pad_map)?;
+        align_footprint_to_map(&mut footprint, &user_map)?;
         footprint.validate().map_err(|e| e.to_string())?;
         symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
     }
     align_pin1_silk_mark(&mut footprint);
+    let pin_pad_map = auto_fill(&symbol, &footprint);
     let findings = validate_pin_pad_map(&symbol, &footprint, &pin_pad_map);
     if !findings.is_empty() {
         return Err(findings
@@ -476,7 +483,7 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
         input,
         &voltage_rating,
         &current_rating,
-        map_name_suffix(&default_map, &pin_pad_map),
+        map_name_suffix(&default_map, &user_map),
     );
     footprint.name.clone_from(&name);
     symbol.name.clone_from(&name);
@@ -544,16 +551,30 @@ mod tests {
         }
     }
 
+    fn assert_pinout_pad_numbers(part: &GeneratedHeader, pinout: HeaderPinout) {
+        let positions = part.positions_per_row;
+        for (slot, pad) in part.footprint.pads.iter().enumerate() {
+            let expected = pin_for_slot(pinout, positions, slot).to_string();
+            assert_eq!(
+                pad.number, expected,
+                "slot {slot} at {:?} should be pad {expected}, got {}",
+                pinout, pad.number
+            );
+        }
+    }
+
     #[test]
     fn every_pinout_for_pin_headers_aligns_pins_and_pads() -> Result<(), String> {
         for &pinout in HeaderPinout::for_rows(1) {
             let part = generate_header(&base_input(HeaderConnectorKind::PinHeader, 1, pinout))?;
+            assert_pinout_pad_numbers(&part, pinout);
             assert!(
                 validate_pin_pad_map(&part.symbol, &part.footprint, &part.pin_pad_map).is_empty()
             );
         }
         for &pinout in HeaderPinout::for_rows(2) {
             let part = generate_header(&base_input(HeaderConnectorKind::PinHeader, 2, pinout))?;
+            assert_pinout_pad_numbers(&part, pinout);
             assert!(
                 validate_pin_pad_map(&part.symbol, &part.footprint, &part.pin_pad_map).is_empty()
             );
@@ -565,12 +586,14 @@ mod tests {
     fn every_pinout_for_sockets_aligns_pins_and_pads() -> Result<(), String> {
         for &pinout in HeaderPinout::for_rows(1) {
             let part = generate_header(&base_input(HeaderConnectorKind::Socket, 1, pinout))?;
+            assert_pinout_pad_numbers(&part, pinout);
             assert!(
                 validate_pin_pad_map(&part.symbol, &part.footprint, &part.pin_pad_map).is_empty()
             );
         }
         for &pinout in HeaderPinout::for_rows(2) {
             let part = generate_header(&base_input(HeaderConnectorKind::Socket, 2, pinout))?;
+            assert_pinout_pad_numbers(&part, pinout);
             assert!(
                 validate_pin_pad_map(&part.symbol, &part.footprint, &part.pin_pad_map).is_empty()
             );
@@ -592,6 +615,29 @@ mod tests {
     }
 
     #[test]
+    fn one_pin_pad_pick_swaps_without_claiming_the_same_pad_twice() -> Result<(), String> {
+        let input = base_input(HeaderConnectorKind::PinHeader, 1, HeaderPinout::Linear);
+        let base = generate_header(&input)?;
+        let labels = footprint_pad_labels(&base.footprint);
+        let mut map = base.pin_pad_map.clone();
+        map.set_pin_pad("1", labels.get(4).ok_or("pad 5")?);
+        let claimed: std::collections::BTreeMap<String, String> = map
+            .rows
+            .iter()
+            .flat_map(|row| row.pads.iter().map(|pad| (pad.clone(), row.pin.clone())))
+            .collect();
+        assert_eq!(
+            claimed.len(),
+            5,
+            "each pad should belong to one pin after one pick"
+        );
+        let mut edited = input;
+        edited.pin_pad_map = Some(map);
+        generate_header(&edited)?;
+        Ok(())
+    }
+
+    #[test]
     fn changing_the_pin_pad_map_changes_the_saved_footprint() -> Result<(), String> {
         let input = base_input(HeaderConnectorKind::PinHeader, 1, HeaderPinout::Linear);
         let base = generate_header(&input)?;
@@ -609,6 +655,25 @@ mod tests {
         assert!(
             validate_pin_pad_map(&other.symbol, &other.footprint, &other.pin_pad_map).is_empty()
         );
+        let preview = pin_pad_preview_rows(&other.symbol, &other.pin_pad_map);
+        for (pin, pad) in preview {
+            assert_eq!(
+                pin, pad,
+                "stored map should match renumbered pads after a swap"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn comma_decimal_ratings_get_distinct_part_names() -> Result<(), String> {
+        let mut european = base_input(HeaderConnectorKind::PinHeader, 1, HeaderPinout::Linear);
+        european.current_rating = Some("1,5 A".into());
+        let mut whole = base_input(HeaderConnectorKind::PinHeader, 1, HeaderPinout::Linear);
+        whole.current_rating = Some("15 A".into());
+        let a = generate_header(&european)?;
+        let b = generate_header(&whole)?;
+        assert_ne!(a.name, b.name);
         Ok(())
     }
 

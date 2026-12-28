@@ -183,19 +183,33 @@ impl PinPadMap {
         }
     }
 
-    /// Make `pad` the only pad `pin` drives, leaving every other pin's pads alone.
+    /// Make `pad` the only pad `pin` drives.
     ///
-    /// A pad another pin already drives stays on that pin too, so the map then reports the pad
-    /// as given to two pins until one of them is moved.
+    /// When another pin already claims `pad`, the two pins swap pads so each pad stays unique.
     pub fn set_pin_pad(&mut self, pin: &str, pad: &str) {
-        if let Some(row) = self.rows.iter_mut().find(|r| r.pin == pin) {
-            row.pads = vec![pad.to_owned()];
+        let prior = self
+            .rows
+            .iter()
+            .find(|r| r.pin == pin)
+            .and_then(|r| r.pads.first().cloned());
+        if prior.as_deref() == Some(pad) {
+            return;
+        }
+        let other_pin = self
+            .rows
+            .iter()
+            .find(|r| r.pin != pin && r.pads.iter().any(|p| p == pad))
+            .map(|r| r.pin.clone());
+        if let Some(other) = other_pin {
+            for row in &mut self.rows {
+                if row.pin == other {
+                    row.pads = prior.map(|p| vec![p]).unwrap_or_default();
+                } else if row.pin == pin {
+                    row.pads = vec![pad.to_owned()];
+                }
+            }
         } else {
-            self.rows.push(PinPadRow {
-                pin: pin.to_owned(),
-                pads: vec![pad.to_owned()],
-            });
-            self.rows.sort_by(|a, b| a.pin.cmp(&b.pin));
+            self.assign_pad_to_pin(pin, pad);
         }
     }
 

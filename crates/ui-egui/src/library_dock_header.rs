@@ -112,8 +112,8 @@ pub(crate) fn header_cards(query: &str) -> Vec<HeaderConnectorKind> {
     ] {
         if q.is_empty()
             || word.contains(&q)
-            || "header generator".contains(&q)
-            || "connector generator".contains(&q)
+            || q.contains("header generator")
+            || q.contains("connector generator")
         {
             cards.push(kind);
         }
