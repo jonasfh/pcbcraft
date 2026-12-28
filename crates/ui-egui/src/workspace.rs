@@ -524,6 +524,14 @@ impl App {
         // area_rect and group_id never share an id.
         const ANGLE_AREA: &str = "layout-3d-view-angle-card";
         const ANGLE_TRACK_KEY: &str = "layout-3d-view-angle-track";
+        let viewport_3d = view_3d.then(|| {
+            let r = self.view3d.rect;
+            if r.is_finite() && r.width() > 1.0 && r.height() > 1.0 {
+                r
+            } else {
+                rect
+            }
+        });
         if view_3d {
             let group = t!("board.board3d.view_angle");
             let (iso_label, iso_tip, top_angle_tip, bottom_angle_tip, front_angle_tip) = (
@@ -542,14 +550,7 @@ impl App {
             let mut angle_idx = self.view3d.view_angle_preset().unwrap_or(NO_VIEW_PRESET);
             let was_angle = angle_idx;
             let mut angle_preset_changed = false;
-            let viewport = {
-                let r = self.view3d.rect;
-                if r.is_finite() && r.width() > 1.0 && r.height() > 1.0 {
-                    r
-                } else {
-                    rect
-                }
-            };
+            let viewport = viewport_3d.unwrap_or(rect);
             egui::Area::new(egui::Id::new(ANGLE_AREA))
                 .pivot(egui::Align2::LEFT_TOP)
                 .fixed_pos(viewport.left_top() + egui::vec2(inset, inset))
@@ -638,13 +639,14 @@ impl App {
             ctx.data_mut(|d| d.insert_temp(stack_key, stack_toggles_below_presets));
             ctx.request_discard("view toggles stack changed");
         }
+        let toggle_top = viewport_3d.map(|v| v.top()).unwrap_or(rect.top());
         let toggle_pos = if let Some(angle) = angle_rect.filter(|_| stack_toggles_below_presets) {
             egui::pos2(
                 rect.right() - inset,
                 angle.bottom() + crate::theme::SPACE[1],
             )
         } else {
-            rect.right_top() + egui::vec2(-inset, inset)
+            egui::pos2(rect.right() - inset, toggle_top + inset)
         };
         let shown = egui::Area::new(toggles)
             .pivot(egui::Align2::RIGHT_TOP)
