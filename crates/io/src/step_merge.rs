@@ -405,11 +405,11 @@ pub fn write_occurrence(
         &append_shape_representation_item(&vendor_shape_body, vendor_origin)?,
     )?;
     let transform = doc.add(&format!(
-        "ITEM_DEFINED_TRANSFORMATION('','',#{vendor_origin},#{board_placement})"
+        "ITEM_DEFINED_TRANSFORMATION('','',#{board_placement},#{vendor_origin})"
     ))?;
     let vendor_shape = links.shape_representation;
     let relation = doc.add(&format!(
-        "(REPRESENTATION_RELATIONSHIP('','',#{vendor_shape},#{board_rep}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{transform}) SHAPE_REPRESENTATION_RELATIONSHIP())",
+        "(REPRESENTATION_RELATIONSHIP('','',#{board_rep},#{vendor_shape}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{transform}) SHAPE_REPRESENTATION_RELATIONSHIP())",
         board_rep = board.shape_representation
     ))?;
     let occurrence = doc.add(&format!(
@@ -441,6 +441,26 @@ fn append_shape_representation_item(body: &str, item: u32) -> Result<String, Str
 pub(crate) fn shape_representation_item_ids(body: &str) -> Result<Vec<u32>, String> {
     let (open_paren, close_paren) = shape_representation_items_span(body)?;
     top_level_entity_refs(&body[open_paren + 1..close_paren])
+}
+
+/// The two shape representation entity ids in a `REPRESENTATION_RELATIONSHIP` record.
+pub(crate) fn representation_relationship_shape_ids(body: &str) -> Result<(u32, u32), String> {
+    let marker = "REPRESENTATION_RELATIONSHIP(";
+    let start = body
+        .find(marker)
+        .ok_or("representation relationship missing")?
+        + marker.len();
+    let tail = body
+        .get(start..)
+        .ok_or("representation relationship missing")?;
+    let close = tail
+        .find(')')
+        .ok_or("representation relationship missing")?;
+    let refs = top_level_entity_refs(&tail[..close])?;
+    if refs.len() != 2 {
+        return Err("representation relationship must name two shape representations".into());
+    }
+    Ok((refs[0], refs[1]))
 }
 
 fn shape_representation_items_span(body: &str) -> Result<(usize, usize), String> {
@@ -733,11 +753,11 @@ mod tests {
             return Err("transform must name two placements".into());
         }
         assert_eq!(
-            transform_refs[1], board_placement,
-            "the board footprint placement is the second transform item"
+            transform_refs[0], board_placement,
+            "the board footprint placement is the first transform item"
         );
         assert!(
-            rep_after.contains(&format!("#{}", transform_refs[0])),
+            rep_after.contains(&format!("#{}", transform_refs[1])),
             "the vendor representation must list its identity placement: {rep_after}"
         );
         let relation = full
@@ -747,6 +767,62 @@ mod tests {
         assert!(
             relation.contains(&format!("#{}", links.shape_representation)),
             "assembly transform must name the vendor representation"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn append_body_lists_identity_placement_on_bare_manifold_vendor() -> Result<(), String> {
+        let exchange = parse_exchange(&read_fixture("offset_box.step")?)?;
+        let mut doc = RecordingWriter {
+            lines: Vec::new(),
+            next: 500,
+        };
+        let links = append_body(&mut doc, exchange, "R2")?;
+        let matrix = [
+            1.0, 0.0, 0.0, 30.0, 0.0, 1.0, 0.0, 15.0, 0.0, 0.0, 1.0, 0.5, 0.0, 0.0, 0.0, 1.0,
+        ];
+        let board = BoardAssemblyContext {
+            product_definition: 1,
+            shape_representation: 2,
+            axis: 3,
+            reference: 4,
+        };
+        let board_placement = write_occurrence(&mut doc, &board, &links, &matrix, "R2")?;
+        let rep_after = doc
+            .entity_body(links.shape_representation)
+            .ok_or("vendor representation missing")?;
+        let items = shape_representation_item_ids(&rep_after)?;
+        let full = doc
+            .lines
+            .iter()
+            .map(|(_, body)| body.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let transform_line = full
+            .lines()
+            .find(|line| line.contains("ITEM_DEFINED_TRANSFORMATION("))
+            .ok_or("item defined transformation missing")?;
+        let mut transform_refs = Vec::new();
+        for fragment in transform_line.split('#').skip(1) {
+            let digits: String = fragment
+                .chars()
+                .take_while(|ch| ch.is_ascii_digit())
+                .collect();
+            if let Ok(id) = digits.parse::<u32>() {
+                transform_refs.push(id);
+            }
+        }
+        if transform_refs.len() != 2 {
+            return Err("transform must name two placements".into());
+        }
+        assert_eq!(
+            transform_refs[0], board_placement,
+            "the board footprint placement is the first transform item"
+        );
+        assert!(
+            items.contains(&transform_refs[1]),
+            "the bare vendor representation must list its identity placement: {rep_after}"
         );
         Ok(())
     }

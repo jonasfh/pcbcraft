@@ -11271,7 +11271,7 @@ mod tests {
         if refs.len() != 2 {
             return Err("item defined transformation must name two placements".into());
         }
-        step_axis2_placement(&map, refs[1])
+        step_axis2_placement(&map, refs[0])
     }
 
     fn step_occurrence_representation_placements(
@@ -11308,12 +11308,8 @@ mod tests {
             .first()
             .ok_or("representation relation missing")?;
         let relation_body = map.get(&relation).ok_or("relation entity missing")?;
-        let rel_refs = step_entity_refs(relation_body);
-        if rel_refs.len() < 2 {
-            return Err("representation relation must name two representations".into());
-        }
-        let vendor_rep = rel_refs[0];
-        let board_rep = rel_refs[1];
+        let (board_rep, vendor_rep) =
+            crate::step_merge::representation_relationship_shape_ids(relation_body)?;
         let marker = "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#";
         let transform_pos = relation_body
             .find(marker)
@@ -11336,8 +11332,8 @@ mod tests {
         Ok((
             vendor_items,
             board_items,
-            placement_refs[0],
             placement_refs[1],
+            placement_refs[0],
         ))
     }
 
@@ -11581,10 +11577,8 @@ mod tests {
         if !board_items.contains(&board_placement) {
             return Err("board shape representation must list the footprint placement".into());
         }
-        let (origin, z_axis, x_axis) = step_axis2_placement(
-            &step_entity_map(step_data_section(&export.text)?),
-            board_placement,
-        )?;
+        let export_map = step_entity_map(step_data_section(&export.text)?);
+        let (origin, z_axis, x_axis) = step_axis2_placement(&export_map, board_placement)?;
         let want_origin = apply_matrix(&matrix, [0.0, 0.0, 0.0]);
         assert_close3("board placement origin", origin, want_origin)?;
         let want_z = normalize3([
@@ -11599,9 +11593,8 @@ mod tests {
         ]);
         assert_close3("board placement z axis", z_axis, want_z)?;
         assert_close3("board placement x axis", x_axis, want_x)?;
-        let vendor_map = step_entity_map(step_data_section(&export.text)?);
         let (vendor_origin_pt, vendor_z, vendor_x) =
-            step_axis2_placement(&vendor_map, vendor_origin)?;
+            step_axis2_placement(&export_map, vendor_origin)?;
         assert_close3("vendor identity origin", vendor_origin_pt, [0.0, 0.0, 0.0])?;
         assert_close3("vendor identity z axis", vendor_z, [0.0, 0.0, 1.0])?;
         assert_close3("vendor identity x axis", vendor_x, [1.0, 0.0, 0.0])?;
