@@ -884,6 +884,7 @@ fn place_suggest_does_not_move_the_part() -> Result<(), Error> {
     let (mut s, u1, c1, _) = board()?;
     place(&mut s, u1, 10.0, 10.0)?;
     place(&mut s, c1, 20.0, 10.0)?;
+    s.execute("rules.decoupling_set", json!({"max_distance_mm":5.0}), None)?;
     let before = s.project.clone();
     s.execute(
         "layout.place_suggest",
@@ -945,6 +946,7 @@ fn place_suggest_is_deterministic() -> Result<(), Error> {
     let (mut s, u1, c1, _) = board()?;
     place(&mut s, u1, 10.0, 10.0)?;
     place(&mut s, c1, 20.0, 10.0)?;
+    s.execute("rules.decoupling_set", json!({"max_distance_mm":5.0}), None)?;
     let params = json!({"satellite": c1, "anchor": u1, "rule": "decoupling"});
     let a = s.execute("layout.place_suggest", params.clone(), None)?["result"].clone();
     let b = s.execute("layout.place_suggest", params, None)?["result"].clone();
