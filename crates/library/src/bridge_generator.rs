@@ -13,6 +13,10 @@
 //! # Do not
 //! - Add packages beyond DIP-4 and SOIC-4 without a matching land pattern family.
 
+// Through hole: Vishay DFM outline (document 88571), pins 5.0 to 5.2 mm apart in a row and
+// rows 7.6 to 8.9 mm apart. Surface mount: Vishay MBS TO-269AA outline (document 88661), pins
+// 2.41 to 2.67 mm apart and a 6.4 to 6.9 mm lead span.
+
 /// In-row pin pitch for DB-style four-lead through-hole bridge bodies (~5.1 mm).
 pub const BRIDGE_DIP4_PITCH_MM: f64 = 5.1;
 /// Row spacing for DB-style four-lead through-hole bridge bodies (7.62 mm; nominal 300 mil DIP row).
@@ -113,7 +117,7 @@ fn catalog_name(package: BridgePackage, pinout: BridgePinout, ratings: &BridgeRa
     format!(
         "GEN-BRIDGE-{}-{}-V{}V-I{}A",
         package.token().replace('-', ""),
-        pinout.id,
+        pinout.name_token(),
         trim_num(ratings.vrrm_v),
         trim_num(ratings.if_a)
     )
@@ -166,7 +170,7 @@ pub fn generate_bridge(
     symbol.description = format!(
         "generic {} bridge rectifier, pinout {}",
         package.token(),
-        pinout.label
+        pinout.description_text()
     );
     symbol.keywords = format!(
         "generic bridge rectifier {}",

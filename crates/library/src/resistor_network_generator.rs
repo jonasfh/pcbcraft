@@ -89,13 +89,13 @@ fn footprint_params(package: NetworkPackage, name: &str) -> LandPatternParams {
     }
 }
 
-fn catalog_name(style: NetworkStyle, pinout_id: &str, ratings: &NetworkRatings) -> String {
+fn catalog_name(style: NetworkStyle, pinout_token: &str, ratings: &NetworkRatings) -> String {
     let style_token = match style {
         NetworkStyle::Isolated => "ISO",
         NetworkStyle::CommonPin => "BUS",
     };
     format!(
-        "GEN-RNET-{style_token}-{pinout_id}-R{}R-{}P-{}W",
+        "GEN-RNET-{style_token}-{pinout_token}-R{}R-{}P-{}W",
         trim_num(ratings.resistance_ohms),
         ratings.tolerance_pct,
         trim_num(ratings.power_w)
@@ -131,17 +131,17 @@ fn apply_pinout(symbol: &mut SymbolDefinition, choice: NetworkPinoutChoice) {
     }
 }
 
-fn pinout_id(choice: NetworkPinoutChoice) -> &'static str {
+fn name_token(choice: NetworkPinoutChoice) -> String {
     match choice {
-        NetworkPinoutChoice::Isolated(p) => p.id,
-        NetworkPinoutChoice::Bussed(p) => p.id,
+        NetworkPinoutChoice::Isolated(p) => p.name_token(),
+        NetworkPinoutChoice::Bussed(p) => p.name_token(),
     }
 }
 
-fn pinout_label(choice: NetworkPinoutChoice) -> &'static str {
+fn description_text(choice: NetworkPinoutChoice) -> String {
     match choice {
-        NetworkPinoutChoice::Isolated(p) => p.label,
-        NetworkPinoutChoice::Bussed(p) => p.label,
+        NetworkPinoutChoice::Isolated(p) => p.description_text(),
+        NetworkPinoutChoice::Bussed(p) => p.description_text(),
     }
 }
 
@@ -185,8 +185,7 @@ pub fn generate_resistor_network(
         _ => return Err("network style does not match the pinout".into()),
     }
     let package = package_for_style(style);
-    let id = pinout_id(choice);
-    let name = catalog_name(style, id, ratings);
+    let name = catalog_name(style, &name_token(choice), ratings);
     let params = footprint_params(package, &name);
     let footprint = generate_footprint("header_single", LandPatternDensity::Nominal, &params)?;
     let mut symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
@@ -197,7 +196,7 @@ pub fn generate_resistor_network(
     symbol.description = format!(
         "generic {} resistor network, {}",
         package.token(),
-        pinout_label(choice)
+        description_text(choice)
     );
     symbol.keywords = format!(
         "generic resistor network {}",

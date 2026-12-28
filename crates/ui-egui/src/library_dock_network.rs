@@ -228,19 +228,53 @@ pub(crate) struct NetworkDockState {
 
 pub(crate) fn network_cards_wanted(query: &str) -> Vec<NetworkCard> {
     let q = query.trim().to_lowercase();
+    // Part of a word is enough, and so is a whole word inside a longer search.
+    let hit =
+        |words: &[&str]| q.is_empty() || words.iter().any(|w| w.contains(&q) || q.contains(w));
     let mut out = Vec::new();
-    if q.is_empty()
-        || q.contains("resistor")
-        || q.contains("network")
-        || q.contains("rnet")
-        || q.contains("array")
-    {
+    if hit(&["resistor", "network", "rnet", "array"]) {
         out.push(NetworkCard::ResistorNetwork);
     }
-    if q.is_empty() || q.contains("bridge") || q.contains("rectifier") {
+    if hit(&["bridge", "rectifier"]) {
         out.push(NetworkCard::Bridge);
     }
     out
+}
+
+/// The catalog name of an offered pinout, in the person's language.
+fn preset_name(id: &str) -> String {
+    match id {
+        "iso-1-2-3-4" => t!("library.dock.network.preset.adjacent"),
+        "iso-1-8-2-7" => t!("library.dock.network.preset.opposite"),
+        "bus-com-pin-1" => t!("library.dock.network.preset.common_first"),
+        "bus-com-pin-5" => t!("library.dock.network.preset.common_last"),
+        "plus-minus-ac-ac" => t!("library.dock.bridge.preset.dc_first"),
+        "ac-ac-plus-minus" => t!("library.dock.bridge.preset.ac_first"),
+        other => other.to_owned(),
+    }
+}
+
+fn chip(ui: &mut egui::Ui, text: &str, tip: &str, on: bool) -> egui::Response {
+    ui.add(
+        egui::Button::new(text)
+            .selected(on)
+            .min_size(egui::Vec2::splat(crate::targets::MIN_TARGET)),
+    )
+    .on_hover_text(tip)
+}
+
+/// One pad number for one terminal. It is spoken with both, since the digit alone says nothing.
+fn pad_chip(ui: &mut egui::Ui, terminal: &str, pad: u32, on: bool, tip: &str) -> bool {
+    let response = chip(ui, &pad.to_string(), tip, on);
+    let name = t!(
+        "library.dock.network.pad.name",
+        terminal = terminal,
+        pad = pad.to_string()
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, name.clone())
+    });
+    response.clicked()
 }
 
 impl App {
@@ -275,15 +309,6 @@ impl App {
 
     pub(crate) fn dock_resistor_network_panel(&mut self, ui: &mut egui::Ui) {
         let muted = self.muted();
-        let chip = |ui: &mut egui::Ui, text: &str, tip: &str, on: bool| {
-            ui.add(
-                egui::Button::new(text)
-                    .selected(on)
-                    .min_size(egui::Vec2::splat(crate::targets::MIN_TARGET)),
-            )
-            .on_hover_text(tip)
-            .clicked()
-        };
         ui.add_space(4.0);
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -295,7 +320,7 @@ impl App {
                     (NetworkStyle::CommonPin, t!("library.dock.network.common")),
                 ] {
                     let tip = t!("library.dock.network.style.tip", style = label.clone());
-                    if chip(ui, &label, &tip, state.style == style) {
+                    if chip(ui, &label, &tip, state.style == style).clicked() {
                         state.set_style(style);
                     }
                 }
@@ -305,18 +330,20 @@ impl App {
                 match state.style {
                     NetworkStyle::Isolated => {
                         for preset in isolated_pinouts() {
-                            let tip = t!("library.dock.network.pinout.tip", name = preset.label);
+                            let name = preset_name(preset.id);
+                            let tip = t!("library.dock.network.pinout.tip", name = name.clone());
                             let on = state.isolated_preset == Some(preset.id);
-                            if chip(ui, preset.label, &tip, on) {
+                            if chip(ui, &name, &tip, on).clicked() {
                                 state.set_isolated_preset(preset.id);
                             }
                         }
                     }
                     NetworkStyle::CommonPin => {
                         for preset in bussed_pinouts() {
-                            let tip = t!("library.dock.network.pinout.tip", name = preset.label);
+                            let name = preset_name(preset.id);
+                            let tip = t!("library.dock.network.pinout.tip", name = name.clone());
                             let on = state.bussed_preset == Some(preset.id);
-                            if chip(ui, preset.label, &tip, on) {
+                            if chip(ui, &name, &tip, on).clicked() {
                                 state.set_bussed_preset(preset.id);
                             }
                         }
@@ -328,17 +355,16 @@ impl App {
                 NetworkStyle::Isolated => {
                     let pinout = state.isolated_pinout();
                     for terminal in IsolatedTerminal::ALL {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.label(terminal.label());
                             for pad in 1..=8_u32 {
-                                let label = pad.to_string();
                                 let tip = t!(
                                     "library.dock.network.pad.tip",
                                     terminal = terminal.label(),
-                                    pad = label
+                                    pad = pad.to_string()
                                 );
                                 let current = pinout.pad_for(terminal);
-                                if chip(ui, &label, &tip, current == pad) {
+                                if pad_chip(ui, terminal.label(), pad, current == pad, &tip) {
                                     state.set_isolated_pad(terminal, pad);
                                 }
                             }
@@ -348,17 +374,16 @@ impl App {
                 NetworkStyle::CommonPin => {
                     let pinout = state.bussed;
                     for terminal in BussedTerminal::ALL {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.label(terminal.label());
                             for pad in 1..=5_u32 {
-                                let label = pad.to_string();
                                 let tip = t!(
                                     "library.dock.network.pad.tip",
                                     terminal = terminal.label(),
-                                    pad = label
+                                    pad = pad.to_string()
                                 );
                                 let current = pinout.pad_for(terminal);
-                                if chip(ui, &label, &tip, current == pad) {
+                                if pad_chip(ui, terminal.label(), pad, current == pad, &tip) {
                                     state.set_bussed_pad(terminal, pad);
                                 }
                             }
@@ -404,15 +429,6 @@ impl App {
 
     pub(crate) fn dock_bridge_panel(&mut self, ui: &mut egui::Ui) {
         let muted = self.muted();
-        let chip = |ui: &mut egui::Ui, text: &str, tip: &str, on: bool| {
-            ui.add(
-                egui::Button::new(text)
-                    .selected(on)
-                    .min_size(egui::Vec2::splat(crate::targets::MIN_TARGET)),
-            )
-            .on_hover_text(tip)
-            .clicked()
-        };
         ui.add_space(4.0);
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -424,7 +440,7 @@ impl App {
                     (BridgePackage::Soic4, "SOIC-4"),
                 ] {
                     let tip = t!("library.dock.bridge.package.tip", package = label);
-                    if chip(ui, label, &tip, state.package == package) {
+                    if chip(ui, label, &tip, state.package == package).clicked() {
                         state.set_package(package);
                     }
                 }
@@ -432,9 +448,10 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 ui.label(fonts::caption(t!("library.dock.bridge.pinout")).color(muted));
                 for preset in bridge_pinouts() {
-                    let tip = t!("library.dock.bridge.pinout.tip", name = preset.label);
+                    let name = preset_name(preset.id);
+                    let tip = t!("library.dock.bridge.pinout.tip", name = name.clone());
                     let on = state.preset_id == Some(preset.id);
-                    if chip(ui, preset.label, &tip, on) {
+                    if chip(ui, &name, &tip, on).clicked() {
                         state.set_preset(preset.id);
                     }
                 }
@@ -442,17 +459,16 @@ impl App {
             ui.label(fonts::caption(t!("library.dock.bridge.mapping")).color(muted));
             let pinout = state.pinout;
             for terminal in BridgeTerminal::ALL {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(terminal.label());
                     for pad in 1..=4_u32 {
-                        let label = pad.to_string();
                         let tip = t!(
                             "library.dock.bridge.pad.tip",
                             terminal = terminal.label(),
-                            pad = label
+                            pad = pad.to_string()
                         );
                         let current = pinout.pad_for(terminal);
-                        if chip(ui, &label, &tip, current == pad) {
+                        if pad_chip(ui, terminal.label(), pad, current == pad, &tip) {
                             state.set_terminal_pad(terminal, pad);
                         }
                     }
@@ -636,6 +652,20 @@ impl NetworkPlacePart for GeneratedBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn part_of_a_word_finds_the_generator_cards() {
+        for q in ["resis", "netw", "arr", "10k resistor"] {
+            assert!(
+                network_cards_wanted(q).contains(&NetworkCard::ResistorNetwork),
+                "{q}"
+            );
+        }
+        for q in ["bri", "rect", "600v bridge"] {
+            assert_eq!(network_cards_wanted(q), vec![NetworkCard::Bridge], "{q}");
+        }
+        assert!(network_cards_wanted("capacitor").is_empty());
+    }
 
     #[test]
     fn a_resistor_network_card_opens_and_makes_a_part() -> Result<(), String> {

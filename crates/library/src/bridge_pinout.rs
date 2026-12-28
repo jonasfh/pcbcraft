@@ -16,9 +16,9 @@ use crate::{FootprintDefinition, SymbolDefinition};
 /// Footprint families the bridge generator knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BridgePackage {
-    /// Through-hole DIP, 2.54 mm pitch.
+    /// Through-hole DIP, 5.1 mm pitch.
     Dip4,
-    /// Surface-mount SOIC, 1.27 mm pitch.
+    /// Surface-mount SOIC, 2.5 mm pitch.
     Soic4,
 }
 
@@ -95,6 +95,36 @@ impl BridgePinout {
             .find(|t| self.pad_for(*t) == pad)
     }
 
+    fn pads(self) -> [u32; 4] {
+        BridgeTerminal::ALL.map(|t| self.pad_for(t))
+    }
+
+    /// The offered pinout that wires the same pads, whatever this one is called.
+    pub fn preset(self) -> Option<BridgePinout> {
+        bridge_pinouts()
+            .iter()
+            .copied()
+            .find(|p| p.pads() == self.pads())
+    }
+
+    /// Part of the library name. It follows the pads, so two wirings never share a name.
+    pub fn name_token(self) -> String {
+        match self.preset() {
+            Some(p) => p.id.to_owned(),
+            None => format!("map-{}", self.pads().map(|p| p.to_string()).join("")),
+        }
+    }
+
+    /// The wiring in words, for the part description.
+    pub fn description_text(self) -> String {
+        match self.preset() {
+            Some(p) => p.label.to_owned(),
+            None => BridgeTerminal::ALL
+                .map(|t| format!("{} pad {}", t.label(), self.pad_for(t)))
+                .join(", "),
+        }
+    }
+
     /// True when pads 1 to 4 are used exactly once.
     pub fn is_valid(self) -> bool {
         let pads = [self.plus_pad, self.minus_pad, self.ac_a_pad, self.ac_b_pad];
@@ -103,50 +133,31 @@ impl BridgePinout {
     }
 }
 
-const DIP_PLUS_AC_AC_MINUS: BridgePinout = BridgePinout {
-    id: "dip-plus-ac-ac-minus",
-    label: "+ ~ ~ - on pins 1 2 3 4",
+/// Top view of Vishay DFM (document 88571) and MBS TO-269AA (document 88661): plus and minus
+/// share one side and both AC terminals the other. Pads count counterclockwise from the top
+/// left, so that side is pads 1 and 2.
+const PLUS_MINUS_AC_AC: BridgePinout = BridgePinout {
+    id: "plus-minus-ac-ac",
+    label: "+ - ~ ~ on pins 1 2 3 4",
     plus_pad: 1,
-    ac_a_pad: 2,
-    ac_b_pad: 3,
-    minus_pad: 4,
+    minus_pad: 2,
+    ac_a_pad: 3,
+    ac_b_pad: 4,
 };
 
-const DIP_AC_AC_PLUS_MINUS: BridgePinout = BridgePinout {
-    id: "dip-ac-ac-plus-minus",
+/// The same parts with pin 1 counted from the AC side, half a turn round.
+const AC_AC_PLUS_MINUS: BridgePinout = BridgePinout {
+    id: "ac-ac-plus-minus",
     label: "~ ~ + - on pins 1 2 3 4",
     plus_pad: 3,
-    ac_a_pad: 1,
-    ac_b_pad: 2,
     minus_pad: 4,
-};
-
-const DIP_MINUS_AC_AC_PLUS: BridgePinout = BridgePinout {
-    id: "dip-minus-ac-ac-plus",
-    label: "- ~ ~ + on pins 1 2 3 4",
-    plus_pad: 4,
-    ac_a_pad: 2,
-    ac_b_pad: 3,
-    minus_pad: 1,
-};
-
-const DIP_AC_AC_MINUS_PLUS: BridgePinout = BridgePinout {
-    id: "dip-ac-ac-minus-plus",
-    label: "~ ~ - + on pins 1 2 3 4",
-    plus_pad: 4,
     ac_a_pad: 1,
     ac_b_pad: 2,
-    minus_pad: 3,
 };
 
-/// Pinouts offered for both bridge packages (same pad numbering).
+/// Pinouts offered for both bridge packages (same pad numbering). The first is the default.
 pub fn bridge_pinouts() -> &'static [BridgePinout] {
-    &[
-        DIP_PLUS_AC_AC_MINUS,
-        DIP_AC_AC_PLUS_MINUS,
-        DIP_MINUS_AC_AC_PLUS,
-        DIP_AC_AC_MINUS_PLUS,
-    ]
+    &[PLUS_MINUS_AC_AC, AC_AC_PLUS_MINUS]
 }
 
 /// Look up a preset pinout by its stable id.
@@ -204,6 +215,62 @@ pub fn validate_bridge_geometry(
 mod tests {
     use super::*;
     use crate::bridge_generator::{BridgeRatings, generate_bridge};
+
+    #[test]
+    fn each_preset_puts_these_terminals_on_pads_1_to_4() -> Result<(), String> {
+        let ratings = BridgeRatings {
+            vrrm_v: 600.0,
+            if_a: 1.5,
+        };
+        let expected = [
+            ("plus-minus-ac-ac", ["+", "-", "~1", "~2"]),
+            ("ac-ac-plus-minus", ["~1", "~2", "+", "-"]),
+        ];
+        assert_eq!(bridge_pinouts().len(), expected.len());
+        for (&pinout, (id, names)) in bridge_pinouts().iter().zip(expected) {
+            assert_eq!(pinout.id, id);
+            let part = generate_bridge(BridgePackage::Dip4, pinout, &ratings)?;
+            for (pad, name) in (1..).zip(names) {
+                let number = u32::to_string(&pad);
+                let pin = part.symbol.pins.iter().find(|p| p.number == number);
+                assert_eq!(pin.map(|p| p.name.as_str()), Some(name), "{id} pad {pad}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_changed_bridge_map_is_named_from_its_pads() -> Result<(), String> {
+        let ratings = BridgeRatings {
+            vrrm_v: 600.0,
+            if_a: 1.5,
+        };
+        let preset = bridge_pinouts()[0];
+        // The preset's id and label stay on the value, as after a change in the form.
+        let swapped = BridgePinout {
+            ac_a_pad: preset.ac_b_pad,
+            ac_b_pad: preset.ac_a_pad,
+            ..preset
+        };
+        let a = generate_bridge(BridgePackage::Dip4, preset, &ratings)?;
+        let b = generate_bridge(BridgePackage::Dip4, swapped, &ratings)?;
+        assert_ne!(a.catalog_name, b.catalog_name);
+        assert!(b.catalog_name.contains("map-1243"), "{}", b.catalog_name);
+        assert!(
+            b.symbol.description.contains("~1 pad 4"),
+            "{}",
+            b.symbol.description
+        );
+        let by_hand = BridgePinout {
+            id: "custom",
+            label: "custom",
+            ..preset
+        };
+        let c = generate_bridge(BridgePackage::Dip4, by_hand, &ratings)?;
+        assert_eq!(c.catalog_name, a.catalog_name, "same pads, same part");
+        assert_eq!(c.symbol.description, a.symbol.description);
+        Ok(())
+    }
 
     #[test]
     fn every_offered_bridge_pinout_matches_its_footprint() -> Result<(), String> {

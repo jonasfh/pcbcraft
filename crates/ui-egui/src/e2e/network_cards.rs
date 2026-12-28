@@ -24,15 +24,25 @@ fn settle(ctx: &egui::Context, app: &mut App) {
     }
 }
 
+/// Filter to passive parts, let the list finish loading so rows stop moving, then open the card.
+fn open_card(ctx: &egui::Context, app: &mut App, card: &str) -> Result<(), String> {
+    let chip = format!("button:{}", super::audit::fold_label(PASSIVE_CHIP));
+    tap_id(ctx, app, &chip)?;
+    let steady = waits_until(ctx, app, |app| {
+        app.dock.requests_sent > 0 && app.dock.applied == app.dock.requests_sent
+    });
+    assert!(steady, "the dock finished reading passive parts");
+    settle(ctx, app);
+    tap_id(ctx, app, &format!("button:{card}"))?;
+    settle(ctx, app);
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_makes_a_resistor_network_from_its_card_and_places_it_on_the_schematic()
 -> Result<(), String> {
     let (ctx, mut app) = dock();
-    let chip = format!("button:{}", super::audit::fold_label(PASSIVE_CHIP));
-    tap_id(&ctx, &mut app, &chip)?;
-    settle(&ctx, &mut app);
-    tap_id(&ctx, &mut app, "button:Resistor network generator")?;
-    settle(&ctx, &mut app);
+    open_card(&ctx, &mut app, "Resistor network generator")?;
     let ratings = NetworkRatings {
         resistance_ohms: 10_000.0,
         tolerance_pct: 5,
@@ -41,7 +51,7 @@ fn a_newcomer_makes_a_resistor_network_from_its_card_and_places_it_on_the_schema
     let pinout = isolated_pinouts()[0];
     let made = generate_isolated_network(pinout, &ratings)?;
     assert!(
-        paints_text(&ctx, &mut app, &format!("Makes {},", made.catalog_name))?,
+        paints_text_tall(&ctx, &mut app, &format!("Makes {},", made.catalog_name))?,
         "the form shows the generic name it makes"
     );
     let before = app.project.components.len();
@@ -64,11 +74,7 @@ fn a_newcomer_makes_a_resistor_network_from_its_card_and_places_it_on_the_schema
 #[test]
 fn a_newcomer_places_two_resistor_network_values_as_two_library_symbols() -> Result<(), String> {
     let (ctx, mut app) = dock();
-    let chip = format!("button:{}", super::audit::fold_label(PASSIVE_CHIP));
-    tap_id(&ctx, &mut app, &chip)?;
-    settle(&ctx, &mut app);
-    tap_id(&ctx, &mut app, "button:Resistor network generator")?;
-    settle(&ctx, &mut app);
+    open_card(&ctx, &mut app, "Resistor network generator")?;
     let before_symbols = app.project.library.symbols.len();
     tap_id(&ctx, &mut app, "button:Place on schematic")?;
     settle(&ctx, &mut app);
@@ -95,5 +101,76 @@ fn a_newcomer_places_two_resistor_network_values_as_two_library_symbols() -> Res
         "the two symbols must differ: {:?}",
         names
     );
+    Ok(())
+}
+
+/// Press the pad chip spoken as `name`.
+fn tap_pad(ctx: &egui::Context, app: &mut App, name: &str) -> Result<(), String> {
+    tap_named_holding(ctx, app, &format!("Button {name}"), egui::Modifiers::NONE)?;
+    settle(ctx, app);
+    Ok(())
+}
+
+/// Pin names, by pin number, of each library symbol whose name starts with `prefix`.
+fn wirings(app: &App, prefix: &str) -> Vec<Vec<(String, String)>> {
+    app.project
+        .library
+        .symbols
+        .iter()
+        .filter(|s| s.name.starts_with(prefix))
+        .map(|s| {
+            let mut pins: Vec<_> = s
+                .pins
+                .iter()
+                .map(|p| (p.number.clone(), p.name.clone()))
+                .collect();
+            pins.sort();
+            pins
+        })
+        .collect()
+}
+
+fn names(wiring: &[(String, String)]) -> Vec<&str> {
+    wiring.iter().map(|(_, name)| name.as_str()).collect()
+}
+
+#[test]
+fn a_newcomer_changes_a_bridge_pin_and_keeps_both_bridges_in_the_library() -> Result<(), String> {
+    let (ctx, mut app) = dock();
+    open_card(&ctx, &mut app, "Bridge rectifier generator")?;
+    let before = app.project.components.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(app.project.components.len(), before + 1, "{}", app.message);
+    tap_pad(&ctx, &mut app, "~1 on pad 4")?;
+    tap_pad(&ctx, &mut app, "~2 on pad 3")?;
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    let made = wirings(&app, "GEN-BRIDGE-");
+    assert_eq!(made.len(), 2, "{made:?}");
+    let mut found: Vec<Vec<&str>> = made.iter().map(|w| names(w)).collect();
+    found.sort();
+    assert_eq!(
+        found,
+        vec![vec!["+", "-", "~1", "~2"], vec!["+", "-", "~2", "~1"]]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_changes_network_pins_and_keeps_both_networks_in_the_library() -> Result<(), String> {
+    let (ctx, mut app) = dock();
+    open_card(&ctx, &mut app, "Resistor network generator")?;
+    tap_pad(&ctx, &mut app, "R1A on pad 2")?;
+    tap_pad(&ctx, &mut app, "R1B on pad 1")?;
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    tap_pad(&ctx, &mut app, "R2A on pad 4")?;
+    tap_pad(&ctx, &mut app, "R2B on pad 3")?;
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    let made = wirings(&app, "GEN-RNET-");
+    assert_eq!(made.len(), 2, "{made:?}");
+    assert_ne!(made[0], made[1], "each keeps its own wiring");
     Ok(())
 }

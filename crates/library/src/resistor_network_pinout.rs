@@ -171,6 +171,36 @@ impl IsolatedPinout {
             .find(|t| self.pad_for(*t) == pad)
     }
 
+    fn pad_list(self) -> [u32; 8] {
+        IsolatedTerminal::ALL.map(|t| self.pad_for(t))
+    }
+
+    /// The offered pinout that wires the same pads, whatever this one is called.
+    pub fn preset(self) -> Option<IsolatedPinout> {
+        isolated_pinouts()
+            .iter()
+            .copied()
+            .find(|p| p.pad_list() == self.pad_list())
+    }
+
+    /// Part of the library name. It follows the pads, so two wirings never share a name.
+    pub fn name_token(self) -> String {
+        match self.preset() {
+            Some(p) => p.id.to_owned(),
+            None => format!("map-{}", self.pad_list().map(|p| p.to_string()).join("")),
+        }
+    }
+
+    /// The wiring in words, for the part description.
+    pub fn description_text(self) -> String {
+        match self.preset() {
+            Some(p) => p.label.to_owned(),
+            None => IsolatedTerminal::ALL
+                .map(|t| format!("{} pad {}", t.label(), self.pad_for(t)))
+                .join(", "),
+        }
+    }
+
     /// True when pads 1 to 8 are used exactly once.
     pub fn is_valid(self) -> bool {
         let mut seen = std::collections::BTreeSet::new();
@@ -238,6 +268,36 @@ impl BussedPinout {
         BussedTerminal::ALL
             .into_iter()
             .find(|t| self.pad_for(*t) == pad)
+    }
+
+    fn pad_list(self) -> [u32; 5] {
+        BussedTerminal::ALL.map(|t| self.pad_for(t))
+    }
+
+    /// The offered pinout that wires the same pads, whatever this one is called.
+    pub fn preset(self) -> Option<BussedPinout> {
+        bussed_pinouts()
+            .iter()
+            .copied()
+            .find(|p| p.pad_list() == self.pad_list())
+    }
+
+    /// Part of the library name. It follows the pads, so two wirings never share a name.
+    pub fn name_token(self) -> String {
+        match self.preset() {
+            Some(p) => p.id.to_owned(),
+            None => format!("map-{}", self.pad_list().map(|p| p.to_string()).join("")),
+        }
+    }
+
+    /// The wiring in words, for the part description.
+    pub fn description_text(self) -> String {
+        match self.preset() {
+            Some(p) => p.label.to_owned(),
+            None => BussedTerminal::ALL
+                .map(|t| format!("{} pad {}", t.label(), self.pad_for(t)))
+                .join(", "),
+        }
     }
 
     /// True when pads 1 to 5 are used exactly once.
@@ -382,6 +442,83 @@ mod tests {
     use crate::resistor_network_generator::{
         NetworkRatings, generate_bussed_network, generate_isolated_network,
     };
+
+    fn names_by_pad(symbol: &SymbolDefinition) -> Vec<&str> {
+        (1..=symbol.pins.len())
+            .filter_map(|pad| {
+                let number = pad.to_string();
+                let pin = symbol.pins.iter().find(|p| p.number == number);
+                pin.map(|p| p.name.as_str())
+            })
+            .collect()
+    }
+
+    const RATINGS: NetworkRatings = NetworkRatings {
+        resistance_ohms: 10_000.0,
+        tolerance_pct: 5,
+        power_w: 0.125,
+    };
+
+    #[test]
+    fn each_isolated_preset_puts_these_terminals_on_pads_1_to_8() -> Result<(), String> {
+        let expected: [[&str; 8]; 2] = [
+            ["R1A", "R1B", "R2A", "R2B", "R3A", "R3B", "R4A", "R4B"],
+            ["R1A", "R2A", "R3A", "R4A", "R4B", "R3B", "R2B", "R1B"],
+        ];
+        assert_eq!(isolated_pinouts().len(), expected.len());
+        for (&pinout, names) in isolated_pinouts().iter().zip(expected) {
+            let part = generate_isolated_network(pinout, &RATINGS)?;
+            assert_eq!(names_by_pad(&part.symbol), names, "{}", pinout.id);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn each_bussed_preset_puts_these_terminals_on_pads_1_to_5() -> Result<(), String> {
+        let expected: [[&str; 5]; 2] = [
+            ["COM", "R1", "R2", "R3", "R4"],
+            ["R1", "R2", "R3", "R4", "COM"],
+        ];
+        assert_eq!(bussed_pinouts().len(), expected.len());
+        for (&pinout, names) in bussed_pinouts().iter().zip(expected) {
+            let part = generate_bussed_network(pinout, &RATINGS)?;
+            assert_eq!(names_by_pad(&part.symbol), names, "{}", pinout.id);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn changed_network_maps_are_named_from_their_pads() -> Result<(), String> {
+        let iso = isolated_pinouts()[0];
+        let changed = IsolatedPinout {
+            pads: [2, 1, 3, 4, 5, 6, 7, 8],
+            ..iso
+        };
+        let other = IsolatedPinout {
+            pads: [1, 2, 4, 3, 5, 6, 7, 8],
+            ..iso
+        };
+        let names = [iso, changed, other]
+            .map(|p| generate_isolated_network(p, &RATINGS).map(|part| part.catalog_name));
+        let [a, b, c] = names;
+        let (a, b, c) = (a?, b?, c?);
+        assert!(a != b && b != c && a != c, "{a} {b} {c}");
+        let bus = bussed_pinouts()[0];
+        let moved = BussedPinout {
+            r1_pad: bus.r2_pad,
+            r2_pad: bus.r1_pad,
+            ..bus
+        };
+        let d = generate_bussed_network(bus, &RATINGS)?;
+        let e = generate_bussed_network(moved, &RATINGS)?;
+        assert_ne!(d.catalog_name, e.catalog_name);
+        assert!(
+            e.symbol.description.contains("R1 pad 3"),
+            "{}",
+            e.symbol.description
+        );
+        Ok(())
+    }
 
     #[test]
     fn every_isolated_pinout_matches_its_footprint() -> Result<(), String> {
