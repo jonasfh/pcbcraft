@@ -947,10 +947,10 @@ impl App {
             self.view3d.fit();
         }
         if zoom_in {
-            self.view3d.zoom(-120.0);
+            self.view3d.zoom(120.0);
         }
         if zoom_out {
-            self.view3d.zoom(120.0);
+            self.view3d.zoom(-120.0);
         }
     }
 }
