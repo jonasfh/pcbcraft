@@ -107,7 +107,7 @@ A bare pad, test point, mounting pad or fiducial is copper or a hole with nothin
 
 Tracks and vias joined to a pad follow it when its part is moved, dragged, nudged, rotated, mirrored, flipped, aligned, snapped, docked or moved in a group, in the same undo step. While you drag, every picked part and its tracks are drawn where they will land; Escape puts them back.
 
-Mounting holes, cut-outs, assembly marks, net ties, datums, text, drawn shapes and dimensions are dragged the same way as parts, and each drag is one undo step. A copper pour or a keepout covers an area, so click it first and then drag; a drag on one that is not picked draws a selection box. A part that is a single pad moves once it is selected. A locked item stays and the status line says why.
+Mounting holes, cut-outs, assembly marks, net ties, datums, text, drawn shapes and dimensions are dragged the same way as parts, and each drag is one undo step. Schematic net labels, ports and junctions use the same nudge and drag path. Moving a whole schematic wire or a board track body is still done by its ends or by moving the part the copper follows. A copper pour or a keepout covers an area, so click it first and then drag; a drag on one that is not picked draws a selection box. A part that is a single pad moves once it is selected. A locked item stays and the status line says why. Shapes on user drawn layers that have no object id cannot be picked.
 
 - Only the run that reaches a moved pad is laid again, with 45 degree bends and around other nets. Copper between parts that moved the same way keeps its shape.
 - A via inside a pad moves with the pad. A surface pad that changes side gets a via in the pad.

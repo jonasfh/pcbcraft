@@ -26,6 +26,7 @@ fn moves_parts(command: &str) -> bool {
         "component.move"
             | "component.rotate"
             | "component.mirror"
+            | "footprint.move"
             | "object.nudge"
             | "object.group_translate"
             | "align.distribute"

@@ -579,6 +579,21 @@ fn a_newcomer_drags_a_port_and_its_wire_follows() -> Result<(), String> {
         joins(&points, anchor, port_now),
         "the wire should stay on the anchor and the port before undo: {points:?}"
     );
+    assert_eq!(
+        points.len(),
+        2,
+        "the wire should stay a straight segment before undo: {points:?}"
+    );
+    assert!(
+        points[0].distance(anchor) < 0.05,
+        "the wire start should stay on the anchor before undo: {:?}",
+        points[0]
+    );
+    assert!(
+        points[1].distance(port_now) < DRAG_GRID,
+        "the wire end should move with the port before undo: {:?} -> {port_now:?}",
+        points[1]
+    );
     undo(&mut app)?;
     assert_eq!(
         app.project.ports.first().map(|p| p.position),
@@ -627,6 +642,23 @@ fn a_newcomer_moves_two_shapes_and_is_told_why_the_locked_one_stayed() -> Result
         app.message
     );
     Ok(())
+}
+
+#[test]
+fn a_newcomer_drags_a_net_label() -> Result<(), String> {
+    let sig = net_id("SIG")?;
+    let at = pt(20.0, 15.0);
+    let (mut app, ctx) = bench(
+        Tab::Schematic,
+        &[
+            net("SIG"),
+            (
+                "label.place",
+                json!({"kind":"label","net":sig,"text":"SIG","position":at}),
+            ),
+        ],
+    )?;
+    dragged(&ctx, &mut app, at, |p| p.labels.first().map(|l| l.position))
 }
 
 #[test]
