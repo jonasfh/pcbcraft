@@ -75,7 +75,7 @@ impl ReaderBank {
             self.order.push(key.to_owned());
         }
         let state = self.slots.entry(key.to_owned()).or_default();
-        state.texture_scope.clone_from(key);
+        state.texture_scope = key.to_owned();
         state
     }
 
@@ -631,7 +631,8 @@ impl ViewerState {
             return (false, false);
         };
         let mut close = false;
-        let mut used = false;
+        let mut header_used = false;
+        let mut body_used = false;
         card(
             ui,
             title,
@@ -649,12 +650,12 @@ impl ViewerState {
                     .clicked()
                 {
                     close = true;
-                    used = true;
+                    header_used = true;
                 }
             },
             |ui| {
-                used |= self.page_bar(ui, pages, t);
-                used |= self.search_bar(ui, t);
+                body_used |= self.page_bar(ui, pages, t);
+                body_used |= self.search_bar(ui, t);
                 if let Some(problem) = self.error.clone() {
                     ui.label(
                         fonts::text(fonts::Role::Body, t!("libws.ds.problem", reason = problem))
@@ -665,7 +666,7 @@ impl ViewerState {
                 self.page_body(ui, t);
             },
         );
-        (close, used)
+        (close, header_used || body_used)
     }
 }
 
