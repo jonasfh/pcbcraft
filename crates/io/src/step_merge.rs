@@ -438,12 +438,14 @@ fn append_shape_representation_item(body: &str, item: u32) -> Result<String, Str
 }
 
 /// Each `#id` in the first items list of a shape representation record body.
+#[cfg(test)]
 pub(crate) fn shape_representation_item_ids(body: &str) -> Result<Vec<u32>, String> {
     let (open_paren, close_paren) = shape_representation_items_span(body)?;
     top_level_entity_refs(&body[open_paren + 1..close_paren])
 }
 
 /// The two shape representation entity ids in a `REPRESENTATION_RELATIONSHIP` record.
+#[cfg(test)]
 pub(crate) fn representation_relationship_shape_ids(body: &str) -> Result<(u32, u32), String> {
     let marker = "REPRESENTATION_RELATIONSHIP(";
     let start = body
