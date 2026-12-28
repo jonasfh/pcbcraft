@@ -360,23 +360,18 @@ pub fn write_footprint_body(
                 let old_step = std::fs::read(&step_path)
                     .map_err(|_| "The STEP sidecar could not be read.".to_string())?;
                 let old_step_hash = content_sha256_hex(&old_step);
-                let export_hash = stub.export_step_sha256.as_deref();
-                if export_hash.is_some_and(|want| old_step_hash != want) {
-                    return Err(
-                        "This folder already has a companion CAD project with an edited STEP sidecar. \
-                         Open it in the CAD app or remove those files before replacing."
-                            .into(),
-                    );
-                }
-                let stored_step = stub.step_sha256.as_deref();
-                if export_hash.is_none() && stored_step.is_some_and(|want| old_step_hash != want) {
-                    return Err(
-                        "This folder already has a companion CAD project with an edited STEP sidecar. \
-                         Open it in the CAD app or remove those files before replacing."
-                            .into(),
-                    );
-                }
-                if export_hash.is_none() && stored_step.is_none() && old_step_hash != new_step_hash
+                if stub
+                    .export_step_sha256
+                    .as_deref()
+                    .is_some_and(|want| old_step_hash != want)
+                    || stub.export_step_sha256.is_none()
+                        && stub
+                            .step_sha256
+                            .as_deref()
+                            .is_some_and(|want| old_step_hash != want)
+                    || stub.export_step_sha256.is_none()
+                        && stub.step_sha256.is_none()
+                        && old_step_hash != new_step_hash
                 {
                     return Err(
                         "This folder already has a companion CAD project with an edited STEP sidecar. \

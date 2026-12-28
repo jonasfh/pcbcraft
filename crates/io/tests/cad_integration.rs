@@ -538,6 +538,59 @@ fn a_newcomer_replaces_model_with_cad_part() -> Check {
 }
 
 #[test]
+fn a_newcomer_links_an_attached_companion_stub_with_transform() -> Check {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let def = resistor_footprint();
+    def.validate().map_err(|e| e.to_string())?;
+    let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "link-body", 1.0)
+        .map_err(|e| e.to_string())?;
+    let path = project.to_str().ok_or("path")?;
+    let mut session = pcbcraft_engine::Session::default();
+    let mut fp = def.clone();
+    fp.name = "R_link".into();
+    session
+        .execute(
+            "library.footprint.upsert",
+            serde_json::json!({"definition": fp}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let want_offset = [0.25, -1.0, 0.5];
+    let want_rotate = [0.0, 0.0, 45.0];
+    session
+        .execute(
+            "library.footprint.link_companion_cad",
+            serde_json::json!({
+                "name": "R_link",
+                "path": path,
+                "body_id": "link-body",
+                "cad_part": "pkg",
+                "offset": want_offset,
+                "rotate": want_rotate,
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let stored = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "R_link")
+        .and_then(|f| f.model.as_ref())
+        .ok_or("link stores the model")?;
+    assert_eq!(stored.offset, want_offset);
+    assert_eq!(stored.rotate, want_rotate);
+    let bytes = std::fs::read(&project).map_err(|e| e.to_string())?;
+    let loaded = load_model_with_part(path, &bytes, Some("pkg")).map_err(|e| e.0)?;
+    assert!(
+        !loaded.indices.is_empty(),
+        "link companion path loads STEP geometry"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_reexporting_companion_keeps_alignment() -> Check {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let mut session = pcbcraft_engine::Session::default();
