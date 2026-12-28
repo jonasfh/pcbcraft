@@ -231,7 +231,7 @@ fn a_newcomer_picks_a_part_from_the_layers_tree_in_3d() -> Result<(), String> {
         "a Parts row selects the part in 3D too (J1 is {j1}, selected {:?})",
         app.selected
     );
-    for _ in 0..2 {
+    for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert!(
@@ -1260,7 +1260,7 @@ fn a_newcomer_at_a_wide_window_sees_a_compact_angle_strip_on_the_top_row() -> Re
     }
     let viewport = app.view3d.rect;
     let angle = ctx
-        .memory(|m| m.area_rect(egui::Id::new("layout-3d-view-angle")))
+        .memory(|m| m.area_rect(egui::Id::new("layout-3d-view-angle-card")))
         .ok_or("the angle preset card should be on screen")?;
     let toggles = ctx
         .memory(|m| m.area_rect(egui::Id::new("layout-view-toggles")))
@@ -1525,7 +1525,7 @@ fn a_newcomer_at_the_minimum_window_size_clicks_every_3d_angle_preset_without_ov
     for _ in 0..5 {
         super::support::frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
     }
-    let angle_id = egui::Id::new("layout-3d-view-angle");
+    let angle_id = egui::Id::new("layout-3d-view-angle-card");
     let toggles_id = egui::Id::new("layout-view-toggles");
     let angle = ctx
         .memory(|m| m.area_rect(angle_id))

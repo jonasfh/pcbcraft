@@ -520,7 +520,10 @@ impl App {
         });
         let tokens = crate::theme::tokens(ctx);
         let inset = crate::canvas::RULER_SIZE + crate::theme::SPACE[2];
-        const ANGLE_AREA: &str = "layout-3d-view-angle";
+        // Card around the preset control. Must differ from the segmented salt so
+        // area_rect and group_id never share an id.
+        const ANGLE_AREA: &str = "layout-3d-view-angle-card";
+        const ANGLE_TRACK_KEY: &str = "layout-3d-view-angle-track";
         if view_3d {
             let group = t!("board.board3d.view_angle");
             let (iso_label, iso_tip, top_angle_tip, bottom_angle_tip, front_angle_tip) = (
@@ -601,6 +604,9 @@ impl App {
                                 },
                             );
                             angle_preset_changed = r.changed();
+                            ui.ctx().data_mut(|d| {
+                                d.insert_temp(egui::Id::new(ANGLE_TRACK_KEY), r.rect);
+                            });
                         });
                 });
             if angle_idx < NO_VIEW_PRESET && (angle_idx != was_angle || angle_preset_changed) {
@@ -610,7 +616,14 @@ impl App {
         let toggles = egui::Id::new("layout-view-toggles");
         let last_size = ctx.memory(|m| m.area_rect(toggles)).map(|r| r.size());
         let angle_rect = view_3d
-            .then(|| ctx.memory(|m| m.area_rect(egui::Id::new(ANGLE_AREA))))
+            .then(|| {
+                ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::new(ANGLE_TRACK_KEY)))
+                    .filter(|r| r.is_positive())
+                    .or_else(|| {
+                        ctx.memory(|m| m.area_rect(egui::Id::new(ANGLE_AREA)))
+                            .filter(|r| r.is_positive())
+                    })
+            })
             .flatten();
         let toggle_w = last_size
             .map(|s| s.x)
