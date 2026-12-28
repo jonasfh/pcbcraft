@@ -1407,9 +1407,8 @@ mod mark_tests {
 
     #[test]
     fn the_edge_band_offset_stays_near_sharp_corners_and_carved_mouths() -> Result<(), String> {
-        use pcbcraft_doc::{Cutout, Project};
+        use pcbcraft_doc::Project;
         use pcbcraft_geom::Point;
-        use pcbcraft_io::board_carved_outline_rings;
 
         let acute = {
             let mut project = Project::default();
@@ -1426,14 +1425,17 @@ mod mark_tests {
         };
         let carved = {
             let mut project = Project::default();
-            project.board.width = 40.0;
-            project.board.height = 20.0;
-            project
-                .board
-                .cutouts
-                .push(Cutout::circle(1, Point::new(20.0, 2.99), 3.0));
-            let rings = board_carved_outline_rings(&project)?;
-            let ring = rings.first().ok_or("carved outer ring")?.clone();
+            project.board.outline = Some(vec![
+                Point::new(0.0, 0.0),
+                Point::new(40.0, 0.0),
+                Point::new(40.0, 14.0),
+                Point::new(26.0, 14.0),
+                Point::new(26.0, 20.0),
+                Point::new(14.0, 20.0),
+                Point::new(14.0, 14.0),
+                Point::new(0.0, 14.0),
+            ]);
+            let ring = pcbcraft_io::board_outer_ring(&project).ok_or("carved mouth outline")?;
             let band = outline_edge_band_from_ring(&ring, project.board.thickness);
             (ring, band)
         };

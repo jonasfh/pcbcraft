@@ -10,7 +10,7 @@ duplicate-name | Pcb | 15 | #920 the layer list paints twice, so each Hide, Lock
 colour-only | Pcb | 0 | #88 decorative toolbar icons are hidden from the tree
 focus-order | Pcb | 35 | #922 first measured count, lower it as controls are fixed
 duplicate-name | Board3d | 15 | #920 same twin layer list
-focus-order | Board3d | 31 | #922 first measured count, lower it as controls are fixed
+focus-order | Board3d | 33 | #317 angle presets and layer toggles add two tab stops
 focus-order | Rules | 5 | #922 first measured count, lower it as controls are fixed
 focus-order | Settings | 5 | #922 first measured count, lower it as controls are fixed
 focus-order | PlotFiles | 6 | #1245 fiber laser output group adds one focus stop
