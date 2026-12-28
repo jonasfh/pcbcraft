@@ -68,19 +68,32 @@ fn pad_courtyard_board_corners(footprint: &pcbcraft_doc::Footprint) -> Result<[P
     ])
 }
 
+/// Courtyard polygon in screen space; same corners as `layout_art::footprint_boxes` (0.9 mm margin).
+fn courtyard_corners_screen(
+    footprint: &pcbcraft_doc::Footprint,
+    camera: Camera,
+    canvas: Rect,
+) -> Result<Vec<Pos2>, String> {
+    let courtyard = pad_courtyard_board_corners(footprint)?;
+    Ok(courtyard
+        .into_iter()
+        .map(|q| {
+            camera.screen(
+                footprint.position.offset(q.rotate(-footprint.rotation)),
+                canvas,
+            )
+        })
+        .collect())
+}
+
 fn footprint_courtyard_screen_rect(
     footprint: &pcbcraft_doc::Footprint,
     app: &App,
 ) -> Result<Rect, String> {
     let canvas = app.canvas_rect;
     let camera = board_camera(app);
-    let courtyard = pad_courtyard_board_corners(footprint)?;
     let mut bounds = Rect::NOTHING;
-    for q in courtyard {
-        let screen = camera.screen(
-            footprint.position.offset(q.rotate(-footprint.rotation)),
-            canvas,
-        );
+    for screen in courtyard_corners_screen(footprint, camera, canvas)? {
         bounds = bounds.union(Rect::from_center_size(screen, egui::Vec2::ZERO));
     }
     if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
@@ -94,8 +107,9 @@ fn courtyard_reference_edge_screen_y(
     footprint: &pcbcraft_doc::Footprint,
     app: &App,
 ) -> Result<f32, String> {
-    let rect = footprint_courtyard_screen_rect(footprint, app)?;
-    Ok(rect.min.y)
+    let camera = board_camera(app);
+    let courtyard = courtyard_corners_screen(footprint, camera, app.canvas_rect)?;
+    Ok(courtyard.iter().map(|q| q.y).fold(f32::INFINITY, f32::min))
 }
 
 fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
@@ -580,12 +594,8 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
     let gap_delta = gap_near - gap_far;
     let anchor_delta = anchor_near - anchor_far;
     assert!(
-        gap_delta > anchor_delta * 0.65,
+        (gap_delta - anchor_delta).abs() < 5.0,
         "painted gap must track the zoom-scaled anchor gap, not courtyard height alone: gap_delta {gap_delta} anchor_delta {anchor_delta}"
-    );
-    assert!(
-        gap_delta < anchor_delta + 6.0,
-        "painted gap should stay near the anchor gap, not swallow the courtyard: gap_delta {gap_delta} anchor_delta {anchor_delta}"
     );
     assert!(
         (gap_near - anchor_near).abs() < 3.0,

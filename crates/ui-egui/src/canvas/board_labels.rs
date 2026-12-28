@@ -297,11 +297,11 @@ fn value_candidates<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
     let dy = rect.height().max(MIN_VERTICAL_NUDGE_PX) + NUDGE_STEP_GAP_PX;
     vec![
         n,
-        n - Vec2::new(dx, 0.0),
+        n - Vec2::new(0.0, dy),
+        n - Vec2::new(0.0, dy * 2.0),
         n + Vec2::new(dx, 0.0),
         n + Vec2::new(0.0, dy),
         n + Vec2::new(0.0, dy * 2.0),
-        n - Vec2::new(dx, 0.0) + Vec2::new(0.0, dy),
         n + Vec2::new(dx, 0.0) + Vec2::new(0.0, dy),
     ]
 }
@@ -755,8 +755,10 @@ mod tests {
             pad_block.width() > 0.0 && pad_block.height() > 0.0,
             "the fixture must define a blocking pad from every value candidate"
         );
+        pad_block = pad_block.expand(LABEL_CLEARANCE_PAD_PX + 1.0);
         for at in value_candidates(&tight[0], &mut measured) {
-            let rect = measured(&tight[0].value, val_slot(at), TextRole::BoardValue);
+            let rect = measured(&tight[0].value, val_slot(at), TextRole::BoardValue)
+                .expand(LABEL_CLEARANCE_PAD_PX);
             assert!(
                 rect.intersects(pad_block),
                 "every value candidate must stay on the blocking pad before layout: {:?} on {:?}",
