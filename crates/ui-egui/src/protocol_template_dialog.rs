@@ -264,17 +264,17 @@ fn companion_target_nets(
     if role == "termination" {
         return termination_pair_targets(scope);
     }
-    if let Some(spec) = doc.companion.iter().find(|c| c.role == role) {
-        if !spec.nets.is_empty() {
-            let matched: Vec<String> = spec
-                .nets
-                .iter()
-                .filter(|name| scope.is_empty() || net_in_scope_or_alias(scope, name))
-                .cloned()
-                .collect();
-            if !matched.is_empty() {
-                return matched;
-            }
+    if let Some(spec) = doc.companion.iter().find(|c| c.role == role)
+        && !spec.nets.is_empty()
+    {
+        let matched: Vec<String> = spec
+            .nets
+            .iter()
+            .filter(|name| scope.is_empty() || net_in_scope_or_alias(scope, name))
+            .cloned()
+            .collect();
+        if !matched.is_empty() {
+            return matched;
         }
     }
     match role {
@@ -302,6 +302,10 @@ fn can_termination_partner(high: &str) -> Option<String> {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "companion row status reads dialog state fields at the call site"
+)]
 fn part_status(
     project: &pcbcraft_doc::Project,
     skipped: &BTreeSet<String>,
@@ -484,10 +488,10 @@ fn limits_apply_json(
     if current.max_vias != base.max_vias {
         lim.insert("max_vias".into(), json!(current.max_vias));
     }
-    if plane != base_plane {
-        if let Some(plane) = plane {
-            lim.insert("reference_plane".into(), json!(plane));
-        }
+    if plane != base_plane
+        && let Some(plane) = plane
+    {
+        lim.insert("reference_plane".into(), json!(plane));
     }
     if profile_id == "usb2"
         && let Some(band) = usb_template_edge_rate_band(template_index)
@@ -1092,10 +1096,10 @@ mod tests {
     }
 
     #[test]
-    fn pair_partners_resolve_usb_dp_alias_from_board_nets() {
+    fn pair_partners_resolve_usb_dp_alias_from_board_nets() -> Result<(), String> {
         let anchor = vec!["USB_DP".to_owned()];
         let board = vec!["USB_DP".to_owned(), "USB_DM".to_owned()];
-        let names = nets_with_pair_partners("usb2", &anchor, &board).expect("usb2 profile");
+        let names = nets_with_pair_partners("usb2", &anchor, &board)?;
         assert!(
             names.iter().any(|n| n == "USB_DP"),
             "anchor net stays in scope"
@@ -1104,6 +1108,7 @@ mod tests {
             names.iter().any(|n| n == "USB_DM"),
             "alias partner is pulled from the board net list"
         );
+        Ok(())
     }
 
     #[test]
@@ -1124,12 +1129,13 @@ mod tests {
     }
 
     #[test]
-    fn termination_targets_use_one_pair_key_for_canh_and_canl() {
+    fn termination_targets_use_one_pair_key_for_canh_and_canl() -> Result<(), String> {
         let text = include_str!("../../engine/profiles/can.toml");
-        let doc = interface_profile_from_toml(text).expect("can profile");
+        let doc = interface_profile_from_toml(text)?;
         let scope = vec!["CANH".to_owned(), "CANL".to_owned()];
         let targets = companion_target_nets("termination", &doc, &scope);
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0], "CANH:CANL");
+        Ok(())
     }
 }
