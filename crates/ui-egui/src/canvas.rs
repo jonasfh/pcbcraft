@@ -1236,6 +1236,7 @@ impl App {
         self.paint_canvas_refusal(&painter, rect, camera, cursor);
         self.paint_layer_shapes(&painter, rect, camera, &self.project);
         self.paint_outline_handles(&painter, rect, camera);
+        self.paint_cutout_overlay(&painter, rect, camera, cursor);
         if response.drag_started_by(egui::PointerButton::Primary)
             && matches!(
                 self.tool,
@@ -1274,7 +1275,10 @@ impl App {
         let pressed_at = ui
             .input(|i| i.pointer.press_origin())
             .map(|p| camera.world(p, rect));
-        self.outline_canvas_drag(&response, cursor, pressed_at, camera.zoom);
+        self.cutout_canvas_drag(&response, cursor, pressed_at, camera.zoom);
+        if !self.cutout_ui.drag_active() {
+            self.outline_canvas_drag(&response, cursor, pressed_at, camera.zoom);
+        }
         // A corner handle on a selected symbol resizes its body. This runs
         // before the move press below, so grabbing a corner resizes rather
         // than dragging the whole part somewhere else.
@@ -1284,6 +1288,7 @@ impl App {
             && matches!(self.tool, Tool::Select)
             && !self.route_drag.active()
             && !self.outline_ui.drag_active()
+            && !self.cutout_ui.drag_active()
             && !self.symbol_resize_active()
             && let Some(pos) = ui
                 .input(|i| i.pointer.press_origin())
@@ -1312,6 +1317,12 @@ impl App {
                 (crate::draw_target::Target::User(_), None) => {}
                 _ => self.draw_finish(),
             }
+        }
+        if ui.input(|i| i.key_pressed(egui::Key::Enter)) && matches!(self.tool, Tool::Cutout) {
+            self.cutout_finish();
+        }
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) && matches!(self.tool, Tool::Cutout) {
+            self.cutout_ui.clear();
         }
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) && self.edit.press.is_some() {
             self.press_cancel();
@@ -1830,7 +1841,7 @@ impl App {
                 .cutouts
                 .iter()
                 .filter(|_| self.board_edge_shown())
-                .find(|c| (c.center.distance(pos) - c.radius).abs() * (zoom as f64) < 10.0)
+                .find(|c| c.edge_distance(pos) * (zoom as f64) < 10.0)
             {
                 return Some(c.id);
             }
@@ -2243,10 +2254,7 @@ impl App {
                 "board.hole_place",
                 json!({"position":snap(pos),"diameter":self.hole_diameter}),
             ),
-            Tool::Cutout => self.run(
-                "board.cutout.add",
-                json!({"center":snap(pos),"radius":self.cutout_radius}),
-            ),
+            Tool::Cutout => self.cutout_click(pos, zoom),
             Tool::DrawLayer
                 if !matches!(self.current_target(), crate::draw_target::Target::User(_)) =>
             {
@@ -2875,11 +2883,20 @@ impl App {
             .iter()
             .filter(|_| self.layer_shown("Cutouts"))
         {
-            let center = camera.screen(c.center, rect);
-            let radius = c.radius as f32 * camera.zoom;
-            painter.circle_filled(center, radius, art.bg);
-            painter.circle_stroke(center, radius, Stroke::new(1.5, art.edge));
-            self.paint_keepout_ring(painter, center, radius);
+            let edge = Stroke::new(1.5, art.edge);
+            if let Some((centre, radius)) = c.as_circle() {
+                let center = camera.screen(centre, rect);
+                let radius = radius as f32 * camera.zoom;
+                painter.circle_filled(center, radius, art.bg);
+                painter.circle_stroke(center, radius, edge);
+                self.paint_keepout_ring(painter, center, radius);
+            } else {
+                let ring = c.ring(pcbcraft_doc::CUTOUT_CHORD_ERROR);
+                let screen: Vec<egui::Pos2> =
+                    ring.iter().map(|q| camera.screen(*q, rect)).collect();
+                crate::shape_preview::fill_concave(painter, &ring, &screen, art.bg);
+                painter.add(egui::Shape::closed_line(screen, edge));
+            }
         }
         self.paint_ratsnest(painter, rect, camera, p);
         // Paint far to near as the viewer sees the stack; layers nearer than the

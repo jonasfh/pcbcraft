@@ -333,10 +333,6 @@ const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Shortcuts dialog: \"Wire tool: click two pins to c\" ends at 356",
     "Shortcuts dialog: \"Zoom the view so the whole des\" ends at 345",
     "Shortcuts dialog: \"Zoom the view to the current s\" ends at 344",
-    "Command palette: \"# of # commands match; click o\" spills",
-    "Command palette: \"PARAMETERS\" ends at 381",
-    "Command palette: \"design.summary   A short summa\" ends at 468",
-    "Command palette: \"kind (one of resistor or capac\" ends at 323",
     "Compare dialog: \"Legend: green tint means added\" ends at 340",
     "Compare dialog: \"Stop comparing\" ends at 359",
     "Rules and checks dialog: \"Show\" ends at 346",
@@ -358,7 +354,6 @@ const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Project settings, Electrical rules: \"Each cell is what happens when\" ends at 427",
     "Project settings, Machines: \"A project keeps its own copy o\" ends at 408",
     "Project settings, Machines: \"Add one from the library. The \" ends at 325",
-    "Save as dialog: \"The whole design in PCBCraft's\" ends at 461",
 ];
 
 fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
@@ -787,6 +782,62 @@ fn a_newcomer_lets_the_app_arrange_the_unlocked_parts() -> Result<(), String> {
         places(&app),
         before,
         "undo puts every part back where it was"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_latin_net_name_inside_a_pseudo_rtl_sentence_stays_in_order() -> Result<(), String> {
+    use crate::mixed_line;
+    use pcbcraft_text::{Catalog, FIXTURE_RTL_TAG, activate};
+    use std::sync::Arc;
+
+    let catalog = Arc::new(Catalog::for_language(FIXTURE_RTL_TAG));
+    activate(&catalog);
+    let ctx = egui::Context::default();
+    theme::apply(&ctx, &theme::Tokens::DARK);
+    crate::fonts::install(&ctx);
+    let mut pieces = Vec::new();
+    for _ in 0..2 {
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(640.0, 120.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                mixed_line::show_styled(
+                    ui,
+                    &catalog,
+                    "mixed_line.net_sentence",
+                    &[("name", "SCL_NET_1")],
+                    |text| egui::RichText::new(text),
+                );
+            },
+        );
+        out.textures_delta.clear();
+        for shape in &out.shapes {
+            if let egui::Shape::Text(t) = &shape.shape {
+                pieces.push((t.pos.x, t.galley.text().to_owned()));
+            }
+        }
+        pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if pieces.iter().any(|(_, text)| text == "SCL_NET_1") {
+            break;
+        }
+        pieces.clear();
+    }
+    let net = pieces
+        .iter()
+        .find(|(_, text)| *text == "SCL_NET_1")
+        .map(|(_, text)| text.as_str())
+        .ok_or("the net name should appear as its own label")?;
+    assert_eq!(net, "SCL_NET_1", "Latin characters stay in order");
+    assert!(
+        pieces.first().is_some_and(|(_, t)| t.contains("teN")),
+        "pseudo RTL text anchors on the left while the sentence reads right to left: {pieces:?}"
     );
     Ok(())
 }
