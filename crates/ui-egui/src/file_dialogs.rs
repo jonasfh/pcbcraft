@@ -618,7 +618,12 @@ impl App {
                                         let pkg = pkgs.iter().find(|p| p.id == d.package_pick);
                                         if let Some(p) = pkg {
                                             ui.label(crate::fonts::title(&p.label));
-                                            ui.label(egui::RichText::new(&p.tip).color(muted));
+                                            ui.add(
+                                                egui::Label::new(
+                                                    egui::RichText::new(&p.tip).color(muted),
+                                                )
+                                                .wrap(),
+                                            );
                                             if !browser {
                                                 ui.add_space(8.0);
                                                 previous_package_row(ui, &mut d, muted);
@@ -1331,7 +1336,7 @@ fn detail(
     go: &mut bool,
 ) {
     ui.label(crate::fonts::title(f.label));
-    ui.label(egui::RichText::new(f.tip).color(muted));
+    ui.add(egui::Label::new(egui::RichText::new(f.tip).color(muted)).wrap());
     ui.add_space(8.0);
     for o in f.options {
         option_row(ui, d, f, o, project);
