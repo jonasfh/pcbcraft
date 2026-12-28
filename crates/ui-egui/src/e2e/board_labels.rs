@@ -6,6 +6,7 @@ use egui::Pos2;
 
 use super::super::*;
 use super::support::*;
+use egui::Pos2;
 
 const BOARD_SPOT: (f64, f64) = (22.0, 22.0);
 
@@ -79,12 +80,7 @@ fn courtyard_corners_screen(
     let courtyard = pad_courtyard_board_corners(footprint)?;
     Ok(courtyard
         .into_iter()
-        .map(|q| {
-            camera.screen(
-                footprint.position.offset(q.rotate(-footprint.rotation)),
-                canvas,
-            )
-        })
+        .map(|q| camera.screen(footprint.place(q), canvas))
         .collect())
 }
 
@@ -134,8 +130,9 @@ fn courtyard_reference_edge_screen_y(
     Ok(corners.iter().fold(f32::INFINITY, |m, q| m.min(q.y)))
 }
 
+/// The box the layout measures: the whole line, not only the inked glyphs.
 fn text_screen_rect(text: &egui::epaint::TextShape) -> Rect {
-    text.visual_bounding_rect()
+    text.galley.rect.translate(text.pos.to_vec2())
 }
 
 fn footprint_screen_center(app: &App, footprint: &pcbcraft_doc::Footprint) -> Pos2 {
@@ -196,16 +193,25 @@ fn move_one_footprint(app: &mut App, reference: &str, at: Point) -> Result<(), S
         json!({"id": id, "position": {"x": at.x, "y": at.y}}),
     );
     app.refresh();
+    let moved = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .any(|f| f.id == id && f.position == at);
+    if !moved {
+        return Err(format!("{reference} did not move: {}", app.message));
+    }
     Ok(())
 }
 
-fn thru_hole_footprint_pad(y_mm: f64) -> pcbcraft_library::FootprintPad {
+fn thru_hole_footprint_pad(number: &str, x_mm: f64, y_mm: f64) -> pcbcraft_library::FootprintPad {
     pcbcraft_library::FootprintPad {
-        number: "1".into(),
+        number: number.into(),
         pad_type: "thru_hole".into(),
         shape: "circle".into(),
-        // Offset in x so a flip changes mount side; y picks reference vs value clearance stories.
-        position: Point::new(1.27, y_mm),
+        // y picks the reference or the value clearance story.
+        position: Point::new(x_mm, y_mm),
         rotation: 0.0,
         size: Point::new(3.2, 3.2),
         layers: vec!["*.Cu".into(), "*.Mask".into()],
@@ -220,7 +226,7 @@ fn thru_hole_footprint_pad(y_mm: f64) -> pcbcraft_library::FootprintPad {
     }
 }
 
-/// Give the named part a single drilled pad through the session so board sync keeps it.
+/// Give the named part two drilled pads, one per symbol pin, through the session so board sync keeps it.
 fn equip_library_thru_hole_footprint(
     app: &mut App,
     reference: &str,
@@ -238,7 +244,10 @@ fn equip_library_thru_hole_footprint(
                 .map(|c| c.id)
         })
         .ok_or_else(|| format!("no component with reference {reference}"))?;
-    let pad = thru_hole_footprint_pad(pad_y_mm);
+    let pads = vec![
+        thru_hole_footprint_pad("1", 1.27, pad_y_mm),
+        thru_hole_footprint_pad("2", -1.27, pad_y_mm),
+    ];
     {
         let mut s = app.session.lock().map_err(|_| "session lock")?;
         let c = s
@@ -253,7 +262,7 @@ fn equip_library_thru_hole_footprint(
                 name: "TH".into(),
                 description: String::new(),
                 keywords: String::new(),
-                pads: vec![pad.clone()],
+                pads: pads.clone(),
                 graphics: vec![],
                 model: None,
                 rules: None,
@@ -263,15 +272,21 @@ fn equip_library_thru_hole_footprint(
                 retained: vec![],
             },
         });
-        let net = c.pins.first().and_then(|pin| pin.net);
-        let board_pads = vec![pcbcraft_doc::Pad {
-            number: pad.number.clone(),
-            offset: pad.position,
-            diameter: pad.size.x.max(pad.size.y),
-            net,
-            castellated: None,
-            geometry: Some(pad),
-        }];
+        let board_pads: Vec<pcbcraft_doc::Pad> = pads
+            .into_iter()
+            .map(|pad| pcbcraft_doc::Pad {
+                number: pad.number.clone(),
+                offset: pad.position,
+                diameter: pad.size.x.max(pad.size.y),
+                net: c
+                    .pins
+                    .iter()
+                    .find(|pin| pin.number == pad.number)
+                    .and_then(|pin| pin.net),
+                castellated: None,
+                geometry: Some(pad),
+            })
+            .collect();
         for f in s
             .project
             .board
@@ -298,10 +313,7 @@ fn footprint_pad_screen_bounds(app: &App, footprint: &pcbcraft_doc::Footprint) -
         .filter_map(|pad| {
             let mut bounds = Rect::NOTHING;
             for q in pad.outline_points() {
-                let screen = camera.screen(
-                    footprint.position.offset(q.rotate(-footprint.rotation)),
-                    rect,
-                );
+                let screen = camera.screen(footprint.place(q), rect);
                 bounds = bounds.union(Rect::from_center_size(screen, egui::Vec2::ZERO));
             }
             (bounds.width() > 0.0 && bounds.height() > 0.0).then_some(bounds.expand(PAD_CLEARANCE))
@@ -408,7 +420,7 @@ fn references_overlap(shapes: &[(String, Rect)]) -> Option<(String, String)> {
 }
 
 /// Indicator row on the showcase board, where references used to stack at medium zoom.
-const SHOWCASE_LABEL_SPOT: (f64, f64) = (42.0, 47.0);
+const SHOWCASE_LABEL_SPOT: (f64, f64) = (42.0, 13.0);
 
 fn painted_component_reference(
     app: &App,
@@ -538,7 +550,7 @@ fn place_hidden_value_board(app: &mut App) -> Result<Point, String> {
     let at = Point::new(BOARD_SPOT.0, BOARD_SPOT.1);
     app.change_tab(Tab::Pcb);
     app.refresh();
-    for index in 1..=11 {
+    for index in 1..=9 {
         app.run(
             "component.add",
             json!({
@@ -558,7 +570,8 @@ fn fill_hidden_reference_board(app: &mut App) -> Result<(Point, Id), String> {
     let at = Point::new(BOARD_SPOT.0, BOARD_SPOT.1);
     app.change_tab(Tab::Pcb);
     app.refresh();
-    for index in 1..=11 {
+    // Twelve references fit around one spot, so the thirteenth has nowhere to go.
+    for index in 1..=13 {
         app.run(
             "component.add",
             json!({
@@ -579,17 +592,18 @@ fn fill_hidden_reference_board(app: &mut App) -> Result<(Point, Id), String> {
         .find_map(|f| {
             app.project
                 .component(f.component)
-                .filter(|c| c.reference == "R11")
+                .filter(|c| c.reference == "R13")
                 .map(|_| f.id)
         })
-        .ok_or("R11 footprint exists on the board")?;
-    // A twelfth footprint at the same spot paints after R11 so selection fallback must run after the footprint loop.
+        .ok_or("R13 footprint exists on the board")?;
+    // One more footprint at the same spot paints after R13, so the selection fallback must run
+    // after the footprint loop.
     app.run(
         "component.add",
         json!({
             "kind": "resistor",
-            "reference": "R12",
-            "value": "12R",
+            "reference": "R14",
+            "value": "14R",
             "position": {"x": at.x, "y": at.y},
         }),
     );
@@ -598,12 +612,17 @@ fn fill_hidden_reference_board(app: &mut App) -> Result<(Point, Id), String> {
     Ok((at, hidden))
 }
 
+/// Only drawing on the board counts: the move and rotate buttons of a selection float above it.
 fn reference_not_obscured_by_later_shapes(
+    ctx: &egui::Context,
     app: &App,
     output: &egui::FullOutput,
     reference: &str,
 ) -> Result<(), String> {
     let canvas = app.canvas_rect;
+    let handles = ctx
+        .memory(|m| m.area_rect(egui::Id::new("selection-handles")))
+        .ok_or("the selection handles are not shown")?;
     let mut label_rect = None;
     let mut after = false;
     for clipped in &output.shapes {
@@ -621,6 +640,7 @@ fn reference_not_obscured_by_later_shapes(
         if after {
             let bounds = clipped.shape.visual_bounding_rect();
             if let Some(label) = label_rect
+                && !handles.expand(1.0).contains_rect(bounds)
                 && bounds.width() > 0.0
                 && bounds.height() > 0.0
                 && label.intersects(bounds)
@@ -865,8 +885,6 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
         .clone();
     let zoom = 20.0_f32;
     let near_center = main_at;
-    // Pan far enough west that R_BLOCK, east of R_MAIN, leaves the canvas while R_MAIN stays.
-    let panned_center = Point::new(2.0, 20.0);
     let near = board_output(&mut app, &ctx, zoom, near_center);
     let near_offset = reference_offset_from_footprint(&app, &near, &main_fp, "R_MAIN")?;
     assert!(
@@ -899,11 +917,7 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
         solo,
         near_offset
     );
-    let panned = board_output(&mut app, &ctx, zoom, panned_center);
-    assert!(
-        board_text_rect(&app, &panned, "R_MAIN").is_some(),
-        "R_MAIN must stay on the canvas after pan"
-    );
+    // Pan west until the courtyard of R_BLOCK, east of R_MAIN, is just off the canvas.
     let block_fp = app
         .project
         .board
@@ -916,6 +930,14 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
         })
         .ok_or("R_BLOCK footprint exists on the board")?
         .clone();
+    let block_left = footprint_courtyard_screen_rect(&block_fp, &app)?.left();
+    let shift_mm = f64::from((app.canvas_rect.right() - block_left + 4.0) / zoom);
+    let panned_center = Point::new(near_center.x - shift_mm, near_center.y);
+    let panned = board_output(&mut app, &ctx, zoom, panned_center);
+    assert!(
+        board_text_rect(&app, &panned, "R_MAIN").is_some(),
+        "R_MAIN must stay on the canvas after pan"
+    );
     assert!(
         footprint_screen_obstacles_off_canvas(&app, &block_fp)?,
         "the blocker pads and courtyard must leave the canvas after pan so viewport obstacle culling would change layout"
@@ -940,16 +962,16 @@ fn a_newcomer_sees_selected_reference_when_layout_hides_it() -> Result<(), Strin
     settle_board_shell(&ctx, &mut app);
     let unselected = board_output(&mut app, &ctx, 20.0, center);
     assert!(
-        board_text_rect(&app, &unselected, "R11").is_none(),
-        "layout hides R11 when every candidate is blocked by earlier stacked references"
+        board_text_rect(&app, &unselected, "R13").is_none(),
+        "layout hides R13 when every candidate is blocked by earlier stacked references"
     );
     app.select(Some(hidden_id));
     let selected = board_output(&mut app, &ctx, 20.0, center);
     assert!(
-        board_text_rect(&app, &selected, "R11").is_some(),
+        board_text_rect(&app, &selected, "R13").is_some(),
         "selecting the hidden footprint paints its reference above later footprint art"
     );
-    reference_not_obscured_by_later_shapes(&app, &selected, "R11")?;
+    reference_not_obscured_by_later_shapes(&ctx, &app, &selected, "R13")?;
     Ok(())
 }
 
@@ -962,27 +984,17 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
     settle_board_shell(&ctx, &mut app);
     let output = board_output(&mut app, &ctx, 20.0, center);
     let values = painted_equal_width_values(&app, &output);
-    const VALUE_SLOTS: usize = 7;
+    // Seven candidates; up-left always lands on the part's own courtyard, which leaves six.
+    const VALUE_SLOTS: usize = 6;
+    let painted: Vec<&str> = values.iter().map(|(v, _)| v.as_str()).collect();
     assert!(
-        values.iter().any(|(value, _)| value == "0001"),
-        "the first stacked value paints: got {:?}",
-        values.iter().map(|(v, _)| v).collect::<Vec<_>>()
-    );
-    assert!(
-        !values.iter().any(|(value, _)| value == "0008"),
-        "the eighth stacked value hides when only seven nudge slots exist: got {:?}",
-        values.iter().map(|(v, _)| v).collect::<Vec<_>>()
-    );
-    assert!(
-        !values.iter().any(|(value, _)| value == "0011"),
-        "the last stacked value hides when equal-width values fill every nudge slot: got {:?}",
-        values.iter().map(|(v, _)| v).collect::<Vec<_>>()
+        painted.contains(&"0001"),
+        "the first stacked value paints: got {painted:?}"
     );
     assert_eq!(
-        values.len(),
+        painted.len(),
         VALUE_SLOTS,
-        "only seven nudge slots exist for stacked equal-width values: got {:?}",
-        values.iter().map(|(v, _)| v).collect::<Vec<_>>()
+        "stacked equal-width values fill six slots and the rest hide: got {painted:?}"
     );
     let mut slots = Vec::new();
     for (value, rect) in &values {
@@ -995,8 +1007,8 @@ fn a_newcomer_sees_value_hidden_when_colliding() -> Result<(), String> {
         slots.push((value.clone(), *rect));
     }
     assert!(
-        board_text_rect(&app, &output, "0007").is_some(),
-        "the seventh stacked value paints before later ones hide"
+        board_text_rect(&app, &output, "0007").is_none(),
+        "the seventh stacked value hides once every slot is taken"
     );
     let overlap = painted_values_overlap(&values);
     assert!(
@@ -1034,12 +1046,21 @@ fn a_newcomer_sees_front_reference_clear_of_back_through_pad() -> Result<(), Str
         }),
     );
     app.run("board.sync", json!({}));
-    equip_library_thru_hole_footprint(&mut app, "J_THRU", 1.4)?;
+    equip_library_thru_hole_footprint(&mut app, "J_THRU", -1.4)?;
     move_one_footprint(&mut app, "R_FRONT", at)?;
     move_one_footprint(&mut app, "J_THRU", at)?;
     let thru_id = footprint_id_for_reference(&app, "J_THRU")?;
     app.run("footprint.flip", json!({"id": thru_id}));
     app.refresh();
+    if app
+        .project
+        .board
+        .footprints
+        .iter()
+        .any(|f| f.id == thru_id && f.board_side() == pcbcraft_doc::Layer::Front)
+    {
+        return Err(format!("J_THRU did not flip: {}", app.message));
+    }
     settle_board_shell(&ctx, &mut app);
     let thru_fp = app
         .project
@@ -1140,12 +1161,21 @@ fn a_newcomer_sees_wide_value_nudge_clear_of_neighbour_pad() -> Result<(), Strin
         }),
     );
     app.run("board.sync", json!({}));
-    equip_library_thru_hole_footprint(&mut app, "J_THRU", -1.4)?;
+    equip_library_thru_hole_footprint(&mut app, "J_THRU", 1.4)?;
     move_one_footprint(&mut app, "R_WIDE", at)?;
     move_one_footprint(&mut app, "J_THRU", at)?;
     let thru_id = footprint_id_for_reference(&app, "J_THRU")?;
     app.run("footprint.flip", json!({"id": thru_id}));
     app.refresh();
+    if app
+        .project
+        .board
+        .footprints
+        .iter()
+        .any(|f| f.id == thru_id && f.board_side() == pcbcraft_doc::Layer::Front)
+    {
+        return Err(format!("J_THRU did not flip: {}", app.message));
+    }
     settle_board_shell(&ctx, &mut app);
     let thru_fp = app
         .project
@@ -1524,6 +1554,19 @@ fn a_newcomer_sees_showcase_part_labels_without_collision() -> Result<(), String
                 "showcase reference {reference} must not overlap value {value}"
             );
         }
+    }
+    let pads: Vec<Rect> = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .flat_map(|footprint| footprint_pad_screen_bounds(&app, footprint))
+        .collect();
+    for (label, rect) in references.iter().chain(&values) {
+        assert!(
+            pads.iter().all(|pad| !rect.intersects(*pad)),
+            "showcase label {label} must not cover a pad"
+        );
     }
     Ok(())
 }

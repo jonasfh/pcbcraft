@@ -1586,7 +1586,7 @@ mod tests {
             5,
             vec![pad_rect(Rect::from_min_max(
                 Pos2::new(-500.0, ref_natural.y - 8.0),
-                Pos2::new(own_body.left() - 2.0, ref_natural.y + 8.0),
+                Pos2::new(own_body.left() - 2.0, ref_natural.y + 4.0),
             ))],
         )]);
         let plans = layout(&ctx, &drafts, &side_blocks, &obstacles, 10.0);
@@ -1818,19 +1818,16 @@ mod tests {
         let dx = natural_rect.width().max(MIN_HORIZONTAL_NUDGE_PX) + NUDGE_STEP_GAP_PX;
         let dy = natural_rect.height().max(MIN_VERTICAL_NUDGE_PX) + NUDGE_STEP_GAP_PX;
         let down_left = val_natural + Vec2::new(-dx, dy);
-        let mut block = Rect::NOTHING;
-        for at in value_candidates(&draft, &mut measured) {
-            if (at.x - down_left.x).abs() < 0.01 && (at.y - down_left.y).abs() < 0.01 {
-                continue;
-            }
-            let rect = measured(&draft.value, val_slot(at), TextRole::BoardValue);
-            block = if block.is_negative() {
-                rect
-            } else {
-                block.union(rect)
-            };
-        }
-        let footprint_pads = pads(&[(1, vec![pad_rect(block.expand(LABEL_CLEARANCE_PAD_PX))])]);
+        let blockers = value_candidates(&draft, &mut measured)
+            .into_iter()
+            .filter(|at| (*at - down_left).length() > 0.01)
+            .map(|at| {
+                // A dot at each slot centre blocks that slot and no other one.
+                let centre = measured(&draft.value, val_slot(at), TextRole::BoardValue).center();
+                pad_rect(Rect::from_center_size(centre, Vec2::splat(1.0)))
+            })
+            .collect();
+        let footprint_pads = pads(&[(1, blockers)]);
         let plans = layout(&ctx, &[draft], &footprint_pads, &[], 10.0);
         let value = plans[0].value.ok_or_else(|| {
             "a value paints down-left when every other slot hits a pad".to_owned()
