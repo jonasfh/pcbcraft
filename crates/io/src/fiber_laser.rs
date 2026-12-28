@@ -887,7 +887,7 @@ pub fn fiber_laser_package(
         .iter()
         .map(|c| match c.as_circle() {
             Some((center, radius)) => poly::circle(center, radius),
-            None => closed_ring(c.ring(pcbcraft_doc::CUTOUT_CHORD_ERROR)),
+            None => vec![closed_ring(c.ring(pcbcraft_doc::CUTOUT_CHORD_ERROR))],
         })
         .collect();
     let board = poly::difference(&[vec![outline]], &cutouts);
