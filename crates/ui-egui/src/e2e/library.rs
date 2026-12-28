@@ -2009,7 +2009,14 @@ fn import_open_library_card(
         vec![egui::Event::PointerMoved(pos)],
         egui::Modifiers::NONE,
     );
-    tap_id(ctx, app, "button:Import")?;
+    let import = super::support::control_center_holding_pointer(
+        ctx,
+        app,
+        "button:Import",
+        0.0,
+        super::support::PROPERTIES_LEFT,
+    )?;
+    super::support::tap_at(ctx, app, import)?;
     Ok(())
 }
 
@@ -2027,9 +2034,10 @@ fn search_open_library(ctx: &egui::Context, app: &mut App, query: &str) -> Resul
 fn a_newcomer_finds_a_resistor_online_and_places_it_on_the_layout() -> Result<(), String> {
     let (shared, mut app, ctx) = open_online_library("layout-resistor")?;
     let none = egui::Modifiers::NONE;
-    app.change_tab(Tab::Pcb);
-    frame(&ctx, &mut app, vec![], none);
     search_open_library(&ctx, &mut app, "resistor")?;
+    app.change_tab(Tab::Pcb);
+    app.region().left_tab = "library".to_owned();
+    frame(&ctx, &mut app, vec![], none);
     assert!(
         waits_for_text(&ctx, &mut app, "R_Small")?,
         "online cards show source and licence: {}",

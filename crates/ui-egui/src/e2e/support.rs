@@ -559,6 +559,32 @@ fn control_center_within(
         .ok_or_else(|| format!("{id} is not on screen, or is switched off"))
 }
 
+/// Like [`control_center_within`], but keeps the pointer on the card so a hover-only Import stays visible.
+pub(crate) fn control_center_holding_pointer(
+    ctx: &egui::Context,
+    app: &mut App,
+    id: &str,
+    min_x: f32,
+    max_x: f32,
+) -> Result<egui::Pos2, String> {
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let found: Vec<_> = super::audit::controls(ctx, app)
+        .into_iter()
+        .filter(|c| {
+            c.enabled
+                && c.rect.height() >= 1.0
+                && c.rect.center().x >= min_x
+                && c.rect.center().x < max_x
+                && c.id.as_deref() == Some(id)
+        })
+        .collect();
+    found
+        .into_iter()
+        .next_back()
+        .map(|c| c.rect.center())
+        .ok_or_else(|| format!("{id} is not on screen, or is switched off"))
+}
+
 /// Screen row below which nothing belongs to the tool bar.
 pub(crate) const TOOL_BAR_BOTTOM: f32 = 120.0;
 

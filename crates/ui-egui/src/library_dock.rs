@@ -1613,12 +1613,20 @@ impl App {
         _mpn: &str,
         def: Option<&(SymbolDefinition, Option<FootprintDefinition>)>,
     ) -> bool {
-        let packed = def.map(|(sym, fp)| (sym.clone(), fp.clone())).or_else(|| {
-            self.dock
-                .online
-                .get(sku)
-                .and_then(|entry| entry.as_ref().map(|(sym, fp)| (sym.clone(), fp.clone())))
-        });
+        let packed = def
+            .map(|(sym, fp)| (sym.clone(), fp.clone()))
+            .or_else(|| {
+                self.dock
+                    .online
+                    .get(sku)
+                    .and_then(|entry| entry.as_ref().map(|(sym, fp)| (sym.clone(), fp.clone())))
+            })
+            .or_else(|| {
+                self.dock
+                    .online_import_params
+                    .get(sku)
+                    .and_then(Self::import_params_definitions)
+            });
         let Some((sym, fp_opt)) = packed else {
             return false;
         };
@@ -1641,6 +1649,18 @@ impl App {
                 .iter()
                 .any(|f| Self::footprint_same_content(f, &fp)),
         }
+    }
+
+    /// Symbol and footprint from cached `library.import_online` params after a successful import.
+    fn import_params_definitions(
+        params: &Value,
+    ) -> Option<(SymbolDefinition, Option<FootprintDefinition>)> {
+        let sym = serde_json::from_value(params.get("symbol")?.clone()).ok()?;
+        let fp = match params.get("footprint") {
+            None | Some(Value::Null) => None,
+            Some(v) => serde_json::from_value(v.clone()).ok(),
+        };
+        Some((sym, fp))
     }
 
     /// Same symbol geometry and metadata as `other`, ignoring library names.
