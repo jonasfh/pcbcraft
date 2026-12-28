@@ -17,7 +17,7 @@
 //!
 //! # Limits
 //! - Neighbour avoidance uses pad courtyards and measured labels, not library silk or board text.
-//! - Pad checks use a fixed-size spatial grid; neighbour courtyards and placed labels are scanned linearly per candidate.
+//! - Pad and neighbour courtyard checks use a fixed-size spatial grid; placed labels are scanned linearly per candidate.
 //! - Courtyard obstacles use axis-aligned pad bounds; a neighbour that fully encloses this part's courtyard is ignored so labels on parts inside a large outline still paint.
 //! - Rotation and partial overlap with a neighbour courtyard can still hide labels.
 //! - Placed labels block later candidates on every mount side.
@@ -170,14 +170,60 @@ fn neighbour_courtyard_blocks(
     body.rect.intersects(candidate)
 }
 
+const NEIGHBOUR_GRID_CELL_PX: f32 = 96.0;
+
+struct NeighbourSpatialIndex<'a> {
+    bodies: &'a [NeighbourBody],
+    buckets: HashMap<(i32, i32), Vec<usize>>,
+}
+
+impl<'a> NeighbourSpatialIndex<'a> {
+    fn new(bodies: &'a [NeighbourBody]) -> Self {
+        let mut buckets: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+        let inv = 1.0 / NEIGHBOUR_GRID_CELL_PX;
+        for (bi, body) in bodies.iter().enumerate() {
+            let r = body.rect;
+            let x0 = (r.min.x * inv).floor() as i32;
+            let x1 = (r.max.x * inv).floor() as i32;
+            let y0 = (r.min.y * inv).floor() as i32;
+            let y1 = (r.max.y * inv).floor() as i32;
+            for cx in x0..=x1 {
+                for cy in y0..=y1 {
+                    buckets.entry((cx, cy)).or_default().push(bi);
+                }
+            }
+        }
+        NeighbourSpatialIndex { bodies, buckets }
+    }
+
+    fn any_block(&self, draft: &PartLabelDraft, candidate: Rect) -> bool {
+        let inv = 1.0 / NEIGHBOUR_GRID_CELL_PX;
+        let x0 = (candidate.min.x * inv).floor() as i32;
+        let x1 = (candidate.max.x * inv).floor() as i32;
+        let y0 = (candidate.min.y * inv).floor() as i32;
+        let y1 = (candidate.max.y * inv).floor() as i32;
+        for cx in x0..=x1 {
+            for cy in y0..=y1 {
+                let Some(list) = self.buckets.get(&(cx, cy)) else {
+                    continue;
+                };
+                for &bi in list {
+                    if neighbour_courtyard_blocks(&self.bodies[bi], draft, candidate) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+}
+
 fn overlaps_neighbour_bodies(
-    bodies: &[NeighbourBody],
+    index: &NeighbourSpatialIndex<'_>,
     draft: &PartLabelDraft,
     candidate: Rect,
 ) -> bool {
-    bodies
-        .iter()
-        .any(|body| neighbour_courtyard_blocks(body, draft, candidate))
+    index.any_block(draft, candidate)
 }
 
 fn overlaps_own_body(draft: &PartLabelDraft, candidate: Rect) -> bool {
@@ -193,13 +239,13 @@ fn overlaps_placed_labels(blocked: &[Rect], candidate: Rect) -> bool {
 fn slot_clear(
     draft: &PartLabelDraft,
     pad_index: &PadSpatialIndex<'_>,
-    neighbour_bodies: &[NeighbourBody],
+    neighbour_index: &NeighbourSpatialIndex<'_>,
     blocked: &[Rect],
     rect: Rect,
 ) -> bool {
     !overlaps_placed_labels(blocked, rect)
         && !pad_index.any_block(draft, rect)
-        && !overlaps_neighbour_bodies(neighbour_bodies, draft, rect)
+        && !overlaps_neighbour_bodies(neighbour_index, draft, rect)
         && !overlaps_own_body(draft, rect)
 }
 
@@ -268,6 +314,7 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
     measure: &mut M,
 ) -> Vec<PartLabelPlan> {
     let pad_index = PadSpatialIndex::new(footprint_pads);
+    let neighbour_index = NeighbourSpatialIndex::new(neighbour_bodies);
     let mut blocked: Vec<Rect> = Vec::new();
     let mut references = vec![None; drafts.len()];
     let mut values = vec![None; drafts.len()];
@@ -285,7 +332,7 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
             for at in reference_candidates(draft, measure) {
                 let slot = ref_slot(at);
                 let rect = measure(&draft.reference, slot, TextRole::BoardReference);
-                if slot_clear(draft, &pad_index, neighbour_bodies, &blocked, rect) {
+                if slot_clear(draft, &pad_index, &neighbour_index, &blocked, rect) {
                     reference = Some(slot);
                     blocked.push(rect);
                     break;
@@ -300,7 +347,7 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
                 for at in value_candidates(draft, measure) {
                     let slot = val_slot(at);
                     let rect = measure(&draft.value, slot, TextRole::BoardValue);
-                    if slot_clear(draft, &pad_index, neighbour_bodies, &blocked, rect) {
+                    if slot_clear(draft, &pad_index, &neighbour_index, &blocked, rect) {
                         value = Some(slot);
                         blocked.push(rect);
                         break;
@@ -1183,28 +1230,33 @@ mod tests {
             natural_rect,
             pad_block
         );
-        for at in reference_candidates(
-            &PartLabelDraft {
-                footprint_id: 0,
-                mount_side: SIDE,
-                reference: "R0".into(),
-                value: String::new(),
-                ref_natural,
-                val_natural: Pos2::new(50.0, 100.0 + gap),
-                own_body: Rect::NOTHING,
-            },
-            &mut measured,
-        ) {
+        let probe = PartLabelDraft {
+            footprint_id: 0,
+            mount_side: SIDE,
+            reference: "R0".into(),
+            value: String::new(),
+            ref_natural,
+            val_natural: Pos2::new(50.0, 100.0 + gap),
+            own_body: Rect::NOTHING,
+        };
+        let mut pad_clear_slots = 0usize;
+        for at in reference_candidates(&probe, &mut measured) {
+            let rect = measured("R0", ref_slot(at), TextRole::BoardReference);
             if at.y + 0.01 >= ref_natural.y {
-                let rect = measured("R0", ref_slot(at), TextRole::BoardReference);
                 assert!(
                     rect.intersects(pad_block),
                     "every downward or natural candidate must start on the pad before layout: {:?} on {:?}",
                     rect,
                     pad_block
                 );
+            } else if !rect.intersects(pad_block) {
+                pad_clear_slots += 1;
             }
         }
+        assert_eq!(
+            pad_clear_slots, 6,
+            "the fixture must leave six upward reference slots before stacking"
+        );
         let drafts: Vec<_> = (1u64..=8)
             .map(|id| draft(id, &format!("R{id}"), "", 50.0, gap, Rect::NOTHING))
             .collect();
@@ -1222,6 +1274,45 @@ mod tests {
             plans[6].reference.is_none(),
             "the seventh stacked reference hides when only six upward slots stay clear: {:?}",
             plans[6]
+        );
+        assert!(
+            plans[7].reference.is_none(),
+            "the eighth stacked reference hides when only six upward slots stay clear: {:?}",
+            plans[7]
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "timed bench: label layout on a sparse grid, run with cargo xtask bench, #345"]
+    fn sparse_grid_label_layout_stays_within_its_budget() -> Result<(), String> {
+        use std::time::Duration;
+        let ctx = test_fonts();
+        let gap = edge_gap_px(10.0);
+        let mut drafts = Vec::with_capacity(200);
+        for row in 0..10 {
+            for col in 0..20 {
+                let id = (row * 20 + col + 1) as u64;
+                let x = 40.0 + col as f32 * 72.0;
+                let y = 40.0 + row as f32 * 72.0;
+                drafts.push(PartLabelDraft {
+                    footprint_id: id,
+                    mount_side: SIDE,
+                    reference: format!("R{id}"),
+                    value: String::new(),
+                    ref_natural: Pos2::new(x, y - gap),
+                    val_natural: Pos2::new(x, y + gap),
+                    own_body: Rect::NOTHING,
+                });
+            }
+        }
+        let started = pcbcraft_clock::instant_now();
+        let plans = layout(&ctx, &drafts, &[], &[], 10.0);
+        let elapsed = started.elapsed();
+        assert_eq!(plans.len(), drafts.len());
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "two hundred sparse references laid out in {elapsed:?}"
         );
         Ok(())
     }
