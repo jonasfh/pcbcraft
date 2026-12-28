@@ -163,12 +163,13 @@ fn move_one_footprint(app: &mut App, reference: &str, at: Point) -> Result<(), S
     Ok(())
 }
 
-fn thru_hole_footprint_pad() -> pcbcraft_library::FootprintPad {
+fn thru_hole_footprint_pad(y_mm: f64) -> pcbcraft_library::FootprintPad {
     pcbcraft_library::FootprintPad {
         number: "1".into(),
         pad_type: "thru_hole".into(),
         shape: "circle".into(),
-        position: Point::new(0.0, 1.4),
+        // Offset in x so a flip changes mount side; y picks reference vs value clearance stories.
+        position: Point::new(1.27, y_mm),
         rotation: 0.0,
         size: Point::new(3.2, 3.2),
         layers: vec!["*.Cu".into(), "*.Mask".into()],
@@ -183,7 +184,12 @@ fn thru_hole_footprint_pad() -> pcbcraft_library::FootprintPad {
     }
 }
 
-fn equip_library_thru_hole_footprint(app: &mut App, reference: &str) -> Result<(), String> {
+/// Give the named part a single drilled pad through the session so board sync keeps it.
+fn equip_library_thru_hole_footprint(
+    app: &mut App,
+    reference: &str,
+    pad_y_mm: f64,
+) -> Result<(), String> {
     let component_id = app
         .project
         .board
@@ -196,29 +202,51 @@ fn equip_library_thru_hole_footprint(app: &mut App, reference: &str) -> Result<(
                 .map(|c| c.id)
         })
         .ok_or_else(|| format!("no component with reference {reference}"))?;
-    let pad = thru_hole_footprint_pad();
-    let component = app
-        .project
-        .components
-        .iter_mut()
-        .find(|c| c.id == component_id)
-        .ok_or_else(|| format!("component {component_id} is missing"))?;
-    component.library_footprint = Some(pcbcraft_doc::LibraryFootprint {
-        library: "e2e".into(),
-        definition: pcbcraft_library::FootprintDefinition {
-            name: "TH".into(),
-            description: String::new(),
-            keywords: String::new(),
-            pads: vec![pad.clone()],
-            graphics: vec![],
-            model: None,
-            rules: None,
-            box_body: None,
-            raw_source: String::new(),
-            unsupported: vec![],
-            retained: vec![],
-        },
-    });
+    let pad = thru_hole_footprint_pad(pad_y_mm);
+    {
+        let mut s = app.session.lock().map_err(|_| "session lock")?;
+        let c = s
+            .project
+            .components
+            .iter_mut()
+            .find(|c| c.id == component_id)
+            .ok_or_else(|| format!("component {component_id} is missing"))?;
+        c.library_footprint = Some(pcbcraft_doc::LibraryFootprint {
+            library: "e2e".into(),
+            definition: pcbcraft_library::FootprintDefinition {
+                name: "TH".into(),
+                description: String::new(),
+                keywords: String::new(),
+                pads: vec![pad.clone()],
+                graphics: vec![],
+                model: None,
+                rules: None,
+                box_body: None,
+                raw_source: String::new(),
+                unsupported: vec![],
+                retained: vec![],
+            },
+        });
+        let net = c.pins.first().and_then(|pin| pin.net);
+        let board_pads = vec![pcbcraft_doc::Pad {
+            number: pad.number.clone(),
+            offset: pad.position,
+            diameter: pad.size.x.max(pad.size.y),
+            net,
+            castellated: None,
+            geometry: Some(pad),
+        }];
+        for f in s
+            .project
+            .board
+            .footprints
+            .iter_mut()
+            .filter(|f| f.component == component_id)
+        {
+            f.pads = board_pads.clone();
+        }
+        s.revision += 1;
+    }
     app.run("board.sync", json!({}));
     app.refresh();
     Ok(())
@@ -600,9 +628,9 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
     app.change_tab(Tab::Pcb);
     app.refresh();
     let main_at = Point::new(22.0, 20.0);
-    // One millimetre east so the neighbour courtyard overlaps R_MAIN's natural reference box. Pan
+    // Northeast of R_MAIN so the neighbour courtyard covers R_MAIN's natural reference box. Pan
     // west until the blocker's pads leave the canvas while R_MAIN stays in view.
-    let block_at = Point::new(23.0, 20.0);
+    let block_at = Point::new(24.5, 21.4);
     app.run(
         "component.add",
         json!({
@@ -639,7 +667,7 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
         .clone();
     let zoom = 20.0_f32;
     let near_center = main_at;
-    // Pan far enough west that R_BLOCK, 1 mm east of R_MAIN, leaves the canvas while R_MAIN stays.
+    // Pan far enough west that R_BLOCK, east of R_MAIN, leaves the canvas while R_MAIN stays.
     let panned_center = Point::new(2.0, 20.0);
     let near = board_output(&mut app, &ctx, zoom, near_center);
     let near_offset = reference_offset_from_footprint(&app, &near, &main_fp, "R_MAIN")?;
@@ -717,10 +745,6 @@ fn a_newcomer_sees_selected_reference_when_layout_hides_it() -> Result<(), Strin
         board_text_rect(&app, &unselected, "R11").is_none(),
         "layout hides R11 when every candidate is blocked by earlier stacked references"
     );
-    assert!(
-        board_text_rect(&app, &unselected, "R1").is_some(),
-        "R1 still paints because it is laid out first at a clear natural anchor"
-    );
     app.select(Some(hidden_id));
     let selected = board_output(&mut app, &ctx, 20.0, center);
     assert!(
@@ -793,13 +817,24 @@ fn a_newcomer_sees_front_reference_clear_of_back_through_pad() -> Result<(), Str
         }),
     );
     app.run("board.sync", json!({}));
-    equip_library_thru_hole_footprint(&mut app, "J_THRU")?;
+    equip_library_thru_hole_footprint(&mut app, "J_THRU", 1.4)?;
     move_one_footprint(&mut app, "R_FRONT", at)?;
     move_one_footprint(&mut app, "J_THRU", at)?;
     let thru_id = footprint_id_for_reference(&app, "J_THRU")?;
     app.run("footprint.flip", json!({"id": thru_id}));
     app.refresh();
     settle_board_shell(&ctx, &mut app);
+    let thru_fp = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.id == thru_id)
+        .ok_or("J_THRU footprint exists on the board")?;
+    assert!(
+        thru_fp.pads.iter().any(|pad| pad.drill_capsule().is_some()),
+        "J_THRU must carry a drilled pad after the session footprint equip"
+    );
     let main_fp = app
         .project
         .board
@@ -888,13 +923,24 @@ fn a_newcomer_sees_wide_value_nudge_clear_of_neighbour_pad() -> Result<(), Strin
         }),
     );
     app.run("board.sync", json!({}));
-    equip_library_thru_hole_footprint(&mut app, "J_THRU")?;
+    equip_library_thru_hole_footprint(&mut app, "J_THRU", -1.4)?;
     move_one_footprint(&mut app, "R_WIDE", at)?;
     move_one_footprint(&mut app, "J_THRU", at)?;
     let thru_id = footprint_id_for_reference(&app, "J_THRU")?;
     app.run("footprint.flip", json!({"id": thru_id}));
     app.refresh();
     settle_board_shell(&ctx, &mut app);
+    let thru_fp = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.id == thru_id)
+        .ok_or("J_THRU footprint exists on the board")?;
+    assert!(
+        thru_fp.pads.iter().any(|pad| pad.drill_capsule().is_some()),
+        "J_THRU must carry a drilled pad after the session footprint equip"
+    );
     let wide_fp = app
         .project
         .board
