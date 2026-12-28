@@ -944,6 +944,7 @@ pub mod passive_series;
 pub mod vendor_integrations;
 pub use header_generator::{
     GeneratedHeader, HeaderConnectorKind, HeaderGeneratorInput, HeaderPinout, PITCHES_MM,
-    POSITIONS_PER_ROW_MAX, POSITIONS_PER_ROW_MIN, generate_header, pin_pad_preview_rows,
+    POSITIONS_PER_ROW_MAX, POSITIONS_PER_ROW_MIN, generate_header, header_physical_pad_labels,
+    pin_pad_preview_rows, swap_pin_pad_on_strip,
 };
 pub use passive_generator::{GeneratedPassive, generate_passive};

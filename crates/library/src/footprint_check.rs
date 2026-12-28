@@ -1037,7 +1037,7 @@ mod tests {
         pad2.number = "2".into();
         pad2.position = Point::new(2.54, 0.0);
         let mark = Graphic::Circle {
-            center: Point::new(2.54, 0.8),
+            center: Point::new(1.8, 0.8),
             radius: 0.25,
             width: 0.12,
             fill: String::new(),

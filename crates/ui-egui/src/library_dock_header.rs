@@ -18,10 +18,11 @@
 
 use crate::ui_kit::button::{self, Size};
 use crate::{App, Tab, fonts, t};
-use pcbcraft_library::pin_pad_map::{PinPadMap, auto_fill, footprint_pad_labels};
+use pcbcraft_library::pin_pad_map::PinPadMap;
 use pcbcraft_library::{
     GeneratedHeader, HeaderConnectorKind, HeaderGeneratorInput, HeaderPinout, PITCHES_MM,
-    POSITIONS_PER_ROW_MAX, POSITIONS_PER_ROW_MIN, generate_header, pin_pad_preview_rows,
+    POSITIONS_PER_ROW_MAX, POSITIONS_PER_ROW_MIN, generate_header, header_physical_pad_labels,
+    pin_pad_preview_rows, swap_pin_pad_on_strip,
 };
 use serde_json::json;
 
@@ -283,7 +284,11 @@ impl App {
                     .num_columns(2)
                     .spacing([16.0, 4.0])
                     .show(ui, |ui| {
-                        let pad_labels = footprint_pad_labels(&part.footprint);
+                        let pad_labels = header_physical_pad_labels(
+                            part.pinout,
+                            part.positions_per_row,
+                            part.rows,
+                        );
                         for (pin, pad) in &preview {
                             ui.label(fonts::mono(pin).color(muted));
                             let shown = t!("libws.padmap.pad_n", number = pad);
@@ -304,11 +309,11 @@ impl App {
                                             .clicked()
                                         {
                                             state.pin_pad_map = Some({
-                                                let mut map =
-                                                    state.pin_pad_map.clone().unwrap_or_else(
-                                                        || auto_fill(&part.symbol, &part.footprint),
-                                                    );
-                                                map.set_pin_pad(pin, label);
+                                                let mut map = state
+                                                    .pin_pad_map
+                                                    .clone()
+                                                    .unwrap_or_else(|| part.pin_pad_map.clone());
+                                                swap_pin_pad_on_strip(&mut map, pin, label);
                                                 map
                                             });
                                         }

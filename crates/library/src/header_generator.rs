@@ -20,7 +20,10 @@ use crate::footprint_generate::{
     LandPatternDensity, LandPatternParams, align_pin1_silk_mark, generate_footprint,
 };
 use crate::online_import::generic_symbol_for;
-use crate::pin_pad_map::{PinPadMap, auto_fill, footprint_pad_labels, validate_pin_pad_map};
+use crate::pin_pad_map::{
+    PinPadMap, auto_fill, footprint_pad_labels, validate_pin_pad_map,
+    validate_pin_pad_map_for_labels,
+};
 use crate::{FootprintDefinition, SymbolDefinition};
 
 /// Through-hole strip the board holds (pins) or mates with a header (socket).
@@ -184,8 +187,8 @@ fn apply_pinout_numbers(footprint: &mut FootprintDefinition, pinout: HeaderPinou
 fn align_footprint_to_map(
     footprint: &mut FootprintDefinition,
     map: &PinPadMap,
+    physical_labels: &[String],
 ) -> Result<(), String> {
-    let labels = footprint_pad_labels(footprint);
     let mut pin_for_label = std::collections::BTreeMap::new();
     for row in &map.rows {
         for pad in &row.pads {
@@ -195,12 +198,54 @@ fn align_footprint_to_map(
         }
     }
     for (i, pad) in footprint.pads.iter_mut().enumerate() {
-        let label = &labels[i];
+        let label = physical_labels
+            .get(i)
+            .ok_or_else(|| format!("footprint pad {i} has no physical label"))?;
         if let Some(pin) = pin_for_label.get(label) {
             pad.number = pin.clone();
         }
     }
     Ok(())
+}
+
+/// Stable pad labels per physical slot before any pin-to-pad remap renumbers pads.
+pub fn header_physical_pad_labels(
+    pinout: HeaderPinout,
+    positions_per_row: u32,
+    rows: u32,
+) -> Vec<String> {
+    let count = (positions_per_row * rows) as usize;
+    (0..count)
+        .map(|slot| pin_for_slot(pinout, positions_per_row, slot).to_string())
+        .collect()
+}
+
+/// Assign `pad` to `pin` on a one-pad-per-pin strip, swapping with whichever pin already had `pad`.
+pub fn swap_pin_pad_on_strip(map: &mut PinPadMap, pin: &str, pad: &str) {
+    let prior = map
+        .rows
+        .iter()
+        .find(|r| r.pin == pin)
+        .and_then(|r| r.pads.first().cloned());
+    if prior.as_deref() == Some(pad) {
+        return;
+    }
+    let other = map
+        .rows
+        .iter()
+        .find(|r| r.pin != pin && r.pads.iter().any(|p| p == pad))
+        .map(|r| r.pin.clone());
+    if let Some(other) = other {
+        for row in &mut map.rows {
+            if row.pin == other {
+                row.pads = prior.map(|p| vec![p]).unwrap_or_default();
+            } else if row.pin == pin {
+                row.pads = vec![pad.to_owned()];
+            }
+        }
+    } else {
+        map.set_pin_pad(pin, pad);
+    }
 }
 
 fn validate_pitch(pitch: f64) -> Result<(), String> {
@@ -460,19 +505,34 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
     );
     footprint.validate().map_err(|e| e.to_string())?;
     let mut symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
+    let physical_labels =
+        header_physical_pad_labels(input.pinout, input.positions_per_row, input.rows);
     let default_map = auto_fill(&symbol, &footprint);
     let user_map = input
         .pin_pad_map
         .clone()
         .unwrap_or_else(|| default_map.clone());
-    if input.pin_pad_map.is_some() {
-        align_footprint_to_map(&mut footprint, &user_map)?;
+    let custom_map = input.pin_pad_map.is_some();
+    if custom_map {
+        align_footprint_to_map(&mut footprint, &user_map, &physical_labels)?;
         footprint.validate().map_err(|e| e.to_string())?;
         symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
     }
     align_pin1_silk_mark(&mut footprint);
-    let pin_pad_map = auto_fill(&symbol, &footprint);
-    let findings = validate_pin_pad_map(&symbol, &footprint, &pin_pad_map);
+    let pin_pad_map = if custom_map {
+        let mut stored = user_map;
+        stored.pad_roles = default_map.pad_roles;
+        stored
+    } else {
+        auto_fill(&symbol, &footprint)
+    };
+    let validate_labels = if custom_map {
+        physical_labels
+    } else {
+        footprint_pad_labels(&footprint)
+    };
+    let findings =
+        validate_pin_pad_map_for_labels(&symbol, &footprint, &pin_pad_map, &validate_labels);
     if !findings.is_empty() {
         return Err(findings
             .first()
@@ -551,14 +611,33 @@ mod tests {
         }
     }
 
+    fn expected_pad_numbers_for_positions(
+        pinout: HeaderPinout,
+        rows: u32,
+    ) -> &'static [&'static str] {
+        match (pinout, rows) {
+            (HeaderPinout::Linear, 1) => &["1", "2", "3", "4", "5"],
+            (HeaderPinout::LinearReverse, 1) => &["5", "4", "3", "2", "1"],
+            (HeaderPinout::DualInterleaved, 2) => {
+                &["1", "3", "5", "7", "9", "2", "4", "6", "8", "10"]
+            }
+            (HeaderPinout::DualRowMajor, 2) => &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
+            _ => &[],
+        }
+    }
+
     fn assert_pinout_pad_numbers(part: &GeneratedHeader, pinout: HeaderPinout) {
-        let positions = part.positions_per_row;
+        let expected = expected_pad_numbers_for_positions(pinout, part.rows);
+        assert_eq!(
+            part.footprint.pads.len(),
+            expected.len(),
+            "pad count for {pinout:?}"
+        );
         for (slot, pad) in part.footprint.pads.iter().enumerate() {
-            let expected = pin_for_slot(pinout, positions, slot).to_string();
             assert_eq!(
-                pad.number, expected,
-                "slot {slot} at {:?} should be pad {expected}, got {}",
-                pinout, pad.number
+                pad.number, expected[slot],
+                "slot {slot} at {pinout:?} should be pad {}, got {}",
+                expected[slot], pad.number
             );
         }
     }
@@ -618,9 +697,10 @@ mod tests {
     fn one_pin_pad_pick_swaps_without_claiming_the_same_pad_twice() -> Result<(), String> {
         let input = base_input(HeaderConnectorKind::PinHeader, 1, HeaderPinout::Linear);
         let base = generate_header(&input)?;
-        let labels = footprint_pad_labels(&base.footprint);
+        let physical =
+            header_physical_pad_labels(input.pinout, input.positions_per_row, input.rows);
         let mut map = base.pin_pad_map.clone();
-        map.set_pin_pad("1", labels.get(4).ok_or("pad 5")?);
+        swap_pin_pad_on_strip(&mut map, "1", physical.get(4).ok_or("pad 5")?);
         let claimed: std::collections::BTreeMap<String, String> = map
             .rows
             .iter()
@@ -641,10 +721,11 @@ mod tests {
     fn changing_the_pin_pad_map_changes_the_saved_footprint() -> Result<(), String> {
         let input = base_input(HeaderConnectorKind::PinHeader, 1, HeaderPinout::Linear);
         let base = generate_header(&input)?;
-        let labels = footprint_pad_labels(&base.footprint);
+        let physical =
+            header_physical_pad_labels(input.pinout, input.positions_per_row, input.rows);
         let mut map = base.pin_pad_map.clone();
-        map.set_pin_pad("1", &labels[4]);
-        map.set_pin_pad("5", &labels[0]);
+        swap_pin_pad_on_strip(&mut map, "1", &physical[4]);
+        swap_pin_pad_on_strip(&mut map, "5", &physical[0]);
         let mut edited = input;
         edited.pin_pad_map = Some(map);
         let other = generate_header(&edited)?;
@@ -652,16 +733,28 @@ mod tests {
             base.footprint.pads[0].number, other.footprint.pads[0].number,
             "the edited map should renumber pads"
         );
+        let physical_labels =
+            header_physical_pad_labels(other.pinout, other.positions_per_row, other.rows);
         assert!(
-            validate_pin_pad_map(&other.symbol, &other.footprint, &other.pin_pad_map).is_empty()
+            validate_pin_pad_map_for_labels(
+                &other.symbol,
+                &other.footprint,
+                &other.pin_pad_map,
+                &physical_labels,
+            )
+            .is_empty()
         );
         let preview = pin_pad_preview_rows(&other.symbol, &other.pin_pad_map);
-        for (pin, pad) in preview {
-            assert_eq!(
-                pin, pad,
-                "stored map should match renumbered pads after a swap"
-            );
-        }
+        let pin1 = preview
+            .iter()
+            .find(|(pin, _)| pin == "1")
+            .map(|(_, pad)| pad.as_str());
+        let pin5 = preview
+            .iter()
+            .find(|(pin, _)| pin == "5")
+            .map(|(_, pad)| pad.as_str());
+        assert_eq!(pin1, Some("5"), "pin 1 should still map to physical pad 5");
+        assert_eq!(pin5, Some("1"), "pin 5 should still map to physical pad 1");
         Ok(())
     }
 
@@ -747,10 +840,11 @@ mod tests {
     fn pin1_silk_follows_an_edited_pin_to_pad_map() -> Result<(), String> {
         let input = base_input(HeaderConnectorKind::PinHeader, 1, HeaderPinout::Linear);
         let base = generate_header(&input)?;
-        let labels = footprint_pad_labels(&base.footprint);
+        let physical =
+            header_physical_pad_labels(input.pinout, input.positions_per_row, input.rows);
         let mut map = base.pin_pad_map.clone();
-        map.set_pin_pad("1", &labels[4]);
-        map.set_pin_pad("5", &labels[0]);
+        swap_pin_pad_on_strip(&mut map, "1", &physical[4]);
+        swap_pin_pad_on_strip(&mut map, "5", &physical[0]);
         let mut edited = input;
         edited.pin_pad_map = Some(map);
         let part = generate_header(&edited)?;
@@ -776,11 +870,12 @@ mod tests {
     -> Result<(), String> {
         let input = base_input(HeaderConnectorKind::PinHeader, 1, HeaderPinout::Linear);
         let base = generate_header(&input)?;
-        let labels = footprint_pad_labels(&base.footprint);
-        let middle = labels.get(2).ok_or("expected a middle pad label")?;
+        let physical =
+            header_physical_pad_labels(input.pinout, input.positions_per_row, input.rows);
+        let middle = physical.get(2).ok_or("expected a middle pad label")?;
         let mut map = base.pin_pad_map.clone();
-        map.set_pin_pad("1", middle);
-        map.set_pin_pad("3", &labels[0]);
+        swap_pin_pad_on_strip(&mut map, "1", middle);
+        swap_pin_pad_on_strip(&mut map, "3", &physical[0]);
         let mut edited = input;
         edited.pin_pad_map = Some(map);
         let part = generate_header(&edited)?;
@@ -889,10 +984,11 @@ mod tests {
         assert_ne!(linear.name, with_rating.name);
         assert!(with_rating.name.contains("-V30-V"));
 
-        let labels = footprint_pad_labels(&linear.footprint);
+        let physical =
+            header_physical_pad_labels(linear.pinout, linear.positions_per_row, linear.rows);
         let mut map = linear.pin_pad_map.clone();
-        map.set_pin_pad("1", &labels[1]);
-        map.set_pin_pad("2", &labels[0]);
+        swap_pin_pad_on_strip(&mut map, "1", &physical[1]);
+        swap_pin_pad_on_strip(&mut map, "2", &physical[0]);
         let mut swapped = rated;
         swapped.pin_pad_map = Some(map);
         let custom = generate_header(&swapped)?;
