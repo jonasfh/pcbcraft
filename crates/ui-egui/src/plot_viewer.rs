@@ -15,6 +15,7 @@ use crate::a11y::Named;
 use egui::{Color32, Pos2, Rect, Stroke, Vec2};
 use pcbcraft_geom::Point;
 use pcbcraft_io::{PlotPackage, distance_mm, layer_bounds, load_plot_folder};
+use pcbcraft_text::Catalog;
 
 /// Camera for the plot canvas: a world centre in millimetres and a zoom.
 ///
@@ -150,6 +151,7 @@ pub fn ui(
     state: &mut State,
     ui: &mut egui::Ui,
     theme: Theme,
+    catalog: &Catalog,
     message: &mut String,
     make_dir: &str,
 ) {
@@ -197,10 +199,14 @@ pub fn ui(
                                 .iter()
                                 .find_map(|l| l.hints.first().map(|h| h.message.clone()))
                         });
-                    *message = format!(
-                        "Loaded {} layer file(s) from {}",
-                        pkg.layers.len(),
-                        state.folder_path.trim()
+                    let count = pkg.layers.len() as u64;
+                    let count_s = count.to_string();
+                    let suffix =
+                        pcbcraft_text::plural_category(catalog.number_tag(), count).suffix();
+                    let key = format!("manufacture.plot_viewer.loaded.{suffix}");
+                    *message = catalog.format(
+                        &key,
+                        &[("count", &count_s), ("folder", state.folder_path.trim())],
                     );
                     state.package = Some(pkg);
                 }
@@ -331,9 +337,19 @@ pub fn ui(
             )
             .on_hover_text("Excellon tool table: diameter and hit counts.");
             for tool in &package.drill_tools {
-                ui.label(format!(
-                    "T{} · {:.3} mm · {} hit(s)",
-                    tool.number, tool.diameter_mm, tool.hit_count
+                let count = tool.hit_count as u64;
+                let count_s = count.to_string();
+                let diameter = format!("{:.3}", tool.diameter_mm);
+                let tool_s = tool.number.to_string();
+                let suffix = pcbcraft_text::plural_category(catalog.number_tag(), count).suffix();
+                let key = format!("manufacture.plot_viewer.drill_tool.{suffix}");
+                ui.label(catalog.format(
+                    &key,
+                    &[
+                        ("tool", &tool_s),
+                        ("diameter", &diameter),
+                        ("count", &count_s),
+                    ],
                 ));
             }
         });
