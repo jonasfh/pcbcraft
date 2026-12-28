@@ -1448,11 +1448,9 @@ impl App {
         for entry in &entries[first..last] {
             match entry {
                 Entry::Part(card) => self.dock_card(ui, card),
-                Entry::Series(_) | Entry::Generator(_) | Entry::BuiltinPart(_) => {
-                    self.dock_form_card(ui, entry)
-                }
                 Entry::Series(_)
                 | Entry::Generator(_)
+                | Entry::BuiltinPart(_)
                 | Entry::LedTvsGenerator(_)
                 | Entry::ResistorNetworkGenerator
                 | Entry::BridgeGenerator => self.dock_form_card(ui, entry),

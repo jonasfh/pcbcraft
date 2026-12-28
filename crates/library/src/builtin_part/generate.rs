@@ -9,7 +9,7 @@
 //! - crates/library/src/builtin_part/land.rs
 use crate::builtin_part::land::footprint_for_package;
 use crate::builtin_part::parse::{PackagePin, PackageVariant, PartFile};
-use crate::{FootprintDefinition, Graphic, SymbolDefinition, SymbolPin, UnitGraphic};
+use crate::{FootprintDefinition, Graphic, PinKind, SymbolDefinition, SymbolPin, UnitGraphic};
 use pcbcraft_geom::Point;
 
 /// Generated symbol, footprint and catalog fields for one package choice.
@@ -77,11 +77,7 @@ fn symbol_for_package(
         reference: "U".into(),
         value: file.part.mpn.clone(),
         description,
-        keywords: if file.part.keywords.is_empty() {
-            file.part.mpn.clone()
-        } else {
-            format!("{} {}", file.part.keywords, file.part.mpn)
-        },
+        keywords: symbol_keywords(file),
         footprint: footprint.name.clone(),
         set: String::new(),
         pins,
@@ -105,6 +101,24 @@ fn symbol_for_package(
     Ok(symbol)
 }
 
+/// The keywords a placed symbol carries, ending with its kind.
+///
+/// # Rules
+/// - A project card takes its dock kind from these words, so the part file's kind is written out.
+fn symbol_keywords(file: &PartFile) -> String {
+    let kind = match file.part.dock_category.as_str() {
+        "ic_mcu" => "microcontroller",
+        "ic_regulator" => "regulator",
+        _ => "",
+    };
+    [file.part.keywords.as_str(), file.part.mpn.as_str(), kind]
+        .iter()
+        .filter(|word| !word.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn symbol_pin(row: &PackagePin, x: f64, y: f64, angle: f64) -> SymbolPin {
     SymbolPin {
         number: row.number.clone(),
@@ -112,10 +126,31 @@ fn symbol_pin(row: &PackagePin, x: f64, y: f64, angle: f64) -> SymbolPin {
         position: Point::new(x, y),
         angle,
         length: 2.54,
-        electrical_type: row.kind.as_str().into(),
+        electrical_type: electrical_type(row.kind).into(),
         unit: 1,
         body_style: 1,
         graphical_style: "line".into(),
         visible: true,
+    }
+}
+
+/// The pin type name a placed schematic accepts for a part file pin kind.
+///
+/// # Rules
+/// - A schematic has no analog, mechanical or thermal type, so those pins are passive.
+/// - An open drain output is checked like an open collector.
+fn electrical_type(kind: PinKind) -> &'static str {
+    match kind {
+        PinKind::NoConnect => "no_connect",
+        PinKind::OpenDrain => "open_collector",
+        PinKind::Analog | PinKind::Mechanical | PinKind::Thermal => "passive",
+        PinKind::PowerIn
+        | PinKind::PowerOut
+        | PinKind::Input
+        | PinKind::Output
+        | PinKind::Bidirectional
+        | PinKind::OpenCollector
+        | PinKind::TriState
+        | PinKind::Passive => kind.as_str(),
     }
 }
