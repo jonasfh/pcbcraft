@@ -186,6 +186,164 @@ fn circle_ring(center: Point, radius: f64) -> Vec<Point> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pcbcraft_doc::{Footprint, Net, Pad, Project};
+    use pcbcraft_library::{Drill, FootprintPad};
+    fn smd_rect_pad(number: &str, size_mm: f64, offset: Point) -> Pad {
+        Pad {
+            number: number.into(),
+            offset,
+            diameter: size_mm,
+            net: Some(1),
+            castellated: None,
+            geometry: Some(FootprintPad {
+                number: number.into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: offset,
+                rotation: 0.0,
+                size: Point::new(size_mm, size_mm),
+                layers: vec!["F.Cu".into(), "F.Paste".into()],
+                drill: None,
+                roundrect_ratio: None,
+                chamfer: None,
+                polygon: vec![],
+                raw_source: String::new(),
+            }),
+        }
+    }
+
+    fn thru_pad(number: &str, offset: Point) -> Pad {
+        Pad {
+            number: number.into(),
+            offset,
+            diameter: 1.0,
+            net: Some(1),
+            castellated: None,
+            geometry: Some(FootprintPad {
+                number: number.into(),
+                pad_type: "thru_hole".into(),
+                shape: "circle".into(),
+                position: offset,
+                rotation: 0.0,
+                size: Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into(), "B.Cu".into()],
+                drill: Some(Drill {
+                    size: Point::new(0.8, 0.8),
+                    offset: Point::default(),
+                }),
+                roundrect_ratio: None,
+                chamfer: None,
+                polygon: vec![],
+                raw_source: String::new(),
+            }),
+        }
+    }
+
+    fn stencil_fixture_project() -> Project {
+        let mut project = Project {
+            name: "stencil-fixture".into(),
+            ..Project::default()
+        };
+        project.board.width = 20.0;
+        project.board.height = 15.0;
+        project.board.footprints = vec![Footprint {
+            id: 3,
+            component: 2,
+            position: Point::new(5.0, 7.5),
+            rotation: 0.0,
+            locked: None,
+            side: None,
+            pads: vec![
+                smd_rect_pad("1", 1.0, Point::new(-2.0, 0.0)),
+                smd_rect_pad("2", 1.0, Point::new(2.0, 0.0)),
+                thru_pad("3", Point::new(0.0, 3.0)),
+            ],
+            preserved: Default::default(),
+        }];
+        project.components = vec![pcbcraft_doc::Component {
+            id: 2,
+            reference: "U1".into(),
+            value: "part".into(),
+            pins: vec![],
+            units: vec![],
+            library_symbol: None,
+            library_footprint: None,
+            fields: vec![],
+            sheet: 0,
+            ..Default::default()
+        }];
+        project.nets = vec![Net {
+            id: 1,
+            name: "N".into(),
+            private: false,
+            target_length: None,
+            length_tolerance: None,
+            current: Default::default(),
+            impedance_target: Default::default(),
+            impedance_tolerance_pct: Default::default(),
+            instance: Default::default(),
+            insulation: Default::default(),
+            line_structure: Default::default(),
+            reference_layers: Default::default(),
+            return_path_rule: Default::default(),
+            temperature_rise: Default::default(),
+            working_voltage: Default::default(),
+            max_length: Default::default(),
+        }];
+        crate::test_support::embed_pad_geometry(&mut project);
+        project
+    }
+
+    #[test]
+    fn stencil_plot_svg_one_path_per_smd_pad_not_thru_hole() -> Result<(), String> {
+        let project = stencil_fixture_project();
+        project.validate()?;
+        let options = StencilPlotOptions {
+            side: Layer::Front,
+            reduction_pct: 10.0,
+            frame_margin_mm: 2.0,
+            alignment_holes: true,
+        };
+        let svg = stencil_plot_svg(&project, &options)?;
+        let apertures = svg
+            .split("<g id=\"apertures\">")
+            .nth(1)
+            .and_then(|chunk| chunk.split("</g>").next())
+            .ok_or("apertures group missing")?;
+        let pad_paths = apertures.matches("<path ").count();
+        assert_eq!(pad_paths, 2, "only surface pads become apertures");
+        for chunk in apertures.split("<path ").skip(1) {
+            assert!(
+                chunk.contains(" Z\""),
+                "every aperture path must close with Z"
+            );
+        }
+        assert!(
+            svg.contains("id=\"frame\"") && svg.contains("id=\"alignment-holes\""),
+            "stencil plot carries frame and alignment hole groups"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn stencil_ten_percent_reduction_shrinks_one_millimetre_pad() -> Result<(), String> {
+        let project = stencil_fixture_project();
+        let rings = stencil_aperture_rings(&project, Layer::Front, 10.0)?;
+        let ring = rings.first().ok_or("expected one aperture ring")?;
+        let mut min_x = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        for p in ring.iter().take(ring.len().saturating_sub(1)) {
+            min_x = min_x.min(p.x);
+            max_x = max_x.max(p.x);
+        }
+        let width = max_x - min_x;
+        assert!(
+            (width - 0.9).abs() < 0.02,
+            "10 percent reduction should leave a 0.9 mm wide opening, got {width}"
+        );
+        Ok(())
+    }
+
     #[test]
     fn laser_board_cut_dxf_offsets_outline_by_kerf() -> Result<(), String> {
         let mut project = Project::default();
