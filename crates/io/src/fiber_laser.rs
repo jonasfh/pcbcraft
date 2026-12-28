@@ -758,7 +758,7 @@ fn notes(
     let stock = if two_sided {
         "Put the stock on pins through the alignment holes and keep it there until the outline is cut."
     } else {
-        "Keep the stock fixed on the bed until drilling and the outline are done; this job has no alignment holes."
+        "Keep the stock fixed on the bed until drilling and the outline are done; alignment pins are not in this job."
     };
     let mut out = format!(
         "Laser job for {}\nMachine: {}\nBlank copper: {} oz. Settings proven on one copper weight do not carry over to another.\nIsolation width: {} mm, {}.\n\n{}\n\nOpen laser-job.lcproj. Each page is one setup; run the pages and their layers in order.\nThe DXF files carry the same geometry with one layer per operation.\nAll sizes are true size in millimetres. Bottom pages are mirrored: turn the board over left to right.\n{stock}\n",
@@ -1379,9 +1379,9 @@ mod tests {
             &FiberLaserOptions::default(),
         )?;
         let notes = file(&package, "laser-notes.txt")?;
-        if notes.contains("alignment holes") {
+        if notes.contains("pins through the alignment holes") {
             return Err(
-                "single-sided copper must not tell the operator to use alignment holes".into(),
+                "single-sided copper must not tell the operator to use alignment pins".into(),
             );
         }
         if package.steps.iter().any(|step| step == "align-holes") {
@@ -1401,10 +1401,12 @@ mod tests {
         let bottom_min = min_layer_x(bottom_copper, "isolation-cut")?;
         let half = machine.laser.field_x_mm.ok_or("no field")? / 2.0;
         const BOARD_CENTRE_X: f64 = 10.0;
-        // Front pad at board x = 5; back track starts at board x = 3 on a 20 mm wide board.
+        // Leftmost copper is the via at (3, 3) on both outer sides of the fixture board.
+        const LEFT_COPPER_X: f64 = 3.0 - 0.6 - 0.2;
         const EPS: f64 = 0.05;
-        let expect_top = half + (5.0 - BOARD_CENTRE_X);
-        let expect_bottom = half - (3.0 - BOARD_CENTRE_X);
+        let offset = LEFT_COPPER_X - BOARD_CENTRE_X;
+        let expect_top = half + offset;
+        let expect_bottom = half - offset;
         if (top_min - expect_top).abs() > EPS {
             return Err(format!(
                 "top isolation min x {top_min}, expected {expect_top}"
@@ -1413,7 +1415,7 @@ mod tests {
         if (bottom_min - expect_bottom).abs() > EPS {
             return Err(format!(
                 "bottom isolation min x {bottom_min}, expected mirrored {expect_bottom} (unmirrored would be {})",
-                half + (3.0 - BOARD_CENTRE_X)
+                half + offset
             ));
         }
         Ok(())

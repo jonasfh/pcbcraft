@@ -4909,7 +4909,7 @@ All sizes are true size in millimetres. Bottom pages are mirrored: turn the boar
 Put the stock on pins through the alignment holes and keep it there until the outline is cut.
 
 1. Alignment holes
-  align-holes: needs a test grid; power is 0 until you set it
+  align-holes: exported at power 0 until you run the test grid and enter values under Manufacture, Machines
 
 2. Top copper
   isolation-cut: needs a test grid; power is 0 until you set it
