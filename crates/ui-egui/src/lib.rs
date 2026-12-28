@@ -3207,12 +3207,19 @@ impl App {
 
     /// Switches the main tab, normalizes selection across schematic and board, resets the tool.
     ///
+    /// # Rules
+    /// - `Tab::Checks` opens the bottom sheet instead of changing `tab`.
     #[cfg(not(any(test, feature = "shots")))]
     fn change_tab(&mut self, tab: Tab) {
         self.change_tab_impl(tab);
     }
 
     fn change_tab_impl(&mut self, tab: Tab) {
+        if tab == Tab::Checks {
+            // Checks live in the bottom sheet, not on a page of their own.
+            self.open_sheet(bottom_sheet::SheetTab::Findings);
+            return;
+        }
         if tab != Tab::Pcb {
             self.key_cursor = None;
         }
