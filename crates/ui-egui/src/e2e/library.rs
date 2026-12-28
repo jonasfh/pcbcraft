@@ -8,6 +8,7 @@
 //! # Dependencies
 //! - crates/ui-egui/src/e2e/support.rs
 use super::super::*;
+use super::board::right_click;
 use super::support::*;
 use crate::authoring::Draft;
 use pcbcraft_library::Graphic;
@@ -2032,12 +2033,15 @@ fn a_newcomer_publishes_a_part_and_installs_it_from_a_registry_folder() -> Resul
 
 fn open_online_library(
     recorded: &str,
+    sample_design: bool,
 ) -> Result<(pcbcraft_mcp::SharedSession, App, egui::Context), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     app.refresh();
     app.region().left_tab = "library".to_owned();
-    app.tool_call("sample_design", json!({}));
+    if sample_design {
+        app.tool_call("sample_design", json!({}));
+    }
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_id(&ctx, &mut app, "button:Turn on Open library")?;
@@ -2051,37 +2055,15 @@ fn wait_online_worker(ctx: &egui::Context, app: &mut App) {
 
 const R_SMALL_CARD: &str = "button:R_Small, Open library \u{b7} CC-BY-SA #.#";
 
-/// Hover an open-library card and press Import, as a person does from the part browser.
+/// Import an open-library card from its right-click menu.
 fn import_open_library_card(
     ctx: &egui::Context,
     app: &mut App,
     card_gate_id: &str,
 ) -> Result<(), String> {
     let pos = control_center(ctx, app, card_gate_id)?;
-    frame(
-        ctx,
-        app,
-        vec![egui::Event::PointerMoved(pos)],
-        egui::Modifiers::NONE,
-    );
-    for _ in 0..4 {
-        frame(
-            ctx,
-            app,
-            vec![egui::Event::PointerMoved(pos)],
-            egui::Modifiers::NONE,
-        );
-    }
-    let import = super::support::control_center_holding_pointer(
-        ctx,
-        app,
-        "button:Import",
-        pos,
-        0.0,
-        super::support::PROPERTIES_LEFT,
-    )?;
-    super::support::tap_at(ctx, app, import)?;
-    Ok(())
+    right_click(ctx, app, pos);
+    authoring::tests::tap(ctx, app, "Import")
 }
 
 fn search_open_library(ctx: &egui::Context, app: &mut App, query: &str) -> Result<(), String> {
@@ -2096,13 +2078,13 @@ fn search_open_library(ctx: &egui::Context, app: &mut App, query: &str) -> Resul
 
 #[test]
 fn a_newcomer_finds_a_resistor_online_and_places_it_on_the_layout() -> Result<(), String> {
-    let (shared, mut app, ctx) = open_online_library("layout-resistor")?;
+    let (shared, mut app, ctx) = open_online_library("layout-resistor", true)?;
     let none = egui::Modifiers::NONE;
+    search_open_library(&ctx, &mut app, "resistor")?;
     app.change_tab(Tab::Pcb);
     app.region().left_tab = "library".to_owned();
-    // Layout uses the Footprints scope by default; Both keeps the R_Small symbol card visible.
+    frame(&ctx, &mut app, vec![], none);
     app.dock.view = library_dock::ViewKind::Both;
-    search_open_library(&ctx, &mut app, "resistor")?;
     frame(&ctx, &mut app, vec![], none);
     assert!(
         waits_for_text(&ctx, &mut app, "R_Small")?,
@@ -2141,7 +2123,7 @@ fn a_newcomer_finds_a_resistor_online_and_places_it_on_the_layout() -> Result<()
 
 #[test]
 fn a_newcomer_imports_a_part_and_sees_where_its_licence_is_recorded() -> Result<(), String> {
-    let (shared, mut app, ctx) = open_online_library("import-licence")?;
+    let (shared, mut app, ctx) = open_online_library("import-licence", false)?;
     search_open_library(&ctx, &mut app, "resistor")?;
     assert!(
         waits_for_text(&ctx, &mut app, "R_Small")?,
@@ -2194,7 +2176,7 @@ fn a_newcomer_imports_a_part_and_sees_where_its_licence_is_recorded() -> Result<
 
 #[test]
 fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> {
-    let (shared, mut app, ctx) = open_online_library("offline-import")?;
+    let (shared, mut app, ctx) = open_online_library("offline-import", false)?;
     search_open_library(&ctx, &mut app, "resistor")?;
     assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
     import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
@@ -2249,7 +2231,7 @@ fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> 
 
 #[test]
 fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
-    let (shared, mut app, ctx) = open_online_library("keep-both")?;
+    let (shared, mut app, ctx) = open_online_library("keep-both", false)?;
     let mut other = authoring::new_symbol();
     other.name = "R".into();
     other.pins = vec![];
@@ -2313,7 +2295,7 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
 
 #[test]
 fn a_newcomer_replaces_a_part_when_importing_over_a_taken_name() -> Result<(), String> {
-    let (shared, mut app, ctx) = open_online_library("replace-clash")?;
+    let (shared, mut app, ctx) = open_online_library("replace-clash", false)?;
     let mut other = authoring::new_symbol();
     other.name = "R".into();
     other.description = "placeholder".into();
@@ -2343,7 +2325,7 @@ fn a_newcomer_replaces_a_part_when_importing_over_a_taken_name() -> Result<(), S
 
 #[test]
 fn a_newcomer_sees_footprint_clash_copy_when_a_footprint_name_is_taken() -> Result<(), String> {
-    let (shared, mut app, ctx) = open_online_library("footprint-clash")?;
+    let (shared, mut app, ctx) = open_online_library("footprint-clash", false)?;
     search_open_library(&ctx, &mut app, "resistor")?;
     assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
     import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
@@ -2389,7 +2371,7 @@ fn a_newcomer_sees_footprint_clash_copy_when_a_footprint_name_is_taken() -> Resu
 
 #[test]
 fn a_newcomer_cancels_import_when_a_part_name_is_taken() -> Result<(), String> {
-    let (shared, mut app, ctx) = open_online_library("cancel-clash")?;
+    let (shared, mut app, ctx) = open_online_library("cancel-clash", false)?;
     let mut other = authoring::new_symbol();
     other.name = "R".into();
     other.description = "stays".into();
