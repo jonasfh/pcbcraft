@@ -32,6 +32,16 @@ h1#_top::before {
   overflow-wrap: anywhere;
   overflow-x: visible;
 }
+/* Long table cells: wrap so Starlight's table scroll region does not fail axe. */
+.sl-markdown-content :is(th, td),
+.sl-markdown-content :is(th, td) code {
+  overflow-wrap: anywhere;
+}
+.sl-markdown-content table {
+  display: table;
+  overflow-x: visible;
+  width: 100%;
+}
 :focus-visible {
   outline: 3px solid var(--pc-gold);
   outline-offset: 2px;
