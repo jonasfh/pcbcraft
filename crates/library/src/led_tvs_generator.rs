@@ -667,6 +667,9 @@ mod tests {
             if has_pin1_silk_dot(&two.footprint) {
                 return Err(format!("{package} two way TVS still has a pin 1 dot"));
             }
+            if cathode_silk_bar_x(&two.footprint).is_some() {
+                return Err(format!("{package} two way TVS must not draw a cathode bar"));
+            }
         }
         Ok(())
     }
@@ -705,7 +708,9 @@ mod tests {
 
     #[test]
     fn each_tvs_package_uses_its_named_land_pattern() -> Result<(), String> {
-        // Nominal lands from package outline drawings (millimetres, pad centres on the x axis).
+        // Millimetres: pad centre half-pitch, pad length, pad width. SOD-323 matches the
+        // showcase nominal `SOD-323_N` footprint. SOD-123 uses a 2.7 mm body with 3.2 mm
+        // terminal span; SMA uses its nominal tab land spacing.
         const EXPECTED: [(&str, f64, f64, f64); 3] = [
             ("SOD-323", 1.05, 0.8, 0.7),
             ("SOD-123", 1.6, 1.1, 0.9),
