@@ -25,11 +25,19 @@ fn settle(ctx: &egui::Context, app: &mut App) {
     }
 }
 
-fn open_npn(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
+fn open_bipolar_card(
+    ctx: &egui::Context,
+    app: &mut App,
+    polarity: BipolarPolarity,
+) -> Result<(), String> {
     let chip = format!("button:{}", super::audit::fold_label(IC_CHIP));
     tap_id(ctx, app, &chip)?;
     settle(ctx, app);
-    tap_id(ctx, app, "button:NPN transistor generator")?;
+    let row = match polarity {
+        BipolarPolarity::Npn => "NPN transistor generator",
+        BipolarPolarity::Pnp => "PNP transistor generator",
+    };
+    tap_id(ctx, app, &format!("button:{row}"))?;
     settle(ctx, app);
     Ok(())
 }
@@ -38,7 +46,7 @@ fn open_npn(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
 fn a_newcomer_makes_an_npn_transistor_from_its_card_and_places_it_on_the_schematic()
 -> Result<(), String> {
     let (ctx, mut app) = dock();
-    open_npn(&ctx, &mut app)?;
+    open_bipolar_card(&ctx, &mut app, BipolarPolarity::Npn)?;
     let ratings = BipolarRatings {
         vceo_v: 40.0,
         ic_a: 0.2,
@@ -62,6 +70,44 @@ fn a_newcomer_makes_an_npn_transistor_from_its_card_and_places_it_on_the_schemat
     let placed = app.project.components.last().ok_or("a part was placed")?;
     assert!(
         placed.value.contains("NPN"),
+        "value shows polarity: {}",
+        placed.value
+    );
+    assert!(
+        placed.library_footprint.is_some(),
+        "the part carries a footprint for layout"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_makes_a_pnp_transistor_from_its_card_and_places_it_on_the_schematic()
+-> Result<(), String> {
+    let (ctx, mut app) = dock();
+    open_bipolar_card(&ctx, &mut app, BipolarPolarity::Pnp)?;
+    let ratings = BipolarRatings {
+        vceo_v: 40.0,
+        ic_a: 0.2,
+        gain: 100.0,
+    };
+    let pinout = bjt_pinouts_for_package(BipolarPackage::Sot23)[0];
+    let made = generate_bipolar(
+        BipolarPolarity::Pnp,
+        BipolarPackage::Sot23,
+        pinout,
+        &ratings,
+    )?;
+    assert!(
+        paints_text(&ctx, &mut app, &format!("Makes {},", made.catalog_name))?,
+        "the form shows the generic name it makes"
+    );
+    let before = app.project.components.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(app.project.components.len(), before + 1, "{}", app.message);
+    let placed = app.project.components.last().ok_or("a part was placed")?;
+    assert!(
+        placed.value.contains("PNP"),
         "value shows polarity: {}",
         placed.value
     );
