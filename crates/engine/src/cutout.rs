@@ -12,7 +12,8 @@
 //! - crates/engine/src/outline/shapes.rs
 
 use super::*;
-use pcbcraft_doc::{Cutout, CutoutShape, MAX_CUTOUT_POINTS};
+use pcbcraft_doc::{Cutout, CutoutShape, MAX_CUTOUT_POINTS, refine_outline_arcs};
+use pcbcraft_geom::arc_through;
 
 /// Largest radius a round cut-out may be given, in millimetres.
 const MAX_RADIUS: f64 = 1000.0;
@@ -290,16 +291,19 @@ fn join(mut edges: Vec<Edge>) -> Result<CutoutShape, Error> {
             e.from.distance(end) <= JOIN_TOLERANCE || e.to.distance(end) <= JOIN_TOLERANCE
         });
         let edge = edges.remove(found.ok_or_else(open)?);
+        let forward = edge.from.distance(end) <= JOIN_TOLERANCE;
+        let next = if forward { edge.to } else { edge.from };
         points.push(end);
-        arcs.push(edge.mid);
-        end = if edge.from.distance(end) <= JOIN_TOLERANCE {
-            edge.to
-        } else {
-            edge.from
-        };
+        let mid = edge.mid.filter(|m| arc_through(end, *m, next).is_some());
+        arcs.push(mid);
+        end = next;
     }
     if end.distance(first.from) > JOIN_TOLERANCE {
         return Err(open());
+    }
+    let (points, arcs) = refine_outline_arcs(points, arcs);
+    if points.len() > MAX_CUTOUT_POINTS {
+        return Err(bad("the cutout shape has too many corners"));
     }
     Ok(path(points, arcs))
 }
@@ -718,6 +722,39 @@ mod tests {
             "a nudge that crosses the board edge"
         );
         assert_eq!(find(&s.project, id)?, before);
+        Ok(())
+    }
+
+    #[test]
+    fn a_closed_loop_with_a_reversed_arc_still_joins_correctly() -> Result<(), Error> {
+        let mut s = board()?;
+        let draw = |s: &mut Session, shape: &str, points: Value| -> Result<Id, Error> {
+            s.execute(
+                "graphic.add",
+                json!({"layer":"board","shape":shape,"points":points,"width":0.15,"sublayer":"F.SilkS"}),
+                None,
+            )?;
+            s.project
+                .graphics
+                .last()
+                .map(|g| g.id)
+                .ok_or_else(|| bad("graphic missing"))
+        };
+        let line = draw(
+            &mut s,
+            "line",
+            json!([{"x":20.0,"y":10.0},{"x":30.0,"y":10.0}]),
+        )?;
+        let arc = draw(
+            &mut s,
+            "arc",
+            json!([{"x":20.0,"y":10.0},{"x":25.0,"y":18.0},{"x":30.0,"y":10.0}]),
+        )?;
+        let out = s.execute("board.cutout.from_shape", json!({"ids":[line, arc]}), None)?;
+        let cut = find(&s.project, id_of(&out)?)?;
+        cut.check(s.project.board.width, s.project.board.height)
+            .map_err(Error::Invalid)?;
+        assert!(cut.contains(Point::new(25.0, 14.0)));
         Ok(())
     }
 }

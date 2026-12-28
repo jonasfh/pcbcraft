@@ -744,20 +744,36 @@ fn find_path_picks_a_legal_route_or_reports_a_specific_failure() -> Result<(), S
     Ok(())
 }
 
-#[test]
-fn an_l_shaped_board_cutout_blocks_copper_through_its_leg() -> Result<(), String> {
-    let cut = Cutout::path(
-        1,
+fn l_shaped_cutout() -> Cutout {
+    let p = Point::new;
+    Cutout::path(
+        9,
         vec![
-            Point::new(10.0, 10.0),
-            Point::new(20.0, 10.0),
-            Point::new(20.0, 15.0),
-            Point::new(15.0, 15.0),
-            Point::new(15.0, 20.0),
-            Point::new(10.0, 20.0),
+            p(10.0, 10.0),
+            p(20.0, 10.0),
+            p(20.0, 14.0),
+            p(14.0, 14.0),
+            p(14.0, 20.0),
+            p(10.0, 20.0),
         ],
         vec![],
+    )
+}
+
+#[test]
+fn a_concave_cutout_blocks_the_opening_interior() -> Result<(), String> {
+    let hulls = cutout_hulls(&l_shaped_cutout(), 0.125);
+    let interior = Point::new(11.5, 11.5);
+    assert!(
+        hulls.iter().any(|h| strictly_inside(h, interior, 0.0)),
+        "routing must treat the inside of an L-shaped opening as blocked"
     );
+    Ok(())
+}
+
+#[test]
+fn an_l_shaped_board_cutout_blocks_copper_through_its_leg() -> Result<(), String> {
+    let cut = l_shaped_cutout();
     let keep = 0.2;
     let hulls = cutout_hulls(&cut, keep);
     let inside_hole = Point::new(11.0, 17.0);
@@ -770,5 +786,29 @@ fn an_l_shaped_board_cutout_blocks_copper_through_its_leg() -> Result<(), String
         !hulls.iter().any(|h| strictly_inside(h, copper_pocket, 0.0)),
         "copper in the notch beside the L must stay routable"
     );
+    Ok(())
+}
+
+#[test]
+fn octilinear_routing_keeps_clear_of_an_l_shaped_cutout() -> Result<(), Error> {
+    let mut f = fixture(40.0, 30.0, &[(0, 5.0, 12.0, 1.0), (0, 35.0, 12.0, 1.0)])?;
+    f.s.project.board.cutouts.push(l_shaped_cutout());
+    f.s.project.validate().map_err(Error::Invalid)?;
+    let cut = l_shaped_cutout();
+    let r = f.route(0, 1, "octilinear")?;
+    let tracks = f.tracks(&ids(&r));
+    only_legal_angles(&tracks);
+    for t in &tracks {
+        assert!(
+            !cut.contains(t.start),
+            "track must not start inside the cutout"
+        );
+        assert!(!cut.contains(t.end), "track must not end inside the cutout");
+        assert!(
+            cut.segment_gap(t.start, t.end) > 1e-6,
+            "track must not pass through the L-shaped opening"
+        );
+    }
+    assert!(f.errors().is_empty(), "{:?}", f.errors());
     Ok(())
 }

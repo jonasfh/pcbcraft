@@ -292,6 +292,20 @@ mod tests {
     }
 
     #[test]
+    fn a_line_and_arc_loop_passes_check_after_refine() -> Result<(), String> {
+        use crate::refine_outline_arcs;
+        let p = Point::new;
+        let (points, arcs) = refine_outline_arcs(
+            vec![p(20.0, 10.0), p(30.0, 10.0)],
+            vec![None, Some(p(25.0, 18.0))],
+        );
+        let cut = Cutout::path(1, points, arcs);
+        cut.check(50.0, 30.0)?;
+        assert!(cut.contains(Point::new(25.0, 14.0)));
+        Ok(())
+    }
+
+    #[test]
     fn a_crossing_or_overhanging_shape_is_refused() {
         let p = Point::new;
         let bow = Cutout::path(
