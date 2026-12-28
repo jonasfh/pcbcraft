@@ -94,6 +94,18 @@ fn companion_stub_has_parametric_features_only(bytes: &[u8]) -> Result<bool, Str
     if !is_companion_interop_stub(bytes) {
         return Ok(false);
     }
+    if bytes.starts_with(b"PK\x03\x04") {
+        let design = crate::solidcraft_format::read_solidcraft(bytes).map_err(|_| {
+            "This companion project has CAD features but no display geometry yet. \
+             Save display geometry from the CAD app, then reimport."
+                .to_string()
+        })?;
+        return Ok(!design.features.is_empty()
+            && !design
+                .features
+                .iter()
+                .any(companion_feature_has_display_geometry));
+    }
     let value: Value = serde_json::from_slice(bytes)
         .map_err(|_| "The companion project file is not valid JSON.".to_string())?;
     let Some(features) = value.get("features").and_then(Value::as_array) else {
@@ -622,10 +634,10 @@ pub fn write_footprint_body(
                 let old_step_hash = content_sha256_hex(&old_step);
                 let step_edited_in_cad = match stub.export_step_sha256.as_deref() {
                     Some(export_baseline) => old_step_hash != export_baseline,
-                    None => match stub.step_sha256.as_deref() {
-                        Some(baseline) => old_step_hash != baseline,
-                        None => old_step_hash != new_step_hash,
-                    },
+                    None => stub
+                        .step_sha256
+                        .as_deref()
+                        .is_some_and(|baseline| old_step_hash != baseline),
                 };
                 if step_edited_in_cad {
                     return Err(
@@ -756,6 +768,11 @@ pub fn restamp_companion_integrity(
         meta.insert(
             "export_step_sha256".into(),
             Value::String(baseline.to_string()),
+        );
+    } else {
+        meta.insert(
+            "export_step_sha256".into(),
+            Value::String(step_hash.clone()),
         );
     }
     meta.remove("content_sha256");
@@ -1589,6 +1606,8 @@ mod tests {
         });
         let bytes = serde_json::to_vec_pretty(&doc).map_err(|e| e.to_string())?;
         std::fs::write(&project_path, &bytes).map_err(|e| e.to_string())?;
+        let path = project_path.to_str().ok_or("path")?;
+        restamp_companion_integrity(path, None)?;
         let mut step = std::fs::read(&step_path).map_err(|e| e.to_string())?;
         step.push(b'\n');
         std::fs::write(&step_path, &step).map_err(|e| e.to_string())?;
@@ -1596,11 +1615,81 @@ mod tests {
             Err(message) => {
                 assert!(
                     message.contains("edited STEP sidecar"),
-                    "main exporter stub without STEP hashes still guards edits: {message}"
+                    "stamped STEP baseline still guards CAD sidecar edits: {message}"
                 );
             }
-            Ok(_) => return Err("expected STEP guard on main exporter stub".into()),
+            Ok(_) => return Err("expected STEP guard after a CAD sidecar edit".into()),
         }
+        Ok(())
+    }
+
+    #[test]
+    fn main_exporter_stub_without_hashes_replaces_after_footprint_geometry_changes() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let mut def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let base_name = "pkg";
+        let body_id = "body-1";
+        let step_text = crate::step_footprint_package(&def, 1.0).map_err(|e| e.to_string())?;
+        let step_path = dir.path().join(format!("{base_name}.step"));
+        let project_path = dir.path().join(format!("{base_name}.solidcraft"));
+        std::fs::write(&step_path, step_text.as_bytes()).map_err(|e| e.to_string())?;
+        let meta = json!({
+            "schema": COMPANION_SCHEMA,
+            "kind": "footprint_body",
+            "frame": "footprint_pad_plane",
+            "body_id": body_id,
+            "step_sidecar": format!("{base_name}.step"),
+            "cad_part": base_name,
+        });
+        let hash = content_sha256_hex(
+            serde_json::to_vec(&json!({
+                "format": COMPANION_FORMAT,
+                "units": "mm",
+                "metadata": { COMPANION_METADATA_KEY: meta.clone() },
+            }))
+            .map_err(|e| e.to_string())?
+            .as_slice(),
+        );
+        let doc = json!({
+            "format": COMPANION_FORMAT,
+            "units": "mm",
+            "metadata": {
+                COMPANION_METADATA_KEY: {
+                    "schema": COMPANION_SCHEMA,
+                    "kind": "footprint_body",
+                    "frame": "footprint_pad_plane",
+                    "body_id": body_id,
+                    "step_sidecar": format!("{base_name}.step"),
+                    "cad_part": base_name,
+                    "content_sha256": hash,
+                },
+            },
+        });
+        let bytes = serde_json::to_vec_pretty(&doc).map_err(|e| e.to_string())?;
+        std::fs::write(&project_path, &bytes).map_err(|e| e.to_string())?;
+        def.pads[0].position.x = 0.5;
+        def.validate().map_err(|e| e.to_string())?;
+        let step_before = std::fs::read(&step_path).map_err(|e| e.to_string())?;
+        write_footprint_body(&def, dir.path(), base_name, body_id, 1.0)?;
+        let step_after = std::fs::read(&step_path).map_err(|e| e.to_string())?;
+        assert_ne!(
+            step_before, step_after,
+            "legacy main-exporter stubs still refresh STEP when pads move"
+        );
         Ok(())
     }
 

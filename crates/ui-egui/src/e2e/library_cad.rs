@@ -120,6 +120,54 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
         paints_text(&ctx, &mut app, "Open in the CAD app")?,
         "companion actions stay available after reimport"
     );
+    let launcher = std::env::var("PCBCRAFT_COMPANION_CAD").unwrap_or_default();
+    std::env::set_var("PCBCRAFT_COMPANION_CAD", "/bin/true");
+    tap_named_holding(
+        &ctx,
+        &mut app,
+        "Button Open in the CAD app",
+        egui::Modifiers::NONE,
+    )?;
+    app.refresh();
+    if launcher.is_empty() {
+        std::env::remove_var("PCBCRAFT_COMPANION_CAD");
+    } else {
+        std::env::set_var("PCBCRAFT_COMPANION_CAD", &launcher);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_companion_cad_actions_on_the_footprint_placement_panel() -> Result<(), String> {
+    let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let (_shared, mut app, ctx) = crate::authoring::tests::editor("footprint-editor")?;
+    app.path = tmp
+        .path()
+        .join(format!(
+            "pcbcraft-e2e-fp-panel-{}.pcbcraft",
+            std::process::id()
+        ))
+        .to_string_lossy()
+        .into_owned();
+    crate::authoring::tests::tap(&ctx, &mut app, "Save footprint to project library")?;
+    tap_named_holding(
+        &ctx,
+        &mut app,
+        "Button Replace with part",
+        egui::Modifiers::NONE,
+    )?;
+    app.refresh();
+    for _ in 0..5 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        paints_text(&ctx, &mut app, "Open in the CAD app")?,
+        "the footprint placement panel offers Open in the CAD app after export"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Reimport")?,
+        "the footprint placement panel offers Reimport after export"
+    );
     Ok(())
 }
 

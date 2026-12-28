@@ -1619,20 +1619,7 @@ pub(super) fn run(
             })?;
             let interop_stub = pcbcraft_io::is_companion_interop_stub(&bytes);
             let loaded = if interop_stub {
-                let def = p
-                    .library
-                    .footprints
-                    .iter()
-                    .find(|s| s.name == a.name)
-                    .ok_or_else(missing)?;
-                let step_text = pcbcraft_io::step_footprint_package(
-                    &def,
-                    pcbcraft_io::part_bodies::DEFAULT_BODY_HEIGHT_MM,
-                )
-                .map_err(Error::Invalid)?;
-                let baseline = pcbcraft_io::content_sha256_hex(step_text.as_bytes());
-                pcbcraft_io::restamp_companion_integrity(&path, Some(&baseline))
-                    .map_err(Error::Invalid)?;
+                pcbcraft_io::restamp_companion_integrity(&path, None).map_err(Error::Invalid)?;
                 bytes = pcbcraft_io::read_companion_project_file(&path).map_err(|_| {
                     Error::Invalid("the companion project file could not be read".into())
                 })?;

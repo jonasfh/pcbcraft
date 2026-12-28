@@ -1178,3 +1178,65 @@ fn a_newcomer_reexporting_companion_keeps_alignment() -> Check {
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_opens_companion_project_through_the_engine_command() -> Check {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut session = pcbcraft_engine::Session::default();
+    let mut def = resistor_footprint();
+    def.name = "R_open".into();
+    def.validate().map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.upsert",
+            serde_json::json!({"definition": def}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let directory = dir.path().to_str().ok_or("dir")?;
+    let out = session
+        .execute(
+            "library.footprint.export_companion_cad",
+            serde_json::json!({
+                "name": "R_open",
+                "directory": directory,
+                "base_name": "R_open_pkg",
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let absolute = out
+        .pointer("/result/path")
+        .and_then(Value::as_str)
+        .ok_or("export path")?;
+    let design_path = dir.path().join("design.pcbcraft");
+    let design = design_path.to_str().ok_or("design path")?;
+    let relative = Path::new(absolute)
+        .strip_prefix(dir.path())
+        .map_err(|e| e.to_string())?
+        .to_str()
+        .ok_or("relative companion path")?
+        .to_owned();
+    let launcher = std::env::var("PCBCRAFT_COMPANION_CAD").unwrap_or_default();
+    std::env::set_var("PCBCRAFT_COMPANION_CAD", "/bin/true");
+    let opened = session.execute(
+        "library.companion.open_project",
+        serde_json::json!({"path": relative, "design_path": design}),
+        None,
+    );
+    if launcher.is_empty() {
+        std::env::remove_var("PCBCRAFT_COMPANION_CAD");
+    } else {
+        std::env::set_var("PCBCRAFT_COMPANION_CAD", &launcher);
+    }
+    let opened = opened.map_err(|e| e.to_string())?;
+    let resolved = opened
+        .pointer("/result/path")
+        .and_then(Value::as_str)
+        .ok_or("open result path")?;
+    assert_eq!(
+        resolved, absolute,
+        "open resolves a relative companion path against the saved design folder"
+    );
+    Ok(())
+}
