@@ -62,6 +62,10 @@ const FOOTER_ITEM_GAP: f32 = 8.0;
 /// When less than this width remains beside the buttons, the note moves above them.
 const FOOTER_NOTE_MIN_BESIDE: f32 = 64.0;
 
+/// Last footer `Rect` from [`show_with_extra`], for unit tests that assert layout.
+#[cfg(test)]
+static LAST_FOOTER_RECT: std::sync::Mutex<Option<egui::Rect>> = std::sync::Mutex::new(None);
+
 enum FooterNotePlacement {
     Beside { note_width: f32 },
     Above,
@@ -303,6 +307,10 @@ pub fn show_with_extra(
             // Footer: optional extra left; note left of or above the action buttons.
             let (footer, _) =
                 ui.allocate_exact_size(Vec2::new(dialog.width, footer_height), Sense::hover());
+            #[cfg(test)]
+            if let Ok(mut slot) = LAST_FOOTER_RECT.lock() {
+                *slot = Some(footer);
+            }
             ui.painter().hline(
                 footer.x_range(),
                 footer.min.y + 0.5,
@@ -856,6 +864,48 @@ mod tests {
         a.x1 > b.x0 && b.x1 > a.x0 && a.y1 > b.y0 && b.y1 > a.y0
     }
 
+    fn take_recorded_footer_rect() -> Result<egui::Rect, String> {
+        LAST_FOOTER_RECT
+            .lock()
+            .map_err(|_| "footer layout probe lock failed".to_string())?
+            .take()
+            .ok_or_else(|| "dialog footer rect was not recorded".to_string())
+    }
+
+    fn footer_content_bounds(
+        footer: &egui::Rect,
+        vertical_pad: f32,
+    ) -> (f64, f64, f64, f64) {
+        let pad = f64::from(vertical_pad);
+        (
+            f64::from(footer.min.x + FOOTER_HPAD),
+            f64::from(footer.max.x - FOOTER_HPAD),
+            f64::from(footer.min.y) + pad,
+            f64::from(footer.max.y) - pad,
+        )
+    }
+
+    fn bounds_must_fit_footer(
+        footer: &egui::Rect,
+        vertical_pad: f32,
+        name: &str,
+        bounds: egui::accesskit::Rect,
+    ) -> Result<(), String> {
+        let (inner_x0, inner_x1, inner_y0, inner_y1) =
+            footer_content_bounds(footer, vertical_pad);
+        if bounds.x0 < inner_x0 - 1.0 || bounds.x1 > inner_x1 + 1.0 {
+            return Err(format!(
+                "{name} spills past the footer horizontal padding ({bounds:?})"
+            ));
+        }
+        if bounds.y0 < inner_y0 - 1.0 || bounds.y1 > inner_y1 + 1.0 {
+            return Err(format!(
+                "{name} spills past the footer vertical padding ({bounds:?})"
+            ));
+        }
+        Ok(())
+    }
+
     /// The footer note must not paint over Done when the dialog is at its narrowest width.
     #[test]
     fn note_does_not_overlap_done_at_narrow_width() -> Result<(), String> {
@@ -880,7 +930,8 @@ mod tests {
             });
         });
         let inner_w = spec.width - 2.0 * FOOTER_HPAD;
-        let (_, footer_height, vertical_pad) = footer_plan(&ctx, &spec, extra, inner_w);
+        let (_, _footer_height, vertical_pad) = footer_plan(&ctx, &spec, extra, inner_w);
+        let footer = take_recorded_footer_rect()?;
         let done = accesskit_bounds(&out, "Done")?;
         let note = accesskit_bounds(&out, "Changes apply at once.")?;
         if rects_overlap(done, note) {
@@ -890,14 +941,9 @@ mod tests {
         if note.y1 > reset.y0 + 1.0 {
             return Err("The footer note spills into the button row at narrow width".into());
         }
-        let footer_bottom = done.y1.max(reset.y1);
-        if note.y1 > footer_bottom + 2.0 {
-            return Err("The footer note extends below the footer at narrow width".into());
-        }
-        let footer_top = footer_bottom - f64::from(footer_height);
-        if note.y0 < footer_top + f64::from(vertical_pad) - 1.0 {
-            return Err("The footer note sits against the divider without top padding".into());
-        }
+        bounds_must_fit_footer(&footer, vertical_pad, "Done", done)?;
+        bounds_must_fit_footer(&footer, vertical_pad, "Reset to defaults", reset)?;
+        bounds_must_fit_footer(&footer, vertical_pad, "note", note)?;
         Ok(())
     }
 
@@ -926,7 +972,8 @@ mod tests {
             });
         });
         let inner_w = spec.width - 2.0 * FOOTER_HPAD;
-        let (_, footer_height, vertical_pad) = footer_plan(&ctx, &spec, extra, inner_w);
+        let (_, _footer_height, vertical_pad) = footer_plan(&ctx, &spec, extra, inner_w);
+        let footer = take_recorded_footer_rect()?;
         let note_bounds = accesskit_bounds(&out, note)?;
         let done = accesskit_bounds(&out, "Done")?;
         let reset = accesskit_bounds(&out, "Reset to defaults")?;
@@ -936,16 +983,9 @@ mod tests {
         if note_bounds.y1 > reset.y0 + 1.0 {
             return Err("The German footer note spills into the button row".into());
         }
-        let footer_bottom = done.y1.max(reset.y1);
-        if note_bounds.y1 > footer_bottom + 2.0 {
-            return Err("The German footer note extends below the footer".into());
-        }
-        let footer_top = footer_bottom - f64::from(footer_height);
-        if note_bounds.y0 < footer_top + f64::from(vertical_pad) - 1.0 {
-            return Err(
-                "The German footer note sits against the divider without top padding".into(),
-            );
-        }
+        bounds_must_fit_footer(&footer, vertical_pad, "Done", done)?;
+        bounds_must_fit_footer(&footer, vertical_pad, "Reset to defaults", reset)?;
+        bounds_must_fit_footer(&footer, vertical_pad, "note", note_bounds)?;
         Ok(())
     }
 
@@ -972,32 +1012,15 @@ mod tests {
                 ui.label("Body");
             });
         });
-        const SCREEN_WIDTH: f32 = 800.0;
-        let dialog_left = (SCREEN_WIDTH - spec.width) * 0.5;
-        let inner_x0 = f64::from(dialog_left + FOOTER_HPAD);
-        let inner_x1 = f64::from(dialog_left + spec.width - FOOTER_HPAD);
         let inner_w = spec.width - 2.0 * FOOTER_HPAD;
-        let (_, footer_height, vertical_pad) = footer_plan(&ctx, &spec, None, inner_w);
+        let (_, _footer_height, vertical_pad) = footer_plan(&ctx, &spec, None, inner_w);
+        let footer = take_recorded_footer_rect()?;
         let save = accesskit_bounds(&out, "Save")?;
         let cancel = accesskit_bounds(&out, "Cancel")?;
         let note_bounds = accesskit_bounds(&out, note)?;
-        for (name, bounds) in [("Save", save), ("Cancel", cancel), ("note", note_bounds)] {
-            if bounds.x0 < inner_x0 || bounds.x1 > inner_x1 {
-                return Err(format!(
-                    "{name} spills past the dialog horizontal padding ({bounds:?})"
-                ));
-            }
-        }
-        let footer_bottom = save.y1.max(cancel.y1).max(note_bounds.y1);
-        let footer_top = footer_bottom - f64::from(footer_height);
-        let pad = f64::from(vertical_pad);
-        for (name, bounds) in [("Save", save), ("Cancel", cancel), ("note", note_bounds)] {
-            if bounds.y0 < footer_top + pad - 1.0 || bounds.y1 > footer_bottom - pad + 1.0 {
-                return Err(format!(
-                    "{name} spills past the footer vertical padding ({bounds:?})"
-                ));
-            }
-        }
+        bounds_must_fit_footer(&footer, vertical_pad, "Save", save)?;
+        bounds_must_fit_footer(&footer, vertical_pad, "Cancel", cancel)?;
+        bounds_must_fit_footer(&footer, vertical_pad, "note", note_bounds)?;
         if rects_overlap(save, note_bounds) {
             return Err("The footer note overlaps Save".into());
         }
