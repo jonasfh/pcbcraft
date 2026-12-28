@@ -77,7 +77,7 @@ enum FooterNotePlacement {
 /// Width in points for one footer button label.
 fn button_width(ctx: &Context, label: &str, with_icon: bool) -> f32 {
     let font = fonts::Role::Button.font();
-    let text_w = ctx.fonts(|f| {
+    let text_w = ctx.fonts_mut(|f| {
         f.layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER)
             .size()
             .x
@@ -116,7 +116,7 @@ fn wrapped_caption_size(ctx: &Context, text: &str, width: f32) -> Vec2 {
     let font = fonts::Role::Caption.font();
     let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, Color32::PLACEHOLDER, width);
     job.wrap.max_width = width;
-    ctx.fonts(|f| f.layout_job(job)).size()
+    ctx.fonts_mut(|f| f.layout_job(job)).size()
 }
 
 /// How the footer lays out its note and how tall the footer row must be.
