@@ -5326,6 +5326,7 @@ cutout.chamfered = Chanfreiné
 cutout.chamfered.tip = Rectangle à coins coupés : cliquez deux coins opposés.
 cutout.freehand = Forme libre
 cutout.freehand.tip = Cliquez chaque coin, puis le premier ou appuyez sur Entrée. Tirez ensuite un côté pour le courber.
+cutout.freehand.point_cap = Une découpe tient jusqu'à 64 sommets ; clique le premier point pour la fermer
 cutout.sides = Côtés
 cutout.sides.tip = Combien de côtés a le polygone.
 cutout.section = Découpe

@@ -161,7 +161,7 @@ impl App {
                 if closing && self.cutout_ui.points.len() >= 3 {
                     self.cutout_finish();
                 } else if self.cutout_ui.points.len() >= pcbcraft_doc::MAX_CUTOUT_POINTS {
-                    self.message = t!("board.canvas_click.an_outline_holds_up_to");
+                    self.message = t!("cutout.freehand.point_cap");
                 } else {
                     self.cutout_ui.points.push(at);
                 }

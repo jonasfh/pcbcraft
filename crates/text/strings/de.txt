@@ -5326,6 +5326,7 @@ cutout.chamfered = Gefast
 cutout.chamfered.tip = Rechteck mit schrägen Ecken: zwei gegenüberliegende Ecken anklicken.
 cutout.freehand = Freie Form
 cutout.freehand.tip = Jede Ecke anklicken, dann wieder die erste oder die Eingabetaste. Eine Seite danach ziehen, um sie zu biegen.
+cutout.freehand.point_cap = Eine Ausfräsung fasst bis zu 64 Ecken; klicke den ersten Punkt, um sie zu schließen
 cutout.sides = Seiten
 cutout.sides.tip = Wie viele Seiten das Vieleck hat.
 cutout.section = Ausfräsung

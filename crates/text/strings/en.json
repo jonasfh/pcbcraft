@@ -5299,6 +5299,7 @@
   "cutout.chamfered.tip": "A rectangle with cut corners: click two opposite corners.",
   "cutout.freehand": "Freehand",
   "cutout.freehand.tip": "Click each corner, then the first one again or press Enter. Drag a side afterwards to bend it.",
+  "cutout.freehand.point_cap": "A cut-out holds up to 64 corners; click the first point to close it",
   "cutout.sides": "Sides",
   "cutout.sides.tip": "How many sides the polygon has.",
   "cutout.section": "Cut-out",

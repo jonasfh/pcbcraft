@@ -5397,6 +5397,7 @@ cutout.chamfered = Achaflanado
 cutout.chamfered.tip = Rectángulo con esquinas cortadas: haz clic en dos esquinas opuestas.
 cutout.freehand = Forma libre
 cutout.freehand.tip = Haz clic en cada esquina y luego en la primera o pulsa Intro. Arrastra después un lado para curvarlo.
+cutout.freehand.point_cap = Un recorte admite hasta 64 esquinas; haga clic en el primer punto para cerrarlo
 cutout.sides = Lados
 cutout.sides.tip = Cuántos lados tiene el polígono.
 cutout.section = Recorte
