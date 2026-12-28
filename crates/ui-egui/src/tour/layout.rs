@@ -165,6 +165,17 @@ mod tests {
                     screen
                 );
             }
+            let full_screen = step_layout(screen, "none", None, "bottom");
+            assert!(
+                screen.contains_rect(full_screen.card),
+                "{name} full screen card {:?} left {:?}",
+                full_screen.card,
+                screen
+            );
+            assert!(
+                full_screen.hole.is_none(),
+                "{name} full screen step has no cutout"
+            );
         }
         Ok(())
     }

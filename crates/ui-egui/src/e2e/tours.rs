@@ -306,6 +306,11 @@ fn a_newcomer_tries_the_highlighted_control_from_the_tour_card() -> Result<(), S
             "Try it leaves keyboard focus on the highlighted control while the step stays open"
         );
     }
+    key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert!(
+        paints_text(&ctx, &mut app, "Step 1 of 3")?,
+        "arrow keys on the highlighted control do not advance the tour"
+    );
     Ok(())
 }
 
@@ -326,6 +331,31 @@ fn a_newcomer_cannot_press_the_dimmed_app_behind_a_tour_step() -> Result<(), Str
     assert!(
         paints_text(&ctx, &mut app, "Step 1 of 3")?,
         "the step stays open"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_cannot_press_the_dimmed_app_on_a_full_screen_tour_step() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    start_keyboard_probe(&mut app);
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert!(
+        paints_text(&ctx, &mut app, "Step 2 of 3")?,
+        "step two is full screen dim"
+    );
+    let dimmed =
+        anchor::lookup(&ctx, "shell.tab.schematic").ok_or("the Schematic tab is an anchor")?;
+    tap_at(&ctx, &mut app, dimmed.center())?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(app.tab, Tab::Schematic, "a click on the dim does nothing");
+    assert!(
+        paints_text(&ctx, &mut app, "Step 2 of 3")?,
+        "the full screen step stays open"
     );
     Ok(())
 }
@@ -591,7 +621,7 @@ fn tab_focus_stays_inside_card_and_esc_closes() -> Result<(), String> {
     start_keyboard_probe(&mut app);
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let allowed = ["Skip", "Next", "Back"];
+    let allowed = ["Skip", "Next"];
     let mut seen = Vec::new();
     for _ in 0..6 {
         let out = frame(

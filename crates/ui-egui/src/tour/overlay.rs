@@ -148,8 +148,7 @@ fn animated_hole(ctx: &Context, target: Option<Rect>, tour_id: &str, step: usize
 fn paint_dim(ctx: &Context, screen: Rect, hole: Option<Rect>, accent: Color32) {
     let dim = crate::theme::tokens(ctx).scrim;
     let Some(hole) = hole else {
-        // Full-screen dim is visual only; modal on the card blocks the shell.
-        paint_dim_strip(ctx, 0, screen, dim, false);
+        paint_dim_strip(ctx, 0, screen, dim, true);
         return;
     };
     let strips = [
@@ -238,6 +237,7 @@ fn paint_card(
     let layer = area.layer();
     area.show(ctx, |ui| {
         ui.set_min_size(layout.card.size());
+        ui.set_max_size(layout.card.size());
         let shell = ui.interact(
             ui.max_rect(),
             card_shell(),
@@ -406,7 +406,10 @@ fn handle_keyboard(
     }
     if ctrl.active().is_some() {
         // A card button always holds focus; only a text field wants the arrows.
-        if !ctx.text_edit_focused() {
+        let on_highlight = ctx
+            .memory(|m| m.focused())
+            .is_some_and(|id| super::anchor::lookup_focus(ctx, target) == Some(id));
+        if !ctx.text_edit_focused() && !on_highlight {
             if ctx.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
                 on_advance(ctx, ctrl, progress, target);
             } else if ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
