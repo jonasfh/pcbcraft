@@ -170,7 +170,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/doc/src/lib.rs (ArtKind and the user layer list)
-    /// - crates/text/strings/en.txt (the `draw.purpose.*` strings)
+    /// - crates/text/strings/en.json (the `draw.purpose.*` strings)
     ///
     /// # Do not
     /// - Edit the project here.
@@ -534,6 +534,9 @@ impl App {
                 return;
             }
         };
-        self.run("board.set_outline", json!({"points": xy(&points)}));
+        self.run(
+            "board.set_outline",
+            json!({"points": xy(&points), "keep_position": true}),
+        );
     }
 }
