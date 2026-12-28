@@ -265,9 +265,10 @@ mod tests {
     fn worker_spawn_failure_maps_link_start_to_linked() -> Result<(), String> {
         match super::failed(&Job::LinkStart, "thread did not start") {
             Event::Linked(Err(_)) => Ok(()),
-            other => Err(format!(
-                "link start failure should report Linked, got {other:?}"
-            )),
+            Event::Linked(Ok(_)) => {
+                Err("link start failure should report Linked with an error".to_owned())
+            }
+            _ => Err("link start failure should report Linked".to_owned()),
         }
     }
 }
