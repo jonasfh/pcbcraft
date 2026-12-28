@@ -387,7 +387,7 @@ mod tests {
     use super::super::drc;
     use pcbcraft_doc::{Footprint, Id, Layer, Net, Pad, Project, Track, component_template};
     use pcbcraft_geom::Point;
-    use pcbcraft_library::FootprintPad;
+    use pcbcraft_library::{Drill, FootprintPad};
 
     fn track(p: &mut Project, id: Id, a: Point, b: Point) {
         track_on_layer(p, id, a, b, Layer::Front);
@@ -408,6 +408,10 @@ mod tests {
 
     fn rect_pad_geom(number: &str, shape: &str, roundrect_ratio: Option<f64>) -> FootprintPad {
         rect_pad_geom_sized(number, shape, roundrect_ratio, Point::new(2.0, 2.0))
+    }
+
+    fn pad_diameter(geom: &FootprintPad) -> f64 {
+        geom.size.x.min(geom.size.y)
     }
 
     fn rect_pad_geom_sized(
@@ -459,7 +463,7 @@ mod tests {
             pads: vec![Pad {
                 number: "1".into(),
                 offset: Point::default(),
-                diameter: 1.0,
+                diameter: pad_diameter(&geometry),
                 net: Some(1),
                 geometry: Some(geometry),
                 castellated: Default::default(),
@@ -484,7 +488,15 @@ mod tests {
             pin.net = Some(1);
             pin.number = pads[i].0.clone();
         }
-        let fp_defs: Vec<FootprintPad> = pads.iter().map(|(_, _, g)| g.clone()).collect();
+        let fp_defs: Vec<FootprintPad> = pads
+            .iter()
+            .map(|(num, offset, g)| {
+                let mut pad = g.clone();
+                pad.number = num.clone();
+                pad.position = *offset;
+                pad
+            })
+            .collect();
         component.library_footprint = Some(pcbcraft_doc::LibraryFootprint {
             library: "test".into(),
             definition: pcbcraft_library::FootprintDefinition {
@@ -496,13 +508,18 @@ mod tests {
         p.components.push(component);
         let doc_pads: Vec<Pad> = pads
             .iter()
-            .map(|(num, offset, geom)| Pad {
-                number: num.clone(),
-                offset: *offset,
-                diameter: 1.0,
-                net: Some(1),
-                geometry: Some(geom.clone()),
-                castellated: Default::default(),
+            .map(|(num, offset, geom)| {
+                let mut g = geom.clone();
+                g.number = num.clone();
+                g.position = *offset;
+                Pad {
+                    number: num.clone(),
+                    offset: *offset,
+                    diameter: pad_diameter(&g),
+                    net: Some(1),
+                    geometry: Some(g),
+                    castellated: Default::default(),
+                }
             })
             .collect();
         p.board.footprints.push(Footprint {
@@ -820,7 +837,7 @@ mod tests {
             ..Default::default()
         });
         let roundrect = rect_pad_geom("1", "roundrect", Some(0.25));
-        let circle = rect_pad_geom_sized("2", "circle", None, Point::new(4.0, 4.0));
+        let circle = rect_pad_geom_sized("1", "circle", None, Point::new(4.0, 4.0));
         rect_pad_with_options(
             &mut p,
             40,
@@ -1060,6 +1077,10 @@ mod tests {
         let mut g = rect_pad_geom("1", "rect", None);
         g.pad_type = "thru_hole".into();
         g.layers = vec!["*.Cu".into()];
+        g.drill = Some(Drill {
+            size: Point::new(0.5, 0.5),
+            offset: Point::default(),
+        });
         rect_pad_with_options(
             &mut p,
             40,
