@@ -127,21 +127,59 @@ pub const STORY_MAP: &[(&str, &[&str])] = &[
     ("assistant/", &["assistant", "assistant_browser", "collab"]),
     (
         "board3d.rs",
-        &["board3d", "board_side", "hide_board", "layers", "library_part_3d", "view_side"],
+        &[
+            "board3d",
+            "board_side",
+            "hide_board",
+            "layers",
+            "library_part_3d",
+            "view_side",
+        ],
     ),
     (
         "board3d/",
-        &["board3d", "board_side", "hide_board", "layers", "library_part_3d", "view_side"],
+        &[
+            "board3d",
+            "board_side",
+            "hide_board",
+            "layers",
+            "library_part_3d",
+            "view_side",
+        ],
     ),
     ("bom_export.rs", EXPORT),
-    ("cutout_edit.rs", &["board_shape", "cutout_holes", "cutout_shapes"]),
+    (
+        "cutout_edit.rs",
+        &["board_shape", "cutout_holes", "cutout_shapes"],
+    ),
     ("datasheet/", &["datasheet", "images", "library_datasheet"]),
     ("datasheet_reader.rs", &["datasheet", "library_datasheet"]),
     ("distributors.rs", SOURCING),
     ("drill_table.rs", EXPORT),
-    ("fiber_laser_ui.rs", &["export", "export_packages", "fiber_laser"]),
-    ("files_home.rs", &["artifacts", "files_home", "files_shape", "showcase", "tree_rows"]),
-    ("files_home/", &["artifacts", "files_home", "files_shape", "showcase", "tree_rows"]),
+    (
+        "fiber_laser_ui.rs",
+        &["export", "export_packages", "fiber_laser"],
+    ),
+    (
+        "files_home.rs",
+        &[
+            "artifacts",
+            "files_home",
+            "files_shape",
+            "showcase",
+            "tree_rows",
+        ],
+    ),
+    (
+        "files_home/",
+        &[
+            "artifacts",
+            "files_home",
+            "files_shape",
+            "showcase",
+            "tree_rows",
+        ],
+    ),
     ("footprint_wizard.rs", LIBRARY),
     ("impedance_panel.rs", ANALYZE),
     ("library.rs", LIBRARY),
@@ -160,7 +198,10 @@ pub const STORY_MAP: &[(&str, &[&str])] = &[
     ("minimap.rs", &["minimap"]),
     ("plugins_panel.rs", &["plugins_panel"]),
     ("pour_panel.rs", &["checks", "pours"]),
-    ("preferences/", &["keymap", "modifiers", "preferences", "settings"]),
+    (
+        "preferences/",
+        &["keymap", "modifiers", "preferences", "settings"],
+    ),
     ("probe_tool.rs", ANALYZE),
     ("rule_profiles.rs", RULES),
     ("rules_dialog.rs", RULES),
@@ -229,8 +270,10 @@ pub struct Graph {
 impl Graph {
     pub fn add(&mut self, folder: &str, name: &str, deps: &[&str]) {
         self.folders.insert(folder.to_owned(), name.to_owned());
-        self.deps
-            .insert(name.to_owned(), deps.iter().map(|d| (*d).to_owned()).collect());
+        self.deps.insert(
+            name.to_owned(),
+            deps.iter().map(|d| (*d).to_owned()).collect(),
+        );
     }
 
     /// Reads `cargo metadata --no-deps --format-version 1`. Dev and build dependencies
@@ -269,7 +312,7 @@ impl Graph {
         Ok(graph)
     }
 
-    fn owner(&self, path: &str) -> Option<(&str, &str)> {
+    fn owner<'a>(&'a self, path: &'a str) -> Option<(&'a str, &'a str)> {
         self.folders
             .iter()
             .filter_map(|(folder, name)| {
@@ -351,7 +394,10 @@ pub fn select(
             .cloned()
             .collect()
     };
-    for path in changed.iter().filter(|p| !p.is_empty() && !is_documentation(p)) {
+    for path in changed
+        .iter()
+        .filter(|p| !p.is_empty() && !is_documentation(p))
+    {
         // The website: its data is read by xtask tests, and the Site job builds it.
         if path.starts_with("site/") {
             continue;
@@ -406,8 +452,7 @@ pub fn select(
 /// The story module files of a checkout.
 pub fn story_modules(root: &std::path::Path) -> Result<BTreeSet<String>, String> {
     let folder = root.join("crates/ui-egui/src/e2e");
-    let entries =
-        std::fs::read_dir(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let entries = std::fs::read_dir(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     Ok(entries
         .filter_map(Result::ok)
         .filter_map(|e| {
@@ -431,11 +476,7 @@ mod tests {
         g.add("crates/io", "pcbcraft-io", &["pcbcraft-doc"]);
         g.add("crates/engine", "pcbcraft-engine", &["pcbcraft-io"]);
         g.add("crates/portal", "pcbcraft-portal", &[]);
-        g.add(
-            "crates/ui-egui",
-            UI,
-            &["pcbcraft-engine", "pcbcraft-text"],
-        );
+        g.add("crates/ui-egui", UI, &["pcbcraft-engine", "pcbcraft-text"]);
         g.add("apps/pcbcraft-web", WEB, &[UI]);
         g.add("apps/pcbcraft-cli", "pcbcraft-cli", &["pcbcraft-engine"]);
         g.add("xtask", "xtask", &["pcbcraft-text"]);
@@ -471,14 +512,20 @@ mod tests {
             "e2e-exemptions.txt",
             "something/new",
         ] {
-            assert!(plan(&["crates/portal/src/lib.rs", path], true).full, "{path}");
+            assert!(
+                plan(&["crates/portal/src/lib.rs", path], true).full,
+                "{path}"
+            );
         }
     }
 
     #[test]
     fn a_leaf_crate_runs_its_tests_and_no_story() {
         let p = plan(&["crates/portal/src/lib.rs"], true);
-        assert_eq!(p.packages, names(&["pcbcraft-portal", "pcbcraft-text", "xtask"]));
+        assert_eq!(
+            p.packages,
+            names(&["pcbcraft-portal", "pcbcraft-text", "xtask"])
+        );
         assert_eq!((p.full, p.stories, p.wasm), (false, Stories::None, false));
     }
 
@@ -537,7 +584,10 @@ mod tests {
 
     #[test]
     fn without_a_baseline_the_coverage_gate_needs_every_story() {
-        assert_eq!(plan(&["crates/ui-egui/src/minimap.rs"], false).stories, Stories::All);
+        assert_eq!(
+            plan(&["crates/ui-egui/src/minimap.rs"], false).stories,
+            Stories::All
+        );
     }
 
     #[test]
@@ -546,7 +596,10 @@ mod tests {
             &["docs/ci.md", "site/src/a.ts", "crates/io/tests/a.rs"],
             true,
         );
-        assert_eq!(p.packages, names(&["pcbcraft-io", "pcbcraft-text", "xtask"]));
+        assert_eq!(
+            p.packages,
+            names(&["pcbcraft-io", "pcbcraft-text", "xtask"])
+        );
         assert_eq!((p.stories, p.wasm), (Stories::None, false));
     }
 

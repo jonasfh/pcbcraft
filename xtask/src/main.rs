@@ -339,7 +339,12 @@ fn test(without_stories: bool) -> Result<(), String> {
             doc.push("--workspace");
         } else {
             for package in &plan.packages {
-                if root()?.join("crates").join(package.trim_start_matches("pcbcraft-")).join("src/lib.rs").is_file() {
+                if root()?
+                    .join("crates")
+                    .join(package.trim_start_matches("pcbcraft-"))
+                    .join("src/lib.rs")
+                    .is_file()
+                {
                     doc.extend(["-p", package]);
                 }
             }
@@ -369,7 +374,9 @@ fn ci_plan() -> Result<ci_select::Plan, String> {
 /// everything; `--baseline` says a list of the controls touched on `main` exists.
 fn ci_select_run(args: &[String]) -> Result<(), String> {
     let root = root()?;
-    let list = args.first().ok_or("ci-select needs the file of changed paths")?;
+    let list = args
+        .first()
+        .ok_or("ci-select needs the file of changed paths")?;
     let changed: Vec<String> = std::fs::read_to_string(list)
         .map_err(|e| format!("{list}: {e}"))?
         .lines()
@@ -585,8 +592,12 @@ fn e2e_gate(dir: &Path, baseline: Option<&Path>) -> Result<(), String> {
         .ok_or_else(|| format!("the UI walk wrote no log ({})", walk.display()))?;
     let mut touch_text = std::fs::read_to_string(dir.join("touched.log")).unwrap_or_default();
     if let Some(path) = baseline {
-        let main = std::fs::read_to_string(path)
-            .map_err(|e| format!("the list of controls touched on main ({}): {e}", path.display()))?;
+        let main = std::fs::read_to_string(path).map_err(|e| {
+            format!(
+                "the list of controls touched on main ({}): {e}",
+                path.display()
+            )
+        })?;
         touch_text.push('\n');
         touch_text.push_str(&main);
     }

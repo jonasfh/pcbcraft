@@ -174,7 +174,12 @@ mod tests {
     }
 
     fn modules(names: &[&str]) -> Stories {
-        Stories::Some(names.iter().map(|m| (*m).to_owned()).collect::<BTreeSet<_>>())
+        Stories::Some(
+            names
+                .iter()
+                .map(|m| (*m).to_owned())
+                .collect::<BTreeSet<_>>(),
+        )
     }
 
     #[test]
@@ -218,7 +223,10 @@ mod tests {
     fn a_run_without_stories_is_the_unit_job_alone() {
         let plan = selected(&["pcbcraft-portal", "xtask"], Stories::None);
         assert_eq!(e2e_filter(&plan), None);
-        assert_eq!(unit_filter(&plan), "package(pcbcraft-portal) | package(xtask)");
+        assert_eq!(
+            unit_filter(&plan),
+            "package(pcbcraft-portal) | package(xtask)"
+        );
     }
 
     #[test]
