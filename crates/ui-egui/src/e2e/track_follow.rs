@@ -123,6 +123,69 @@ fn part_at(app: &App, id: Id) -> Result<Point, String> {
         .ok_or_else(|| "footprint".into())
 }
 
+fn component(app: &App, reference: &str) -> Result<Id, String> {
+    app.project
+        .components
+        .iter()
+        .find(|c| c.reference == reference)
+        .map(|c| c.id)
+        .ok_or_else(|| format!("the sample should have {reference}"))
+}
+
+fn net_named(app: &App, name: &str) -> Result<Id, String> {
+    app.project
+        .nets
+        .iter()
+        .find(|n| n.name == name)
+        .map(|n| n.id)
+        .ok_or_else(|| format!("the sample should have net {name}"))
+}
+
+/// Square drawn wires on the LED sample so schematic drag preview can settle them.
+fn draw_sample_schematic_wires(app: &mut App) -> Result<(), String> {
+    let place = |from: (&str, &str), to: (&str, &str), net: &str| -> Result<(), String> {
+        let from_id = component(app, from.0)?;
+        let to_id = component(app, to.0)?;
+        let a = app
+            .project
+            .component(from_id)
+            .and_then(|c| c.pin_position(from.1))
+            .ok_or_else(|| format!("{from.0} pin {}", from.1))?;
+        let b = app
+            .project
+            .component(to_id)
+            .and_then(|c| c.pin_position(to.1))
+            .ok_or_else(|| format!("{to.0} pin {}", to.1))?;
+        let points = if (a.x - b.x).abs() < 1e-6 || (a.y - b.y).abs() < 1e-6 {
+            vec![a, b]
+        } else {
+            vec![a, Point::new(b.x, a.y), b]
+        };
+        app.run(
+            "wire.place",
+            json!({
+                "points": points,
+                "pins": [
+                    {"component": from_id, "pin": from.1},
+                    {"component": to_id, "pin": to.1},
+                ],
+                "net": net_named(app, net)?,
+            }),
+        );
+        Ok(())
+    };
+    place(("J1", "1"), ("R1", "1"), "VCC")?;
+    place(("R1", "2"), ("D1", "1"), "LED")?;
+    place(("J1", "2"), ("D1", "2"), "GND")?;
+    if app.project.drawn_wires.is_empty() {
+        return Err(format!(
+            "the sample schematic should be drawn: {}",
+            app.message
+        ));
+    }
+    Ok(())
+}
+
 fn undo(app: &mut App) -> Result<(), String> {
     app.session
         .lock()
@@ -218,20 +281,17 @@ fn a_newcomer_drags_two_parts_and_undoes_once() -> Result<(), String> {
 #[test]
 fn a_newcomer_sees_every_picked_symbol_and_its_wires_move_while_dragging() -> Result<(), String> {
     let mut app = sample()?;
+    draw_sample_schematic_wires(&mut app)?;
     let ctx = settle(&mut app, Tab::Schematic);
-    let part = |app: &App, name: &str| -> Result<(Id, Point), String> {
-        app.project
-            .components
-            .iter()
-            .find(|c| c.reference == name)
-            .map(|c| (c.id, c.position))
-            .ok_or_else(|| "part".into())
-    };
-    let (j1, from) = part(&app, "J1")?;
-    let (r1, _) = part(&app, "R1")?;
+    let j1 = component(&app, "J1")?;
+    let from = app
+        .project
+        .component(j1)
+        .map(|c| c.position)
+        .ok_or_else(|| "J1".into())?;
+    let r1 = component(&app, "R1")?;
     app.set_selection(vec![j1, r1]);
     let wires = app.project.drawn_wires.clone();
-    assert!(!wires.is_empty(), "the sample is wired");
     let before = drawn(&ctx, &mut app, "R1");
     assert!(!before.is_empty(), "R1 is drawn");
     hold_drag(&ctx, &mut app, from, Point::new(from.x, from.y + 10.0));
