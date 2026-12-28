@@ -254,6 +254,25 @@ fn a_newcomer_uses_alt_click_to_reach_the_track_under_a_part() -> Result<(), Str
 }
 
 #[test]
+fn a_newcomer_cycles_with_a_plain_click_after_alt_reached_the_track_under_a_part(
+) -> Result<(), String> {
+    let (mut app, ctx) = sample(Tab::Pcb);
+    let (spot, part, track) = covered(&mut app, &ctx)?;
+    let at = screen_of(&app, spot);
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    assert_eq!(app.selected, Some(part), "the part on top is first");
+    click(&ctx, &mut app, at, ALT);
+    assert_eq!(app.selected, Some(track), "{}", app.message);
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    assert_eq!(
+        app.selected,
+        Some(part),
+        "a plain click on the same spot should cycle after Alt reached the covered track"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_uses_alt_click_at_a_stack_when_something_else_is_selected() -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Pcb);
     let (spot, part, track) = covered(&mut app, &ctx)?;

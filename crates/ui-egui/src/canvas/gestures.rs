@@ -948,6 +948,7 @@ impl App {
             .and_then(|cur| here.iter().position(|id| *id == cur))
             .map_or(0, |i| (i + 1) % here.len());
         self.pick_item(here[next], &here);
+        self.note_stack_click(pos);
     }
 
     /// A drag that starts on the selected item moves it, even where something
