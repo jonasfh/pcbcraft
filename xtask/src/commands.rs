@@ -28,6 +28,7 @@ pub const DISPATCHED: &[&str] = &[
     "docs",
     "e2e",
     "fmt",
+    "guide-check",
     "help",
     "--help",
     "-h",
