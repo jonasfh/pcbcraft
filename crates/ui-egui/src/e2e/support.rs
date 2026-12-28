@@ -781,6 +781,17 @@ pub(crate) fn flips_to(
 /// Screen column right of which the Properties dock sits.
 pub(crate) const PROPERTIES_LEFT: f32 = 1000.0;
 
+/// Click Import in the Library tab part header, not on a dock card.
+pub(crate) fn tap_library_workspace_import(
+    ctx: &egui::Context,
+    app: &mut App,
+) -> Result<(), String> {
+    // Right of the dock cards; the Library tab header Import sits in the centre.
+    const MIN_X: f32 = 520.0;
+    let pos = control_center_within(ctx, app, "button:Import", MIN_X, f32::INFINITY)?;
+    tap_at(ctx, app, pos)
+}
+
 /// Click the control the gate calls `id`, like a person pressing it.
 pub(crate) fn tap_id(ctx: &egui::Context, app: &mut App, id: &str) -> Result<(), String> {
     let _tall = TallScope::enter();

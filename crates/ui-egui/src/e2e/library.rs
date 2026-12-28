@@ -2147,7 +2147,7 @@ fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> 
     let pos = control_center(&ctx, &mut app, R_SMALL_CARD)?;
     double_click_at(&ctx, &mut app, pos)?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    tap_id(&ctx, &mut app, "button:Import")?;
+    super::support::tap_library_workspace_import(&ctx, &mut app)?;
     wait_online_worker(&ctx, &mut app);
     assert_eq!(
         app.message, "This part is already in the project library.",
@@ -2216,7 +2216,7 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
     let pos = control_center(&ctx, &mut app, R_SMALL_CARD)?;
     double_click_at(&ctx, &mut app, pos)?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    tap_id(&ctx, &mut app, "button:Import")?;
+    super::support::tap_library_workspace_import(&ctx, &mut app)?;
     wait_online_worker(&ctx, &mut app);
     assert_eq!(
         app.message, "This part is already in the project library.",

@@ -496,15 +496,12 @@ impl App {
                 }
                 _ => t!("libws.import.tip"),
             };
-            let can_import = match showing.as_ref() {
-                Some(Card::Installed(_)) => true,
-                Some(Card::Online(p, _))
-                    if p.source == pcbcraft_library::open_library::SOURCE_NAME =>
-                {
-                    true
-                }
-                _ => false,
-            };
+            let can_import = showing
+                .as_ref()
+                .map(|card| {
+                    matches!(card, Card::Installed(_)) || self.library_online_import_enabled(card)
+                })
+                .unwrap_or(false);
             if secondary_button(
                 ui,
                 None,
