@@ -184,7 +184,7 @@ fn edge_unit_tangent(v0: Point, v1: Point) -> Option<(f64, f64)> {
 
 fn acute_rect_pad_findings(
     project: &Project,
-    seen: &mut BTreeSet<(Id, Id, String)>,
+    seen: &mut BTreeSet<(Id, Id, usize)>,
 ) -> Vec<Finding> {
     let mut result = vec![];
     for layer in project.copper_layers() {
@@ -200,7 +200,7 @@ fn acute_rect_pad_findings(
                     continue;
                 }
                 for footprint in &project.board.footprints {
-                    for pad in &footprint.pads {
+                    for (pad_index, pad) in footprint.pads.iter().enumerate() {
                         if pad.net != Some(track.net) || !is_sharp_rect_pad(pad) {
                             continue;
                         }
@@ -227,7 +227,7 @@ fn acute_rect_pad_findings(
                             continue;
                         }
                         let pad_label = pad.number.clone();
-                        let key = (track.id, footprint.id, pad_label.clone());
+                        let key = (track.id, footprint.id, pad_index);
                         if !seen.insert(key) {
                             continue;
                         }
@@ -339,7 +339,7 @@ pub(crate) fn acute_angle_findings(project: &Project) -> Vec<Finding> {
             }
         }
     }
-    let mut seen_pads: BTreeSet<(Id, Id, String)> = BTreeSet::new();
+    let mut seen_pads: BTreeSet<(Id, Id, usize)> = BTreeSet::new();
     result.extend(acute_rect_pad_findings(project, &mut seen_pads));
     result
 }
@@ -370,13 +370,22 @@ mod tests {
     }
 
     fn rect_pad_geom(number: &str, shape: &str, roundrect_ratio: Option<f64>) -> FootprintPad {
+        rect_pad_geom_sized(number, shape, roundrect_ratio, Point::new(2.0, 2.0))
+    }
+
+    fn rect_pad_geom_sized(
+        number: &str,
+        shape: &str,
+        roundrect_ratio: Option<f64>,
+        size: Point,
+    ) -> FootprintPad {
         FootprintPad {
             number: number.into(),
             shape: shape.into(),
             pad_type: "smd".into(),
             position: Point::default(),
             rotation: 0.0,
-            size: Point::new(2.0, 2.0),
+            size,
             layers: vec!["F.Cu".into()],
             drill: None,
             roundrect_ratio,
@@ -748,14 +757,13 @@ mod tests {
                 ("2".into(), Point::new(3.0, 0.0), g2),
             ],
         )?;
-        track(&mut p, 80, Point::new(-8.0, 2.0), Point::new(-4.0, 0.0));
-        track(&mut p, 81, Point::new(8.0, 2.0), Point::new(4.0, 0.0));
+        track(&mut p, 80, Point::new(-4.0, 0.5), Point::new(4.0, -0.5));
         p.validate()?;
         let found = acute(&p);
         assert_eq!(
             found.len(),
             2,
-            "each pad on the same footprint keeps its own finding: {:?}",
+            "one track shallow at both pads still dedups per pad index: {:?}",
             found.iter().map(|f| f.message.as_str()).collect::<Vec<_>>()
         );
         Ok(())
@@ -788,10 +796,20 @@ mod tests {
             &[("1".into(), Point::default(), circle)],
         )?;
         track(&mut p, 90, Point::new(-10.0, 3.0), Point::new(-5.0, 0.0));
-        track(&mut p, 91, Point::new(2.0, 1.0), Point::new(9.0, 0.0));
+        let circle_entry_angle = 37.0_f64.to_radians();
+        track(
+            &mut p,
+            91,
+            Point::new(2.0, 2.0),
+            Point::new(10.0 + circle_entry_angle.cos(), circle_entry_angle.sin()),
+        );
         p.validate()?;
         assert!(acute(&p).is_empty());
         Ok(())
+    }
+
+    fn footprint_local_to_world(footprint_at: Point, footprint_deg: f64, local: Point) -> Point {
+        footprint_at.offset(local.rotate(-footprint_deg))
     }
 
     #[test]
@@ -802,16 +820,23 @@ mod tests {
             name: "sig".into(),
             ..Default::default()
         });
-        let g = rect_pad_geom("1", "rect", None);
+        let g = rect_pad_geom_sized("1", "rect", None, Point::new(4.0, 2.0));
+        let fp_at = Point::default();
+        let rotation = 30.0;
         rect_pad_with_options(
             &mut p,
             40,
-            Point::new(5.0, 5.0),
-            45.0,
+            fp_at,
+            rotation,
             None,
             &[("1".into(), Point::default(), g)],
         )?;
-        track(&mut p, 92, Point::new(-2.0, 9.0), Point::new(5.0, 5.0));
+        track(
+            &mut p,
+            92,
+            footprint_local_to_world(fp_at, rotation, Point::new(-10.0, 4.0)),
+            footprint_local_to_world(fp_at, rotation, Point::new(-2.0, -0.5)),
+        );
         p.validate()?;
         assert_eq!(acute(&p).len(), 1);
         Ok(())
@@ -825,16 +850,23 @@ mod tests {
             name: "sig".into(),
             ..Default::default()
         });
-        let g = rect_pad_geom("1", "rect", None);
+        let g = rect_pad_geom_sized("1", "rect", None, Point::new(4.0, 2.0));
+        let fp_at = Point::default();
+        let rotation = 30.0;
         rect_pad_with_options(
             &mut p,
             40,
-            Point::new(5.0, 5.0),
-            45.0,
+            fp_at,
+            rotation,
             None,
             &[("1".into(), Point::default(), g)],
         )?;
-        track(&mut p, 95, Point::new(0.0, 0.0), Point::new(5.0, 5.0));
+        track(
+            &mut p,
+            95,
+            footprint_local_to_world(fp_at, rotation, Point::new(-12.0, 0.0)),
+            footprint_local_to_world(fp_at, rotation, Point::new(-2.0, 0.0)),
+        );
         p.validate()?;
         assert!(acute(&p).is_empty());
         Ok(())
@@ -889,7 +921,7 @@ mod tests {
         track(
             &mut p,
             98,
-            Point::new(-10.0, 0.0),
+            Point::new(-10.0, 2.0),
             Point::new(-1.0 - outside, 0.0),
         );
         p.validate()?;
@@ -1026,6 +1058,66 @@ mod tests {
         );
         p.validate()?;
         assert!(acute(&p).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn sixty_degree_join_on_four_layer_bottom_is_reported() -> Result<(), String> {
+        let mut p = four_layer_project();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        let bottom = p.bottom_layer();
+        track_on_layer(
+            &mut p,
+            110,
+            Point::new(0.0, 0.0),
+            Point::new(10.0, 0.0),
+            bottom,
+        );
+        track_on_layer(
+            &mut p,
+            111,
+            Point::new(10.0, 0.0),
+            Point::new(5.0, 5.0 * 3.0_f64.sqrt()),
+            bottom,
+        );
+        p.validate()?;
+        let found = acute(&p);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].objects, vec![110, 111]);
+        Ok(())
+    }
+
+    #[test]
+    fn sixty_degree_join_on_four_layer_inner_is_reported() -> Result<(), String> {
+        let mut p = four_layer_project();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        let inner = Layer::from_index(1)?;
+        track_on_layer(
+            &mut p,
+            112,
+            Point::new(0.0, 0.0),
+            Point::new(10.0, 0.0),
+            inner,
+        );
+        track_on_layer(
+            &mut p,
+            113,
+            Point::new(10.0, 0.0),
+            Point::new(5.0, 5.0 * 3.0_f64.sqrt()),
+            inner,
+        );
+        p.validate()?;
+        let found = acute(&p);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].objects, vec![112, 113]);
         Ok(())
     }
 }
