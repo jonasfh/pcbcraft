@@ -190,6 +190,14 @@ fn bench_look() -> raster::Look {
     }
 }
 
+fn bench_band_threads_cap(band_threads: usize) -> Option<usize> {
+    if band_threads > 0 {
+        Some(band_threads)
+    } else {
+        None
+    }
+}
+
 /// Headless render entry for performance tests.
 ///
 /// `band_threads` fixes native worker count for depth bands and row shading; zero uses rayon defaults.
@@ -206,34 +214,29 @@ pub fn bench_render(
         w,
         h,
         &bench_look(),
-        if band_threads > 0 {
-            Some(band_threads)
-        } else {
-            None
-        },
+        bench_band_threads_cap(band_threads),
     )
 }
 
 /// Records depth-band parallelism for one bench render; tests only.
 #[cfg(test)]
-pub(crate) fn bench_render_probe_snapshot(
+fn bench_render_with_probe(
     mesh: &BoardMesh,
     basis: &BenchBasis,
     w: usize,
     h: usize,
     band_threads: usize,
-) -> Result<raster::ParallelRenderProbe, String> {
-    let probe = raster::ParallelRenderProbeSlot::for_cap(band_threads);
-    let _ = raster::render_probed(
+    probe: raster::ParallelRenderProbeSlot,
+) -> egui::ColorImage {
+    raster::render_probed(
         mesh,
         basis.inner(),
         w,
         h,
         &bench_look(),
-        Some(band_threads),
-        probe.clone(),
-    );
-    probe.snapshot()
+        bench_band_threads_cap(band_threads),
+        probe,
+    )
 }
 
 impl View3d {
@@ -362,27 +365,6 @@ impl View3d {
         ))
     }
 
-    /// Raster step shared with [`picture`], for tests that must match the tab.
-    #[cfg(test)]
-    pub(crate) fn tab_picture_frame(
-        &self,
-        project: &Project,
-        w: usize,
-        h: usize,
-        probe: Option<raster::ParallelRenderProbeSlot>,
-    ) -> Option<egui::ColorImage> {
-        let (_, mesh) = self.mesh.as_ref()?;
-        let frame = TabPictureFrame {
-            project,
-            selected: None,
-            ss: 2,
-        };
-        Some(if let Some(probe) = probe {
-            render_tab_picture_probed(mesh, &self.basis(), w, h, &frame, probe)
-        } else {
-            render_tab_picture(mesh, &self.basis(), w, h, &frame, picture_band_threads())
-        })
-    }
     /// Why the mesh could not be built, if it could not.
     pub(crate) fn build_error(&self) -> Option<String> {
         self.error.clone()
@@ -626,8 +608,37 @@ pub(crate) fn picture_band_threads_from_env(raw: Option<&str>) -> Option<usize> 
     Some(n.max(1))
 }
 
+#[cfg(test)]
+thread_local! {
+    static PICTURE_BAND_THREADS_IGNORE_ENV: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+
+/// While this guard lives, [`picture_band_threads`] ignores `PCBCRAFT_3D_THREADS`.
+#[cfg(test)]
+struct PictureBandThreadsIgnoreEnv;
+
+#[cfg(test)]
+impl PictureBandThreadsIgnoreEnv {
+    fn enter() -> Self {
+        PICTURE_BAND_THREADS_IGNORE_ENV.set(true);
+        Self
+    }
+}
+
+#[cfg(test)]
+impl Drop for PictureBandThreadsIgnoreEnv {
+    fn drop(&mut self) {
+        PICTURE_BAND_THREADS_IGNORE_ENV.set(false);
+    }
+}
+
 /// Optional worker cap from the environment for live 3D pictures.
 fn picture_band_threads() -> Option<usize> {
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    if PICTURE_BAND_THREADS_IGNORE_ENV.get() {
+        return None;
+    }
     #[cfg(not(target_arch = "wasm32"))]
     {
         return picture_band_threads_from_env(std::env::var("PCBCRAFT_3D_THREADS").ok().as_deref());
@@ -691,7 +702,7 @@ fn draw_tab_picture_frame(
     raster::render(mesh, basis, w, h, &look, band_threads)
 }
 
-/// Same raster step as [`picture`]; tests call the probed variant.
+/// Same raster step as [`picture`], with the thread cap [`picture`] passes.
 fn render_tab_picture(
     mesh: &BoardMesh,
     basis: &Basis,
@@ -703,9 +714,20 @@ fn render_tab_picture(
     draw_tab_picture_frame(mesh, basis, w, h, frame, band_threads)
 }
 
-/// Records parallelism hooks for one tab frame render.
+/// Raster step shared with [`picture`]; always uses [`picture_band_threads`].
+fn picture_render_tab(
+    mesh: &BoardMesh,
+    basis: &Basis,
+    w: usize,
+    h: usize,
+    frame: &TabPictureFrame<'_>,
+) -> egui::ColorImage {
+    render_tab_picture(mesh, basis, w, h, frame, picture_band_threads())
+}
+
+/// [`picture_render_tab`] with parallelism hooks, for unit tests.
 #[cfg(test)]
-fn render_tab_picture_probed(
+fn picture_render_tab_probed(
     mesh: &BoardMesh,
     basis: &Basis,
     w: usize,
@@ -714,13 +736,14 @@ fn render_tab_picture_probed(
     probe: raster::ParallelRenderProbeSlot,
 ) -> egui::ColorImage {
     let look = tab_picture_look(frame);
+    let band_threads = picture_band_threads();
     #[cfg(not(target_arch = "wasm32"))]
     {
-        return raster::render_probed(mesh, basis, w, h, &look, picture_band_threads(), probe);
+        return raster::render_probed(mesh, basis, w, h, &look, band_threads, probe);
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = probe;
+        let _ = (probe, band_threads);
         return raster::render(mesh, basis, w, h, &look, None);
     }
 }
@@ -779,7 +802,7 @@ fn picture(
         return Some(tex.id());
     }
     let (_, mesh) = view.mesh.as_ref()?;
-    let image = render_tab_picture(
+    let image = picture_render_tab(
         mesh,
         &view.basis(),
         size[0],
@@ -789,7 +812,6 @@ fn picture(
             selected: env.selected,
             ss: key.ss,
         },
-        picture_band_threads(),
     );
     let tex = match view.frame.take() {
         Some(Held(_, mut tex)) => {
@@ -1108,17 +1130,32 @@ mod tests {
     fn bench_render_honours_the_worker_cap() -> Result<(), String> {
         let mesh = pcbcraft_io::board_mesh(&Project::default(), MeshLayers::default())?;
         let basis = BenchBasis::isometric([30.0, 20.0, 0.0], 280.0);
-        let serial_snap = super::bench_render_probe_snapshot(&mesh, &basis, 200, 150, 1)?;
-        let parallel_snap = super::bench_render_probe_snapshot(&mesh, &basis, 200, 150, 4)?;
+        let serial_probe = raster::ParallelRenderProbeSlot::for_cap(1);
+        let _ = super::bench_render_with_probe(&mesh, &basis, 200, 150, 1, serial_probe.clone());
+        let serial_snap = serial_probe.snapshot()?;
         assert_eq!(
             serial_snap.depth_bands, 1,
             "bench_render must keep depth on one band when the cap is one"
         );
+        let _ = super::bench_render(&mesh, &basis, 200, 150, 1);
+        assert_eq!(
+            raster::test_last_band_threads(),
+            Some(Some(1)),
+            "bench_render must forward a single worker cap"
+        );
+        let parallel_probe = raster::ParallelRenderProbeSlot::for_cap(4);
+        let _ = super::bench_render_with_probe(&mesh, &basis, 200, 150, 4, parallel_probe.clone());
+        let parallel_snap = parallel_probe.snapshot()?;
         assert!(
             parallel_snap.depth_bands > 1,
             "bench_render must shard depth when the cap is four"
         );
-        let _ = super::bench_render(&mesh, &basis, 200, 150, 1);
+        let _ = super::bench_render(&mesh, &basis, 200, 150, 4);
+        assert_eq!(
+            raster::test_last_band_threads(),
+            Some(Some(4)),
+            "bench_render must forward a four worker cap"
+        );
         Ok(())
     }
 
@@ -1156,6 +1193,7 @@ mod tests {
             let h = 150usize;
             let ss = 2usize;
             let (sh, sw) = (h * ss, w * ss);
+            let _env_guard = super::PictureBandThreadsIgnoreEnv::enter();
             let band_threads = super::picture_band_threads();
             let expected_bands = raster::depth_band_count(sh, sw, band_threads);
             let probe = raster::ParallelRenderProbeSlot::with_witness();
@@ -1165,7 +1203,13 @@ mod tests {
                 mesh: Some((1, mesh)),
                 ..View3d::default()
             };
-            let _ = view.tab_picture_frame(&project, w, h, Some(probe.clone()));
+            let (_, mesh) = view.mesh.as_ref().ok_or("no mesh")?;
+            let frame = super::TabPictureFrame {
+                project: &project,
+                selected: None,
+                ss: 2,
+            };
+            let _ = super::picture_render_tab_probed(mesh, &view.basis(), w, h, &frame, probe.clone());
             let snap = probe.snapshot()?;
             assert!(
                 expected_bands > 1,

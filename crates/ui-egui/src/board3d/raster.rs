@@ -1202,6 +1202,18 @@ impl ParallelRenderProbeSlot {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_LAST_BAND_THREADS: std::cell::Cell<Option<Option<usize>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Band-thread cap last passed into [`render_picture`]; unit tests only.
+#[cfg(test)]
+pub(crate) fn test_last_band_threads() -> Option<Option<usize>> {
+    TEST_LAST_BAND_THREADS.with(|c| c.get())
+}
+
 /// Draw the mesh like [`render`], optionally recording parallelism hooks for tests.
 fn render_picture(
     mesh: &BoardMesh,
@@ -1212,6 +1224,8 @@ fn render_picture(
     band_threads: Option<usize>,
     probe: RenderProbeSlot,
 ) -> egui::ColorImage {
+    #[cfg(test)]
+    TEST_LAST_BAND_THREADS.with(|c| c.set(Some(band_threads)));
     let ss = look.ss.max(1);
     let (sw, sh) = (w * ss, h * ss);
     let focal = sh as f64 / 2.0 / FOV_TAN;
@@ -1715,11 +1729,22 @@ mod mark_tests {
             "the render entry must shard depth when the worker cap is four"
         );
         let via_render = render(&mesh, &basis, w, h, &look, Some(1));
+        assert_eq!(
+            test_last_band_threads(),
+            Some(Some(1)),
+            "render must forward the worker cap into the depth schedule"
+        );
         let via_probe =
             render_with_probe(&mesh, &basis, w, h, &look, Some(1), RenderProbeSlot::none());
         if via_render.pixels != via_probe.pixels {
             return Err("render must delegate to the same raster path as render_with_probe".into());
         }
+        let _ = render(&mesh, &basis, w, h, &look, Some(4));
+        assert_eq!(
+            test_last_band_threads(),
+            Some(Some(4)),
+            "render must forward a multi-worker cap into the depth schedule"
+        );
         Ok(())
     }
 

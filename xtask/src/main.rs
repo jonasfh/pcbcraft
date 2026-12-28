@@ -251,7 +251,7 @@ fn board3d_bench() -> Result<(), String> {
             "--test",
             "board3d_perf",
             "--",
-            "six_hundred_parts_render_stays_within_the_baseline",
+            "six_hundred_parts",
             "--nocapture",
         ],
         &[("CARGO_BUILD_JOBS", "4")],

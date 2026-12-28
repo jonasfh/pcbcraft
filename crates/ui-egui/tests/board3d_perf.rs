@@ -6,8 +6,7 @@ use pcbcraft_io::{MeshLayers, bench_project_600_parts, board_mesh};
 const BASELINE_MS: u64 = 9000;
 const REGRESSION_RATIO: f64 = 1.30;
 
-#[test]
-fn six_hundred_parts_render_stays_within_the_baseline() -> Result<(), String> {
+fn six_hundred_part_mesh() -> Result<pcbcraft_io::BoardMesh, String> {
     let project = bench_project_600_parts();
     let mesh = board_mesh(&project, MeshLayers::default())?;
     let bodies = mesh
@@ -18,17 +17,50 @@ fn six_hundred_parts_render_stays_within_the_baseline() -> Result<(), String> {
     if bodies < 600 {
         return Err(format!("expected 600 bodies, got {bodies}"));
     }
-    let basis = bench_camera();
+    Ok(mesh)
+}
+
+fn assert_render_within_baseline(
+    mesh: &pcbcraft_io::BoardMesh,
+    basis: &pcbcraft_ui_egui::board3d::BenchBasis,
+    band_threads: usize,
+    label: &str,
+) -> Result<(), String> {
     let start = pcbcraft_clock::instant_now();
-    let _ = pcbcraft_ui_egui::board3d::bench_render(&mesh, &basis, 800, 600, 0);
+    let _ = pcbcraft_ui_egui::board3d::bench_render(mesh, basis, 800, 600, band_threads);
     let elapsed = start.elapsed().as_millis() as u64;
     let limit = regression_limit_ms();
     if elapsed > limit {
         return Err(format!(
-            "3D render took {elapsed} ms, above the {limit} ms gate (baseline {BASELINE_MS} ms + 30%)"
+            "{label} took {elapsed} ms, above the {limit} ms gate (baseline {BASELINE_MS} ms + 30%)"
         ));
     }
     Ok(())
+}
+
+#[test]
+fn six_hundred_parts_serial_render_stays_within_the_baseline() -> Result<(), String> {
+    let mesh = six_hundred_part_mesh()?;
+    let basis = bench_camera();
+    assert_render_within_baseline(
+        &mesh,
+        &basis,
+        1,
+        "single-threaded 3D render",
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn six_hundred_parts_parallel_render_stays_within_the_baseline() -> Result<(), String> {
+    let mesh = six_hundred_part_mesh()?;
+    let basis = bench_camera();
+    assert_render_within_baseline(
+        &mesh,
+        &basis,
+        0,
+        "default-thread 3D render",
+    )
 }
 
 #[test]
