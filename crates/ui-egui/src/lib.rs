@@ -71,6 +71,7 @@ mod library_dock_passive;
 mod library_dock_series;
 mod library_drop;
 mod library_online;
+mod library_online_update;
 mod library_quality;
 mod library_rank;
 mod library_workspace;
