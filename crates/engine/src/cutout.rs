@@ -825,7 +825,7 @@ mod tests {
             "board.cutout.add",
             json!({"kind":"rectangle","width":10.0,"height":6.0,"at":{"x":20.0,"y":20.0}}),
             None,
-        )?);
+        )?)?;
         s.execute(
             "board.cutout.set_points",
             json!({
@@ -851,7 +851,7 @@ mod tests {
             "board.cutout.add",
             json!({"kind":"rectangle","width":10.0,"height":6.0,"at":{"x":20.0,"y":20.0}}),
             None,
-        )?);
+        )?)?;
         let before = find(&s.project, id)?.clone();
         assert!(
             s.execute(
