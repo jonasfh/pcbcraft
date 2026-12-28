@@ -2792,15 +2792,15 @@ impl App {
     /// Params to cache after a successful import: resolved names and no one-shot clash mode.
     fn dock_import_params_for_cache(params: Value, result: &Value) -> Value {
         let mut out = params;
-        if let Some(name) = result.get("symbol").and_then(Value::as_str) {
-            if let Some(sym) = out.get_mut("symbol").and_then(Value::as_object_mut) {
-                sym.insert("name".into(), json!(name));
-            }
+        if let Some(name) = result.get("symbol").and_then(Value::as_str)
+            && let Some(sym) = out.get_mut("symbol").and_then(Value::as_object_mut)
+        {
+            sym.insert("name".into(), json!(name));
         }
-        if let Some(name) = result.get("footprint").and_then(Value::as_str) {
-            if let Some(fp) = out.get_mut("footprint").and_then(Value::as_object_mut) {
-                fp.insert("name".into(), json!(name));
-            }
+        if let Some(name) = result.get("footprint").and_then(Value::as_str)
+            && let Some(fp) = out.get_mut("footprint").and_then(Value::as_object_mut)
+        {
+            fp.insert("name".into(), json!(name));
         }
         if let Some(obj) = out.as_object_mut() {
             obj.remove("on_conflict");

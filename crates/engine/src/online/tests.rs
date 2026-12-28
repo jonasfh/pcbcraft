@@ -144,7 +144,7 @@ fn import_online_refuses_a_different_footprint_with_the_same_name() -> Result<()
         .ok_or_else(missing)?;
     let (what, name) = err
         .import_name_conflict_detail()
-        .ok_or("expected a name clash")?;
+        .ok_or_else(|| Error::Invalid("expected a name clash".into()))?;
     assert_eq!(what, "footprint");
     assert_eq!(name, "R_0805_2012Metric");
     assert_eq!(s.project.library, before);
