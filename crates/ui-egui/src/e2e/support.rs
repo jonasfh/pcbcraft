@@ -180,7 +180,10 @@ pub(crate) fn painted_quality_errors_badge_at(
                     && digits.chars().all(|c| c.is_ascii_digit())
                 {
                     let size = text.galley.size();
-                    return Ok(Some(text.pos + size * 0.5));
+                    let center = text.pos + size * 0.5;
+                    if shape.clip_rect.contains(center) {
+                        return Ok(Some(text.pos));
+                    }
                 }
             }
         }
@@ -231,6 +234,12 @@ pub(crate) fn paints_while_hovering(
             vec![egui::Event::PointerMoved(at)],
             egui::Modifiers::NONE,
         );
+        if output_paints_needle(&output, needle) {
+            return Ok(true);
+        }
+    }
+    for _ in 0..3 {
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
         if output_paints_needle(&output, needle) {
             return Ok(true);
         }
