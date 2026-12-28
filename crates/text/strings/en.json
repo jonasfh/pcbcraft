@@ -1915,7 +1915,7 @@
   "library.dock.led_tvs.tvs.row.tip": "Make a TVS diode from standoff voltage and package. The part is generic with no manufacturer number.",
   "library.dock.led_tvs.tvs.summary": "TVS diode, SOD and SMA packages, one way or two way",
   "library.dock.led_tvs.colour": "Colour",
-  "library.dock.led_tvs.colour.tip": "Use {colour}.",
+  "library.dock.led_tvs.colour.tip": "Use {colour} for the generated LED value and schematic.",
   "library.dock.led_tvs.topology": "Direction",
   "library.dock.led_tvs.topology.one_way": "One way",
   "library.dock.led_tvs.topology.one_way.tip": "Clamp in one direction; the footprint marks the cathode.",
