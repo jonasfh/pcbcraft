@@ -61,6 +61,7 @@ pub fn resolve_machine_profile(
     user: &[MachineProfile],
     id: &str,
 ) -> Result<MachineProfile, String> {
+    let id = crate::machine_profile::machine_profile_lookup_id(id);
     if let Some(found) = project.iter().find(|m| m.id == id) {
         let mut found = found.clone();
         found.origin = MachineOrigin::Project;
@@ -297,6 +298,20 @@ mod tests {
         let from_alias = resolve_machine_profile(&[], &[], "commarker-b6-mopa-150")?;
         let from_current = resolve_machine_profile(&[], &[], "commarker-b6-mopa")?;
         assert_eq!(from_alias, from_current);
+        Ok(())
+    }
+
+    #[test]
+    fn a_retired_id_finds_the_same_project_copy_as_the_canonical_id() -> Result<(), String> {
+        let built = crate::builtin_machine_profile("commarker-b6-mopa")?;
+        let mut project = built.clone();
+        project.name = "Tuned on the design".into();
+        let via_legacy =
+            resolve_machine_profile(std::slice::from_ref(&project), &[], "commarker-b6-mopa-150")?;
+        let via_canonical =
+            resolve_machine_profile(std::slice::from_ref(&project), &[], "commarker-b6-mopa")?;
+        assert_eq!(via_legacy, via_canonical);
+        assert_eq!(via_legacy.name, "Tuned on the design");
         Ok(())
     }
 

@@ -43,18 +43,25 @@ pub fn builtin_machine_profiles() -> &'static [MachineProfile] {
     builtin_machines()
 }
 
+/// Map a requested machine id to the id used for lookup in the project and library.
+///
+/// # Rules
+/// - Retired built-in ids that still appear in old designs or scripts map to the
+///   current preset with the same machine and lens.
+pub fn machine_profile_lookup_id(id: &str) -> &str {
+    if id == "commarker-b6-mopa-150" {
+        "commarker-b6-mopa"
+    } else {
+        id
+    }
+}
+
 /// A copy of one shipped machine, parsed and validated; an unknown id is refused.
 ///
 /// # Dependencies
 /// - machine-profiles/SCHEMA.md
 pub fn builtin_machine_profile(id: &str) -> Result<MachineProfile, String> {
-    // Designs and scripts written against the former second entry for the same
-    // machine and lens keep working.
-    let id = if id == "commarker-b6-mopa-150" {
-        "commarker-b6-mopa"
-    } else {
-        id
-    };
+    let id = machine_profile_lookup_id(id);
     builtin_machines()
         .iter()
         .find(|m| m.id == id)
