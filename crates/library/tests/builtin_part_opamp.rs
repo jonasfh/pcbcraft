@@ -32,25 +32,25 @@ fn assert_pinout(id: &str, package: &str, names: &str) -> Result<(), String> {
 // SNOSBJ1E, connection diagrams and pin functions, page 3.
 const LM311: &str = "GND IN+ IN- V- BALANCE BALANCE/STROBE OUTPUT V+";
 
-// SLOS080W, connection diagrams, page 3.
-const TL071: &str = "NC IN- IN+ V- NC OUT V+ NC";
+// SLOS080W, Figure 4-3 and Table 4-1, page 3.
+const TL071: &str = "OFFSET N1 IN- IN+ V- OFFSET N2 OUT V+ NC";
 
-// SLOS002I, connection diagrams, page 3.
+// SNOSC25D, Pin Configuration and Functions, page 3.
 const LM741: &str = "OFFSET N1 IN- IN+ V- OFFSET N2 OUT V+ NC";
 
-// SLOS068W, connection diagrams, page 3.
+// SLOS068AB, Figure 4-1, page 3.
 const LM358: &str = "OUTA INA- INA+ GND INB+ INB- OUTB VCC";
 
-// SLOS080D, connection diagrams, page 3.
+// SLOS080W, Figure 4-5, page 3.
 const TL072: &str = "OUTA INA- INA+ V- INB+ INB- OUTB V+";
 
-// SNOA992B, connection diagrams, page 3.
+// SLCS005AH, Figure 4-1 and Table 4-1, page 3.
 const LM393: &str = "OUTA INA- INA+ GND INB+ INB- OUTB VCC";
 
-// SLOS066W, connection diagrams, page 3.
+// SLOS066AE, Pin Configuration and Functions, page 3.
 const LM324: &str = "OUT1 IN1- IN1+ VCC IN2+ IN2- OUT2 OUT3 IN3- IN3+ GND IN4+ IN4- OUT4";
 
-// SLOS080D, connection diagrams, page 3.
+// SLOS080W, Figure 4-8, page 3.
 const TL074: &str = "OUT1 IN1- IN1+ V+ IN2+ IN2- OUT2 OUT3 IN3- IN3+ V- IN4+ IN4- OUT4";
 
 #[test]
@@ -60,7 +60,7 @@ fn lm311_pins_match_snosbj1e_on_every_package() -> Result<(), String> {
 }
 
 #[test]
-fn tl071_pins_mark_nc_where_slos080w_says_so() -> Result<(), String> {
+fn tl071_pins_carry_the_datasheet_names() -> Result<(), String> {
     assert_pinout("tl071", "dip8", TL071)?;
     assert_pinout("tl071", "soic8", TL071)
 }

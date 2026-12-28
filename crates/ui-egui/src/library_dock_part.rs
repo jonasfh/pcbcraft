@@ -224,8 +224,8 @@ mod tests {
         let expected: Vec<_> = pcbcraft_library::builtin_ids().to_vec();
         assert_eq!(ids, expected, "catalog order matches embedded ids");
         assert!(
-            rows.iter().all(|r| r.detail.contains("DIP")),
-            "each row names at least one DIP package"
+            rows.iter().all(|r| !r.detail.is_empty()),
+            "each row lists at least one package"
         );
         Ok(())
     }

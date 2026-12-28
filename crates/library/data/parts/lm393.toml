@@ -2,7 +2,7 @@ schema = 1
 
 [datasheet]
 url = "https://www.ti.com/lit/ds/symlink/lm393.pdf"
-revision = "SNOA992B"
+revision = "SLCS005AH"
 retrieved = "2026-12-27"
 
 [part]
@@ -15,7 +15,7 @@ dock_category = "ic_analog"
 
 [limits]
 vdd_min = "2 V"
-vdd_max = "36 V"
+vdd_max = "30 V"
 
 [[package]]
 id = "dip8"
@@ -23,8 +23,8 @@ label = "DIP-8"
 pin_count = 8
 body_length_mm = 10.16
 body_width_mm = 6.35
-pinout = "connection diagrams, page 3"
-drawing = "P package drawing, page 3"
+pinout = "Figure 4-1 and Table 4-1, page 3"
+drawing = "MPDI001B (P package), mechanical section from page 22"
 
 [package.land]
 style = "dip"
@@ -80,8 +80,8 @@ label = "SOIC-8"
 pin_count = 8
 body_length_mm = 4.9
 body_width_mm = 3.9
-pinout = "connection diagrams, page 3"
-drawing = "D package drawing, page 3"
+pinout = "Figure 4-1 and Table 4-1, page 3"
+drawing = "MSOI002K (D package), mechanical section from page 22"
 
 [package.land]
 style = "dual"
