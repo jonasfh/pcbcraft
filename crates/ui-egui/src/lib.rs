@@ -2059,6 +2059,7 @@ impl App {
             Ok(_) => {
                 let _ = pcbcraft_engine::recovery::remove(dir, id);
                 self.saved_revision = None;
+                self.cloud_document_replaced();
                 self.needs_fit = true;
                 self.refresh();
                 self.message = format!(
@@ -2071,6 +2072,12 @@ impl App {
         }
         self.recovery_offer = pcbcraft_engine::recovery::orphans(dir);
         self.recovery_open = !self.recovery_offer.is_empty();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn recover_orphan_snapshot(&mut self, dir: &std::path::Path, id: &str) {
+        self.recovery_dir = Some(dir.to_path_buf());
+        self.recover_entry(dir, id);
     }
 
     /// Builder: set the open path, record the saved revision, reload assistant state.

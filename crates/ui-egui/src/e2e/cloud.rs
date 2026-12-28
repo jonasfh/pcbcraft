@@ -8,6 +8,8 @@ use crate::cloud::{
 use craft_cloud::{Capability, Entry, EntryKind, Share, ShareTarget};
 use craft_ui::share::{Answer, Replier, Request, ShareBackend};
 use pcbcraft_io::save_bytes;
+use serde_json::json;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 fn sample_bytes() -> Result<Vec<u8>, String> {
@@ -263,6 +265,29 @@ fn share_recipient_field() -> &'static str {
     "textinput:Share with"
 }
 
+fn recovery_temp_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
+        "pcbcraft-e2e-cloud-recovery-{}",
+        std::process::id()
+    ))
+}
+
+fn orphan_recovery_id(dir: &Path) -> Result<String, String> {
+    let _ = std::fs::remove_dir_all(dir);
+    let mut session = pcbcraft_engine::Session::default();
+    session
+        .execute("net.create", json!({"name": "RECOVERY"}), None)
+        .map_err(|e| e.to_string())?;
+    let mut slot = pcbcraft_engine::recovery::Autosaver::new(dir)?;
+    slot.tick(&mut session, None)?;
+    let id = slot.id().to_owned();
+    drop(slot);
+    if pcbcraft_engine::recovery::orphans(dir).is_empty() {
+        return Err("the fake crash should leave one recovery snapshot".into());
+    }
+    Ok(id)
+}
+
 #[test]
 fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), String> {
     let (mut app, ctx, share, cloud) = app_with_cloud()?;
@@ -385,6 +410,26 @@ fn a_read_only_shared_design_saves_as_a_copy() -> Result<(), String> {
     if craft_ui::cloud::origin(&app).is_some() {
         return Err("a new design must not keep the old cloud entry".into());
     }
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_recovering_a_snapshot_drops_the_cloud_save_link() -> Result<(), String> {
+    let (mut app, ctx, _share, _cloud) = app_with_cloud()?;
+    let mine = entry("/mine/owned.pcbcraft", true, None);
+    open_entry(&mut app, mine, None);
+    pumped(&mut app, &ctx);
+    if craft_ui::cloud::origin(&app).is_none() {
+        return Err("the open design should keep its cloud target before recovery".into());
+    }
+    let dir = recovery_temp_dir();
+    let id = orphan_recovery_id(&dir)?;
+    app.recover_orphan_snapshot(&dir, &id);
+    pumped(&mut app, &ctx);
+    if craft_ui::cloud::has_target(&app) || craft_ui::cloud::origin(&app).is_some() {
+        return Err("recovery must not keep the previous cloud entry for Save".into());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
 
