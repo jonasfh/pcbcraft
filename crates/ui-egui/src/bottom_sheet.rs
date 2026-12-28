@@ -462,22 +462,22 @@ impl App {
                 egui::Sense::click(),
             );
             message_response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &row.message)
+                egui::WidgetInfo::labeled(egui::WidgetType::Label, true, row.message.clone())
             });
+            let ink = ui.style().visuals.text_color();
+            let galley = ui.painter().layout_no_wrap(
+                row.message.clone(),
+                crate::fonts::Role::Body.font(),
+                ink,
+            );
+            let clip = message_rect.intersect(ui.clip_rect());
+            let cy = message_rect.center().y;
+            ui.painter().with_clip_rect(clip).galley(
+                egui::pos2(message_rect.min.x, cy - galley.size().y / 2.0),
+                galley,
+                ink,
+            );
             message_response.on_hover_text(tip);
-            let mut message_ui = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(message_rect)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
-            message_ui.set_clip_rect(message_rect.intersect(ui.clip_rect()));
-            message_ui.add(
-                egui::Label::new(crate::fonts::text(
-                    crate::fonts::Role::Body,
-                    row.message.clone(),
-                ))
-                .truncate(),
-            );
             let message_clicked = message_response.clicked();
             if message_clicked {
                 self.show_finding(&row);
