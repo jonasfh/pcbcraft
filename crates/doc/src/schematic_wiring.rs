@@ -280,4 +280,43 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn a_netlist_wire_alone_does_not_count_as_a_visible_pin_join() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 10,
+            name: "SIG".into(),
+            ..Default::default()
+        });
+        p.components
+            .push(resistor(1, "R1", 26.58, 1.0, [Some(10), None]));
+        p.components
+            .push(resistor(2, "R2", 50.0, 1.0, [Some(10), None]));
+        p.wires.push(crate::Wire {
+            id: 30,
+            net: 10,
+            from: crate::PinRef {
+                component: 1,
+                pin: "1".into(),
+                unit: None,
+            },
+            to: crate::PinRef {
+                component: 2,
+                pin: "1".into(),
+                unit: None,
+            },
+        });
+        p.validate()?;
+        let breaks = schematic_wiring_breaks(&p);
+        assert_eq!(
+            breaks
+                .iter()
+                .filter(|b| b.code == "pin_not_joined")
+                .count(),
+            2,
+            "both pins need a drawn wire or symbol, not only netlist wires: {breaks:?}"
+        );
+        Ok(())
+    }
 }

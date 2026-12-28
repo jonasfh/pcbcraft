@@ -174,10 +174,5 @@ impl<'a> Drawing<'a> {
                 !itself && a.page == page && a.net == Some(net) && same_spot(a.at, at)
             })
             || self.junction_at(page, net, at)
-            || self.project.wires.iter().any(|w| {
-                w.net == net
-                    && (w.from.component == component && w.from.pin == number
-                        || w.to.component == component && w.to.pin == number)
-            })
     }
 }
