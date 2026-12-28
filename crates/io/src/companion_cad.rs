@@ -289,11 +289,22 @@ fn companion_integrity_document(value: &Value) -> Result<Value, String> {
 /// The hash covers the PCBCraft-owned stub fields in [`companion_integrity_document`], not every
 /// JSON key the CAD app may add on save.
 pub fn companion_integrity_hash(project_bytes: &[u8]) -> Result<String, String> {
-    let value: Value = serde_json::from_slice(project_bytes)
-        .map_err(|_| "The companion project file is not valid JSON.".to_string())?;
+    let value = companion_stub_root_value(project_bytes)?;
     let bytes = serde_json::to_vec(&companion_integrity_document(&value)?)
         .map_err(|_| "The companion project stub could not be encoded.".to_string())?;
     Ok(content_sha256_hex(&bytes))
+}
+
+fn companion_stub_root_value(project_bytes: &[u8]) -> Result<Value, String> {
+    if project_bytes.starts_with(b"PK\x03\x04") {
+        let design = crate::solidcraft_format::read_solidcraft(project_bytes).map_err(|_| {
+            "The companion project file is not a valid SolidCraft design.".to_string()
+        })?;
+        return serde_json::to_value(&design)
+            .map_err(|_| "The companion project stub could not be encoded.".to_string());
+    }
+    serde_json::from_slice(project_bytes)
+        .map_err(|_| "The companion project file is not valid JSON.".to_string())
 }
 
 fn nibble(value: u8) -> char {
@@ -318,8 +329,10 @@ pub struct CompanionStub {
 
 /// Read the sidecar hints from a companion project JSON stub.
 pub fn parse_stub(bytes: &[u8]) -> Result<CompanionStub, String> {
-    let value: Value = serde_json::from_slice(bytes)
-        .map_err(|_| "The companion project file is not valid JSON.".to_string())?;
+    parse_stub_value(&companion_stub_root_value(bytes)?)
+}
+
+fn parse_stub_value(value: &Value) -> Result<CompanionStub, String> {
     let meta = value
         .get("metadata")
         .and_then(|m| m.get(COMPANION_METADATA_KEY));
@@ -713,10 +726,9 @@ fn reimport_may_refresh_integrity(bytes: &[u8], disk_step_hash: &str) -> Result<
         .ok_or("The companion project metadata is missing.".to_string())?;
     meta.insert("step_sha256".into(), Value::String(disk_step_hash.into()));
     meta.remove("content_sha256");
-    let probe = companion_integrity_hash(
-        &serde_json::to_vec(&value)
-            .map_err(|_| "The companion project stub could not be encoded.".to_string())?,
-    )?;
+    let probe_bytes = serde_json::to_vec(&value)
+        .map_err(|_| "The companion project stub could not be encoded.".to_string())?;
+    let probe = companion_integrity_hash(&probe_bytes)?;
     if probe == stored {
         Ok(())
     } else {
@@ -741,7 +753,8 @@ pub fn restamp_companion_integrity(
         return Err("The file is not a companion CAD project stub.".into());
     }
     let stub = parse_stub(&bytes)?;
-    let mut step_hash = stub.step_sha256.unwrap_or_else(|| "no-step".into());
+    let export_stamp = stub.export_step_sha256.clone();
+    let mut step_hash = stub.step_sha256.clone().unwrap_or_else(|| "no-step".into());
     let path = Path::new(project_path);
     for candidate in sidecar_candidates(path, &stub) {
         if let Ok(sidecar) = read_sidecar_bytes(&candidate) {
@@ -750,9 +763,14 @@ pub fn restamp_companion_integrity(
         }
     }
     reimport_may_refresh_integrity(&bytes, &step_hash)?;
+    if bytes.starts_with(b"PK\x03\x04") {
+        return Err(
+            "This companion project is stored as a design container. Save it as JSON from the CAD app, then reimport."
+                .into(),
+        );
+    }
     let mut value: Value = serde_json::from_slice(&bytes)
         .map_err(|_| "The companion project file is not valid JSON.".to_string())?;
-    let export_stamp = parse_stub(&bytes)?.export_step_sha256.clone();
     let meta = value
         .get_mut("metadata")
         .and_then(|m| m.get_mut(COMPANION_METADATA_KEY))
@@ -768,10 +786,9 @@ pub fn restamp_companion_integrity(
         );
     }
     meta.remove("content_sha256");
-    let integrity = companion_integrity_hash(
-        &serde_json::to_vec(&value)
-            .map_err(|_| "The companion project stub could not be encoded.".to_string())?,
-    )?;
+    let probe = serde_json::to_vec(&value)
+        .map_err(|_| "The companion project stub could not be encoded.".to_string())?;
+    let integrity = companion_integrity_hash(&probe)?;
     meta.insert("content_sha256".into(), Value::String(integrity));
     let out = serde_json::to_vec_pretty(&value)
         .map_err(|_| "The companion project stub could not be encoded.".to_string())?;

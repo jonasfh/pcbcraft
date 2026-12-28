@@ -67,7 +67,7 @@ fn run_transform(app: &mut App, _name: &str, params: serde_json::Value) {
 }
 
 fn companion_export_directory(app: &App, footprint_name: &str) -> Option<String> {
-    if app.path.is_empty() {
+    if app.project_never_saved() || app.path.trim().is_empty() {
         return None;
     }
     let design = Path::new(&app.path);
@@ -90,7 +90,7 @@ fn companion_export_directory(app: &App, footprint_name: &str) -> Option<String>
 }
 
 fn companion_export_failure_message(app: &App) -> String {
-    if app.path.is_empty() {
+    if app.project_never_saved() || app.path.trim().is_empty() {
         t!("library.model_transform.save_design_for_companion")
     } else {
         t!("library.model_transform.companion_export_folder_failed")
@@ -225,6 +225,7 @@ pub(super) fn companion_cad_actions(
             reimport["design_path"] = json!(design_path);
         }
         app.run("library.footprint.reimport_companion_cad", reimport);
+        sync_model_from_project(app, footprint_name, def);
         app.libws.model_rev += 1;
     }
 }

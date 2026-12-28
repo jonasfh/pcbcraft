@@ -1127,10 +1127,9 @@ fn a_newcomer_reexporting_companion_keeps_alignment() -> Check {
         .pointer("/result/path")
         .and_then(Value::as_str)
         .ok_or("export path")?;
-    let first_stub = pcbcraft_io::parse_stub(
-        &std::fs::read(project_path).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+    let first_stub =
+        pcbcraft_io::parse_stub(&std::fs::read(project_path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
     let body_id_first = first_stub
         .body_id
         .as_deref()
@@ -1190,10 +1189,9 @@ fn a_newcomer_reexporting_companion_keeps_alignment() -> Check {
         stored.rotate, want_rotate,
         "re-export keeps companion rotation"
     );
-    let second_stub = pcbcraft_io::parse_stub(
-        &std::fs::read(project_path).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+    let second_stub =
+        pcbcraft_io::parse_stub(&std::fs::read(project_path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
     assert_eq!(
         second_stub.body_id.as_deref(),
         Some(body_id_first),
@@ -1245,7 +1243,22 @@ fn a_newcomer_opens_companion_project_through_the_engine_command() -> Check {
         .to_str()
         .ok_or("relative companion path")?
         .to_owned();
-    pcbcraft_engine::set_companion_cad_launcher_override(Some("/bin/true".into()));
+    let marker = dir.path().join("companion-open-marker.txt");
+    let launcher = dir.path().join("companion-open-launcher.sh");
+    let marker_text = marker.to_string_lossy();
+    std::fs::write(
+        &launcher,
+        format!("#!/bin/sh\nprintf '%s' \"$1\" > '{marker_text}'\n"),
+    )
+    .map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| e.to_string())?;
+    }
+    let launcher_text = launcher.to_string_lossy().into_owned();
+    pcbcraft_engine::set_companion_cad_launcher_override(Some(launcher_text));
     let opened = session.execute(
         "library.companion.open_project",
         serde_json::json!({"path": relative, "design_path": design}),
@@ -1260,6 +1273,20 @@ fn a_newcomer_opens_companion_project_through_the_engine_command() -> Check {
     assert_eq!(
         resolved, absolute,
         "open resolves a relative companion path against the saved design folder"
+    );
+    let mut recorded = String::new();
+    for _ in 0..100 {
+        if let Ok(text) = std::fs::read_to_string(&marker) {
+            if text == absolute {
+                recorded = text;
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert_eq!(
+        recorded, absolute,
+        "the companion launcher receives the resolved companion project path"
     );
     Ok(())
 }

@@ -140,6 +140,14 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
             .map_err(|e| e.to_string())?;
     }
     let launcher_text = launcher.to_string_lossy().into_owned();
+    let resolved = {
+        let session = app
+            .session
+            .lock()
+            .map_err(|_| "session unavailable".to_string())?;
+        let design_dir = Path::new(&app.path).parent();
+        pcbcraft_io::resolve_model_path(&session.project, &model_path, None, design_dir)
+    };
     pcbcraft_engine::set_companion_cad_launcher_override(Some(launcher_text));
     tap_named_holding(
         &ctx,
@@ -147,15 +155,18 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
         "Button Open in the CAD app",
         egui::Modifiers::NONE,
     )?;
-    app.refresh();
+    let mut opened = String::new();
+    for _ in 0..100 {
+        if let Ok(text) = std::fs::read_to_string(&marker) {
+            if text == resolved {
+                opened = text;
+                break;
+            }
+        }
+        app.refresh();
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
     pcbcraft_engine::set_companion_cad_launcher_override(None);
-    let opened = std::fs::read_to_string(&marker).map_err(|e| e.to_string())?;
-    let session = app
-        .session
-        .lock()
-        .map_err(|_| "session unavailable".to_string())?;
-    let design_dir = Path::new(&app.path).parent();
-    let resolved = pcbcraft_io::resolve_model_path(&session.project, &model_path, None, design_dir);
     assert_eq!(
         opened, resolved,
         "Open in the CAD app passes the resolved companion project path to the launcher"
@@ -533,6 +544,56 @@ fn a_newcomer_model_page_leaves_mirrored_scale_unchanged() -> Result<(), String>
     assert_eq!(
         model.embedded, want_embedded,
         "opening the model page must not clear the embedded mesh"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_must_save_the_design_before_companion_export() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Library);
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    tap_id(&ctx, &mut app, RESISTOR_CARD)?;
+    let card = app
+        .libws
+        .parts
+        .first()
+        .ok_or("a pick opens one part tab")?
+        .card
+        .clone();
+    let def = app
+        .dock_card_footprint(&card)
+        .ok_or("the resistor card carries a footprint")?;
+    let definition = serde_json::to_value(&def).map_err(|e| e.to_string())?;
+    assert!(
+        app.tool_call(
+            "library.footprint.upsert",
+            json!({"definition": definition})
+        ),
+        "the footprint is saved in the project library"
+    );
+    app.refresh();
+    app.libws.page = Page::Model;
+    for _ in 0..5 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    tap_named_holding(
+        &ctx,
+        &mut app,
+        "Button Replace with part",
+        egui::Modifiers::NONE,
+    )?;
+    app.refresh();
+    let want = pcbcraft_text::t!("library.model_transform.save_design_for_companion");
+    assert_eq!(
+        app.message, want,
+        "Replace with part on an unsaved design asks to save first"
     );
     Ok(())
 }

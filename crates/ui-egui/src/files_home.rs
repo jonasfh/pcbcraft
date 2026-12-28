@@ -211,7 +211,7 @@ impl App {
     /// True when the project has no file of its own yet: it was never saved
     /// and its path is still the placeholder name, so Save has to ask where.
     /// A path the person chose (a command-line file, a typed name) is written to directly.
-    fn project_never_saved(&self) -> bool {
+    pub(crate) fn project_never_saved(&self) -> bool {
         self.saved_revision.is_none()
             && self.path == DEFAULT_PROJECT_PATH
             && !Path::new(&self.path).exists()
