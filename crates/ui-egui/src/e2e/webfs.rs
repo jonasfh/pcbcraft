@@ -506,7 +506,9 @@ fn drop_on_window(ctx: &egui::Context, app: &mut App, name: &str, bytes: Vec<u8>
         |ui| app.show(ui),
     );
     output.textures_delta.clear();
-    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    for _ in 0..8 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
 }
 
 #[test]
