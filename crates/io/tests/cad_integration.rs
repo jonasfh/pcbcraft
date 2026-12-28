@@ -1,5 +1,5 @@
 //! Companion CAD import, export and cache behaviour for issue #375.
-use pcbcraft_doc::{Component, Footprint, Layer, LibraryFootprint, Pad, Project};
+use pcbcraft_doc::{Component, Footprint, Layer, LibraryFootprint, Pad, Pin, Project};
 use pcbcraft_geom::Point;
 use pcbcraft_io::{
     ImportCache, MeshLayers, ModelLookup, SolidcraftLayers, board_mesh, companion_model_cache_key,
@@ -87,7 +87,13 @@ fn mini_board_project() -> Result<Project, String> {
         kind: "library".into(),
         position: Point::new(20.0, 20.0),
         rotation: 0.0,
-        pins: vec![],
+        pins: ["1", "2"]
+            .iter()
+            .map(|number| Pin {
+                number: (*number).into(),
+                ..Default::default()
+            })
+            .collect(),
         units: vec![],
         library_symbol: None,
         library_footprint: Some(LibraryFootprint {
@@ -1438,12 +1444,17 @@ fn a_newcomer_opens_companion_project_through_the_engine_command() -> Check {
     }
     pcbcraft_engine::set_companion_cad_launcher_override(Some(launcher_text));
     let _launcher_guard = LauncherGuard;
+    let revision = session.revision;
     let opened = session.execute(
         "library.companion.open_project",
         serde_json::json!({"path": relative, "design_path": design}),
         None,
     );
     let opened = opened.map_err(|e| e.to_string())?;
+    assert_eq!(
+        session.revision, revision,
+        "opening a project in another app is not a design edit"
+    );
     let resolved = opened
         .pointer("/result/path")
         .and_then(Value::as_str)

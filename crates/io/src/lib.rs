@@ -9662,7 +9662,10 @@ pub fn step_footprint_package(
     if faces.is_empty() {
         return Err("The footprint outline could not be turned into a solid.".into());
     }
-    items.extend(faces);
+    // Loose faces are not a solid: readers look for a shell inside a manifold brep.
+    let listed: Vec<String> = faces.iter().map(|i| format!("#{i}")).collect();
+    let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
+    items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('package',#{shell})"))?);
     let listed: Vec<String> = items.iter().map(|i| format!("#{i}")).collect();
     doc.set(
         shape,

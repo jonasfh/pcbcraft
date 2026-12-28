@@ -625,7 +625,7 @@ impl App {
                     ..Default::default()
                 };
                 ui.add_enabled_ui(editable, |ui| {
-                    let mut alignment_changed = false;
+                    let before = m.clone();
                     for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
                         form_row(
                             ui,
@@ -634,7 +634,7 @@ impl App {
                             None,
                             None,
                             |ui| {
-                                let response = number_field(
+                                number_field(
                                     ui,
                                     ("lib-model-off", i),
                                     &mut m.offset[i],
@@ -642,7 +642,6 @@ impl App {
                                     &t!("libws.model.offset", axis = axis),
                                     &t!("libws.model.offset.tip", axis = axis),
                                 );
-                                alignment_changed |= response.changed();
                             },
                         );
                     }
@@ -654,7 +653,7 @@ impl App {
                             None,
                             None,
                             |ui| {
-                                let response = number_field(
+                                number_field(
                                     ui,
                                     ("lib-model-rot", i),
                                     &mut m.rotate[i],
@@ -662,12 +661,11 @@ impl App {
                                     &t!("libws.model.rotation", axis = axis),
                                     &t!("libws.model.rotation.tip", axis = axis),
                                 );
-                                alignment_changed |= response.changed();
                             },
                         );
                     }
-                    let mut scale_field_changed = false;
                     let mut percent = m.scale[0].abs() * 100.0;
+                    let before_percent = percent;
                     form_row(
                         ui,
                         FormWidth::Aside,
@@ -675,7 +673,7 @@ impl App {
                         None,
                         None,
                         |ui| {
-                            let response = number_field(
+                            number_field(
                                 ui,
                                 "lib-model-scale",
                                 &mut percent,
@@ -683,16 +681,17 @@ impl App {
                                 &t!("libws.model.scale"),
                                 &t!("libws.model.scale.tip"),
                             );
-                            scale_field_changed = response.changed();
                         },
                     );
-                    if scale_field_changed {
+                    // A response reports every keystroke as changed; only a committed value may
+                    // add an undo step.
+                    if percent != before_percent {
                         let magnitude = (percent / 100.0).abs();
                         m.scale = m
                             .scale
                             .map(|s| if s < 0.0 { -magnitude } else { magnitude });
                     }
-                    if alignment_changed || scale_field_changed {
+                    if *m != before {
                         next = Some(m.clone());
                     }
                 });

@@ -10135,6 +10135,7 @@ fn command_never_edits(command: &str) -> bool {
         command,
         "library.export"
             | "library.footprint.export_body_step"
+            | "library.companion.open_project"
             | "selection.copy_text"
             | "plugins.export"
             | "plugins.approve"

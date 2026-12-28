@@ -41,13 +41,46 @@ pub fn is_companion_project_path(path: &str) -> bool {
 ///
 /// Native board exports share [`COMPANION_SCHEMA`] but use `kind: footprint_body` only on stubs.
 ///
-/// A stub carries metadata only. Once the CAD app saves display geometry into the project file,
-/// treat it as a native design instead. Root components or parameters alone do not count.
+/// A stub holds no geometry of its own beyond the import PCBCraft wrote, so its STEP sidecar is
+/// the source. Once the CAD app saves other display geometry into the project file, treat it as a
+/// native design instead. Root components or parameters alone do not count.
 pub fn is_companion_interop_stub(bytes: &[u8]) -> bool {
     if !companion_footprint_body_marker(bytes) {
         return false;
     }
-    !companion_project_has_saved_geometry(bytes)
+    is_untouched_export_import(bytes) || !companion_project_has_saved_geometry(bytes)
+}
+
+/// True when the only geometry is the STEP import exactly as PCBCraft exported it.
+///
+/// The CAD app needs that import to open the file and show the body.
+fn is_untouched_export_import(bytes: &[u8]) -> bool {
+    let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+        return false;
+    };
+    let Some([feature]) = value
+        .get("features")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+    else {
+        return false;
+    };
+    let only_written_keys = feature.as_object().is_some_and(|f| {
+        f.keys()
+            .all(|k| ["id", "name", "type", "file", "step"].contains(&k.as_str()))
+    });
+    if !only_written_keys || feature.get("type").and_then(Value::as_str) != Some("import") {
+        return false;
+    }
+    let exported = value
+        .get("metadata")
+        .and_then(|m| m.get(COMPANION_METADATA_KEY))
+        .and_then(|m| m.get("export_step_sha256"))
+        .and_then(Value::as_str);
+    feature
+        .get("step")
+        .and_then(Value::as_str)
+        .is_some_and(|step| exported == Some(content_sha256_hex(step.as_bytes()).as_str()))
 }
 
 fn companion_footprint_body_marker(bytes: &[u8]) -> bool {
@@ -188,9 +221,11 @@ fn companion_stub_has_foreign_fields(bytes: &[u8]) -> Result<bool, String> {
             return Ok(true);
         }
     }
+    let exported_import = is_untouched_export_import(bytes);
     for key in ["features", "components", "params"] {
         if let Some(items) = root.get(key).and_then(Value::as_array)
             && !items.is_empty()
+            && !(key == "features" && exported_import)
         {
             return Ok(true);
         }
@@ -683,11 +718,21 @@ pub fn write_footprint_body(
         .cloned()
         .ok_or_else(|| "The companion project metadata is missing.".to_string())?;
     meta_obj.insert("content_sha256".into(), Value::String(hash));
+    // The CAD app requires `params` and `features`, and shows only what `features` builds.
     let doc = json!({
         "format": COMPANION_FORMAT_STAMP,
         "name": base_name,
         "units": "mm",
         "metadata": { COMPANION_METADATA_KEY: meta_obj },
+        "params": [],
+        "features": [{
+            "id": 1,
+            "name": base_name,
+            "type": "import",
+            "file": step_name,
+            "step": step_text,
+        }],
+        "next_id": 2,
     });
     let project_bytes = serde_json::to_vec_pretty(&doc)
         .map_err(|_| "The companion project stub could not be encoded.".to_string())?;
@@ -892,6 +937,13 @@ mod tests {
 
     type Check = Result<(), String>;
 
+    /// Stubs written before the export carried its body have no `features` list.
+    fn drop_exported_import(value: &mut Value) -> Result<(), String> {
+        let root = value.as_object_mut().ok_or("stub is not an object")?;
+        root.remove("features").ok_or("features missing")?;
+        Ok(())
+    }
+
     fn rewrite_stub_integrity(value: &mut Value) -> Result<(), String> {
         let meta = value
             .get_mut("metadata")
@@ -971,6 +1023,46 @@ mod tests {
         assert_ne!(
             step_before, step_after,
             "footprint geometry changes regenerate the STEP sidecar"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn exported_project_carries_the_body_the_cad_app_opens() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let (project, step) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let bytes = std::fs::read(project).map_err(|e| e.to_string())?;
+        let value: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        // The CAD app refuses a design without these two lists.
+        assert_eq!(value["params"], json!([]), "params list");
+        assert_eq!(value["features"][0]["type"], "import", "a body to show");
+        let sidecar = std::fs::read_to_string(step).map_err(|e| e.to_string())?;
+        assert_eq!(value["features"][0]["step"], sidecar.as_str(), "same body");
+        assert!(
+            is_companion_interop_stub(&bytes),
+            "sidecar stays the source"
+        );
+
+        let mut edited = value.clone();
+        edited["features"][0]["step"] = json!(format!("{sidecar}\n"));
+        let edited = serde_json::to_vec(&edited).map_err(|e| e.to_string())?;
+        assert!(
+            !is_companion_interop_stub(&edited),
+            "geometry the CAD app changed is read from the project file"
         );
         Ok(())
     }
@@ -1585,6 +1677,7 @@ mod tests {
         {
             meta.remove("export_step_sha256");
         }
+        drop_exported_import(&mut value)?;
         rewrite_stub_integrity(&mut value)?;
         let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
         std::fs::write(&project, &out).map_err(|e| e.to_string())?;
@@ -1825,6 +1918,7 @@ mod tests {
         {
             meta.remove("export_step_sha256");
         }
+        drop_exported_import(&mut value)?;
         rewrite_stub_integrity(&mut value)?;
         let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
         std::fs::write(&project, &out).map_err(|e| e.to_string())?;
@@ -1874,6 +1968,7 @@ mod tests {
             meta.remove("step_sha256");
             meta.remove("export_step_sha256");
         }
+        drop_exported_import(&mut value)?;
         rewrite_stub_integrity(&mut value)?;
         let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
         std::fs::write(&project, &out).map_err(|e| e.to_string())?;

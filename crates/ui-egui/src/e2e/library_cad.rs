@@ -240,6 +240,8 @@ fn a_newcomer_sees_companion_cad_actions_on_the_footprint_placement_panel() -> R
     for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
+    // The tap leaves the short screen behind; the panel sits below its fold.
+    let _tall = crate::e2e::support::TallScope::enter();
     assert!(
         paints_text(&ctx, &mut app, "Open in the CAD app")?,
         "the footprint placement panel offers Open in the CAD app after export"
@@ -443,6 +445,22 @@ fn a_newcomer_alignment_edit_keeps_companion_body_id_and_part() -> Result<(), St
     for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
+    let revision = |app: &App| {
+        app.session
+            .lock()
+            .map(|s| s.revision)
+            .map_err(|_| "session unavailable".to_string())
+    };
+    let typed = revision(&app)?;
+    type_into(&ctx, &mut app, "spinbutton:Offset X", "0.25")?;
+    for _ in 0..5 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        revision(&app)?,
+        typed,
+        "typing the value the field already has adds no undo step"
+    );
     let session = app
         .session
         .lock()
