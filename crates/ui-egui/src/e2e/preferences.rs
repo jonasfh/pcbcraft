@@ -805,7 +805,8 @@ fn preferences_libraries_ready(app: &mut App, ctx: &egui::Context) -> Result<(),
 fn a_newcomer_on_the_web_sees_read_only_library_controls_in_preferences() -> Result<(), String> {
     let (config, folder) = private_config("prefs-web-readonly")?;
     let shared = session_with(&config);
-    let mut app = App::create(shared, Preferences::default(), None, None);
+    let mut app = App::create(shared, Preferences::default(), None, None)
+        .with_project_host(Box::new(pcbcraft_mcp::MemHost::default()));
     app.browser = true;
     app.refresh();
     let ctx = egui::Context::default();
