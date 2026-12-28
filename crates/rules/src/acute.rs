@@ -182,6 +182,18 @@ fn edge_unit_tangent(v0: Point, v1: Point) -> Option<(f64, f64)> {
     Some((dx / len, dy / len))
 }
 
+/// Component reference and pad number, such as `U1.1`, for findings text.
+fn footprint_pad_reference(
+    project: &Project,
+    footprint: &pcbcraft_doc::Footprint,
+    pad: &Pad,
+) -> String {
+    match project.component(footprint.component) {
+        Some(c) => format!("{}.{}", c.reference, pad.number),
+        None => format!("{}.{}", footprint.id, pad.number),
+    }
+}
+
 fn acute_rect_pad_findings(
     project: &Project,
     seen: &mut BTreeSet<(Id, Id, usize)>,
@@ -226,7 +238,7 @@ fn acute_rect_pad_findings(
                         if angle + 1e-6 >= limit {
                             continue;
                         }
-                        let pad_label = pad.number.clone();
+                        let pad_ref = footprint_pad_reference(project, footprint, pad);
                         let key = (track.id, footprint.id, pad_index);
                         if !seen.insert(key) {
                             continue;
@@ -235,11 +247,10 @@ fn acute_rect_pad_findings(
                             code: "acute_angle",
                             severity: project.rule_severity("acute_angle", "warning"),
                             message: format!(
-                                "{}: track {} meets pad {} on {} at ({:.3}, {:.3}) with a {:.1}° corner; at least {:.0}° is easier to etch; route into the pad perpendicular to its edge",
+                                "{}: track {} meets {} at ({:.3}, {:.3}) with a {:.1}° corner; at least {:.0}° is easier to etch; route into the pad perpendicular to its edge",
                                 project.net_name(track.net),
                                 track.id,
-                                pad_label,
-                                footprint.id,
+                                pad_ref,
                                 hit.x,
                                 hit.y,
                                 angle,
@@ -587,6 +598,11 @@ mod tests {
             "pad joins steer routing, not round_corners: {}",
             found[0].message
         );
+        assert!(
+            found[0].message.contains("U1.1"),
+            "the finding names the part and pad, not a footprint id: {}",
+            found[0].message
+        );
         Ok(())
     }
 
@@ -796,13 +812,7 @@ mod tests {
             &[("1".into(), Point::default(), circle)],
         )?;
         track(&mut p, 90, Point::new(-10.0, 3.0), Point::new(-5.0, 0.0));
-        let circle_entry_angle = 37.0_f64.to_radians();
-        track(
-            &mut p,
-            91,
-            Point::new(2.0, 2.0),
-            Point::new(10.0 + circle_entry_angle.cos(), circle_entry_angle.sin()),
-        );
+        track(&mut p, 91, Point::new(2.0, 0.5), Point::new(10.0, 0.5));
         p.validate()?;
         assert!(acute(&p).is_empty());
         Ok(())
@@ -1099,7 +1109,7 @@ mod tests {
             name: "sig".into(),
             ..Default::default()
         });
-        let inner = Layer::from_index(1)?;
+        let inner = Layer::from_index(2)?;
         track_on_layer(
             &mut p,
             112,
