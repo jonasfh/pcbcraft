@@ -12,16 +12,15 @@ local run of the same commands is optional. Clone and first-run steps:
 ## The pipeline (`.github/workflows/ci.yml`)
 
 Every job runs one `cargo xtask` command or one build, so a failure reproduces
-with the same command. Jobs run on self-hosted runners, picked by runner
-labels. The small jobs (change detection, the site checks, the final result) use
-`pcbcraft`. The Rust jobs and the deploy use `pcbcraft-laptop`. Unit tests
-and E2E use `pcbcraft-heavy`, the runners with the most processors, because
-their run time falls as processors are added. On
-`refs/heads/main` no job uses the labels pull requests use: change detection and
-the final result use `pcbcraft-main`, and every other job uses
-`pcbcraft-main-heavy`. Both labels belong to runners reserved for `main`, so a run
-on `main` never waits behind pull requests. If those runners are offline, the jobs
-of `main` queue until they return.
+with the same command. Every job of a pull request
+runs on a GitHub-hosted runner, not on the project's own machines. They are free for a
+public repository. GitHub limits how many jobs of one account run at once.
+
+On `main` the light jobs (Lint, Clippy, Licenses, Check (wasm), the E2E gate and Site) are
+hosted too, and save the caches pull requests read. The heavy jobs (Unit tests, E2E
+shards, Build) use the label `pcbcraft-main-heavy`, and change detection and the final
+result use `pcbcraft-main`. Both labels belong to self-hosted runners reserved for
+`main`. If those runners are offline, the jobs of `main` queue until they return.
 The gate runs on pull requests, on pushes to `main`, in the merge queue and on
 manual dispatch. A new push to a pull request cancels its older run. Runs on
 `main`, in the merge queue and by hand are never cancelled. Every commit on
@@ -81,7 +80,7 @@ to a larger disk when the runner's work folder is small.
 
 ### Caches on the runners
 
-The Rust cache key hashes the installed toolchains and every `CARGO_*`, `RUST*` and compiler variable, so two runners that differ in any of them cannot share a cache, and only runs on `main` save one. Every runner container must therefore carry the same set. Set the job and test thread counts nowhere: cargo and the test harness read the container's processor limit. The containers set `PCBCRAFT_ONE_TOOLCHAIN=1`, and the Rust setup action then removes every toolchain but the pinned one.
+The Rust cache key hashes the installed toolchains and every `CARGO_*`, `RUST*` and compiler variable, so two runners that differ in any of them cannot share a cache, and only runs on `main` save one. A hosted runner and a self-hosted one never share: the key differs, and so does the compression, which the Actions cache treats as another cache. So the unit, E2E and web build jobs of a pull request compile their dependencies themselves, and the list of controls touched on `main` is saved by a hosted job because a hosted job looks it up. Every runner container must therefore carry the same set. Set the job and test thread counts nowhere: cargo and the test harness read the container's processor limit. The containers set `PCBCRAFT_ONE_TOOLCHAIN=1`, and the Rust setup action then removes every toolchain but the pinned one.
 
 The containers also compile through sccache, with a size cap, in a directory on the host. Runners reserved for `main` and runners that build pull requests mount different directories, so nothing a pull request compiles reaches a build of `main`. The deploy and coverage jobs set `RUSTC_WRAPPER` to empty and compile from source.
 
