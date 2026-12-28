@@ -2138,11 +2138,20 @@ fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> 
         paints_text(&ctx, &mut app, "R_Small")?,
         "cached parts still list offline"
     );
-    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
+    assert!(
+        paints_text(&ctx, &mut app, "Imported")?,
+        "the cached card shows Imported after the first import"
+    );
+    app.change_tab(Tab::Library);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let pos = control_center(&ctx, &mut app, R_SMALL_CARD)?;
+    double_click_at(&ctx, &mut app, pos)?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_id(&ctx, &mut app, "button:Import")?;
     wait_online_worker(&ctx, &mut app);
     assert!(
         app.message.contains("already"),
-        "re-importing a cached part says it is already in the library: {}",
+        "re-importing from the Library tab says it is already in the library: {}",
         app.message
     );
     app.part_search = "zeppelin_nonexistent_xyz".into();
@@ -2255,6 +2264,52 @@ fn a_newcomer_replaces_a_part_when_importing_over_a_taken_name() -> Result<(), S
     assert_ne!(
         r.description, "placeholder",
         "replace overwrites the existing symbol"
+    );
+    let _ = shared;
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_footprint_clash_copy_when_a_footprint_name_is_taken() -> Result<(), String> {
+    let (shared, mut app, ctx) = open_online_library("footprint-clash")?;
+    search_open_library(&ctx, &mut app, "resistor")?;
+    assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
+    wait_online_worker(&ctx, &mut app);
+    let fp = app
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name.starts_with("R_"))
+        .ok_or("import should add a resistor footprint")?
+        .clone();
+    let fp_name = fp.name.clone();
+    let mut changed = fp;
+    changed.description = "Different package".into();
+    app.run("library.footprint.upsert", json!({"definition": changed}));
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
+    wait_online_worker(&ctx, &mut app);
+    assert!(
+        app.dock_import_conflict_open(),
+        "a different footprint with the same name opens the choice window"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Another footprint")?,
+        "the dialog names a footprint clash for {fp_name}"
+    );
+    tap_id(&ctx, &mut app, "button:Cancel")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let saved = app
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == fp_name)
+        .ok_or("the footprint should stay in the library after cancel")?;
+    assert_eq!(
+        saved.description, "Different package",
+        "cancel leaves the edited footprint in the library"
     );
     let _ = shared;
     Ok(())

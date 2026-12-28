@@ -3036,11 +3036,6 @@ impl App {
         self.dock_fetch_online(ctx, part, target, at, sheet);
     }
 
-    #[cfg(test)]
-    pub(crate) fn dock_worker_busy(&self) -> bool {
-        self.dock.pending.is_some()
-    }
-
     /// Commits a fetched upstream copy as `library.import_online` replace, then
     /// optionally offers to refresh placed parts.
     fn finish_replace_online_import(
