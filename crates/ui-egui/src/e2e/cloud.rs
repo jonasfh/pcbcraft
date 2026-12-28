@@ -218,7 +218,8 @@ fn wait_for_shared_on_open(app: &mut App, ctx: &egui::Context) -> Result<(), Str
     crate::authoring::tests::tap(ctx, app, "Browse cloud files")?;
     for _ in 0..30 {
         pumped(app, ctx);
-        let shared = status(app)["shared"]
+        let report = status(app);
+        let shared = report["shared"]
             .as_array()
             .ok_or("shared list missing")?;
         let invite_row = shared.iter().any(|row| {
@@ -293,7 +294,8 @@ fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), Stri
     if cloud.server_shares.lock().is_ok_and(|rows| rows.is_empty()) {
         return Err("SharedWithMe should list rows the grant stored on the service".into());
     }
-    let shared_rows = status(&app)["shared"]
+    let report = status(&app);
+    let shared_rows = report["shared"]
         .as_array()
         .ok_or("shared list missing after pump")?;
     if shared_rows.iter().any(|row| {
