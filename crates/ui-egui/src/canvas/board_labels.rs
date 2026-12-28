@@ -100,6 +100,16 @@ fn pad_blocks(pad_mount: Layer, pad: PadObstacle, label_side: Layer, candidate: 
 /// Uniform grid over pad rects so obstacle checks skip distant footprints.
 const PAD_GRID_CELL_PX: f32 = 96.0;
 
+fn spatial_grid_cell_bounds(rect: Rect, cell_px: f32) -> (i32, i32, i32, i32) {
+    let inv = 1.0 / cell_px;
+    (
+        (rect.min.x * inv).floor() as i32,
+        (rect.max.x * inv).floor() as i32,
+        (rect.min.y * inv).floor() as i32,
+        (rect.max.y * inv).floor() as i32,
+    )
+}
+
 struct PadSpatialIndex<'a> {
     footprint_pads: &'a [(Id, Layer, Vec<PadObstacle>)],
     buckets: HashMap<(i32, i32), Vec<(usize, usize)>>,
@@ -129,27 +139,41 @@ impl<'a> PadSpatialIndex<'a> {
         }
     }
 
-    fn any_block(&self, draft: &PartLabelDraft, candidate: Rect) -> bool {
-        let inv = 1.0 / PAD_GRID_CELL_PX;
-        let x0 = (candidate.min.x * inv).floor() as i32;
-        let x1 = (candidate.max.x * inv).floor() as i32;
-        let y0 = (candidate.min.y * inv).floor() as i32;
-        let y1 = (candidate.max.y * inv).floor() as i32;
+    fn each_pad_in_buckets<F>(&self, candidate: Rect, mut visit: F) -> bool
+    where
+        F: FnMut(usize, usize) -> bool,
+    {
+        let (x0, x1, y0, y1) = spatial_grid_cell_bounds(candidate, PAD_GRID_CELL_PX);
         for cx in x0..=x1 {
             for cy in y0..=y1 {
                 let Some(list) = self.buckets.get(&(cx, cy)) else {
                     continue;
                 };
                 for &(fi, pi) in list {
-                    let (_, mount, pads) = &self.footprint_pads[fi];
-                    let pad = pads[pi];
-                    if pad_blocks(*mount, pad, draft.mount_side, candidate) {
+                    if visit(fi, pi) {
                         return true;
                     }
                 }
             }
         }
         false
+    }
+
+    fn any_block(&self, draft: &PartLabelDraft, candidate: Rect) -> bool {
+        self.each_pad_in_buckets(candidate, |fi, pi| {
+            let (_, mount, pads) = &self.footprint_pads[fi];
+            let pad = pads[pi];
+            pad_blocks(*mount, pad, draft.mount_side, candidate)
+        })
+    }
+
+    fn pad_bucket_probe_count(&self, candidate: Rect) -> usize {
+        let mut probes = 0usize;
+        self.each_pad_in_buckets(candidate, |_, _| {
+            probes += 1;
+            false
+        });
+        probes
     }
 }
 
@@ -196,19 +220,18 @@ impl<'a> NeighbourSpatialIndex<'a> {
         NeighbourSpatialIndex { bodies, buckets }
     }
 
-    fn any_block(&self, draft: &PartLabelDraft, candidate: Rect) -> bool {
-        let inv = 1.0 / NEIGHBOUR_GRID_CELL_PX;
-        let x0 = (candidate.min.x * inv).floor() as i32;
-        let x1 = (candidate.max.x * inv).floor() as i32;
-        let y0 = (candidate.min.y * inv).floor() as i32;
-        let y1 = (candidate.max.y * inv).floor() as i32;
+    fn each_body_in_buckets<F>(&self, candidate: Rect, mut visit: F) -> bool
+    where
+        F: FnMut(usize) -> bool,
+    {
+        let (x0, x1, y0, y1) = spatial_grid_cell_bounds(candidate, NEIGHBOUR_GRID_CELL_PX);
         for cx in x0..=x1 {
             for cy in y0..=y1 {
                 let Some(list) = self.buckets.get(&(cx, cy)) else {
                     continue;
                 };
                 for &bi in list {
-                    if neighbour_courtyard_blocks(&self.bodies[bi], draft, candidate) {
+                    if visit(bi) {
                         return true;
                     }
                 }
@@ -217,26 +240,19 @@ impl<'a> NeighbourSpatialIndex<'a> {
         false
     }
 
-    #[cfg(test)]
-    fn neighbour_body_checks(&self, draft: &PartLabelDraft, candidate: Rect) -> usize {
-        let inv = 1.0 / NEIGHBOUR_GRID_CELL_PX;
-        let x0 = (candidate.min.x * inv).floor() as i32;
-        let x1 = (candidate.max.x * inv).floor() as i32;
-        let y0 = (candidate.min.y * inv).floor() as i32;
-        let y1 = (candidate.max.y * inv).floor() as i32;
-        let mut checks = 0usize;
-        for cx in x0..=x1 {
-            for cy in y0..=y1 {
-                let Some(list) = self.buckets.get(&(cx, cy)) else {
-                    continue;
-                };
-                checks += list.len();
-                for &bi in list {
-                    let _ = neighbour_courtyard_blocks(&self.bodies[bi], draft, candidate);
-                }
-            }
-        }
-        checks
+    fn any_block(&self, draft: &PartLabelDraft, candidate: Rect) -> bool {
+        self.each_body_in_buckets(candidate, |bi| {
+            neighbour_courtyard_blocks(&self.bodies[bi], draft, candidate)
+        })
+    }
+
+    fn neighbour_bucket_probe_count(&self, candidate: Rect) -> usize {
+        let mut probes = 0usize;
+        self.each_body_in_buckets(candidate, |_| {
+            probes += 1;
+            false
+        });
+        probes
     }
 }
 
@@ -1504,15 +1520,60 @@ mod tests {
             TextRole::BoardReference,
             10.0,
         );
-        let checks = index.neighbour_body_checks(&draft, candidate);
+        let probes = index.neighbour_bucket_probe_count(candidate);
         assert!(
-            checks < bodies.len(),
-            "the neighbour grid must not scan every courtyard on the board: {checks} of {}",
+            probes < bodies.len(),
+            "the neighbour grid must not scan every courtyard on the board: {probes} of {}",
             bodies.len()
         );
         assert_eq!(
-            checks, 1,
-            "only the nearby courtyard bucket should be consulted: {checks}"
+            probes, 1,
+            "only the nearby courtyard bucket should be consulted: {probes}"
+        );
+        assert!(
+            !overlaps_neighbour_bodies(&index, &draft, candidate),
+            "the candidate must stay clear of the nearby courtyard"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn pad_obstacle_grid_skips_far_pads() -> Result<(), String> {
+        let near = pad_rect(Rect::from_center_size(Pos2::new(110.0, 100.0), Vec2::new(20.0, 16.0)));
+        let mut pads = vec![(2u64, SIDE, vec![near])];
+        for index in 3..=40 {
+            pads.push((
+                index,
+                SIDE,
+                vec![pad_rect(Rect::from_center_size(
+                    Pos2::new(6000.0 + index as f32 * 8.0, 6000.0),
+                    Vec2::new(16.0, 16.0),
+                ))],
+            ));
+        }
+        let pad_index = PadSpatialIndex::new(&pads);
+        let gap = edge_gap_px(10.0);
+        let draft = draft(1, "R1", "", 50.0, gap, Rect::NOTHING);
+        let candidate = label_rect(
+            &test_fonts(),
+            "R1",
+            ref_slot(draft.ref_natural),
+            TextRole::BoardReference,
+            10.0,
+        );
+        let probes = pad_index.pad_bucket_probe_count(candidate);
+        let pad_count: usize = pads.iter().map(|(_, _, ps)| ps.len()).sum();
+        assert!(
+            probes < pad_count,
+            "the pad grid must not scan every pad on the board: {probes} of {pad_count}"
+        );
+        assert_eq!(
+            probes, 1,
+            "only the nearby pad bucket should be consulted: {probes}"
+        );
+        assert!(
+            !pad_index.any_block(&draft, candidate),
+            "the candidate must stay clear of the nearby pad"
         );
         Ok(())
     }

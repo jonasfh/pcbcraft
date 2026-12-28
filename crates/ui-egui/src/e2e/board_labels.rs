@@ -594,7 +594,7 @@ fn a_newcomer_zooms_in_and_labels_scale() -> Result<(), String> {
     let gap_delta = gap_near - gap_far;
     let anchor_delta = anchor_near - anchor_far;
     assert!(
-        (gap_delta - anchor_delta).abs() < 5.0,
+        (gap_delta - anchor_delta).abs() < 2.0,
         "painted gap must track the zoom-scaled anchor gap, not courtyard height alone: gap_delta {gap_delta} anchor_delta {anchor_delta}"
     );
     assert!(
