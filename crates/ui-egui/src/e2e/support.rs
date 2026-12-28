@@ -179,11 +179,15 @@ pub(crate) fn painted_quality_errors_badge_at(
                     && !digits.is_empty()
                     && digits.chars().all(|c| c.is_ascii_digit())
                 {
-                    let rect = shape.clip_rect;
-                    if rect.width() >= 1.0 && rect.height() >= 1.0 {
-                        // Wrapped footprint rows indent the galley; the label hover
-                        // rect matches the clip, not the galley bounding-box centre.
-                        return Ok(Some(rect.center()));
+                    let bounds = shape.shape.visual_bounding_rect();
+                    let centre = bounds.center();
+                    if shape.clip_rect.contains(centre)
+                        && bounds.width() >= 1.0
+                        && bounds.height() >= 1.0
+                    {
+                        // The collections scroll clip is wide; aim at the badge glyphs,
+                        // not the clip rect centre.
+                        return Ok(Some(centre));
                     }
                 }
             }
