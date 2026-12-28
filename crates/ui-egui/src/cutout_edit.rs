@@ -341,7 +341,6 @@ impl App {
             return true;
         }
         if self.tab == Tab::Pcb
-            && self.selected.is_none()
             && let Some(i) = self.outline_ui.corner()
         {
             self.outline_ui.clear_pick();
@@ -374,9 +373,7 @@ impl App {
         }
         let part = match self.edited_shape() {
             Some(shape) => part_at(&shape, pos, zoom),
-            None if self.selected.is_none() && self.board_edge_shown() => {
-                self.outline_part_at(pos, zoom)
-            }
+            None if self.board_edge_shown() => self.outline_part_at(pos, zoom),
             None => None,
         };
         matches!(part, Some(CutoutHandle::Corner(_)))
@@ -410,9 +407,7 @@ impl App {
         let delta = Point::new(step.0, step.1);
         if let Some((shape, CutoutHandle::Side(i))) = self.picked_part() {
             self.move_shape_side(&shape, i, delta);
-        } else if self.selected.is_none()
-            && let Some(i) = self.outline_ui.side()
-        {
+        } else if let Some(i) = self.outline_ui.side() {
             self.outline_move_side(i, delta);
         }
     }
@@ -551,9 +546,7 @@ impl App {
         }
         let part = match self.edited_shape() {
             Some(shape) => part_at(&shape, at, zoom),
-            None if self.selected.is_none() && self.board_edge_shown() => {
-                self.outline_part_at(at, zoom)
-            }
+            None if self.board_edge_shown() => self.outline_part_at(at, zoom),
             None => None,
         };
         if let Some(part) = part {

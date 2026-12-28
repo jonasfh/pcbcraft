@@ -2136,7 +2136,12 @@ impl App {
         let kind = self.canvas_menu_target(pos, zoom);
         match &kind {
             CanvasMenuKind::Corner => {
-                if self.selected.is_none() {
+                if self.board_edge_shown()
+                    && matches!(
+                        self.outline_part_at(pos, zoom),
+                        Some(crate::cutout_edit::CutoutHandle::Corner(_))
+                    )
+                {
                     self.try_pick_outline(pos, zoom);
                 } else {
                     self.try_pick_edited_shape_corner(pos, zoom);
