@@ -547,7 +547,8 @@ fn a_newcomer_picks_a_stack_height_for_a_board_to_board_series() -> Result<(), S
 /// Search for the part, so its row is on screen, then open it.
 fn builtin_part_open(mpn: &str, maker: &str) -> Result<(egui::Context, App), String> {
     let (ctx, mut app) = library_open();
-    let row_id = format!("button:{mpn}, {maker}");
+    let spoken = t!("library.dock.part.row", mpn = mpn, maker = maker);
+    let row_id = format!("button:{}", audit::fold_label(&spoken));
     app.part_search = mpn.to_owned();
     settle(&ctx, &mut app);
     tap_id(&ctx, &mut app, &row_id)?;
