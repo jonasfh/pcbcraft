@@ -330,11 +330,19 @@ impl App {
         let Ok(session) = self.session.lock() else {
             return vec![];
         };
-        self.selection()
-            .into_iter()
+        let ids = self.selection();
+        // A lone nudge peek does not settle schematic wiring, so validate may refuse
+        // a co-selected part that only moves with the rest of the selection.
+        let schematic_group = ids.len() > 1 && self.tab == Tab::Schematic;
+        ids.into_iter()
             .filter_map(|id| {
+                if self.project.is_groupable(id) && self.project.is_locked(id) {
+                    return None;
+                }
                 let params = json!({"id":id,"dx":dx,"dy":dy});
-                session.peek("object.nudge", params.clone()).ok()?;
+                if !schematic_group {
+                    session.peek("object.nudge", params.clone()).ok()?;
+                }
                 Some(pcbcraft_engine::Command {
                     command: "object.nudge".into(),
                     params,
