@@ -634,10 +634,7 @@ pub fn write_footprint_body(
                 let old_step_hash = content_sha256_hex(&old_step);
                 let step_edited_in_cad = match stub.export_step_sha256.as_deref() {
                     Some(export_baseline) => old_step_hash != export_baseline,
-                    None => stub
-                        .step_sha256
-                        .as_deref()
-                        .is_some_and(|baseline| old_step_hash != baseline),
+                    None => old_step_hash != new_step_hash,
                 };
                 if step_edited_in_cad {
                     return Err(
@@ -733,8 +730,8 @@ fn reimport_may_refresh_integrity(bytes: &[u8], disk_step_hash: &str) -> Result<
 /// Rewrite `content_sha256` and `step_sha256` from the on-disk stub and STEP sidecar.
 ///
 /// `export_step_sha256` is left unchanged so export guards still detect STEP edits in the CAD app.
-/// When that field is missing, `pcbcraft_export_step_hash` sets it from the last PCBCraft STEP
-/// export so a legacy stub can still refuse to overwrite CAD edits after reimport.
+/// When that field is missing, `pcbcraft_export_step_hash` must supply the last PCBCraft STEP
+/// export hash so export guards can tell CAD edits apart from a footprint geometry refresh.
 pub fn restamp_companion_integrity(
     project_path: &str,
     pcbcraft_export_step_hash: Option<&str>,
@@ -768,11 +765,6 @@ pub fn restamp_companion_integrity(
         meta.insert(
             "export_step_sha256".into(),
             Value::String(baseline.to_string()),
-        );
-    } else {
-        meta.insert(
-            "export_step_sha256".into(),
-            Value::String(step_hash.clone()),
         );
     }
     meta.remove("content_sha256");
@@ -1536,6 +1528,13 @@ mod tests {
         rewrite_stub_integrity(&mut value)?;
         let out = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
         std::fs::write(&project, &out).map_err(|e| e.to_string())?;
+        let path = project.to_str().ok_or("path")?;
+        let baseline = content_sha256_hex(
+            crate::step_footprint_package(&def, 1.0)
+                .map_err(|e| e.to_string())?
+                .as_bytes(),
+        );
+        restamp_companion_integrity(path, Some(&baseline))?;
         let step_before = std::fs::read(dir.path().join("pkg.step")).map_err(|e| e.to_string())?;
         def.pads[0].position.x = 0.5;
         def.validate().map_err(|e| e.to_string())?;
@@ -1543,7 +1542,7 @@ mod tests {
         let step_after = std::fs::read(dir.path().join("pkg.step")).map_err(|e| e.to_string())?;
         assert_ne!(
             step_before, step_after,
-            "legacy stubs still allow a PCBCraft geometry refresh"
+            "a reimport baseline still allows a PCBCraft geometry refresh"
         );
         Ok(())
     }
@@ -1606,8 +1605,6 @@ mod tests {
         });
         let bytes = serde_json::to_vec_pretty(&doc).map_err(|e| e.to_string())?;
         std::fs::write(&project_path, &bytes).map_err(|e| e.to_string())?;
-        let path = project_path.to_str().ok_or("path")?;
-        restamp_companion_integrity(path, None)?;
         let mut step = std::fs::read(&step_path).map_err(|e| e.to_string())?;
         step.push(b'\n');
         std::fs::write(&step_path, &step).map_err(|e| e.to_string())?;
@@ -1615,7 +1612,7 @@ mod tests {
             Err(message) => {
                 assert!(
                     message.contains("edited STEP sidecar"),
-                    "stamped STEP baseline still guards CAD sidecar edits: {message}"
+                    "legacy stubs without an export baseline refuse CAD sidecar edits: {message}"
                 );
             }
             Ok(_) => return Err("expected STEP guard after a CAD sidecar edit".into()),
@@ -1624,7 +1621,7 @@ mod tests {
     }
 
     #[test]
-    fn main_exporter_stub_without_hashes_replaces_after_footprint_geometry_changes() -> Check {
+    fn export_refuses_main_exporter_stub_without_hashes_when_footprint_geometry_changes() -> Check {
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
         let mut def = pcbcraft_library::FootprintDefinition {
             name: "T".into(),
@@ -1683,13 +1680,17 @@ mod tests {
         std::fs::write(&project_path, &bytes).map_err(|e| e.to_string())?;
         def.pads[0].position.x = 0.5;
         def.validate().map_err(|e| e.to_string())?;
-        let step_before = std::fs::read(&step_path).map_err(|e| e.to_string())?;
-        write_footprint_body(&def, dir.path(), base_name, body_id, 1.0)?;
-        let step_after = std::fs::read(&step_path).map_err(|e| e.to_string())?;
-        assert_ne!(
-            step_before, step_after,
-            "legacy main-exporter stubs still refresh STEP when pads move"
-        );
+        match write_footprint_body(&def, dir.path(), base_name, body_id, 1.0) {
+            Err(message) => {
+                assert!(
+                    message.contains("edited STEP sidecar"),
+                    "legacy stubs without an export baseline refuse ambiguous STEP changes: {message}"
+                );
+            }
+            Ok(_) => {
+                return Err("expected refusal when a legacy stub has no export baseline".into());
+            }
+        }
         Ok(())
     }
 
@@ -1821,17 +1822,12 @@ mod tests {
         step.push(b'\n');
         std::fs::write(&step_path, &step).map_err(|e| e.to_string())?;
         let path = project.to_str().ok_or("path")?;
-        let baseline = content_sha256_hex(
-            crate::step_footprint_package(&def, 1.0)
-                .map_err(|e| e.to_string())?
-                .as_bytes(),
-        );
-        restamp_companion_integrity(path, Some(&baseline))?;
+        restamp_companion_integrity(path, None)?;
         match write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0) {
             Err(message) => {
                 assert!(
                     message.contains("edited STEP sidecar"),
-                    "reimport must not let export treat step_sha256 as the export stamp: {message}"
+                    "reimport without a PCBCraft export baseline still refuses CAD STEP edits: {message}"
                 );
             }
             Ok(_) => return Err("expected export refusal after legacy reimport".into()),

@@ -120,8 +120,27 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
         paints_text(&ctx, &mut app, "Open in the CAD app")?,
         "companion actions stay available after reimport"
     );
-    let launcher = std::env::var("PCBCRAFT_COMPANION_CAD").unwrap_or_default();
-    std::env::set_var("PCBCRAFT_COMPANION_CAD", "/bin/true");
+    let marker = tmp
+        .path()
+        .join(format!("pcbcraft-e2e-cad-open-{}.txt", std::process::id()));
+    let launcher = tmp.path().join(format!(
+        "pcbcraft-e2e-cad-launcher-{}.sh",
+        std::process::id()
+    ));
+    let marker_text = marker.to_string_lossy();
+    std::fs::write(
+        &launcher,
+        format!("#!/bin/sh\nprintf '%s' \"$1\" > '{marker_text}'\n"),
+    )
+    .map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| e.to_string())?;
+    }
+    let launcher_text = launcher.to_string_lossy().into_owned();
+    pcbcraft_engine::set_companion_cad_launcher_override(Some(launcher_text));
     tap_named_holding(
         &ctx,
         &mut app,
@@ -129,11 +148,18 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
         egui::Modifiers::NONE,
     )?;
     app.refresh();
-    if launcher.is_empty() {
-        std::env::remove_var("PCBCRAFT_COMPANION_CAD");
-    } else {
-        std::env::set_var("PCBCRAFT_COMPANION_CAD", &launcher);
-    }
+    pcbcraft_engine::set_companion_cad_launcher_override(None);
+    let opened = std::fs::read_to_string(&marker).map_err(|e| e.to_string())?;
+    let session = app
+        .session
+        .lock()
+        .map_err(|_| "session unavailable".to_string())?;
+    let design_dir = Path::new(&app.path).parent();
+    let resolved = pcbcraft_io::resolve_model_path(&session.project, &model_path, None, design_dir);
+    assert_eq!(
+        opened, resolved,
+        "Open in the CAD app passes the resolved companion project path to the launcher"
+    );
     Ok(())
 }
 

@@ -1618,29 +1618,32 @@ pub(super) fn run(
                 Error::Invalid("the companion project file could not be read".into())
             })?;
             let interop_stub = pcbcraft_io::is_companion_interop_stub(&bytes);
-            let loaded = if interop_stub {
-                pcbcraft_io::restamp_companion_integrity(&path, None).map_err(Error::Invalid)?;
+            let loaded = pcbcraft_io::load_model_with_part(&path, &bytes, cad_part.as_deref())
+                .map_err(|e| {
+                    Error::Invalid(format!(
+                        "the companion model could not be loaded from disk: {}",
+                        e.0
+                    ))
+                })?;
+            if interop_stub {
+                let def = p
+                    .library
+                    .footprints
+                    .iter()
+                    .find(|s| s.name == a.name)
+                    .ok_or_else(missing)?;
+                let pcbcraft_step = pcbcraft_io::step_footprint_package(
+                    &def,
+                    pcbcraft_io::part_bodies::DEFAULT_BODY_HEIGHT_MM,
+                )
+                .map_err(|e| Error::Invalid(e.to_string()))?;
+                let export_baseline = pcbcraft_io::content_sha256_hex(pcbcraft_step.as_bytes());
+                pcbcraft_io::restamp_companion_integrity(&path, Some(&export_baseline))
+                    .map_err(Error::Invalid)?;
                 bytes = pcbcraft_io::read_companion_project_file(&path).map_err(|_| {
                     Error::Invalid("the companion project file could not be read".into())
                 })?;
-                pcbcraft_io::load_model_with_part(&path, &bytes, cad_part.as_deref()).map_err(
-                    |e| {
-                        Error::Invalid(format!(
-                            "the companion model could not be loaded from disk: {}",
-                            e.0
-                        ))
-                    },
-                )?
-            } else {
-                pcbcraft_io::load_model_with_part(&path, &bytes, cad_part.as_deref()).map_err(
-                    |e| {
-                        Error::Invalid(format!(
-                            "the companion model could not be loaded from disk: {}",
-                            e.0
-                        ))
-                    },
-                )?
-            };
+            }
             if let Some(m) = p
                 .library
                 .footprints
@@ -4588,7 +4591,7 @@ fn mirror_footprint(footprint: &mut FootprintDefinition) -> Result<(usize, usize
 #[cfg(not(target_arch = "wasm32"))]
 fn open_companion_project(path: &str) -> Result<(), String> {
     use std::process::Command;
-    let program = std::env::var("PCBCRAFT_COMPANION_CAD").unwrap_or_else(|_| "solidcraft".into());
+    let program = crate::companion_cad_launcher_program();
     Command::new(&program)
         .arg(path)
         .spawn()

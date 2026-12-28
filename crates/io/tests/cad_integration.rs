@@ -1217,18 +1217,13 @@ fn a_newcomer_opens_companion_project_through_the_engine_command() -> Check {
         .to_str()
         .ok_or("relative companion path")?
         .to_owned();
-    let launcher = std::env::var("PCBCRAFT_COMPANION_CAD").unwrap_or_default();
-    std::env::set_var("PCBCRAFT_COMPANION_CAD", "/bin/true");
+    pcbcraft_engine::set_companion_cad_launcher_override(Some("/bin/true".into()));
     let opened = session.execute(
         "library.companion.open_project",
         serde_json::json!({"path": relative, "design_path": design}),
         None,
     );
-    if launcher.is_empty() {
-        std::env::remove_var("PCBCRAFT_COMPANION_CAD");
-    } else {
-        std::env::set_var("PCBCRAFT_COMPANION_CAD", &launcher);
-    }
+    pcbcraft_engine::set_companion_cad_launcher_override(None);
     let opened = opened.map_err(|e| e.to_string())?;
     let resolved = opened
         .pointer("/result/path")
