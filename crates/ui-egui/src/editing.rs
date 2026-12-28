@@ -324,6 +324,79 @@ impl App {
             .or_else(|| p.footprint(id).map(|f| f.position))
     }
 
+    /// The commands that slide the selection by (dx, dy), leaving out objects
+    /// that refuse, such as locked ones.
+    fn selection_moves(&self, dx: f64, dy: f64) -> Vec<pcbcraft_engine::Command> {
+        let Ok(session) = self.session.lock() else {
+            return vec![];
+        };
+        let ids = self.selection();
+        // A lone nudge peek does not settle schematic wiring, so validate may refuse
+        // a co-selected part that only moves with the rest of the selection.
+        let schematic_group = ids.len() > 1 && self.tab == Tab::Schematic;
+        ids.into_iter()
+            .filter_map(|id| {
+                if self.project.is_groupable(id) && self.project.is_locked(id) {
+                    return None;
+                }
+                let params = json!({"id":id,"dx":dx,"dy":dy});
+                if !schematic_group || self.project.component(id).is_none() {
+                    session.peek("object.nudge", params.clone()).ok()?;
+                }
+                Some(pcbcraft_engine::Command {
+                    command: "object.nudge".into(),
+                    params,
+                })
+            })
+            .collect()
+    }
+
+    /// The commands a drag of `id` to `at` runs when the pointer lets go.
+    fn drag_moves(&self, id: Id, at: Point) -> Vec<pcbcraft_engine::Command> {
+        if self.selection().len() > 1
+            && let Some(origin) = self.drag_origin(id)
+        {
+            return self.selection_moves(at.x - origin.x, at.y - origin.y);
+        }
+        let mut params = json!({"id":id,"position":self.item_to_page(id, at)});
+        if self.project.component(id).is_some() {
+            params["unit"] = json!(self.selected_unit);
+        }
+        let command = if self.project.footprint(id).is_some() {
+            "footprint.move"
+        } else {
+            "component.move"
+        };
+        vec![pcbcraft_engine::Command {
+            command: command.into(),
+            params,
+        }]
+    }
+
+    /// The design as the drag in progress would leave it: every picked object
+    /// moved, with the wires and tracks that follow. None when nothing has
+    /// moved yet.
+    pub(super) fn drag_view(&mut self) -> Option<Project> {
+        let (id, at) = self.drag?;
+        if self.drag_origin(id) == Some(at) {
+            return None;
+        }
+        if let Some((revision, was_id, was_at, view)) = &self.drag_cache
+            && (*revision, *was_id, *was_at) == (self.revision, id, at)
+        {
+            return Some(view.clone());
+        }
+        let commands = self.drag_moves(id, at);
+        if commands.is_empty() {
+            return None;
+        }
+        let session = self.session.lock().ok()?;
+        let view = session.preview(&commands).ok()?;
+        drop(session);
+        self.drag_cache = Some((self.revision, id, at, view.clone()));
+        Some(view)
+    }
+
     /// Slide every selected object by the same distance.
     pub(super) fn move_selection(&mut self, dx: f64, dy: f64) {
         if dx == 0.0 && dy == 0.0 {
@@ -334,20 +407,46 @@ impl App {
         // Symbols picked together move as one edit, so the wiring between them
         // follows once. A picked wire follows the parts it is joined to.
         let mut parts = vec![];
-        for id in ids {
-            if let Some(c) = self.project.component(id) {
+        for id in &ids {
+            if let Some(c) = self.project.component(*id) {
                 let to = Point::new(c.position.x + dx, c.position.y + dy);
                 parts.push(pcbcraft_engine::Command {
                     command: "component.move".into(),
                     params: json!({"id":id,"position":to}),
                 });
-            } else if !(self.tab == Tab::Schematic
-                && self.project.drawn_wires.iter().any(|w| w.id == id))
-            {
-                self.run("object.nudge", json!({"id":id,"dx":dx,"dy":dy}));
             }
         }
-        self.move_parts_together(parts);
+        let had_parts = !parts.is_empty();
+        if had_parts {
+            self.move_parts_together(parts);
+        }
+        let nudges: Vec<_> = self
+            .selection_moves(dx, dy)
+            .into_iter()
+            .filter(|c| {
+                let Some(id) = c.params.get("id").and_then(Value::as_u64) else {
+                    return false;
+                };
+                if self.project.component(id).is_some() {
+                    return false;
+                }
+                !(self.tab == Tab::Schematic && self.project.drawn_wires.iter().any(|w| w.id == id))
+            })
+            .collect();
+        let mut steps = 0;
+        let all = nudges.chunks(128).all(|some| {
+            let done = self.run_together(some);
+            steps += usize::from(done);
+            done
+        });
+        if steps > 1
+            && let Ok(mut session) = self.session.lock()
+        {
+            session.squash_last_undo(steps);
+        }
+        if !had_parts && !all {
+            return;
+        }
         self.message = t!(
             "status.move_selection.moved_moved_objects_together",
             moved = moved

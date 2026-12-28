@@ -63,6 +63,7 @@ mod snapmaker;
 pub mod source_cache;
 mod summary;
 mod teardrop;
+mod track_follow;
 mod track_round;
 mod tuning;
 pub mod user_config;
@@ -1748,7 +1749,7 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "footprint.move",
-            "Move a board footprint; existing routed tracks stay fixed",
+            "Move a board footprint; tracks and vias joined to its pads follow, and locked copper is kept and led to the new place",
             schema(
                 json!({"id":id_schema(),"position":point_schema()}),
                 &["id", "position"],
@@ -1756,7 +1757,7 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "footprint.rotate",
-            "Set footprint rotation in degrees; existing tracks stay fixed",
+            "Set footprint rotation in degrees; tracks and vias joined to its pads follow",
             schema(
                 json!({"id":id_schema(),"degrees":{"type":"number"}}),
                 &["id", "degrees"],
@@ -3472,6 +3473,22 @@ impl Session {
             self.next_id = next;
         }
         Ok(json!({"revision":self.revision,"results":results}))
+    }
+    /// The design as `commands` would leave it, with wiring and copper
+    /// settled, without committing anything: no revision bump, no undo entry.
+    /// A drag draws this while the pointer is held.
+    pub fn preview(&self, commands: &[Command]) -> Result<Project, Error> {
+        let mut candidate = self.project.clone();
+        let mut next = self.next_id;
+        follow::apply(
+            &self.config,
+            &self.project,
+            &mut candidate,
+            &mut next,
+            commands,
+            self.revision,
+        )?;
+        Ok(candidate)
     }
     /// Run one command on a scratch copy and return its result without
     /// committing anything: no revision bump, no undo entry. For read

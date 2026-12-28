@@ -953,23 +953,10 @@ impl App {
                 self.place_dropped_library(&released, world);
             }
         }
-        let mut visible = self.project.clone();
+        let mut visible = self.drag_view().unwrap_or_else(|| self.project.clone());
         let mut page_parts = Vec::new();
         if self.tab == Tab::Schematic && self.schematic_page() == 0 {
             page_parts = crate::page_part::apply_main_view(&mut visible, &self.main_open);
-        }
-        if let Some((id, pos)) = self.drag {
-            if let Some(c) = visible.components.iter_mut().find(|c| c.id == id) {
-                if self.selected_unit == 1 {
-                    c.position = pos;
-                } else if let Some(unit) = c.units.iter_mut().find(|u| u.unit == self.selected_unit)
-                {
-                    unit.position = pos;
-                }
-            }
-            if let Some(f) = visible.board.footprints.iter_mut().find(|f| f.id == id) {
-                f.position = pos;
-            }
         }
         self.press_preview(&mut visible);
         let focus = if self.tab == Tab::Pcb {
@@ -1016,6 +1003,7 @@ impl App {
             self.paint_board(&painter, rect, camera, &visible);
         }
         self.paint_edit_overlay(&painter, rect, camera);
+        self.paint_si_finding_overlay(&painter, rect, camera);
         if matches!(self.tab, Tab::Schematic | Tab::Pcb) {
             self.probe_badges(ui, rect, camera);
         }
