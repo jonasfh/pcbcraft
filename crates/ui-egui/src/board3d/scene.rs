@@ -269,10 +269,7 @@ mod tests {
     /// Last bench resistor at (182, 122) mm on the far corner.
     const FAR_BENCH_CHIP: Id = 699;
 
-    fn instanced_body_indices(
-        scene: &Scene<'_>,
-        component: Id,
-    ) -> Option<(usize, usize)> {
+    fn instanced_body_indices(scene: &Scene<'_>, component: Id) -> Option<(usize, usize)> {
         for draw in &scene.drawables {
             let Drawable::Instanced { part, index_len } = *draw else {
                 continue;

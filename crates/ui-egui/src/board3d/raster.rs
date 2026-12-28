@@ -376,75 +376,110 @@ struct RenderProbeSlot {
     witness: Option<std::sync::Arc<ConcurrencyWitness>>,
 }
 
+/// Test-only gate that records when two depth bands or shaded rows overlap in time.
+#[cfg(test)]
+struct PartnerGate {
+    in_flight: std::sync::Mutex<usize>,
+    cvar: std::sync::Condvar,
+    overlap: std::sync::atomic::AtomicBool,
+    timed_out: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(test)]
+impl PartnerGate {
+    fn new() -> Self {
+        use std::sync::atomic::AtomicBool;
+        Self {
+            in_flight: std::sync::Mutex::new(0),
+            cvar: std::sync::Condvar::new(),
+            overlap: AtomicBool::new(false),
+            timed_out: AtomicBool::new(false),
+        }
+    }
+
+    fn begin(&self) {
+        use std::sync::atomic::Ordering;
+        if self.overlap.load(Ordering::SeqCst) {
+            return;
+        }
+        let Ok(mut guard) = self.in_flight.lock() else {
+            return;
+        };
+        *guard += 1;
+        if *guard >= 2 {
+            self.overlap.store(true, Ordering::SeqCst);
+            self.cvar.notify_all();
+            return;
+        }
+        if self.timed_out.load(Ordering::SeqCst) {
+            return;
+        }
+        let timeout = std::time::Duration::from_secs(2);
+        let (mut guard, wait) = match self.cvar.wait_timeout(guard, timeout) {
+            Ok(pair) => pair,
+            Err(_) => {
+                self.timed_out.store(true, Ordering::SeqCst);
+                return;
+            }
+        };
+        if *guard >= 2 {
+            self.overlap.store(true, Ordering::SeqCst);
+        } else if wait.timed_out() {
+            self.timed_out.store(true, Ordering::SeqCst);
+        }
+        drop(guard);
+    }
+
+    fn end(&self) {
+        let Ok(mut guard) = self.in_flight.lock() else {
+            return;
+        };
+        *guard = guard.saturating_sub(1);
+        self.cvar.notify_all();
+    }
+
+    fn saw_overlap(&self) -> bool {
+        self.overlap.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
 #[cfg(test)]
 struct ConcurrencyWitness {
-    depth_in_flight: std::sync::atomic::AtomicUsize,
-    depth_overlap: std::sync::atomic::AtomicBool,
-    shade_in_flight: std::sync::atomic::AtomicUsize,
-    shade_overlap: std::sync::atomic::AtomicBool,
+    depth: PartnerGate,
+    shade: PartnerGate,
 }
 
 #[cfg(test)]
 impl ConcurrencyWitness {
     fn new() -> Self {
-        use std::sync::atomic::{AtomicBool, AtomicUsize};
         Self {
-            depth_in_flight: AtomicUsize::new(0),
-            depth_overlap: AtomicBool::new(false),
-            shade_in_flight: AtomicUsize::new(0),
-            shade_overlap: AtomicBool::new(false),
+            depth: PartnerGate::new(),
+            shade: PartnerGate::new(),
         }
-    }
-
-    fn wait_for_partner(in_flight: &std::sync::atomic::AtomicUsize, overlap: &std::sync::atomic::AtomicBool) {
-        use std::sync::atomic::Ordering;
-        let deadline =
-            std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while in_flight.load(Ordering::SeqCst) < 2 {
-            if std::time::Instant::now() >= deadline {
-                return;
-            }
-            std::thread::yield_now();
-        }
-        overlap.store(true, Ordering::SeqCst);
     }
 
     fn depth_band_begin(&self) {
-        use std::sync::atomic::Ordering;
-        let n = self.depth_in_flight.fetch_add(1, Ordering::SeqCst) + 1;
-        if n >= 2 {
-            self.depth_overlap.store(true, Ordering::SeqCst);
-            return;
-        }
-        Self::wait_for_partner(&self.depth_in_flight, &self.depth_overlap);
+        self.depth.begin();
     }
 
     fn depth_band_end(&self) {
-        use std::sync::atomic::Ordering;
-        self.depth_in_flight.fetch_sub(1, Ordering::SeqCst);
+        self.depth.end();
     }
 
     fn shade_row_begin(&self) {
-        use std::sync::atomic::Ordering;
-        let n = self.shade_in_flight.fetch_add(1, Ordering::SeqCst) + 1;
-        if n >= 2 {
-            self.shade_overlap.store(true, Ordering::SeqCst);
-            return;
-        }
-        Self::wait_for_partner(&self.shade_in_flight, &self.shade_overlap);
+        self.shade.begin();
     }
 
     fn shade_row_end(&self) {
-        use std::sync::atomic::Ordering;
-        self.shade_in_flight.fetch_sub(1, Ordering::SeqCst);
+        self.shade.end();
     }
 
     fn saw_depth_overlap(&self) -> bool {
-        self.depth_overlap.load(std::sync::atomic::Ordering::SeqCst)
+        self.depth.saw_overlap()
     }
 
     fn saw_shade_overlap(&self) -> bool {
-        self.shade_overlap.load(std::sync::atomic::Ordering::SeqCst)
+        self.shade.saw_overlap()
     }
 }
 
@@ -480,6 +515,16 @@ impl RenderProbeSlot {
                     thread_cap: cap,
                     ..ParallelRenderProbe::default()
                 },
+            ))),
+            witness: Some(std::sync::Arc::new(ConcurrencyWitness::new())),
+        }
+    }
+
+    #[cfg(test)]
+    fn with_witness() -> Self {
+        Self {
+            probe: Some(std::sync::Arc::new(std::sync::Mutex::new(
+                ParallelRenderProbe::default(),
             ))),
             witness: Some(std::sync::Arc::new(ConcurrencyWitness::new())),
         }
@@ -1588,6 +1633,76 @@ mod mark_tests {
             "shaded rows must overlap while rasterising under the capped pool"
         );
         Ok(())
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn default_threads_render_overlaps_under_custom_pool() -> Result<(), String> {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(4)
+            .build()
+            .map_err(|e| e.to_string())?;
+        pool.install(|| -> Result<(), String> {
+            let workers = rayon::current_num_threads();
+            if workers <= 1 {
+                return Err("the custom pool should expose more than one worker".into());
+            }
+            let w = 200usize;
+            let h = 150usize;
+            let ss = 2usize;
+            let (sh, sw) = (h * ss, w * ss);
+            let expected_bands = depth_band_schedule(sh, sw, None).1;
+            let probe = RenderProbeSlot::with_witness();
+            let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
+            let basis = View3d::default().basis();
+            let look = Look {
+                gold: false,
+                selected: None,
+                ss,
+                mask: MASK_SRGB,
+                silk: SILK_SRGB,
+            };
+            let _ = render_picture(&mesh, &basis, w, h, &look, None, probe.clone());
+            let snap = probe.snapshot()?;
+            assert!(
+                expected_bands > 1,
+                "the app default thread count must split this framebuffer into depth bands"
+            );
+            assert_eq!(
+                snap.depth_bands, expected_bands,
+                "every depth band must run once on the active global pool"
+            );
+            assert!(
+                !snap.depth_pool_sizes.is_empty()
+                    && snap.depth_pool_sizes.iter().all(|&n| n == workers),
+                "each depth band must run on the same pool the app uses by default"
+            );
+            assert_eq!(
+                snap.capped_pool_stages, 0,
+                "the default path must not install a separate capped pool"
+            );
+            assert_eq!(
+                snap.shade_rows, h,
+                "row shading must touch every output row on the default path"
+            );
+            assert!(
+                !snap.shade_pool_sizes.is_empty()
+                    && snap.shade_pool_sizes.iter().all(|&n| n == workers),
+                "each shaded row must run on the active global pool"
+            );
+            let Some(witness) = probe.concurrency_witness() else {
+                return Err("parallel render concurrency witness was not wired".into());
+            };
+            assert!(
+                witness.saw_depth_overlap(),
+                "depth bands must overlap when the app passes no thread cap"
+            );
+            assert!(
+                witness.saw_shade_overlap(),
+                "shaded rows must overlap when the app passes no thread cap"
+            );
+            Ok(())
+        })
     }
 
     #[test]
