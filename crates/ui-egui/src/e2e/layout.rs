@@ -319,20 +319,11 @@ fn spill_line(text: &str, end: f32) -> String {
 /// Text that spills past a 320 point window today (issue #217 audit). The walk fails on a
 /// new spill and on a listed one that no longer happens, so the list shrinks as layouts are fixed.
 const KNOWN_REFLOW_DEFECTS: &[&str] = &[
+    "Findings sheet: \"40\" ends at 327",
     "Analyze dock: \"Cursors\" ends at 352",
     "PlotFiles dock: \"Load a folder of plot files to\" ends at 370",
     "PlotFiles dock: \"Load\" ends at 340",
     "PlotFiles dock: \"middle-drag: pan · scroll: zoo\" ends at 436",
-    "Shortcuts dialog: \"Load the hovered or selected o\" ends at 433",
-    "Shortcuts dialog: \"Move tool: drop the selection \" ends at 365",
-    "Shortcuts dialog: \"Return to the select tool and \" ends at 402",
-    "Shortcuts dialog: \"Rotate the hovered or selected\" ends at 424",
-    "Shortcuts dialog: \"Route tool: click two pads to \" ends at 357",
-    "Shortcuts dialog: \"Step through copper on the sam\" ends at 381",
-    "Shortcuts dialog: \"Via tool: click to place a via\" ends at 353",
-    "Shortcuts dialog: \"Wire tool: click two pins to c\" ends at 356",
-    "Shortcuts dialog: \"Zoom the view so the whole des\" ends at 345",
-    "Shortcuts dialog: \"Zoom the view to the current s\" ends at 344",
     "Compare dialog: \"Legend: green tint means added\" ends at 340",
     "Compare dialog: \"Stop comparing\" ends at 359",
     "Rules and checks dialog: \"Show\" ends at 346",
@@ -364,7 +355,6 @@ fn each_reflow_screen(
         Tab::Board3d,
         Tab::Analyze,
         Tab::Rules,
-        Tab::Checks,
         Tab::Settings,
         Tab::PlotFiles,
         Tab::Library,
@@ -373,6 +363,10 @@ fn each_reflow_screen(
         app.change_tab(tab);
         collect(&format!("{tab:?} dock"), &ctx, &mut app);
     }
+    let (ctx, mut app) = practice();
+    app.change_tab(Tab::Pcb);
+    app.open_sheet(crate::bottom_sheet::SheetTab::Findings);
+    collect("Findings sheet", &ctx, &mut app);
     let (ctx, mut app) = practice();
     app.change_tab(Tab::Pcb);
     app.preferences.aside_lower_tab = 1;
@@ -448,6 +442,18 @@ fn a_newcomer_keeps_the_reflow_baseline_when_commands_are_added() {
     let later = spill_line("1201 of 1200 commands match; click one", 488.0);
     assert_eq!(now, later);
     assert_eq!(spill_line("Load", 340.0), "\"Load\" ends at 340");
+}
+
+#[test]
+fn a_newcomer_reads_the_shortcuts_dialog_without_spills_at_320_points() -> Result<(), String> {
+    let (ctx, mut app) = practice();
+    app.shortcuts_open = true;
+    let spills = spill_at("Shortcuts dialog", &ctx, &mut app);
+    assert!(
+        spills.is_empty(),
+        "keyboard shortcut help should wrap inside the dialog: {spills:?}"
+    );
+    Ok(())
 }
 
 #[test]
