@@ -439,7 +439,8 @@ impl State {
     pub fn ui(&mut self, ui: &mut Ui, accent: Color32, muted: Color32, library_mode: &mut u8) {
         self.poll_load();
         self.poll_renders(ui.ctx());
-        ui.horizontal(|ui| {
+        // Wrapped, so the last buttons stay on screen in a narrow centre panel.
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .button(t!("library.datasheet_reader.close"))
                 .on_hover_text(t!("library.datasheet_reader.close.tip"))
