@@ -356,7 +356,7 @@ mod tests {
             "a close view of the grid-origin chip must draw every prototype triangle"
         );
         let far_target = bench_footprint_xy(FAR_BENCH_CHIP)?;
-        let far_scene = prepare_like_raster(&mesh, &view_basis(280.0, far_target));
+        let far_scene = prepare_like_raster(&mesh, &view_basis(600.0, far_target));
         let Some((far_proto, far_drawn)) = instanced_body_indices(&far_scene, FAR_BENCH_CHIP)
         else {
             return Err("expected the far-corner chip to draw as an instanced body".into());
