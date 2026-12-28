@@ -85,5 +85,4 @@ pub fn tap(ctx: &Context, pos: Pos2, mut f: impl FnMut(&mut Ui)) {
             &mut f,
         );
     }
-    frame(ctx, vec![], &mut f);
 }
