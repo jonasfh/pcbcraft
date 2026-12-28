@@ -326,7 +326,6 @@
   "board.tool_strip.draw_a_box_on_a": "Draw a box on a user layer.",
   "board.tool_strip.circle": "Circle",
   "board.tool_strip.draw_a_circle_on_a": "Draw a circle on a user layer.",
-  "board.tool_strip.arc": "Arc",
   "board.tool_strip.outline": "Outline",
   "board.tool_strip.draw_an_outline_on_a": "Draw an outline on a user layer.",
   "board.tool_strip.text": "Text",
