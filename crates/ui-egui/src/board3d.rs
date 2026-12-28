@@ -1336,10 +1336,6 @@ mod tests {
                 snap.shade_rows, h,
                 "row shading must touch every output row on the resting picture path"
             );
-            assert!(
-                raster::ParallelRenderProbe::workers_match_cap(&snap.shade_pool_sizes, workers),
-                "each shaded row must run on the active global pool"
-            );
             Ok(())
         })
     }

@@ -13,7 +13,7 @@
 //!
 //! # Do not
 //! - Use the GPU; it runs in headless tests and the browser build.
-//! - Spawn threads on wasm; native builds may shade rows and depth bands in parallel.
+//! - Spawn threads on wasm; native builds may raster depth bands in parallel.
 use super::scene::{Drawable, Scene, box_corners, box_indices, prepare};
 use super::{Basis, FOV_TAN, NEAR, V, cross, dot, flip, sub, unit};
 use pcbcraft_io::{BoardMesh, MeshPart, PartKind, apply_matrix};
@@ -321,7 +321,7 @@ fn raster_thread_cap(band_threads: Option<usize>) -> Option<usize> {
     band_threads.map(|n| n.max(1))
 }
 
-/// Worker count for native depth bands and row shading.
+/// Worker count for native depth bands.
 fn raster_threads(band_threads: Option<usize>) -> usize {
     raster_thread_cap(band_threads).unwrap_or_else(|| {
         #[cfg(target_arch = "wasm32")]
@@ -1091,12 +1091,28 @@ impl ParallelRenderProbeSlot {
 thread_local! {
     static TEST_LAST_BAND_THREADS: std::cell::Cell<Option<Option<usize>>> =
         const { std::cell::Cell::new(None) };
+    static TEST_RESET_FLAT_EACH_ROW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Band-thread cap last passed into [`render_picture`]; unit tests only.
 #[cfg(test)]
 pub(crate) fn test_last_band_threads() -> Option<Option<usize>> {
     TEST_LAST_BAND_THREADS.with(|c| c.get())
+}
+
+/// Run one render while optionally resetting flat-shade reuse every output row.
+#[cfg(test)]
+pub(crate) fn test_render_with_flat_row_policy<R>(
+    reset_flat_each_row: bool,
+    work: impl FnOnce() -> R,
+) -> R {
+    TEST_RESET_FLAT_EACH_ROW.with(|c| {
+        let prev = c.get();
+        c.set(reset_flat_each_row);
+        let out = work();
+        c.set(prev);
+        out
+    })
 }
 
 /// Draw the mesh like [`render`], optionally recording parallelism hooks for tests.
@@ -1186,7 +1202,6 @@ fn render_picture(
     let (right, up, fwd) = (v3(basis.right), v3(basis.up), v3(basis.fwd));
     let inv = 1.0 / (ss * ss) as f32;
     let (fw, fh) = (w as f32, h as f32);
-    let threads = raster_threads(band_threads);
     let shade = ShadeFramebuffer {
         w,
         ss,
@@ -1207,8 +1222,27 @@ fn render_picture(
         lit: &lit,
     };
     // Shade: one pass over the samples, averaged into pixels in linear light.
-    // Flat-shade reuse carries across output rows on every worker count.
-    let shade_rows_serial = |shade: &ShadeFramebuffer<'_>, probe: &RenderProbeSlot| {
+    // Flat-shade reuse carries across output rows on the calling thread.
+    let reset_flat_each_row = {
+        #[cfg(test)]
+        {
+            TEST_RESET_FLAT_EACH_ROW.with(|c| c.get())
+        }
+        #[cfg(not(test))]
+        {
+            false
+        }
+    };
+    let rows: Vec<Vec<egui::Color32>> = if reset_flat_each_row {
+        (0..h)
+            .map(|y| {
+                #[cfg(not(target_arch = "wasm32"))]
+                probe.record_shade_row();
+                let mut flat = None;
+                shade.row_pixels(y, &mut flat)
+            })
+            .collect()
+    } else {
         let mut flat = None;
         (0..h)
             .map(|y| {
@@ -1217,18 +1251,6 @@ fn render_picture(
                 shade.row_pixels(y, &mut flat)
             })
             .collect()
-    };
-    let rows: Vec<Vec<egui::Color32>> = if threads <= 1 {
-        shade_rows_serial(&shade, &probe)
-    } else {
-        #[cfg(target_arch = "wasm32")]
-        {
-            shade_rows_serial(&shade, &probe)
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            run_raster_parallel(band_threads, &probe, || shade_rows_serial(&shade, &probe))
-        }
     };
     let out: Vec<egui::Color32> = rows.into_iter().flatten().collect();
     egui::ColorImage::new([w, h], out)
@@ -1550,14 +1572,14 @@ mod mark_tests {
             );
             assert!(
                 raster_threads(Some(4)) > 1,
-                "row shading must see more than one worker when the bench cap is four"
+                "depth bands must see more than one worker when the bench cap is four"
             );
         }
     }
 
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
-    fn capped_render_runs_parallel_depth_bands_and_shading() -> Result<(), String> {
+    fn capped_render_runs_parallel_depth_bands() -> Result<(), String> {
         let cap = 4usize;
         let w = 200usize;
         let h = 150usize;
@@ -1590,20 +1612,54 @@ mod mark_tests {
         );
         assert_eq!(
             snap.shade_rows, h,
-            "row shading must touch every output row under the cap"
-        );
-        assert!(
-            ParallelRenderProbe::workers_match_cap(&snap.shade_pool_sizes, cap),
-            "each shaded row must see the capped rayon pool size"
+            "row shading must touch every output row after the depth pass"
         );
         assert_eq!(
-            snap.capped_pool_stages, 2,
-            "depth and row shading must each install the capped pool when threaded"
+            snap.capped_pool_stages, 1,
+            "only the depth pass must install the capped pool when threaded"
         );
         assert!(
             ParallelRenderProbe::workers_match_cap(&snap.capped_pool_sizes, cap),
             "capped pool stages must run with the requested worker count"
         );
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn row_shading_carries_flat_reuse_across_output_rows() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 600.0;
+        project.board.height = 600.0;
+        let mesh = board_mesh(&project, MeshLayers::default())?;
+        let view = View3d {
+            pitch: std::f64::consts::FRAC_PI_2 - 0.02,
+            dist: 8.0,
+            target: [300.0, 300.0, 0.0],
+            ..View3d::default()
+        };
+        let basis = view.basis();
+        let look = Look {
+            gold: false,
+            selected: None,
+            ss: 1,
+            mask: MASK_SRGB,
+            silk: SILK_SRGB,
+        };
+        let w = 320usize;
+        let h = 120usize;
+        let carrying = test_render_with_flat_row_policy(false, || {
+            render_picture(&mesh, &basis, w, h, &look, Some(1), RenderProbeSlot::none())
+        });
+        let resetting = test_render_with_flat_row_policy(true, || {
+            render_picture(&mesh, &basis, w, h, &look, Some(1), RenderProbeSlot::none())
+        });
+        if carrying.pixels == resetting.pixels {
+            return Err(
+                "resetting flat-shade reuse every row must change the picture on a spanning face"
+                    .into(),
+            );
+        }
         Ok(())
     }
 
