@@ -497,7 +497,7 @@ mod tests {
         fn set(&mut self, key: &str, value: &str) -> Result<(), PageStoreError> {
             if key == INDEX_KEY {
                 self.index_writes += 1;
-                if self.index_writes == 3 {
+                if self.index_writes == 4 {
                     return Err(PageStoreError::Message("page storage is full".into()));
                 }
             }
@@ -1099,7 +1099,8 @@ mod tests {
     #[test]
     fn yielding_for_recovery_clears_cache_so_recovery_fits_a_tight_page_quota() -> Result<(), String>
     {
-        let recovery_chars = 4_300_000;
+        const SLACK: usize = 250_000;
+        let recovery_chars = PAGE_STORAGE_SHARED_BUDGET_CHARS.saturating_sub(SLACK);
         let recovery_blob = "x".repeat(recovery_chars);
         let mut store = CharBudgetStore {
             inner: MapStore(BTreeMap::new()),
@@ -1204,7 +1205,7 @@ mod tests {
                 0,
             )
             .is_err(),
-            "the third index write should fail once eviction made room"
+            "the fourth index write should fail once eviction made room"
         );
         load_by_url(&mut store.inner, url_a, "2026-01-05T00:00:00Z")?
             .ok_or("eviction rollback should keep the touched entry")?;
