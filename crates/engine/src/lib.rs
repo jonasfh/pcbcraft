@@ -96,6 +96,7 @@ pub enum Error {
     Invalid(String),
     #[error("stale revision: expected {expected}, current {current}")]
     Stale { expected: u64, current: u64 },
+    /// Import refused because another library item already uses the same name.
     #[error(
         "a different {what} named {name} is already in the project library; \
          choose replace to overwrite it or keep_both to add this one under a new name"
