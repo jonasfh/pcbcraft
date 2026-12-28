@@ -228,24 +228,52 @@ fn apply_bus_skew_to_pair(pair: &mut DiffPair, doc: &InterfaceProfileDocument) {
     }
 }
 
+fn pair_leg_candidates_in_pool(
+    p: &Project,
+    leg: &str,
+    pool: &[&str],
+) -> Result<Vec<String>, String> {
+    let mut exact = Vec::new();
+    let mut aliases = Vec::new();
+    for name in pool {
+        if net_id_by_name(p, name).is_none() {
+            continue;
+        }
+        if *name == leg {
+            exact.push((*name).to_owned());
+        } else if pair_leg_matches_net(leg, name) {
+            aliases.push((*name).to_owned());
+        }
+    }
+    if let Some(name) = exact.into_iter().next() {
+        return Ok(vec![name]);
+    }
+    Ok(aliases)
+}
+
 fn resolve_pair_leg_name(
     p: &Project,
     leg: &str,
     override_slice: Option<&[String]>,
 ) -> Result<String, String> {
-    if net_id_by_name(p, leg).is_some() {
+    if net_id_by_name(p, leg).is_some()
+        && override_slice.is_none_or(|names| names.is_empty() || names.iter().any(|n| n == leg))
+    {
         return Ok(leg.to_owned());
     }
     let pool: Vec<&str> = match override_slice {
         Some(names) if !names.is_empty() => names.iter().map(String::as_str).collect(),
         _ => p.nets.iter().map(|n| n.name.as_str()).collect(),
     };
-    for name in pool {
-        if pair_leg_matches_net(leg, name) && net_id_by_name(p, name).is_some() {
-            return Ok(name.to_owned());
-        }
+    let candidates = pair_leg_candidates_in_pool(p, leg, &pool)?;
+    match candidates.len() {
+        0 => Err(format!("pair needs net {leg}")),
+        1 => Ok(candidates[0].clone()),
+        _ => Err(format!(
+            "pair leg {leg} matches more than one net in scope: {}",
+            candidates.join(", ")
+        )),
     }
-    Err(format!("pair needs net {leg}"))
 }
 
 /// Each differential pair of the profile, and the nets it needs that the design lacks.

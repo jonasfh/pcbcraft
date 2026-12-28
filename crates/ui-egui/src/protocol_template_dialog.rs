@@ -210,6 +210,29 @@ fn pair_leg_matches(leg: &str, net_name: &str) -> bool {
     leg_u.contains("D-") && (net_u.contains("D-") || net_u.ends_with("DM"))
 }
 
+fn resolve_pair_leg_on_board(leg: &str, pool: &[&str]) -> Result<Option<String>, String> {
+    let mut exact = None;
+    let mut aliases = Vec::new();
+    for name in pool {
+        if *name == leg {
+            exact = Some((*name).to_owned());
+        } else if pair_leg_matches(leg, name) {
+            aliases.push((*name).to_owned());
+        }
+    }
+    if let Some(name) = exact {
+        return Ok(Some(name));
+    }
+    match aliases.len() {
+        0 => Ok(None),
+        1 => Ok(Some(aliases[0].clone())),
+        _ => Err(format!(
+            "pair leg {leg} matches more than one net in scope: {}",
+            aliases.join(", ")
+        )),
+    }
+}
+
 fn net_in_scope_or_alias(scope: &[String], spec_name: &str) -> bool {
     scope
         .iter()
@@ -390,8 +413,8 @@ fn nets_with_pair_partners(
             continue;
         }
         for leg in [&pair.net_p, &pair.net_n] {
-            if let Some(found) = pool.iter().find(|n| pair_leg_matches(leg, n)) {
-                names.insert((*found).to_owned());
+            if let Some(found) = resolve_pair_leg_on_board(leg, &pool)? {
+                names.insert(found);
             }
         }
     }
@@ -1017,6 +1040,21 @@ mod tests {
             status_label(PartStatus::Missing).0,
             "rules.protocol.status.missing"
         );
+    }
+
+    #[test]
+    fn pair_partners_error_when_two_d_plus_nets_share_scope() -> Result<(), String> {
+        let anchor = vec!["PCIE_D+".to_owned()];
+        let board = vec![
+            "PCIE_D+".to_owned(),
+            "USB_D+".to_owned(),
+            "USB_D-".to_owned(),
+        ];
+        match nets_with_pair_partners("usb2", &anchor, &board) {
+            Ok(_) => Err("ambiguous D+ nets must not expand pair partners".into()),
+            Err(err) if err.contains("more than one net in scope") => Ok(()),
+            Err(err) => Err(format!("unexpected error: {err}")),
+        }
     }
 
     #[test]

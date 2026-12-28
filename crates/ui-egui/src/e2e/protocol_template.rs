@@ -134,5 +134,16 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
         "one differential pair was added"
     );
     assert_eq!(app.project.board.diff_pairs[0].target_impedance, Some(90.0));
+    let embedded = app
+        .project
+        .library
+        .interface_profiles
+        .iter()
+        .find(|e| e.id == "usb2")
+        .ok_or("embedded usb2 profile after FS apply")?;
+    assert!(
+        embedded.toml.contains("edge_rate_band = \"full_speed\""),
+        "USB 2.0 FS apply stores the full-speed edge-rate band on the embedded profile"
+    );
     Ok(())
 }

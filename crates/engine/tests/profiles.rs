@@ -380,6 +380,36 @@ fn profile_apply_resolves_usb_dp_alias_names() -> Result<(), Error> {
 }
 
 #[test]
+fn profile_apply_rejects_ambiguous_usb_pair_leg_in_override() -> Result<(), Error> {
+    let mut s = Session::default();
+    for name in ["PCIE_D+", "USB_D+", "USB_D-"] {
+        s.execute("net.create", json!({"name": name}), None)?;
+    }
+    let err = match s.execute(
+        "rules.profile_apply",
+        json!({
+            "id": "usb2",
+            "nets_override": ["PCIE_D+", "USB_D+", "USB_D-"],
+        }),
+        None,
+    ) {
+        Ok(_) => {
+            return Err(Error::Invalid(
+                "two D+ nets in scope must not bind one profile leg".into(),
+            ));
+        }
+        Err(e) => e,
+    };
+    let msg = err.to_string();
+    assert!(
+        msg.contains("more than one net in scope"),
+        "ambiguous leg error was: {msg}"
+    );
+    assert_eq!(s.project.board.diff_pairs.len(), 0);
+    Ok(())
+}
+
+#[test]
 fn profile_apply_with_override_skips_pair_when_one_leg_missing() -> Result<(), Error> {
     let mut s = Session::default();
     s.execute("net.create", json!({"name":"USB_D+"}), None)?;
