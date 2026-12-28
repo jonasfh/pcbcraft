@@ -17,6 +17,7 @@ mod bus_entry;
 mod calc;
 pub mod collab;
 pub mod compliance_lists;
+mod cutout;
 mod datasheet_annotations;
 mod datasheet_extract;
 pub mod design_document;
@@ -24,6 +25,7 @@ mod dry_run;
 mod finding_set;
 #[cfg(feature = "plugin-firmware-target")]
 mod firmware_plugin;
+mod follow;
 mod gerber_export;
 mod images;
 mod layer_shape;
@@ -61,6 +63,7 @@ mod snapmaker;
 pub mod source_cache;
 mod summary;
 mod teardrop;
+mod track_follow;
 mod track_round;
 mod tuning;
 pub mod user_config;
@@ -79,6 +82,7 @@ pub use dry_run::{ChangeSummary, DryRun};
 pub use legalize::{MAX_PASSES, Plan, plan_moves};
 use pcbcraft_doc::*;
 use pcbcraft_geom::{Point, positive, segment_distance};
+pub use pin_map::{PinDetail, PinDetailRow, PinRowState, pin_map_detail, pin_row_state};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, VecDeque};
@@ -102,6 +106,28 @@ impl From<String> for Error {
         Self::Invalid(s)
     }
 }
+
+static COMPANION_CAD_LAUNCHER_OVERRIDE: std::sync::Mutex<Option<String>> =
+    std::sync::Mutex::new(None);
+
+/// Overrides the companion CAD launcher program for integration tests.
+#[doc(hidden)]
+pub fn set_companion_cad_launcher_override(program: Option<String>) {
+    if let Ok(mut guard) = COMPANION_CAD_LAUNCHER_OVERRIDE.lock() {
+        *guard = program;
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn companion_cad_launcher_program() -> String {
+    if let Ok(guard) = COMPANION_CAD_LAUNCHER_OVERRIDE.lock()
+        && let Some(program) = guard.as_deref().filter(|p| !p.is_empty())
+    {
+        return program.to_owned();
+    }
+    std::env::var("PCBCRAFT_COMPANION_CAD").unwrap_or_else(|_| "solidcraft".into())
+}
+
 /// One engine command: the id and its JSON parameters.
 ///
 /// # Rules
@@ -273,8 +299,8 @@ pub fn commands() -> Vec<CommandSpec> {
             "project.import",
             "Replace the open design from an interchange board or schematic file on disk in one undo step",
             schema(
-                json!({"format":{"type":"string","enum":["board","schematic"]},"path":{"type":"string","minLength":1,"maxLength":4096}}),
-                &["format", "path"],
+                json!({"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB, in place of reading path"},"format":{"type":"string","enum":["board","schematic"]},"path":{"type":"string","minLength":1,"maxLength":4096}}),
+                &["format"],
             ),
         ),
         (
@@ -634,10 +660,23 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "net.rename",
-            "Rename an existing net; the new name must be unique",
+            "Rename an existing net; the new name must be unique among public nets",
             schema(
                 json!({"id":id_schema(),"name":{"type":"string"}}),
                 &["id", "name"],
+            ),
+        ),
+        (
+            "net.set_private",
+            "Set a net private to one schematic page or public again",
+            schema(
+                json!({
+                    "id": id_schema(),
+                    "private": {"type": "boolean"},
+                    "keep_page": id_schema(),
+                    "join": {"type": "boolean"}
+                }),
+                &["id", "private"],
             ),
         ),
         (
@@ -939,8 +978,8 @@ pub fn commands() -> Vec<CommandSpec> {
             "dxf.import",
             "Import a DXF drawing from disk as board graphics (lines, arcs, circles, polylines and text); with use_outline a closed Edge polyline also traces the board outline and the whole drawing shifts to the first quadrant",
             schema(
-                json!({"path":{"type":"string","minLength":1,"maxLength":1024},"use_outline":{"type":"boolean"}}),
-                &["path"],
+                json!({"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB, in place of reading path"},"path":{"type":"string","minLength":1,"maxLength":1024},"use_outline":{"type":"boolean"}}),
+                &[],
             ),
         ),
         (
@@ -973,8 +1012,8 @@ pub fn commands() -> Vec<CommandSpec> {
             "svg.import",
             "Import an SVG drawing from disk as board graphics (lines, polylines, polygons, rectangles, circles, simple paths and text, in millimetres with the page flipping y up); with use_outline a closed polygon also traces the board outline and the whole drawing shifts to the first quadrant",
             schema(
-                json!({"path":{"type":"string","minLength":1,"maxLength":1024},"use_outline":{"type":"boolean"}}),
-                &["path"],
+                json!({"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB, in place of reading path"},"path":{"type":"string","minLength":1,"maxLength":1024},"use_outline":{"type":"boolean"}}),
+                &[],
             ),
         ),
         (
@@ -989,7 +1028,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "wire.draw",
             "Draw a free-form schematic wire with explicit vertices, optionally bound to a net",
             schema(
-                json!({"points":{"type":"array","items":point_schema(),"minItems":2,"maxItems":256},"net":id_schema()}),
+                json!({"points":{"type":"array","items":point_schema(),"minItems":2,"maxItems":256},"net":id_schema(),"sheet":{"type":"integer","minimum":0}}),
                 &["points"],
             ),
         ),
@@ -1000,9 +1039,11 @@ pub fn commands() -> Vec<CommandSpec> {
                 json!({
                     "points":{"type":"array","items":point_schema(),"minItems":2,"maxItems":256},
                     "pins":{"type":"array","items":pin_schema(),"maxItems":2},
+                    "labels":{"type":"array","items":id_schema(),"maxItems":2,"description":"power or global symbols at wire endpoints, used when resolving the net"},
                     "net":id_schema(),
                     "tee":{"type":"object","properties":{"wire":id_schema(),"at":point_schema()},"required":["wire","at"],"additionalProperties":false},
-                    "junction":{"type":"boolean"}
+                    "junction":{"type":"boolean"},
+                    "sheet":{"type":"integer","minimum":0}
                 }),
                 &["points"],
             ),
@@ -1164,8 +1205,8 @@ pub fn commands() -> Vec<CommandSpec> {
             "schematic.import_sheet",
             "Import a sheet file from disk as a new schematic page: components built from the built-in symbol templates with their positions, rotations and properties, and hierarchy ports that join existing nets by name",
             schema(
-                json!({"path":{"type":"string","minLength":1,"maxLength":1024},"name":{"type":"string","minLength":1,"maxLength":128}}),
-                &["path"],
+                json!({"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB, in place of reading path"},"path":{"type":"string","minLength":1,"maxLength":1024},"name":{"type":"string","minLength":1,"maxLength":128}}),
+                &[],
             ),
         ),
         (
@@ -1255,9 +1296,9 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "label.place",
-            "Place a local, global, hierarchical or power symbol, or a junction. Name an existing net by id, or type a net name: the net of that name is used and created when missing, a net given beside a name is renamed to it or merged into the net already called that, so labels of one name always share one net. A power symbol takes a symbol style: ground, bar, arrow or negative",
+            "Place a local, global, hierarchical or power symbol, or a junction. Name an existing net by id, or type a net name: the net of that name is used and created when missing, a net given beside a name is renamed to it or merged into the net already called that, so labels of one name share one net. A private net is the exception: a typed name joins it only on its own page (sheet, 0 for Main), and a private net given beside a name is renamed, never merged. A power symbol takes a symbol style: ground, bar, arrow or negative",
             schema(
-                json!({"kind":{"type":"string","enum":["label","global","hierarchical","power","junction"]},"net":id_schema(),"name":{"type":"string","minLength":1,"maxLength":128},"position":point_schema(),"rotation":{"type":"number","minimum":-360000.0,"maximum":360000.0},"style":{"type":"string","enum":["ground","bar","arrow","negative"]}}),
+                json!({"kind":{"type":"string","enum":["label","global","hierarchical","power","junction"]},"net":id_schema(),"name":{"type":"string","minLength":1,"maxLength":128},"position":point_schema(),"rotation":{"type":"number","minimum":-360000.0,"maximum":360000.0},"style":{"type":"string","enum":["ground","bar","arrow","negative"]},"sheet":{"type":"integer","minimum":0}}),
                 &["kind", "position"],
             ),
         ),
@@ -1265,7 +1306,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "wire.draw_bus",
             "Draw a multi-net bus wire from explicit vertices and label its first vertex with the bus notation; the name is stem*count, like DB*8 naming DB0 through DB7, and member nets that do not exist yet are created in the same step",
             schema(
-                json!({"points":{"type":"array","items":point_schema(),"minItems":2,"maxItems":256},"name":{"type":"string"}}),
+                json!({"points":{"type":"array","items":point_schema(),"minItems":2,"maxItems":256},"name":{"type":"string"},"sheet":{"type":"integer","minimum":0}}),
                 &["points", "name"],
             ),
         ),
@@ -1593,10 +1634,10 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "symbol.refresh",
-            "Re-read a symbol from its library file and refresh every placed component that carries it, in one undo step, so symbol artwork and pin geometry edits propagate; components whose pin numbers or units no longer match are skipped and reported",
+            "Re-read a symbol from its library file and refresh every placed component that carries it, in one undo step, so symbol artwork and pin geometry edits propagate; components whose pin numbers or units no longer match are skipped and reported; give a project library name instead of a path to apply the edited project copy",
             schema(
-                json!({"path":{"type":"string","description":"symbol library file, nickname paths allowed"},"symbol":{"type":"string","description":"symbol name inside that file"}}),
-                &["path", "symbol"],
+                json!({"path":{"type":"string","description":"symbol library file, nickname paths allowed"},"symbol":{"type":"string","description":"symbol name inside that file"},"name":{"type":"string","description":"project library symbol name; give this alone, not path and symbol"}}),
+                &[] as &[&str],
             ),
         ),
         (
@@ -1707,32 +1748,8 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
-            "board.cutout.add",
-            "Add a dimensioned circular Edge.Cuts cutout strictly within the board",
-            schema(
-                json!({"center":point_schema(),"radius":{"type":"number","exclusiveMinimum":0}}),
-                &["center", "radius"],
-            ),
-        ),
-        (
-            "board.cutout.move",
-            "Move an existing board cutout to a new centre, keeping it inside the board",
-            schema(
-                json!({"id":id_schema(),"center":point_schema()}),
-                &["id", "center"],
-            ),
-        ),
-        (
-            "board.cutout.resize",
-            "Change the radius of an existing board cutout, keeping it inside the board",
-            schema(
-                json!({"id":id_schema(),"radius":{"type":"number","exclusiveMinimum":0,"maximum":1000}}),
-                &["id", "radius"],
-            ),
-        ),
-        (
             "footprint.move",
-            "Move a board footprint; existing routed tracks stay fixed",
+            "Move a board footprint; tracks and vias joined to its pads follow, and locked copper is kept and led to the new place",
             schema(
                 json!({"id":id_schema(),"position":point_schema()}),
                 &["id", "position"],
@@ -1740,7 +1757,7 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "footprint.rotate",
-            "Set footprint rotation in degrees; existing tracks stay fixed",
+            "Set footprint rotation in degrees; tracks and vias joined to its pads follow",
             schema(
                 json!({"id":id_schema(),"degrees":{"type":"number"}}),
                 &["id", "degrees"],
@@ -2061,9 +2078,9 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "board.set_outline",
-            "Trace a free-form closed board outline of 3 to 64 distinct vertices, optionally bending segments into arcs; the rectangular width and height follow the outline's bounding box, and fabrication layers cut the board to the traced shape",
+            "Trace a free-form closed board outline of 3 to 64 distinct vertices, optionally bending segments into arcs; the rectangular width and height follow the outline's bounding box, and fabrication layers cut the board to the traced shape. A new trace is slid to the origin; pass keep_position when editing corners so nothing moves",
             schema(
-                json!({"points":{"type":"array","items":point_schema(),"maxItems":64},"arcs":{"type":"array","maxItems":64,"description":"optional, one entry per segment (vertex i to i+1, the last closing to vertex 0): a point the arc passes through, or null for a straight segment","items":{"oneOf":[point_schema(),{"type":"null"}]}}}),
+                json!({"points":{"type":"array","items":point_schema(),"maxItems":64},"arcs":{"type":"array","maxItems":64,"description":"optional, one entry per segment (vertex i to i+1, the last closing to vertex 0): a point the arc passes through, or null for a straight segment","items":{"oneOf":[point_schema(),{"type":"null"}]}},"keep_position":{"type":"boolean","description":"keep the given coordinates"}}),
                 &["points"],
             ),
         ),
@@ -2520,7 +2537,9 @@ pub fn commands() -> Vec<CommandSpec> {
             schema(
                 json!({
                     "id":{"type":"string","minLength":1,"maxLength":64,"description":"built-in or library profile id"},
-                    "path":{"type":"string","minLength":1,"maxLength":4096,"description":"path to profile TOML"}
+                    "path":{"type":"string","minLength":1,"maxLength":4096,"description":"path to profile TOML"},
+                    "text":{"type":"string","minLength":1,"description":"profile TOML as text"},
+                    "nets_override":{"type":"array","items":{"type":"string","minLength":1,"maxLength":128},"maxItems":128,"description":"limit matched classes and pairs to these net names"}
                 }),
                 &[],
             ),
@@ -2532,8 +2551,18 @@ pub fn commands() -> Vec<CommandSpec> {
                 json!({
                     "id":{"type":"string","minLength":1,"maxLength":64,"description":"built-in profile id"},
                     "path":{"type":"string","minLength":1,"maxLength":4096,"description":"path to profile TOML"},
+                    "text":{"type":"string","minLength":1,"description":"profile TOML as text"},
                     "nets_override":{"type":"array","items":{"type":"string","minLength":1,"maxLength":128},"maxItems":128,"description":"only assign nets in this list"},
-                    "dry_run":{"type":"boolean","default":false}
+                    "dry_run":{"type":"boolean","default":false},
+                    "limits":{"type":"object","description":"optional bus limit edits applied with the profile",
+                        "properties":{
+                            "impedance_ohm":{"type":"number","minimum":1,"maximum":2000},
+                            "skew_budget_ps":{"type":"number","minimum":0,"maximum":1000000},
+                            "max_stub_mm":{"type":"number","minimum":0,"maximum":100},
+                            "max_vias":{"type":"integer","minimum":0,"maximum":1024},
+                            "reference_plane":{"type":"string","enum":["required","recommended","optional"]},
+                            "edge_rate_band":{"type":"string","minLength":1,"maxLength":64}
+                        }}
                 }),
                 &[],
             ),
@@ -2584,6 +2613,17 @@ pub fn commands() -> Vec<CommandSpec> {
             schema(
                 json!({"text":{"type":"string","minLength":1,"maxLength":1048576}}),
                 &["text"],
+            ),
+        ),
+        (
+            "pinmap.assignment.relocate",
+            "Move one firmware pin assignment onto a free alternate pin that supports the same function",
+            schema(
+                json!({
+                    "pin":{"type":"string","minLength":1,"maxLength":32},
+                    "function":{"type":"string","minLength":1,"maxLength":64}
+                }),
+                &["pin", "function"],
             ),
         ),
         (
@@ -2682,22 +2722,19 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
-            "laser_job.export",
-            "Export a galvo laser job as millimetre SVG or LaserCraft JSON using a laser_galvo profile",
+            "laser_job.package",
+            "Build the fiber laser package of a laser_galvo machine: copper removal, drills, outline and stencil setups in run order, test grids and notes. Writes the files into a directory, or returns them",
             schema(
                 json!({
-                    "side":{"type":"string","enum":["front","back"]},
                     "profile_id":{"type":"string","minLength":1,"maxLength":64},
-                    "format":{"type":"string","enum":["svg","lcproj"]},
-                    "operations":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":6},
-                    "mirror_axis":{"type":"string","enum":["x","y"]},
-                    "margin_mm":{"type":"number"},
-                    "isolation_width_mm":{"type":"number"},
-                    "rubout":{"type":"boolean"},
-                    "stencil_reduction_pct":{"type":"number"},
-                    "path":{"type":"string","minLength":1,"maxLength":4096}
+                    "isolation_width_mm":{"type":"number","minimum":0.01,"maximum":2.0},
+                    "clearing":{"type":"string","enum":["full","isolation"]},
+                    "copper_oz":{"type":"number","minimum":0.25,"maximum":6.0},
+                    "stencil_reduction_pct":{"type":"number","minimum":0,"maximum":50},
+                    "order":{"type":"array","items":{"type":"string","enum":pcbcraft_io::FIBER_LASER_STEPS.to_vec()},"maxItems":9},
+                    "directory":{"type":"string","minLength":1,"maxLength":4096}
                 }),
-                &["side", "profile_id", "format", "operations"],
+                &["profile_id"],
             ),
         ),
         (
@@ -2806,8 +2843,8 @@ pub fn commands() -> Vec<CommandSpec> {
             "machine.import",
             "Read a machine profile TOML file from disk and upsert it on the design by profile id",
             schema(
-                json!({"path":{"type":"string","minLength":1,"maxLength":4096}}),
-                &["path"],
+                json!({"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB, in place of reading path"},"path":{"type":"string","minLength":1,"maxLength":4096}}),
+                &[],
             ),
         ),
         (
@@ -3132,6 +3169,7 @@ pub fn commands() -> Vec<CommandSpec> {
         .chain(images::commands())
         .chain(packages::commands())
         .chain(outline::commands())
+        .chain(cutout::commands())
         .chain(layer_shape::commands())
         .chain(bus_entry::commands())
         .chain(wire_reconnect::commands())
@@ -3215,8 +3253,8 @@ pub struct Session {
 ///
 /// # Rules
 /// - `design` is the project with the parts the board checks never read cleared: the
-///   schematic page names and page settings, the title block entries and the pin type
-///   matrix (read by the electrical rules only).
+///   schematic page names and page settings, the wire and label page map, the title block
+///   entries and the pin type matrix (read by the electrical rules only).
 /// - The results are reused only when the project, so cleared, equals `design` exactly.
 ///
 /// # Do not
@@ -3294,7 +3332,8 @@ impl Session {
         }
         if compliance_lists::command_is_host_only(id) {
             self.check_revision(expected)?;
-            let result = compliance_lists::run_host_command(id, &params).map_err(Error::Invalid)?;
+            let result = compliance_lists::run_host_command(&self.config, id, &params)
+                .map_err(Error::Invalid)?;
             return Ok(json!({"revision": self.revision, "result": result}));
         }
         if collab::join::handles(id) {
@@ -3319,7 +3358,7 @@ impl Session {
     /// What applying an interface profile would do to this design: the profile
     /// as `rules.profile_read` returns it, with the design untouched.
     pub fn profile_preview(&self, params: &Value) -> Result<Value, Error> {
-        profiles::profile_read(&self.project, params).map_err(Error::Invalid)
+        profiles::profile_read(&self.project, &self.config, params).map_err(Error::Invalid)
     }
     /// Run a read-only command against the current design without changing it
     /// or the undo history.
@@ -3376,8 +3415,12 @@ impl Session {
             let mut results = vec![];
             for command in commands {
                 results.push(
-                    compliance_lists::run_host_command(&command.command, &command.params)
-                        .map_err(Error::Invalid)?,
+                    compliance_lists::run_host_command(
+                        &self.config,
+                        &command.command,
+                        &command.params,
+                    )
+                    .map_err(Error::Invalid)?,
                 );
             }
             return Ok(json!({"revision": self.revision, "results": results}));
@@ -3401,26 +3444,20 @@ impl Session {
         let post_revision = self.revision.saturating_add(1);
         let mut candidate = self.project.clone();
         let mut next = self.next_id;
-        let mut results = vec![];
         let auto_sync = candidate.auto_sync;
-        let mut needs_sync = false;
+        let needs_sync = auto_sync
+            && commands
+                .iter()
+                .any(|c| command_triggers_board_sync(&c.command));
         let manual_sync = commands.iter().any(|c| c.command == "board.sync");
-        for command in commands {
-            if auto_sync && command_triggers_board_sync(&command.command) {
-                needs_sync = true;
-            }
-            results.push(run(
-                &self.config,
-                &mut candidate,
-                &mut next,
-                &command.command,
-                &command.params,
-                post_revision,
-                true,
-            )?);
-            candidate.prune_object_refs();
-            candidate.validate()?;
-        }
+        let mut results = follow::apply(
+            &self.config,
+            &self.project,
+            &mut candidate,
+            &mut next,
+            commands,
+            post_revision,
+        )?;
         if auto_sync && needs_sync && !manual_sync {
             results.push(sync_board_from_schematic(&mut candidate, &mut next)?);
             candidate.validate()?;
@@ -3436,6 +3473,22 @@ impl Session {
             self.next_id = next;
         }
         Ok(json!({"revision":self.revision,"results":results}))
+    }
+    /// The design as `commands` would leave it, with wiring and copper
+    /// settled, without committing anything: no revision bump, no undo entry.
+    /// A drag draws this while the pointer is held.
+    pub fn preview(&self, commands: &[Command]) -> Result<Project, Error> {
+        let mut candidate = self.project.clone();
+        let mut next = self.next_id;
+        follow::apply(
+            &self.config,
+            &self.project,
+            &mut candidate,
+            &mut next,
+            commands,
+            self.revision,
+        )?;
+        Ok(candidate)
     }
     /// Run one command on a scratch copy and return its result without
     /// committing anything: no revision bump, no undo entry. For read
@@ -3544,6 +3597,7 @@ impl Session {
         design.root_sheet_name = None;
         design.meta.clear();
         design.pin_matrix.clear();
+        design.schematic_pages.clear();
         design
     }
     /// Run the board checks of `project` from scratch: the copper findings, the custom
@@ -3617,7 +3671,7 @@ impl Session {
     }
     fn checks_with(&self, (drc, airwires): (Vec<Value>, Vec<pcbcraft_rules::Airwire>)) -> Value {
         let compliance = pcbcraft_rules::compliance_check(&self.project);
-        json!({"revision":self.revision,"erc":pcbcraft_rules::erc(&self.project),"drc":drc,"peripheral":pcbcraft_rules::peripheral(&self.project),"compliance":compliance,"airwires":airwires,"scope":"Initial checks: pin assignment (suppressed for pins flagged no-connect), net population, pin-type connection matrix conflicts and undriven inputs on each net, power inputs driven from a power output, power symbol or connector, decoupling capacitors on IC power nets with pad-centre distance when the IC is placed, open-drain pull-ups to a driven power rail, labels with no wires or pins, companion-part intent checks along schematic net paths (series resistors, pull-ups, termination, protection and decoupling), capsule tracks sampled along their curve when curved, board outline edge (traced polygon or rectangle) and circular cutout clearance. Copper clearance uses the strictest of the board default and the clearance of the net classes on either side. A clearance rule set between two named nets can demand a stricter gap. Tracks on classified nets are checked against the class minimum and maximum width when set, and against the class maximum stub length on each copper layer when set. Noncircular pads use sampled convex outlines with conservative chord-error clearance and inscribed connectivity bounds. Plated pads bridge the same physical pad between F.Cu/B.Cu; traces wholly inside circular/oval drills do not contact copper. Part courtyards that overlap on the same side, and board text or drawn silk that covers or sits close to a pad opening, are reported with text sizes estimated. Drills that touch or overlap each other are an error. When fabrication rules are recorded on the board, track width, drill size, annular ring, copper-to-routed-edge spacing, unlike-net spacing, aspect ratio, and drawn silk text height are compared to those limits, and copper pour neck widths thinner than the minimum track are reported. Conservative false findings remain possible. Drawn cut and perforation figures are checked against via copper and pad outlines, mask figures against exposed pad openings, and cut, perforation and mask figures against the board edge. Each check code can be re-levelled to warning or silenced entirely through project severity overrides. Pin-type rules, hole-to-hole spacing against a fab table, mask dams, and hierarchy are not fully checked."})
+        json!({"revision":self.revision,"erc":pcbcraft_rules::erc(&self.project),"drc":drc,"peripheral":pcbcraft_rules::peripheral(&self.project),"compliance":compliance,"airwires":airwires,"scope":"Initial checks: pin assignment (suppressed for pins flagged no-connect), net population, pin-type connection matrix conflicts and undriven inputs on each net, power inputs driven from a power output, power symbol or connector, decoupling capacitors on IC power nets with pad-centre distance when the IC is placed, open-drain pull-ups to a driven power rail, labels with no wires or pins, companion-part intent checks along schematic net paths (series resistors, pull-ups, termination, protection and decoupling), capsule tracks sampled along their curve when curved, board outline edge (traced polygon or rectangle), board cutout clearance to the outline, and copper overlapping board cutouts (any closed shape). Copper clearance uses the strictest of the board default and the clearance of the net classes on either side. A clearance rule set between two named nets can demand a stricter gap. Tracks on classified nets are checked against the class minimum and maximum width when set, and against the class maximum stub length on each copper layer when set. Noncircular pads use sampled convex outlines with conservative chord-error clearance and inscribed connectivity bounds. Plated pads bridge the same physical pad between F.Cu/B.Cu; traces wholly inside circular/oval drills do not contact copper. Part courtyards that overlap on the same side, and board text or drawn silk that covers or sits close to a pad opening, are reported with text sizes estimated. Drills that touch or overlap each other are an error. When fabrication rules are recorded on the board, track width, drill size, annular ring, copper-to-routed-edge spacing, unlike-net spacing, aspect ratio, and drawn silk text height are compared to those limits, and copper pour neck widths thinner than the minimum track are reported. Conservative false findings remain possible. Drawn cut and perforation figures are checked against via copper and pad outlines, mask figures against exposed pad openings, and cut, perforation and mask figures against the board edge. Each check code can be re-levelled to warning or silenced entirely through project severity overrides. Pin-type rules, hole-to-hole spacing against a fab table, mask dams, and hierarchy are not fully checked."})
     }
     pub fn sample() -> Result<Self, Error> {
         let mut s = Self::default();
@@ -3683,6 +3737,24 @@ impl Session {
         s.redo.clear();
         s.project.auto_sync = true;
         Ok(s)
+    }
+}
+
+/// The contents of a file to import: the text given, else the file at `path`.
+///
+/// Why: a browser has no path to hand over, so it sends the chosen file's text; `path`
+/// then only names the file and nothing is read from disk.
+///
+/// # Rules
+/// - Given text holds at most 8 MiB.
+///
+/// # Dependencies
+/// - crates/io/src/lib.rs (`read_text`, `MAX_FILE_BYTES`)
+fn import_source(path: &str, text: Option<String>) -> Result<String, Error> {
+    match text {
+        Some(text) if text.len() as u64 <= pcbcraft_io::MAX_FILE_BYTES => Ok(text),
+        Some(_) => Err(Error::Invalid("the file exceeds 8 MiB".into())),
+        None => pcbcraft_io::read_text(std::path::Path::new(path)).map_err(Error::Invalid),
     }
 }
 
@@ -3962,6 +4034,15 @@ fn check_export_kinds(kinds: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
+/// True when a linked artifact record stands in for a job kind, so the run does not render
+/// that kind a second time. A record keeps standing in after its path is edited, except a
+/// package, where the path names the format.
+fn artifact_covers_job_kind(art: &pcbcraft_doc::Artifact, kind: &str) -> bool {
+    pcbcraft_doc::legacy_output_kind_to_artifact(kind).is_some_and(|(artifact_kind, path)| {
+        art.kind == artifact_kind && (artifact_kind != "package" || art.path == path)
+    })
+}
+
 /// Render one export kind in memory: every file it writes, under the name it
 /// is written with. `creation` pins the date the Gerber job file records, so a
 /// package comes out byte-identical between runs, and `variant` picks the
@@ -4093,24 +4174,22 @@ fn render_kind(
             .into_bytes(),
         )),
         "laser_job" => {
-            let profile = pcbcraft_io::laser_galvo_profile_for_export(p, "commarker-b6-mopa")
+            let id = p
+                .machine_profiles
+                .iter()
+                .find(|m| m.kind == "laser_galvo")
+                .map_or("commarker-b6-mopa", |m| m.id.as_str());
+            let machine = pcbcraft_io::resolve_machine_profile(&p.machine_profiles, &[], id)
                 .map_err(Error::Invalid)?;
-            let mut operations = std::collections::BTreeSet::new();
-            for id in pcbcraft_doc::LaserJobSettings::OPERATION_IDS {
-                operations.insert(id.to_string());
+            let package = pcbcraft_io::fiber_laser_package(
+                p,
+                &machine,
+                &pcbcraft_io::FiberLaserOptions::default(),
+            )
+            .map_err(Error::Invalid)?;
+            for (name, text) in package.files {
+                out.push((name, text.into_bytes()));
             }
-            let options = pcbcraft_io::LaserJobExportOptions {
-                side: pcbcraft_doc::Layer::Front,
-                operations,
-                mirror_axis: pcbcraft_io::MirrorAxis::Y,
-                margin_mm: 1.0,
-                isolation_width_mm: 0.05,
-                rubout: true,
-                stencil_reduction_pct: 10.0,
-            };
-            let text =
-                pcbcraft_io::laser_job_svg(p, pcbcraft_doc::Layer::Front, &profile, &options)?;
-            out.push(("laser-job.svg".into(), text.into_bytes()));
         }
         "panel" => {
             for (name, text) in pcbcraft_io::panel_fabrication_files(p)? {
@@ -4477,7 +4556,12 @@ fn import_nets(p: &mut Project, next: &mut Id, a: &NetlistImportParams) -> Resul
     let mut created = 0usize;
     let mut assigned = 0usize;
     for (name, pins) in &plan {
-        let id = match p.nets.iter().find(|n| &n.name == name).map(|n| n.id) {
+        let id = match p
+            .nets
+            .iter()
+            .find(|n| !n.private && &n.name == name)
+            .map(|n| n.id)
+        {
             Some(id) => id,
             None => {
                 let id = allocate(next)?;
@@ -4654,12 +4738,15 @@ struct BoardClearanceParams {
     clearance: f64,
 }
 /// Move one object by (dx, dy) millimetres: a part, footprint, track, via,
-/// zone, cutout, datum, board text or drawn graphic. Shared by `object.nudge`
+/// zone, cutout, mounting hole, assembly mark, net tie, rule area, datum, board
+/// text, drawn graphic, schematic label or port. Shared by `object.nudge`
 /// and `object.group_translate` so both honour the same lock and range rules.
 ///
 /// # Rules
 /// - A locked object (`Project::is_locked`) is refused, never skipped.
 /// - A result outside the valid coordinate range is refused.
+/// - A junction label must land on a vertex of a drawn wire of its net.
+/// - A board cut-out must still pass `Cutout::check` after the move.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs#is_locked
@@ -4667,7 +4754,7 @@ struct BoardClearanceParams {
 /// # Do not
 /// - Bound the distance here; the calling command owns that check.
 fn translate_object(p: &mut Project, id: Id, dx: f64, dy: f64) -> Result<(), Error> {
-    if p.is_groupable(id) && p.is_locked(id) {
+    if p.is_locked(id) {
         return Err(Error::Invalid("the object is locked".into()));
     }
     let shift = |pt: Point| Point::new(pt.x + dx, pt.y + dy);
@@ -4738,20 +4825,62 @@ fn translate_object(p: &mut Project, id: Id, dx: f64, dy: f64) -> Result<(), Err
         return Ok(());
     }
     if let Some(c) = p.board.cutouts.iter_mut().find(|c| c.id == id) {
-        let center = shift(c.center);
-        if !center.valid() {
-            return Err(Error::Invalid("nudged position is out of range".into()));
-        }
-        c.center = center;
+        let mut moved = c.clone();
+        moved.translate(dx, dy);
+        moved
+            .check(p.board.width, p.board.height)
+            .map_err(Error::Invalid)?;
+        *c = moved;
         return Ok(());
     }
-    if let Some(d) = p.board.datums.iter_mut().find(|d| d.id == id) {
-        let position = shift(d.position);
+    if p.board.datums.iter().any(|d| d.id == id) {
+        let linked_hole = p
+            .board
+            .datums
+            .iter()
+            .find(|d| d.id == id)
+            .and_then(|d| d.hole);
+        if let Some(hole_id) = linked_hole
+            && let Some(h) = p.board.holes.iter_mut().find(|h| h.id == hole_id)
+        {
+            let position = shift(h.position);
+            if !position.valid() {
+                return Err(Error::Invalid("nudged position is out of range".into()));
+            }
+            h.position = position;
+            if let Some(d) = p.board.datums.iter_mut().find(|d| d.id == id) {
+                d.position = position;
+            }
+            return Ok(());
+        }
+        let datum = p
+            .board
+            .datums
+            .iter_mut()
+            .find(|d| d.id == id)
+            .ok_or_else(missing)?;
+        let position = shift(datum.position);
         if !position.valid() {
             return Err(Error::Invalid("nudged position is out of range".into()));
         }
-        d.position = position;
-        d.hole = None;
+        datum.position = position;
+        datum.hole = None;
+        return Ok(());
+    }
+    if let Some(index) = p.labels.iter().position(|l| l.id == id) {
+        let label = &p.labels[index];
+        let position = shift(label.position);
+        if !position.valid() {
+            return Err(Error::Invalid("nudged position is out of range".into()));
+        }
+        if label.kind == "junction"
+            && !pcbcraft_doc::junction_on_wire_vertex(p, label.net, position)
+        {
+            return Err(Error::Invalid(
+                "junction must sit on a vertex of a drawn wire of its net".into(),
+            ));
+        }
+        p.labels[index].position = position;
         return Ok(());
     }
     if let Some(t) = p.board.texts.iter_mut().find(|t| t.id == id) {
@@ -4760,6 +4889,45 @@ fn translate_object(p: &mut Project, id: Id, dx: f64, dy: f64) -> Result<(), Err
             return Err(Error::Invalid("nudged position is out of range".into()));
         }
         t.position = position;
+        return Ok(());
+    }
+    let moved = |pt: Point| {
+        let to = shift(pt);
+        if to.valid() {
+            Ok(to)
+        } else {
+            Err(Error::Invalid("nudged position is out of range".into()))
+        }
+    };
+    if let Some(h) = p.board.holes.iter_mut().find(|h| h.id == id) {
+        let (position, end) = (moved(h.position)?, h.end.map(moved).transpose()?);
+        (h.position, h.end) = (position, end);
+        return Ok(());
+    }
+    if let Some(f) = p.board.fiducials.iter_mut().find(|f| f.id == id) {
+        f.position = moved(f.position)?;
+        return Ok(());
+    }
+    if let Some(t) = p.board.netties.iter_mut().find(|t| t.id == id) {
+        t.position = moved(t.position)?;
+        return Ok(());
+    }
+    if let Some(a) = p.board.rule_areas.iter_mut().find(|a| a.id == id) {
+        if a.footprint_ref.is_some() {
+            return Err(Error::Invalid(
+                "the area is attached to a part and moves with it".into(),
+            ));
+        }
+        let corner = moved(Point::new(a.region.x, a.region.y))?;
+        moved(Point::new(
+            a.region.x + a.region.width,
+            a.region.y + a.region.height,
+        ))?;
+        (a.region.x, a.region.y) = (corner.x, corner.y);
+        return Ok(());
+    }
+    if let Some(q) = p.ports.iter_mut().find(|q| q.id == id) {
+        q.position = moved(q.position)?;
         return Ok(());
     }
     Err(missing())
@@ -4812,8 +4980,12 @@ struct AssignPatternParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RefreshSymbolParams {
-    path: String,
-    symbol: String,
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    symbol: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
 }
 /// Parameters of `footprint.refresh`: reload a footprint onto every matching placed component.
 ///
@@ -5082,6 +5254,7 @@ fn command_triggers_board_sync(command: &str) -> bool {
             | "variant.clear_footprint"
             | "net.create"
             | "net.rename"
+            | "net.set_private"
             | "net.swap"
             | "net.connect"
             | "net.disconnect"
@@ -5411,44 +5584,35 @@ struct ArchivePathParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProjectImportParams {
+    #[serde(default)]
     path: String,
+    #[serde(default)]
+    text: Option<String>,
     format: String,
 }
-/// Parameters of `export.laser_job`: export the board as a laser cutting job.
+/// Parameters of `laser_job.package`: the fiber laser package of one machine.
 ///
 /// # Rules
-/// - The output path must be writable; the board must have a valid outline.
+/// - Omitted options take `FiberLaserOptions::default`.
 ///
 /// # Dependencies
-/// - crates/doc/src/lib.rs
-///
+/// - crates/io/src/fiber_laser.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LaserJobExportParams {
-    side: String,
+struct LaserPackageParams {
     profile_id: String,
-    format: String,
-    operations: Vec<String>,
-    #[serde(default = "laser_job_mirror_default")]
-    mirror_axis: String,
     #[serde(default)]
-    margin_mm: f64,
-    #[serde(default = "laser_job_isolation_default")]
-    isolation_width_mm: f64,
+    isolation_width_mm: Option<f64>,
     #[serde(default)]
-    rubout: bool,
+    clearing: Option<String>,
     #[serde(default)]
-    stencil_reduction_pct: f64,
+    copper_oz: Option<f64>,
     #[serde(default)]
-    path: Option<String>,
-}
-/// Default laser job mirror axis: y.
-fn laser_job_mirror_default() -> String {
-    "y".into()
-}
-/// Default laser job isolation width in mm.
-fn laser_job_isolation_default() -> f64 {
-    0.05
+    stencil_reduction_pct: Option<f64>,
+    #[serde(default)]
+    order: Vec<String>,
+    #[serde(default)]
+    directory: Option<String>,
 }
 /// Parameters of `project.clear_meta`: remove one project metadata entry by key.
 ///
@@ -5542,6 +5706,9 @@ struct WireParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DrawnWireParams {
+    /// Schematic page the new object sits on; read by `follow` when it is added.
+    #[serde(default, rename = "sheet")]
+    _sheet: Option<Id>,
     points: Vec<Point>,
     net: Option<Id>,
 }
@@ -5570,9 +5737,14 @@ struct WirePlaceTeeParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WirePlaceParams {
+    /// Schematic page the new object sits on; read by `follow` when it is added.
+    #[serde(default, rename = "sheet")]
+    _sheet: Option<Id>,
     points: Vec<Point>,
     #[serde(default)]
     pins: Vec<PinRef>,
+    #[serde(default)]
+    labels: Vec<Id>,
     #[serde(default)]
     net: Option<Id>,
     #[serde(default)]
@@ -5799,6 +5971,8 @@ struct LabelParams {
     rotation: f64,
     #[serde(default)]
     style: Option<String>,
+    #[serde(default)]
+    sheet: Option<Id>,
 }
 /// Parameters of `wire.draw_bus`: draw a polyline bus wire and place its bus label.
 ///
@@ -5810,6 +5984,9 @@ struct LabelParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BusWireParams {
+    /// Schematic page the new object sits on; read by `follow` when it is added.
+    #[serde(default, rename = "sheet")]
+    _sheet: Option<Id>,
     points: Vec<Point>,
     name: String,
 }
@@ -5939,7 +6116,8 @@ struct OutputJobAddParams {
 ///
 /// # Rules
 /// - The command cannot run as a read-only call; the job name must exist; the directory path is 1 to 4096 bytes.
-/// - Linked artifacts for that job are exported when present; otherwise each job kind is rendered, including optional UV print settings.
+/// - Every linked artifact record exports; job kinds that no record covers render directly.
+/// - A kind that fails is listed in `failed` with a plain reason; the command fails only when nothing was written.
 ///
 /// # Dependencies
 /// - crates/engine/src/artifacts.rs
@@ -6001,11 +6179,6 @@ struct MachineIdParams {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MachinePathParams {
-    path: String,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct MachineExportParams {
     id: String,
     path: String,
@@ -6034,6 +6207,7 @@ fn default_yy1_layout() -> String {
 ///
 /// # Rules
 /// - The name must match an existing output job.
+/// - Artifact records that named the job keep their files but lose the job label in the same undo step.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -6113,6 +6287,15 @@ struct OutputJobPackageParams {
     #[serde(default)]
     variant: Option<String>,
 }
+/// Parameters of `machine.import`: a profile file on disk, or its text.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MachineImportParams {
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    text: Option<String>,
+}
 /// Parameters of `dxf.import`: read a DXF drawing into board graphics and optionally the board outline.
 ///
 /// # Rules
@@ -6126,7 +6309,10 @@ struct OutputJobPackageParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DxfImportParams {
+    #[serde(default)]
     path: String,
+    #[serde(default)]
+    text: Option<String>,
     #[serde(default)]
     use_outline: bool,
 }
@@ -6157,7 +6343,10 @@ struct EnclosureTransformParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SvgImportParams {
+    #[serde(default)]
     path: String,
+    #[serde(default)]
+    text: Option<String>,
     #[serde(default)]
     use_outline: bool,
 }
@@ -6173,7 +6362,10 @@ struct SvgImportParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ImportSheetParams {
+    #[serde(default)]
     path: String,
+    #[serde(default)]
+    text: Option<String>,
     #[serde(default)]
     name: Option<String>,
 }
@@ -6517,7 +6709,7 @@ struct RepeatParams {
     dy: f64,
 }
 /// One object a step-and-repeat pattern copies: a hole, slotted or round, or
-/// a round cutout.
+/// a cutout.
 enum PatternSource {
     Hole(Hole),
     Cutout(Cutout),
@@ -7518,6 +7710,9 @@ struct OutlineParams {
     points: Vec<Point>,
     #[serde(default)]
     arcs: Vec<Option<Point>>,
+    /// Keep the coordinates as given instead of sliding the shape to the origin.
+    #[serde(default)]
+    keep_position: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -8429,6 +8624,14 @@ struct RenameParams {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetPrivateParams {
+    id: Id,
+    private: bool,
+    keep_page: Option<Id>,
+    join: Option<bool>,
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MoveToSheet {
@@ -9812,45 +10015,6 @@ struct ClassPairRemoveParams {
 struct PresetApplyParams {
     name: String,
 }
-/// Parameters of `board.cutout.add`: add a circular cutout to the board.
-///
-/// # Rules
-/// - After the command, project validation requires a valid centre, a positive radius, and a circle strictly inside the board.
-///
-/// # Dependencies
-/// - crates/doc/src/lib.rs
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Cut {
-    center: Point,
-    radius: f64,
-}
-/// Parameters of `board.cutout.move`: reposition a circular board cutout.
-///
-/// # Rules
-/// - Centre must be in range and keep the full circle strictly inside the board outline.
-///
-/// # Dependencies
-/// - crates/doc/src/lib.rs
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CutoutMoveParams {
-    id: Id,
-    center: Point,
-}
-/// Parameters of `board.cutout.resize`: change the radius of a circular board cutout.
-///
-/// # Rules
-/// - Radius is positive and at most 1000 mm; the resized circle must stay strictly inside the board.
-///
-/// # Dependencies
-/// - crates/doc/src/lib.rs
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CutoutSizeParams {
-    id: Id,
-    radius: f64,
-}
 /// Parameters of `track.add`: add one straight copper segment between two points.
 ///
 /// # Rules
@@ -9998,14 +10162,15 @@ pub(crate) fn class_width(p: &Project, net: Id) -> f64 {
 }
 fn class_via_size(p: &Project, net: Id) -> Result<(f64, f64), Error> {
     let class = p.net_class(net);
+    let (default_diameter, default_drill) = p.rivet_via_size().unwrap_or((0.8, 0.4));
     let diameter = class
         .and_then(|c| c.via_diameter)
         .filter(|d| d.is_finite() && *d > 0.0 && *d <= 100.0)
-        .unwrap_or(0.8);
+        .unwrap_or(default_diameter);
     let drill = class
         .and_then(|c| c.via_drill)
         .filter(|d| d.is_finite() && *d >= 0.0)
-        .unwrap_or(0.4);
+        .unwrap_or(default_drill);
     if drill >= diameter {
         return Err(Error::Invalid(
             "via drill must be smaller than its pad".into(),
@@ -10061,7 +10226,12 @@ fn bus_members(
     let mut created = 0;
     for i in 0..count {
         let name = format!("{stem}{i}");
-        let id = match p.nets.iter().find(|n| n.name == name).map(|n| n.id) {
+        let id = match p
+            .nets
+            .iter()
+            .find(|n| !n.private && n.name == name)
+            .map(|n| n.id)
+        {
             Some(id) => id,
             None => {
                 let id = allocate(next)?;
@@ -10085,6 +10255,8 @@ fn command_never_edits(command: &str) -> bool {
     matches!(
         command,
         "library.export"
+            | "library.footprint.export_body_step"
+            | "library.companion.open_project"
             | "selection.copy_text"
             | "plugins.export"
             | "plugins.approve"
@@ -10095,7 +10267,7 @@ fn command_never_edits(command: &str) -> bool {
             | "gerber.files"
             | "netlist.export"
             | "components.table.export"
-            | "laser_job.export"
+            | "laser_job.package"
     ) || machines::writes_folder_only(command)
         || collab::reads_the_design(command)
 }
@@ -10438,6 +10610,7 @@ fn merge_design_block_template(
         p.nets.push(Net {
             id: *id_map.get(&net.id).ok_or_else(missing)?,
             name: net.name.clone(),
+            private: net.private,
             target_length: net.target_length,
             length_tolerance: net.length_tolerance,
             instance: None,
@@ -11390,6 +11563,341 @@ fn merge_net_into(p: &mut Project, source: Id, target: Id) -> Result<(), Error> 
     Ok(())
 }
 
+struct PadTarget {
+    pos: Point,
+    radius: f64,
+    through_hole: bool,
+    side: pcbcraft_doc::Layer,
+    net: Id,
+}
+
+fn pad_matches_layer(pad: &PadTarget, layer: pcbcraft_doc::Layer) -> bool {
+    pad.through_hole || pad.side == layer
+}
+
+fn track_touches_pad(tr: &pcbcraft_doc::Track, pad: &PadTarget, snap: f64) -> bool {
+    pad_matches_layer(pad, tr.layer)
+        && pcbcraft_geom::point_segment(pad.pos, tr.start, tr.end) <= pad.radius + snap
+}
+
+fn via_touches_pad(v: &pcbcraft_doc::Via, pad: &PadTarget, snap: f64) -> bool {
+    v.position.distance(pad.pos) <= pad.radius + v.diameter / 2.0 + snap
+}
+
+fn tracks_connect(a: &pcbcraft_doc::Track, b: &pcbcraft_doc::Track, snap: f64) -> bool {
+    a.layer == b.layer && pcbcraft_geom::segment_distance(a.start, a.end, b.start, b.end) <= snap
+}
+
+fn via_connects_track(v: &pcbcraft_doc::Via, tr: &pcbcraft_doc::Track, snap: f64) -> bool {
+    pcbcraft_geom::point_segment(v.position, tr.start, tr.end) <= v.diameter / 2.0 + snap
+}
+
+/// Move routed copper components that touch only moved pads to their new private net,
+/// and remove only bridging segments/vias/zones that connect any two of the split nets.
+fn split_routed_copper(
+    p: &mut Project,
+    orig_net: Id,
+    pad_targets: &[PadTarget],
+) -> (usize, usize, usize) {
+    const SNAP: f64 = 0.05;
+    let track_indices: Vec<usize> = p
+        .board
+        .tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.net == orig_net)
+        .map(|(i, _)| i)
+        .collect();
+    let via_indices: Vec<usize> = p
+        .board
+        .vias
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.net == orig_net)
+        .map(|(i, _)| i)
+        .collect();
+    let nt = track_indices.len();
+    let nv = via_indices.len();
+    let n_nodes = nt + nv;
+
+    // Build adjacency list over tracks (0..nt) and vias (nt..nt+nv).
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n_nodes];
+    for i in 0..nt {
+        let ti = &p.board.tracks[track_indices[i]];
+        for j in (i + 1)..nt {
+            let tj = &p.board.tracks[track_indices[j]];
+            if tracks_connect(ti, tj, SNAP) {
+                adj[i].push(j);
+                adj[j].push(i);
+            }
+        }
+        for (vi, &v_idx) in via_indices.iter().enumerate() {
+            let v = &p.board.vias[v_idx];
+            if via_connects_track(v, ti, SNAP) {
+                let vn = nt + vi;
+                adj[i].push(vn);
+                adj[vn].push(i);
+            }
+        }
+    }
+
+    // Direct pad touches per node.
+    let mut direct_nets: Vec<BTreeSet<Id>> = vec![BTreeSet::new(); n_nodes];
+    let mut pad_nodes: Vec<(Id, Vec<usize>)> = Vec::with_capacity(pad_targets.len());
+    for pad in pad_targets {
+        let mut touching = Vec::new();
+        for (i, &t_idx) in track_indices.iter().enumerate() {
+            if track_touches_pad(&p.board.tracks[t_idx], pad, SNAP) {
+                direct_nets[i].insert(pad.net);
+                touching.push(i);
+            }
+        }
+        for (vi, &v_idx) in via_indices.iter().enumerate() {
+            if via_touches_pad(&p.board.vias[v_idx], pad, SNAP) {
+                let node = nt + vi;
+                direct_nets[node].insert(pad.net);
+                touching.push(node);
+            }
+        }
+        pad_nodes.push((pad.net, touching));
+    }
+
+    // Each net's own route is the shortest path between its pads. The kept net claims
+    // first, and no route passes through copper another net touches or has claimed.
+    let mut core: Vec<Option<Id>> = vec![None; n_nodes];
+    let mut nets: Vec<Id> = pad_nodes
+        .iter()
+        .map(|(net, _)| *net)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    nets.sort_by_key(|&n| n != orig_net);
+    for &net in &nets {
+        let pads: Vec<&Vec<usize>> = pad_nodes
+            .iter()
+            .filter(|(n, nodes)| *n == net && !nodes.is_empty())
+            .map(|(_, nodes)| nodes)
+            .collect();
+        for (idx_a, nodes_a) in pads.iter().enumerate() {
+            for nodes_b in pads.iter().skip(idx_a + 1) {
+                let open = |u: usize, core: &[Option<Id>]| {
+                    core[u].is_none_or(|c| c == net) && direct_nets[u].iter().all(|&n| n == net)
+                };
+                let target_set: BTreeSet<usize> = nodes_b.iter().copied().collect();
+                let mut parent = vec![usize::MAX; n_nodes];
+                let mut visited = vec![false; n_nodes];
+                let mut q = std::collections::VecDeque::new();
+                for &s in *nodes_a {
+                    if open(s, &core) {
+                        visited[s] = true;
+                        q.push_back(s);
+                    }
+                }
+                let mut hit = None;
+                while let Some(u) = q.pop_front() {
+                    if target_set.contains(&u) {
+                        hit = Some(u);
+                        break;
+                    }
+                    for &v in &adj[u] {
+                        if !visited[v] && open(v, &core) {
+                            visited[v] = true;
+                            parent[v] = u;
+                            q.push_back(v);
+                        }
+                    }
+                }
+                if let Some(mut cur) = hit {
+                    while cur != usize::MAX {
+                        core[cur] = Some(net);
+                        cur = parent[cur];
+                    }
+                }
+            }
+        }
+    }
+
+    // Copper touching pads of two nets is itself a bridge. Then grow every net out
+    // from its pads and route, and cut one node wherever two nets meet.
+    let mut removed: Vec<bool> = direct_nets.iter().map(|n| n.len() > 1).collect();
+    loop {
+        let mut owner: Vec<Option<Id>> = (0..n_nodes)
+            .map(|i| {
+                if removed[i] {
+                    None
+                } else {
+                    core[i].or_else(|| direct_nets[i].iter().next().copied())
+                }
+            })
+            .collect();
+        let mut parent = vec![usize::MAX; n_nodes];
+        let mut q: std::collections::VecDeque<usize> =
+            (0..n_nodes).filter(|&i| owner[i].is_some()).collect();
+        let mut meeting = None;
+        'grow: while let Some(u) = q.pop_front() {
+            for &v in &adj[u] {
+                if removed[v] {
+                    continue;
+                }
+                match owner[v] {
+                    None => {
+                        owner[v] = owner[u];
+                        parent[v] = u;
+                        q.push_back(v);
+                    }
+                    Some(other) if owner[u] != Some(other) => {
+                        meeting = Some((u, v));
+                        break 'grow;
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+        let Some((mut u, mut v)) = meeting else {
+            break;
+        };
+        // Cut as close to the kept net as its own route allows.
+        if owner[v] == Some(orig_net) {
+            std::mem::swap(&mut u, &mut v);
+        }
+        let chain = |mut at: usize| {
+            let mut out = vec![at];
+            while parent[at] != usize::MAX {
+                at = parent[at];
+                out.push(at);
+            }
+            out
+        };
+        let mut path = chain(u);
+        path.reverse();
+        path.extend(chain(v));
+        let cut = path
+            .iter()
+            .copied()
+            .find(|&i| i < nt && core[i].is_none())
+            .or_else(|| path.iter().copied().find(|&i| core[i].is_none()))
+            .unwrap_or(v);
+        removed[cut] = true;
+    }
+
+    // Reassign remaining components based on which pad nets they reach.
+    let mut visited = vec![false; n_nodes];
+    for start in 0..n_nodes {
+        if removed[start] || visited[start] {
+            continue;
+        }
+        visited[start] = true;
+        let mut comp = vec![start];
+        let mut q = std::collections::VecDeque::from([start]);
+        let mut nets = BTreeSet::new();
+        while let Some(u) = q.pop_front() {
+            nets.extend(direct_nets[u].iter().copied());
+            for &v in &adj[u] {
+                if !removed[v] && !visited[v] {
+                    visited[v] = true;
+                    comp.push(v);
+                    q.push_back(v);
+                }
+            }
+        }
+        if nets.len() == 1
+            && let Some(&target) = nets.iter().next()
+            && target != orig_net
+        {
+            for u in comp {
+                if u < nt {
+                    p.board.tracks[track_indices[u]].net = target;
+                } else {
+                    p.board.vias[via_indices[u - nt]].net = target;
+                }
+            }
+        }
+    }
+
+    let mut remove_t: Vec<usize> = (0..nt)
+        .filter(|&i| removed[i])
+        .map(|i| track_indices[i])
+        .collect();
+    let mut remove_v: Vec<usize> = (0..nv)
+        .filter(|&vi| removed[nt + vi])
+        .map(|vi| via_indices[vi])
+        .collect();
+    remove_t.sort_unstable();
+    remove_v.sort_unstable();
+    let removed_tracks = remove_t.len();
+    let removed_vias = remove_v.len();
+    for idx in remove_t.into_iter().rev() {
+        p.board.tracks.remove(idx);
+    }
+    for idx in remove_v.into_iter().rev() {
+        p.board.vias.remove(idx);
+    }
+
+    let mut remove_z = Vec::new();
+    for (zi, zone) in p.board.zones.iter_mut().enumerate() {
+        if zone.net != orig_net {
+            continue;
+        }
+        let mut touched = BTreeSet::new();
+        for pad in pad_targets {
+            if pad_matches_layer(pad, zone.layer)
+                && pcbcraft_geom::point_in_polygon(pad.pos, &zone.outline)
+            {
+                touched.insert(pad.net);
+            }
+        }
+        if touched.len() == 1 {
+            if let Some(&target) = touched.iter().next()
+                && target != orig_net
+            {
+                zone.net = target;
+            }
+        } else if touched.len() > 1 {
+            remove_z.push(zi);
+        }
+    }
+    let removed_zones = remove_z.len();
+    for idx in remove_z.into_iter().rev() {
+        p.board.zones.remove(idx);
+    }
+    (removed_tracks, removed_vias, removed_zones)
+}
+
+/// Schematic page nearest `position` based on nearby pins, ports or drawn wires.
+fn label_placement_page(p: &Project, position: Point) -> Id {
+    let mut best = (f64::INFINITY, 0);
+    for comp in &p.components {
+        for pin in &comp.pins {
+            if let Some(pt) = comp.pin_position(&pin.number) {
+                let d = pt.distance(position);
+                if d <= 1.0 && d < best.0 {
+                    best = (d, comp.sheet);
+                }
+            }
+        }
+    }
+    for port in &p.ports {
+        let d = port.position.distance(position);
+        if d <= 1.0 && d < best.0 {
+            best = (d, port.sheet);
+        }
+    }
+    for w in &p.drawn_wires {
+        if w.net.is_some()
+            && let Some(d) = w
+                .points
+                .windows(2)
+                .map(|s| pcbcraft_geom::point_segment(position, s[0], s[1]))
+                .min_by(f64::total_cmp)
+            && d <= 1.0
+            && d < best.0
+        {
+            best = (d, p.schematic_drawn_wire_page(w));
+        }
+    }
+    best.1
+}
+
 fn net_label_for_conflict(p: &Project, id: Id) -> Value {
     p.nets
         .iter()
@@ -11421,6 +11929,22 @@ fn pin_on_wire_endpoint(p: &Project, pin: &PinRef, point: Point) -> Result<(), E
     Ok(())
 }
 
+fn label_on_wire_endpoint(p: &Project, label: Id, first: Point, last: Point) -> Result<(), Error> {
+    let label = p
+        .labels
+        .iter()
+        .find(|l| l.id == label)
+        .ok_or_else(missing)?;
+    if label.position.distance(first) > WIRE_ENDPOINT_SNAP
+        && label.position.distance(last) > WIRE_ENDPOINT_SNAP
+    {
+        return Err(Error::Invalid(
+            "label must lie on the first or last wire vertex".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn allocate_auto_net(p: &mut Project, next: &mut Id) -> Result<Id, Error> {
     let id = allocate(next)?;
     let mut index = p.nets.len() + 1;
@@ -11440,6 +11964,7 @@ fn resolve_wire_place_net(
     next: &mut Id,
     explicit: Option<Id>,
     pins: &[PinRef],
+    labels: &[Id],
     tee_net: Option<Id>,
 ) -> Result<Option<Id>, Error> {
     if explicit.is_some_and(|net| !p.nets.iter().any(|n| n.id == net)) {
@@ -11450,6 +11975,10 @@ fn resolve_wire_place_net(
         if let Some(net) = p.pin(pin).ok_or_else(missing)?.net {
             assigned.insert(net);
         }
+    }
+    for id in labels {
+        let label = p.labels.iter().find(|l| l.id == *id).ok_or_else(missing)?;
+        assigned.insert(label.net);
     }
     if assigned.len() > 1 && explicit.is_none() {
         return Err(wire_place_net_conflict(p, &assigned));
@@ -11870,6 +12399,9 @@ fn run_command(
     if layout::handles_mutating(command) {
         return layout::run_mutating(p, command, params, Some(record_revision));
     }
+    if let Some(result) = cutout::run(p, next, command, params) {
+        return result;
+    }
     if let Some(result) = outline::run(p, next, command, params) {
         return result;
     }
@@ -11947,6 +12479,7 @@ fn run_command(
         | "footprint.find"
         | "net.create"
         | "net.rename"
+        | "net.set_private"
         | "board.unroute"
         | "net.unroute"
         | "track.cleanup"
@@ -12163,6 +12696,7 @@ fn run_command(
         | "plugins.export"
         | "pinmap.export"
         | "pinmap.check"
+        | "pinmap.assignment.relocate"
         | "board.layer_add"
         | "board.layer_rename"
         | "board.layer_kind_set"
@@ -12192,7 +12726,7 @@ fn run_command(
         | "datasheet.review"
         | "file.attach"
         | "file.remove"
-        | "laser_job.export" => {
+        | "laser_job.package" => {
             run_command_part_18(config, p, next, command, params, record_revision, mutating)
         }
         "output_job.add"
@@ -12240,9 +12774,6 @@ fn run_command(
         | "board.clearance.set"
         | "board.rules.set"
         | "board.fab_limits.set"
-        | "board.cutout.add"
-        | "board.cutout.move"
-        | "board.cutout.resize"
         | "footprint.move"
         | "footprint.rotate"
         | "footprint.set_pad"
@@ -12664,18 +13195,26 @@ fn run_command_part_1(
         "project.import" => {
             let a: ProjectImportParams = parse(params)?;
             let path = std::path::Path::new(&a.path);
-            let text = pcbcraft_io::read_text(path).map_err(Error::Invalid)?;
+            let given = a.text.is_some();
+            let text = import_source(&a.path, a.text)?;
             match a.format.as_str() {
                 "schematic" => {
-                    let imported = pcbcraft_io::read_schematic_interchange_path(path, &text)
-                        .map_err(Error::Invalid)?;
+                    // Given text stands alone, so no sub-sheet is read from disk.
+                    let imported = if given {
+                        pcbcraft_io::read_schematic_interchange_text(&text)
+                    } else {
+                        pcbcraft_io::read_schematic_interchange_path(path, &text)
+                    }
+                    .map_err(Error::Invalid)?;
                     let preserved_bytes = 0usize;
                     let summary = pcbcraft_io::import_summary(&imported, preserved_bytes);
                     *p = imported;
                     Ok(summary)
                 }
                 "board" => {
-                    let rules = pcbcraft_io::read_text(&path.with_extension("kicad_pro")).ok();
+                    let rules = (!given)
+                        .then(|| pcbcraft_io::read_text(&path.with_extension("kicad_pro")).ok())
+                        .flatten();
                     let (imported, report) =
                         pcbcraft_io::read_board_interchange_with_rules(&text, rules.as_deref())
                             .map_err(Error::Invalid)?;
@@ -12900,30 +13439,64 @@ fn run_command_part_2(
         }
         "symbol.refresh" => {
             let a: RefreshSymbolParams = parse(params)?;
-            if a.path.is_empty() || a.path.len() > 1024 {
-                return Err(Error::Invalid("path must be 1 to 1024 bytes".into()));
+            let by_name = a.name.as_ref().is_some_and(|n| !n.is_empty());
+            let by_path = a.path.as_ref().is_some_and(|p| !p.is_empty())
+                && a.symbol.as_ref().is_some_and(|s| !s.is_empty());
+            if by_name == by_path {
+                return Err(Error::Invalid(
+                    "give exactly one of a project library name or a library file path and symbol name".into(),
+                ));
             }
-            if a.symbol.is_empty() || a.symbol.len() > 64 {
-                return Err(Error::Invalid("symbol name must be 1 to 64 bytes".into()));
-            }
-            let resolved = resolve_library_path(p, &a.path);
-            let path = std::path::Path::new(&resolved);
-            let definition = library::symbol(path, &a.symbol)?;
-            definition
-                .validate()
-                .map_err(|e| Error::Invalid(e.to_string()))?;
-            if !definition.unsupported.is_empty() {
-                return Err(Error::Invalid(format!(
-                    "unsupported symbol features: {}",
-                    definition.unsupported.join(", ")
-                )));
-            }
-            let library_name = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("library")
-                .to_string();
-            let symbol = a.symbol.clone();
+            let (library_name, definition, symbol) = if by_name {
+                let item = a.name.clone().unwrap_or_default();
+                if item.len() > 128 {
+                    return Err(Error::Invalid("symbol names must be 1 to 128 bytes".into()));
+                }
+                let definition = p
+                    .library
+                    .symbols
+                    .iter()
+                    .find(|s| s.name == item)
+                    .cloned()
+                    .ok_or_else(missing)?;
+                definition
+                    .validate()
+                    .map_err(|e| Error::Invalid(e.to_string()))?;
+                if !definition.unsupported.is_empty() {
+                    return Err(Error::Invalid(format!(
+                        "unsupported symbol features: {}",
+                        definition.unsupported.join(", ")
+                    )));
+                }
+                ("project".to_string(), definition, item)
+            } else {
+                let path = a.path.clone().unwrap_or_default();
+                let symbol = a.symbol.clone().unwrap_or_default();
+                if path.is_empty() || path.len() > 1024 {
+                    return Err(Error::Invalid("path must be 1 to 1024 bytes".into()));
+                }
+                if symbol.is_empty() || symbol.len() > 64 {
+                    return Err(Error::Invalid("symbol name must be 1 to 64 bytes".into()));
+                }
+                let resolved = resolve_library_path(p, &path);
+                let file = std::path::Path::new(&resolved);
+                let definition = library::symbol(file, &symbol)?;
+                definition
+                    .validate()
+                    .map_err(|e| Error::Invalid(e.to_string()))?;
+                if !definition.unsupported.is_empty() {
+                    return Err(Error::Invalid(format!(
+                        "unsupported symbol features: {}",
+                        definition.unsupported.join(", ")
+                    )));
+                }
+                let library_name = file
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("library")
+                    .to_string();
+                (library_name, definition, symbol)
+            };
             let ids: Vec<u64> = p
                 .components
                 .iter()
@@ -13819,7 +14392,22 @@ fn run_command_part_3(
             if a.name.is_empty() || a.name.len() > 128 {
                 return Err(Error::Invalid("net name must be 1 to 128 bytes".into()));
             }
-            if p.nets.iter().any(|n| n.id != a.id && n.name == a.name) {
+            let is_private = p
+                .nets
+                .iter()
+                .find(|n| n.id == a.id)
+                .ok_or_else(missing)?
+                .private;
+            if is_private && Project::is_power_net_name(&a.name) {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a power net name".into(),
+                ));
+            }
+            if !is_private
+                && p.nets
+                    .iter()
+                    .any(|n| n.id != a.id && !n.private && n.name == a.name)
+            {
                 return Err(Error::Invalid("net name already in use".into()));
             }
             let net = p
@@ -13829,6 +14417,190 @@ fn run_command_part_3(
                 .ok_or_else(missing)?;
             net.name = a.name;
             Ok(json!({"id": a.id}))
+        }
+        "net.set_private" => {
+            let a: SetPrivateParams = parse(params)?;
+            let orig_net = p
+                .nets
+                .iter()
+                .find(|n| n.id == a.id)
+                .cloned()
+                .ok_or_else(missing)?;
+            if a.private {
+                match p.net_private_block_reason(a.id) {
+                    Some(pcbcraft_doc::NetPrivateBlock::SymbolOrPort) => {
+                        return Err(Error::Invalid(
+                            "a net carrying a power or global symbol or port cannot be set private"
+                                .into(),
+                        ));
+                    }
+                    Some(pcbcraft_doc::NetPrivateBlock::PowerName) => {
+                        return Err(Error::Invalid(
+                            "a net with a power rail name cannot be set private".into(),
+                        ));
+                    }
+                    None => {}
+                }
+                if orig_net.private {
+                    return Ok(json!({"id": a.id, "private": true, "split": []}));
+                }
+                let pages = p.net_all_pages(a.id);
+                if pages.len() <= 1 {
+                    if let Some(net) = p.nets.iter_mut().find(|n| n.id == a.id) {
+                        net.private = true;
+                    }
+                    return Ok(json!({"id": a.id, "private": true, "split": []}));
+                }
+                let keep_page = a
+                    .keep_page
+                    .ok_or_else(|| Error::Invalid("choose which page keeps this net".into()))?;
+                if !pages.contains(&keep_page) {
+                    return Err(Error::Invalid(
+                        "keep_page must be one of the pages carrying this net".into(),
+                    ));
+                }
+                let wire_pages: Vec<(usize, Id)> = p
+                    .drawn_wires
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, w)| w.net == Some(a.id))
+                    .map(|(i, w)| (i, p.schematic_drawn_wire_page(w)))
+                    .collect();
+                let label_pages: Vec<(usize, Id)> = p
+                    .labels
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| l.net == a.id)
+                    .map(|(i, l)| (i, p.schematic_label_page(l)))
+                    .collect();
+                let mut page_to_net = std::collections::BTreeMap::new();
+                let mut split_ids = Vec::new();
+                for &page in &pages {
+                    if page != keep_page {
+                        let new_id = allocate(next)?;
+                        let mut new_net = orig_net.clone();
+                        new_net.id = new_id;
+                        new_net.private = true;
+                        p.nets.push(new_net);
+                        page_to_net.insert(page, new_id);
+                        split_ids.push(new_id);
+                    }
+                }
+                if let Some(net) = p.nets.iter_mut().find(|n| n.id == a.id) {
+                    net.private = true;
+                }
+                let mut moved_pins: Vec<(Id, String, Id)> = Vec::new();
+                for comp in &mut p.components {
+                    if let Some(&new_id) = page_to_net.get(&comp.sheet) {
+                        for pin in &mut comp.pins {
+                            if pin.net == Some(a.id) {
+                                pin.net = Some(new_id);
+                                moved_pins.push((comp.id, pin.number.clone(), new_id));
+                            }
+                        }
+                    }
+                }
+                let mut pad_targets: Vec<PadTarget> = Vec::new();
+                for fp in &mut p.board.footprints {
+                    for pad in &mut fp.pads {
+                        if pad.net == Some(a.id) {
+                            let target = moved_pins
+                                .iter()
+                                .find(|(cid, pnum, _)| *cid == fp.component && *pnum == pad.number)
+                                .map(|(_, _, new_id)| *new_id)
+                                .unwrap_or(a.id);
+                            pad.net = Some(target);
+                        }
+                    }
+                    let side = fp.board_side();
+                    for pad in &fp.pads {
+                        if let Some(target) = pad.net.filter(|&n| {
+                            n == a.id || page_to_net.values().any(|&new_id| new_id == n)
+                        }) {
+                            let radius = pad
+                                .geometry
+                                .as_ref()
+                                .map_or(pad.diameter / 2.0, |g| g.size.x.max(g.size.y) / 2.0)
+                                .max(pad.diameter / 2.0);
+                            pad_targets.push(PadTarget {
+                                pos: fp.pad_world_position(pad),
+                                radius,
+                                through_hole: pad
+                                    .geometry
+                                    .as_ref()
+                                    .is_some_and(|g| g.drill.is_some()),
+                                side,
+                                net: target,
+                            });
+                        }
+                    }
+                }
+                for (i, page) in wire_pages {
+                    if let Some(&new_id) = page_to_net.get(&page) {
+                        p.drawn_wires[i].net = Some(new_id);
+                    }
+                }
+                for (i, page) in label_pages {
+                    if let Some(&new_id) = page_to_net.get(&page) {
+                        p.labels[i].net = new_id;
+                    }
+                }
+                // A pin wire follows its pins; one that now spans two nets goes.
+                let wires_before = p.wires.len();
+                let components = &p.components;
+                let pin_net = |r: &PinRef| {
+                    components
+                        .iter()
+                        .find(|c| c.id == r.component)
+                        .and_then(|c| c.pins.iter().find(|pin| pin.number == r.pin))
+                        .and_then(|pin| pin.net)
+                };
+                p.wires.retain_mut(|w| {
+                    if w.net != a.id {
+                        return true;
+                    }
+                    match (pin_net(&w.from), pin_net(&w.to)) {
+                        (Some(from), Some(to)) if from == to => {
+                            w.net = from;
+                            true
+                        }
+                        _ => false,
+                    }
+                });
+                let removed_wires = wires_before - p.wires.len();
+                let (removed_tracks, removed_vias, removed_zones) =
+                    split_routed_copper(p, a.id, &pad_targets);
+                Ok(json!({
+                    "id": a.id,
+                    "private": true,
+                    "keep_page": keep_page,
+                    "split": split_ids,
+                    "removed_wires": removed_wires,
+                    "removed_tracks": removed_tracks,
+                    "removed_vias": removed_vias,
+                    "removed_zones": removed_zones
+                }))
+            } else {
+                let target = p
+                    .nets
+                    .iter()
+                    .find(|n| n.id != a.id && !n.private && n.name == orig_net.name)
+                    .map(|n| n.id);
+                if let Some(target) = target {
+                    if a.join == Some(false) {
+                        return Err(Error::Invalid(
+                            "a public net with this name already exists".into(),
+                        ));
+                    }
+                    p.merge_net(a.id, target);
+                    Ok(json!({"id": target, "private": false, "merged_into": target}))
+                } else {
+                    if let Some(net) = p.nets.iter_mut().find(|n| n.id == a.id) {
+                        net.private = false;
+                    }
+                    Ok(json!({"id": a.id, "private": false, "merged_into": null}))
+                }
+            }
         }
         // board.unroute: removes every track and via from the board; revision and undo apply as for any command.
         "board.unroute" => {
@@ -15209,8 +15981,7 @@ fn run_command_part_6(
         }
         "dxf.import" => {
             let a: DxfImportParams = parse(params)?;
-            let text =
-                pcbcraft_io::read_text(std::path::Path::new(&a.path)).map_err(Error::Invalid)?;
+            let text = import_source(&a.path, a.text)?;
             let entities = pcbcraft_io::dxf_entities(&text).map_err(Error::Invalid)?;
             if entities.is_empty() {
                 return Err(Error::Invalid(
@@ -15603,8 +16374,7 @@ fn run_command_part_7(
     match command {
         "svg.import" => {
             let a: SvgImportParams = parse(params)?;
-            let text =
-                pcbcraft_io::read_text(std::path::Path::new(&a.path)).map_err(Error::Invalid)?;
+            let text = import_source(&a.path, a.text)?;
             let entities = pcbcraft_io::svg_entities(&text).map_err(Error::Invalid)?;
             if entities.is_empty() {
                 return Err(Error::Invalid(
@@ -15970,6 +16740,11 @@ fn run_command_part_7(
                 pin_on_wire_endpoint(p, &a.pins[0], a.points[0])?;
                 pin_on_wire_endpoint(p, &a.pins[1], *a.points.last().ok_or_else(missing)?)?;
             }
+            let first = *a.points.first().ok_or_else(missing)?;
+            let last = *a.points.last().ok_or_else(missing)?;
+            for label in &a.labels {
+                label_on_wire_endpoint(p, *label, first, last)?;
+            }
             let tee_net = a.tee.as_ref().and_then(|tee| {
                 p.drawn_wires
                     .iter()
@@ -15992,7 +16767,7 @@ fn run_command_part_7(
                     .then_some(())
                     .ok_or_else(missing)?;
             }
-            let net = resolve_wire_place_net(p, next, a.net, &a.pins, tee_net)?;
+            let net = resolve_wire_place_net(p, next, a.net, &a.pins, &a.labels, tee_net)?;
             if a.pins.is_empty() && net.is_none() && a.tee.is_none() {
                 return Err(Error::Invalid(
                     "wire needs a net, endpoint pins, or a tee into an existing wire".into(),
@@ -16028,11 +16803,7 @@ fn run_command_part_7(
                     .map(|tee| tee.at)
                     .or_else(|| a.points.last().copied())
                     .ok_or_else(missing)?;
-                if !p
-                    .drawn_wires
-                    .iter()
-                    .any(|w| w.net == Some(net) && w.points.contains(&at))
-                {
+                if !pcbcraft_doc::junction_on_wire_vertex(p, net, at) {
                     return Err(Error::Invalid(
                         "junction must sit on a vertex of a drawn wire of its net".into(),
                     ));
@@ -16426,7 +17197,7 @@ fn run_command_part_8(
         }
         "object.set_locked" => {
             let a: LockParams = parse(params)?;
-            if !p.is_groupable(a.id) {
+            if !p.is_lockable(a.id) {
                 return Err(missing());
             }
             if let Some(f) = p.board.footprints.iter_mut().find(|f| f.id == a.id) {
@@ -16994,6 +17765,11 @@ fn run_command_part_9(
             }
             p.sheets.remove(index);
             p.page_settings.retain(|s| s.sheet != a.id);
+            for page in p.schematic_pages.values_mut() {
+                if *page == a.id {
+                    *page = dest;
+                }
+            }
             Ok(json!({"removed":a.id,"moved":moved}))
         }
         "schematic.set_sheet_parent" => {
@@ -17109,6 +17885,11 @@ fn run_command_part_9(
             {
                 return Err(Error::Invalid(
                     "port name must be 1 to 63 letters, digits or underscores".into(),
+                ));
+            }
+            if p.nets.iter().any(|n| n.id == a.net && n.private) {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a hierarchy port".into(),
                 ));
             }
             if !p.nets.iter().any(|n| n.id == a.net) {
@@ -17291,8 +18072,7 @@ fn run_command_part_10(
         }
         "schematic.import_sheet" => {
             let a: ImportSheetParams = parse(params)?;
-            let text =
-                pcbcraft_io::read_text(std::path::Path::new(&a.path)).map_err(Error::Invalid)?;
+            let text = import_source(&a.path, a.text)?;
             let file = pcbcraft_io::sheet_file(&text).map_err(Error::Invalid)?;
             let name = a
                 .name
@@ -17374,7 +18154,7 @@ fn run_command_part_10(
                     Some(wanted) => p
                         .nets
                         .iter()
-                        .find(|n| n.name == wanted)
+                        .find(|n| !n.private && n.name == wanted)
                         .map(|n| n.id)
                         .ok_or_else(|| Error::Invalid(format!("net {wanted} does not exist")))?,
                     None => p
@@ -18112,46 +18892,87 @@ fn run_command_part_11(
             if a.kind == "junction" && a.name.is_some() {
                 return Err(Error::Invalid("a junction carries no net name".into()));
             }
+            if let Some(page) = a.sheet
+                && page != 0
+                && !p.sheets.iter().any(|s| s.id == page)
+            {
+                return Err(Error::Invalid("the page does not exist".into()));
+            }
             let mut merged = None;
             let mut created = false;
             let net = match a.name.as_deref() {
                 None => a.net.ok_or_else(missing)?,
                 Some(raw) => {
                     let name = checked_net_name(raw)?;
-                    let named = p.nets.iter().find(|n| n.name == name).map(|n| n.id);
-                    match (a.net, named) {
-                        (Some(net), Some(target)) if net != target => {
-                            merge_net_into(p, net, target)?;
-                            merged = Some(net);
-                            target
+                    let net_is_private = a
+                        .net
+                        .is_some_and(|id| p.nets.iter().any(|n| n.id == id && n.private));
+                    if net_is_private {
+                        let id = a.net.ok_or_else(missing)?;
+                        if let Some(n) = p.nets.iter_mut().find(|n| n.id == id) {
+                            n.name = name;
                         }
-                        (Some(net), Some(_)) => net,
-                        (Some(net), None) => {
-                            if let Some(n) = p.nets.iter_mut().find(|n| n.id == net) {
-                                n.name = name;
+                        id
+                    } else {
+                        let label_page = a
+                            .sheet
+                            .unwrap_or_else(|| label_placement_page(p, a.position));
+                        let local_private = if a.net.is_none() {
+                            p.nets
+                                .iter()
+                                .find(|n| {
+                                    n.private
+                                        && n.name == name
+                                        && (p.net_all_pages(n.id).contains(&label_page)
+                                            || (p.net_all_pages(n.id).is_empty()
+                                                && label_page == 0))
+                                })
+                                .map(|n| n.id)
+                        } else {
+                            None
+                        };
+                        let named = local_private.or_else(|| {
+                            p.nets
+                                .iter()
+                                .find(|n| !n.private && n.name == name)
+                                .map(|n| n.id)
+                        });
+                        match (a.net, named) {
+                            (Some(net), Some(target)) if net != target => {
+                                merge_net_into(p, net, target)?;
+                                merged = Some(net);
+                                target
                             }
-                            net
-                        }
-                        (None, Some(target)) => target,
-                        (None, None) => {
-                            let id = allocate(next)?;
-                            p.nets.push(Net {
-                                id,
-                                name,
-                                ..Default::default()
-                            });
-                            created = true;
-                            id
+                            (Some(net), Some(_)) => net,
+                            (Some(net), None) => {
+                                if let Some(n) = p.nets.iter_mut().find(|n| n.id == net) {
+                                    n.name = name;
+                                }
+                                net
+                            }
+                            (None, Some(target)) => target,
+                            (None, None) => {
+                                let id = allocate(next)?;
+                                p.nets.push(Net {
+                                    id,
+                                    name,
+                                    ..Default::default()
+                                });
+                                created = true;
+                                id
+                            }
                         }
                     }
                 }
             };
-            if a.kind == "junction"
-                && !p
-                    .drawn_wires
-                    .iter()
-                    .any(|w| w.net == Some(net) && w.points.contains(&a.position))
+            if (a.kind == "power" || a.kind == "global")
+                && p.nets.iter().any(|n| n.id == net && n.private)
             {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a power or global symbol".into(),
+                ));
+            }
+            if a.kind == "junction" && !pcbcraft_doc::junction_on_wire_vertex(p, net, a.position) {
                 return Err(Error::Invalid(
                     "junction must sit on a vertex of a drawn wire of its net".into(),
                 ));
@@ -18274,11 +19095,11 @@ fn run_command_part_11(
                 .position(|l| l.id == a.id)
                 .ok_or_else(missing)?;
             let label = &p.labels[index];
+            if p.is_locked(a.id) {
+                return Err(Error::Invalid("the object is locked".into()));
+            }
             if label.kind == "junction"
-                && !p
-                    .drawn_wires
-                    .iter()
-                    .any(|w| w.net == Some(label.net) && w.points.contains(&a.position))
+                && !pcbcraft_doc::junction_on_wire_vertex(p, label.net, a.position)
             {
                 return Err(Error::Invalid(
                     "junction must sit on a vertex of a drawn wire of its net".into(),
@@ -18315,7 +19136,11 @@ fn run_command_part_11(
             let mut a = a;
             if let Some(raw) = a.name.take() {
                 let name = checked_net_name(&raw)?;
-                let found = p.nets.iter().find(|n| n.name == name).map(|n| n.id);
+                let found = p
+                    .nets
+                    .iter()
+                    .find(|n| !n.private && n.name == name)
+                    .map(|n| n.id);
                 a.net = Some(match found {
                     Some(id) => id,
                     None => {
@@ -18355,6 +19180,13 @@ fn run_command_part_11(
             }
             let kind = a.kind.unwrap_or_else(|| p.labels[index].kind.clone());
             let net = a.net.unwrap_or_else(|| p.labels[index].net);
+            if (kind == "power" || kind == "global")
+                && p.nets.iter().any(|n| n.id == net && n.private)
+            {
+                return Err(Error::Invalid(
+                    "a private net cannot carry a power or global symbol".into(),
+                ));
+            }
             let style = match a.style.as_deref() {
                 Some(chosen) => label_style(&kind, Some(chosen))?,
                 None if kind == "power" => p.labels[index].style.clone(),
@@ -18369,10 +19201,7 @@ fn run_command_part_11(
                 ));
             }
             if kind == "junction"
-                && !p
-                    .drawn_wires
-                    .iter()
-                    .any(|w| w.net == Some(net) && w.points.contains(&p.labels[index].position))
+                && !pcbcraft_doc::junction_on_wire_vertex(p, net, p.labels[index].position)
             {
                 return Err(Error::Invalid(
                     "junction must sit on a vertex of a drawn wire of its net".into(),
@@ -18820,12 +19649,8 @@ fn run_command_part_12(
                             }
                             PatternSource::Cutout(cutout) => {
                                 let mut copy = cutout.clone();
-                                copy.center = copy.center.offset(delta);
-                                if copy.center.x - copy.radius <= 0.0
-                                    || copy.center.y - copy.radius <= 0.0
-                                    || copy.center.x + copy.radius >= p.board.width
-                                    || copy.center.y + copy.radius >= p.board.height
-                                {
+                                copy.translate(delta.x, delta.y);
+                                if copy.check(p.board.width, p.board.height).is_err() {
                                     return Err(Error::Invalid(
                                         "a pattern copy would leave the board".into(),
                                     ));
@@ -19198,6 +20023,7 @@ fn run_command_part_13(
             let diameter = a
                 .diameter
                 .or_else(|| class.and_then(|c| c.via_diameter))
+                .or_else(|| p.rivet_via_size().map(|(diameter, _)| diameter))
                 .ok_or_else(|| {
                     Error::Invalid(
                         "give a via diameter or classify the net with a default via size".into(),
@@ -19206,6 +20032,7 @@ fn run_command_part_13(
             let drill = a
                 .drill
                 .or_else(|| class.and_then(|c| c.via_drill))
+                .or_else(|| p.rivet_via_size().map(|(_, drill)| drill))
                 .unwrap_or(0.0);
             if !diameter.is_finite() || diameter <= 0.0 || diameter > 100.0 {
                 return Err(Error::Invalid("via diameter must be within 0–100mm".into()));
@@ -20006,7 +20833,7 @@ fn run_command_part_14(
                 front.add(f.position.x, f.position.y);
                 all.add(f.position.x, f.position.y);
                 for pad in &f.pads {
-                    let world = f.position.offset(pad.offset.rotate(-f.rotation));
+                    let world = f.place(pad.offset);
                     let radius = pad
                         .geometry
                         .as_ref()
@@ -20501,7 +21328,11 @@ fn run_command_part_15(
         "board.set_outline" => {
             let a: OutlineParams = parse(params)?;
             let (lo, _) = layer_shape::checked_shape(&a.points, &a.arcs)?;
-            let (min_x, min_y) = (lo.x, lo.y);
+            let (min_x, min_y) = if a.keep_position {
+                (0.0, 0.0)
+            } else {
+                (lo.x, lo.y)
+            };
             let shift = |q: &Point| Point::new(q.x - min_x, q.y - min_y);
             let shifted: Vec<Point> = a.points.iter().map(shift).collect();
             let arcs: Vec<Option<Point>> = a.arcs.iter().map(|m| m.as_ref().map(shift)).collect();
@@ -21686,14 +22517,19 @@ fn run_command_part_17(
         }
         // rules.profile_list: lists built-in interface rule profiles.
         "rules.profile_list" => Ok(profiles::profile_list()),
-        "rules.profile_read" => profiles::profile_read(p, params).map_err(Error::Invalid),
+        "rules.profile_read" => profiles::profile_read(p, config, params).map_err(Error::Invalid),
         // rules.profile_apply: applies one interface rule profile by id or path.
-        "rules.profile_apply" => profiles::profile_apply(p, next, params).map_err(Error::Invalid),
+        "rules.profile_apply" => {
+            profiles::profile_apply(p, next, config, params).map_err(Error::Invalid)
+        }
         "plugins.list" => plugins::plugins_list(params).map_err(Error::Invalid),
         "plugins.approve" => plugins::plugins_approve(params).map_err(Error::Invalid),
         "plugins.export" => plugins::plugins_export(p, params).map_err(Error::Invalid),
         "pinmap.export" => pin_map::pin_map_export(p, params).map_err(Error::Invalid),
         "pinmap.check" => pin_map::pin_map_check(p, params).map_err(Error::Invalid),
+        "pinmap.assignment.relocate" => {
+            pin_map::pin_map_assignment_relocate(p, params).map_err(Error::Invalid)
+        }
         "board.layer_add" => {
             let a: LayerAddParams = parse(params)?;
             if a.name.trim().is_empty() || a.name.len() > 64 {
@@ -22346,64 +23182,56 @@ fn run_command_part_18(
             files.remove(index);
             Ok(json!({"name": name, "count": files.len()}))
         }
-        "laser_job.export" => {
-            let a: LaserJobExportParams = parse(params)?;
-            let settings = pcbcraft_doc::LaserJobSettings {
-                side: a.side.clone(),
-                operations: a.operations.clone(),
-                format: a.format.clone(),
-                mirror_axis: a.mirror_axis.clone(),
-                margin_mm: a.margin_mm,
-                isolation_width_mm: a.isolation_width_mm,
-                rubout: a.rubout,
-                stencil_reduction_pct: a.stencil_reduction_pct,
-                profile_id: a.profile_id.clone(),
+        "laser_job.package" => {
+            let a: LaserPackageParams = parse(params)?;
+            let defaults = pcbcraft_io::FiberLaserOptions::default();
+            let options = pcbcraft_io::FiberLaserOptions {
+                isolation_width_mm: a.isolation_width_mm.unwrap_or(defaults.isolation_width_mm),
+                full_clearing: match a.clearing.as_deref() {
+                    None | Some("full") => true,
+                    Some("isolation") => false,
+                    Some(_) => {
+                        return Err(Error::Invalid("clearing must be full or isolation".into()));
+                    }
+                },
+                copper_oz: a.copper_oz.unwrap_or(defaults.copper_oz),
+                stencil_reduction_pct: a
+                    .stencil_reduction_pct
+                    .unwrap_or(defaults.stencil_reduction_pct),
+                order: a.order,
             };
-            if !settings.valid() {
-                return Err(Error::Invalid(
-                    "laser job settings are out of range or list unknown operations".into(),
-                ));
-            }
-            let side = match a.side.as_str() {
-                "front" => pcbcraft_doc::Layer::Front,
-                "back" => pcbcraft_doc::Layer::Back,
-                _ => {
-                    return Err(Error::Invalid(
-                        "laser job side must be front or back".into(),
-                    ));
-                }
-            };
-            let profile = pcbcraft_io::laser_galvo_profile_for_export(p, &a.profile_id)
-                .map_err(Error::Invalid)?;
-            let mirror = pcbcraft_io::MirrorAxis::parse(&a.mirror_axis).map_err(Error::Invalid)?;
-            let options = pcbcraft_io::LaserJobExportOptions {
-                side,
-                operations: a.operations.iter().cloned().collect(),
-                mirror_axis: mirror,
-                margin_mm: a.margin_mm,
-                isolation_width_mm: a.isolation_width_mm,
-                rubout: a.rubout,
-                stencil_reduction_pct: a.stencil_reduction_pct,
-            };
-            let text = match a.format.as_str() {
-                "svg" => pcbcraft_io::laser_job_svg(p, side, &profile, &options),
-                "lcproj" => pcbcraft_io::laser_job_lcproj(p, side, &profile, &options),
-                _ => {
-                    return Err(Error::Invalid(
-                        "laser job format must be svg or lcproj".into(),
-                    ));
-                }
-            }
-            .map_err(Error::Invalid)?;
-            if let Some(path) = a.path {
-                if path.is_empty() || path.len() > 4096 {
-                    return Err(Error::Invalid("laser job path is out of range".into()));
-                }
-                pcbcraft_io::atomic_write(std::path::Path::new(&path), text.as_bytes())
+            let machine =
+                pcbcraft_io::resolve_machine_profile(&p.machine_profiles, &[], &a.profile_id)
                     .map_err(Error::Invalid)?;
-                return Ok(json!({"format": a.format, "path": path, "bytes": text.len()}));
+            let package =
+                pcbcraft_io::fiber_laser_package(p, &machine, &options).map_err(Error::Invalid)?;
+            let names: Vec<&str> = package.files.iter().map(|(n, _)| n.as_str()).collect();
+            let mut result = json!({
+                "names": names,
+                "steps": package.steps,
+                "checks": package.checks,
+                "not_done": package.not_done,
+            });
+            if let Some(directory) = a.directory {
+                if directory.is_empty() || directory.len() > 4096 {
+                    return Err(Error::Invalid("laser job directory is out of range".into()));
+                }
+                let directory = std::path::Path::new(&directory);
+                std::fs::create_dir_all(directory).map_err(|e| Error::Invalid(e.to_string()))?;
+                for (name, text) in &package.files {
+                    pcbcraft_io::atomic_write(&directory.join(name), text.as_bytes())
+                        .map_err(Error::Invalid)?;
+                }
+                result["directory"] = json!(directory.to_string_lossy());
+            } else {
+                let files: Vec<Value> = package
+                    .files
+                    .iter()
+                    .map(|(name, text)| json!({"name": name, "text": text}))
+                    .collect();
+                result["files"] = json!(files);
             }
-            Ok(json!({"format": a.format, "text": text}))
+            Ok(result)
         }
         _ => Err(Error::Invalid(format!("unknown command: {command}"))),
     }
@@ -22463,6 +23291,11 @@ fn run_command_part_19(
             if p.output_jobs.len() == before {
                 return Err(missing());
             }
+            for art in &mut p.artifacts {
+                if art.job.as_deref() == Some(a.name.as_str()) {
+                    art.job = None;
+                }
+            }
             Ok(json!({"removed":a.name}))
         }
         "machine.add" => {
@@ -22520,12 +23353,11 @@ fn run_command_part_19(
             Ok(json!({"profiles": profiles, "count": profiles.len()}))
         }
         "machine.import" => {
-            let a: MachinePathParams = parse(params)?;
-            if a.path.is_empty() || a.path.len() > 4096 {
+            let a: MachineImportParams = parse(params)?;
+            if a.path.len() > 4096 || (a.path.is_empty() && a.text.is_none()) {
                 return Err(Error::Invalid("import path must be 1 to 4096 bytes".into()));
             }
-            let text =
-                pcbcraft_io::read_text(std::path::Path::new(&a.path)).map_err(Error::Invalid)?;
+            let text = import_source(&a.path, a.text)?;
             let profile = pcbcraft_io::machine_profile_from_toml(&text).map_err(Error::Invalid)?;
             let replaced = upsert_machine_profile(&mut p.machine_profiles, profile.clone())?;
             Ok(json!({"id": profile.id, "replaced": replaced}))
@@ -22608,26 +23440,41 @@ fn run_command_part_19(
                 ));
             }
             let a: OutputJobRunParams = parse(params)?;
-            let job = p
+            let (job_name, job_kinds) = p
                 .output_jobs
                 .iter()
                 .find(|j| j.name == a.name)
+                .map(|job| (job.name.clone(), job.kinds.clone()))
                 .ok_or_else(missing)?;
             if a.directory.is_empty() || a.directory.len() > 4096 {
                 return Err(Error::Invalid("output directory is out of range".into()));
             }
             let directory = std::path::Path::new(&a.directory);
             let mut written: Vec<String> = vec![];
-            let linked: Vec<Id> = p
+            let mut skipped: Vec<String> = vec![];
+            let mut failed: Vec<Value> = vec![];
+            // Every record linked to the job is exported, whatever its kind or path.
+            let linked: Vec<(Id, String, String)> = p
                 .artifacts
                 .iter()
-                .filter(|art| art.job.as_deref() == Some(job.name.as_str()))
-                .map(|art| art.id)
+                .filter(|art| art.job.as_deref() == Some(job_name.as_str()))
+                .map(|art| {
+                    let kind = job_kinds
+                        .iter()
+                        .find(|kind| artifact_covers_job_kind(art, kind))
+                        .unwrap_or(&art.kind);
+                    (art.id, art.name.clone(), kind.clone())
+                })
                 .collect();
-            let mut skipped: Vec<String> = vec![];
-            if linked.is_empty() {
-                for kind in &job.kinds {
-                    if kind == "uv_print" {
+            for kind in &job_kinds {
+                if p.artifacts.iter().any(|art| {
+                    art.job.as_deref() == Some(job_name.as_str())
+                        && artifact_covers_job_kind(art, kind)
+                }) {
+                    continue;
+                }
+                if kind == "uv_print" {
+                    let uv_result = (|| -> Result<Vec<String>, Error> {
                         let fallback: UvPrintJobParams = serde_json::from_value(json!({}))
                             .map_err(|e| Error::Invalid(e.to_string()))?;
                         let settings = a.uv_print.as_ref().unwrap_or(&fallback);
@@ -22659,35 +23506,66 @@ fn run_command_part_19(
                             experiment: pcbcraft_io::UvPrintExperiment::None,
                             include_values: false,
                         };
-                        let files =
-                            pcbcraft_io::write_uv_print_job_files(p, directory, &profile, &options)
-                                .map_err(Error::Invalid)?;
-                        written.extend(files);
-
-                        continue;
+                        pcbcraft_io::write_uv_print_job_files(p, directory, &profile, &options)
+                            .map_err(Error::Invalid)
+                    })();
+                    match uv_result {
+                        Ok(files) => written.extend(files),
+                        Err(error) => {
+                            failed.push(json!({"kind": kind, "reason": error.to_string()}));
+                        }
                     }
-                    for (name, bytes) in
-                        render_kind(p, kind, None, None, &mut skipped, Some(directory))?
-                    {
-                        pcbcraft_io::atomic_write(&directory.join(&name), &bytes)
-                            .map_err(Error::Invalid)?;
-                        written.push(name);
+                    continue;
+                }
+                match render_kind(p, kind, None, None, &mut skipped, Some(directory)) {
+                    Ok(rendered) => {
+                        for (name, bytes) in rendered {
+                            if let Err(error) =
+                                pcbcraft_io::atomic_write(&directory.join(&name), &bytes)
+                                    .map_err(Error::Invalid)
+                            {
+                                failed.push(json!({"kind": kind, "reason": error.to_string()}));
+                                break;
+                            }
+                            written.push(name);
+                        }
+                    }
+                    Err(error) => {
+                        failed.push(json!({"kind": kind, "reason": error.to_string()}));
                     }
                 }
-            } else {
-                for id in linked {
-                    let (files, _hash) =
-                        artifacts::export_artifact_record(p, id, directory, record_revision)?;
-                    written.extend(files);
+            }
+            // Records go last: where one writes the same file as a direct render, it wins.
+            for (id, name, kind) in linked {
+                match artifacts::export_artifact_record(p, id, directory, record_revision) {
+                    Ok((files, _hash)) => written.extend(files),
+                    Err(error) => {
+                        failed.push(json!({
+                            "kind": kind,
+                            "artifact": name,
+                            "reason": error.to_string(),
+                        }));
+                    }
                 }
             }
             written.sort();
             written.dedup();
-            if skipped.is_empty() {
-                Ok(json!({"job":a.name,"directory":a.directory,"files":written}))
-            } else {
-                Ok(json!({"job":a.name,"directory":a.directory,"files":written,"skipped":skipped}))
+            if written.is_empty() && !failed.is_empty() {
+                let reason = failed
+                    .first()
+                    .and_then(|entry| entry.get("reason"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("output job produced no files");
+                return Err(Error::Invalid(reason.into()));
             }
+            let mut body = json!({"job":a.name,"directory":a.directory,"files":written});
+            if !skipped.is_empty() {
+                body["skipped"] = json!(skipped);
+            }
+            if !failed.is_empty() {
+                body["failed"] = json!(failed);
+            }
+            Ok(body)
         }
         "output_job.package" => {
             let a: OutputJobPackageParams = parse(params)?;
@@ -23258,66 +24136,6 @@ fn run_command_part_20(
             let rules = p.board.rules.get_or_insert_with(FabRules::default);
             apply_fab_limits(rules, &a)?;
             Ok(json!({"rules": p.board.rules}))
-        }
-        "board.cutout.add" => {
-            let a: Cut = parse(params)?;
-            let id = allocate(next)?;
-            p.board.cutouts.push(Cutout {
-                id,
-                center: a.center,
-                radius: a.radius,
-            });
-            Ok(json!({"id":id}))
-        }
-        // Move a circular board cutout to a new position.
-        "board.cutout.move" => {
-            let a: CutoutMoveParams = parse(params)?;
-            if !a.center.valid() {
-                return Err(Error::Invalid("cutout centre is out of range".into()));
-            }
-            let cutout = p
-                .board
-                .cutouts
-                .iter_mut()
-                .find(|c| c.id == a.id)
-                .ok_or_else(missing)?;
-            if a.center.x - cutout.radius <= 0.0
-                || a.center.y - cutout.radius <= 0.0
-                || a.center.x + cutout.radius >= p.board.width
-                || a.center.y + cutout.radius >= p.board.height
-            {
-                return Err(Error::Invalid(
-                    "cutout must be strictly inside the board".into(),
-                ));
-            }
-            cutout.center = a.center;
-            Ok(json!({"id":a.id,"center":a.center}))
-        }
-        // Resize a circular board cutout.
-        "board.cutout.resize" => {
-            let a: CutoutSizeParams = parse(params)?;
-            if !a.radius.is_finite() || a.radius <= 0.0 || a.radius > 1000.0 {
-                return Err(Error::Invalid(
-                    "radius must be between 0 and 1000 millimetres".into(),
-                ));
-            }
-            let cutout = p
-                .board
-                .cutouts
-                .iter_mut()
-                .find(|c| c.id == a.id)
-                .ok_or_else(missing)?;
-            if cutout.center.x - a.radius <= 0.0
-                || cutout.center.y - a.radius <= 0.0
-                || cutout.center.x + a.radius >= p.board.width
-                || cutout.center.y + a.radius >= p.board.height
-            {
-                return Err(Error::Invalid(
-                    "cutout must be strictly inside the board".into(),
-                ));
-            }
-            cutout.radius = a.radius;
-            Ok(json!({"id":a.id,"radius":a.radius}))
         }
         // Move a footprint to a new position.
         "footprint.move" => {
@@ -24454,7 +25272,7 @@ fn run_command_part_22(
                 } else if let Some(f) = p.footprint(*id) {
                     f.drawing_points(p)
                         .into_iter()
-                        .map(|point| point.rotate(f.rotation).offset(f.position))
+                        .map(|point| f.place(point))
                         .collect()
                 } else {
                     return Err(missing());
@@ -29414,8 +30232,8 @@ mod tests {
             .ok_or(Error::Invalid("page id".into()))?;
         for (field, value) in [
             ("revision", "B"),
-            ("company", "Quasarke"),
-            ("drawn_by", "William"),
+            ("company", "Example Works"),
+            ("drawn_by", "Alex"),
             ("size", "a3"),
             ("title_shown", "false"),
             ("line_width", "0.5"),
@@ -30154,6 +30972,71 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn object_nudge_refuses_a_junction_off_its_wire() -> Result<(), Error> {
+        let mut s = Session::default();
+        disable_auto_sync(&mut s);
+        let net = s.execute("net.create", json!({"name":"SDA"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "wire.place",
+            json!({"points":[{"x":20.0,"y":15.0},{"x":30.0,"y":15.0}],"net":net}),
+            None,
+        )?;
+        let junction = s.execute(
+            "label.place",
+            json!({"kind":"junction","net":net,"position":{"x":20.0,"y":15.0}}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let revision = s.revision;
+        assert!(
+            s.execute(
+                "object.nudge",
+                json!({"id":junction,"dx":1.0,"dy":0.0}),
+                None
+            )
+            .is_err(),
+            "a junction must stay on a wire vertex"
+        );
+        assert_eq!(s.revision, revision);
+        assert_eq!(s.project.labels[0].position, Point::new(20.0, 15.0));
+        Ok(())
+    }
+    #[test]
+    fn junction_place_accepts_a_vertex_within_same_spot() -> Result<(), Error> {
+        let mut s = Session::default();
+        disable_auto_sync(&mut s);
+        let net = s.execute("net.create", json!({"name":"SDA"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "wire.place",
+            json!({"points":[{"x":20.0,"y":15.0},{"x":30.0,"y":15.0}],"net":net}),
+            None,
+        )?;
+        s.execute(
+            "label.place",
+            json!({"kind":"junction","net":net,"position":{"x":20.03,"y":15.0}}),
+            None,
+        )?;
+        let revision = s.revision;
+        s.execute(
+            "object.nudge",
+            json!({"id":s.project.labels[0].id,"dx":9.97,"dy":0.0}),
+            None,
+        )?;
+        assert_eq!(s.revision, revision + 1);
+        let at = s.project.labels[0].position;
+        assert!(
+            pcbcraft_doc::junction_on_wire_vertex(&s.project, net, at),
+            "the junction should stay on a wire vertex after nudge, at {at:?}"
+        );
+        assert!(at.distance(Point::new(30.0, 15.0)) < 0.05);
+        Ok(())
+    }
+    #[test]
     fn object_set_locked_blocks_nudge_and_move() -> Result<(), Error> {
         let (mut s, fp, track, _) = group_fixture()?;
         let out =
@@ -30201,6 +31084,51 @@ mod tests {
             s.execute("object.set_locked", json!({"id":9999,"locked":true}), None)
                 .is_err()
         );
+        Ok(())
+    }
+    #[test]
+    fn object_nudge_and_label_move_refuse_non_groupable_locked_objects() -> Result<(), Error> {
+        let mut s = Session::default();
+        let hole = s.execute(
+            "board.hole_place",
+            json!({"position":[20.0,15.0],"diameter":3.2}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let keepout = s.execute(
+            "rules.area_add",
+            json!({"clearance":0.3,"x":10.0,"y":10.0,"width":20.0,"height":15.0,"keepout":true}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let net = s.execute("net.create", json!({"name":"N"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let label = s.execute(
+            "label.place",
+            json!({"kind":"label","net":net,"position":[30.0,20.0]}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        for id in [hole, keepout, label] {
+            s.execute("object.set_locked", json!({"id":id,"locked":true}), None)?;
+            assert!(
+                s.execute("object.nudge", json!({"id":id,"dx":1.0,"dy":0.0}), None)
+                    .is_err(),
+                "object.nudge refuses locked id {id}"
+            );
+            if id == label {
+                assert!(
+                    s.execute("label.move", json!({"id":id,"position":[31.0,20.0]}), None)
+                        .is_err(),
+                    "label.move refuses a locked net label"
+                );
+            }
+            s.execute("object.set_locked", json!({"id":id,"locked":false}), None)?;
+        }
         Ok(())
     }
     #[test]
@@ -31392,6 +32320,33 @@ mod tests {
         assert_eq!(keeper.project, before, "a refused import changes nothing");
         std::fs::remove_file(&plain).ok();
         std::fs::remove_file(&path).ok();
+        Ok(())
+    }
+
+    #[test]
+    fn imports_read_given_text_without_a_file() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        let before = s.project.graphics.len();
+        let svg = "<svg width=\"20mm\" height=\"20mm\"><line x1=\"1mm\" y1=\"1mm\" x2=\"9mm\" y2=\"1mm\"/></svg>";
+        s.execute("svg.import", json!({"text": svg}), None)?;
+        assert_eq!(s.project.graphics.len(), before + 1);
+        s.execute(
+            "schematic.import_sheet",
+            json!({"path": "power.json", "text": "{\"components\":[{\"kind\":\"led\",\"position\":{\"x\":1,\"y\":2}}]}"}),
+            None,
+        )?;
+        assert!(s.project.sheets.iter().any(|sheet| sheet.name == "power"));
+        let toml = include_str!("../../io/tests/fixtures/machine-profiles/commarker-b6-mopa.toml");
+        s.execute("machine.import", json!({"text": toml}), None)?;
+        assert!(!s.project.machine_profiles.is_empty());
+        assert!(s.execute("dxf.import", json!({}), None).is_err());
+        let profile = include_str!("../profiles/usb2.toml");
+        let preview = s.profile_preview(&json!({"text": profile}))?;
+        assert_eq!(preview["id"], "usb2");
+        assert!(
+            s.profile_preview(&json!({"text": profile, "id": "usb2"}))
+                .is_err()
+        );
         Ok(())
     }
 
@@ -37419,13 +38374,13 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn counterclockwise_pad_rotation_matches_y_down_board_coordinates() -> Result<(), Error> {
+    fn a_positive_footprint_rotation_turns_counterclockwise_on_the_board() -> Result<(), Error> {
         let mut s = Session::sample()?;
         s.execute("footprint.rotate", json!({"id":11,"degrees":90}), None)?;
         let f = s.project.footprint(11).ok_or_else(missing)?;
         let pin = f.pad_position("1").ok_or_else(missing)?;
         assert!((pin.x - 28.0).abs() < 1e-6);
-        assert!((pin.y - 14.5).abs() < 1e-6);
+        assert!((pin.y - 9.5).abs() < 1e-6);
         Ok(())
     }
     #[test]
@@ -38803,7 +39758,7 @@ mod tests {
             json!({"id":hole,"center":{"x":26.0,"y":20.0}}),
             None,
         )?;
-        assert_eq!(s.project.board.cutouts[0].center.x, 26.0);
+        assert_eq!(s.project.board.cutouts[0].center().x, 26.0);
         assert_eq!(
             tight(&s)?,
             1,
@@ -38820,7 +39775,10 @@ mod tests {
             json!({"id":hole,"radius":12.0}),
             None,
         )?;
-        assert_eq!(s.project.board.cutouts[0].radius, 12.0);
+        assert_eq!(
+            s.project.board.cutouts[0].as_circle().map(|c| c.1),
+            Some(12.0)
+        );
         assert_eq!(tight(&s)?, 1, "a bigger hole reaches the copper again");
         assert!(s.project.validate().is_ok());
         let before = s.inspect();
@@ -38848,12 +39806,16 @@ mod tests {
             assert!(s.execute("board.cutout.resize", params, None).is_err());
         }
         assert_eq!(
-            s.project.board.cutouts[0].radius, 12.0,
+            s.project.board.cutouts[0].as_circle().map(|c| c.1),
+            Some(12.0),
             "the corner cutout stays where it was"
         );
         assert_eq!(s.inspect(), before, "rejections change nothing");
         s.undo()?;
-        assert_eq!(s.project.board.cutouts[0].radius, 1.6);
+        assert_eq!(
+            s.project.board.cutouts[0].as_circle().map(|c| c.1),
+            Some(1.6)
+        );
         Ok(())
     }
     #[test]
@@ -42360,6 +43322,212 @@ mod tests {
         Ok(())
     }
 
+    fn project_where_fab_drawing_pdf_refuses(project: &mut Project) -> Result<(), Error> {
+        project.board.layer_records.clear();
+        for i in 0u32..32 {
+            project.board.layer_records.push(LayerRecord {
+                name: format!("STACK{i}"),
+                kind: if i.is_multiple_of(2) {
+                    "copper".into()
+                } else {
+                    "core".into()
+                },
+                thickness: 0.035 + f64::from(i) * 0.01,
+                ..Default::default()
+            });
+        }
+        let mut next_id = project.ids().max().unwrap_or(0).saturating_add(1);
+        for i in 0..80 {
+            let net_id = next_id;
+            next_id = next_id.saturating_add(1);
+            project.nets.push(Net {
+                id: net_id,
+                name: format!("IMP{i}"),
+                ..Default::default()
+            });
+            project.board.tracks.push(Track {
+                id: next_id,
+                net: net_id,
+                start: Point::new(1.0, 1.0 + f64::from(i) * 0.1),
+                end: Point::new(20.0, 1.0 + f64::from(i) * 0.1),
+                width: 0.2 + f64::from(i) * 0.01,
+                layer: Layer::Front,
+                arc: None,
+                preserved: Default::default(),
+            });
+            next_id = next_id.saturating_add(1);
+        }
+        project.validate().map_err(Error::Invalid)?;
+        if pcbcraft_io::fab_drawing_pdf(project).is_ok() {
+            return Err(Error::Invalid(
+                "test setup should refuse fabrication drawing pdf".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_job_with_migrated_artifacts_can_still_be_removed() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute(
+            "output_job.add",
+            json!({"name":"look","kinds":["pdf","svg"]}),
+            None,
+        )?;
+        let mut project = s.project.clone();
+        project.artifacts.clear();
+        let path = std::env::temp_dir().join(format!(
+            "pcbcraft-migrated-job-remove-{}.json",
+            std::process::id()
+        ));
+        pcbcraft_io::save(&project, &path).map_err(Error::Invalid)?;
+        let loaded = pcbcraft_io::load(&path).map_err(Error::Invalid)?;
+        let mut session = Session {
+            project: loaded,
+            ..Session::default()
+        };
+        session.next_id = session.project.ids().max().unwrap_or(0).saturating_add(1);
+        assert!(
+            !session.project.artifacts.is_empty(),
+            "migration should create artifact records"
+        );
+        session.execute("output_job.remove", json!({"name":"look"}), None)?;
+        assert!(
+            session
+                .project
+                .artifacts
+                .iter()
+                .all(|art| art.job.is_none()),
+            "removing the job clears artifact job labels"
+        );
+        session.project.validate().map_err(Error::Invalid)?;
+        let _ = std::fs::remove_file(path);
+        Ok(())
+    }
+
+    #[test]
+    fn one_failing_kind_does_not_stop_the_other_files() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        project_where_fab_drawing_pdf_refuses(&mut s.project)?;
+        s.execute(
+            "output_job.add",
+            json!({"name":"look","kinds":["pdf","svg","raster"]}),
+            None,
+        )?;
+        let mut project = s.project.clone();
+        project.artifacts.clear();
+        let path = std::env::temp_dir().join(format!(
+            "pcbcraft-output-job-partial-{}.json",
+            std::process::id()
+        ));
+        pcbcraft_io::save(&project, &path).map_err(Error::Invalid)?;
+        let loaded = pcbcraft_io::load(&path).map_err(Error::Invalid)?;
+        let directory = std::env::temp_dir().join(format!(
+            "pcbcraft-output-job-partial-export-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
+        let mut session = Session {
+            project: loaded,
+            ..Session::default()
+        };
+        session.next_id = session.project.ids().max().unwrap_or(0).saturating_add(1);
+        let artifacts_before = session.project.artifacts.len();
+        let out = session.execute(
+            "output_job.run",
+            json!({"name":"look","directory":directory.to_string_lossy()}),
+            None,
+        )?["result"]
+            .clone();
+        assert_eq!(
+            session.project.artifacts.len(),
+            artifacts_before,
+            "a run must not add artifact records"
+        );
+        let failed = out["failed"]
+            .as_array()
+            .ok_or_else(|| Error::Invalid("expected failed kinds".into()))?;
+        assert!(
+            failed
+                .iter()
+                .any(|entry| entry.get("kind") == Some(&json!("pdf"))),
+            "pdf should fail when the fabrication drawing does not fit"
+        );
+        assert!(
+            failed.iter().any(|entry| {
+                entry
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .is_some_and(|reason| reason.contains("fabrication drawing does not fit"))
+            }),
+            "the failure reason should name the drawing fit problem"
+        );
+        assert!(
+            directory.join("board.svg").exists(),
+            "svg should still be written"
+        );
+        assert!(
+            directory.join("layer-copper-top.png").exists(),
+            "raster kinds without artifact records should still run"
+        );
+        session.execute("output_job.remove", json!({"name":"look"}), None)?;
+        session.project.validate().map_err(Error::Invalid)?;
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir_all(&directory);
+        Ok(())
+    }
+
+    #[test]
+    fn a_job_run_exports_every_linked_record_and_the_uncovered_kinds() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute(
+            "output_job.add",
+            json!({"name":"look","kinds":["bom","netlist"]}),
+            None,
+        )?;
+        for record in [
+            json!({"name":"parts","kind":"bom","path":"parts/list.csv","job":"look"}),
+            json!({"name":"each part","kind":"bom","path":"parts/each.csv",
+                "settings":{"group":false},"job":"look"}),
+            json!({"name":"holes","kind":"drill_map","path":"holes/tools.csv","job":"look"}),
+            json!({"name":"bad placement","kind":"placement","path":"parts/place.txt",
+                "settings":{"flavour":"no-such-flavour"},"job":"look"}),
+        ] {
+            s.execute("artifact.add", record, None)?;
+        }
+        let directory =
+            std::env::temp_dir().join(format!("pcbcraft-output-job-linked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
+        let out = s.execute(
+            "output_job.run",
+            json!({"name":"look","directory":directory.to_string_lossy()}),
+            None,
+        )?["result"]
+            .clone();
+        assert_eq!(
+            out["files"],
+            json!([
+                "holes/tools.csv",
+                "parts/each.csv",
+                "parts/list.csv",
+                "pcb-netlist.net"
+            ]),
+            "every linked record exports, and netlist has no record so it renders"
+        );
+        for file in ["holes/tools.csv", "parts/each.csv", "parts/list.csv"] {
+            assert!(directory.join(file).exists(), "{file} should be on disk");
+        }
+        assert!(
+            !directory.join("bom.csv").exists(),
+            "the bom records stand in for the default bom file"
+        );
+        assert_eq!(out["failed"][0]["artifact"], json!("bad placement"));
+        assert_eq!(out["failed"].as_array().map(Vec::len), Some(1));
+        let _ = std::fs::remove_dir_all(&directory);
+        Ok(())
+    }
+
     #[test]
     fn export_step_reports_a_model_that_could_not_be_read() -> Result<(), Error> {
         let mut s = Session::default();
@@ -44294,6 +45462,75 @@ mod tests {
         s.undo()?;
         assert_eq!(placed_drill(&s), 0.8, "one undo restores the stock package");
         std::fs::remove_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
+        Ok(())
+    }
+
+    #[test]
+    fn symbol_refresh_from_the_project_library_reaches_placed_parts() -> Result<(), Error> {
+        let mut s = Session::default();
+        const DEVICE: &str = include_str!("../../library/tests/fixtures/device.kicad_sym");
+        const R0805: &str =
+            include_str!("../../library/tests/fixtures/R_0805_2012Metric.kicad_mod");
+        const NOTICE: &str = "Imported symbol from Open library (open-library): Device.kicad_symdir/R.kicad_sym. Licence CC-BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).";
+        let symbol = pcbcraft_library::read_symbols(DEVICE)
+            .map_err(|e| Error::Invalid(e.to_string()))?
+            .into_iter()
+            .find(|sym| sym.name == "R")
+            .ok_or_else(missing)?;
+        let footprint =
+            pcbcraft_library::read_footprint(R0805).map_err(|e| Error::Invalid(e.to_string()))?;
+        s.execute(
+            "library.import_online",
+            json!({"symbol": symbol, "footprint": footprint, "notices": [NOTICE]}),
+            None,
+        )?;
+        let placed = s
+            .project
+            .library
+            .symbols
+            .iter()
+            .find(|sym| sym.name == "R")
+            .cloned()
+            .ok_or_else(missing)?;
+        let id = s.execute(
+            "part.place",
+            json!({
+                "symbol": placed,
+                "target": "schematic",
+                "position": {"x": 30.0, "y": 30.0}
+            }),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "library.symbol.set_properties",
+            json!({"name": "R", "description": "Updated at source"}),
+            None,
+        )?;
+        let before = s
+            .project
+            .component(id)
+            .ok_or_else(missing)?
+            .library_symbol
+            .as_ref()
+            .map(|l| l.definition.description.clone())
+            .ok_or_else(missing)?;
+        assert_ne!(before, "Updated at source");
+        let refreshed = s.execute("symbol.refresh", json!({"name": "R"}), None)?;
+        assert_eq!(
+            refreshed["result"]["assigned"].as_array().map(Vec::len),
+            Some(1)
+        );
+        let after = s
+            .project
+            .component(id)
+            .ok_or_else(missing)?
+            .library_symbol
+            .as_ref()
+            .map(|l| l.definition.description.clone())
+            .ok_or_else(missing)?;
+        assert_eq!(after, "Updated at source");
         Ok(())
     }
 
@@ -47374,14 +48611,8 @@ mod tests {
         s.execute("netlist.export", json!({}), None)?;
         s.execute("components.table.export", json!({}), None)?;
         s.execute(
-            "laser_job.export",
-            json!({
-                "side":"front",
-                "profile_id":"commarker-b6-mopa",
-                "format":"svg",
-                "operations":["isolation-cut"],
-                "margin_mm":1.0
-            }),
+            "laser_job.package",
+            json!({"profile_id":"commarker-b6-mopa"}),
             None,
         )?;
         assert_eq!(s.revision, revision);
@@ -47392,55 +48623,44 @@ mod tests {
         Ok(())
     }
 
+    /// The old single side export removed wanted copper, so it is gone and
+    /// the saved output job writes the package.
     #[test]
-    fn laser_job_refuses_board_larger_than_field_without_lens_option() -> Result<(), Error> {
+    fn the_only_laser_export_is_the_package() -> Result<(), Error> {
+        assert!(commands().iter().all(|c| c.id != "laser_job.export"));
         let mut s = Session::sample()?;
-        s.project.board.width = 160.0;
-        s.project.board.height = 160.0;
-        let mut profile = pcbcraft_io::commarker_b6_mopa_profile().map_err(Error::Invalid)?;
-        profile.fields.retain(|field| field.width_mm <= 150.0);
-        let (width, height) =
-            pcbcraft_io::laser_job_work_area_mm(&s.project, 1.0).map_err(Error::Invalid)?;
-        assert!(
-            pcbcraft_io::laser_job_validate_work_area(&profile, width, height).is_err(),
-            "160 mm board must not fit a 150 mm field"
-        );
-        let err = s.execute(
-            "laser_job.export",
-            json!({
-                "side":"front",
-                "profile_id":"commarker-b6-mopa-150",
-                "format":"svg",
-                "operations":["isolation-cut"],
-                "margin_mm":1.0
-            }),
-            None,
-        );
-        assert!(err.is_err(), "export must refuse an oversize board");
-        Ok(())
-    }
-
-    #[test]
-    fn laser_job_accepts_board_when_profile_lists_300mm_lens() -> Result<(), Error> {
-        let mut s = Session::sample()?;
-        s.project.board.width = 160.0;
-        s.project.board.height = 160.0;
-        let profile = pcbcraft_io::commarker_b6_mopa_profile().map_err(Error::Invalid)?;
-        let (width, height) =
-            pcbcraft_io::laser_job_work_area_mm(&s.project, 1.0).map_err(Error::Invalid)?;
-        pcbcraft_io::laser_job_validate_work_area(&profile, width, height)
-            .map_err(Error::Invalid)?;
-        s.execute(
+        let old = s.execute(
             "laser_job.export",
             json!({
                 "side":"front",
                 "profile_id":"commarker-b6-mopa",
                 "format":"svg",
-                "operations":["isolation-cut"],
-                "margin_mm":1.0
+                "operations":["copper-rubout"],
+                "rubout":true
             }),
             None,
+        );
+        assert!(old.is_err(), "the old export still runs");
+        let mut skipped = Vec::new();
+        let files = render_kind(&s.project, "laser_job", None, None, &mut skipped, None)?;
+        let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+        assert!(names.contains(&"laser-job.lcproj"), "{names:?}");
+        assert!(names.iter().all(|n| !n.ends_with(".svg")), "{names:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_rivet_laser_on_the_design_sizes_new_vias() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
+        let net = s.project.nets.first().map(|n| n.id).ok_or_else(missing)?;
+        s.execute(
+            "via.place",
+            json!({"net": net, "position": {"x": 5.0, "y": 5.0}}),
+            None,
         )?;
+        let via = s.project.board.vias.last().ok_or_else(missing)?;
+        assert_eq!((via.diameter, via.drill), (1.8, 0.95));
         Ok(())
     }
 

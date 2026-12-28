@@ -159,8 +159,8 @@ fn pour(
         .collect();
     let mut copper = poly::difference(&[vec![outline]], &keepouts);
 
-    // Foreign copper, manual cutouts, drilled holes and circular cutouts, each
-    // grown by the clearance the rules demand of it.
+    // Foreign copper, zone cut-outs, drilled holes and board cut-outs, each grown
+    // by the clearance the rules demand of it.
     let mut knockout: Vec<Piece> = Vec::new();
     for item in &items {
         if item.net == zone.net && item.net != 0 {
@@ -183,10 +183,24 @@ fn pour(
         }
     }
     for cutout in &project.board.cutouts {
-        knockout.push(poly::circle(
-            cutout.center,
-            cutout.radius + project.board.clearance,
-        ));
+        if let Some((center, radius)) = cutout.as_circle() {
+            knockout.push(poly::circle(center, radius + project.board.clearance));
+        } else {
+            let flat = cutout.ring(crate::CUTOUT_CHORD_ERROR);
+            let Some(hole) = ring(&flat) else {
+                return Err(format!(
+                    "zone {} cannot knock out shaped board cut-out {}",
+                    zone.id, cutout.id
+                ));
+            };
+            let grown = poly::offset(&[vec![hole]], project.board.clearance).ok_or_else(|| {
+                format!(
+                    "zone {} clearance growth left the coordinate range",
+                    zone.id
+                )
+            })?;
+            knockout.extend(grown);
+        }
     }
     copper = poly::difference(&copper, &knockout);
 
@@ -852,9 +866,7 @@ fn pad_reaches(project: &Project, footprint: &Footprint, pad: &Pad, layer: Layer
 fn pad_items(footprint: &Footprint) -> Vec<(Id, Pad, f64, Point, Piece)> {
     let mut result = Vec::new();
     for pad in &footprint.pads {
-        let Some(piece) = piece_of(&pad.outline_points(), |point| {
-            footprint.position.offset(point.rotate(-footprint.rotation))
-        }) else {
+        let Some(piece) = piece_of(&pad.outline_points(), |point| footprint.place(point)) else {
             continue;
         };
         let at = footprint
@@ -940,11 +952,7 @@ fn rule_area_keepout_piece(project: &Project, area: &RuleArea) -> Option<Piece> 
             .find(|f| f.component == component.id)?;
         corners
             .iter()
-            .map(|corner| {
-                footprint
-                    .position
-                    .offset(corner.rotate(-footprint.rotation))
-            })
+            .map(|corner| footprint.place(*corner))
             .collect()
     } else {
         corners.to_vec()

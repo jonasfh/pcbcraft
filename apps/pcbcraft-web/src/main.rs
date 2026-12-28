@@ -7,10 +7,11 @@
 //! - `apps/pcbcraft-web/src/browser_keys.rs` (assistant keys and requests, wasm only)
 //! - `apps/pcbcraft-web/src/browser_fetch.rs` (the browser transport, wasm only)
 //! - `apps/pcbcraft-web/src/browser_http.rs` (distributor requests, wasm only)
-//! - `crates/text/strings/en.txt` (message text)
+//! - `crates/text/strings/en.json` (message text)
 //! - `apps/pcbcraft-web/index.html`
 //! - `apps/pcbcraft-web/webgpu-check.js`
 //! - `apps/pcbcraft-web/Trunk.toml` (the loader that waits for the check)
+//! - `crates/ui-egui/src/motion.rs` (browser reduced-motion reader hook)
 //! # Do not
 //! - Add text literals here; read them from the catalog.
 
@@ -41,8 +42,20 @@ fn main() {
     });
 }
 
+#[cfg(all(target_arch = "wasm32", feature = "cloud-web"))]
+mod cloud;
 #[cfg(target_arch = "wasm32")]
 mod wasm_host;
+
+/// Reads `prefers-reduced-motion` from the page so new profiles match the browser.
+#[cfg(target_arch = "wasm32")]
+fn browser_prefers_reduced_motion() -> bool {
+    web_sys::window()
+        .and_then(|window| window.match_media("(prefers-reduced-motion: reduce)").ok())
+        .flatten()
+        .map(|query| query.matches())
+        .unwrap_or(false)
+}
 
 /// Mounts the file provider and starts eframe on the page's canvas.
 #[cfg(target_arch = "wasm32")]
@@ -55,6 +68,7 @@ async fn start() -> Result<(), wasm_bindgen::JsValue> {
     {
         pcbcraft_text::set_system_language_hint(locale);
     }
+    pcbcraft_ui_egui::set_reduced_motion_reader(browser_prefers_reduced_motion);
 
     let document = web_sys::window()
         .and_then(|window| window.document())
@@ -81,20 +95,32 @@ async fn start() -> Result<(), wasm_bindgen::JsValue> {
             eframe::WebOptions::default(),
             Box::new(move |cc| {
                 let session = pcbcraft_mcp::shared(opening_session(cc.storage));
-                Ok(Box::new(WithFonts::new(
-                    pcbcraft_ui_egui::App::new(cc, session, None, None, false)
-                        .with_web_transport(transport, offline)
-                        .with_distributors(
-                            distributors,
-                            std::sync::Arc::new(browser_keys::BrowserSourceKeys),
-                        )
-                        .with_host(pcbcraft_ui_egui::Host {
-                            http: None,
-                            transport: Some(std::sync::Arc::new(browser_keys::BrowserTransport)),
-                            keys: Some(std::sync::Arc::new(browser_keys::BrowserKeys)),
-                        })
-                        .with_project_host(Box::new(wasm_host)),
-                )))
+                let app = pcbcraft_ui_egui::App::new(cc, session, None, None, false)
+                    .with_web_transport(transport, offline)
+                    .with_distributors(
+                        distributors,
+                        std::sync::Arc::new(browser_keys::BrowserSourceKeys),
+                    )
+                    .with_host(pcbcraft_ui_egui::Host {
+                        http: None,
+                        transport: Some(std::sync::Arc::new(browser_keys::BrowserTransport)),
+                        keys: Some(std::sync::Arc::new(browser_keys::BrowserKeys)),
+                    })
+                    .with_project_host(Box::new(wasm_host))
+                    .with_cloud_open_url(Box::new(|url: &str| {
+                        if let Some(window) = web_sys::window() {
+                            let _ = window.open_with_url_and_target(url, "_blank");
+                        }
+                    }));
+                #[cfg(feature = "cloud-web")]
+                let app = {
+                    let mut wired = app;
+                    wired
+                        .cloud
+                        .connect(crate::cloud::Service::new(cc.egui_ctx.clone()));
+                    wired
+                };
+                Ok(Box::new(WithFonts::new(app)))
             }),
         )
         .await

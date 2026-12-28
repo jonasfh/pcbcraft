@@ -336,7 +336,7 @@ fn collect_drill_hits(p: &Project) -> Result<Vec<DrillHit>, String> {
             }
             let span = wide - narrow;
             let local = pad.offset.offset(drill.offset.rotate(-g.rotation));
-            let world = f.position.offset(local.rotate(-f.rotation));
+            let world = f.place(local);
             let (ux, uy) = if span < 1e-9 {
                 (0.0, 0.0)
             } else {
@@ -345,7 +345,7 @@ fn collect_drill_hits(p: &Project) -> Result<Vec<DrillHit>, String> {
                 } else {
                     Point::new(0.0, span / 2.0)
                 };
-                let dir = axis.rotate(-(g.rotation + f.rotation));
+                let dir = f.turn(axis.rotate(-g.rotation));
                 (dir.x, dir.y)
             };
             hits.push(DrillHit {
@@ -910,9 +910,23 @@ pub fn outline_gcode(
     paths.push(linearize_ring(&outer));
     if options.cutouts {
         for c in &p.board.cutouts {
-            let r = (c.radius - options.tool.diameter_mm / 2.0).max(0.05);
-            let circle = linearize_circle(c.center, r);
-            paths.push(circle);
+            let tool_radius = options.tool.diameter_mm / 2.0;
+            if let Some((center, radius)) = c.as_circle() {
+                paths.push(linearize_circle(center, (radius - tool_radius).max(0.05)));
+                continue;
+            }
+            // The tool centre runs inside the opening, one tool radius from its edge.
+            let ring = c.ring(pcbcraft_doc::CUTOUT_CHORD_ERROR);
+            let inner = pcbcraft_geom::poly::offset(&[vec![ring]], -tool_radius)
+                .filter(|region| !region.is_empty())
+                .ok_or_else(|| format!("cutout {} is too narrow for this tool", c.id))?;
+            for outline in inner.iter().filter_map(|piece| piece.first()) {
+                let mut closed = outline.clone();
+                if closed.first() != closed.last() {
+                    closed.extend(outline.first().copied());
+                }
+                paths.push(linearize_ring(&closed));
+            }
         }
     }
     for path in &paths {
