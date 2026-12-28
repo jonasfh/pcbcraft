@@ -217,6 +217,8 @@ pub(crate) enum Action {
     SelectAllInRow { page: Id, row: &'static str },
     /// Place a power symbol on a page, tied to the first power net.
     AddPowerPort(Id),
+    /// Open Apply protocol template for these net names.
+    OpenProtocolTemplate(Vec<String>),
 }
 
 /// The read-only inputs of one frame.
@@ -316,6 +318,11 @@ pub(crate) struct TreeView {
 }
 
 impl TreeView {
+    /// True when a tree row held keyboard focus on the last paint.
+    pub(crate) fn keyboard_focused(&self) -> bool {
+        self.has_focus
+    }
+
     /// Scroll the row with this key into view; opening its parents is the caller's job.
     pub(crate) fn reveal_row(&mut self, key: &str) {
         self.scroll_to = Some(key.to_owned());
@@ -503,6 +510,9 @@ fn net_rows(env: &Env, path: &str, unit_key: &str) -> Vec<Row> {
                     .count()
             };
             let mut r = row(path, &format!("net:{}", n.id), RowKind::Net, n.name.clone());
+            if n.private {
+                r.sub = t!("tree.net_private");
+            }
             r.count = if unit_key == "pads" {
                 t!("tree.pads", n = count)
             } else {
@@ -712,9 +722,13 @@ fn top_level(env: &Env) -> Vec<Row> {
     let mut comps = counted(
         row("", "components", RowKind::Layer, t!("tree.section.parts")),
         if env.tab == TreeTab::Layout {
-            board.footprints.len()
+            board
+                .footprints
+                .iter()
+                .filter(|f| !is_bare_pad(env.project, f.component))
+                .count()
         } else {
-            env.project.components.len()
+            part_count(env.project)
         },
         true,
     );
@@ -733,6 +747,22 @@ fn top_level(env: &Env) -> Vec<Row> {
 /// True when the part is soldered on the top (`front`) or bottom side.
 fn on_side(f: &pcbcraft_doc::Footprint, front: bool) -> bool {
     f.side.is_none_or(|l| l == Layer::Front) == front
+}
+
+/// True when the component is only copper or a hole, so it is not counted as a part.
+fn is_bare_pad(project: &Project, component: Id) -> bool {
+    project
+        .component(component)
+        .is_some_and(pcbcraft_doc::Component::is_bare_pad)
+}
+
+/// The number of parts in the design, bare pads left out.
+fn part_count(project: &Project) -> usize {
+    project
+        .components
+        .iter()
+        .filter(|c| !c.is_bare_pad())
+        .count()
 }
 
 fn footprint_row(
@@ -1151,7 +1181,8 @@ fn layout_children(env: &Env, key: &str) -> Vec<Row> {
                     RowKind::Hole,
                     t!("tree.cutout"),
                 );
-                r.sub = format!("{:.0}, {:.0}", cut.center.x, cut.center.y);
+                let centre = cut.center();
+                r.sub = format!("{:.0}, {:.0}", centre.x, centre.y);
                 r.select = Some(cut.id);
                 out.push(r);
             }
@@ -1189,7 +1220,11 @@ fn layout_children(env: &Env, key: &str) -> Vec<Row> {
         }
         ["components"] => {
             let labels = (t!("tree.side.top"), t!("tree.side.bottom"));
-            for f in &board.footprints {
+            for f in board
+                .footprints
+                .iter()
+                .filter(|f| !is_bare_pad(project, f.component))
+            {
                 out.push(footprint_row(project, key, f, (&labels.0, &labels.1)));
             }
         }
@@ -1224,6 +1259,9 @@ fn layout_children(env: &Env, key: &str) -> Vec<Row> {
                     .filter(|p| p.net == Some(n.id))
                     .count();
                 let mut r = row(key, &format!("net:{}", n.id), RowKind::Net, n.name.clone());
+                if n.private {
+                    levels.push(t!("tree.net_private"));
+                }
                 r.sub = levels.join(" ");
                 r.count = t!("tree.pads", n = pads);
                 r.swatch = Some(net_colour(&c, n.id));
@@ -1379,7 +1417,7 @@ fn schematic_children(env: &Env, key: &str) -> Vec<Row> {
             }
             let mut comps = counted(
                 row("", "components", RowKind::Layer, t!("tree.section.parts")),
-                project.components.len(),
+                part_count(project),
                 true,
             );
             comps.swatch = Some(c.ink);
@@ -1446,7 +1484,7 @@ fn schematic_children(env: &Env, key: &str) -> Vec<Row> {
             }
         }
         ["components"] => {
-            for comp in &project.components {
+            for comp in project.components.iter().filter(|c| !c.is_bare_pad()) {
                 out.push(component_row(key, comp));
             }
         }
@@ -1738,10 +1776,14 @@ pub(crate) fn reveal_path(env: &Env, id: Id) -> Option<(Vec<String>, String)> {
                 format!("edge/cut:{id}")
             } else if board.holes.iter().any(|h| h.id == id) {
                 format!("drills/hole:{id}")
-            } else if board.footprints.iter().any(|f| f.id == id) {
-                format!("components/fp:{id}")
             } else {
-                return None;
+                let f = board.footprints.iter().find(|f| f.id == id)?;
+                if is_bare_pad(project, f.component) {
+                    // A bare pad is listed under the pads of its side, not under Parts.
+                    format!("{}/components/fp:{id}", side_key(f.board_side()))
+                } else {
+                    format!("components/fp:{id}")
+                }
             }
         }
         TreeTab::Schematic => {
@@ -3141,6 +3183,7 @@ enum RowAct {
     AddPowerPort,
     /// Remove on a fixed row of a page; the menu always shows it disabled.
     Remove,
+    ProtocolTemplate,
 }
 
 /// The kind name capture mode uses to open the first menu of this kind.
@@ -3525,6 +3568,15 @@ fn row_menu_entries(
             )
             .into(),
         );
+        object.push(
+            row_item(
+                RowAct::ProtocolTemplate,
+                t!("tree.menu.protocol_template"),
+                t!("tree.menu.protocol_template.tip"),
+                glyph::LAYERS,
+            )
+            .into(),
+        );
     }
     object.push(
         row_item(
@@ -3738,6 +3790,12 @@ fn run_row_act(
         RowAct::Highlight => {
             if let Some(net) = r.net {
                 actions.push(Action::HighlightNet(Some(net)));
+            }
+        }
+        RowAct::ProtocolTemplate => {
+            if let Some(net) = r.net {
+                let name = env.project.net_name(net).to_owned();
+                actions.push(Action::OpenProtocolTemplate(vec![name]));
             }
         }
         RowAct::ExportBom => actions.push(Action::ExportBom { selection: false }),
@@ -4014,6 +4072,24 @@ fn layer_of(all: &[Row], index: usize) -> Option<LayerControls> {
         .and_then(|r| r.controls.clone())
 }
 
+/// Collect net names for Apply protocol template: context-menu row nets, the canvas net subject, and canvas selection nets.
+fn merge_protocol_net_names(app: &crate::App, row_names: &[String]) -> Vec<String> {
+    use std::collections::BTreeSet;
+    let mut names: BTreeSet<String> = row_names.iter().cloned().collect();
+    if let crate::selection::Selection::Net(net) = app.subject {
+        names.insert(app.project.net_name(net).to_owned());
+    }
+    for id in app.selection() {
+        if app.project.footprint(id).is_some() {
+            continue;
+        }
+        if let Some(net) = app.net_for_selection(id) {
+            names.insert(app.project.net_name(net).to_owned());
+        }
+    }
+    names.into_iter().collect()
+}
+
 impl crate::App {
     /// True when a tree row should appear for the Nets list: no search is
     /// active, or the text contains the search.
@@ -4261,6 +4337,10 @@ impl crate::App {
                 Action::SelectSheetRow { page, row } => self.select_sheet_row(page, row),
                 Action::SelectAllInRow { page, row } => self.select_all_in_row(page, row),
                 Action::AddPowerPort(page) => self.add_power_port(page),
+                Action::OpenProtocolTemplate(nets) => {
+                    let names = merge_protocol_net_names(self, &nets);
+                    self.open_protocol_template_dialog(names);
+                }
                 Action::NewArtLayer => {
                     let name = t!(
                         "tree.new_layer_name",
@@ -4336,6 +4416,9 @@ impl crate::App {
                 self.art_layer_properties(ui, id);
             }
         } else if last.starts_with("net:") || key == "nets" {
+            if let Some(id) = last.strip_prefix("net:").and_then(|s| s.parse::<Id>().ok()) {
+                self.net_properties(ui, id);
+            }
             ui.label(crate::fonts::title(t!("tree.net_settings")));
             self.nets_tab(ui);
         } else {
