@@ -254,8 +254,8 @@ fn a_newcomer_uses_alt_click_to_reach_the_track_under_a_part() -> Result<(), Str
 }
 
 #[test]
-fn a_newcomer_cycles_with_a_plain_click_after_alt_reached_the_track_under_a_part(
-) -> Result<(), String> {
+fn a_newcomer_cycles_with_a_plain_click_after_alt_reached_the_track_under_a_part()
+-> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Pcb);
     let (spot, part, track) = covered(&mut app, &ctx)?;
     let at = screen_of(&app, spot);
