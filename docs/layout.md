@@ -97,7 +97,11 @@ The kind is read back from the stored layers and polygon, `pad.table` lists it, 
 
 Half pads (clipped by the board edge) and castellated hole rows are not part of this slice. The `footprint.set_castellated` flag stays as it was.
 
-A free pad is an ordinary part, so clearance checks, net connectivity, Gerber, drill and placement output, undo and saving treat it like any other pad.
+Clearance checks, net connectivity, Gerber, drill, undo and saving treat a free pad like any other pad.
+
+### Bare pads
+
+A bare pad, test point, mounting pad or fiducial is copper or a hole with nothing to buy or mount. It is the test point kind, or a footprint whose name starts with `Fiducial`, `MountingHole`, `MountingPad`, `TestPoint_Pad`, `TestPoint_THTPad` or `TestPoint_Plated`. The 3D view shows its copper, mask opening and hole with no body. It is left out of the bill of materials, placement files, board model bodies, the Parts list and the Parts table, and its Properties has no sourcing or assembly fields. A layer lists it under Pads. A maker, a maker's part number, a declared body or a 3D model makes it a part again.
 
 ## Hiding and picking a layer
 
@@ -124,3 +128,7 @@ A track whose end lies on a pad of its own net, where the pad has no copper on t
 ## Inner layer roles
 
 When a board has inner copper layers, the designer can mark each one as a ground plane or a power plane, or leave it as signal routing. This is set in the Layers panel by selecting a copper layer and choosing its role. A pour drawn on a layer marked as a plane is understood as a plane pour in the checks and in the stackup report, so the user can tell at a glance that a layer carries power or ground. Only inner copper layers can carry a role; the top and bottom layers are always signal. The role travels with the layer when the stackup is reordered.
+
+## Renaming a part
+
+Properties edits a part's reference in place, on the schematic and the layout. Enter or leaving the field applies it as one undo step. A name another part has is refused. Nets, labels, the bill of materials, placement files and simulation refer to the part itself, so they show the new name.
