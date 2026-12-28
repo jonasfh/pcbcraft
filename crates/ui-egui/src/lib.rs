@@ -39,6 +39,7 @@ mod bus_entry_tool;
 mod canvas;
 pub mod cloud;
 mod contrast;
+mod cutout_edit;
 mod datasheet;
 mod datasheet_reader;
 mod datums;
@@ -46,6 +47,7 @@ mod distributors;
 mod draw_target;
 mod drill_table;
 mod editing;
+mod fiber_laser_ui;
 mod file_dialogs;
 mod files_home;
 mod finding_set;
@@ -75,6 +77,7 @@ mod library_online_update;
 mod library_quality;
 mod library_rank;
 mod library_workspace;
+mod mcu_pin_table;
 mod minimap;
 mod mixed_line;
 mod model_transform;
@@ -822,11 +825,31 @@ enum Tab {
     Board3d,
     Analyze,
     Rules,
-    Checks,
     Settings,
     PlotFiles,
     Library,
 }
+
+/// A View menu entry that switches tabs or opens the Findings sheet.
+enum ViewMenuAct {
+    Tab(Tab),
+    Findings,
+}
+
+/// Rejects `--tab` values that no longer map to a page.
+///
+/// # Rules
+/// Findings live in the bottom sheet; use `--tab pcb` with `--sheet` instead of `--tab checks`.
+/// `App::create` still maps `checks` to Layout with the Findings sheet for non-CLI launchers.
+pub fn reject_retired_startup_tab(tab: Option<&str>) -> Result<(), String> {
+    if tab == Some("checks") {
+        return Err(
+            "the checks page is gone: open Layout and use --sheet for the Findings panel".into(),
+        );
+    }
+    Ok(())
+}
+
 /// What the board canvas draws at each pad centre.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
 enum PadLabels {
@@ -1577,6 +1600,7 @@ pub struct App {
     drag: Option<(Id, Point)>,
     route_drag: route_drag::State,
     outline_ui: outline_arcs::OutlineUi,
+    cutout_ui: cutout_edit::CutoutUi,
     /// The symbol corner handle being dragged, and the part it belongs to.
     symbol_resize: Option<symbol_resize::SymbolGrab>,
     drag_offset: Point,
@@ -2331,6 +2355,13 @@ impl App {
             editor: authoring::initial_editor(tab, &project),
             ..Default::default()
         };
+        // The old checks page is gone; embedded launchers still pass "checks" here.
+        let open_findings_sheet = tab == Some("checks");
+        let tab = if open_findings_sheet {
+            Some("pcb")
+        } else {
+            tab
+        };
         let mut app = Self {
             session,
             assistant: assistant::State::default(),
@@ -2338,7 +2369,7 @@ impl App {
             revision: u64::MAX,
             checks: json!({}),
             tab: match tab {
-                Some("pcb" | "layout" | "checks") => Tab::Pcb,
+                Some("pcb" | "layout") => Tab::Pcb,
                 Some("files") => Tab::Files,
                 Some("library") => Tab::Library,
                 Some("analyze") => Tab::Analyze,
@@ -2512,6 +2543,7 @@ impl App {
             drag: None,
             route_drag: route_drag::State::default(),
             outline_ui: outline_arcs::OutlineUi::default(),
+            cutout_ui: cutout_edit::CutoutUi::default(),
             symbol_resize: None,
             drag_offset: Point::default(),
             cursor: None,
@@ -2555,8 +2587,7 @@ impl App {
             capture_select: None,
             capture_menu: false,
             capture_menu_tag: None,
-            // `--tab checks` is Layout with the Findings sheet expanded.
-            capture_sheet: tab == Some("checks"),
+            capture_sheet: open_findings_sheet,
             capture_schematic_sheet: None,
             frames: 0,
             binding_capture: None,
@@ -3120,14 +3151,7 @@ impl App {
     }
     /// Switches the main tab, normalizes selection across schematic and board, resets the tool.
     ///
-    /// # Rules
-    /// - `Tab::Checks` opens the bottom sheet instead of changing `tab`.
     fn change_tab(&mut self, tab: Tab) {
-        if tab == Tab::Checks {
-            // Checks live in the bottom sheet, not on a page of their own.
-            self.open_sheet(bottom_sheet::SheetTab::Findings);
-            return;
-        }
         if tab != Tab::Pcb {
             self.key_cursor = None;
         }
@@ -3148,9 +3172,9 @@ impl App {
             self.selected = Some(f.component);
         }
         self.closed_tabs.retain(|t| *t != tab);
-        // Rules, Checks and Settings are pages, not canvases: going to one or
-        // coming back from one keeps the user's zoom and pan.
-        let page = |t: Tab| matches!(t, Tab::Rules | Tab::Checks | Tab::Settings);
+        // Rules and Settings are pages, not canvases: going to one or coming
+        // back from one keeps the user's zoom and pan.
+        let page = |t: Tab| matches!(t, Tab::Rules | Tab::Settings);
         if !page(tab) && !page(self.tab) {
             self.needs_fit = true;
         }
@@ -4111,8 +4135,8 @@ impl App {
             });
     }
     /// The tab row: Files, Schematic, Layout, Analyze, Manufacture and Library, left-aligned
-    /// with the active tab underlined. Rules, Checks and Settings are reached
-    /// from the File, Edit and View menus and the status bar.
+    /// with the active tab underlined. Rules and Settings are reached from the
+    /// File, Edit and View menus; Findings from View and the status bar counts.
     fn workbench_tabs(&mut self, ui: &mut egui::Ui) {
         const TAB_ANCHORS: [&str; 6] = [
             "shell.tab.files",
@@ -4844,29 +4868,39 @@ impl App {
     pub fn report_missing_font(&mut self, file: &str) {
         self.message = pcbcraft_text::lookup("font.the_font_file_for_this", &[("file", file)]);
     }
+
     /// The View menu: pages that are not tabs.
     fn view_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button(t!("menu.view"), |ui| {
-            for (tab, label, tip) in [
+            for (label, tip, act) in [
                 (
-                    Tab::Analyze,
                     t!("menu.view.analyze"),
                     t!("menu.view.analyze.tip"),
+                    ViewMenuAct::Tab(Tab::Analyze),
                 ),
                 (
-                    Tab::Checks,
                     t!("menu.view.checks"),
                     t!("menu.view.checks.tip"),
+                    ViewMenuAct::Findings,
                 ),
-                (Tab::Rules, t!("menu.view.rules"), t!("menu.view.rules.tip")),
                 (
-                    Tab::Settings,
+                    t!("menu.view.rules"),
+                    t!("menu.view.rules.tip"),
+                    ViewMenuAct::Tab(Tab::Rules),
+                ),
+                (
                     t!("menu.view.board_settings"),
                     t!("menu.view.board_settings.tip"),
+                    ViewMenuAct::Tab(Tab::Settings),
                 ),
             ] {
                 if ui.button(label).on_hover_text(tip).clicked() {
-                    self.change_tab(tab);
+                    match act {
+                        ViewMenuAct::Tab(tab) => self.change_tab(tab),
+                        ViewMenuAct::Findings => {
+                            self.open_sheet(bottom_sheet::SheetTab::Findings);
+                        }
+                    }
                     ui.close();
                 }
             }
@@ -6212,7 +6246,7 @@ impl App {
             .on_hover_text(t!("settings.settings_tab.erc_electrical_drc_board.tip"))
             .clicked()
         {
-            self.change_tab(Tab::Checks);
+            self.open_sheet(bottom_sheet::SheetTab::Findings);
         }
         ui.label(
             egui::RichText::new(t!("settings.settings_tab.initial_checks_full_erc_drc"))
@@ -7860,7 +7894,10 @@ impl App {
                 {
                     let ui = &mut padded.content_ui;
                     ui.spacing_mut().item_spacing.y = theme::ASIDE_ROW_GAP;
-                    if matches!(self.tool, Tool::DrawLayer | Tool::Hole | Tool::Fiducial) {
+                    if matches!(
+                        self.tool,
+                        Tool::DrawLayer | Tool::Hole | Tool::Fiducial | Tool::Cutout
+                    ) {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::ZERO)
                             .show(ui, |ui| self.draw_tool_options(ui));
@@ -7928,6 +7965,8 @@ impl App {
                             self.part_properties(ui, id, &c);
                         } else {
                             self.object_general(ui, id);
+                            self.cutout_properties(ui, id);
+                            self.make_cutout_button(ui, id);
                             self.via_span_controls(ui, id);
                             self.via_covering_controls(ui, id);
                             self.via_backdrill_controls(ui, id);
@@ -8269,7 +8308,7 @@ impl App {
                             false,
                         );
                         if fix_btn.clicked() || warn_btn.clicked() {
-                            self.change_tab(Tab::Checks);
+                            self.open_sheet(bottom_sheet::SheetTab::Findings);
                         }
                     });
                 });
@@ -8875,6 +8914,9 @@ impl App {
             }
             ui.separator();
         }
+        if matches!(self.tool, Tool::Cutout) {
+            self.cutout_tool_options(ui);
+        }
         if matches!(self.tool, Tool::Hole) {
             ui.label(t!("board.draw_tool_options.mounting_hole_size"));
             ui.add(crate::number_entry::localized_active(
@@ -8997,7 +9039,6 @@ impl App {
                                 egui::ScrollArea::vertical()
                                     .show(ui, |ui| Self::margined(ui, |ui| self.rules_tab(ui)));
                             }
-                            Tab::Checks => {}
                             Tab::Settings => {
                                 egui::ScrollArea::vertical()
                                     .show(ui, |ui| Self::margined(ui, |ui| self.settings_tab(ui)));
@@ -10234,7 +10275,7 @@ mod tests {
                 "second pad",
             ),
             (Tool::Move, "drop"),
-            (Tool::Cutout, "cutout"),
+            (Tool::Cutout, "shape"),
             (Tool::Hole, "mounting hole"),
             (Tool::Keepout, "keepout"),
             (Tool::NoConnect, "unused"),
@@ -10686,7 +10727,7 @@ mod tests {
         );
 
         // Step 3: every tab paints, and each one shows something useful.
-        for tab in [Tab::Pcb, Tab::Library, Tab::Checks, Tab::Schematic] {
+        for tab in [Tab::Pcb, Tab::Library, Tab::Schematic] {
             app.change_tab(tab);
             let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
             assert_eq!(
@@ -10695,9 +10736,11 @@ mod tests {
                 "the tab a beginner just clicked must paint, not throw"
             );
         }
+        app.open_sheet(bottom_sheet::SheetTab::Findings);
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         assert!(
             app.checks.get("erc").is_some() && app.checks.get("drc").is_some(),
-            "the checks tab has real results to show"
+            "the Findings sheet has real results to show"
         );
         Ok(())
     }
