@@ -210,17 +210,21 @@ pub fn recovery_shares_page_storage_with_cache(recovery_chars: usize) -> bool {
 
 /// Drop least-recently-used cache entries until recovery fits beside them in page storage.
 ///
-/// Design recovery takes priority over cached PDFs when recovery can share the budget estimate
-/// with cache slack. When recovery is already too large to fit even with an empty cache, the
-/// cache is left alone because clearing it cannot help the recovery write. When recovery fits
-/// alone but not with the current cache, eviction then a full clear if needed lets recovery
-/// succeed.
+/// Design recovery takes priority over cached PDFs. When recovery alone meets or exceeds the
+/// shared budget estimate, cached PDFs stay because clearing cannot help. When recovery is
+/// large but still below that cap, disposable PDFs are cleared so a save can still fit in real
+/// page storage. Otherwise LRU eviction then a full clear runs while recovery can share the
+/// budget estimate with cache slack.
 pub fn yield_for_recovery(
     store: &mut dyn StringStore,
     recovery_chars: usize,
 ) -> Result<(), BrowserCacheError> {
     const SLACK: usize = 250_000;
+    if recovery_chars >= PAGE_STORAGE_SHARED_BUDGET_CHARS {
+        return Ok(());
+    }
     if !recovery_shares_page_storage_with_cache(recovery_chars) {
+        clear_all(store)?;
         return Ok(());
     }
     while recovery_chars
@@ -355,6 +359,9 @@ pub fn store_pdf(
         if index.is_empty() {
             return Err(BrowserCacheError::CannotPersistWithRecovery);
         }
+    }
+    if !index.iter().any(|r| r.sha256 == key) {
+        return Err(BrowserCacheError::CannotPersistWithRecovery);
     }
     let blob_key = bytes_key(&key);
     let previous_blob = store.get(&blob_key).map_err(BrowserCacheError::Store)?;
@@ -497,7 +504,7 @@ mod tests {
         fn set(&mut self, key: &str, value: &str) -> Result<(), PageStoreError> {
             if key == INDEX_KEY {
                 self.index_writes += 1;
-                if self.index_writes == 4 {
+                if self.index_writes == 3 {
                     return Err(PageStoreError::Message("page storage is full".into()));
                 }
             }
@@ -1073,7 +1080,7 @@ mod tests {
     }
 
     #[test]
-    fn yielding_for_recovery_keeps_the_cache_when_recovery_leaves_no_slack_beside_budget()
+    fn yielding_for_recovery_clears_the_cache_when_recovery_is_large_but_below_the_budget_cap()
     -> Result<(), String> {
         let mut store = MapStore(BTreeMap::new());
         let url = "https://example.com/part.pdf";
@@ -1090,9 +1097,42 @@ mod tests {
             .saturating_add(1);
         yield_for_recovery(&mut store, recovery_chars)?;
         assert!(
-            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_some(),
-            "yield should keep cached PDFs when recovery alone cannot fit beside the budget slack"
+            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_none(),
+            "yield should drop cached PDFs when a large recovery save needs room below the budget cap"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn yielding_for_recovery_clears_cache_for_a_large_recovery_beside_cache_under_a_loose_quota()
+    -> Result<(), String> {
+        const SLACK: usize = 250_000;
+        let recovery_chars = 4_300_000;
+        let recovery_blob = "x".repeat(recovery_chars);
+        let mut store = CharBudgetStore {
+            inner: MapStore(BTreeMap::new()),
+            max_chars: 5_000_000,
+        };
+        let url = "https://example.com/part.pdf";
+        store_pdf(
+            &mut store,
+            sample_pdf(),
+            Some(url.to_owned()),
+            "2026-01-01T00:00:00Z",
+            0,
+        )?;
+        assert!(
+            store.set("recovery", &recovery_blob).is_err(),
+            "recovery should not fit beside cached PDFs in a realistic page quota before yield"
+        );
+        yield_for_recovery(&mut store, recovery_chars)?;
+        assert!(
+            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_none(),
+            "yield should clear cached PDFs so recovery can save when the design outranks them"
+        );
+        store
+            .set("recovery", &recovery_blob)
+            .map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -1194,8 +1234,6 @@ mod tests {
             "2026-01-02T00:00:00Z",
             0,
         )?;
-        load_by_url(&mut store, url_a, "2026-01-03T00:00:00Z")?
-            .ok_or("touch the first entry before forcing eviction")?;
         assert!(
             store_pdf(
                 &mut store,
@@ -1205,7 +1243,7 @@ mod tests {
                 0,
             )
             .is_err(),
-            "the fourth index write should fail once eviction made room"
+            "the third index write should fail once eviction made room"
         );
         load_by_url(&mut store.inner, url_a, "2026-01-05T00:00:00Z")?
             .ok_or("eviction rollback should keep the touched entry")?;
