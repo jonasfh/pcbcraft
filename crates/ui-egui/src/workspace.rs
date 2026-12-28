@@ -291,21 +291,23 @@ impl Workspace for LayoutWorkspace {
         drawing_left(app, tab, ui);
     }
     fn center(&self, app: &mut App, ui: &mut egui::Ui) {
-        let rect = ui.available_rect_before_wrap();
         if app.tab == Tab::Board3d {
             // The floating cards go first so Tab walks the upper left presets,
             // the view card, the viewport and then the lower right buttons.
             let ctx = ui.ctx().clone();
             let placed_on = app.view3d.rect;
-            app.layout_view_toggles(&ctx, rect);
+            let chrome_rect = app.drawing_rect_for_layout_chrome(&ctx);
+            app.layout_view_toggles(&ctx, chrome_rect);
             app.board3d_tab(ui);
             if app.view3d.rect != placed_on {
                 ctx.request_repaint();
             }
             app.view3d_viewport_chrome(&ctx, app.view3d.rect);
         } else {
+            let ctx = ui.ctx();
             app.canvas(ui);
-            app.layout_view_toggles(ui.ctx(), rect);
+            let chrome_rect = app.drawing_rect_for_layout_chrome(ctx);
+            app.layout_view_toggles(ctx, chrome_rect);
         }
     }
     fn default_layout(&self) -> RegionLayout {
