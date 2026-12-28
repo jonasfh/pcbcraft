@@ -78,9 +78,11 @@ pub(crate) fn paint_step_overlay(
         return false;
     };
     let Some(tour) = tours.tour.iter().find(|t| t.id == meta.id) else {
+        sync_tour_modal_layer(ctx, None);
         return false;
     };
     let Some(step) = tour.steps.get(index) else {
+        sync_tour_modal_layer(ctx, None);
         return false;
     };
     let screen = ctx.content_rect();

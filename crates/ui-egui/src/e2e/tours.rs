@@ -578,7 +578,7 @@ fn tab_focus_stays_inside_card_and_esc_closes() -> Result<(), String> {
     let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let focus = a11y::audit::focused_name(&ctx, &out).unwrap_or_default();
     assert_eq!(
-        focus, "Schematic",
+        focus, "Layout",
         "focus returns to the step target after Esc"
     );
     Ok(())
@@ -646,11 +646,11 @@ fn reduced_motion_shows_overlay_in_one_frame() -> Result<(), String> {
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let anchor_rect = anchor::lookup(&ctx, "shell.tab.schematic")
-        .ok_or("schematic tab anchor should be registered")?;
+    let anchor_rect =
+        anchor::lookup(&ctx, "shell.tab.layout").ok_or("layout tab anchor should be registered")?;
     let layout = tour::step_layout(
         ctx.content_rect(),
-        "shell.tab.schematic",
+        "shell.tab.layout",
         Some(anchor_rect),
         "bottom",
     );
