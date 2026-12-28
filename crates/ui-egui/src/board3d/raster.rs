@@ -375,12 +375,21 @@ pub(crate) struct ParallelRenderProbe {
     pub(crate) shade_pool_sizes: Vec<usize>,
     pub(crate) capped_pool_stages: usize,
     pub(crate) capped_pool_sizes: Vec<usize>,
+    pub(crate) depth_worker_threads: Vec<String>,
+    pub(crate) shade_worker_threads: Vec<String>,
 }
 
 #[cfg(test)]
 impl ParallelRenderProbe {
     pub(crate) fn workers_match_cap(sizes: &[usize], cap: usize) -> bool {
         !sizes.is_empty() && sizes.iter().all(|&n| n == cap)
+    }
+
+    pub(crate) fn distinct_os_thread_count(labels: &[String]) -> usize {
+        let mut sorted: Vec<&str> = labels.iter().map(String::as_str).collect();
+        sorted.sort_unstable();
+        sorted.dedup();
+        sorted.len()
     }
 }
 
@@ -424,6 +433,8 @@ impl RenderProbeSlot {
                 shade_pool_sizes: g.shade_pool_sizes.clone(),
                 capped_pool_stages: g.capped_pool_stages,
                 capped_pool_sizes: g.capped_pool_sizes.clone(),
+                depth_worker_threads: g.depth_worker_threads.clone(),
+                shade_worker_threads: g.shade_worker_threads.clone(),
             })
             .map_err(|_| "parallel render probe lock poisoned".into())
     }
@@ -436,6 +447,8 @@ impl RenderProbeSlot {
         {
             g.depth_bands += 1;
             g.depth_pool_sizes.push(rayon::current_num_threads());
+            g.depth_worker_threads
+                .push(format!("{:?}", std::thread::current().id()));
         }
     }
 
@@ -447,6 +460,8 @@ impl RenderProbeSlot {
         {
             g.shade_rows += 1;
             g.shade_pool_sizes.push(rayon::current_num_threads());
+            g.shade_worker_threads
+                .push(format!("{:?}", std::thread::current().id()));
         }
     }
 
@@ -1612,6 +1627,14 @@ mod mark_tests {
         assert!(
             ParallelRenderProbe::workers_match_cap(&snap.capped_pool_sizes, cap),
             "capped pool stages must run with the requested worker count"
+        );
+        assert!(
+            ParallelRenderProbe::distinct_os_thread_count(&snap.depth_worker_threads) >= 2,
+            "depth bands must run on more than one OS thread when the cap is four"
+        );
+        assert!(
+            ParallelRenderProbe::distinct_os_thread_count(&snap.shade_worker_threads) >= 2,
+            "row shading must run on more than one OS thread when the cap is four"
         );
         Ok(())
     }

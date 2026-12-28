@@ -1175,6 +1175,18 @@ mod tests {
             parallel_snap.depth_bands > 1,
             "bench_render must shard depth when the cap is four"
         );
+        assert!(
+            raster::ParallelRenderProbe::distinct_os_thread_count(
+                &parallel_snap.depth_worker_threads
+            ) >= 2,
+            "bench_render depth bands must run on more than one OS thread when the cap is four"
+        );
+        assert!(
+            raster::ParallelRenderProbe::distinct_os_thread_count(
+                &parallel_snap.shade_worker_threads
+            ) >= 2,
+            "bench_render row shading must run on more than one OS thread when the cap is four"
+        );
         let _ = super::bench_render(&mesh, &basis, 200, 150, 4);
         assert_eq!(
             raster::test_last_band_threads(),
@@ -1206,16 +1218,6 @@ mod tests {
                 None
             );
         }
-    }
-
-    #[test]
-    #[cfg(not(target_arch = "wasm32"))]
-    fn picture_env_thread_cap_reads_the_documented_var_name() {
-        assert_eq!(
-            super::PCBCRAFT_3D_THREADS_ENV,
-            "PCBCRAFT_3D_THREADS",
-            "the live picture path must look up this exact variable name in the process environment"
-        );
     }
 
     #[test]
@@ -1277,6 +1279,11 @@ mod tests {
             assert!(
                 snap.capped_pool_stages > 0,
                 "a multi-worker env cap must install a dedicated rayon pool"
+            );
+            assert!(
+                raster::ParallelRenderProbe::distinct_os_thread_count(&snap.shade_worker_threads)
+                    >= 2,
+                "picture() row shading must run on more than one OS thread when the env cap exceeds one"
             );
         }
         Ok(())
@@ -1349,6 +1356,11 @@ mod tests {
             assert!(
                 raster::ParallelRenderProbe::workers_match_cap(&snap.shade_pool_sizes, workers),
                 "each shaded row must run on the active global pool"
+            );
+            assert!(
+                raster::ParallelRenderProbe::distinct_os_thread_count(&snap.shade_worker_threads)
+                    >= 2,
+                "picture() row shading must run on more than one OS thread on the default pool"
             );
             Ok(())
         })

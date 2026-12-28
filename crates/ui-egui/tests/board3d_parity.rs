@@ -21,7 +21,7 @@ fn small_board_picture_is_unchanged_between_serial_and_parallel() -> Result<(), 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn serial_and_parallel_match_when_a_flat_face_spans_the_picture_width() -> Result<(), String> {
-    let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
+    let mesh = wide_board_mesh_for_flat_top_parity()?;
     let basis = flat_top_face_fills_frame_camera();
     let w = 320usize;
     let h = 120usize;
@@ -56,7 +56,16 @@ fn centred_default_board_camera() -> pcbcraft_ui_egui::board3d::BenchBasis {
     pcbcraft_ui_egui::board3d::BenchBasis::isometric([30.0, 20.0, 0.0], 280.0)
 }
 
-/// Top-down camera so the solder-mask face overfills the frame width (ss 1 moving path).
+/// Large default project so the picture sits inside one flat mask triangle.
+fn wide_board_mesh_for_flat_top_parity() -> Result<pcbcraft_io::BoardMesh, String> {
+    let mut project = Project::default();
+    project.board.width = 600.0;
+    project.board.height = 600.0;
+    board_mesh(&project, MeshLayers::default())
+}
+
+/// Top-down camera centred on the board so every row is one flat mask face (ss 1 moving path).
 fn flat_top_face_fills_frame_camera() -> pcbcraft_ui_egui::board3d::BenchBasis {
-    pcbcraft_ui_egui::board3d::BenchBasis::angled(0.0, 1.52, [30.0, 20.0, 0.0], 38.0)
+    const PITCH: f64 = std::f64::consts::FRAC_PI_2 - 0.02;
+    pcbcraft_ui_egui::board3d::BenchBasis::angled(0.0, PITCH, [300.0, 300.0, 0.0], 8.0)
 }
