@@ -643,6 +643,153 @@ fn a_newcomer_reimports_native_solidcraft_without_restamping() -> Check {
 }
 
 #[test]
+fn a_newcomer_reimports_embedded_native_solidcraft_without_a_step_sidecar() -> Check {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/solidcraft/container_mesh.solidcraft");
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let path_buf = dir.path().join("mesh.solidcraft");
+    std::fs::copy(&fixture, &path_buf).map_err(|e| e.to_string())?;
+    let path = path_buf.to_str().ok_or("path")?;
+    let mut session = pcbcraft_engine::Session::default();
+    let mut def = resistor_footprint();
+    def.name = "R_native_embed".into();
+    def.validate().map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.upsert",
+            serde_json::json!({"definition": def}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.set_model",
+            serde_json::json!({
+                "name": "R_native_embed",
+                "path": path,
+                "body_id": "native-body",
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.embed_model",
+            serde_json::json!({"name": "R_native_embed"}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let before = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "R_native_embed")
+        .and_then(|f| f.model.as_ref())
+        .ok_or("model missing after embed")?;
+    assert!(
+        !before.embedded.is_empty(),
+        "embed stores a compact copy on the footprint"
+    );
+    session
+        .execute(
+            "library.footprint.reimport_companion_cad",
+            serde_json::json!({"name": "R_native_embed"}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let after = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "R_native_embed")
+        .and_then(|f| f.model.as_ref())
+        .ok_or("model missing after reimport")?;
+    assert!(
+        !after.embedded.is_empty(),
+        "reimport refreshes an embedded native design without a STEP sidecar"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reimports_companion_cad_using_a_relative_path_and_design_folder() -> Check {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let design_path = dir.path().join("design.pcbcraft");
+    let design = design_path.to_str().ok_or("design path")?;
+    let mut session = pcbcraft_engine::Session::default();
+    let mut def = resistor_footprint();
+    def.name = "R_rel".into();
+    def.validate().map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.upsert",
+            serde_json::json!({"definition": def}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.export_companion_cad",
+            serde_json::json!({
+                "name": "R_rel",
+                "directory": dir.path().to_str().ok_or("dir")?,
+                "base_name": "R_rel_pkg",
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let absolute = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "R_rel")
+        .and_then(|f| f.model.as_ref())
+        .map(|m| m.path.clone())
+        .ok_or("export attaches a model")?;
+    let relative = Path::new(&absolute)
+        .strip_prefix(dir.path())
+        .map_err(|e| e.to_string())?
+        .to_str()
+        .ok_or("relative path")?
+        .to_owned();
+    session
+        .execute(
+            "library.footprint.link_companion_cad",
+            serde_json::json!({
+                "name": "R_rel",
+                "path": relative,
+                "body_id": "R_rel-body",
+                "cad_part": "R_rel_pkg",
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let step_path = dir.path().join("R_rel_pkg.step");
+    std::fs::write(
+        &step_path,
+        include_bytes!("../tests/fixtures/offset_box.step"),
+    )
+    .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.reimport_companion_cad",
+            serde_json::json!({"name": "R_rel", "design_path": design}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let stub_bytes = std::fs::read(dir.path().join("R_rel_pkg.solidcraft")).map_err(|e| e.to_string())?;
+    let stub = pcbcraft_io::parse_stub(&stub_bytes).map_err(|e| e.0)?;
+    assert!(
+        stub.step_sha256.is_some(),
+        "reimport with a relative model path restamps the STEP digest"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_disk_cache_sees_a_changed_step_sidecar() -> Check {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let def = resistor_footprint();

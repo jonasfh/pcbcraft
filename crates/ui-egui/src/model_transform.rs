@@ -20,6 +20,15 @@ fn footprint_in_project_library(project: &pcbcraft_doc::Project, name: &str) -> 
     project.library.footprints.iter().any(|f| f.name == name)
 }
 
+fn optional_design_path(app: &App) -> Option<&str> {
+    let trimmed = app.path.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
 fn sync_model_from_project(app: &mut App, footprint_name: &str, draft: &mut FootprintDefinition) {
     if let Some(live) = app
         .project
@@ -190,10 +199,11 @@ pub(super) fn companion_cad_actions(
         .named(&t!("library.model_transform.open_in_cad_app"))
         .clicked()
     {
-        app.run(
-            "library.companion.open_project",
-            json!({"path": model.path}),
-        );
+        let mut open = json!({"path": model.path});
+        if let Some(design_path) = optional_design_path(app) {
+            open["design_path"] = json!(design_path);
+        }
+        app.run("library.companion.open_project", open);
     }
     if companion
         && ghost_button(
@@ -207,10 +217,11 @@ pub(super) fn companion_cad_actions(
         .named(&t!("library.model_transform.reimport"))
         .clicked()
     {
-        app.run(
-            "library.footprint.reimport_companion_cad",
-            json!({"name": footprint_name}),
-        );
+        let mut reimport = json!({"name": footprint_name});
+        if let Some(design_path) = optional_design_path(app) {
+            reimport["design_path"] = json!(design_path);
+        }
+        app.run("library.footprint.reimport_companion_cad", reimport);
         app.libws.model_rev += 1;
     }
 }

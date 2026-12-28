@@ -442,7 +442,7 @@ impl App {
                                 "library.footprint.link_companion_cad",
                                 json!({
                                     "name": def.name,
-                                    "path": resolved,
+                                    "path": trimmed,
                                     "body_id": body_id,
                                     "cad_part": cad_part,
                                     "offset": offset,

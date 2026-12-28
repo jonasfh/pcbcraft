@@ -49,8 +49,8 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         ("library.footprint.model_auto_align","Fit a footprint's 3D model to its pads from a triangle list in model space: tries quarter turns and an optional mirror, reports the residual in millimetres, and when apply is true writes the new offset, rotation and scale as one undoable step",schema(json!({"name":{"type":"string"},"positions":{"type":"array","items":{"type":"number"},"description":"model vertex positions as x,y,z triples in millimetres"},"indices":{"type":"array","items":{"type":"integer"},"description":"triangle corner indices, three per face"},"allow_flip":{"type":"boolean","description":"when true, also try mirroring the model about Y"},"apply":{"type":"boolean","description":"when false, preview only; default true"}}),&["name","positions"])),
         ("library.footprint.export_companion_cad","Write a footprint package body as a companion CAD project with a STEP sidecar in a folder on disk, then attach the project as the footprint 3D model",schema(json!({"name":{"type":"string"},"directory":{"type":"string","maxLength":1024},"base_name":{"type":"string","maxLength":128},"height_mm":{"type":"number","minimum":0.05,"maximum":100}}),&["name","directory","base_name"])),
         ("library.footprint.link_companion_cad","Attach a companion CAD project as the footprint 3D model, keeping an optional part name, stable body id and model transform for reimport alignment",schema(json!({"name":{"type":"string"},"path":{"type":"string","maxLength":1024},"cad_part":{"type":"string","maxLength":128},"body_id":{"type":"string","maxLength":128},"offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"scale":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"rotate":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}}),&["name","path"])),
-        ("library.footprint.reimport_companion_cad","For a companion export stub, restamp integrity hashes from the STEP sidecar on disk and ask the 3D view to reload; native `.solidcraft` designs only set reload; alignment offset, scale and rotation stay as they are",schema(json!({"name":{"type":"string"}}),&["name"])),
-        ("library.companion.open_project","Open a companion CAD project file with the desktop CAD app configured on this machine",schema(json!({"path":{"type":"string","maxLength":1024}}),&["path"])),
+        ("library.footprint.reimport_companion_cad","For a companion export stub, restamp integrity hashes from the STEP sidecar on disk and ask the 3D view to reload; native `.solidcraft` designs only set reload and refresh any embedded copy from the project bytes; optional design_path resolves companion paths relative to the saved design folder",schema(json!({"name":{"type":"string"},"design_path":{"type":"string","maxLength":1024}}),&["name"])),
+        ("library.companion.open_project","Open a companion CAD project file with the desktop CAD app configured on this machine; optional design_path resolves relative companion paths against the saved design folder",schema(json!({"path":{"type":"string","maxLength":1024},"design_path":{"type":"string","maxLength":1024}}),&["path"])),
         ("library.footprint.set_rules","Set design rule overrides on a project-library footprint: a local copper clearance and solder mask/paste margin shifts in millimetres; the clearance tightens clearance checks while the margins are recorded and exported",schema(json!({"name":{"type":"string"},"clearance":{"type":"number"},"mask_margin":{"type":"number"},"paste_margin":{"type":"number"}}),&["name"])),
         ("library.footprint.clear_rules","Remove the design rule overrides from a project-library footprint",schema(json!({"name":{"type":"string"}}),&["name"])),
         ("library.footprint.set_box_body","Set an explicit box body width, depth and height in millimetres on a project-library footprint for the 3D view and mechanical exports; placed instances keep their embedded copy until footprint.refresh brings the change across",schema(json!({"name":{"type":"string"},"width":{"type":"number","exclusiveMinimum":0.05,"maximum":100,"description":"body extent in x, millimetres"},"depth":{"type":"number","exclusiveMinimum":0.05,"maximum":100,"description":"body extent in y, millimetres"},"height":{"type":"number","exclusiveMinimum":0.05,"maximum":100,"description":"body extent above the board, millimetres"}}),&["name","width","depth","height"])),
@@ -833,12 +833,30 @@ struct CompanionExportParams {
     #[serde(default)]
     height_mm: Option<f64>,
 }
+/// Input of `library.footprint.reimport_companion_cad`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReimportCompanionParams {
+    name: String,
+    #[serde(default)]
+    design_path: Option<String>,
+}
 /// Input of `library.companion.open_project`.
 /// `path` is 1 to 1024 bytes and names a companion CAD project file.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CompanionOpenParams {
     path: String,
+    #[serde(default)]
+    design_path: Option<String>,
+}
+
+fn companion_design_dir(design_path: Option<&str>) -> Option<&std::path::Path> {
+    design_path
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .and_then(|p| std::path::Path::new(p).parent())
+        .filter(|p| !p.as_os_str().is_empty())
 }
 /// Input of `library.footprint.set_model_transform`.
 /// Give a `preset` or explicit values, not both.
@@ -1564,7 +1582,8 @@ pub(super) fn run(
             Ok(json!({"name": a.name, "path": path}))
         }
         "library.footprint.reimport_companion_cad" => {
-            let a: Name = parse(params)?;
+            let a: ReimportCompanionParams = parse(params)?;
+            let design_dir = companion_design_dir(a.design_path.as_deref());
             let (stored_path, cad_part, had_embedded) = {
                 let model = p
                     .library
@@ -1584,11 +1603,13 @@ pub(super) fn run(
                     !model.embedded.is_empty(),
                 )
             };
-            let path = pcbcraft_io::resolve_model_path(p, &stored_path, None, None);
+            let path =
+                pcbcraft_io::resolve_model_path(p, &stored_path, None, design_dir);
             let mut bytes = pcbcraft_io::read_companion_project_file(&path).map_err(|_| {
                 Error::Invalid("the companion project file could not be read".into())
             })?;
-            let loaded = if pcbcraft_io::is_companion_interop_stub(&bytes) {
+            let interop_stub = pcbcraft_io::is_companion_interop_stub(&bytes);
+            let loaded = if interop_stub {
                 let def = p
                     .library
                     .footprints
@@ -1632,14 +1653,18 @@ pub(super) fn run(
                 .and_then(|s| s.model.as_mut())
             {
                 if had_embedded {
-                    let step_bytes = pcbcraft_io::resolve_step_bytes(
-                        &path,
-                        &bytes,
-                        cad_part.as_deref(),
-                        None,
-                    )
-                    .map_err(Error::Invalid)?;
-                    let digest = pcbcraft_io::source_digest(&step_bytes);
+                    let digest = if interop_stub {
+                        let step_bytes = pcbcraft_io::resolve_step_bytes(
+                            &path,
+                            &bytes,
+                            cad_part.as_deref(),
+                            None,
+                        )
+                        .map_err(Error::Invalid)?;
+                        pcbcraft_io::source_digest(&step_bytes)
+                    } else {
+                        pcbcraft_io::source_digest(&bytes)
+                    };
                     m.embedded = pcbcraft_io::encode_compact_base64(
                         &loaded,
                         pcbcraft_io::LOADER_VERSION,
@@ -1663,7 +1688,8 @@ pub(super) fn run(
                     "the path must name a companion CAD project file".into(),
                 ));
             }
-            let path = pcbcraft_io::resolve_model_path(p, &a.path, None, None);
+            let design_dir = companion_design_dir(a.design_path.as_deref());
+            let path = pcbcraft_io::resolve_model_path(p, &a.path, None, design_dir);
             #[cfg(not(target_arch = "wasm32"))]
             {
                 open_companion_project(&path).map_err(Error::Invalid)?;
