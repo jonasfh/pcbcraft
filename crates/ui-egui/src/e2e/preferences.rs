@@ -709,11 +709,11 @@ fn a_newcomer_finishes_linking_a_folder_after_closing_preferences() -> Result<()
     .map(|p| p.to_string_lossy().into_owned())
     .map_err(|e| format!("fixture shelf missing: {e}"))?;
     let (folder, mut app, ctx) = libraries_open("prefs-link-after-close")?;
+    let (release_send, release_wait) = std::sync::mpsc::channel();
+    app.library.worker_send_hold = Some(release_wait);
     tap_id(&ctx, &mut app, "button:Choose folder")?;
     type_into(&ctx, &mut app, "textinput:Folder path", &shelf)?;
     tap_id(&ctx, &mut app, "button:Go")?;
-    let (release_send, release_wait) = std::sync::mpsc::channel();
-    app.library.worker_send_hold = Some(release_wait);
     tap_id(&ctx, &mut app, "button:Add this folder")?;
     let folder_visible = |app: &App| {
         app.library_source_rows()
