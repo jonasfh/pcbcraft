@@ -415,6 +415,37 @@ fn a_read_only_shared_design_saves_as_a_copy() -> Result<(), String> {
 }
 
 #[test]
+fn a_read_only_share_save_tool_offers_save_as_a_copy() -> Result<(), String> {
+    let (mut app, ctx, _share, cloud) = app_with_cloud()?;
+    let theirs = entry("/shared/team.pcbcraft", false, Some("Owner"));
+    open_entry(&mut app, theirs, None);
+    pumped(&mut app, &ctx);
+    let path = app.path.clone();
+    if app.tool_call("save", serde_json::json!({"path": path})) {
+        return Err("the save tool must not succeed on a read-only cloud share".into());
+    }
+    if !app.cloud_save_window {
+        return Err(format!(
+            "the save tool on a read-only share should open the cloud copy window: {}",
+            app.message
+        ));
+    }
+    let jobs = cloud
+        .jobs
+        .lock()
+        .map_err(|_| "cloud job log unavailable".to_string())?;
+    if jobs.iter().any(|job| {
+        matches!(
+            job,
+            Job::Write { entry, .. } if entry.path.contains("/shared/team")
+        )
+    }) {
+        return Err("the save tool must not write the read-only share path in place".into());
+    }
+    Ok(())
+}
+
+#[test]
 fn a_read_only_share_on_close_offers_save_as_a_copy() -> Result<(), String> {
     let (mut app, ctx, _share, cloud) = app_with_cloud()?;
     let theirs = entry("/shared/team.pcbcraft", false, Some("Owner"));

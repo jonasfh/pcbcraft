@@ -2986,13 +2986,7 @@ impl App {
             self.message = browser::refusal();
             return false;
         }
-        if name == "save"
-            && crate::cloud::available(self)
-            && crate::cloud::origin(self).is_some_and(|o| !o.entry.writable)
-        {
-            if let Err(why) = crate::cloud::save(self) {
-                self.message = why;
-            }
+        if name == "save" && self.read_only_share_needs_copy() {
             return false;
         }
         let result = pcbcraft_mcp::call_tool(&self.session, name, &args);
