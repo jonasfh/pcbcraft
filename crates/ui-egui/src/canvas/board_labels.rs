@@ -1284,35 +1284,80 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "timed bench: label layout on a sparse grid, run with cargo xtask bench, #345"]
-    fn sparse_grid_label_layout_stays_within_its_budget() -> Result<(), String> {
+    #[ignore = "timed bench: crowded label layout, run with cargo xtask bench, #345"]
+    fn large_board_crowded_label_layout_stays_within_its_budget() -> Result<(), String> {
         use std::time::Duration;
         let ctx = test_fonts();
-        let gap = edge_gap_px(10.0);
-        let mut drafts = Vec::with_capacity(200);
-        for row in 0..10 {
-            for col in 0..20 {
-                let id = (row * 20 + col + 1) as u64;
-                let x = 40.0 + col as f32 * 72.0;
-                let y = 40.0 + row as f32 * 72.0;
+        let zoom = 10.0;
+        let gap = edge_gap_px(zoom);
+        const COLS: i32 = 16;
+        const ROWS: i32 = 12;
+        // Tight pitch so labels must nudge or hide against neighbour courtyards and pads.
+        const PITCH_PX: f32 = 44.0;
+        let mut drafts = Vec::with_capacity((COLS * ROWS) as usize);
+        let mut footprint_pads = Vec::with_capacity((COLS * ROWS) as usize);
+        let mut bodies = Vec::with_capacity((COLS * ROWS) as usize);
+        for row in 0..ROWS {
+            for col in 0..COLS {
+                let id = (row * COLS + col + 1) as u64;
+                let x = 60.0 + col as f32 * PITCH_PX;
+                let y = 60.0 + row as f32 * PITCH_PX;
+                let own_body =
+                    Rect::from_center_size(Pos2::new(x, y), Vec2::new(12.0, 10.0));
+                let centre_pad =
+                    Rect::from_center_size(Pos2::new(x, y), Vec2::new(8.0, 6.0));
                 drafts.push(PartLabelDraft {
                     footprint_id: id,
                     mount_side: SIDE,
                     reference: format!("R{id}"),
-                    value: String::new(),
+                    value: "10k".into(),
                     ref_natural: Pos2::new(x, y - gap),
                     val_natural: Pos2::new(x, y + gap),
-                    own_body: Rect::NOTHING,
+                    own_body,
+                });
+                footprint_pads.push((
+                    id,
+                    SIDE,
+                    vec![
+                        pad_rect(centre_pad),
+                        pad_rect(Rect::from_center_size(
+                            Pos2::new(x - 6.0, y),
+                            Vec2::new(4.0, 4.0),
+                        )),
+                        pad_rect(Rect::from_center_size(
+                            Pos2::new(x + 6.0, y),
+                            Vec2::new(4.0, 4.0),
+                        )),
+                    ],
+                ));
+                bodies.push(NeighbourBody {
+                    footprint_id: id,
+                    mount_side: SIDE,
+                    rect: own_body,
                 });
             }
         }
         let started = pcbcraft_clock::instant_now();
-        let plans = layout(&ctx, &drafts, &[], &[], 10.0);
+        let plans = layout(&ctx, &drafts, &footprint_pads, &bodies, zoom);
         let elapsed = started.elapsed();
         assert_eq!(plans.len(), drafts.len());
+        let mut adjusted = 0usize;
+        for (draft, plan) in drafts.iter().zip(&plans) {
+            match plan.reference {
+                None => adjusted += 1,
+                Some(reference) if reference.at != draft.ref_natural => adjusted += 1,
+                Some(_) => {}
+            }
+        }
         assert!(
-            elapsed < Duration::from_secs(2),
-            "two hundred sparse references laid out in {elapsed:?}"
+            adjusted > drafts.len() / 4,
+            "the bench must force nudges or hides, got {adjusted} of {}",
+            drafts.len()
+        );
+        assert!(
+            elapsed < Duration::from_secs(3),
+            "{} crowded labels with pads and courtyards laid out in {elapsed:?}",
+            drafts.len()
         );
         Ok(())
     }
