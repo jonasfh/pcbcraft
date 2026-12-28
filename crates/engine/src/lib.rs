@@ -274,8 +274,8 @@ pub fn commands() -> Vec<CommandSpec> {
             "project.import",
             "Replace the open design from an interchange board or schematic file on disk in one undo step",
             schema(
-                json!({"format":{"type":"string","enum":["board","schematic"]},"path":{"type":"string","minLength":1,"maxLength":4096}}),
-                &["format", "path"],
+                json!({"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB, in place of reading path"},"format":{"type":"string","enum":["board","schematic"]},"path":{"type":"string","minLength":1,"maxLength":4096}}),
+                &["format"],
             ),
         ),
         (
@@ -953,8 +953,8 @@ pub fn commands() -> Vec<CommandSpec> {
             "dxf.import",
             "Import a DXF drawing from disk as board graphics (lines, arcs, circles, polylines and text); with use_outline a closed Edge polyline also traces the board outline and the whole drawing shifts to the first quadrant",
             schema(
-                json!({"path":{"type":"string","minLength":1,"maxLength":1024},"use_outline":{"type":"boolean"}}),
-                &["path"],
+                json!({"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB, in place of reading path"},"path":{"type":"string","minLength":1,"maxLength":1024},"use_outline":{"type":"boolean"}}),
+                &[],
             ),
         ),
         (
@@ -987,8 +987,8 @@ pub fn commands() -> Vec<CommandSpec> {
             "svg.import",
             "Import an SVG drawing from disk as board graphics (lines, polylines, polygons, rectangles, circles, simple paths and text, in millimetres with the page flipping y up); with use_outline a closed polygon also traces the board outline and the whole drawing shifts to the first quadrant",
             schema(
-                json!({"path":{"type":"string","minLength":1,"maxLength":1024},"use_outline":{"type":"boolean"}}),
-                &["path"],
+                json!({"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB, in place of reading path"},"path":{"type":"string","minLength":1,"maxLength":1024},"use_outline":{"type":"boolean"}}),
+                &[],
             ),
         ),
         (
@@ -1178,8 +1178,8 @@ pub fn commands() -> Vec<CommandSpec> {
             "schematic.import_sheet",
             "Import a sheet file from disk as a new schematic page: components built from the built-in symbol templates with their positions, rotations and properties, and hierarchy ports that join existing nets by name",
             schema(
-                json!({"path":{"type":"string","minLength":1,"maxLength":1024},"name":{"type":"string","minLength":1,"maxLength":128}}),
-                &["path"],
+                json!({"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB, in place of reading path"},"path":{"type":"string","minLength":1,"maxLength":1024},"name":{"type":"string","minLength":1,"maxLength":128}}),
+                &[],
             ),
         ),
         (
@@ -1607,10 +1607,10 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "symbol.refresh",
-            "Re-read a symbol from its library file and refresh every placed component that carries it, in one undo step, so symbol artwork and pin geometry edits propagate; components whose pin numbers or units no longer match are skipped and reported",
+            "Re-read a symbol from its library file and refresh every placed component that carries it, in one undo step, so symbol artwork and pin geometry edits propagate; components whose pin numbers or units no longer match are skipped and reported; give a project library name instead of a path to apply the edited project copy",
             schema(
-                json!({"path":{"type":"string","description":"symbol library file, nickname paths allowed"},"symbol":{"type":"string","description":"symbol name inside that file"}}),
-                &["path", "symbol"],
+                json!({"path":{"type":"string","description":"symbol library file, nickname paths allowed"},"symbol":{"type":"string","description":"symbol name inside that file"},"name":{"type":"string","description":"project library symbol name; give this alone, not path and symbol"}}),
+                &[] as &[&str],
             ),
         ),
         (
@@ -2510,7 +2510,8 @@ pub fn commands() -> Vec<CommandSpec> {
             schema(
                 json!({
                     "id":{"type":"string","minLength":1,"maxLength":64,"description":"built-in or library profile id"},
-                    "path":{"type":"string","minLength":1,"maxLength":4096,"description":"path to profile TOML"}
+                    "path":{"type":"string","minLength":1,"maxLength":4096,"description":"path to profile TOML"},
+                    "text":{"type":"string","minLength":1,"description":"profile TOML as text"}
                 }),
                 &[],
             ),
@@ -2522,6 +2523,7 @@ pub fn commands() -> Vec<CommandSpec> {
                 json!({
                     "id":{"type":"string","minLength":1,"maxLength":64,"description":"built-in profile id"},
                     "path":{"type":"string","minLength":1,"maxLength":4096,"description":"path to profile TOML"},
+                    "text":{"type":"string","minLength":1,"description":"profile TOML as text"},
                     "nets_override":{"type":"array","items":{"type":"string","minLength":1,"maxLength":128},"maxItems":128,"description":"only assign nets in this list"},
                     "dry_run":{"type":"boolean","default":false}
                 }),
@@ -2796,8 +2798,8 @@ pub fn commands() -> Vec<CommandSpec> {
             "machine.import",
             "Read a machine profile TOML file from disk and upsert it on the design by profile id",
             schema(
-                json!({"path":{"type":"string","minLength":1,"maxLength":4096}}),
-                &["path"],
+                json!({"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB, in place of reading path"},"path":{"type":"string","minLength":1,"maxLength":4096}}),
+                &[],
             ),
         ),
         (
@@ -3679,6 +3681,24 @@ impl Session {
         s.redo.clear();
         s.project.auto_sync = true;
         Ok(s)
+    }
+}
+
+/// The contents of a file to import: the text given, else the file at `path`.
+///
+/// Why: a browser has no path to hand over, so it sends the chosen file's text; `path`
+/// then only names the file and nothing is read from disk.
+///
+/// # Rules
+/// - Given text holds at most 8 MiB.
+///
+/// # Dependencies
+/// - crates/io/src/lib.rs (`read_text`, `MAX_FILE_BYTES`)
+fn import_source(path: &str, text: Option<String>) -> Result<String, Error> {
+    match text {
+        Some(text) if text.len() as u64 <= pcbcraft_io::MAX_FILE_BYTES => Ok(text),
+        Some(_) => Err(Error::Invalid("the file exceeds 8 MiB".into())),
+        None => pcbcraft_io::read_text(std::path::Path::new(path)).map_err(Error::Invalid),
     }
 }
 
@@ -4812,8 +4832,12 @@ struct AssignPatternParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RefreshSymbolParams {
-    path: String,
-    symbol: String,
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    symbol: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
 }
 /// Parameters of `footprint.refresh`: reload a footprint onto every matching placed component.
 ///
@@ -5412,7 +5436,10 @@ struct ArchivePathParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProjectImportParams {
+    #[serde(default)]
     path: String,
+    #[serde(default)]
+    text: Option<String>,
     format: String,
 }
 /// Parameters of `export.laser_job`: export the board as a laser cutting job.
@@ -6004,11 +6031,6 @@ struct MachineIdParams {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MachinePathParams {
-    path: String,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct MachineExportParams {
     id: String,
     path: String,
@@ -6116,6 +6138,15 @@ struct OutputJobPackageParams {
     #[serde(default)]
     variant: Option<String>,
 }
+/// Parameters of `machine.import`: a profile file on disk, or its text.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MachineImportParams {
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    text: Option<String>,
+}
 /// Parameters of `dxf.import`: read a DXF drawing into board graphics and optionally the board outline.
 ///
 /// # Rules
@@ -6129,7 +6160,10 @@ struct OutputJobPackageParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DxfImportParams {
+    #[serde(default)]
     path: String,
+    #[serde(default)]
+    text: Option<String>,
     #[serde(default)]
     use_outline: bool,
 }
@@ -6160,7 +6194,10 @@ struct EnclosureTransformParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SvgImportParams {
+    #[serde(default)]
     path: String,
+    #[serde(default)]
+    text: Option<String>,
     #[serde(default)]
     use_outline: bool,
 }
@@ -6176,7 +6213,10 @@ struct SvgImportParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ImportSheetParams {
+    #[serde(default)]
     path: String,
+    #[serde(default)]
+    text: Option<String>,
     #[serde(default)]
     name: Option<String>,
 }
@@ -12982,18 +13022,26 @@ fn run_command_part_1(
         "project.import" => {
             let a: ProjectImportParams = parse(params)?;
             let path = std::path::Path::new(&a.path);
-            let text = pcbcraft_io::read_text(path).map_err(Error::Invalid)?;
+            let given = a.text.is_some();
+            let text = import_source(&a.path, a.text)?;
             match a.format.as_str() {
                 "schematic" => {
-                    let imported = pcbcraft_io::read_schematic_interchange_path(path, &text)
-                        .map_err(Error::Invalid)?;
+                    // Given text stands alone, so no sub-sheet is read from disk.
+                    let imported = if given {
+                        pcbcraft_io::read_schematic_interchange_text(&text)
+                    } else {
+                        pcbcraft_io::read_schematic_interchange_path(path, &text)
+                    }
+                    .map_err(Error::Invalid)?;
                     let preserved_bytes = 0usize;
                     let summary = pcbcraft_io::import_summary(&imported, preserved_bytes);
                     *p = imported;
                     Ok(summary)
                 }
                 "board" => {
-                    let rules = pcbcraft_io::read_text(&path.with_extension("kicad_pro")).ok();
+                    let rules = (!given)
+                        .then(|| pcbcraft_io::read_text(&path.with_extension("kicad_pro")).ok())
+                        .flatten();
                     let (imported, report) =
                         pcbcraft_io::read_board_interchange_with_rules(&text, rules.as_deref())
                             .map_err(Error::Invalid)?;
@@ -13218,30 +13266,64 @@ fn run_command_part_2(
         }
         "symbol.refresh" => {
             let a: RefreshSymbolParams = parse(params)?;
-            if a.path.is_empty() || a.path.len() > 1024 {
-                return Err(Error::Invalid("path must be 1 to 1024 bytes".into()));
+            let by_name = a.name.as_ref().is_some_and(|n| !n.is_empty());
+            let by_path = a.path.as_ref().is_some_and(|p| !p.is_empty())
+                && a.symbol.as_ref().is_some_and(|s| !s.is_empty());
+            if by_name == by_path {
+                return Err(Error::Invalid(
+                    "give exactly one of a project library name or a library file path and symbol name".into(),
+                ));
             }
-            if a.symbol.is_empty() || a.symbol.len() > 64 {
-                return Err(Error::Invalid("symbol name must be 1 to 64 bytes".into()));
-            }
-            let resolved = resolve_library_path(p, &a.path);
-            let path = std::path::Path::new(&resolved);
-            let definition = library::symbol(path, &a.symbol)?;
-            definition
-                .validate()
-                .map_err(|e| Error::Invalid(e.to_string()))?;
-            if !definition.unsupported.is_empty() {
-                return Err(Error::Invalid(format!(
-                    "unsupported symbol features: {}",
-                    definition.unsupported.join(", ")
-                )));
-            }
-            let library_name = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("library")
-                .to_string();
-            let symbol = a.symbol.clone();
+            let (library_name, definition, symbol) = if by_name {
+                let item = a.name.clone().unwrap_or_default();
+                if item.len() > 128 {
+                    return Err(Error::Invalid("symbol names must be 1 to 128 bytes".into()));
+                }
+                let definition = p
+                    .library
+                    .symbols
+                    .iter()
+                    .find(|s| s.name == item)
+                    .cloned()
+                    .ok_or_else(missing)?;
+                definition
+                    .validate()
+                    .map_err(|e| Error::Invalid(e.to_string()))?;
+                if !definition.unsupported.is_empty() {
+                    return Err(Error::Invalid(format!(
+                        "unsupported symbol features: {}",
+                        definition.unsupported.join(", ")
+                    )));
+                }
+                ("project".to_string(), definition, item)
+            } else {
+                let path = a.path.clone().unwrap_or_default();
+                let symbol = a.symbol.clone().unwrap_or_default();
+                if path.is_empty() || path.len() > 1024 {
+                    return Err(Error::Invalid("path must be 1 to 1024 bytes".into()));
+                }
+                if symbol.is_empty() || symbol.len() > 64 {
+                    return Err(Error::Invalid("symbol name must be 1 to 64 bytes".into()));
+                }
+                let resolved = resolve_library_path(p, &path);
+                let file = std::path::Path::new(&resolved);
+                let definition = library::symbol(file, &symbol)?;
+                definition
+                    .validate()
+                    .map_err(|e| Error::Invalid(e.to_string()))?;
+                if !definition.unsupported.is_empty() {
+                    return Err(Error::Invalid(format!(
+                        "unsupported symbol features: {}",
+                        definition.unsupported.join(", ")
+                    )));
+                }
+                let library_name = file
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("library")
+                    .to_string();
+                (library_name, definition, symbol)
+            };
             let ids: Vec<u64> = p
                 .components
                 .iter()
@@ -15726,8 +15808,7 @@ fn run_command_part_6(
         }
         "dxf.import" => {
             let a: DxfImportParams = parse(params)?;
-            let text =
-                pcbcraft_io::read_text(std::path::Path::new(&a.path)).map_err(Error::Invalid)?;
+            let text = import_source(&a.path, a.text)?;
             let entities = pcbcraft_io::dxf_entities(&text).map_err(Error::Invalid)?;
             if entities.is_empty() {
                 return Err(Error::Invalid(
@@ -16120,8 +16201,7 @@ fn run_command_part_7(
     match command {
         "svg.import" => {
             let a: SvgImportParams = parse(params)?;
-            let text =
-                pcbcraft_io::read_text(std::path::Path::new(&a.path)).map_err(Error::Invalid)?;
+            let text = import_source(&a.path, a.text)?;
             let entities = pcbcraft_io::svg_entities(&text).map_err(Error::Invalid)?;
             if entities.is_empty() {
                 return Err(Error::Invalid(
@@ -17813,8 +17893,7 @@ fn run_command_part_10(
         }
         "schematic.import_sheet" => {
             let a: ImportSheetParams = parse(params)?;
-            let text =
-                pcbcraft_io::read_text(std::path::Path::new(&a.path)).map_err(Error::Invalid)?;
+            let text = import_source(&a.path, a.text)?;
             let file = pcbcraft_io::sheet_file(&text).map_err(Error::Invalid)?;
             let name = a
                 .name
@@ -23101,12 +23180,11 @@ fn run_command_part_19(
             Ok(json!({"profiles": profiles, "count": profiles.len()}))
         }
         "machine.import" => {
-            let a: MachinePathParams = parse(params)?;
-            if a.path.is_empty() || a.path.len() > 4096 {
+            let a: MachineImportParams = parse(params)?;
+            if a.path.len() > 4096 || (a.path.is_empty() && a.text.is_none()) {
                 return Err(Error::Invalid("import path must be 1 to 4096 bytes".into()));
             }
-            let text =
-                pcbcraft_io::read_text(std::path::Path::new(&a.path)).map_err(Error::Invalid)?;
+            let text = import_source(&a.path, a.text)?;
             let profile = pcbcraft_io::machine_profile_from_toml(&text).map_err(Error::Invalid)?;
             let replaced = upsert_machine_profile(&mut p.machine_profiles, profile.clone())?;
             Ok(json!({"id": profile.id, "replaced": replaced}))
@@ -31913,6 +31991,33 @@ mod tests {
         assert_eq!(keeper.project, before, "a refused import changes nothing");
         std::fs::remove_file(&plain).ok();
         std::fs::remove_file(&path).ok();
+        Ok(())
+    }
+
+    #[test]
+    fn imports_read_given_text_without_a_file() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        let before = s.project.graphics.len();
+        let svg = "<svg width=\"20mm\" height=\"20mm\"><line x1=\"1mm\" y1=\"1mm\" x2=\"9mm\" y2=\"1mm\"/></svg>";
+        s.execute("svg.import", json!({"text": svg}), None)?;
+        assert_eq!(s.project.graphics.len(), before + 1);
+        s.execute(
+            "schematic.import_sheet",
+            json!({"path": "power.json", "text": "{\"components\":[{\"kind\":\"led\",\"position\":{\"x\":1,\"y\":2}}]}"}),
+            None,
+        )?;
+        assert!(s.project.sheets.iter().any(|sheet| sheet.name == "power"));
+        let toml = include_str!("../../io/tests/fixtures/machine-profiles/commarker-b6-mopa.toml");
+        s.execute("machine.import", json!({"text": toml}), None)?;
+        assert!(!s.project.machine_profiles.is_empty());
+        assert!(s.execute("dxf.import", json!({}), None).is_err());
+        let profile = include_str!("../profiles/usb2.toml");
+        let preview = s.profile_preview(&json!({"text": profile}))?;
+        assert_eq!(preview["id"], "usb2");
+        assert!(
+            s.profile_preview(&json!({"text": profile, "id": "usb2"}))
+                .is_err()
+        );
         Ok(())
     }
 
@@ -44822,6 +44927,75 @@ mod tests {
         s.undo()?;
         assert_eq!(placed_drill(&s), 0.8, "one undo restores the stock package");
         std::fs::remove_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
+        Ok(())
+    }
+
+    #[test]
+    fn symbol_refresh_from_the_project_library_reaches_placed_parts() -> Result<(), Error> {
+        let mut s = Session::default();
+        const DEVICE: &str = include_str!("../../library/tests/fixtures/device.kicad_sym");
+        const R0805: &str =
+            include_str!("../../library/tests/fixtures/R_0805_2012Metric.kicad_mod");
+        const NOTICE: &str = "Imported symbol from Open library (open-library): Device.kicad_symdir/R.kicad_sym. Licence CC-BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).";
+        let symbol = pcbcraft_library::read_symbols(DEVICE)
+            .map_err(|e| Error::Invalid(e.to_string()))?
+            .into_iter()
+            .find(|sym| sym.name == "R")
+            .ok_or_else(missing)?;
+        let footprint =
+            pcbcraft_library::read_footprint(R0805).map_err(|e| Error::Invalid(e.to_string()))?;
+        s.execute(
+            "library.import_online",
+            json!({"symbol": symbol, "footprint": footprint, "notices": [NOTICE]}),
+            None,
+        )?;
+        let placed = s
+            .project
+            .library
+            .symbols
+            .iter()
+            .find(|sym| sym.name == "R")
+            .cloned()
+            .ok_or_else(missing)?;
+        let id = s.execute(
+            "part.place",
+            json!({
+                "symbol": placed,
+                "target": "schematic",
+                "position": {"x": 30.0, "y": 30.0}
+            }),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "library.symbol.set_properties",
+            json!({"name": "R", "description": "Updated at source"}),
+            None,
+        )?;
+        let before = s
+            .project
+            .component(id)
+            .ok_or_else(missing)?
+            .library_symbol
+            .as_ref()
+            .map(|l| l.definition.description.clone())
+            .ok_or_else(missing)?;
+        assert_ne!(before, "Updated at source");
+        let refreshed = s.execute("symbol.refresh", json!({"name": "R"}), None)?;
+        assert_eq!(
+            refreshed["result"]["assigned"].as_array().map(Vec::len),
+            Some(1)
+        );
+        let after = s
+            .project
+            .component(id)
+            .ok_or_else(missing)?
+            .library_symbol
+            .as_ref()
+            .map(|l| l.definition.description.clone())
+            .ok_or_else(missing)?;
+        assert_eq!(after, "Updated at source");
         Ok(())
     }
 

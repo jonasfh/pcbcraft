@@ -1,10 +1,23 @@
 # Spanish catalog. Translated from en.json; keep every key and every
 # {placeholder} exactly as English has them and change only the values.
+chooser.empty.import = No hay ningún archivo de este tipo en esta carpeta.
+chooser.title.import = Elegir un archivo para importar
+import.choose = Elegir archivo…
+import.choose.tip = Elige el archivo que quieres traer. Admite {types}.
+import.choose_first = Elige primero un archivo.
+import.pick_after_close = La ventana de importación se cerró antes de que llegara el archivo y no se leyó.
+import.done = Se importó {name}.
+import.drop_hint = También puedes soltar un archivo sobre esta ventana.
+import.file = Archivo
+import.not_text = {name} no es un archivo de texto y no se leyó.
+import.path.tip = El archivo que quieres traer. Admite {types}.
 language.name = Español
 language.direction = ltr
 
 app.name = PCBCraft
 app.brand.tip = Volver a la pantalla de inicio, donde abres o empiezas un diseño.
+settings.settings_tab.choose_drawing = Importar un dibujo…
+settings.settings_tab.choose_drawing.tip = Elige un dibujo para traerlo como gráficos de placa o como borde de la placa.
 shell.presence.with_one = Editando con {name}
 shell.presence.with_many = Editando con {count} más
 shell.presence.and_more = {count} más
@@ -1870,6 +1883,20 @@ library.dock.source.saved_from = Respuesta guardada de {name} del {date}.
 library.dock.source.nothing_stored = No hay respuesta guardada de {name} para "{query}". Conéctate para buscar.
 library.dock.notices_heading = Avisos de fuente y licencia
 library.dock.notices_intro = Estas líneas viajan con este proyecto porque se obtuvieron piezas de bibliotecas abiertas.
+library.dock.online_update.offline = Hace falta conexión para comprobar si las piezas en línea importadas tienen actualizaciones.
+library.dock.online_update.badge = Actualización disponible
+library.dock.online_update.badge.tip = La biblioteca abierta tiene una copia más reciente de este archivo que la registrada en el proyecto.
+library.dock.online_update.action = Actualizar desde la fuente
+library.dock.online_update.action.tip = Obtiene el archivo actual de la biblioteca abierta y reemplaza la copia de la biblioteca del proyecto. Las piezas colocadas no cambian hasta que confirmes una actualización.
+library.dock.online_update.nothing = Esta pieza no tiene ninguna actualización pendiente.
+library.dock.online_update.replaced = Se actualizó {name} en la biblioteca del proyecto. Las piezas colocadas siguen usando la copia anterior.
+library.dock.online_update.refreshed = Se actualizó {name} y se actualizaron las piezas colocadas que pudieron cambiar.
+library.dock.online_update.refresh_title = ¿Actualizar piezas colocadas?
+library.dock.online_update.refresh_body = {name} ya está en el esquema o en la placa. ¿Actualizar esas instancias desde la biblioteca del proyecto ahora?
+library.dock.online_update.refresh_yes = Actualizar piezas colocadas
+library.dock.online_update.refresh_yes.tip = Copia el nuevo símbolo y huella de la biblioteca del proyecto en cada pieza colocada coincidente en un solo paso de deshacer.
+library.dock.online_update.refresh_no = Mantener piezas colocadas
+library.dock.online_update.refresh_no.tip = Deja las instancias del esquema y la placa con la copia que ya llevan.
 library.dock.more_filters.label = …
 library.dock.more_filters = Más filtros
 library.dock.more_filters.tip = Mostrar más filtros: piezas mecánicas, modo sin conexión, obtención opcional de modelo 3D, caché en línea y borrar todos los filtros.
