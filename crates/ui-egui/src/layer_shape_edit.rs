@@ -220,7 +220,7 @@ impl App {
                 let own = self.active_own_shape();
                 self.commit_shape(own, &points, &arcs);
             }
-            Err(_) => self.message = t!("shape.side.crosses"),
+            Err(err) => self.message = crate::cutout_edit::side_move_message(&err),
         }
     }
 

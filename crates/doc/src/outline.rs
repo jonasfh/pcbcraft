@@ -19,6 +19,10 @@ use std::f64::consts::{FRAC_PI_2, PI};
 pub const MIN_ARC_SAGITTA: f64 = 0.001;
 /// Chord error used when the flattened ring is only checked, in millimetres.
 pub const VALIDATION_CHORD_ERROR: f64 = 0.02;
+/// Doc-layer refusal when a move would make the flattened ring cross itself.
+pub const MOVE_SIDE_CROSS: &str = "that would make the shape cross itself";
+/// Doc-layer refusal when an outline move would put a vertex outside the first quadrant.
+pub const MOVE_SIDE_BOUNDS: &str = "vertices must stay in the first quadrant";
 /// Most chords one arc is cut into.
 const MAX_CHORDS: usize = 64;
 
@@ -207,15 +211,22 @@ pub fn arc_after_move(
     ))
 }
 
-fn checked(points: Vec<Point>, mut arcs: Vec<Option<Point>>) -> Result<ShapeEdges, String> {
+fn checked(
+    points: Vec<Point>,
+    mut arcs: Vec<Option<Point>>,
+    first_quadrant: bool,
+) -> Result<ShapeEdges, String> {
     if arcs.iter().all(Option::is_none) {
         arcs.clear();
     }
-    if !points.iter().all(|p| p.valid() && p.x >= 0.0 && p.y >= 0.0) {
-        return Err("that would make the shape cross itself".into());
+    if !points.iter().all(|p| p.valid()) {
+        return Err(MOVE_SIDE_CROSS.into());
+    }
+    if first_quadrant && !points.iter().all(|p| p.x >= 0.0 && p.y >= 0.0) {
+        return Err(MOVE_SIDE_BOUNDS.into());
     }
     if !polygon_is_simple(&flatten_outline(&points, &arcs, VALIDATION_CHORD_ERROR)) {
-        return Err("that would make the shape cross itself".into());
+        return Err(MOVE_SIDE_CROSS.into());
     }
     Ok((points, arcs))
 }
@@ -244,7 +255,32 @@ pub fn move_side(
         }
     }
     arcs[side] = arcs[side].map(|mid| mid.offset(delta));
-    checked(moved, arcs)
+    checked(moved, arcs, true)
+}
+
+/// Like [`move_side`] but for board graphics that may use negative coordinates.
+pub fn move_side_art(
+    points: &[Point],
+    arcs: &[Option<Point>],
+    side: usize,
+    delta: Point,
+) -> Result<ShapeEdges, String> {
+    let n = points.len();
+    if n < 3 || side >= n {
+        return Err("the shape has no side with that number".into());
+    }
+    let mut arcs = arcs.to_vec();
+    arcs.resize(n, None);
+    let mut moved = points.to_vec();
+    moved[side] = moved[side].offset(delta);
+    moved[(side + 1) % n] = moved[(side + 1) % n].offset(delta);
+    for near in [(side + n - 1) % n, (side + 1) % n] {
+        if arcs[near].is_some() {
+            arcs[near] = arc_after_move(points, &moved, &arcs, near);
+        }
+    }
+    arcs[side] = arcs[side].map(|mid| mid.offset(delta));
+    checked(moved, arcs, false)
 }
 
 /// The move that takes side `side` straight outward by `offset` millimetres
@@ -287,7 +323,29 @@ pub fn remove_corner(
     arcs[(corner + n - 1) % n] = None;
     points.remove(corner);
     arcs.remove(corner);
-    checked(points, arcs)
+    checked(points, arcs, true)
+}
+
+/// Like [`remove_corner`] but for board graphics that may use negative coordinates.
+pub fn remove_corner_art(
+    points: &[Point],
+    arcs: &[Option<Point>],
+    corner: usize,
+) -> Result<ShapeEdges, String> {
+    let n = points.len();
+    if corner >= n {
+        return Err("the shape has no corner with that number".into());
+    }
+    if n <= 3 {
+        return Err("a shape needs at least three corners".into());
+    }
+    let mut points = points.to_vec();
+    let mut arcs = arcs.to_vec();
+    arcs.resize(n, None);
+    arcs[(corner + n - 1) % n] = None;
+    points.remove(corner);
+    arcs.remove(corner);
+    checked(points, arcs, false)
 }
 
 /// Cut an arc in two at its through point; returns the two new midpoints and the
@@ -388,10 +446,23 @@ mod tests {
         let out = side_offset(&square(), 1, 3.0).ok_or("no offset")?;
         assert!((out.x - 3.0).abs() < 1e-9 && out.y.abs() < 1e-9, "{out:?}");
         assert!(move_side(&square(), &[], 0, Point::new(0.0, 25.0)).is_err());
-        assert!(
-            move_side(&square(), &[], 0, Point::new(0.0, -1.0)).is_err(),
-            "vertices cannot leave the first quadrant"
+        assert_eq!(
+            move_side(&square(), &[], 0, Point::new(0.0, -1.0)),
+            Err(MOVE_SIDE_BOUNDS.into())
         );
+        Ok(())
+    }
+
+    #[test]
+    fn art_side_move_allows_negative_vertices() -> Result<(), String> {
+        let tri = vec![
+            Point::new(-5.0, 0.0),
+            Point::new(5.0, 0.0),
+            Point::new(0.0, 10.0),
+        ];
+        let (moved, _) = move_side_art(&tri, &[], 0, Point::new(0.0, 1.0))?;
+        assert_eq!(moved[0].y, 1.0);
+        assert_eq!(moved[2].y, 10.0);
         Ok(())
     }
 

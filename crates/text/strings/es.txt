@@ -5413,3 +5413,4 @@ shape.side.offset.tip = Distancia para mover el lado elegido; positivo es hacia 
 shape.side.move = Mover lado
 shape.side.move.tip = Mover el lado elegido según el desplazamiento.
 shape.side.crosses = Así la forma se cruzaría consigo misma.
+shape.side.out_of_bounds = Ese lado no puede pasar del origen del circuito.

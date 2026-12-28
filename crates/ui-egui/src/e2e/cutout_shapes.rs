@@ -163,6 +163,15 @@ fn a_newcomer_moves_a_side_by_dragging_and_with_the_arrows() -> Result<(), Strin
 }
 
 #[test]
+fn a_newcomer_moves_a_side_with_the_typed_offset_in_properties() -> Result<(), String> {
+    let (ctx, mut app) = selected_box()?;
+    click_board(&ctx, &mut app, 30.0, 13.0);
+    type_into(&ctx, &mut app, "spinbutton:Side offset", "3")?;
+    authoring::tests::tap(&ctx, &mut app, "Move side")?;
+    spans(&app, (10.0, 10.0), (33.0, 22.0))
+}
+
+#[test]
 fn a_newcomer_removes_a_corner_from_the_right_click_menu_without_picking_first()
 -> Result<(), String> {
     let (ctx, mut app) = selected_box()?;

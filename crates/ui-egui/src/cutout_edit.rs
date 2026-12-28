@@ -29,11 +29,21 @@ pub(crate) enum CutoutKind {
     Freehand,
 }
 
+/// User-visible text for a failed `move_side` from the doc layer.
+pub(crate) fn side_move_message(err: &str) -> String {
+    match err {
+        pcbcraft_doc::MOVE_SIDE_CROSS => t!("shape.side.crosses"),
+        pcbcraft_doc::MOVE_SIDE_BOUNDS => t!("shape.side.out_of_bounds"),
+        other => other.to_owned(),
+    }
+}
+
 /// User-visible text for a failed `remove_corner` from the doc layer.
 pub(crate) fn corner_remove_message(err: &str) -> String {
     match err {
         "a shape needs at least three corners" => t!("shape.corner.too_few"),
-        "that would make the shape cross itself" => t!("shape.side.crosses"),
+        pcbcraft_doc::MOVE_SIDE_CROSS => t!("shape.side.crosses"),
+        pcbcraft_doc::MOVE_SIDE_BOUNDS => t!("shape.side.out_of_bounds"),
         other => other.to_owned(),
     }
 }
@@ -294,7 +304,12 @@ impl App {
     }
 
     fn move_shape_side(&mut self, shape: &EditedShape, side: usize, delta: Point) {
-        match pcbcraft_doc::move_side(&shape.points, &shape.arcs, side, delta) {
+        let result = if shape.drawn {
+            pcbcraft_doc::move_side_art(&shape.points, &shape.arcs, side, delta)
+        } else {
+            pcbcraft_doc::move_side(&shape.points, &shape.arcs, side, delta)
+        };
+        match result {
             Ok((points, arcs)) => {
                 if !shape.drawn && !self.cutout_path_fits_board(&points, &arcs) {
                     self.message = t!("shape.side.crosses");
@@ -302,7 +317,7 @@ impl App {
                 }
                 self.store_shape(shape, &points, &arcs);
             }
-            Err(_) => self.message = t!("shape.side.crosses"),
+            Err(err) => self.message = side_move_message(&err),
         }
     }
 
@@ -311,7 +326,12 @@ impl App {
     /// selected object.
     pub(crate) fn remove_picked_corner(&mut self) -> bool {
         if let Some((shape, CutoutHandle::Corner(i))) = self.picked_part() {
-            match pcbcraft_doc::remove_corner(&shape.points, &shape.arcs, i) {
+            let removed = if shape.drawn {
+                pcbcraft_doc::remove_corner_art(&shape.points, &shape.arcs, i)
+            } else {
+                pcbcraft_doc::remove_corner(&shape.points, &shape.arcs, i)
+            };
+            match removed {
                 Ok((points, arcs)) => {
                     self.cutout_ui.picked = None;
                     self.store_shape(&shape, &points, &arcs);
@@ -681,6 +701,7 @@ impl App {
                     if ui
                         .button(t!("shape.side.move"))
                         .on_hover_text(t!("shape.side.move.tip"))
+                        .named("Move side")
                         .clicked()
                         && let Some(delta) =
                             pcbcraft_doc::side_offset(&shape.points, side, self.cutout_ui.offset)

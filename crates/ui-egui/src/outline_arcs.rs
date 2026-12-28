@@ -411,6 +411,7 @@ impl App {
                 if ui
                     .button(t!("shape.side.move"))
                     .on_hover_text(t!("shape.side.move.tip"))
+                    .named("Move side")
                     .clicked()
                     && let Some(delta) =
                         pcbcraft_doc::side_offset(&points, seg, self.outline_ui.offset)

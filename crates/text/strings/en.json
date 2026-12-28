@@ -5313,5 +5313,6 @@
   "shape.side.offset.tip": "Distance to move the picked side; positive is outward.",
   "shape.side.move": "Move side",
   "shape.side.move.tip": "Move the picked side by the typed offset.",
-  "shape.side.crosses": "That would make the shape cross itself."
+  "shape.side.crosses": "That would make the shape cross itself.",
+  "shape.side.out_of_bounds": "That side cannot move past the board origin."
 }
