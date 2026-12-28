@@ -103,7 +103,12 @@ pub enum Error {
         "a different {what} named {name} is already in the project library; \
          choose replace to overwrite it or keep_both to add this one under a new name"
     )]
-    ImportNameConflict { what: String, name: String },
+    ImportNameConflict {
+        /// Kind of library item that clashed (for example `footprint` or `symbol`).
+        what: String,
+        /// Name that both imports tried to use.
+        name: String,
+    },
 }
 impl Error {
     /// True when `library.import_online` refused because the name is taken.
