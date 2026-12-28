@@ -1,17 +1,15 @@
 //! `cargo xtask lint` runs conflict-marker and workflow checks, then other subcommands in order.
-//!
 //! # Rules
 //! - Workflow check rejects tabs, duplicate keys, unknown top keys, bad `needs:`, and jobs without `runs-on` or `uses`.
 //! - `--json` ends output with a `[{"step","ok","seconds"}, ...]` array.
 //! - Every step runs even after failure.
-//!
 //! # Dependencies
 //! - xtask/src/main.rs
+//! - xtask/src/ci_contract.rs
 //! - .github/workflows/ci.yml
 //! - .github/workflows/release.yml
 //! - docs/ci.md
 //! - docs/releasing.md
-//!
 //! # Do not
 //! - Add a YAML dependency; the structural reader is enough for workflow files.
 //! - Reimplement a check that already has a subcommand.
