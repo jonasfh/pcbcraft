@@ -279,7 +279,7 @@ fn orphan_recovery_id(dir: &Path) -> Result<String, String> {
         .execute("net.create", json!({"name": "RECOVERY"}), None)
         .map_err(|e| e.to_string())?;
     let mut slot = pcbcraft_engine::recovery::Autosaver::new(dir)?;
-    slot.tick(&mut session, None)?;
+    slot.tick(&session, None)?;
     let id = slot.id().to_owned();
     drop(slot);
     if pcbcraft_engine::recovery::orphans(dir).is_empty() {
