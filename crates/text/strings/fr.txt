@@ -225,6 +225,7 @@ board.footer.keyboard_on_board_line = K affiche un curseur sur la grille. Les fl
 board.footer.keyboard_on_board_heading.tip = Touches de l'onglet Layout quand aucun champ texte n'a le focus.
 board.footer.zoom_pct = {zoom_pct} %
 board.footer.zoom_pct.tip = Le niveau de zoom du dessin. Faites défiler pour le changer.
+board.footer.zoom_level = Niveau de zoom
 board.footer.tool_tool_words = Outil : {tool_words}
 board.footer.tool_tool_words.tip = Ce qu'un clic sur le dessin fait en ce moment. Cliquez ici pour revenir à la sélection, ou appuyez sur Échap.
 board.footer.search = RECHERCHER
