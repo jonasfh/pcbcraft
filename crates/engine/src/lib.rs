@@ -5901,9 +5901,6 @@ struct GraphicPointParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LabelParams {
-    /// Schematic page the new object sits on; read when the edit is recorded.
-    #[serde(default, rename = "sheet")]
-    _sheet: Option<Id>,
     kind: String,
     #[serde(default)]
     net: Option<Id>,
@@ -5914,6 +5911,7 @@ struct LabelParams {
     rotation: f64,
     #[serde(default)]
     style: Option<String>,
+    /// Schematic page the new object sits on; read when the edit is recorded.
     #[serde(default)]
     sheet: Option<Id>,
 }
