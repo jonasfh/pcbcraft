@@ -16,7 +16,9 @@
 //!
 //! # Limits
 //! - Neighbour avoidance uses pad courtyards and measured labels, not library silk or board text.
-//! - Pad checks use a fixed-size spatial grid; neighbour courtyards are still scanned linearly.
+//! - Pad checks use a fixed-size spatial grid; neighbour courtyards and placed labels are scanned linearly per candidate.
+//! - Courtyard obstacles use axis-aligned pad bounds; large footprints or rotation can hide labels on small parts inside them.
+//! - Callers may still paint a selected footprint's reference at its natural anchor when layout hides it.
 use std::collections::HashMap;
 
 use egui::{Align2, Pos2, Rect, Vec2};

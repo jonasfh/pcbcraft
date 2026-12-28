@@ -3138,9 +3138,7 @@ impl App {
             let boxes = footprint_screen_boxes.get(&f.id);
             let (ref_natural, val_natural) =
                 board_part_label_anchors(f, p, boxes, camera, rect, label_gap);
-            let own_body = boxes
-                .map(courtyard_screen_bounds)
-                .unwrap_or(Rect::NOTHING);
+            let own_body = boxes.map(courtyard_screen_bounds).unwrap_or(Rect::NOTHING);
             label_work.push(board_labels::PartLabelDraft {
                 footprint_id: f.id,
                 mount_side: self.mount_layer(f),
@@ -3346,7 +3344,15 @@ impl App {
                 && let Some(c) = p.component(f.component)
                 && let Some(plan) = label_plan.get(&f.id)
             {
-                if let Some(reference) = plan.reference {
+                let reference = plan.reference.or((self.selected == Some(f.id)).then(|| {
+                    let (ref_natural, _) =
+                        board_part_label_anchors(f, p, boxes.as_ref(), camera, rect, label_gap);
+                    board_labels::LabelSlot {
+                        at: ref_natural,
+                        align: Align2::CENTER_BOTTOM,
+                    }
+                }));
+                if let Some(reference) = reference {
                     painter.text(
                         reference.at,
                         reference.align,

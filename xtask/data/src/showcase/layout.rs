@@ -1,6 +1,7 @@
 //! Showcase part placement by block, plus a reference and value label audit.
 //! The audit flags overlap with another label, a part or the board edge without opening the app.
 //! Gaps and font sizes match the fitted-board canvas scale; courtyard margins follow pad outlines.
+//! Part-to-part overlap uses library drawing bounds; label-to-part checks use the pad courtyard union.
 //! Runtime nudging and hidden values are not modelled here; see `board_labels.rs` and its e2e stories.
 //!
 //! # Rules
@@ -179,14 +180,16 @@ pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
     let ref_char_mm = BOARD_REFERENCE_MM * 0.62;
     let val_char_mm = BOARD_VALUE_MM * 0.62;
     let p = project;
-    let mut bodies: Vec<(String, Rect)> = Vec::new();
+    let mut placement_bodies: Vec<(String, Rect)> = Vec::new();
+    let mut courtyard_bodies: Vec<(String, Rect)> = Vec::new();
     let mut labels: Vec<(String, Rect)> = Vec::new();
     for f in &p.board.footprints {
         let Some(c) = p.component(f.component) else {
             continue;
         };
         let courtyard = footprint_courtyard_mm(f, p);
-        bodies.push((c.reference.clone(), courtyard));
+        placement_bodies.push((c.reference.clone(), drawing_outline_mm(f, p)));
+        courtyard_bodies.push((c.reference.clone(), courtyard));
         let cx = (courtyard.0 + courtyard.2) / 2.0;
         let rw = c.reference.chars().count() as f64 * ref_char_mm;
         let vw = c.value.chars().count() as f64 * val_char_mm;
@@ -220,14 +223,14 @@ pub fn audit(project: &pcbcraft_doc::Project) -> Vec<String> {
             }
         }
         let owner = na.split(' ').next().unwrap_or("");
-        for (nb, b) in &bodies {
+        for (nb, b) in &courtyard_bodies {
             if nb != owner && overlap(*a, *b) {
                 out.push(format!("{na} covers part {nb}"));
             }
         }
     }
-    for (i, (na, a)) in bodies.iter().enumerate() {
-        for (nb, b) in bodies.iter().skip(i + 1) {
+    for (i, (na, a)) in placement_bodies.iter().enumerate() {
+        for (nb, b) in placement_bodies.iter().skip(i + 1) {
             if overlap(*a, *b) {
                 out.push(format!("part {na} overlaps part {nb}"));
             }
