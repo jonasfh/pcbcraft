@@ -4548,20 +4548,6 @@ impl App {
             if Self::menubar_row(
                 ui,
                 muted,
-                &t!("menu.file.compare"),
-                "",
-                &t!("menu.file.compare.tip"),
-                true,
-                "",
-            )
-            .clicked()
-            {
-                self.compare_open = true;
-                ui.close();
-            }
-            if Self::menubar_row(
-                ui,
-                muted,
                 &t!("menu.file.save_as"),
                 "",
                 &t!("menu.file.save_as.tip"),
