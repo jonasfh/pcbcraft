@@ -3364,15 +3364,7 @@ impl App {
                 && let Some(c) = p.component(f.component)
                 && let Some(plan) = label_plan.get(&f.id)
             {
-                let reference = plan.reference.or((self.selected == Some(f.id)).then(|| {
-                    let (ref_natural, _) =
-                        board_part_label_anchors(f, p, boxes.as_ref(), camera, rect, label_gap);
-                    board_labels::LabelSlot {
-                        at: ref_natural,
-                        align: Align2::CENTER_BOTTOM,
-                    }
-                }));
-                if let Some(reference) = reference {
+                if let Some(reference) = plan.reference {
                     painter.text(
                         reference.at,
                         reference.align,
@@ -3396,6 +3388,33 @@ impl App {
             {
                 self.paint_selection_box(painter, courtyard);
             }
+        }
+        if let Some(selected_id) = self.selected
+            && let Some(f) = p
+                .board
+                .footprints
+                .iter()
+                .find(|footprint| footprint.id == selected_id)
+            && self.part_shown(f)
+            && self.part_labels_shown(f)
+            && let Some(c) = p.component(f.component)
+            && let Some(plan) = label_plan.get(&f.id)
+            && plan.reference.is_none()
+        {
+            let on_bottom = f.board_side() != Layer::Front;
+            let mount = crate::stack_view::mount_copper(copper_count, f.board_side());
+            let silk_fade = stack.silk_alpha(on_bottom) * self.silk_view_alpha(on_bottom);
+            let lit = self.lit_alpha(self.mount_layer(f));
+            let boxes = Self::footprint_boxes(f, rect, camera);
+            let (ref_natural, _) =
+                board_part_label_anchors(f, p, boxes.as_ref(), camera, rect, label_gap);
+            painter.text(
+                ref_natural,
+                Align2::CENTER_BOTTOM,
+                &c.reference,
+                role_font(TextRole::BoardReference, camera.zoom),
+                art.text.linear_multiply(silk_fade * lit),
+            );
         }
         for t in p.board.texts.iter().filter(|t| {
             sub_on(t.layer, crate::layer_visibility::SubLayer::Text)
