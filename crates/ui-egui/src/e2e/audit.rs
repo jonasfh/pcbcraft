@@ -587,27 +587,17 @@ fn story_run_records_touched_ids() -> Result<(), String> {
 
 #[test]
 fn footer_zoom_readout_has_a_stable_name_on_board_tabs() -> Result<(), String> {
-    let ctx = egui::Context::default();
-    ctx.enable_accesskit();
+    let ctx = walk_ctx();
     const ZOOM_ID: &str = "button:Zoom level";
-    for tab in [Tab::Pcb, Tab::Schematic] {
+    for (tab, page) in [(Tab::Pcb, "pcb"), (Tab::Schematic, "schematic")] {
         let mut app = sample_app(None);
         app.tab = tab;
-        app.minimap.click_open = true;
-        TALL_SCREEN.with(|tall| tall.set(true));
-        settle(&ctx, &mut app);
-        TALL_SCREEN.with(|tall| tall.set(false));
-        let named = controls(&ctx, &app)
+        let named = listed_walk_controls(&ctx, &mut app, page)
             .into_iter()
-            .any(|c| c.id.as_deref() == Some(ZOOM_ID));
-        let page = if matches!(tab, Tab::Pcb) {
-            "layout"
-        } else {
-            "schematic"
-        };
+            .any(|c| c.enabled && c.id.as_deref() == Some(ZOOM_ID));
         assert!(
             named,
-            "the status bar zoom readout should be {ZOOM_ID} on {page}"
+            "the status bar zoom readout should be {ZOOM_ID} on the {page} walk page"
         );
     }
     Ok(())
