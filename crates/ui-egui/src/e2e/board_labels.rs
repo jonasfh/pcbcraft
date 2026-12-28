@@ -606,16 +606,16 @@ fn reference_not_obscured_by_later_shapes(
     let mut label_rect = None;
     let mut after = false;
     for clipped in &output.shapes {
-        if let egui::Shape::Text(text) = &clipped.shape {
-            if text.galley.text() == reference {
-                let rect = text_screen_rect(text);
-                if !canvas.intersects(rect) {
-                    continue;
-                }
-                label_rect = Some(rect);
-                after = true;
+        if let egui::Shape::Text(text) = &clipped.shape
+            && text.galley.text() == reference
+        {
+            let rect = text_screen_rect(text);
+            if !canvas.intersects(rect) {
                 continue;
             }
+            label_rect = Some(rect);
+            after = true;
+            continue;
         }
         if after {
             let bounds = clipped.shape.visual_bounding_rect();
