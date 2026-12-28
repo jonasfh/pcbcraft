@@ -239,6 +239,7 @@ pub(crate) fn scrolled_to_at(
     }
     Ok(false)
 }
+
 pub(crate) fn self_names(app: &App) -> Vec<String> {
     app.project
         .board
