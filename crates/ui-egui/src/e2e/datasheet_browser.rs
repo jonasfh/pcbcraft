@@ -4,7 +4,7 @@ use super::super::browser::{
     clear_test_page_store, load_by_digest, load_by_url, store_pdf, use_test_page_store,
 };
 use super::super::*;
-use super::support::{frame, waits_for_text};
+use super::support::{WORKER_ANSWER_LIMIT, frame, waits_for_text};
 use super::workbench::centre_of;
 use eframe::Storage as _;
 use pcbcraft_datasheet::{browser_cache::CACHE_CAP_BYTES, fixture_pdf, gate};
@@ -63,13 +63,16 @@ fn output_paints_datasheet_page(ctx: &egui::Context, output: &egui::FullOutput) 
 }
 
 fn waits_for_page_texture(ctx: &egui::Context, app: &mut App) -> Result<bool, String> {
-    for _ in 0..120 {
+    let started = pcbcraft_clock::instant_now();
+    loop {
         let out = frame(ctx, app, vec![], egui::Modifiers::NONE);
         if output_paints_datasheet_page(ctx, &out) {
             return Ok(true);
         }
+        if started.elapsed() > WORKER_ANSWER_LIMIT {
+            return Ok(false);
+        }
     }
-    Ok(false)
 }
 
 /// A dropped PDF as egui hands it to the app in a story frame.
@@ -212,6 +215,29 @@ fn a_blocked_fetch_shows_a_message_with_the_link() -> Result<(), String> {
 }
 
 #[test]
+fn a_blocked_fetch_with_a_spaced_url_still_shows_the_link() -> Result<(), String> {
+    let (ctx, mut app) = browser_app();
+    use_test_page_store(BTreeMap::new());
+    let url = "https://example.com/my part.pdf";
+    app.open_datasheet(&ctx, url.to_owned());
+    assert_eq!(
+        app.datasheet.link_out_url(),
+        Some(url),
+        "whitespace in the URL should still show link-out"
+    );
+    assert!(
+        waits_for_text(&ctx, &mut app, "cannot be read here")?,
+        "the library reader should paint the link-out message for a spaced URL"
+    );
+    assert!(
+        load_by_url(url)?.is_none(),
+        "a spaced URL must not be cached until a PDF is attached with a gated address"
+    );
+    clear_test_page_store();
+    Ok(())
+}
+
+#[test]
 fn a_pdf_dropped_after_leaving_the_reader_is_not_attached() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());
@@ -337,12 +363,11 @@ fn an_oversize_attach_still_opens_in_the_library_reader() -> Result<(), String> 
 }
 
 #[test]
-fn a_drop_over_the_pdf_byte_limit_is_not_opened() -> Result<(), String> {
+fn a_drop_over_the_pdf_byte_limit_is_refused_on_attach() -> Result<(), String> {
     let (ctx, mut app) = browser_app();
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/maker.pdf";
-    let mut bytes = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n".to_vec();
-    bytes.resize(gate::MAX_PDF_BYTES + 1, 0);
+    let bytes = fixture_pdf::padded_one_page(gate::MAX_PDF_BYTES + 1);
     app.open_datasheet(&ctx, url.to_owned());
     app.webfs_open_bytes("huge.pdf", &bytes, &ctx);
     assert!(
@@ -352,6 +377,30 @@ fn a_drop_over_the_pdf_byte_limit_is_not_opened() -> Result<(), String> {
     assert!(
         !app.datasheet.has_document(),
         "a PDF over the byte limit should not open in the library reader"
+    );
+    assert!(
+        app.message.contains("too large"),
+        "attach should report the size limit, got: {}",
+        app.message
+    );
+    clear_test_page_store();
+    Ok(())
+}
+
+#[test]
+fn a_drop_over_the_pdf_byte_limit_is_refused_in_the_reader_pane() -> Result<(), String> {
+    let (ctx, mut app) = browser_app();
+    use_test_page_store(BTreeMap::new());
+    let bytes = fixture_pdf::padded_one_page(gate::MAX_PDF_BYTES + 1);
+    drop_pdf_on_app(&ctx, &mut app, bytes);
+    assert!(
+        !app.datasheet_pane.has_document(),
+        "a PDF over the byte limit should not open in the floating reader pane"
+    );
+    assert!(
+        app.message.contains("too large"),
+        "the pane path should report the size limit, got: {}",
+        app.message
     );
     clear_test_page_store();
     Ok(())

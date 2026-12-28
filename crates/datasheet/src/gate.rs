@@ -20,6 +20,13 @@ pub fn is_pdf(bytes: &[u8]) -> bool {
     bytes.len() >= 5 && &bytes[..5] == b"%PDF-"
 }
 
+/// True when `raw` looks like an http or https URL (no length or whitespace rules).
+pub fn is_http_scheme(raw: &str) -> bool {
+    let url = raw.trim();
+    let lower = url.to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
 /// Accept only plain http(s) links with no embedded whitespace.
 pub fn http_url(raw: Option<&str>) -> Option<String> {
     let url = raw?.trim();
@@ -60,6 +67,7 @@ mod tests {
 
     #[test]
     fn http_urls_must_be_plain_web_links() {
+        assert!(is_http_scheme("https://a b/c.pdf"));
         assert_eq!(
             http_url(Some(" https://example.com/a.pdf ")).as_deref(),
             Some("https://example.com/a.pdf")

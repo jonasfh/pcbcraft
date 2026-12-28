@@ -216,6 +216,10 @@ impl App {
                 }
                 return;
             }
+            if let Err(reason) = gate::validate_pdf_bytes(bytes) {
+                self.message = t!("webfs.open_failed", name = name, reason = reason);
+                return;
+            }
             let failure = self
                 .datasheet_pane
                 .open_bytes(name.to_owned(), bytes.to_vec(), ctx);

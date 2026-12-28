@@ -204,7 +204,7 @@ impl State {
             }
             return;
         }
-        let is_remote = gate::http_url(Some(source.as_str())).is_some();
+        let is_remote = gate::is_http_scheme(&source);
         if is_remote {
             self.open = true;
             self.status.clear();
