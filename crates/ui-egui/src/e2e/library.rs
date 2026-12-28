@@ -2003,16 +2003,19 @@ fn import_open_library_card(
         vec![egui::Event::PointerMoved(pos)],
         egui::Modifiers::NONE,
     );
-    frame(
-        ctx,
-        app,
-        vec![egui::Event::PointerMoved(pos)],
-        egui::Modifiers::NONE,
-    );
+    for _ in 0..4 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(pos)],
+            egui::Modifiers::NONE,
+        );
+    }
     let import = super::support::control_center_holding_pointer(
         ctx,
         app,
         "button:Import",
+        pos,
         0.0,
         super::support::PROPERTIES_LEFT,
     )?;
@@ -2034,9 +2037,11 @@ fn search_open_library(ctx: &egui::Context, app: &mut App, query: &str) -> Resul
 fn a_newcomer_finds_a_resistor_online_and_places_it_on_the_layout() -> Result<(), String> {
     let (shared, mut app, ctx) = open_online_library("layout-resistor")?;
     let none = egui::Modifiers::NONE;
-    search_open_library(&ctx, &mut app, "resistor")?;
     app.change_tab(Tab::Pcb);
     app.region().left_tab = "library".to_owned();
+    // Layout uses the Footprints scope by default; Both keeps the R_Small symbol card visible.
+    app.dock.view = library_dock::ViewKind::Both;
+    search_open_library(&ctx, &mut app, "resistor")?;
     frame(&ctx, &mut app, vec![], none);
     assert!(
         waits_for_text(&ctx, &mut app, "R_Small")?,
