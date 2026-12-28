@@ -1,8 +1,8 @@
 //! Browser datasheet reader: drop, link-out and page storage cache.
 
 use super::super::browser::{
-    clear_test_page_store, load_by_digest, load_by_url, store_pdf,
-    test_datasheet_cache_blob_keys, test_datasheet_cache_keys, use_test_page_store,
+    clear_test_page_store, load_by_digest, load_by_url, store_pdf, test_datasheet_cache_blob_keys,
+    test_datasheet_cache_keys, use_test_page_store,
 };
 use super::super::library_workspace::Page;
 use super::super::*;
@@ -35,6 +35,30 @@ impl eframe::Storage for MemoryStorage {
         self.0.get(key).cloned()
     }
     fn set_string(&mut self, key: &str, value: String) {
+        self.0.insert(key.to_owned(), value);
+    }
+    fn remove_string(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+    fn flush(&mut self) {}
+}
+
+/// Refuse recovery writes while datasheet blob keys remain (simulates a tight page quota).
+struct RecoveryFailsWhileDatasheetBlobsStorage(BTreeMap<String, String>);
+
+impl eframe::Storage for RecoveryFailsWhileDatasheetBlobsStorage {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.0.get(key).cloned()
+    }
+    fn set_string(&mut self, key: &str, value: String) {
+        if key == "recovery" {
+            let refuse = map_page_store_err(test_datasheet_cache_blob_keys())
+                .map(|keys| !keys.is_empty())
+                .unwrap_or(false);
+            if refuse {
+                return;
+            }
+        }
         self.0.insert(key.to_owned(), value);
     }
     fn remove_string(&mut self, key: &str) {
@@ -581,7 +605,7 @@ fn a_newcomer_does_not_see_clear_saved_copy_after_save_evicts_the_cache() -> Res
             .session
             .lock()
             .map_err(|_| "the session lock should open".to_string())?;
-        session.project.library.notices.push("x".repeat(3_100_000));
+        session.project.library.notices.push("x".repeat(4_300_000));
     }
     let mut storage = MemoryStorage::default();
     eframe::App::save(&mut app, &mut storage);
@@ -593,6 +617,28 @@ fn a_newcomer_does_not_see_clear_saved_copy_after_save_evicts_the_cache() -> Res
         !label_visible(&ctx, &mut app, &t!("library.datasheet_reader.forget_cache"))?,
         "clear saved copy should hide when save evicted the cache but the PDF is still open"
     );
+    clear_test_page_store();
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_save_clears_the_datasheet_cache_when_recovery_write_fails() -> Result<(), String> {
+    use_test_page_store(BTreeMap::new());
+    let url = "https://example.com/part.pdf";
+    map_cache_err(store_pdf(fixture_pdf::padded_one_page(4096), Some(url), 0))?;
+    map_cache_err(load_by_url(url))?.ok_or("the cache should hold the PDF before save")?;
+    let (ctx, mut app) = browser_app();
+    let mut storage = RecoveryFailsWhileDatasheetBlobsStorage(BTreeMap::new());
+    eframe::App::save(&mut app, &mut storage);
+    assert!(
+        storage.get_string("recovery").is_some(),
+        "browser save should clear the datasheet cache and retry when recovery did not stick"
+    );
+    assert!(
+        map_cache_err(load_by_url(url))?.is_none(),
+        "retry should clear cached PDFs so recovery can be stored"
+    );
+    let _ = ctx;
     clear_test_page_store();
     Ok(())
 }

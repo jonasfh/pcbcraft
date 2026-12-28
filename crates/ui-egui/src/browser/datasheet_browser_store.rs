@@ -218,6 +218,18 @@ pub(crate) fn yield_storage_for_recovery(recovery_chars: usize) -> Result<(), Br
     browser_cache::yield_for_recovery(&mut store, recovery_chars)
 }
 
+/// Remove every datasheet cache row and blob from page storage.
+pub(crate) fn clear_datasheet_cache() -> Result<(), BrowserCacheError> {
+    let mut store = ActiveStore;
+    browser_cache::clear_all(&mut store)
+}
+
+/// True when the index lists a URL and the blob key is still present.
+pub(crate) fn url_cache_entry_present(url: &str) -> Result<bool, BrowserCacheError> {
+    let store = ActiveStore;
+    browser_cache::url_cache_entry_present(&store, url)
+}
+
 /// Turn a datasheet cache error into text for the status line.
 pub(crate) fn browser_cache_message(err: &BrowserCacheError) -> String {
     use crate::t;

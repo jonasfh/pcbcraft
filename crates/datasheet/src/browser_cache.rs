@@ -55,6 +55,14 @@ fn read_index(store: &mut dyn StringStore) -> Result<Vec<CacheRecord>, BrowserCa
     Ok(doc.records)
 }
 
+fn peek_index(store: &dyn StringStore) -> Result<Vec<CacheRecord>, BrowserCacheError> {
+    let Some(text) = store.get(INDEX_KEY).map_err(BrowserCacheError::Store)? else {
+        return Ok(Vec::new());
+    };
+    let doc: IndexDoc = serde_json::from_str(&text).map_err(|_| BrowserCacheError::EncodeIndex)?;
+    Ok(doc.records)
+}
+
 fn write_index(
     store: &mut dyn StringStore,
     records: &[CacheRecord],
@@ -416,6 +424,29 @@ pub fn remove_by_url(store: &mut dyn StringStore, raw_url: &str) -> Result<(), B
         let _ = remove_blob_if_orphaned(store, &index, &digest);
     }
     Ok(())
+}
+
+/// True when the index lists a URL and the blob key is still present.
+///
+/// Does not decode PDF bytes or update LRU timestamps (safe to call every frame).
+pub fn url_cache_entry_present(
+    store: &dyn StringStore,
+    raw_url: &str,
+) -> Result<bool, BrowserCacheError> {
+    let Some(url) = gate::http_url(Some(raw_url)) else {
+        return Ok(false);
+    };
+    let records = peek_index(store).unwrap_or_default();
+    let Some(record) = records
+        .iter()
+        .find(|r| r.source_url.as_deref() == Some(url.as_str()))
+    else {
+        return Ok(false);
+    };
+    Ok(store
+        .get(&bytes_key(&record.sha256))
+        .map_err(BrowserCacheError::Store)?
+        .is_some())
 }
 
 /// Read cached bytes for a web address when the index lists them.
@@ -956,6 +987,28 @@ mod tests {
         let loaded = load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?
             .ok_or("cached bytes should be present")?;
         assert_eq!(loaded, bytes);
+        Ok(())
+    }
+
+    #[test]
+    fn url_cache_entry_present_lists_a_url_without_decoding_bytes() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        let url = "https://example.com/part.pdf";
+        assert!(
+            !url_cache_entry_present(&store, url)?,
+            "an empty store should not list a URL"
+        );
+        store_pdf(
+            &mut store,
+            sample_pdf(),
+            Some(url.to_owned()),
+            "2026-01-01T00:00:00Z",
+            0,
+        )?;
+        assert!(
+            url_cache_entry_present(&store, url)?,
+            "a stored URL should be listed when its blob key exists"
+        );
         Ok(())
     }
 

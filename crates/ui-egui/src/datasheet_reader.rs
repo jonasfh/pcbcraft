@@ -155,9 +155,9 @@ impl State {
         {
             return false;
         }
-        match crate::browser::load_by_url(&self.source) {
-            Ok(Some(_)) => true,
-            Ok(None) | Err(_) => {
+        match crate::browser::url_cache_entry_present(&self.source) {
+            Ok(true) => true,
+            Ok(false) | Err(_) => {
                 self.saved_in_page_storage = false;
                 false
             }

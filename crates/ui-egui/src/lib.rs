@@ -9060,9 +9060,16 @@ impl eframe::App for App {
 /// # Dependencies
 /// - apps/pcbcraft-web/src/main.rs (`opening_session` reads the key back)
 pub(crate) fn store_recovery(storage: &mut dyn eframe::Storage, project: &pcbcraft_doc::Project) {
-    if let Ok(text) = serde_json::to_string(project)
-        && text.len() <= pcbcraft_io_limit()
-    {
+    let Ok(text) = serde_json::to_string(project) else {
+        return;
+    };
+    if text.len() > pcbcraft_io_limit() {
+        return;
+    }
+    let _ = crate::browser::yield_storage_for_recovery(text.len());
+    storage.set_string("recovery", text.clone());
+    if storage.get_string("recovery").as_deref() != Some(text.as_str()) {
+        let _ = crate::browser::clear_datasheet_cache();
         let _ = crate::browser::yield_storage_for_recovery(text.len());
         storage.set_string("recovery", text);
     }

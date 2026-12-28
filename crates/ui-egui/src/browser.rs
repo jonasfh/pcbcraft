@@ -38,7 +38,8 @@ pub(crate) fn start_message() -> String {
 
 mod datasheet_browser_store;
 pub(crate) use datasheet_browser_store::{
-    browser_cache_message, load_by_url, remove_by_url, store_pdf, yield_storage_for_recovery,
+    browser_cache_message, clear_datasheet_cache, load_by_url, remove_by_url, store_pdf,
+    url_cache_entry_present, yield_storage_for_recovery,
 };
 #[cfg(test)]
 pub(crate) use datasheet_browser_store::{
