@@ -1,4 +1,4 @@
-//! Grid-step keyboard cursor on the board tab: move, click, route and nudge parts.
+//! Grid-step keyboard cursor on the board tab: move, click and route.
 //!
 //! # Rules
 //! - Enter calls `canvas_click` at the cursor so route tools reuse the pointer path.
@@ -22,7 +22,7 @@ use pcbcraft_doc::Layer;
 const GRID: f64 = 0.5;
 
 impl App {
-    /// Handle board-only keys for the keyboard cursor and footprint nudge.
+    /// Handle board-only keys for the keyboard cursor.
     pub(super) fn keyboard_cursor_input(&mut self, ctx: &egui::Context) {
         if !matches!(self.tab, Tab::Pcb) {
             return;

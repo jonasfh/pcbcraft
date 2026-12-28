@@ -10,6 +10,8 @@ use pcbcraft_geom::Point;
 
 const DX: f64 = 6.0;
 const DY: f64 = 4.0;
+/// Snapped drags should land within one board grid step of the pointer delta.
+const DRAG_GRID: f64 = 0.5;
 
 fn pt(x: f64, y: f64) -> Point {
     Point::new(x, y)
@@ -88,7 +90,7 @@ fn dragged(
     let now = anchor(&app.project).ok_or("the item should remain")?;
     let want = pt(was.x + DX, was.y + DY);
     assert!(
-        now.distance(want) < 0.8,
+        now.distance(want) < DRAG_GRID,
         "moved from {was:?} to {now:?}, wanted {want:?}: {}",
         app.message
     );
@@ -236,7 +238,7 @@ fn a_newcomer_drags_a_dimension_and_all_of_it_moves() -> Result<(), String> {
     move_by(&ctx, &mut app, grab);
     for (old, new) in was.iter().zip(&app.project.graphics) {
         assert!(
-            new.points[0].distance(pt(old.points[0].x + DX, old.points[0].y + DY)) < 0.8,
+            new.points[0].distance(pt(old.points[0].x + DX, old.points[0].y + DY)) < DRAG_GRID,
             "every piece moves: {old:?} {new:?}: {}",
             app.message
         );
@@ -456,7 +458,13 @@ fn a_newcomer_nudges_a_footprint_and_a_hole_with_one_arrow_key() -> Result<(), S
         frame(&ctx, &mut app, vec![], Modifiers::NONE);
     }
     app.finish_board_check();
-    let fp_id: Id = 10;
+    let fp_id = app
+        .project
+        .board
+        .footprints
+        .first()
+        .map(|f| f.id)
+        .ok_or("the sample should include a part")?;
     let was_fp = app
         .project
         .footprint(fp_id)
@@ -502,8 +510,7 @@ fn a_newcomer_nudges_a_footprint_and_a_hole_with_one_arrow_key() -> Result<(), S
         "one undo puts the footprint back"
     );
     assert_eq!(
-        app
-            .project
+        app.project
             .board
             .holes
             .iter()
@@ -556,7 +563,7 @@ fn a_newcomer_drags_a_port_and_its_wire_follows() -> Result<(), String> {
         .ok_or("the port should remain")?;
     let want = pt(was_port.x + DX, was_port.y + DY);
     assert!(
-        port_now.distance(want) < 0.8,
+        port_now.distance(want) < DRAG_GRID,
         "the port should move with the drag: {:?} -> {:?}",
         was_port,
         port_now
@@ -606,12 +613,12 @@ fn a_newcomer_moves_two_shapes_and_is_told_why_the_locked_one_stayed() -> Result
     let locked_center = app.project.board.cutouts[0].center();
     let free_center = app.project.board.cutouts[1].center();
     assert!(
-        free_center.distance(pt(27.0, 15.0)) < 0.8,
+        free_center.distance(pt(27.0, 15.0)) < DRAG_GRID,
         "the unlocked cut-out should move: {:?}",
         free_center
     );
     assert!(
-        locked_center.distance(pt(14.0, 15.0)) < 0.8,
+        locked_center.distance(pt(14.0, 15.0)) < DRAG_GRID,
         "the locked cut-out stays put"
     );
     assert!(
@@ -714,7 +721,7 @@ fn a_newcomer_drags_a_junction() -> Result<(), String> {
         .ok_or("the junction should remain")?;
     let want = pt(was.x + DX, was.y + DY);
     assert!(
-        now.distance(want) < 0.8,
+        now.distance(want) < DRAG_GRID,
         "moved from {was:?} to {now:?}, wanted {want:?}: {}",
         app.message
     );

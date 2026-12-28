@@ -51,12 +51,12 @@ struct Move {
 }
 
 impl Project {
-    /// Record the page of every drawn wire and label that has none yet, from
-    /// where it shows now.
+    /// Record the page of every drawn wire and label from where it shows now.
     ///
     /// # Rules
-    /// - Does nothing in a design with only the first page.
-    /// - A recorded page is kept; entries of deleted objects are dropped.
+    /// - Clears the map when there are no sheets.
+    /// - Otherwise rebuilds an entry for every drawn wire and label.
+    /// - Entries for deleted objects drop out on the next call.
     pub fn record_schematic_pages(&mut self) {
         if self.sheets.is_empty() {
             self.schematic_pages.clear();
