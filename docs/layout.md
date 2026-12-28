@@ -109,7 +109,7 @@ Tracks and vias joined to a pad follow it when its part is moved, dragged, nudge
 
 Mounting holes, cut-outs, assembly marks, net ties, datums, text, drawn shapes and dimensions are dragged the same way as parts, and each drag is one undo step. A copper pour or a keepout covers an area, so click it first and then drag; a drag on one that is not picked draws a selection box. A part that is a single pad moves once it is selected. A locked item stays and the status line says why.
 
-Where items cover each other, click the same spot again to step to the next one down, or hold Alt and click. The right-click menu lists everything under that spot in "Select what is here". Shift+F10 opens the menu without a mouse, at the pointer or on the selected item, and the arrow keys and Enter pick from it. Covered tracks are also listed under their net in the Layers tree.
+Where items cover each other, click the same spot again to step to the next one down, or hold Alt and click. The right-click menu lists everything under that spot in "Select what is here". Shift+F10 opens the menu without a mouse, at the pointer when it is on the canvas, or else at the centre of the selected item; only items under that point appear in the list. The arrow keys and Enter pick from it. Covered tracks are also listed under their net in the Layers tree.
 
 - Only the run that reaches a moved pad is laid again, with 45 degree bends and around other nets. Copper between parts that moved the same way keeps its shape.
 - A via inside a pad moves with the pad. A surface pad that changes side gets a via in the pad.

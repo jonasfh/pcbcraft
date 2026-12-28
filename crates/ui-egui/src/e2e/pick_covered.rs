@@ -124,13 +124,6 @@ fn a_newcomer_picks_the_covered_track_with_the_keyboard_alone() -> Result<(), St
     let (mut app, ctx) = sample(Tab::Pcb);
     let (spot, part, track) = covered(&mut app, &ctx)?;
     app.select(Some(part));
-    let at = screen_of(&app, spot);
-    frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::PointerMoved(at)],
-        Modifiers::NONE,
-    );
     frame(
         &ctx,
         &mut app,
@@ -168,6 +161,42 @@ fn a_newcomer_picks_the_covered_track_with_the_keyboard_alone() -> Result<(), St
     }
     key(&ctx, &mut app, egui::Key::Enter);
     assert_eq!(app.selected, Some(track), "{}", app.message);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_opens_the_covered_list_with_shift_f10_on_the_selection_alone() -> Result<(), String> {
+    let (mut app, ctx) = sample(Tab::Pcb);
+    let (spot, part, track) = covered(&mut app, &ctx)?;
+    app.select(Some(track));
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::F10,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::SHIFT,
+        }],
+        Modifiers::SHIFT,
+    );
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    }
+    assert!(app.canvas_menu.is_some(), "Shift+F10 opens the canvas menu");
+    assert!(
+        app.items_under(spot, app.pcb.zoom).contains(&track),
+        "the track sits under the selection centre in this fixture"
+    );
+    assert!(
+        app.items_under(spot, app.pcb.zoom).contains(&part),
+        "the part on top is in the stack at the selection centre"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Select what is here")?,
+        "the covered-item list is visible"
+    );
     Ok(())
 }
 
@@ -277,26 +306,25 @@ fn a_newcomer_finds_a_covered_track_listed_under_its_net_in_the_layers_tree() ->
         .find(|t| t.id == track)
         .ok_or("the track")?
         .net;
-    app.select(None);
-    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    let at = screen_of(&app, spot);
+    click(&ctx, &mut app, at, Modifiers::NONE);
     assert_eq!(
-        app.pick_object(spot, app.pcb.zoom),
+        app.selected,
         Some(part),
-        "the part still covers the track before anything is selected from the canvas"
+        "the part on top is picked first on the canvas"
     );
     app.tree.query = "UNDER".into();
     frame(&ctx, &mut app, vec![], Modifiers::NONE);
     assert!(
         paints_text(&ctx, &mut app, "UNDER")?,
-        "the net stays visible in the tree while the part covers the track"
+        "the net stays visible in the tree while the part covers the track on the canvas"
     );
     assert!(
         paints_text(&ctx, &mut app, "Track 0.30 mm")?,
-        "the covered track stays listed under its net"
+        "the covered track stays listed under its net while the part stays selected"
     );
     app.tree.query.clear();
     frame(&ctx, &mut app, vec![], Modifiers::NONE);
-    let at = screen_of(&app, spot);
     click(&ctx, &mut app, at, Modifiers::NONE);
     click(&ctx, &mut app, at, Modifiers::NONE);
     assert_eq!(app.selected, Some(track), "{}", app.message);
