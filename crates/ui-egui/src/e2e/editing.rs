@@ -373,7 +373,10 @@ fn a_newcomer_finds_editing_shortcuts_in_the_keyboard_list() -> Result<(), Strin
         ("Ctrl+V", "Paste the copied objects, ready to move"),
         ("Ctrl+A", "Select every object that is not locked or hidden"),
         ("Shift+click", "Add an object to the selection"),
-        ("Ctrl+click", "Add an object to the selection or take it out"),
+        (
+            "Ctrl+click",
+            "Add an object to the selection or take it out",
+        ),
         (
             "Drag on empty canvas",
             "Draw a box and select what it touches",
