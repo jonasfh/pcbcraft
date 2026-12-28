@@ -2,6 +2,7 @@
 
 use crate::Tab;
 use egui::Key;
+use pcbcraft_text::t;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -41,6 +42,10 @@ pub enum KeyAction {
     ToggleAssistant,
     MinimapPeek,
     RulesAndChecks,
+    NudgeLeft,
+    NudgeRight,
+    NudgeUp,
+    NudgeDown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -555,12 +560,95 @@ const SPECS: &[ActionSpec] = &[
             alt: false,
         }),
     },
+    ActionSpec {
+        action: KeyAction::NudgeLeft,
+        label: "Nudge the selection left",
+        tooltip: "Move every selected object one grid step to the left.",
+        context: ShortcutContext::Anywhere,
+        rebindable: true,
+        default_chord: Some(KeyChord {
+            key: Key::ArrowLeft,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        }),
+    },
+    ActionSpec {
+        action: KeyAction::NudgeRight,
+        label: "Nudge the selection right",
+        tooltip: "Move every selected object one grid step to the right.",
+        context: ShortcutContext::Anywhere,
+        rebindable: true,
+        default_chord: Some(KeyChord {
+            key: Key::ArrowRight,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        }),
+    },
+    ActionSpec {
+        action: KeyAction::NudgeUp,
+        label: "Nudge the selection up",
+        tooltip: "Move every selected object one grid step up.",
+        context: ShortcutContext::Anywhere,
+        rebindable: true,
+        default_chord: Some(KeyChord {
+            key: Key::ArrowUp,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        }),
+    },
+    ActionSpec {
+        action: KeyAction::NudgeDown,
+        label: "Nudge the selection down",
+        tooltip: "Move every selected object one grid step down.",
+        context: ShortcutContext::Anywhere,
+        rebindable: true,
+        default_chord: Some(KeyChord {
+            key: Key::ArrowDown,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        }),
+    },
 ];
 
 const GESTURE_ROWS: &[(&str, &str, &str)] = &[
     ("Middle-drag", "Pan the view", "canvas"),
     ("Scroll", "Zoom the view", "canvas"),
 ];
+
+/// The canvas editing gestures for the shortcut list: keys and what they do.
+fn editing_rows() -> [(String, String); 7] {
+    [
+        (
+            "Ctrl+C".to_owned(),
+            t!("shortcut.copy_the_selected_objects_as"),
+        ),
+        (
+            "Ctrl+V".to_owned(),
+            t!("shortcut.paste_the_copied_objects_ready"),
+        ),
+        (
+            "Ctrl+A".to_owned(),
+            t!("shortcut.select_every_object_the_pick"),
+        ),
+        (
+            t!("shortcut.keys.shift_click"),
+            t!("shortcut.add_an_object_to_the"),
+        ),
+        (
+            t!("shortcut.keys.ctrl_click"),
+            t!("shortcut.add_or_remove_an_object"),
+        ),
+        (
+            t!("shortcut.keys.drag_on_empty_canvas"),
+            t!("shortcut.draw_a_box_and_select"),
+        ),
+        ("U".to_owned(), t!("shortcut.measure_tool_click_two_points")),
+    ]
+}
 
 fn spec(action: KeyAction) -> Option<&'static ActionSpec> {
     SPECS.iter().find(|s| s.action == action)
@@ -617,6 +705,8 @@ fn chord_key_name(key: Key, shift: bool) -> &'static str {
         Key::Slash if !shift => "?",
         Key::ArrowUp => "Up",
         Key::ArrowDown => "Down",
+        Key::ArrowLeft => "Left",
+        Key::ArrowRight => "Right",
         Key::OpenBracket => "[",
         Key::CloseBracket => "]",
         Key::Period => ".",
@@ -816,6 +906,9 @@ impl Keymap {
         for (keys, action, context) in GESTURE_ROWS {
             rows.push((keys.to_string(), action.to_string(), context.to_string()));
         }
+        for (keys, action) in editing_rows() {
+            rows.push((keys, action, t!("shortcut.context.canvas")));
+        }
         rows
     }
 
@@ -881,6 +974,9 @@ fn context_matches(
 fn contexts_overlap(a: ShortcutContext, b: ShortcutContext) -> bool {
     if a == b {
         return true;
+    }
+    if a == ShortcutContext::CommandPalette || b == ShortcutContext::CommandPalette {
+        return false;
     }
     if a == ShortcutContext::Anywhere || b == ShortcutContext::Anywhere {
         return true;
@@ -996,6 +1092,20 @@ mod tests {
         let rows = Keymap::default_bindings().rows_for_help();
         assert!(rows.iter().any(|(k, _, _)| k == "Middle-drag"));
         assert!(rows.iter().any(|(k, _, _)| k == "Scroll"));
+        for key in [
+            "Ctrl+C",
+            "Ctrl+V",
+            "Ctrl+A",
+            "Shift+click",
+            "Ctrl+click",
+            "Drag on empty canvas",
+            "U",
+        ] {
+            assert!(
+                rows.iter().any(|(k, _, _)| k == key),
+                "the shortcut list must mention {key}"
+            );
+        }
     }
 
     #[test]

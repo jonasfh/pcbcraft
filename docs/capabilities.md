@@ -13,7 +13,8 @@ persistent accent and grid. Zoom about the cursor, middle-button pan. A drag
 held against an edge of the canvas scrolls the view that way. The speed rises
 with how far the pointer goes into the margin. A selection box, a part or a
 track end can therefore be taken past what is already on screen. Periodic
-project recovery, including on a normal close.
+project recovery, including on a normal close. The browser build says when
+recovery storage is off for the open design.
 
 ## Schematic
 
@@ -36,7 +37,7 @@ edge notches. Straight, two-segment orthogonal and arc tracks. Plated vias,
 including stitch grids. Teardrop copper grown where tracks meet pads and vias,
 removed in one pass, exported with other filled copper. Poured zones with
 cutouts; unfilled zones are outline only. Rectangular or polygonal outline,
-circular cutouts, Edge.Cuts export. Copper move, width and layer edits update
+board cut-outs of any closed shape, Edge.Cuts export. Copper move, width and layer edits update
 clearance findings. Step-and-repeat arrays, placement locks, edge docking,
 castellated pad flags.
 

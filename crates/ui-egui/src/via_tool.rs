@@ -94,6 +94,12 @@ impl App {
     /// the fabrication minimums with a margin.
     pub(crate) fn via_default_size(&self, net: Id) -> (f64, f64) {
         let class = self.project.net_class(net);
+        if let Some((diameter, drill)) = self.project.rivet_via_size() {
+            return (
+                class.and_then(|c| c.via_diameter).unwrap_or(diameter),
+                class.and_then(|c| c.via_drill).unwrap_or(drill),
+            );
+        }
         let rules = self.project.board.rules.as_ref();
         let drill = class
             .and_then(|c| c.via_drill)
@@ -252,7 +258,7 @@ impl App {
                 let ring: Vec<Point> = pad
                     .outline_points()
                     .into_iter()
-                    .map(|q| f.position.offset(q.rotate(-f.rotation)))
+                    .map(|q| f.place(q))
                     .collect();
                 if ring.len() < 3 {
                     continue;

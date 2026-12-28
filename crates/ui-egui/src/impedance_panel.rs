@@ -146,7 +146,7 @@ impl App {
             .sum()
     }
 
-    fn tune_section(&mut self, ui: &mut egui::Ui, track: Id, net: Id) {
+    pub(crate) fn tune_section(&mut self, ui: &mut egui::Ui, track: Id, net: Id) {
         ui.add_space(12.0);
         ui.label(
             egui::RichText::new("TUNE LENGTH")
@@ -173,7 +173,7 @@ impl App {
             ))
             .named("Tuning target")
             .on_hover_text(
-                "How long the whole connection should end up, so it matches its partners.",
+                "Target length for the whole connection, from 0.1 to 10000 millimetres, so it matches its partners.",
             );
         });
         ui.horizontal(|ui| {

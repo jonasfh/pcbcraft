@@ -31,8 +31,18 @@ mod material;
 mod net_members;
 mod net_merge;
 mod power_port;
+mod wire_follow;
 pub use net_merge::NetMerge;
+/// True when `at` sits on a vertex of a drawn wire of `net`, where a junction
+/// dot may be.
+pub fn junction_on_wire_vertex(project: &Project, net: Id, at: Point) -> bool {
+    project
+        .drawn_wires
+        .iter()
+        .any(|w| w.net == Some(net) && w.points.iter().any(|q| q.distance(at) < 0.05))
+}
 mod corner;
+mod cutout;
 mod net_properties;
 mod outline;
 pub use constraint::{Constraint, ConstraintKind, ConstraintValue, MAX_CONSTRAINTS, driven_target};
@@ -61,6 +71,7 @@ pub use component_kind::{
     assign_kind_from_library, is_ic_like_kind, is_valid_component_kind, kind_matches,
     parse_component_kind, validate_component_kinds,
 };
+pub use cutout::{CUTOUT_CHORD_ERROR, Cutout, CutoutShape, MAX_CUTOUT_POINTS};
 pub use drawing_frame::{
     DrawingFrame, MAX_LOGO_TEXT, MAX_TITLE_BLOCK_FIELDS, MAX_TITLE_BLOCK_LABEL,
     MAX_TITLE_BLOCK_TEMPLATE, PAGE_SIZES, TitleBlockField, known_page_size, page_size_mm,
@@ -82,8 +93,10 @@ pub use net_properties::{
     validate_temperature_rise, validate_working_voltage,
 };
 pub use outline::{
-    MIN_ARC_SAGITTA, VALIDATION_CHORD_ERROR, arc_chord_worst_error, arc_polyline, arc_sagitta,
-    flatten_outline, outline_extent, segment_arc, validate_outline_arcs,
+    MIN_ARC_SAGITTA, MOVE_SIDE_BOUNDS, MOVE_SIDE_CROSS, MOVE_SIDE_INVALID, ShapeEdges,
+    VALIDATION_CHORD_ERROR, arc_after_move, arc_chord_worst_error, arc_polyline, arc_sagitta,
+    flatten_outline, move_side, move_side_art, outline_extent, refine_outline_arcs, remove_corner,
+    remove_corner_art, segment_arc, side_offset, validate_outline_arcs,
 };
 pub use package_def::{
     MAX_PACKAGE_CONTENTS, MAX_PROJECT_PACKAGES, PACKAGE_CONTAINERS, PACKAGE_TOKENS, PackageContent,
@@ -545,10 +558,38 @@ pub struct ComponentField {
 /// Legacy component property that keeps a part out of the bill of materials.
 /// Prefer `component.set_in_bom`; this field is still honoured on load.
 pub const BOM_EXCLUDE_FIELD: &str = "Exclude from BOM";
+/// Footprint name prefixes of items that are only copper or a hole.
+const BARE_PAD_FOOTPRINTS: [&str; 6] = [
+    "Fiducial",
+    "MountingHole",
+    "MountingPad",
+    "TestPoint_Pad",
+    "TestPoint_THTPad",
+    "TestPoint_Plated",
+];
 impl Component {
+    /// True for a bare pad, test point, mounting pad or fiducial: copper or a hole on the
+    /// board with nothing to buy or mount.
+    ///
+    /// # Rules
+    /// - It is the test point kind, or its footprint has one of the bare pad names.
+    /// - A maker, a maker's part number, a declared body or a 3D model makes it a part.
+    pub fn is_bare_pad(&self) -> bool {
+        let definition = self.library_footprint.as_ref().map(|l| &l.definition);
+        let bare = self.kind == "test_point"
+            || definition.is_some_and(|d| {
+                BARE_PAD_FOOTPRINTS
+                    .iter()
+                    .any(|prefix| d.name.starts_with(prefix))
+            });
+        bare && self.mpn().is_empty()
+            && self.manufacturer().is_empty()
+            && self.field("body").is_none()
+            && definition.is_none_or(|d| d.model.is_none() && d.box_body.is_none())
+    }
     /// True when the part is included in BOM exports (variants may still omit it).
     pub fn in_bom(&self) -> bool {
-        if !self.include_in_bom {
+        if !self.include_in_bom || self.is_bare_pad() {
             return false;
         }
         !self
@@ -557,7 +598,7 @@ impl Component {
     }
     /// True when the part is included in placement exports (variants may still omit it).
     pub fn in_placement(&self) -> bool {
-        self.include_in_placement
+        self.include_in_placement && !self.is_bare_pad()
     }
     /// Value of a named component property, if the component carries it.
     pub fn field(&self, key: &str) -> Option<&str> {
@@ -680,6 +721,14 @@ impl Component {
         self.pin_world_position(number, None)
     }
 }
+/// Why a net cannot be set private.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetPrivateBlock {
+    /// The net carries a power symbol, global label or hierarchy port.
+    SymbolOrPort,
+    /// The net name is a standard power or ground rail name.
+    PowerName,
+}
 /// One named electrical net. Names are unique in a project and 1 to 128 bytes.
 ///
 /// # Rules
@@ -694,6 +743,9 @@ pub struct Net {
     pub id: Id,
     /// Unique net name, 1 to 128 bytes.
     pub name: String,
+    /// True when the net is local to its page and never joins a same-named net on another page.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
     /// The sheet instance whose copy of the schematic created this net.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instance: Option<Id>,
@@ -1917,8 +1969,38 @@ impl Footprint {
     }
     /// World position of a placed pad, including mechanical pads with no number.
     pub fn pad_world_position(&self, pad: &Pad) -> Point {
-        self.position.offset(pad.offset.rotate(-self.rotation))
+        self.place(pad.offset)
     }
+    /// Board position of a footprint-local point.
+    ///
+    /// # Rules
+    /// - This is the one conversion from footprint space to board space; see [`place_local`].
+    pub fn place(&self, local: Point) -> Point {
+        place_local(self.position, self.rotation, local)
+    }
+    /// A footprint-local direction or offset as it points on the board.
+    pub fn turn(&self, local: Point) -> Point {
+        place_local(Point::default(), self.rotation, local)
+    }
+    /// Footprint-local point under a board position; the inverse of [`Footprint::place`].
+    pub fn unplace(&self, world: Point) -> Point {
+        let turned =
+            Point::new(world.x - self.position.x, world.y - self.position.y).rotate(-self.rotation);
+        Point::new(turned.x, -turned.y)
+    }
+}
+/// Board position of a footprint-local point for a part at `position`.
+///
+/// # Rules
+/// - Footprint space is y down, as library files and datasheet top views draw it.
+///   The board is y up. Local y is negated first, so pin order seen from the top
+///   is the same in both.
+/// - Positive `rotation` turns counter clockwise seen from the top of the board.
+///
+/// # Do not
+/// - Apply this to board-space geometry or to schematic symbols.
+pub fn place_local(position: Point, rotation: f64, local: Point) -> Point {
+    position.offset(Point::new(local.x, -local.y).rotate(rotation))
 }
 /// Assembly side for a placed footprint: back when every SMD pad sits on back copper only.
 pub fn footprint_assembly_side(f: &Footprint) -> &'static str {
@@ -1937,7 +2019,7 @@ pub struct Layer(u8);
 
 /// The design file format version this build writes. The migration chain in
 /// the io crate reads older ones up to this.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// Maximum copper layers the document model supports.
 pub const MAX_COPPER_LAYERS: u8 = 32;
@@ -2397,19 +2479,6 @@ impl CopperZone {
         self.kind.as_deref() == Some("teardrop")
     }
 }
-/// A circular opening cut through the board substrate.
-///
-/// # Rules
-/// - Centre and radius are in millimetres; the opening is not plated and carries no net.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct Cutout {
-    /// Stable id within the board.
-    pub id: Id,
-    /// Centre of the circle in board coordinates, in millimetres.
-    pub center: Point,
-    /// Radius of the cut in millimetres.
-    pub radius: f64,
-}
 /// A rectangular area that silences one check code for objects inside it.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub struct RuleRegion {
@@ -2574,81 +2643,6 @@ pub fn eufymake_e1_uv_printer() -> UvPrinterProfile {
         mask_colour: None,
     }
 }
-/// Settings for a galvo laser job handed to the shop laser program.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct LaserJobSettings {
-    /// Copper side to process: `front` or `back`.
-    pub side: String,
-    /// Subset of operation group ids (at most six).
-    #[serde(default)]
-    pub operations: Vec<String>,
-    /// Output container: `svg` or `lcproj`.
-    pub format: String,
-    /// Mirror axis when exporting the bottom side: `x` or `y` (default `y`).
-    #[serde(default = "laser_job_mirror_default")]
-    pub mirror_axis: String,
-    /// Frame margin around the board bounding box, in millimetres.
-    #[serde(default)]
-    pub margin_mm: f64,
-    /// Clearance offset for isolation rings, in millimetres.
-    #[serde(default = "laser_job_isolation_default")]
-    pub isolation_width_mm: f64,
-    /// When true, emit copper rubout fill groups for kept copper regions.
-    #[serde(default)]
-    pub rubout: bool,
-    /// Percent shrink applied to paste stencil apertures (0 to 50).
-    #[serde(default)]
-    pub stencil_reduction_pct: f64,
-    /// Id of a `MachineProfile` with kind `laser_galvo` (see issue #389).
-    pub profile_id: String,
-}
-
-fn laser_job_mirror_default() -> String {
-    "y".into()
-}
-
-fn laser_job_isolation_default() -> f64 {
-    0.05
-}
-
-impl LaserJobSettings {
-    pub const OPERATION_IDS: [&'static str; 6] = [
-        "fiducials",
-        "isolation-cut",
-        "copper-rubout",
-        "mask-open",
-        "legend",
-        "stencil-cut",
-    ];
-
-    pub fn valid(&self) -> bool {
-        let side_ok = matches!(self.side.as_str(), "front" | "back");
-        let format_ok = matches!(self.format.as_str(), "svg" | "lcproj");
-        let mirror_ok = matches!(self.mirror_axis.as_str(), "x" | "y");
-        let margin_ok = self.margin_mm.is_finite() && (0.0..=50.0).contains(&self.margin_mm);
-        let iso_ok =
-            self.isolation_width_mm.is_finite() && (0.01..=2.0).contains(&self.isolation_width_mm);
-        let stencil_ok = self.stencil_reduction_pct.is_finite()
-            && (0.0..=50.0).contains(&self.stencil_reduction_pct);
-        let profile_ok = !self.profile_id.trim().is_empty() && self.profile_id.len() <= 64;
-        let ops_ok = !self.operations.is_empty()
-            && self.operations.len() <= 6
-            && self
-                .operations
-                .iter()
-                .all(|id| Self::OPERATION_IDS.contains(&id.as_str()));
-        side_ok
-            && format_ok
-            && mirror_ok
-            && margin_ok
-            && iso_ok
-            && stencil_ok
-            && profile_ok
-            && ops_ok
-    }
-}
-
 /// Every export kind a saved output job may name, in the order the UI lists
 /// them. This is the one list; validation, the engine schema and the job
 /// runner all read it.
@@ -4134,7 +4128,7 @@ pub struct Board {
     /// Poured copper zones, one polygon per zone on a single layer.
     #[serde(default)]
     pub zones: Vec<CopperZone>,
-    /// Circular holes cut through the board, strictly inside the outline.
+    /// Openings cut through the board, strictly inside the outline.
     pub cutouts: Vec<Cutout>,
     /// Text labels drawn on the board.
     #[serde(default)]
@@ -4706,6 +4700,10 @@ pub struct Project {
     /// Named hierarchy ports, ordered by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<Port>,
+    /// The page each drawn wire and label was drawn on, by object id. An
+    /// object with no entry shows on the page of the nearest pin of its net.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub schematic_pages: std::collections::BTreeMap<Id, Id>,
     /// Placed copies of template schematic pages, ordered by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sheet_instances: Vec<SheetInstance>,
@@ -4772,6 +4770,10 @@ pub struct Project {
     /// sorted types; values are `"ok"`, `"warning"` or `"error"`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pin_matrix: BTreeMap<String, String>,
+    /// References of parts whose pads moved when an older design was brought to
+    /// format 3, so their routes need another look.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reroute_parts: Vec<String>,
     /// Free-form project metadata such as title, revision, company or notes,
     /// keyed by lower-case name and carried with the saved design.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -5196,6 +5198,7 @@ impl Default for Project {
             root_sheet_name: None,
             page_settings: vec![],
             ports: vec![],
+            schematic_pages: Default::default(),
             sheet_instances: vec![],
             bom_fields: vec![],
             manufacturers: vec![],
@@ -5239,6 +5242,7 @@ impl Default for Project {
             board: Board::default(),
             auto_sync: true,
             board_only: false,
+            reroute_parts: vec![],
             collab_seq: None,
         }
     }
@@ -5578,11 +5582,7 @@ impl Project {
         Some(
             local
                 .iter()
-                .map(|corner| {
-                    footprint
-                        .position
-                        .offset(corner.rotate(-footprint.rotation))
-                })
+                .map(|corner| footprint.place(*corner))
                 .collect(),
         )
     }
@@ -5778,6 +5778,16 @@ impl Project {
             || self.board.datums.iter().any(|d| d.id == id)
             || self.board.texts.iter().any(|t| t.id == id)
     }
+    /// True when `id` names an object `object.set_locked` may target.
+    pub fn is_lockable(&self, id: Id) -> bool {
+        self.is_groupable(id)
+            || self.board.holes.iter().any(|h| h.id == id)
+            || self.board.fiducials.iter().any(|f| f.id == id)
+            || self.board.netties.iter().any(|t| t.id == id)
+            || self.board.rule_areas.iter().any(|a| a.id == id)
+            || self.labels.iter().any(|l| l.id == id)
+            || self.ports.iter().any(|q| q.id == id)
+    }
     /// True when the object is locked: a footprint by its own flag, any other
     /// kind by an entry in `locked_objects`.
     pub fn is_locked(&self, id: Id) -> bool {
@@ -5799,18 +5809,21 @@ impl Project {
         {
             return;
         }
-        let alive = |p: &Project, id: Id| p.is_groupable(id);
+        let groupable = |p: &Project, id: Id| p.is_groupable(id);
         let groups = std::mem::take(&mut self.object_groups);
         self.object_groups = groups
             .into_iter()
             .map(|mut g| {
-                g.members.retain(|id| alive(self, *id));
+                g.members.retain(|id| groupable(self, *id));
                 g
             })
             .filter(|g| g.members.len() >= 2)
             .collect();
         let locked = std::mem::take(&mut self.locked_objects);
-        self.locked_objects = locked.into_iter().filter(|id| alive(self, *id)).collect();
+        self.locked_objects = locked
+            .into_iter()
+            .filter(|id| self.is_lockable(*id))
+            .collect();
         self.prune_constraints();
     }
     /// The copper span of a via as (upper, lower) layers; an unset end is the
@@ -6132,14 +6145,73 @@ impl Project {
         }
         pages.into_iter().collect()
     }
+    /// All schematic pages that carry `net`, including pins, ports, drawn wires and labels.
+    pub fn net_all_pages(&self, net: Id) -> Vec<Id> {
+        if !self.nets.iter().any(|n| n.id == net) {
+            return vec![];
+        }
+        let mut pages: BTreeSet<Id> = self.net_pages(net).into_iter().collect();
+        for w in &self.drawn_wires {
+            if w.net == Some(net) {
+                pages.insert(self.schematic_drawn_wire_page(w));
+            }
+        }
+        for l in &self.labels {
+            if l.net == net {
+                pages.insert(self.schematic_label_page(l));
+            }
+        }
+        pages.into_iter().collect()
+    }
+    /// True when `name` is a standard power or ground rail name.
+    pub fn is_power_net_name(name: &str) -> bool {
+        let n = name.trim().to_ascii_uppercase();
+        let n = n.trim_start_matches(['+', '-']);
+        if n.is_empty() || n == "UNASSIGNED" {
+            return false;
+        }
+        if n.starts_with("GND") || matches!(n, "VSS" | "0V" | "EARTH" | "AGND" | "DGND" | "PGND") {
+            return true;
+        }
+        let digit_v = n.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && n.chars().any(|c| c == 'V')
+            && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '.');
+        n.starts_with("VCC")
+            || n.starts_with("VDD")
+            || matches!(n, "VBUS" | "VIN" | "VBAT" | "V")
+            || digit_v
+    }
+    /// Why `net` cannot be set private, or `None` when it is allowed.
+    pub fn net_private_block_reason(&self, net: Id) -> Option<NetPrivateBlock> {
+        if self
+            .labels
+            .iter()
+            .any(|l| l.net == net && (l.kind == "power" || l.kind == "global"))
+            || self.ports.iter().any(|p| p.net == net)
+        {
+            return Some(NetPrivateBlock::SymbolOrPort);
+        }
+        if Self::is_power_net_name(self.net_name(net)) {
+            return Some(NetPrivateBlock::PowerName);
+        }
+        None
+    }
+    /// True when `net` may be set private: nets carrying power symbols, global
+    /// labels, hierarchy ports or power rail names are always public.
+    pub fn net_allows_private(&self, net: Id) -> bool {
+        self.net_private_block_reason(net).is_none()
+    }
     fn schematic_wire_page(&self, wire: &Wire) -> Option<Id> {
         let from = self.component(wire.from.component)?.sheet;
         let to = self.component(wire.to.component)?.sheet;
         if from == to { Some(from) } else { None }
     }
-    /// The page a label shows on: the page of the nearest part pin or port on its net,
-    /// the Main page when none is found.
+    /// The page a label shows on: the recorded page, else the page of the nearest part pin
+    /// or port on its net, the Main page when none is found.
     pub fn schematic_label_page(&self, label: &Label) -> Id {
+        if let Some(page) = self.recorded_page(label.id) {
+            return page;
+        }
         if label.kind == "junction" {
             for wire in &self.wires {
                 if wire.net != label.net {
@@ -6182,6 +6254,9 @@ impl Project {
     ///
     /// A wire with no net, or with no matching pin or port, reports page 0.
     pub fn schematic_drawn_wire_page(&self, wire: &DrawnWire) -> Id {
+        if let Some(page) = self.recorded_page(wire.id) {
+            return page;
+        }
         let Some(net) = wire.net else {
             return 0;
         };
@@ -6394,7 +6469,7 @@ impl Project {
             return Some(Point::new(sx / n as f64, sy / n as f64));
         }
         if let Some(c) = b.cutouts.iter().find(|c| c.id == id) {
-            return Some(c.center);
+            return Some(c.center());
         }
         if let Some(l) = b.user_layers.iter().find(|l| l.id == id) {
             return l.shapes.first().map(ArtShape::anchor);
@@ -6783,8 +6858,14 @@ impl Project {
         let nets: BTreeSet<_> = self.nets.iter().map(|n| n.id).collect();
         let mut names = BTreeSet::new();
         for n in &self.nets {
-            if n.name.is_empty() || n.name.len() > 128 || !names.insert(&n.name) {
+            if n.name.is_empty() || n.name.len() > 128 || (!n.private && !names.insert(&n.name)) {
                 return Err("invalid or duplicate net name".into());
+            }
+            if n.private && !self.net_allows_private(n.id) {
+                return Err(
+                    "a net carrying a power or global symbol, port or power rail name cannot be private"
+                        .into(),
+                );
             }
             if n.target_length
                 .is_some_and(|t| !t.is_finite() || t <= 0.0 || t > 100_000.0)
@@ -7491,12 +7572,7 @@ impl Project {
             if !l.rotation.is_finite() || l.rotation.abs() > 360_000.0 {
                 return Err("invalid label rotation".into());
             }
-            if l.kind == "junction"
-                && !self
-                    .drawn_wires
-                    .iter()
-                    .any(|w| w.net == Some(l.net) && w.points.contains(&l.position))
-            {
+            if l.kind == "junction" && !junction_on_wire_vertex(self, l.net, l.position) {
                 return Err("junction must sit on a vertex of a drawn wire of its net".into());
             }
         }
@@ -7826,15 +7902,7 @@ impl Project {
             }
         }
         for c in &b.cutouts {
-            if !c.center.valid()
-                || !positive(c.radius)
-                || c.center.x - c.radius <= 0.0
-                || c.center.y - c.radius <= 0.0
-                || c.center.x + c.radius >= b.width
-                || c.center.y + c.radius >= b.height
-            {
-                return Err("cutout must be strictly inside the board".into());
-            }
+            c.check(b.width, b.height)?;
         }
         if b.texts.len() > 256 {
             return Err("a board carries at most 256 text labels".into());

@@ -22,19 +22,66 @@ fn two_parts(app: &App) -> Result<(Id, Id), String> {
 }
 
 #[test]
+fn a_newcomer_reads_the_part_kind_and_copies_one_object() -> Result<(), String> {
+    let mut app = sample();
+    app.tab = Tab::Schematic;
+    app.tool_call(
+        "pad.add",
+        json!({"shape":"circle","width":1.6,"position":{"x":10.0,"y":10.0}}),
+    );
+    let part = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.kind == "test_point")
+        .map(|c| c.id)
+        .ok_or_else(|| app.message.clone())?;
+    app.select(Some(part));
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "Test point")?,
+        "Properties names the kind"
+    );
+    let shown = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        shown.shapes.iter().all(|shape| !matches!(
+            &shape.shape,
+            egui::Shape::Text(text) if text.galley.text() == "test_point"
+        )),
+        "the internal identifier is not shown"
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Copy],
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(app.message, "Copied 1 object");
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_copies_a_corner_of_the_board() -> Result<(), String> {
     let mut app = sample();
     app.tab = Tab::Schematic;
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let (first, second) = two_parts(&app)?;
-    let (a, _) = app.bounds_of(first).ok_or("first part has no box")?;
-    let (_, b) = app.bounds_of(second).ok_or("second part has no box")?;
+    let (lo1, hi1) = app.bounds_of(first).ok_or("first part has no box")?;
+    let (lo2, hi2) = app.bounds_of(second).ok_or("second part has no box")?;
+    let margin = 8.0;
+    let lo = Point::new(lo1.x.min(lo2.x) - margin, lo1.y.min(lo2.y) - margin);
+    let hi = Point::new(hi1.x.max(hi2.x) + margin, hi1.y.max(hi2.y) + margin);
     let before = app.project.components.len();
-    // Drag a box around the corner holding two parts.
-    app.begin_box(a, false);
-    app.edit.box_to = Some(b);
-    app.finish_box();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        app.ids_in_rect(lo, hi).contains(&first) && app.ids_in_rect(lo, hi).contains(&second),
+        "the box corners cover both parts before the drag"
+    );
+    box_select_by_drag(&ctx, &mut app, lo, hi)?;
     let picked = app.selection();
     assert!(
         picked.contains(&first) && picked.contains(&second),
@@ -47,6 +94,7 @@ fn a_newcomer_copies_a_corner_of_the_board() -> Result<(), String> {
         vec![egui::Event::Copy],
         egui::Modifiers::NONE,
     );
+    assert_eq!(app.message, "Copied 2 objects");
     let text = app.edit.clip.clone().ok_or("Ctrl+C should copy text")?;
     frame(
         &ctx,
@@ -219,20 +267,127 @@ fn a_newcomer_extends_selection_with_shift_click() -> Result<(), String> {
     let at = |app: &App, id: Id| app.project.component(id).map(|c| c.position);
     let p1 = at(&app, first).ok_or("first part missing")?;
     let p2 = at(&app, second).ok_or("second part missing")?;
-    app.canvas_click(p1, 10.0);
-    assert_eq!(app.selection(), vec![first]);
-    app.shift_click(p2, 10.0);
-    assert_eq!(app.selection(), vec![first, second], "{}", app.message);
-    let before = app.project.components.len();
-    app.duplicate_selection();
-    assert_eq!(app.project.components.len(), before + 2, "{}", app.message);
-    app.set_selection(vec![first, second]);
-    app.shift_click(p2, 10.0);
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let on_first = super::modifiers::centre_of(&app, first)?;
+    super::modifiers::click(&ctx, &mut app, on_first, egui::Modifiers::NONE);
+    assert_eq!(app.selection(), vec![first], "{p1:?} {}", app.message);
+    let on_second = super::modifiers::centre_of(&app, second)?;
+    super::modifiers::click(&ctx, &mut app, on_second, egui::Modifiers::SHIFT);
     assert_eq!(
         app.selection(),
-        vec![first],
-        "shift-click again lets one go"
+        vec![first, second],
+        "Shift+click adds the part at {p2:?}: {}",
+        app.message
     );
+    let before = app.project.components.len();
+    assert!(
+        scrolled_to(&ctx, &mut app, "Duplicate")?,
+        "two parts selected shows Duplicate in Properties: {}",
+        app.message
+    );
+    authoring::tests::tap(&ctx, &mut app, "Duplicate")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.project.components.len(),
+        before + 2,
+        "Duplicate in Properties copies both parts: {}",
+        app.message
+    );
+    assert!(
+        scrolled_to(&ctx, &mut app, "Delete")?,
+        "the pair still selected offers Delete: {}",
+        app.message
+    );
+    authoring::tests::tap(&ctx, &mut app, "Delete")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.project.components.len(),
+        before,
+        "Delete in Properties removes both selected parts: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_finds_editing_shortcuts_in_the_keyboard_list() -> Result<(), String> {
+    let mut app = sample();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Help")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Shortcuts")?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        app.shortcuts_open,
+        "the Help menu opens the keyboard shortcuts list"
+    );
+    // The new rows sit below the fold, so wheel down the list and gather what it shows.
+    let over = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE)
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(t) if t.galley.text() == "Undo the last action" => Some(t.pos),
+            _ => None,
+        })
+        .ok_or("the list opens on its first row")?;
+    // Each row is a key cell and an action cell on one line.
+    let mut rows = Vec::new();
+    for _ in 0..40 {
+        let output = frame(
+            &ctx,
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(over),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -120.0),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            egui::Modifiers::NONE,
+        );
+        let cells: Vec<(f32, String)> = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(t) => Some((t.pos.y, t.galley.text().to_owned())),
+                _ => None,
+            })
+            .collect();
+        for (y, key) in &cells {
+            for (other, action) in &cells {
+                if (y - other).abs() < 4.0 {
+                    rows.push((key.clone(), action.clone()));
+                }
+            }
+        }
+    }
+    for (key, action) in [
+        ("Ctrl+C", "Copy the selected objects as text"),
+        ("Ctrl+V", "Paste the copied objects, ready to move"),
+        ("Ctrl+A", "Select every object that is not locked or hidden"),
+        ("Shift+click", "Add an object to the selection"),
+        (
+            "Ctrl+click",
+            "Add an object to the selection or take it out",
+        ),
+        (
+            "Drag on empty canvas",
+            "Draw a box and select what it touches",
+        ),
+        ("U", "Measure tool: click two points to read the distance"),
+    ] {
+        assert!(
+            rows.iter().any(|(k, a)| k == key && a == action),
+            "scrolling the keyboard shortcuts window should reach {key}: {action}"
+        );
+    }
     Ok(())
 }
 
@@ -242,7 +397,7 @@ fn a_newcomer_runs_track_cleanup_from_the_menu() -> Result<(), String> {
     app.tab = Tab::Pcb;
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Edit")?;
+    tap_strip(&ctx, &mut app, "button:More")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, "Clean up tracks")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -386,10 +541,10 @@ fn array_dialog_bounds_match_the_engine() -> Result<(), String> {
     Ok(())
 }
 
-/// A newcomer who has never seen the app learns to line up two parts and
-/// make a row of them, using only the Edit menu.
+/// A newcomer who has never seen the app learns to line up two parts from the
+/// canvas menu after selecting them.
 #[test]
-fn a_newcomer_aligns_two_parts_from_the_edit_menu() -> Result<(), String> {
+fn a_newcomer_aligns_two_parts_from_the_canvas_menu() -> Result<(), String> {
     let (mut app, ids) = four_board_parts()?;
     let ctx = egui::Context::default();
 
@@ -405,11 +560,9 @@ fn a_newcomer_aligns_two_parts_from_the_edit_menu() -> Result<(), String> {
         "the box picks both parts"
     );
 
-    // They open the Edit menu and look for the alignment tools.
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Edit")?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Align and distribute")?;
+    let mid = pcb_screen(&app, app.bounds_of(first).ok_or("first part has no box")?.0);
+    super::board::right_click(&ctx, &mut app, mid);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, "Align top")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -432,12 +585,12 @@ fn a_newcomer_aligns_two_parts_from_the_edit_menu() -> Result<(), String> {
     );
 
     // The newcomer wants to make a row of copies, so they select one part
-    // and open the array dialog from the menu.
+    // and open the array dialog from the Layout tool bar More menu.
     app.set_selection(vec![first]);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Edit")?;
+    tap_strip(&ctx, &mut app, "button:More")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Array...")?;
+    authoring::tests::tap(&ctx, &mut app, "Array…")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
 
     // The dialog is open; the newcomer clicks "Make array".
