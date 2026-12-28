@@ -80,8 +80,7 @@ pub fn show(
 /// Like [`show`], with one extra secondary button at the left of the footer.
 ///
 /// Why: Preferences has a Reset to defaults button that is neither Cancel nor Done. The
-/// note moves to the right, beside the primary button, so the footer reads as drawn in the
-/// approved mockups.
+/// footer keeps a left note and right-aligned action buttons, as in `docs/design-system.md`.
 ///
 /// # Rules
 /// - `extra` is (label, tooltip); the second value is true on the frame it was pressed.
@@ -211,62 +210,65 @@ pub fn show_with_extra(
             );
             let inner = footer.shrink2(Vec2::new(16.0, 0.0));
             let inner_height = inner.height();
-            ui.allocate_ui_at_rect(inner, |ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                ui.horizontal(|ui| {
-                    if let Some((label, tip)) = extra {
-                        extra_pressed = button::secondary_button(
-                            ui,
-                            Some(icons::REFRESH),
-                            label,
-                            tip,
-                            Size::Normal,
-                            !suppress_shortcuts,
-                        )
-                        .clicked();
+            let mut footer_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(inner)
+                    .layout(Layout::left_to_right(egui::Align::Center)),
+            );
+            footer_ui.spacing_mut().item_spacing.x = 8.0;
+            footer_ui.horizontal(|ui| {
+                if let Some((label, tip)) = extra {
+                    extra_pressed = button::secondary_button(
+                        ui,
+                        Some(icons::REFRESH),
+                        label,
+                        tip,
+                        Size::Normal,
+                        !suppress_shortcuts,
+                    )
+                    .clicked();
+                }
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    if button::primary_button(
+                        ui,
+                        None,
+                        dialog.primary.0,
+                        dialog.primary.1,
+                        Size::Normal,
+                        footer_actions_enabled,
+                    )
+                    .clicked()
+                    {
+                        outcome = Outcome::Primary;
                     }
-                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                        if button::primary_button(
+                    if let Some((label, tip)) = dialog.cancel
+                        && button::secondary_button(
                             ui,
                             None,
-                            dialog.primary.0,
-                            dialog.primary.1,
+                            label,
+                            tip,
                             Size::Normal,
                             footer_actions_enabled,
                         )
                         .clicked()
-                        {
-                            outcome = Outcome::Primary;
+                    {
+                        outcome = Outcome::Cancel;
+                    }
+                    if let Some(note) = dialog.note {
+                        let note_width = ui.available_width();
+                        if note_width > 0.0 {
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(note_width, inner_height),
+                                Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(fonts::caption(note).color(t.muted))
+                                            .wrap(),
+                                    );
+                                },
+                            );
                         }
-                        if let Some(note) = dialog.note {
-                            let note_width = ui.available_width();
-                            if note_width > 0.0 {
-                                ui.allocate_ui_with_layout(
-                                    Vec2::new(note_width, inner_height),
-                                    Layout::left_to_right(egui::Align::Center),
-                                    |ui| {
-                                        ui.add(
-                                            egui::Label::new(fonts::caption(note).color(t.muted))
-                                                .wrap(),
-                                        );
-                                    },
-                                );
-                            }
-                        }
-                        if let Some((label, tip)) = dialog.cancel
-                            && button::secondary_button(
-                                ui,
-                                None,
-                                label,
-                                tip,
-                                Size::Normal,
-                                footer_actions_enabled,
-                            )
-                            .clicked()
-                        {
-                            outcome = Outcome::Cancel;
-                        }
-                    });
+                    }
                 });
             });
         });
@@ -719,6 +721,62 @@ mod tests {
         let note = accesskit_bounds(&out, "Changes apply at once.")?;
         if rects_overlap(done, note) {
             return Err("The footer note overlaps Done at narrow width".into());
+        }
+        Ok(())
+    }
+
+    /// A note plus Cancel and a primary button stay inside the footer without overlapping.
+    #[test]
+    fn note_cancel_and_primary_stay_inside_the_footer() -> Result<(), String> {
+        use crate::ui_kit::testing::frame;
+
+        let ctx = context(true);
+        let mut tab = 0;
+        let tabs = [TabItem::new("Board", "Board and stackup")];
+        let note = "Project settings apply when you save.";
+        let spec = Dialog {
+            id: "project-settings-footer",
+            title: "Project settings",
+            width: 560.0,
+            tabs: &tabs,
+            note: Some(note),
+            cancel: Some(("Cancel", "Close without saving")),
+            primary: ("Save", "Save project settings"),
+        };
+        let out = frame(&ctx, vec![], |ui| {
+            let _ = show_with_extra(ui.ctx(), &spec, &mut tab, None, false, |ui| {
+                ui.label("Body");
+            });
+        });
+        let footer_inner = egui::accesskit::Rect {
+            x0: 16.0,
+            y0: 0.0,
+            x1: f64::from(spec.width) - 16.0,
+            y1: f64::from(spec.width),
+        };
+        let save = accesskit_bounds(&out, "Save")?;
+        let cancel = accesskit_bounds(&out, "Cancel")?;
+        let note_bounds = accesskit_bounds(&out, note)?;
+        for (name, bounds) in [("Save", save), ("Cancel", cancel), ("note", note_bounds)] {
+            if bounds.x0 < footer_inner.x0 || bounds.x1 > footer_inner.x1 {
+                return Err(format!(
+                    "{name} spills past the dialog horizontal padding ({bounds:?})"
+                ));
+            }
+        }
+        if rects_overlap(save, note_bounds) {
+            return Err("The footer note overlaps Save".into());
+        }
+        if rects_overlap(cancel, note_bounds) {
+            return Err("The footer note overlaps Cancel".into());
+        }
+        if rects_overlap(save, cancel) {
+            return Err("Save overlaps Cancel".into());
+        }
+        let save_cy = (save.y0 + save.y1) * 0.5;
+        let cancel_cy = (cancel.y0 + cancel.y1) * 0.5;
+        if (save_cy - cancel_cy).abs() > 2.0 {
+            return Err("Save and Cancel are not on the same row".into());
         }
         Ok(())
     }
