@@ -837,10 +837,13 @@ impl Pass<'_> {
             })
             .collect();
         for c in &self.p.board.cutouts {
-            hulls.push(Hull {
-                pts: octagon(&[c.center], width / 2.0 + c.radius + 1e-4),
-                net: 0,
-            });
+            let keep = width / 2.0 + 1e-4;
+            let pts = if let Some((center, radius)) = c.as_circle() {
+                octagon(&[center], radius + keep)
+            } else {
+                octagon(&c.ring(0.02), keep)
+            };
+            hulls.push(Hull { pts, net: 0 });
         }
         // An end already inside other copper is a matter of placement; a path
         // that could not start there would leave the track behind.
