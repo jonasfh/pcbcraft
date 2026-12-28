@@ -1214,21 +1214,30 @@ mod tests {
             .ok_or_else(|| format!("no layer {starts}"))
     }
 
-    fn min_layer_x(page: &Value, layer_prefix: &str) -> Result<f64, String> {
+    fn layer_x_bounds(page: &Value, layer_prefix: &str) -> Result<(f64, f64), String> {
         let index = layer(page, layer_prefix)?["index"].clone();
-        let low = page["doc"]["shapes"]
+        let mut low = f64::MAX;
+        let mut high = f64::MIN;
+        for s in page["doc"]["shapes"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|s| s["cut_index"] == index)
-            .filter_map(|s| s["geometry"]["Polyline"]["points"].as_array())
-            .flatten()
-            .filter_map(|p| p["x"].as_f64())
-            .fold(f64::MAX, f64::min);
+        {
+            let Some(points) = s["geometry"]["Polyline"]["points"].as_array() else {
+                continue;
+            };
+            for p in points {
+                if let Some(x) = p["x"].as_f64() {
+                    low = low.min(x);
+                    high = high.max(x);
+                }
+            }
+        }
         if low == f64::MAX {
             return Err(format!("no geometry on layer {layer_prefix}"));
         }
-        Ok(low)
+        Ok((low, high))
     }
 
     #[test]
@@ -1397,8 +1406,8 @@ mod tests {
         let pages = pages(&package)?;
         let top_copper = pages.get(1).ok_or("no top copper page")?;
         let bottom_copper = pages.get(2).ok_or("no bottom copper page")?;
-        let top_min = min_layer_x(top_copper, "isolation-cut")?;
-        let bottom_min = min_layer_x(bottom_copper, "isolation-cut")?;
+        let (top_min, _) = layer_x_bounds(top_copper, "isolation-cut")?;
+        let (_, bottom_max) = layer_x_bounds(bottom_copper, "isolation-cut")?;
         let half = machine.laser.field_x_mm.ok_or("no field")? / 2.0;
         const BOARD_CENTRE_X: f64 = 10.0;
         // Leftmost copper is the via at (3, 3) on both outer sides of the fixture board.
@@ -1406,16 +1415,23 @@ mod tests {
         const EPS: f64 = 0.05;
         let offset = LEFT_COPPER_X - BOARD_CENTRE_X;
         let expect_top = half + offset;
-        let expect_bottom = half - offset;
+        let expect_bottom_max = half - offset;
         if (top_min - expect_top).abs() > EPS {
             return Err(format!(
                 "top isolation min x {top_min}, expected {expect_top}"
             ));
         }
-        if (bottom_min - expect_bottom).abs() > EPS {
+        // Mirroring swaps left and right in the field; the leftmost board feature
+        // appears at the right edge on the bottom page.
+        if (bottom_max - expect_bottom_max).abs() > EPS {
             return Err(format!(
-                "bottom isolation min x {bottom_min}, expected mirrored {expect_bottom} (unmirrored would be {})",
-                half + offset
+                "bottom isolation max x {bottom_max}, expected mirrored {expect_bottom_max} (unmirrored min would be {expect_top})"
+            ));
+        }
+        if (top_min + bottom_max - 2.0 * half).abs() > EPS {
+            return Err(format!(
+                "top min x {top_min} and bottom max x {bottom_max} should add to {}",
+                2.0 * half
             ));
         }
         Ok(())
