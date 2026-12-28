@@ -507,7 +507,7 @@ fn split_readers_use_distinct_textures_for_different_pdfs_on_the_same_page() -> 
     tap_id(&ctx, &mut app, "tab:Datasheet")?;
     tap_segment(&ctx, &mut app, "One", 0.0, f32::INFINITY, 1, 3)?;
     tap_id(&ctx, &mut app, "button:Read here")?;
-    tap_id(&ctx, &mut app, "button:Read here, LED")?;
+    tap_id(&ctx, &mut app, "button:Read here, Resistor")?;
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
