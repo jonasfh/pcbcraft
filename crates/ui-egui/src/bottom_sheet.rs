@@ -463,12 +463,18 @@ impl App {
             egui::WidgetInfo::labeled(egui::WidgetType::Label, true, row.message.clone())
         });
         let ink = ui.style().visuals.text_color();
-        let galley =
-            ui.painter()
-                .layout_no_wrap(row.message.clone(), crate::fonts::Role::Body.font(), ink);
-        let clip = message_rect.intersect(ui.clip_rect());
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            row.message.clone(),
+            crate::fonts::Role::Body.font(),
+            ink,
+        );
+        let room = message_rect.width().max(0.0);
+        if room > 0.0 {
+            job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+        }
+        let galley = ui.painter().layout_job(job);
         let cy = message_rect.center().y;
-        ui.painter().with_clip_rect(clip).galley(
+        ui.painter().galley(
             egui::pos2(message_rect.min.x, cy - galley.size().y / 2.0),
             galley,
             ink,
