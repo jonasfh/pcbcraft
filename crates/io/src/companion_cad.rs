@@ -89,6 +89,19 @@ fn companion_project_has_saved_geometry(bytes: &[u8]) -> bool {
     features.iter().any(companion_feature_has_display_geometry)
 }
 
+/// True when the stub still relies on a STEP sidecar but the CAD app saved parametric features only.
+fn companion_stub_has_parametric_features_only(bytes: &[u8]) -> Result<bool, String> {
+    if !is_companion_interop_stub(bytes) {
+        return Ok(false);
+    }
+    let value: Value = serde_json::from_slice(bytes)
+        .map_err(|_| "The companion project file is not valid JSON.".to_string())?;
+    let Some(features) = value.get("features").and_then(Value::as_array) else {
+        return Ok(false);
+    };
+    Ok(!features.is_empty() && !features.iter().any(companion_feature_has_display_geometry))
+}
+
 fn companion_feature_has_display_geometry(feature: &Value) -> bool {
     let kind = feature.get("type").and_then(Value::as_str).unwrap_or("");
     match kind {
@@ -414,6 +427,13 @@ pub fn resolve_step_bytes(
             "The companion project file changed since its STEP sidecar was written.".into(),
         );
     }
+    if companion_stub_has_parametric_features_only(project_bytes)? {
+        return Err(
+            "This companion project has CAD features but no display geometry yet. \
+             Save display geometry from the CAD app, then reimport."
+                .into(),
+        );
+    }
     let _part = cad_part.or(stub.cad_part.as_deref());
     let path = Path::new(project_path);
     for candidate in sidecar_candidates(path, &stub) {
@@ -581,10 +601,10 @@ pub fn write_footprint_body(
                 let old_step_hash = content_sha256_hex(&old_step);
                 let step_edited_in_cad = match stub.export_step_sha256.as_deref() {
                     Some(export_baseline) => old_step_hash != export_baseline,
-                    None => stub
-                        .step_sha256
-                        .as_deref()
-                        .is_some_and(|baseline| old_step_hash != baseline),
+                    None => match stub.step_sha256.as_deref() {
+                        Some(baseline) => old_step_hash != baseline,
+                        None => old_step_hash != new_step_hash,
+                    },
                 };
                 if step_edited_in_cad {
                     return Err(
@@ -1289,10 +1309,17 @@ mod tests {
         let mut value: Value =
             serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)
                 .map_err(|e| e.to_string())?;
-        value
-            .as_object_mut()
-            .ok_or("object")?
-            .insert("features".into(), json!([{"id": 1, "type": "mesh"}]));
+        value.as_object_mut().ok_or("object")?.insert(
+            "features".into(),
+            json!([{
+                "id": 1,
+                "type": "mesh_import",
+                "meshes": [{
+                    "positions": [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                    "triangles": [0, 1, 2],
+                }],
+            }]),
+        );
         rewrite_stub_integrity(&mut value)?;
         let edited = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
         assert!(
@@ -1480,6 +1507,121 @@ mod tests {
             step_before, step_after,
             "legacy stubs still allow a PCBCraft geometry refresh"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn export_refuses_main_exporter_stub_without_hashes_when_step_was_edited() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let base_name = "pkg";
+        let body_id = "body-1";
+        let step_text = crate::step_footprint_package(&def, 1.0).map_err(|e| e.to_string())?;
+        let step_path = dir.path().join(format!("{base_name}.step"));
+        let project_path = dir.path().join(format!("{base_name}.solidcraft"));
+        std::fs::write(&step_path, step_text.as_bytes()).map_err(|e| e.to_string())?;
+        let meta = json!({
+            "schema": COMPANION_SCHEMA,
+            "kind": "footprint_body",
+            "frame": "footprint_pad_plane",
+            "body_id": body_id,
+            "step_sidecar": format!("{base_name}.step"),
+            "cad_part": base_name,
+        });
+        let hash = content_sha256_hex(
+            serde_json::to_vec(&json!({
+                "format": COMPANION_FORMAT,
+                "units": "mm",
+                "metadata": { COMPANION_METADATA_KEY: meta.clone() },
+            }))
+            .map_err(|e| e.to_string())?
+            .as_slice(),
+        );
+        let doc = json!({
+            "format": COMPANION_FORMAT,
+            "units": "mm",
+            "metadata": {
+                COMPANION_METADATA_KEY: {
+                    "schema": COMPANION_SCHEMA,
+                    "kind": "footprint_body",
+                    "frame": "footprint_pad_plane",
+                    "body_id": body_id,
+                    "step_sidecar": format!("{base_name}.step"),
+                    "cad_part": base_name,
+                    "content_sha256": hash,
+                },
+            },
+        });
+        let bytes = serde_json::to_vec_pretty(&doc).map_err(|e| e.to_string())?;
+        std::fs::write(&project_path, &bytes).map_err(|e| e.to_string())?;
+        let mut step = std::fs::read(&step_path).map_err(|e| e.to_string())?;
+        step.push(b'\n');
+        std::fs::write(&step_path, &step).map_err(|e| e.to_string())?;
+        match write_footprint_body(&def, dir.path(), base_name, body_id, 1.0) {
+            Err(message) => {
+                assert!(
+                    message.contains("edited STEP sidecar"),
+                    "main exporter stub without STEP hashes still guards edits: {message}"
+                );
+            }
+            Ok(_) => return Err("expected STEP guard on main exporter stub".into()),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn load_refuses_parametric_features_without_display_geometry() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let (project, _) = write_footprint_body(&def, dir.path(), "pkg", "body-1", 1.0)?;
+        let mut value: Value =
+            serde_json::from_slice(&std::fs::read(&project).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        value.as_object_mut().ok_or("object")?.insert(
+            "features".into(),
+            json!([{"id": 1, "type": "sketch", "plane": "xy"}]),
+        );
+        rewrite_stub_integrity(&mut value)?;
+        let bytes = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
+        std::fs::write(&project, &bytes).map_err(|e| e.to_string())?;
+        let path = project.to_str().ok_or("path")?;
+        match resolve_step_bytes(path, &bytes, Some("pkg"), None) {
+            Err(message) => {
+                assert!(
+                    message.contains("no display geometry"),
+                    "parametric-only CAD saves are reported clearly: {message}"
+                );
+            }
+            Ok(_) => return Err("expected refusal when only parametric features exist".into()),
+        }
         Ok(())
     }
 
