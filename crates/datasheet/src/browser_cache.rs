@@ -1,5 +1,6 @@
 //! Browser datasheet cache: index plus bytes in page storage.
 
+use crate::error::{BrowserCacheError, PageStoreError};
 use crate::gate;
 use crate::record::CacheRecord;
 use serde::{Deserialize, Serialize};
@@ -20,13 +21,13 @@ pub const PAGE_STORAGE_SHARED_BUDGET_CHARS: usize = 4_500_000;
 /// - crates/datasheet/src/browser_cache.rs (`MapStore`, tests)
 pub trait StringStore {
     /// Read a value or report why the read failed.
-    fn get(&self, key: &str) -> Result<Option<String>, String>;
+    fn get(&self, key: &str) -> Result<Option<String>, PageStoreError>;
     /// Store a value or report why the write failed.
-    fn set(&mut self, key: &str, value: &str) -> Result<(), String>;
+    fn set(&mut self, key: &str, value: &str) -> Result<(), PageStoreError>;
     /// Remove a value or report why the remove failed.
-    fn remove(&mut self, key: &str) -> Result<(), String>;
+    fn remove(&mut self, key: &str) -> Result<(), PageStoreError>;
     /// List keys that start with `prefix` (for index repair after damage).
-    fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, String>;
+    fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, PageStoreError>;
 }
 
 /// Storage key for the PDF bytes of one digest.
@@ -39,8 +40,8 @@ struct IndexDoc {
     records: Vec<CacheRecord>,
 }
 
-fn read_index(store: &mut dyn StringStore) -> Result<Vec<CacheRecord>, String> {
-    let Some(text) = store.get(INDEX_KEY)? else {
+fn read_index(store: &mut dyn StringStore) -> Result<Vec<CacheRecord>, BrowserCacheError> {
+    let Some(text) = store.get(INDEX_KEY).map_err(BrowserCacheError::Store)? else {
         return Ok(Vec::new());
     };
     let doc: IndexDoc = match serde_json::from_str::<IndexDoc>(&text) {
@@ -54,24 +55,26 @@ fn read_index(store: &mut dyn StringStore) -> Result<Vec<CacheRecord>, String> {
     Ok(doc.records)
 }
 
-fn write_index(store: &mut dyn StringStore, records: &[CacheRecord]) -> Result<(), String> {
+fn write_index(store: &mut dyn StringStore, records: &[CacheRecord]) -> Result<(), BrowserCacheError> {
     let text = serde_json::to_string(&IndexDoc {
         records: records.to_vec(),
     })
-    .map_err(|e| format!("Could not encode the datasheet index: {e}"))?;
-    store.set(INDEX_KEY, &text)
+    .map_err(|_| BrowserCacheError::EncodeIndex)?;
+    store
+        .set(INDEX_KEY, &text)
+        .map_err(BrowserCacheError::Store)
 }
 
-fn encode_bytes(bytes: &[u8]) -> Result<String, String> {
+fn encode_bytes(bytes: &[u8]) -> Result<String, BrowserCacheError> {
     Ok(base64::Engine::encode(
         &base64::engine::general_purpose::STANDARD,
         bytes,
     ))
 }
 
-fn decode_bytes(text: &str) -> Result<Vec<u8>, String> {
+fn decode_bytes(text: &str) -> Result<Vec<u8>, BrowserCacheError> {
     base64::Engine::decode(&base64::engine::general_purpose::STANDARD, text.trim())
-        .map_err(|_| "Cached datasheet bytes are not valid.".to_string())
+        .map_err(|_| BrowserCacheError::InvalidCachedBytes)
 }
 
 fn storage_weight(raw_pdf_bytes: u64) -> u64 {
@@ -88,22 +91,27 @@ fn index_blob_total(records: &[CacheRecord]) -> u64 {
         .sum()
 }
 
-fn clear_datasheet_blobs(store: &mut dyn StringStore) -> Result<(), String> {
-    for key in store.keys_with_prefix("pcbcraft.datasheet.bytes.")? {
-        store.remove(&key)?;
+fn clear_datasheet_blobs(store: &mut dyn StringStore) -> Result<(), BrowserCacheError> {
+    for key in store
+        .keys_with_prefix("pcbcraft.datasheet.bytes.")
+        .map_err(BrowserCacheError::Store)?
+    {
+        store.remove(&key).map_err(BrowserCacheError::Store)?;
     }
     Ok(())
 }
 
-fn datasheet_prefix_keys(store: &dyn StringStore) -> Result<Vec<String>, String> {
-    store.keys_with_prefix("pcbcraft.datasheet.")
+fn datasheet_prefix_keys(store: &dyn StringStore) -> Result<Vec<String>, BrowserCacheError> {
+    store
+        .keys_with_prefix("pcbcraft.datasheet.")
+        .map_err(BrowserCacheError::Store)
 }
 
 /// Total character weight of datasheet index and blob keys in page storage.
-pub fn datasheet_storage_weight(store: &dyn StringStore) -> Result<usize, String> {
+pub fn datasheet_storage_weight(store: &dyn StringStore) -> Result<usize, BrowserCacheError> {
     let mut total = 0usize;
     for key in datasheet_prefix_keys(store)? {
-        if let Some(value) = store.get(&key)? {
+        if let Some(value) = store.get(&key).map_err(BrowserCacheError::Store)? {
             total = total.saturating_add(key.len()).saturating_add(value.len());
         }
     }
@@ -111,12 +119,12 @@ pub fn datasheet_storage_weight(store: &dyn StringStore) -> Result<usize, String
 }
 
 /// Remove the datasheet index and every cached blob.
-pub fn clear_all(store: &mut dyn StringStore) -> Result<(), String> {
+pub fn clear_all(store: &mut dyn StringStore) -> Result<(), BrowserCacheError> {
     let _ = store.remove(INDEX_KEY);
     clear_datasheet_blobs(store)
 }
 
-fn evict_one_lru(store: &mut dyn StringStore) -> Result<bool, String> {
+fn evict_one_lru(store: &mut dyn StringStore) -> Result<bool, BrowserCacheError> {
     let mut index = read_index(store)?;
     if index.is_empty() {
         return Ok(false);
@@ -127,22 +135,30 @@ fn evict_one_lru(store: &mut dyn StringStore) -> Result<bool, String> {
     let still_used = index.iter().any(|r| r.sha256 == digest);
     write_index(store, &index)?;
     if !still_used {
-        store.remove(&bytes_key(&digest))?;
+        store
+            .remove(&bytes_key(&digest))
+            .map_err(BrowserCacheError::Store)?;
     }
     Ok(true)
 }
 
+/// True when design recovery can share the page storage budget with datasheet cache rows.
+pub fn recovery_shares_page_storage_with_cache(recovery_chars: usize) -> bool {
+    const SLACK: usize = 250_000;
+    recovery_chars.saturating_add(SLACK) <= PAGE_STORAGE_SHARED_BUDGET_CHARS
+}
+
 /// Drop least-recently-used cache entries until recovery fits beside them in page storage.
 ///
-/// When recovery alone leaves no room beside the slack allowance, the whole cache is
-/// cleared so the design recovery write is not blocked by PDFs that cannot help it fit.
+/// When recovery alone cannot fit beside the slack allowance, cached PDFs are left alone
+/// because clearing them would not make room for recovery. When recovery fits alone but not
+/// with the current cache, the whole cache is cleared so the recovery write can succeed.
 pub fn yield_for_recovery(
     store: &mut dyn StringStore,
     recovery_chars: usize,
-) -> Result<(), String> {
+) -> Result<(), BrowserCacheError> {
     const SLACK: usize = 250_000;
-    if recovery_chars.saturating_add(SLACK) > PAGE_STORAGE_SHARED_BUDGET_CHARS {
-        clear_all(store)?;
+    if !recovery_shares_page_storage_with_cache(recovery_chars) {
         return Ok(());
     }
     while recovery_chars
@@ -153,6 +169,13 @@ pub fn yield_for_recovery(
         if !evict_one_lru(store)? {
             break;
         }
+    }
+    if recovery_chars
+        .saturating_add(datasheet_storage_weight(store)?)
+        .saturating_add(SLACK)
+        > PAGE_STORAGE_SHARED_BUDGET_CHARS
+    {
+        clear_all(store)?;
     }
     Ok(())
 }
@@ -185,11 +208,13 @@ fn remove_blob_if_orphaned(
     store: &mut dyn StringStore,
     index: &[CacheRecord],
     digest: &str,
-) -> Result<(), String> {
+) -> Result<(), BrowserCacheError> {
     if index.iter().any(|r| r.sha256 == digest) {
         return Ok(());
     }
-    store.remove(&bytes_key(digest))
+    store
+        .remove(&bytes_key(digest))
+        .map_err(BrowserCacheError::Store)
 }
 
 fn drop_other_url_rows(index: &mut Vec<CacheRecord>, url: &str, keep_sha: &str) -> Vec<String> {
@@ -215,19 +240,21 @@ pub fn store_pdf(
     bytes: Vec<u8>,
     source_url: Option<String>,
     now: &str,
-) -> Result<CacheRecord, String> {
+    recovery_chars: usize,
+) -> Result<CacheRecord, BrowserCacheError> {
     let url = gate::http_url(source_url.as_deref());
     if source_url.as_ref().is_some_and(|s| !s.trim().is_empty()) && url.is_none() {
-        return Err("That datasheet link cannot be saved in the cache.".to_owned());
+        return Err(BrowserCacheError::LinkNotStorable);
     }
-    gate::validate_pdf_bytes(&bytes)?;
+    gate::validate_pdf_bytes(&bytes).map_err(BrowserCacheError::RejectedPdf)?;
+    if !recovery_shares_page_storage_with_cache(recovery_chars) {
+        return Err(BrowserCacheError::CannotPersistWithRecovery);
+    }
     let sha256 = gate::sha256_hex(&bytes);
     let mut record = CacheRecord::new(sha256, url, None, bytes.len() as u64, now);
     if too_large_for_page_storage(record.byte_len) {
         let raw_max = CACHE_CAP_BYTES.saturating_mul(3).div_ceil(4);
-        return Err(format!(
-            "That PDF is too large to cache (limit about {raw_max} bytes of PDF)."
-        ));
+        return Err(BrowserCacheError::PdfTooLarge { raw_max });
     }
     let key = record.sha256.clone();
     let encoded = encode_bytes(&bytes)?;
@@ -254,32 +281,32 @@ pub fn store_pdf(
     }
     let dropped = evict_for_page_storage(&mut index, CACHE_CAP_BYTES);
     if !index.iter().any(|r| r.sha256 == key) {
-        return Err(
-            "That PDF does not fit in the datasheet cache with the other saved files.".to_owned(),
-        );
+        return Err(BrowserCacheError::DoesNotFitInCache);
     }
     let blob_key = bytes_key(&key);
-    let previous_blob = store.get(&blob_key)?;
+    let previous_blob = store
+        .get(&blob_key)
+        .map_err(BrowserCacheError::Store)?;
     let mut freed: Vec<(String, String)> = Vec::new();
     for digest in dropped {
         let evict_key = bytes_key(&digest);
-        if let Some(text) = store.get(&evict_key)? {
+        if let Some(text) = store.get(&evict_key).map_err(BrowserCacheError::Store)? {
             freed.push((evict_key.clone(), text));
         }
         if store.remove(&evict_key).is_err() {
             for (evict_key, text) in &freed {
                 let _ = store.set(evict_key, text);
             }
-            return Err("Could not free space in the datasheet cache.".into());
+            return Err(BrowserCacheError::FreeSpaceFailed);
         }
     }
     if store.set(&blob_key, &encoded).is_err() {
         for (evict_key, text) in freed {
             let _ = store.set(&evict_key, &text);
         }
-        return Err("Could not store the datasheet bytes.".into());
+        return Err(BrowserCacheError::BlobWriteFailed);
     }
-    if let Err(e) = write_index(store, &index) {
+    if write_index(store, &index).is_err() {
         if let Some(text) = previous_blob {
             let _ = store.set(&blob_key, &text);
         } else {
@@ -288,7 +315,7 @@ pub fn store_pdf(
         for (evict_key, text) in freed {
             let _ = store.set(&evict_key, &text);
         }
-        return Err(format!("Could not update the datasheet index: {e}"));
+        return Err(BrowserCacheError::IndexUpdateFailed);
     }
     for digest in url_orphans {
         let _ = remove_blob_if_orphaned(store, &index, &digest);
@@ -297,7 +324,7 @@ pub fn store_pdf(
 }
 
 /// Drop every cached row for a web address and remove blobs that nothing else uses.
-pub fn remove_by_url(store: &mut dyn StringStore, raw_url: &str) -> Result<(), String> {
+pub fn remove_by_url(store: &mut dyn StringStore, raw_url: &str) -> Result<(), BrowserCacheError> {
     let Some(url) = gate::http_url(Some(raw_url)) else {
         return Ok(());
     };
@@ -323,7 +350,7 @@ pub fn load_by_url(
     store: &mut dyn StringStore,
     raw_url: &str,
     now: &str,
-) -> Result<Option<Vec<u8>>, String> {
+) -> Result<Option<Vec<u8>>, BrowserCacheError> {
     let Some(url) = gate::http_url(Some(raw_url)) else {
         return Ok(None);
     };
@@ -342,8 +369,14 @@ pub fn load_by_url(
 }
 
 /// Read cached bytes by SHA-256 key when the blob is still present.
-pub fn load_by_digest(store: &dyn StringStore, sha256: &str) -> Result<Option<Vec<u8>>, String> {
-    let Some(text) = store.get(&bytes_key(sha256))? else {
+pub fn load_by_digest(
+    store: &dyn StringStore,
+    sha256: &str,
+) -> Result<Option<Vec<u8>>, BrowserCacheError> {
+    let Some(text) = store
+        .get(&bytes_key(sha256))
+        .map_err(BrowserCacheError::Store)?
+    else {
         return Ok(None);
     };
     decode_bytes(&text).map(Some)
@@ -354,6 +387,18 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
+    impl From<BrowserCacheError> for String {
+        fn from(e: BrowserCacheError) -> Self {
+            e.to_string()
+        }
+    }
+
+    impl From<PageStoreError> for String {
+        fn from(e: PageStoreError) -> Self {
+            e.to_string()
+        }
+    }
+
     struct MapStore(BTreeMap<String, String>);
 
     struct RefuseBlobWriteStore(MapStore);
@@ -363,61 +408,88 @@ mod tests {
         blob_writes: usize,
     }
 
+    struct RefuseIndexWriteStore {
+        inner: MapStore,
+        index_writes: usize,
+    }
+
     /// Contract: crates/datasheet/src/browser_cache.rs
-    impl StringStore for RefuseBlobWriteAfterEvictionStore {
-        fn get(&self, key: &str) -> Result<Option<String>, String> {
+    impl StringStore for RefuseIndexWriteStore {
+        fn get(&self, key: &str) -> Result<Option<String>, PageStoreError> {
             self.inner.get(key)
         }
-        fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
-            if key.starts_with("pcbcraft.datasheet.bytes.") {
-                self.blob_writes += 1;
-                if self.blob_writes == 3 {
-                    return Err("page storage is full".into());
+        fn set(&mut self, key: &str, value: &str) -> Result<(), PageStoreError> {
+            if key == INDEX_KEY {
+                self.index_writes += 1;
+                if self.index_writes == 2 {
+                    return Err(PageStoreError::Message("page storage is full".into()));
                 }
             }
             self.inner.set(key, value)
         }
-        fn remove(&mut self, key: &str) -> Result<(), String> {
+        fn remove(&mut self, key: &str) -> Result<(), PageStoreError> {
             self.inner.remove(key)
         }
-        fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, String> {
+        fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, PageStoreError> {
+            self.inner.keys_with_prefix(prefix)
+        }
+    }
+
+    /// Contract: crates/datasheet/src/browser_cache.rs
+    impl StringStore for RefuseBlobWriteAfterEvictionStore {
+        fn get(&self, key: &str) -> Result<Option<String>, PageStoreError> {
+            self.inner.get(key)
+        }
+        fn set(&mut self, key: &str, value: &str) -> Result<(), PageStoreError> {
+            if key.starts_with("pcbcraft.datasheet.bytes.") {
+                self.blob_writes += 1;
+                if self.blob_writes == 3 {
+                    return Err(PageStoreError::Message("page storage is full".into()));
+                }
+            }
+            self.inner.set(key, value)
+        }
+        fn remove(&mut self, key: &str) -> Result<(), PageStoreError> {
+            self.inner.remove(key)
+        }
+        fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, PageStoreError> {
             self.inner.keys_with_prefix(prefix)
         }
     }
 
     /// Contract: crates/datasheet/src/browser_cache.rs
     impl StringStore for RefuseBlobWriteStore {
-        fn get(&self, key: &str) -> Result<Option<String>, String> {
+        fn get(&self, key: &str) -> Result<Option<String>, PageStoreError> {
             self.0.get(key)
         }
-        fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
+        fn set(&mut self, key: &str, value: &str) -> Result<(), PageStoreError> {
             if key.starts_with("pcbcraft.datasheet.bytes.") {
-                return Err("page storage is full".into());
+                return Err(PageStoreError::Message("page storage is full".into()));
             }
             self.0.set(key, value)
         }
-        fn remove(&mut self, key: &str) -> Result<(), String> {
+        fn remove(&mut self, key: &str) -> Result<(), PageStoreError> {
             self.0.remove(key)
         }
-        fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, String> {
+        fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, PageStoreError> {
             self.0.keys_with_prefix(prefix)
         }
     }
 
     /// Contract: crates/datasheet/src/browser_cache.rs
     impl StringStore for MapStore {
-        fn get(&self, key: &str) -> Result<Option<String>, String> {
+        fn get(&self, key: &str) -> Result<Option<String>, PageStoreError> {
             Ok(self.0.get(key).cloned())
         }
-        fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
+        fn set(&mut self, key: &str, value: &str) -> Result<(), PageStoreError> {
             self.0.insert(key.to_owned(), value.to_owned());
             Ok(())
         }
-        fn remove(&mut self, key: &str) -> Result<(), String> {
+        fn remove(&mut self, key: &str) -> Result<(), PageStoreError> {
             self.0.remove(key);
             Ok(())
         }
-        fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, String> {
+        fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, PageStoreError> {
             Ok(self
                 .0
                 .keys()
@@ -441,6 +513,7 @@ mod tests {
                 pdf,
                 Some("https://example.com/my part.pdf".to_owned()),
                 "2026-01-01T00:00:00Z",
+                0,
             )
             .is_err(),
             "whitespace in a link should refuse cache storage"
@@ -462,6 +535,7 @@ mod tests {
             small.clone(),
             Some(url_small.to_owned()),
             "2026-01-01T00:00:00Z",
+        0,
         )?;
         let index_before = store
             .get(INDEX_KEY)?
@@ -477,6 +551,7 @@ mod tests {
                 too_large,
                 Some("https://example.com/large.pdf".to_owned()),
                 "2026-01-02T00:00:00Z",
+            0,
             )
             .is_err(),
             "oversize PDFs should be rejected before the index changes"
@@ -503,12 +578,14 @@ mod tests {
             crate::fixture_pdf::padded_one_page_labeled(raw_each, "a"),
             Some(url_a.to_owned()),
             "2026-01-01T00:00:00Z",
+        0,
         )?;
         store_pdf(
             &mut store,
             crate::fixture_pdf::padded_one_page_labeled(raw_each, "b"),
             Some(url_b.to_owned()),
             "2026-01-02T00:00:00Z",
+        0,
         )?;
         load_by_url(&mut store, url_a, "2026-01-03T00:00:00Z")?
             .ok_or("touch should keep the first entry fresh")?;
@@ -517,6 +594,7 @@ mod tests {
             crate::fixture_pdf::padded_one_page_labeled(raw_each, "c"),
             Some(url_c.to_owned()),
             "2026-01-04T00:00:00Z",
+        0,
         )?;
         assert!(
             load_by_url(&mut store, url_b, "2026-01-05T00:00:00Z")?.is_none(),
@@ -554,6 +632,7 @@ mod tests {
                 bytes,
                 Some("https://example.com/border.pdf".to_owned()),
                 "2026-01-01T00:00:00Z",
+            0,
             )
             .is_err(),
             "PDFs that do not fit once encoded should be rejected"
@@ -577,12 +656,14 @@ mod tests {
             bytes_a.clone(),
             Some(url_a.to_owned()),
             "2026-01-01T00:00:00Z",
+        0,
         )?;
         store_pdf(
             &mut store,
             bytes_b,
             Some(url_b.to_owned()),
             "2026-01-02T00:00:00Z",
+        0,
         )?;
         remove_by_url(&mut store, url_a)?;
         assert!(
@@ -606,12 +687,14 @@ mod tests {
             first,
             Some(url.to_owned()),
             "2026-01-01T00:00:00Z",
+        0,
         )?;
         store_pdf(
             &mut store,
             second.clone(),
             Some(url.to_owned()),
             "2026-01-02T00:00:00Z",
+        0,
         )?;
         let loaded = load_by_url(&mut store, url, "2026-01-03T00:00:00Z")?
             .ok_or("the latest file for a URL should load")?;
@@ -638,12 +721,14 @@ mod tests {
             crate::fixture_pdf::padded_one_page_labeled(raw_each, "a"),
             Some(url_a.to_owned()),
             "2026-01-01T00:00:00Z",
+        0,
         )?;
         store_pdf(
             &mut store,
             crate::fixture_pdf::padded_one_page_labeled(raw_each, "b"),
             Some(url_b.to_owned()),
             "2026-01-02T00:00:00Z",
+        0,
         )?;
         load_by_url(&mut store, url_a, "2026-01-03T00:00:00Z")?
             .ok_or("touch the first entry before forcing eviction")?;
@@ -653,6 +738,7 @@ mod tests {
                 crate::fixture_pdf::padded_one_page_labeled(raw_each, "c"),
                 Some(url_c.to_owned()),
                 "2026-01-04T00:00:00Z",
+            0,
             )
             .is_err(),
             "the third blob write should fail once the cache is full"
@@ -673,6 +759,7 @@ mod tests {
             sample_pdf(),
             Some(url_a.to_owned()),
             "2026-01-01T00:00:00Z",
+        0,
         )?;
         let index_before = store
             .get(INDEX_KEY)?
@@ -685,6 +772,7 @@ mod tests {
                 crate::fixture_pdf::padded_one_page(8192),
                 Some("https://example.com/b.pdf".to_owned()),
                 "2026-01-02T00:00:00Z",
+            0,
             )
             .is_err(),
             "a full page store should report the write failure"
@@ -735,12 +823,14 @@ mod tests {
             bytes.clone(),
             Some(url_a.to_owned()),
             "2026-01-01T00:00:00Z",
+        0,
         )?;
         store_pdf(
             &mut store,
             bytes.clone(),
             Some(url_b.to_owned()),
             "2026-01-02T00:00:00Z",
+        0,
         )?;
         let from_a = load_by_url(&mut store, url_a, "2026-01-03T00:00:00Z")?
             .ok_or("the first URL should still load the shared PDF")?;
@@ -761,6 +851,7 @@ mod tests {
             bytes.clone(),
             Some(url.to_owned()),
             "2026-01-01T00:00:00Z",
+        0,
         )?;
         let loaded = load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?
             .ok_or("cached bytes should be present")?;
@@ -778,12 +869,14 @@ mod tests {
             crate::fixture_pdf::padded_one_page_labeled(512 * 1024, "a"),
             Some(url_a.to_owned()),
             "2026-01-01T00:00:00Z",
+        0,
         )?;
         store_pdf(
             &mut store,
             crate::fixture_pdf::padded_one_page_labeled(512 * 1024, "b"),
             Some(url_b.to_owned()),
             "2026-01-02T00:00:00Z",
+        0,
         )?;
         load_by_url(&mut store, url_a, "2026-01-03T00:00:00Z")?
             .ok_or("touch the older URL so it survives one eviction")?;
@@ -814,6 +907,7 @@ mod tests {
             sample_pdf(),
             Some(url.to_owned()),
             "2026-01-01T00:00:00Z",
+        0,
         )?;
         let cache_chars = datasheet_storage_weight(&store)?;
         const SLACK: usize = 250_000;
@@ -829,7 +923,7 @@ mod tests {
     }
 
     #[test]
-    fn yielding_for_recovery_clears_the_cache_when_recovery_cannot_fit() -> Result<(), String> {
+    fn yielding_for_recovery_keeps_the_cache_when_recovery_cannot_fit() -> Result<(), String> {
         let mut store = MapStore(BTreeMap::new());
         let url = "https://example.com/part.pdf";
         store_pdf(
@@ -837,18 +931,19 @@ mod tests {
             sample_pdf(),
             Some(url.to_owned()),
             "2026-01-01T00:00:00Z",
+            0,
         )?;
         let recovery_chars = PAGE_STORAGE_SHARED_BUDGET_CHARS;
         yield_for_recovery(&mut store, recovery_chars)?;
         assert!(
-            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_none(),
-            "yield should clear cached PDFs when recovery cannot share page storage"
+            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_some(),
+            "yield should not clear cached PDFs when recovery alone cannot share page storage"
         );
         Ok(())
     }
 
     #[test]
-    fn yielding_for_recovery_clears_the_cache_when_recovery_is_just_over_the_fit_threshold()
+    fn yielding_for_recovery_keeps_the_cache_when_recovery_is_just_over_the_fit_threshold()
     -> Result<(), String> {
         let mut store = MapStore(BTreeMap::new());
         let url = "https://example.com/part.pdf";
@@ -857,6 +952,7 @@ mod tests {
             sample_pdf(),
             Some(url.to_owned()),
             "2026-01-01T00:00:00Z",
+            0,
         )?;
         const SLACK: usize = 250_000;
         let recovery_chars = PAGE_STORAGE_SHARED_BUDGET_CHARS
@@ -864,8 +960,63 @@ mod tests {
             .saturating_add(1);
         yield_for_recovery(&mut store, recovery_chars)?;
         assert!(
-            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_none(),
-            "yield should clear cached PDFs when recovery leaves no slack beside the budget"
+            load_by_url(&mut store, url, "2026-01-02T00:00:00Z")?.is_some(),
+            "yield should not clear cached PDFs when recovery leaves no slack beside the budget"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_index_write_rolls_back_the_new_blob() -> Result<(), String> {
+        let mut store = RefuseIndexWriteStore {
+            inner: MapStore(BTreeMap::new()),
+            index_writes: 0,
+        };
+        let url_a = "https://example.com/a.pdf";
+        let url_b = "https://example.com/b.pdf";
+        store_pdf(
+            &mut store,
+            sample_pdf(),
+            Some(url_a.to_owned()),
+            "2026-01-01T00:00:00Z",
+            0,
+        )?;
+        assert!(
+            store_pdf(
+                &mut store,
+                crate::fixture_pdf::padded_one_page(8192),
+                Some(url_b.to_owned()),
+                "2026-01-02T00:00:00Z",
+                0,
+            )
+            .is_err(),
+            "a failing index write should report the failure"
+        );
+        load_by_url(&mut store.inner, url_a, "2026-01-03T00:00:00Z")?
+            .ok_or("the first cached file should still load after index rollback")?;
+        assert!(
+            load_by_url(&mut store.inner, url_b, "2026-01-03T00:00:00Z")?.is_none(),
+            "the second file must not remain indexed when the index write failed"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_cache_store_is_refused_when_recovery_cannot_share_page_storage() -> Result<(), String> {
+        let mut store = MapStore(BTreeMap::new());
+        const SLACK: usize = 250_000;
+        let recovery_chars = PAGE_STORAGE_SHARED_BUDGET_CHARS
+            .saturating_sub(SLACK)
+            .saturating_add(1);
+        assert_eq!(
+            store_pdf(
+                &mut store,
+                sample_pdf(),
+                Some("https://example.com/part.pdf".to_owned()),
+                "2026-01-01T00:00:00Z",
+                recovery_chars,
+            ),
+            Err(BrowserCacheError::CannotPersistWithRecovery),
         );
         Ok(())
     }

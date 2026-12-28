@@ -242,12 +242,20 @@ impl App {
                     Ok(_) => {
                         self.open_library_collections();
                         self.library.editor.mode = 1;
-                        match crate::browser::store_pdf(bytes.to_vec(), Some(url.as_str())) {
+                        let recovery_chars = serde_json::to_string(&self.project)
+                            .map(|text| text.len())
+                            .unwrap_or(0);
+                        match crate::browser::store_pdf(
+                            bytes.to_vec(),
+                            Some(url.as_str()),
+                            recovery_chars,
+                        ) {
                             Ok(()) => {
                                 self.datasheet.open_source(ctx, url);
                                 self.message = t!("webfs.datasheet_attached");
                             }
-                            Err(reason) => {
+                            Err(err) => {
+                                let reason = crate::browser::browser_cache_message(&err);
                                 if let Err(e) = self.datasheet.open_attached_bytes(&url, bytes) {
                                     self.message = t!("webfs.open_failed", name = name, reason = e);
                                 } else {

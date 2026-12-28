@@ -571,46 +571,6 @@ fn crate_from_package_id(id: &str) -> Option<String> {
     id.split_whitespace().next().map(str::to_string)
 }
 
-/// Formats `compiler-message` errors from cargo's JSON output on stdout.
-fn format_cargo_json_errors(stdout: &str) -> String {
-    let mut lines = Vec::new();
-    for line in stdout.lines() {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
-            continue;
-        };
-        if value.get("reason").and_then(serde_json::Value::as_str) != Some("compiler-message") {
-            continue;
-        }
-        if value
-            .pointer("/message/level")
-            .and_then(serde_json::Value::as_str)
-            != Some("error")
-        {
-            continue;
-        }
-        let Some(msg) = value
-            .pointer("/message/message")
-            .and_then(serde_json::Value::as_str)
-        else {
-            continue;
-        };
-        let file = value
-            .pointer("/message/spans/0/file_name")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("");
-        let line_start = value
-            .pointer("/message/spans/0/line_start")
-            .and_then(serde_json::Value::as_u64)
-            .unwrap_or(0);
-        if file.is_empty() {
-            lines.push(msg.to_string());
-        } else {
-            lines.push(format!("{file}:{line_start}: {msg}"));
-        }
-    }
-    lines.join("\n")
-}
-
 /// Counts `missing_docs` compiler messages per crate in cargo's JSON output.
 fn parse_missing_docs(stdout: &str) -> BTreeMap<String, u64> {
     let mut counts = BTreeMap::new();
@@ -666,15 +626,10 @@ fn count_missing_docs(root: &Path) -> Result<BTreeMap<String, u64>, String> {
         .output()
         .map_err(|e| format!("cargo check: {e}"))?;
     if !output.status.success() {
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let json_errors = format_cargo_json_errors(&stdout);
-        let mut message = format!("cargo check failed:\n{stderr}");
-        if !json_errors.is_empty() {
-            message.push('\n');
-            message.push_str(&json_errors);
-        }
-        return Err(message);
+        return Err(format!(
+            "cargo check failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
     }
     Ok(parse_missing_docs(&String::from_utf8_lossy(&output.stdout)))
 }

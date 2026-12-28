@@ -7,7 +7,15 @@ use super::super::*;
 use super::support::{WORKER_ANSWER_LIMIT, frame, waits_for_text};
 use super::workbench::centre_of;
 use eframe::Storage as _;
-use pcbcraft_datasheet::{browser_cache::CACHE_CAP_BYTES, fixture_pdf, gate};
+use pcbcraft_datasheet::{
+    BrowserCacheError, browser_cache::CACHE_CAP_BYTES, fixture_pdf, gate,
+};
+
+impl From<BrowserCacheError> for String {
+    fn from(e: BrowserCacheError) -> Self {
+        e.to_string()
+    }
+}
 use pcbcraft_mcp::MemHost;
 use pcbcraft_text::t;
 use std::collections::{BTreeMap, HashSet};
@@ -276,11 +284,22 @@ fn a_pdf_dropped_after_leaving_the_reader_is_not_attached() -> Result<(), String
     let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
         .map_err(|e| format!("read fixture pdf: {e}"))?;
     app.open_datasheet(&ctx, url.to_owned());
-    app.change_tab(Tab::Schematic);
+    assert!(
+        app.datasheet.link_out_url().is_some(),
+        "link-out should be active before leaving the datasheet page"
+    );
+    app.library.editor.mode = 0;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        app.datasheet.link_out_url().is_none(),
+        "leaving the datasheet page should suspend link-out attach"
+    );
+    app.library.editor.mode = 1;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.webfs_open_bytes("maker.pdf", &bytes, &ctx);
     assert!(
         load_by_url(url)?.is_none(),
-        "a PDF dropped after leaving the library reader should not attach to the old link"
+        "a PDF dropped after link-out attach was suspended should not cache under the old link"
     );
     clear_test_page_store();
     Ok(())
@@ -459,7 +478,7 @@ fn a_pdf_dropped_on_the_home_screen_is_not_attached() -> Result<(), String> {
 fn browser_save_yields_datasheet_cache_before_writing_recovery() -> Result<(), String> {
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/part.pdf";
-    store_pdf(fixture_pdf::padded_one_page(900 * 1024), Some(url))?;
+    store_pdf(fixture_pdf::padded_one_page(900 * 1024), Some(url), 0)?;
     load_by_url(url)?.ok_or("the cache should hold the PDF before save")?;
     let (ctx, mut app) = browser_app();
     {
@@ -491,7 +510,7 @@ fn a_cached_datasheet_loads_from_browser_storage() -> Result<(), String> {
     let url = "https://example.com/cached.pdf";
     let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
         .map_err(|e| format!("read fixture pdf: {e}"))?;
-    store_pdf(bytes, Some(url))?;
+    store_pdf(bytes, Some(url), 0)?;
     app.open_datasheet(&ctx, url.to_owned());
     assert!(
         waits_for_text(&ctx, &mut app, "of 1")?,

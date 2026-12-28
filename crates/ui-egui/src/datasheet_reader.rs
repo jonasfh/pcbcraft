@@ -138,7 +138,7 @@ impl State {
         if gate::http_url(Some(url.as_str())).is_none() {
             return Ok(());
         }
-        crate::browser::remove_by_url(&url)?;
+        crate::browser::remove_by_url(&url).map_err(|e| e.to_string())?;
         self.document = None;
         self.load_rx = None;
         self.textures.clear();
@@ -495,11 +495,10 @@ impl State {
                     .button(t!("library.datasheet_reader.forget_cache"))
                     .on_hover_text(t!("library.datasheet_reader.forget_cache.tip"))
                     .clicked()
+                && let Err(e) = self.clear_saved_browser_copy()
             {
-                if let Err(e) = self.clear_saved_browser_copy() {
-                    self.error = e;
-                    self.status.clear();
-                }
+                self.error = e;
+                self.status.clear();
             }
         });
         if !self.source.is_empty()

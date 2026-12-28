@@ -32,7 +32,7 @@ pub mod traits;
 
 pub use bitmap::{Bitmap, MAX_SIDE_PX, render_page};
 pub use document::Document;
-pub use error::{LoadError, OpenError, RenderError};
+pub use error::{BrowserCacheError, LoadError, OpenError, PageStoreError, RenderError};
 pub use fixtures::Fixture;
 pub use hayro_backend::{HayroDocument, HayroRenderer};
 pub use layout::{

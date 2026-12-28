@@ -1,6 +1,7 @@
 //! Page storage bridge for the browser datasheet cache.
 
-use pcbcraft_datasheet::browser_cache::{self, StringStore};
+use pcbcraft_datasheet::browser_cache::{self, PageStoreError, StringStore};
+use pcbcraft_datasheet::BrowserCacheError;
 #[cfg(not(target_arch = "wasm32"))]
 use std::cell::RefCell;
 #[cfg(not(target_arch = "wasm32"))]
@@ -13,23 +14,29 @@ thread_local! {
 
 struct ActiveStore;
 
+fn page_store_err(msg: impl Into<String>) -> PageStoreError {
+    PageStoreError::Message(msg.into())
+}
+
 #[cfg(target_arch = "wasm32")]
-fn with_wasm_store<T>(f: impl FnOnce(&web_sys::Storage) -> Result<T, String>) -> Result<T, String> {
+fn with_wasm_store<T>(
+    f: impl FnOnce(&web_sys::Storage) -> Result<T, PageStoreError>,
+) -> Result<T, PageStoreError> {
     let storage = web_sys::window()
         .and_then(|w| w.local_storage().ok().flatten())
-        .ok_or_else(|| "Page storage is unavailable.".to_string())?;
+        .ok_or_else(|| page_store_err("Page storage is unavailable."))?;
     f(&storage)
 }
 
 /// Contract: crates/datasheet/src/browser_cache.rs
 impl StringStore for ActiveStore {
-    fn get(&self, key: &str) -> Result<Option<String>, String> {
+    fn get(&self, key: &str) -> Result<Option<String>, PageStoreError> {
         #[cfg(target_arch = "wasm32")]
         {
             with_wasm_store(|storage| {
                 storage
                     .get_item(key)
-                    .map_err(|_| "Page storage would not read a value.".into())
+                    .map_err(|_| page_store_err("Page storage would not read a value."))
             })
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -41,13 +48,13 @@ impl StringStore for ActiveStore {
         }
     }
 
-    fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
+    fn set(&mut self, key: &str, value: &str) -> Result<(), PageStoreError> {
         #[cfg(target_arch = "wasm32")]
         {
             with_wasm_store(|storage| {
                 storage
                     .set_item(key, value)
-                    .map_err(|_| "Page storage would not keep a value.".into())
+                    .map_err(|_| page_store_err("Page storage would not keep a value."))
             })
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -62,13 +69,13 @@ impl StringStore for ActiveStore {
         }
     }
 
-    fn remove(&mut self, key: &str) -> Result<(), String> {
+    fn remove(&mut self, key: &str) -> Result<(), PageStoreError> {
         #[cfg(target_arch = "wasm32")]
         {
             with_wasm_store(|storage| {
                 storage
                     .remove_item(key)
-                    .map_err(|_| "Page storage would not remove a value.".into())
+                    .map_err(|_| page_store_err("Page storage would not remove a value."))
             })
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -82,18 +89,18 @@ impl StringStore for ActiveStore {
         }
     }
 
-    fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, String> {
+    fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, PageStoreError> {
         #[cfg(target_arch = "wasm32")]
         {
             with_wasm_store(|storage| {
                 let len = storage
                     .length()
-                    .map_err(|_| "Page storage would not list keys.".to_string())?;
+                    .map_err(|_| page_store_err("Page storage would not list keys."))?;
                 let mut keys = Vec::new();
                 for i in 0..len {
                     let key = storage
                         .key(i)
-                        .map_err(|_| "Page storage would not read a key.".to_string())?;
+                        .map_err(|_| page_store_err("Page storage would not read a key."))?;
                     if let Some(key) = key.filter(|k| k.starts_with(prefix)) {
                         keys.push(key);
                     }
@@ -160,34 +167,58 @@ fn civil_from_days(z: i64) -> (u32, u32, u32) {
 }
 
 /// Cache PDF bytes when the browser build accepts them.
-pub(crate) fn store_pdf(bytes: Vec<u8>, source_url: Option<&str>) -> Result<(), String> {
+pub(crate) fn store_pdf(
+    bytes: Vec<u8>,
+    source_url: Option<&str>,
+    recovery_chars: usize,
+) -> Result<(), BrowserCacheError> {
     let mut store = ActiveStore;
     let url = source_url.map(str::to_owned);
-    browser_cache::store_pdf(&mut store, bytes, url, &now_rfc3339())?;
+    browser_cache::store_pdf(&mut store, bytes, url, &now_rfc3339(), recovery_chars)?;
     Ok(())
 }
 
 /// Forget cached bytes for a part's web datasheet link.
-pub(crate) fn remove_by_url(url: &str) -> Result<(), String> {
+pub(crate) fn remove_by_url(url: &str) -> Result<(), BrowserCacheError> {
     let mut store = ActiveStore;
     browser_cache::remove_by_url(&mut store, url)
 }
 
 /// Load a cached PDF for a part's web datasheet link.
-pub(crate) fn load_by_url(url: &str) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn load_by_url(url: &str) -> Result<Option<Vec<u8>>, BrowserCacheError> {
     let mut store = ActiveStore;
     browser_cache::load_by_url(&mut store, url, &now_rfc3339())
 }
 
 /// Load cached bytes by digest (e2e checks for dropped PDFs).
 #[cfg(test)]
-pub(crate) fn load_by_digest(sha256: &str) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn load_by_digest(sha256: &str) -> Result<Option<Vec<u8>>, BrowserCacheError> {
     let store = ActiveStore;
     browser_cache::load_by_digest(&store, sha256)
 }
 
 /// Make room in page storage before writing design recovery JSON.
-pub(crate) fn yield_storage_for_recovery(recovery_chars: usize) -> Result<(), String> {
+pub(crate) fn yield_storage_for_recovery(recovery_chars: usize) -> Result<(), BrowserCacheError> {
     let mut store = ActiveStore;
     browser_cache::yield_for_recovery(&mut store, recovery_chars)
+}
+
+/// Turn a datasheet cache error into text for the status line.
+pub(crate) fn browser_cache_message(err: &BrowserCacheError) -> String {
+    use crate::t;
+    match err {
+        BrowserCacheError::LinkNotStorable => t!("webfs.datasheet_cache_link_not_storable"),
+        BrowserCacheError::RejectedPdf(reason) => reason.clone(),
+        BrowserCacheError::PdfTooLarge { raw_max } => {
+            t!("webfs.datasheet_cache_too_large", raw_max = raw_max)
+        }
+        BrowserCacheError::DoesNotFitInCache => t!("webfs.datasheet_cache_no_room"),
+        BrowserCacheError::CannotPersistWithRecovery => t!("webfs.datasheet_recovery_too_large"),
+        BrowserCacheError::InvalidCachedBytes => t!("webfs.datasheet_cache_invalid_bytes"),
+        BrowserCacheError::Store(_)
+        | BrowserCacheError::EncodeIndex
+        | BrowserCacheError::FreeSpaceFailed
+        | BrowserCacheError::BlobWriteFailed
+        | BrowserCacheError::IndexUpdateFailed => t!("webfs.datasheet_cache_store_failed"),
+    }
 }
