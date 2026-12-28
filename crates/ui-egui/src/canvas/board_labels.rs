@@ -18,6 +18,7 @@
 //! - Neighbour avoidance uses pad courtyards and measured labels, not library silk or board text.
 //! - Pad checks use a fixed-size spatial grid; neighbour courtyards and placed labels are scanned linearly per candidate.
 //! - Courtyard obstacles use axis-aligned pad bounds; large footprints or rotation can hide labels on small parts inside them.
+//! - Placed labels block later candidates on every mount side; callers sort drafts with the near side first.
 //! - Callers may still paint a selected footprint's reference at its natural anchor when layout hides it.
 use std::collections::HashMap;
 
@@ -168,10 +169,8 @@ fn overlaps_own_body(draft: &PartLabelDraft, candidate: Rect) -> bool {
         && draft.own_body.intersects(candidate)
 }
 
-fn overlaps_same_side(blocked: &[(Layer, Rect)], side: Layer, candidate: Rect) -> bool {
-    blocked
-        .iter()
-        .any(|(layer, rect)| *layer == side && rect.intersects(candidate))
+fn overlaps_placed_labels(blocked: &[(Layer, Rect)], candidate: Rect) -> bool {
+    blocked.iter().any(|(_, rect)| rect.intersects(candidate))
 }
 
 fn slot_clear(
@@ -181,7 +180,7 @@ fn slot_clear(
     blocked: &[(Layer, Rect)],
     rect: Rect,
 ) -> bool {
-    !overlaps_same_side(blocked, draft.mount_side, rect)
+    !overlaps_placed_labels(blocked, rect)
         && !pad_index.any_block(draft, rect)
         && !overlaps_neighbour_bodies(neighbour_bodies, draft, rect)
         && !overlaps_own_body(draft, rect)
@@ -337,19 +336,23 @@ mod tests {
         neighbour_bodies: &[NeighbourBody],
         zoom: f32,
     ) -> Vec<PartLabelPlan> {
-        let mut measured = |body: &str, slot: LabelSlot, role: TextRole| {
-            ctx.fonts_mut(|fonts| {
-                let galley = fonts.layout_no_wrap(
-                    body.to_owned(),
-                    role_font(role, zoom),
-                    egui::Color32::PLACEHOLDER,
-                );
-                slot.align
-                    .anchor_size(slot.at, galley.size())
-                    .expand(LABEL_CLEARANCE_PAD_PX)
-            })
-        };
-        layout_part_labels(drafts, footprint_pads, neighbour_bodies, &mut measured)
+        layout_part_labels(
+            drafts,
+            footprint_pads,
+            neighbour_bodies,
+            &mut |body: &str, slot: LabelSlot, role: TextRole| {
+                ctx.fonts_mut(|fonts| {
+                    let galley = fonts.layout_no_wrap(
+                        body.to_owned(),
+                        role_font(role, zoom),
+                        egui::Color32::PLACEHOLDER,
+                    );
+                    slot.align
+                        .anchor_size(slot.at, galley.size())
+                        .expand(LABEL_CLEARANCE_PAD_PX)
+                })
+            },
+        )
     }
 
     fn pads(entries: &[(Id, Vec<PadObstacle>)]) -> Vec<(Id, Layer, Vec<PadObstacle>)> {
@@ -750,6 +753,70 @@ mod tests {
             "the painted reference must stay off the own courtyard: {:?} on {:?}",
             rect,
             own_body
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn opposite_mount_references_do_not_share_screen_rect() -> Result<(), String> {
+        let ctx = test_fonts();
+        let gap = edge_gap_px(10.0);
+        let line = 100.0_f32;
+        let natural = Pos2::new(50.0, line - gap);
+        let drafts = vec![
+            PartLabelDraft {
+                footprint_id: 1,
+                mount_side: Layer::Front,
+                reference: "F1".into(),
+                value: String::new(),
+                ref_natural: natural,
+                val_natural: Pos2::new(50.0, line + gap),
+                own_body: Rect::NOTHING,
+            },
+            PartLabelDraft {
+                footprint_id: 2,
+                mount_side: Layer::Back,
+                reference: "B1".into(),
+                value: String::new(),
+                ref_natural: natural,
+                val_natural: Pos2::new(50.0, line + gap),
+                own_body: Rect::NOTHING,
+            },
+        ];
+        let plans = layout(&ctx, &drafts, &[], &[], 10.0);
+        let front = plans[0]
+            .reference
+            .ok_or_else(|| "the front reference paints at the shared natural anchor".to_owned())?;
+        let back = plans[1]
+            .reference
+            .ok_or_else(|| "the back reference paints after nudging off the front label".to_owned())?;
+        let front_rect = label_rect(
+            &ctx,
+            &drafts[0].reference,
+            front,
+            TextRole::BoardReference,
+            10.0,
+        );
+        let back_rect = label_rect(
+            &ctx,
+            &drafts[1].reference,
+            back,
+            TextRole::BoardReference,
+            10.0,
+        );
+        assert!(
+            !front_rect.intersects(back_rect),
+            "front and back references must not overprint: {:?} vs {:?}",
+            front_rect,
+            back_rect
+        );
+        assert_eq!(
+            front.at, natural,
+            "the near-side reference keeps the natural anchor"
+        );
+        assert_ne!(
+            back.at, natural,
+            "the far-side reference must move off the front label box"
         );
         Ok(())
     }

@@ -3177,7 +3177,15 @@ impl App {
                 })
             })
             .collect();
-        label_work.sort_by_key(|draft| draft.footprint_id);
+        label_work.sort_by(|a, b| {
+            let rank = |side: Layer| match side {
+                Layer::Front => 0,
+                _ => 1,
+            };
+            rank(a.mount_side)
+                .cmp(&rank(b.mount_side))
+                .then(a.footprint_id.cmp(&b.footprint_id))
+        });
         let zoom = camera.zoom;
         let mut measure = |text: &str, slot: board_labels::LabelSlot, role: TextRole| {
             let galley = painter.layout_no_wrap(
