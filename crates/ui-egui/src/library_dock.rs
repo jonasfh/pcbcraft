@@ -6,7 +6,7 @@
 //! - Load installed libraries on a worker. Debounce typing. Drop stale replies.
 //! - Show built-in and project parts until the person types or picks a category.
 //! - Keep filters in `App::dock`. Hide a set from this list only.
-//! - Dragging a card places the symbol or footprint as one undo step (`part.place`). An installed part is copied into the project library.
+//! - Dragging a card places the symbol or footprint as one undo step (`part.place`). An installed part is copied into the project library. While the pointer is over the schematic canvas during the drag, `canvas.rs` paints a ghost outline at the snapped drop point; elsewhere a name pill follows the pointer.
 //! - Cache footprint cards as top-view textures. Store favourites in preferences. Rank typed searches with `library_rank`.
 //!
 //! # Dependencies
@@ -133,6 +133,8 @@ pub(crate) struct Dock {
     pub(crate) passive: crate::library_dock_passive::PassiveState,
     /// The NPN or PNP generator being configured, if any.
     pub(crate) bipolar: crate::library_dock_bipolar::BipolarState,
+    /// Resistor network and bridge rectifier generators.
+    pub(crate) network: crate::library_dock_network::NetworkDockState,
     /// Frames left in which the row whose form was just opened scrolls to the top.
     reveal: u8,
     /// The "Add downloaded file" area.
@@ -236,6 +238,7 @@ impl Default for Dock {
             series: Default::default(),
             passive: Default::default(),
             bipolar: Default::default(),
+            network: Default::default(),
             reveal: 0,
             drop: Default::default(),
             roots: None,
@@ -256,6 +259,18 @@ impl Default for Dock {
             pending: None,
             online_update: Default::default(),
         }
+    }
+}
+
+impl Dock {
+    /// Cached schematic paths for a library card key.
+    pub(crate) fn drawing(&self, key: &str) -> Option<&[Vec<Point>]> {
+        self.drawings.get(key).map(Vec::as_slice)
+    }
+
+    /// The library card being dragged toward the canvas, if any.
+    pub(crate) fn dragged_card(&self) -> Option<&Card> {
+        self.dragged.as_ref()
     }
 }
 
@@ -302,6 +317,8 @@ enum Entry {
     Part(Card),
     Series(SeriesRow),
     Generator(DockGenerator),
+    ResistorNetworkGenerator,
+    BridgeGenerator,
 }
 
 impl Entry {
@@ -322,13 +339,18 @@ impl Entry {
             Entry::Generator(DockGenerator::Bipolar(BipolarPolarity::Pnp)) => {
                 "generator/pnp".into()
             }
+            Entry::ResistorNetworkGenerator => "generator/resistor-network".into(),
+            Entry::BridgeGenerator => "generator/bridge".into(),
         }
     }
 
     fn has_footprint(&self) -> bool {
         match self {
             Entry::Part(card) => card_has_footprint(card),
-            Entry::Series(_) | Entry::Generator(_) => true,
+            Entry::Series(_)
+            | Entry::Generator(_)
+            | Entry::ResistorNetworkGenerator
+            | Entry::BridgeGenerator => true,
         }
     }
 }
@@ -360,6 +382,36 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
             ),
             Entry::Generator(generator) => {
                 let name = generator_words(*generator).0;
+                found_for(
+                    &CardFacts {
+                        source: ListingSource::Generated,
+                        source_id: "generator",
+                        source_ref: &name,
+                        mpn: &name,
+                        manufacturer: "",
+                        description: "",
+                        package: "",
+                    },
+                    None,
+                )
+            }
+            Entry::ResistorNetworkGenerator => {
+                let name = t!("library.dock.network.row");
+                found_for(
+                    &CardFacts {
+                        source: ListingSource::Generated,
+                        source_id: "generator",
+                        source_ref: &name,
+                        mpn: &name,
+                        manufacturer: "",
+                        description: "",
+                        package: "",
+                    },
+                    None,
+                )
+            }
+            Entry::BridgeGenerator => {
+                let name = t!("library.dock.bridge.row");
                 found_for(
                     &CardFacts {
                         source: ListingSource::Generated,
@@ -608,6 +660,7 @@ impl App {
     /// - Call `pcbcraft_engine::library` on the frame thread.
     pub(crate) fn library_dock_body(&mut self, ui: &mut egui::Ui, viewport: Rect) {
         let now = ui.input(|i| i.time);
+        self.dock_drag_clear_stale(ui.ctx());
         self.dock_poll(ui.ctx());
         self.dock_follow_tab();
         let field = egui::Margin {
@@ -760,6 +813,8 @@ impl App {
         let open = cards.iter().position(|e| match e {
             Entry::Series(row) => self.dock.series.is_open(&row.id),
             Entry::Generator(generator) => generator_is_open(&self.dock, *generator),
+            Entry::ResistorNetworkGenerator => self.dock.network.resistor.is_open(),
+            Entry::BridgeGenerator => self.dock.network.bridge.is_open(),
             Entry::Part(_) => false,
         });
         let split = open.map_or(cards.len(), |at| at + 1);
@@ -775,6 +830,8 @@ impl App {
                 Entry::Generator(DockGenerator::Bipolar(polarity)) => {
                     self.dock_bipolar_panel(ui, *polarity);
                 }
+                Entry::ResistorNetworkGenerator => self.dock_resistor_network_panel(ui),
+                Entry::BridgeGenerator => self.dock_bridge_panel(ui),
                 Entry::Part(_) => {}
             }
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -927,6 +984,14 @@ impl App {
                     .into_iter()
                     .map(|p| Entry::Generator(DockGenerator::Bipolar(p))),
             );
+            for card in self.dock_network_wanted(query) {
+                cards.push(match card {
+                    crate::library_dock_network::NetworkCard::ResistorNetwork => {
+                        Entry::ResistorNetworkGenerator
+                    }
+                    crate::library_dock_network::NetworkCard::Bridge => Entry::BridgeGenerator,
+                });
+            }
         }
         if !self.dock.hide_installed && self.dock.tag.is_none() {
             for item in &self.dock.items {
@@ -1122,18 +1187,16 @@ impl App {
     fn dock_sets(&mut self, ui: &mut egui::Ui, sets: &BTreeMap<String, usize>) {
         for (set, count) in sets {
             let mut shown = !self.hidden_sets.contains(set);
+            let parts = self
+                .catalog
+                .plural("library.browser.set_len.parts", *count as u64);
             let row = ui
                 .checkbox(
                     &mut shown,
-                    egui::RichText::new(t!(
-                        "library.browser.set_len_part_v1",
-                        set = set,
-                        len = count,
-                        v1 = if *count == 1 { "" } else { "s" }
-                    ))
-                    .strong(),
+                    egui::RichText::new(t!("library.browser.set_len", set = set, parts = parts))
+                        .strong(),
                 )
-                .on_hover_text(t!("library.browser.set_len_part_v1.tip"));
+                .on_hover_text(t!("library.browser.set_len.tip"));
             if row.changed() {
                 if shown {
                     self.hidden_sets.retain(|h| h != set);
@@ -1362,7 +1425,10 @@ impl App {
         for entry in &entries[first..last] {
             match entry {
                 Entry::Part(card) => self.dock_card(ui, card),
-                Entry::Series(_) | Entry::Generator(_) => self.dock_form_card(ui, entry),
+                Entry::Series(_)
+                | Entry::Generator(_)
+                | Entry::ResistorNetworkGenerator
+                | Entry::BridgeGenerator => self.dock_form_card(ui, entry),
             }
         }
         ui.add_space((entries.len() - last) as f32 * ROW_HEIGHT);
@@ -1398,6 +1464,26 @@ impl App {
                     generator_is_open(&self.dock, *generator),
                 )
             }
+            Entry::ResistorNetworkGenerator => (
+                t!("library.dock.network.row"),
+                t!("library.dock.network.row.tip"),
+                t!("library.dock.network.row"),
+                t!("library.dock.network.summary"),
+                t!("library.dock.note.built_in"),
+                String::new(),
+                "omega",
+                self.dock.network.resistor.is_open(),
+            ),
+            Entry::BridgeGenerator => (
+                t!("library.dock.bridge.row"),
+                t!("library.dock.bridge.row.tip"),
+                t!("library.dock.bridge.row"),
+                t!("library.dock.bridge.summary"),
+                t!("library.dock.note.built_in"),
+                String::new(),
+                "omega",
+                self.dock.network.bridge.is_open(),
+            ),
             Entry::Part(_) => return,
         };
         let key = entry.key();
@@ -1452,6 +1538,8 @@ impl App {
                 Entry::Generator(DockGenerator::Bipolar(polarity)) => {
                     self.dock_bipolar_toggle(*polarity);
                 }
+                Entry::ResistorNetworkGenerator => self.dock_resistor_network_toggle(),
+                Entry::BridgeGenerator => self.dock_bridge_toggle(),
                 Entry::Part(_) => {}
             }
         }
@@ -1775,6 +1863,49 @@ impl App {
             return true;
         }
         false
+    }
+
+    /// True while a library card drag payload is in flight.
+    pub(crate) fn dock_part_dnd_active(ctx: &egui::Context) -> bool {
+        egui::DragAndDrop::payload::<Value>(ctx)
+            .is_some_and(|p| p.get("kind").and_then(Value::as_str) == Some("dock_part"))
+    }
+
+    /// Clears a card left over from a drag that did not land on the drawing.
+    pub(crate) fn dock_drag_clear_stale(&mut self, ctx: &egui::Context) {
+        if self.dock.dragged.is_some() && !Self::dock_part_dnd_active(ctx) {
+            self.dock.dragged = None;
+        }
+    }
+
+    /// A small name pill that follows the pointer while a library card is
+    /// dragged where the schematic does not paint its symbol ghost.
+    fn paint_library_dock_drag_pill(&self, ui: &egui::Ui, name: &str, accent: Color32) {
+        let Some(pointer) = ui.input(|i| i.pointer.interact_pos()) else {
+            return;
+        };
+        let layer = egui::LayerId::new(
+            egui::Order::Tooltip,
+            egui::Id::new("library-dock-drag-ghost"),
+        );
+        let ghost = ui.ctx().layer_painter(layer);
+        let galley = ghost.layout_no_wrap(
+            name.to_owned(),
+            crate::fonts::Role::Body.font(),
+            ui.visuals().strong_text_color(),
+        );
+        let pill = Rect::from_min_size(
+            pointer + egui::vec2(12.0, 12.0),
+            galley.size() + egui::vec2(16.0, 8.0),
+        );
+        ghost.rect_filled(pill, 6.0, self.surface());
+        ghost.rect_stroke(
+            pill,
+            6.0,
+            Stroke::new(1.0, accent),
+            egui::StrokeKind::Inside,
+        );
+        ghost.galley(pill.min + egui::vec2(8.0, 4.0), galley, Color32::WHITE);
     }
 
     /// Draw the card's footprint picture inside `rect`. Returns false while
@@ -2220,29 +2351,17 @@ impl App {
         }
         if response.dragged() {
             response.dnd_set_drag_payload(json!({"kind": "dock_part", "name": facts.name}));
-            if let Some(pointer) = ui.input(|i| i.pointer.interact_pos()) {
-                let layer = egui::LayerId::new(
-                    egui::Order::Tooltip,
-                    egui::Id::new("library-dock-drag-ghost"),
-                );
-                let ghost = ui.ctx().layer_painter(layer);
-                let galley = ghost.layout_no_wrap(
-                    facts.name.clone(),
-                    crate::fonts::Role::Body.font(),
-                    ui.visuals().strong_text_color(),
-                );
-                let pill = Rect::from_min_size(
-                    pointer + egui::vec2(12.0, 12.0),
-                    galley.size() + egui::vec2(16.0, 8.0),
-                );
-                ghost.rect_filled(pill, 6.0, self.surface());
-                ghost.rect_stroke(
-                    pill,
-                    6.0,
-                    Stroke::new(1.0, accent),
-                    egui::StrokeKind::Inside,
-                );
-                ghost.galley(pill.min + egui::vec2(8.0, 4.0), galley, Color32::WHITE);
+            let on_schematic_canvas = self.tab == Tab::Schematic
+                && ui
+                    .ctx()
+                    .input(|i| i.pointer.interact_pos())
+                    .is_some_and(|p| {
+                        self.canvas_rect.is_positive() && self.canvas_rect.contains(p)
+                    });
+            let ghost_on_schematic =
+                on_schematic_canvas && self.library_dock_schematic_ghost_will_paint(card);
+            if !ghost_on_schematic {
+                self.paint_library_dock_drag_pill(ui, &facts.name, accent);
             }
         }
         if action.is_none() && response.double_clicked() && self.tab == Tab::Library {
