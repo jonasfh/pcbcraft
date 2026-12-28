@@ -317,6 +317,16 @@ pub fn append_body(
         .or_else(|| entity_named(&renumbered, "SHAPE_REPRESENTATION(").map(|(id, _)| id));
     let solid = solid_id(&renumbered);
 
+    if let Some(id) = existing_shape {
+        let body = renumbered
+            .entities
+            .iter()
+            .find(|(entity, _)| *entity == id)
+            .map(|(_, body)| body.as_str())
+            .ok_or("vendor shape representation is missing")?;
+        shape_representation_items_span(body)?;
+    }
+
     for (id, body) in &renumbered.entities {
         doc.push_entity(*id, body)?;
     }
@@ -379,6 +389,10 @@ pub fn write_occurrence(
     part_name: &str,
 ) -> Result<u32, String> {
     let safe = part_name.replace('\'', "''");
+    let vendor_shape_body = doc
+        .entity_body(links.shape_representation)
+        .ok_or("vendor shape representation is missing")?;
+    shape_representation_items_span(&vendor_shape_body)?;
     let board_placement = placement_from_matrix(doc, matrix)?;
     let global_origin = doc.point((0.0, 0.0, 0.0))?;
     let vendor_origin = doc.add(&format!(
@@ -386,9 +400,6 @@ pub fn write_occurrence(
         axis = board.axis,
         reference = board.reference
     ))?;
-    let vendor_shape_body = doc
-        .entity_body(links.shape_representation)
-        .ok_or("vendor shape representation is missing")?;
     doc.set_entity(
         links.shape_representation,
         &append_shape_representation_item(&vendor_shape_body, vendor_origin)?,
@@ -427,13 +438,16 @@ fn append_shape_representation_item(body: &str, item: u32) -> Result<String, Str
 }
 
 fn shape_representation_items_span(body: &str) -> Result<(usize, usize), String> {
-    let head = if body.starts_with("ADVANCED_BREP_SHAPE_REPRESENTATION(") {
-        "ADVANCED_BREP_SHAPE_REPRESENTATION("
-    } else if body.starts_with("SHAPE_REPRESENTATION(") {
-        "SHAPE_REPRESENTATION("
-    } else {
-        return Err("shape representation items are missing".into());
-    };
+    const HEADS: &[&str] = &[
+        "ADVANCED_BREP_SHAPE_REPRESENTATION(",
+        "FACETED_BREP_SHAPE_REPRESENTATION(",
+        "MANIFOLD_SURFACE_SHAPE_REPRESENTATION(",
+        "SHAPE_REPRESENTATION(",
+    ];
+    let head = HEADS
+        .iter()
+        .find(|prefix| body.starts_with(**prefix))
+        .ok_or("shape representation items are missing")?;
     let start = body
         .find(head)
         .ok_or("shape representation items are missing")?;
@@ -660,7 +674,10 @@ mod tests {
             "vendor shape definition must not be duplicated"
         );
         assert_eq!(
-            joined.matches("SHAPE_REPRESENTATION(").count(),
+            doc.lines
+                .iter()
+                .filter(|(_, body)| body.starts_with("SHAPE_REPRESENTATION("))
+                .count(),
             0,
             "placement must keep the advanced brep representation"
         );
@@ -722,6 +739,66 @@ mod tests {
         assert!(
             relation.contains(&format!("#{}", links.shape_representation)),
             "assembly transform must name the vendor representation"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn append_body_reuses_faceted_brep_shape_representation() -> Result<(), String> {
+        let exchange = parse_exchange(&read_fixture("faceted_vendor.step")?)?;
+        let mut doc = RecordingWriter::default();
+        doc.next = 500;
+        let links = append_body(&mut doc, exchange, "R3")?;
+        let rep_body = doc
+            .entity_body(links.shape_representation)
+            .ok_or("vendor representation missing")?;
+        assert!(
+            rep_body.starts_with("FACETED_BREP_SHAPE_REPRESENTATION("),
+            "occurrence must target the vendor representation: {rep_body}"
+        );
+        let matrix = [
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ];
+        let board = BoardAssemblyContext {
+            product_definition: 1,
+            shape_representation: 2,
+            axis: 3,
+            reference: 4,
+        };
+        write_occurrence(&mut doc, &board, &links, &matrix, "R3")?;
+        Ok(())
+    }
+
+    #[test]
+    fn append_body_rejects_unplaceable_vendor_representation_before_writing() -> Result<(), String>
+    {
+        let exchange = Exchange {
+            entities: vec![
+                (1, "PRODUCT('part','part','',(#2))".into()),
+                (2, "PRODUCT_CONTEXT('',#1,'mechanical')".into()),
+                (
+                    3,
+                    "PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE('','',#1,.NOT_KNOWN.)"
+                        .into(),
+                ),
+                (4, "PRODUCT_DEFINITION('design','',#3,#2)".into()),
+                (5, "PRODUCT_DEFINITION_SHAPE('','',#4)".into()),
+                (6, "SHAPE_REPRESENTATION('part',#7)".into()),
+                (7, "SHAPE_DEFINITION_REPRESENTATION(#5,#6)".into()),
+            ],
+        };
+        let mut doc = RecordingWriter::default();
+        doc.next = 500;
+        let before = doc.lines.len();
+        let result = append_body(&mut doc, exchange, "R1");
+        assert!(
+            result.is_err(),
+            "representations without item lists must be rejected"
+        );
+        assert_eq!(
+            before,
+            doc.lines.len(),
+            "vendor entities must not be written when placement cannot succeed"
         );
         Ok(())
     }

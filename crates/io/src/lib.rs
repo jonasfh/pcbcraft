@@ -11057,8 +11057,8 @@ mod tests {
             }
             *balance.entry(edge).or_insert(0) += if forward { 1 } else { -1 };
         }
-        for (edge, net) in balance {
-            if net != 0 {
+        for (edge, net) in &balance {
+            if *net != 0 {
                 return Err(format!(
                     "edge #{edge} is not shared by two faces with opposite orientation"
                 ));
@@ -11134,16 +11134,31 @@ mod tests {
     }
 
     fn step_coords_triple(body: &str) -> Result<[f64; 3], String> {
-        let open = body.rfind('(').ok_or("coordinates missing")? + 1;
-        let close = body.rfind(')').ok_or("coordinates missing")?;
-        let parts: Vec<f64> = body[open..close]
-            .split(',')
-            .map(|s| s.trim().parse().map_err(|_| "bad coordinate"))
-            .collect::<Result<_, _>>()?;
-        if parts.len() != 3 {
-            return Err("expected three coordinates".into());
+        for segment in body.rsplit('(') {
+            let Some(close) = segment.find(')') else {
+                continue;
+            };
+            let triple = segment[..close].trim();
+            let parts: Vec<&str> = triple.split(',').map(str::trim).collect();
+            if parts.len() != 3 {
+                continue;
+            }
+            let mut values = [0.0; 3];
+            let mut ok = true;
+            for (slot, text) in values.iter_mut().zip(parts) {
+                match text.parse::<f64>() {
+                    Ok(v) => *slot = v,
+                    Err(_) => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if ok {
+                return Ok(values);
+            }
         }
-        Ok([parts[0], parts[1], parts[2]])
+        Err("coordinates missing".into())
     }
 
     type StepAxis2Placement = ([f64; 3], [f64; 3], [f64; 3]);
@@ -11594,6 +11609,47 @@ mod tests {
         assert_close3("vendor identity origin", vendor_origin_pt, [0.0, 0.0, 0.0])?;
         assert_close3("vendor identity z axis", vendor_z, [0.0, 0.0, 1.0])?;
         assert_close3("vendor identity x axis", vendor_x, [1.0, 0.0, 0.0])?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_places_a_faceted_brep_vendor_model() -> Result<(), String> {
+        let mut project = two_part_project(false, 0.0)?;
+        if let Some(lib) = project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_mut())
+            && let Some(model) = lib.definition.model.as_mut()
+        {
+            model.path = "faceted_vendor.step".into();
+        }
+        let bytes = fixture_bytes("faceted_vendor.step");
+        let export = step_board_with_models(&project, &|path| {
+            if path.ends_with("faceted_vendor.step") {
+                Some(bytes.clone())
+            } else {
+                None
+            }
+        })?;
+        assert!(
+            export.text.contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE('R2'"),
+            "R2 is placed as an assembly occurrence"
+        );
+        assert!(
+            export.text.contains("FACETED_BREP_SHAPE_REPRESENTATION("),
+            "the vendor faceted brep representation stays in the export"
+        );
+        assert_eq!(
+            export.text.matches("MANIFOLD_SOLID_BREP(").count(),
+            7,
+            "board solid, four pad solids, the R1 box, and the vendor solid for R2"
+        );
+        assert!(
+            !export.notes.iter().any(|n| n.starts_with("R2:")),
+            "a loaded faceted vendor model must not fall back to a box: {:?}",
+            export.notes
+        );
         Ok(())
     }
 
