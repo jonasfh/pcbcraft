@@ -315,20 +315,9 @@ fn make_tri(mesh: &BoardMesh, part: usize, nf: F3, look: &Look, mats: &Mats, rig
     }
 }
 
-/// Explicit worker cap from `band_threads` or `PCBCRAFT_3D_THREADS`, when set.
+/// Explicit worker cap from `band_threads`, when set.
 fn raster_thread_cap(band_threads: Option<usize>) -> Option<usize> {
-    if let Some(n) = band_threads {
-        return Some(n.max(1));
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        if let Ok(raw) = std::env::var("PCBCRAFT_3D_THREADS")
-            && let Ok(n) = raw.parse::<usize>()
-        {
-            return Some(n.max(1));
-        }
-    }
-    None
+    band_threads.map(|n| n.max(1))
 }
 
 /// Worker count for native depth bands and row shading.
@@ -382,7 +371,6 @@ struct PartnerGate {
     in_flight: std::sync::Mutex<usize>,
     cvar: std::sync::Condvar,
     overlap: std::sync::atomic::AtomicBool,
-    timed_out: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(test)]
@@ -393,7 +381,6 @@ impl PartnerGate {
             in_flight: std::sync::Mutex::new(0),
             cvar: std::sync::Condvar::new(),
             overlap: AtomicBool::new(false),
-            timed_out: AtomicBool::new(false),
         }
     }
 
@@ -411,23 +398,14 @@ impl PartnerGate {
             self.cvar.notify_all();
             return;
         }
-        if self.timed_out.load(Ordering::SeqCst) {
-            return;
-        }
-        let timeout = std::time::Duration::from_secs(2);
-        let (mut guard, wait) = match self.cvar.wait_timeout(guard, timeout) {
-            Ok(pair) => pair,
-            Err(_) => {
-                self.timed_out.store(true, Ordering::SeqCst);
+        drop(guard);
+        const YIELD_TRIES: usize = 8192;
+        for _ in 0..YIELD_TRIES {
+            if self.overlap.load(Ordering::SeqCst) {
                 return;
             }
-        };
-        if *guard >= 2 {
-            self.overlap.store(true, Ordering::SeqCst);
-        } else if wait.timed_out() {
-            self.timed_out.store(true, Ordering::SeqCst);
+            std::thread::yield_now();
         }
-        drop(guard);
     }
 
     fn end(&self) {
@@ -485,19 +463,19 @@ impl ConcurrencyWitness {
 
 #[cfg(test)]
 #[derive(Default)]
-struct ParallelRenderProbe {
-    thread_cap: usize,
-    depth_bands: usize,
-    depth_pool_sizes: Vec<usize>,
-    shade_rows: usize,
-    shade_pool_sizes: Vec<usize>,
-    capped_pool_stages: usize,
-    capped_pool_sizes: Vec<usize>,
+pub(crate) struct ParallelRenderProbe {
+    pub(crate) thread_cap: usize,
+    pub(crate) depth_bands: usize,
+    pub(crate) depth_pool_sizes: Vec<usize>,
+    pub(crate) shade_rows: usize,
+    pub(crate) shade_pool_sizes: Vec<usize>,
+    pub(crate) capped_pool_stages: usize,
+    pub(crate) capped_pool_sizes: Vec<usize>,
 }
 
 #[cfg(test)]
 impl ParallelRenderProbe {
-    fn workers_match_cap(sizes: &[usize], cap: usize) -> bool {
+    pub(crate) fn workers_match_cap(sizes: &[usize], cap: usize) -> bool {
         !sizes.is_empty() && sizes.iter().all(|&n| n == cap)
     }
 }
@@ -1149,6 +1127,66 @@ pub(super) fn render(
     )
 }
 
+/// Headless render with parallelism hooks, for board3d unit tests.
+#[cfg(test)]
+pub(crate) fn render_probed(
+    mesh: &BoardMesh,
+    basis: &Basis,
+    w: usize,
+    h: usize,
+    look: &Look,
+    band_threads: Option<usize>,
+    probe: ParallelRenderProbeSlot,
+) -> egui::ColorImage {
+    render_picture(
+        mesh,
+        basis,
+        w,
+        h,
+        look,
+        band_threads,
+        probe.0,
+    )
+}
+
+/// Row count of depth bands for a supersampled framebuffer and thread cap.
+#[cfg(test)]
+pub(crate) fn depth_band_count(
+    sh: usize,
+    sw: usize,
+    band_threads: Option<usize>,
+) -> usize {
+    depth_band_schedule(sh, sw, band_threads).1
+}
+
+/// Parallel render hooks wired for one still frame.
+#[cfg(test)]
+#[derive(Clone)]
+pub(crate) struct ParallelRenderProbeSlot(RenderProbeSlot);
+
+#[cfg(test)]
+impl ParallelRenderProbeSlot {
+    pub(crate) fn with_witness() -> Self {
+        Self(RenderProbeSlot::with_witness())
+    }
+
+    pub(crate) fn snapshot(&self) -> Result<ParallelRenderProbe, String> {
+        self.0.snapshot()
+    }
+
+    pub(crate) fn saw_depth_overlap(&self) -> bool {
+        self.0
+            .concurrency_witness()
+            .is_some_and(|w| w.saw_depth_overlap())
+    }
+
+    pub(crate) fn saw_shade_overlap(&self) -> bool {
+        self.0
+            .concurrency_witness()
+            .is_some_and(|w| w.saw_shade_overlap())
+    }
+}
+
 /// Draw the mesh like [`render`], optionally recording parallelism hooks for tests.
 fn render_picture(
     mesh: &BoardMesh,
@@ -1633,76 +1671,6 @@ mod mark_tests {
             "shaded rows must overlap while rasterising under the capped pool"
         );
         Ok(())
-    }
-
-    #[test]
-    #[cfg(not(target_arch = "wasm32"))]
-    fn default_threads_render_overlaps_under_custom_pool() -> Result<(), String> {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(4)
-            .build()
-            .map_err(|e| e.to_string())?;
-        pool.install(|| -> Result<(), String> {
-            let workers = rayon::current_num_threads();
-            if workers <= 1 {
-                return Err("the custom pool should expose more than one worker".into());
-            }
-            let w = 200usize;
-            let h = 150usize;
-            let ss = 2usize;
-            let (sh, sw) = (h * ss, w * ss);
-            let expected_bands = depth_band_schedule(sh, sw, None).1;
-            let probe = RenderProbeSlot::with_witness();
-            let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
-            let basis = View3d::default().basis();
-            let look = Look {
-                gold: false,
-                selected: None,
-                ss,
-                mask: MASK_SRGB,
-                silk: SILK_SRGB,
-            };
-            let _ = render_picture(&mesh, &basis, w, h, &look, None, probe.clone());
-            let snap = probe.snapshot()?;
-            assert!(
-                expected_bands > 1,
-                "the app default thread count must split this framebuffer into depth bands"
-            );
-            assert_eq!(
-                snap.depth_bands, expected_bands,
-                "every depth band must run once on the active global pool"
-            );
-            assert!(
-                !snap.depth_pool_sizes.is_empty()
-                    && snap.depth_pool_sizes.iter().all(|&n| n == workers),
-                "each depth band must run on the same pool the app uses by default"
-            );
-            assert_eq!(
-                snap.capped_pool_stages, 0,
-                "the default path must not install a separate capped pool"
-            );
-            assert_eq!(
-                snap.shade_rows, h,
-                "row shading must touch every output row on the default path"
-            );
-            assert!(
-                !snap.shade_pool_sizes.is_empty()
-                    && snap.shade_pool_sizes.iter().all(|&n| n == workers),
-                "each shaded row must run on the active global pool"
-            );
-            let Some(witness) = probe.concurrency_witness() else {
-                return Err("parallel render concurrency witness was not wired".into());
-            };
-            assert!(
-                witness.saw_depth_overlap(),
-                "depth bands must overlap when the app passes no thread cap"
-            );
-            assert!(
-                witness.saw_shade_overlap(),
-                "shaded rows must overlap when the app passes no thread cap"
-            );
-            Ok(())
-        })
     }
 
     #[test]

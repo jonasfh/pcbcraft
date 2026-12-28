@@ -182,7 +182,7 @@ impl BenchBasis {
 
 /// Headless render entry for performance tests.
 ///
-/// `band_threads` fixes native worker count for depth bands and row shading; zero uses rayon defaults (and optional env).
+/// `band_threads` fixes native worker count for depth bands and row shading; zero uses rayon defaults.
 pub fn bench_render(
     mesh: &BoardMesh,
     basis: &BenchBasis,
@@ -324,7 +324,14 @@ impl View3d {
             mask: raster::MASK_SRGB,
             silk: raster::SILK_SRGB,
         };
-        Some(raster::render(mesh, &self.basis(), w, h, &look, None))
+        Some(raster::render(
+            mesh,
+            &self.basis(),
+            w,
+            h,
+            &look,
+            picture_band_threads(),
+        ))
     }
     /// Why the mesh could not be built, if it could not.
     pub(crate) fn build_error(&self) -> Option<String> {
@@ -561,6 +568,19 @@ fn project_colour(project: &Project, key: &str, default: [u8; 3]) -> [u8; 3] {
 /// Largest side of the rendered picture in pixels; 2048 is the smallest texture limit in use.
 const MAX_PICTURE_SIDE: usize = 2048;
 
+/// Optional worker cap from the environment for live 3D pictures.
+fn picture_band_threads() -> Option<usize> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Ok(raw) = std::env::var("PCBCRAFT_3D_THREADS")
+            && let Ok(n) = raw.parse::<usize>()
+        {
+            return Some(n.max(1));
+        }
+    }
+    None
+}
+
 /// Render the mesh for the current camera, reusing the last picture while
 /// nothing it depends on has changed.
 ///
@@ -632,7 +652,7 @@ fn picture(
             mask,
             silk,
         },
-        None,
+        picture_band_threads(),
     );
     let tex = match view.frame.take() {
         Some(Held(_, mut tex)) => {
@@ -944,5 +964,89 @@ mod tests {
             println!("frame {name}: {best:.1} ms (best of 12)");
         }
         Ok(())
+    }
+
+    /// Renders like [`View3d::still_picture`] with the parallelism hooks the tab uses.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn render_still_with_probe(
+        mesh: &BoardMesh,
+        basis: &Basis,
+        w: usize,
+        h: usize,
+        band_threads: Option<usize>,
+        probe: raster::ParallelRenderProbeSlot,
+    ) -> egui::ColorImage {
+        let look = raster::Look {
+            gold: true,
+            selected: None,
+            ss: 1,
+            mask: raster::MASK_SRGB,
+            silk: raster::SILK_SRGB,
+        };
+        raster::render_probed(mesh, basis, w, h, &look, band_threads, probe)
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn still_picture_overlaps_on_default_threads() -> Result<(), String> {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(4)
+            .build()
+            .map_err(|e| e.to_string())?;
+        pool.install(|| -> Result<(), String> {
+            let workers = rayon::current_num_threads();
+            if workers <= 1 {
+                return Err("the custom pool should expose more than one worker".into());
+            }
+            let w = 200usize;
+            let h = 150usize;
+            let ss = 1usize;
+            let (sh, sw) = (h * ss, w * ss);
+            let band_threads = None;
+            let expected_bands = raster::depth_band_count(sh, sw, band_threads);
+            let probe = raster::ParallelRenderProbeSlot::with_witness();
+            let mesh = pcbcraft_io::board_mesh(&Project::default(), MeshLayers::default())?;
+            let view = View3d {
+                mesh: Some((1, mesh)),
+                ..View3d::default()
+            };
+            let (_, mesh) = view.mesh.as_ref().ok_or("expected a mesh")?;
+            let basis = view.basis();
+            let _ = render_still_with_probe(mesh, &basis, w, h, band_threads, probe.clone());
+            let snap = probe.snapshot()?;
+            assert!(
+                expected_bands > 1,
+                "the still picture path must split this framebuffer into depth bands"
+            );
+            assert_eq!(
+                snap.depth_bands, expected_bands,
+                "every depth band must run once on the active global pool"
+            );
+            assert!(
+                raster::ParallelRenderProbe::workers_match_cap(&snap.depth_pool_sizes, workers),
+                "each depth band must run on the same pool the tab uses by default"
+            );
+            assert_eq!(
+                snap.capped_pool_stages, 0,
+                "the still picture path must not install a separate capped pool"
+            );
+            assert_eq!(
+                snap.shade_rows, h,
+                "row shading must touch every output row on the still picture path"
+            );
+            assert!(
+                raster::ParallelRenderProbe::workers_match_cap(&snap.shade_pool_sizes, workers),
+                "each shaded row must run on the active global pool"
+            );
+            assert!(
+                probe.saw_depth_overlap(),
+                "depth bands must overlap when the tab renders a still frame"
+            );
+            assert!(
+                probe.saw_shade_overlap(),
+                "shaded rows must overlap when the tab renders a still frame"
+            );
+            Ok(())
+        })
     }
 }
