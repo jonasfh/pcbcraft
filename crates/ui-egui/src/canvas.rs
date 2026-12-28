@@ -129,6 +129,8 @@ pub(super) enum CanvasMenuKind {
     Pad(Id, String),
     Track(Id),
     Object(Id),
+    /// A corner of the shape being edited.
+    Corner,
 }
 
 /// World-space bounding box for a selected object.
@@ -783,6 +785,7 @@ impl App {
         }
     }
     pub(super) fn canvas(&mut self, ui: &mut egui::Ui) {
+        self.dock_drag_clear_stale(ui.ctx());
         if self.tab == Tab::Schematic {
             self.page_switcher(ui);
         }
@@ -1093,6 +1096,17 @@ impl App {
         });
         self.refresh_placement_ghost(ghost_at);
         self.paint_placement_ghost(&painter, rect, camera);
+        if self.tab == Tab::Schematic && Self::dock_part_dnd_active(ui.ctx()) {
+            let dock_drag_world = response
+                .hover_pos()
+                .or_else(|| ui.input(|i| i.pointer.hover_pos()))
+                .filter(|p| rect.contains(*p) || response.dnd_hover_payload::<Value>().is_some())
+                .map(|p| camera.world(p, rect));
+            if let (Some(card), Some(pos)) = (self.dock.dragged_card(), dock_drag_world) {
+                let snapped = self.constrained(snap(pos));
+                self.paint_library_dock_drag_ghost(&painter, rect, camera, card, snapped);
+            }
+        }
         if let Some(pos) = cursor {
             let snapped = self.constrained(snap(pos));
             match &self.tool {
@@ -1251,7 +1265,10 @@ impl App {
         self.paint_route_drag(ui, &painter, rect, camera, cursor);
         self.paint_canvas_refusal(&painter, rect, camera, cursor);
         self.paint_layer_shapes(&painter, rect, camera, &self.project);
-        self.paint_outline_handles(&painter, rect, camera);
+        self.paint_outline_handles(&painter, rect, camera, cursor);
+        self.paint_cutout_overlay(&painter, rect, camera, cursor);
+        self.shape_hover(&response, cursor, camera.zoom);
+        self.shape_keys(ui.ctx());
         if response.drag_started_by(egui::PointerButton::Primary)
             && matches!(
                 self.tool,
@@ -1290,7 +1307,10 @@ impl App {
         let pressed_at = ui
             .input(|i| i.pointer.press_origin())
             .map(|p| camera.world(p, rect));
-        self.outline_canvas_drag(&response, cursor, pressed_at, camera.zoom);
+        self.cutout_canvas_drag(&response, cursor, pressed_at, camera.zoom);
+        if !self.cutout_ui.drag_active() {
+            self.outline_canvas_drag(&response, cursor, pressed_at, camera.zoom);
+        }
         // A corner handle on a selected symbol resizes its body. This runs
         // before the move press below, so grabbing a corner resizes rather
         // than dragging the whole part somewhere else.
@@ -1300,6 +1320,7 @@ impl App {
             && matches!(self.tool, Tool::Select)
             && !self.route_drag.active()
             && !self.outline_ui.drag_active()
+            && !self.cutout_ui.drag_active()
             && !self.symbol_resize_active()
             && let Some(pos) = ui
                 .input(|i| i.pointer.press_origin())
@@ -1328,6 +1349,12 @@ impl App {
                 (crate::draw_target::Target::User(_), None) => {}
                 _ => self.draw_finish(),
             }
+        }
+        if ui.input(|i| i.key_pressed(egui::Key::Enter)) && matches!(self.tool, Tool::Cutout) {
+            self.cutout_finish();
+        }
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) && matches!(self.tool, Tool::Cutout) {
+            self.cutout_ui.clear();
         }
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) && self.edit.press.is_some() {
             self.press_cancel();
@@ -1810,6 +1837,15 @@ impl App {
                         .total_cmp(&b.position.distance(pos))
                 })
                 .map(|c| c.id)
+                .or_else(|| {
+                    use gestures::Hit;
+                    match self.wiring_hit(pos, zoom) {
+                        None => None,
+                        Some(Hit::WireSegment(id, _) | Hit::Node(id, _)) => Some(id),
+                        Some(Hit::NetLabel(id) | Hit::Junction(id) | Hit::Port(id)) => Some(id),
+                        Some(_) => None,
+                    }
+                })
         } else {
             if let Some(f) = self
                 .project
@@ -2110,6 +2146,9 @@ impl App {
             .map(|v| v.id)
     }
     fn canvas_menu_target(&self, pos: Point, zoom: f32) -> CanvasMenuKind {
+        if self.corner_at(pos, zoom) {
+            return CanvasMenuKind::Corner;
+        }
         if self.tab == Tab::Schematic
             && let Some(pin) = self.pick_pin(pos, zoom)
         {
@@ -2132,6 +2171,18 @@ impl App {
     fn open_canvas_menu(&mut self, screen: Pos2, pos: Point, zoom: f32) {
         let kind = self.canvas_menu_target(pos, zoom);
         match &kind {
+            CanvasMenuKind::Corner => {
+                if self.board_edge_shown()
+                    && matches!(
+                        self.outline_part_at(pos, zoom),
+                        Some(crate::cutout_edit::CutoutHandle::Corner(_))
+                    )
+                {
+                    self.try_pick_outline(pos, zoom);
+                } else {
+                    self.try_pick_edited_shape_corner(pos, zoom);
+                }
+            }
             CanvasMenuKind::Empty => {}
             CanvasMenuKind::Pin(pin) => {
                 self.select(Some(pin.component));
@@ -2258,10 +2309,7 @@ impl App {
                 "board.hole_place",
                 json!({"position":snap(pos),"diameter":self.hole_diameter}),
             ),
-            Tool::Cutout => self.run(
-                "board.cutout.add",
-                json!({"center":snap(pos),"radius":self.cutout_radius}),
-            ),
+            Tool::Cutout => self.cutout_click(pos, zoom),
             Tool::DrawLayer
                 if !matches!(self.current_target(), crate::draw_target::Target::User(_)) =>
             {
@@ -2592,12 +2640,14 @@ impl App {
         let at = |p: Point| camera.screen(c.position.offset(p.rotate(-c.rotation)), rect);
         let color = if let Some(kind) = self.compare_tint.get(&c.id).copied() {
             self.compare_kind_color(kind)
-        } else if selected || ghost {
+        } else if selected {
             self.accent()
+        } else if ghost {
+            self.ghost_tint()
         } else {
             sc.body
         };
-        let text_colour = if ghost { self.accent() } else { sc.text };
+        let text_colour = if ghost { self.ghost_tint() } else { sc.text };
         let stroke = Stroke::new(2.2, color);
         let is_connector = c.library_symbol.is_none() && c.kind == "connector";
         // Half extent of the body across the pin axis, in millimetres.

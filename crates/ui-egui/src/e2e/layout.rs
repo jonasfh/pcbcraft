@@ -319,24 +319,11 @@ fn spill_line(text: &str, end: f32) -> String {
 /// Text that spills past a 320 point window today (issue #217 audit). The walk fails on a
 /// new spill and on a listed one that no longer happens, so the list shrinks as layouts are fixed.
 const KNOWN_REFLOW_DEFECTS: &[&str] = &[
+    "Findings sheet: \"40\" ends at 327",
     "Analyze dock: \"Cursors\" ends at 352",
     "PlotFiles dock: \"Load a folder of plot files to\" ends at 370",
     "PlotFiles dock: \"Load\" ends at 340",
     "PlotFiles dock: \"middle-drag: pan · scroll: zoo\" ends at 436",
-    "Shortcuts dialog: \"Load the hovered or selected o\" ends at 433",
-    "Shortcuts dialog: \"Move tool: drop the selection \" ends at 365",
-    "Shortcuts dialog: \"Return to the select tool and \" ends at 402",
-    "Shortcuts dialog: \"Rotate the hovered or selected\" ends at 424",
-    "Shortcuts dialog: \"Route tool: click two pads to \" ends at 357",
-    "Shortcuts dialog: \"Step through copper on the sam\" ends at 381",
-    "Shortcuts dialog: \"Via tool: click to place a via\" ends at 353",
-    "Shortcuts dialog: \"Wire tool: click two pins to c\" ends at 356",
-    "Shortcuts dialog: \"Zoom the view so the whole des\" ends at 345",
-    "Shortcuts dialog: \"Zoom the view to the current s\" ends at 344",
-    "Command palette: \"# of # commands match; click o\" spills",
-    "Command palette: \"PARAMETERS\" ends at 381",
-    "Command palette: \"design.summary   A short summa\" ends at 468",
-    "Command palette: \"kind (one of resistor or capac\" ends at 323",
     "Compare dialog: \"Legend: green tint means added\" ends at 340",
     "Compare dialog: \"Stop comparing\" ends at 359",
     "Rules and checks dialog: \"Show\" ends at 346",
@@ -358,7 +345,6 @@ const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Project settings, Electrical rules: \"Each cell is what happens when\" ends at 427",
     "Project settings, Machines: \"A project keeps its own copy o\" ends at 408",
     "Project settings, Machines: \"Add one from the library. The \" ends at 325",
-    "Save as dialog: \"The whole design in PCBCraft's\" ends at 461",
 ];
 
 fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
@@ -380,7 +366,6 @@ fn each_reflow_screen(
         Tab::Board3d,
         Tab::Analyze,
         Tab::Rules,
-        Tab::Checks,
         Tab::Settings,
         Tab::PlotFiles,
         Tab::Library,
@@ -389,6 +374,10 @@ fn each_reflow_screen(
         app.change_tab(tab);
         collect(&format!("{tab:?} dock"), &ctx, &mut app);
     }
+    let (ctx, mut app) = practice();
+    app.change_tab(Tab::Pcb);
+    app.open_sheet(crate::bottom_sheet::SheetTab::Findings);
+    collect("Findings sheet", &ctx, &mut app);
     let (ctx, mut app) = practice();
     app.change_tab(Tab::Pcb);
     app.preferences.aside_lower_tab = 1;
@@ -464,6 +453,18 @@ fn a_newcomer_keeps_the_reflow_baseline_when_commands_are_added() {
     let later = spill_line("1201 of 1200 commands match; click one", 488.0);
     assert_eq!(now, later);
     assert_eq!(spill_line("Load", 340.0), "\"Load\" ends at 340");
+}
+
+#[test]
+fn a_newcomer_reads_the_shortcuts_dialog_without_spills_at_320_points() -> Result<(), String> {
+    let (ctx, mut app) = practice();
+    app.shortcuts_open = true;
+    let spills = spill_at("Shortcuts dialog", &ctx, &mut app);
+    assert!(
+        spills.is_empty(),
+        "keyboard shortcut help should wrap inside the dialog: {spills:?}"
+    );
+    Ok(())
 }
 
 #[test]
@@ -787,6 +788,62 @@ fn a_newcomer_lets_the_app_arrange_the_unlocked_parts() -> Result<(), String> {
         places(&app),
         before,
         "undo puts every part back where it was"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_latin_net_name_inside_a_pseudo_rtl_sentence_stays_in_order() -> Result<(), String> {
+    use crate::mixed_line;
+    use pcbcraft_text::{Catalog, FIXTURE_RTL_TAG, activate};
+    use std::sync::Arc;
+
+    let catalog = Arc::new(Catalog::for_language(FIXTURE_RTL_TAG));
+    activate(&catalog);
+    let ctx = egui::Context::default();
+    theme::apply(&ctx, &theme::Tokens::DARK);
+    crate::fonts::install(&ctx);
+    let mut pieces = Vec::new();
+    for _ in 0..2 {
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(640.0, 120.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                mixed_line::show_styled(
+                    ui,
+                    &catalog,
+                    "mixed_line.net_sentence",
+                    &[("name", "SCL_NET_1")],
+                    |text| egui::RichText::new(text),
+                );
+            },
+        );
+        out.textures_delta.clear();
+        for shape in &out.shapes {
+            if let egui::Shape::Text(t) = &shape.shape {
+                pieces.push((t.pos.x, t.galley.text().to_owned()));
+            }
+        }
+        pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if pieces.iter().any(|(_, text)| text == "SCL_NET_1") {
+            break;
+        }
+        pieces.clear();
+    }
+    let net = pieces
+        .iter()
+        .find(|(_, text)| *text == "SCL_NET_1")
+        .map(|(_, text)| text.as_str())
+        .ok_or("the net name should appear as its own label")?;
+    assert_eq!(net, "SCL_NET_1", "Latin characters stay in order");
+    assert!(
+        pieces.first().is_some_and(|(_, t)| t.contains("teN")),
+        "pseudo RTL text anchors on the left while the sentence reads right to left: {pieces:?}"
     );
     Ok(())
 }

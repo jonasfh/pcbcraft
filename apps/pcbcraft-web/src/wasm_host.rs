@@ -67,25 +67,6 @@ impl WasmHost {
         input.add_event_listener_with_callback("cancel", oncancel.as_ref().unchecked_ref())?;
         oncancel.forget();
 
-        // Dropping a file anywhere on the page opens it like the picker does.
-        let over = Closure::wrap(Box::new(|event: web_sys::Event| {
-            event.prevent_default();
-        }) as Box<dyn FnMut(_)>);
-        let drop = Closure::wrap(Box::new(|event: web_sys::DragEvent| {
-            event.prevent_default();
-            if let Some(file) = event
-                .data_transfer()
-                .and_then(|transfer| transfer.files())
-                .and_then(|list| list.get(0))
-            {
-                read_into_pending(&file);
-            }
-        }) as Box<dyn FnMut(_)>);
-        body.add_event_listener_with_callback("dragover", over.as_ref().unchecked_ref())?;
-        body.add_event_listener_with_callback("drop", drop.as_ref().unchecked_ref())?;
-        over.forget();
-        drop.forget();
-
         Ok(Self { input })
     }
 
@@ -102,6 +83,13 @@ impl ProjectHost for WasmHost {
 
     fn request_open(&mut self) {
         OPEN_CANCELLED.with(|slot| *slot.borrow_mut() = false);
+        self.input.set_accept(OPEN_ACCEPT);
+        self.trigger_open();
+    }
+
+    fn request_open_types(&mut self, accept: &str) {
+        OPEN_CANCELLED.with(|slot| *slot.borrow_mut() = false);
+        self.input.set_accept(accept);
         self.trigger_open();
     }
 

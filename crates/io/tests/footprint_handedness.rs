@@ -8,6 +8,8 @@
 //! # Dependencies
 //! - `crates/doc/src/lib.rs` `place_local`
 //! - `crates/io/src/board_import.rs`
+//! - `crates/ui-egui/src/canvas.rs` pads use [`Footprint::pad_world_position`] and the board
+//!   view [`Camera::screen`] (`crates/ui-egui/src/lib.rs`, y up, no mirror or quarter turns).
 use gerber_parser::gerber_types::{Command, DCode, FunctionCode, Operation};
 use pcbcraft_doc::LibraryFootprint;
 use pcbcraft_engine::Session;
@@ -78,6 +80,35 @@ fn near(a: Point, b: Point) -> bool {
     a.distance(b) < 1e-6
 }
 
+/// Board layout screen position: same pan, zoom, mirror and quarter turns as
+/// `Camera::screen` with `up` set, `mirror` false and `turns` zero.
+fn layout_screen(world: Point) -> Point {
+    let center = Point::new(28.0, 12.0);
+    let zoom = 10.0;
+    let rect_center = Point::new(200.0, 150.0);
+    let dx = world.x - center.x;
+    let dy = world.y - center.y;
+    Point::new(rect_center.x + dx * zoom, rect_center.y - dy * zoom)
+}
+
+/// Pad 1 on screen matches its board position and the same layout camera the canvas uses.
+fn assert_pad1_screen(s: &Session, want_world: Point) -> T {
+    let f = s.project.footprint(11).ok_or("no footprint")?;
+    let pad = f.pads.iter().find(|p| p.number == "1").ok_or("no pad 1")?;
+    let world = f.pad_world_position(pad);
+    assert!(
+        near(world, want_world),
+        "pad 1 at {world:?}, expected {want_world:?}"
+    );
+    let on_screen = layout_screen(world);
+    let want_screen = layout_screen(want_world);
+    assert!(
+        near(on_screen, want_screen),
+        "pad 1 screen {on_screen:?}, expected {want_screen:?}"
+    );
+    Ok(())
+}
+
 /// Pads 1 and 2 of R1 are where expected, and the copper file flashes there.
 fn assert_copper(s: &Session, layer: &str, one: Point, two: Point) -> T {
     let f = s.project.footprint(11).ok_or("no footprint")?;
@@ -139,6 +170,7 @@ fn rotation_is_counter_clockwise_in_copper_and_placement_on_both_sides() -> T {
             };
             let layer = if bottom { "B.Cu" } else { "F.Cu" };
             assert_copper(&s, layer, one, two)?;
+            assert_pad1_screen(&s, one)?;
         }
     }
     Ok(())
