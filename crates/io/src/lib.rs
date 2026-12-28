@@ -156,9 +156,11 @@ pub use cam_drill::{
 };
 pub use cam_shapes::{LayerShape, layer_shapes as cam_layer_shapes};
 pub use companion_cad::{
-    COMPANION_METADATA_KEY, COMPANION_SCHEMA, companion_cache_token, content_sha256_hex,
-    is_companion_project_path, model_reference, resolve_step_bytes, write_board_sink,
-    write_footprint_body,
+    COMPANION_FORMAT_STAMP, COMPANION_METADATA_KEY, COMPANION_SCHEMA, companion_cache_token,
+    companion_integrity_hash, companion_step_sidecar_recheck_paths, content_sha256_hex,
+    is_companion_interop_stub, is_companion_project_path, load_companion_stub_model,
+    model_reference, parse_stub, read_companion_project_file, resolve_step_bytes,
+    restamp_companion_integrity, write_board_sink, write_footprint_body,
 };
 pub use compliance_list::{
     EntityMatch, EntityMatchConfidence, ListUpdateSummary, builtin_compliance_list,
@@ -170,7 +172,6 @@ pub use compliance_report::{
     ComplianceReportFormat, ComplianceReportOptions, RuleSetLine, SnapshotLine, WaiverLine,
     compliance_report_bytes, compliance_report_markdown,
 };
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(not(target_arch = "wasm32"))]
 pub use datasheet::HttpDatasheetTransport;
 pub use datasheet_cache::{DatasheetCacheResult, fetch_datasheet_cache};
@@ -268,7 +269,8 @@ pub use model_compact::{
 pub use model_load::{
     LOADER_VERSION, LoadedModel, MAX_MODEL_BYTES, MAX_MODEL_FACES, MAX_MODEL_VERTICES,
     ModelCacheKey, ModelError, SharedModel, companion_model_cache_key, load_model,
-    load_model_with_part, model_cache_key, model_extension_supported,
+    load_model_with_part, model_cache_key, model_cache_key_solidcraft_path,
+    model_extension_supported,
 };
 pub use model_preview::{MODEL_PREVIEW_SIZE, ModelPreviewOptions, preview_loaded_model};
 pub use model_resolve::{resolve_library_path, resolve_model_path};
@@ -9657,7 +9659,10 @@ pub fn step_footprint_package(
     if faces.is_empty() {
         return Err("The footprint outline could not be turned into a solid.".into());
     }
-    items.extend(faces);
+    // Loose faces are not a solid: readers look for a shell inside a manifold brep.
+    let listed: Vec<String> = faces.iter().map(|i| format!("#{i}")).collect();
+    let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
+    items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('package',#{shell})"))?);
     let listed: Vec<String> = items.iter().map(|i| format!("#{i}")).collect();
     doc.set(
         shape,
