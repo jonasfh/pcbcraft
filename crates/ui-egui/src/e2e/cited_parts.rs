@@ -2,7 +2,7 @@
 use super::super::*;
 use super::support::*;
 
-const IC_CHIP: &str = "button:Show only integrated circuits and transistors. Click again to clear.";
+const IC_CHIP: &str = "button:Show only integrated circuits and transistors. Click again t";
 
 fn library_open() -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
