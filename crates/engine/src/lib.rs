@@ -3680,6 +3680,14 @@ impl Session {
                 None,
             )?;
         }
+        s.execute("board.sync", json!({}), None)?;
+        for (id, x, y) in [(10, 12, 20), (11, 28, 12), (12, 44, 20)] {
+            s.execute(
+                "footprint.move",
+                json!({"id":id,"position":{"x":x,"y":y}}),
+                None,
+            )?;
+        }
         for w in s.project.wires.clone() {
             let from = s
                 .project
@@ -3695,14 +3703,6 @@ impl Session {
                 vec![from, Point::new(to.x, from.y), to]
             };
             s.execute("wire.draw", json!({"net": w.net, "points": points}), None)?;
-        }
-        s.execute("board.sync", json!({}), None)?;
-        for (id, x, y) in [(10, 12, 20), (11, 28, 12), (12, 44, 20)] {
-            s.execute(
-                "footprint.move",
-                json!({"id":id,"position":{"x":x,"y":y}}),
-                None,
-            )?;
         }
         s.execute(
             "board.cutout.add",
@@ -3739,10 +3739,10 @@ fn apply_edits(
     revision: u64,
 ) -> Result<Vec<Value>, Error> {
     let mut results = vec![];
-    let mut wiring = follow::Follow::start(candidate);
-    let mut copper = track_follow::Follow::start(candidate);
+    let settles_follow = commands.iter().any(|c| !command_never_edits(&c.command));
+    let mut wiring = settles_follow.then(|| follow::Follow::start(candidate));
+    let mut copper = settles_follow.then(|| track_follow::Follow::start(candidate));
     for (at, command) in commands.iter().enumerate() {
-        let drawn = follow::Follow::drawn(candidate);
         results.push(run(
             config,
             candidate,
@@ -3752,13 +3752,23 @@ fn apply_edits(
             revision,
             true,
         )?);
+        if command_never_edits(&command.command) {
+            candidate.prune_object_refs();
+            candidate.validate()?;
+            continue;
+        }
+        let drawn = follow::Follow::drawn(candidate);
         let following = commands.get(at + 1).map(|c| c.command.as_str());
-        wiring.after(candidate, next, command, &drawn, following)?;
-        let left = copper.after(candidate, next, &command.command, following)?;
-        if !left.is_empty()
-            && let Some(Value::Object(result)) = results.last_mut()
-        {
-            result.insert("unfollowed".into(), json!(left));
+        if let Some(wiring) = wiring.as_mut() {
+            wiring.after(candidate, next, command, &drawn, following)?;
+        }
+        if let Some(copper) = copper.as_mut() {
+            let left = copper.after(candidate, next, &command.command, following)?;
+            if !left.is_empty()
+                && let Some(Value::Object(result)) = results.last_mut()
+            {
+                result.insert("unfollowed".into(), json!(left));
+            }
         }
         candidate.prune_object_refs();
         candidate.validate()?;
