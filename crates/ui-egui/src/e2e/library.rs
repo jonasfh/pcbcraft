@@ -2101,13 +2101,12 @@ fn import_open_library_card(
     );
     let import_pos = super::audit::controls(ctx, app)
         .into_iter()
-        .filter(|c| {
+        .rfind(|c| {
             c.enabled
                 && c.rect.height() >= 1.0
                 && c.rect.center().x < LIBRARY_TAB_HEADER_IMPORT_MIN_X
                 && c.id.as_deref() == Some("button:Import")
         })
-        .next_back()
         .map(|c| c.rect.center())
         .ok_or("Import on the open-library card is not on screen")?;
     tap_at(ctx, app, import_pos)
