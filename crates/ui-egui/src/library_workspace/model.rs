@@ -501,8 +501,9 @@ impl App {
                     }
                 });
                 ui.horizontal(|ui| {
+                    let footprint_name = def.name.clone();
                     crate::model_transform::companion_cad_actions(
-                        ui, self, &def.name, def, editable,
+                        ui, self, &footprint_name, def, editable,
                     );
                     if let Some(live) = def.model.clone() {
                         *model = Some(live);

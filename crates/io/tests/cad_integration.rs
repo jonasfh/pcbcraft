@@ -780,10 +780,14 @@ fn a_newcomer_reimports_companion_cad_using_a_relative_path_and_design_folder() 
             None,
         )
         .map_err(|e| e.to_string())?;
-    let stub_bytes = std::fs::read(dir.path().join("R_rel_pkg.solidcraft")).map_err(|e| e.to_string())?;
-    let stub = pcbcraft_io::parse_stub(&stub_bytes).map_err(|e| e.0)?;
-    assert!(
-        stub.step_sha256.is_some(),
+    let stub_bytes = std::fs::read(dir.path().join("R_rel_pkg.solidcraft"))
+        .map_err(|e| e.to_string())?;
+    let stub = pcbcraft_io::parse_stub(&stub_bytes)?;
+    let on_disk_step =
+        pcbcraft_io::content_sha256_hex(&std::fs::read(&step_path).map_err(|e| e.to_string())?);
+    assert_eq!(
+        stub.step_sha256.as_deref(),
+        Some(on_disk_step.as_str()),
         "reimport with a relative model path restamps the STEP digest"
     );
     Ok(())

@@ -18,6 +18,7 @@ enum Entry {
     Failed(String),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone)]
 struct SolidcraftKeyHint {
     len: u64,
@@ -37,6 +38,7 @@ struct SolidcraftKeyHint {
 struct Shared {
     entries: Mutex<HashMap<ModelCacheKey, Entry>>,
     generation: AtomicU64,
+    #[cfg(not(target_arch = "wasm32"))]
     solidcraft_hints: Mutex<HashMap<String, SolidcraftKeyHint>>,
     /// Paths already copied to the app status line.
     reported_failures: Mutex<HashSet<String>>,

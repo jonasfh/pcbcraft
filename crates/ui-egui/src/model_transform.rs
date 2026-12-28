@@ -132,35 +132,38 @@ pub(super) fn companion_cad_actions(
     def: &mut FootprintDefinition,
     editable: bool,
 ) {
-    let Some(model) = def.model.as_ref() else {
-        if ghost_button(
-            ui,
-            None,
-            &t!("library.model_transform.replace_with_part"),
-            &t!("library.model_transform.replace_with_part.tip"),
-            Size::Small,
-            editable && footprint_in_project_library(&app.project, footprint_name),
-        )
-        .named(&t!("library.model_transform.replace_with_part"))
-        .clicked()
-        {
-            let Some(directory) = companion_export_directory(app, footprint_name) else {
-                app.message = companion_export_failure_message(app);
-                return;
-            };
-            app.run(
-                "library.footprint.export_companion_cad",
-                json!({
-                    "name": footprint_name,
-                    "directory": directory,
-                    "base_name": companion_export_slug(footprint_name),
-                }),
-            );
-            sync_model_from_project(app, footprint_name, def);
+    let model_path = match def.model.as_ref() {
+        None => {
+            if ghost_button(
+                ui,
+                None,
+                &t!("library.model_transform.replace_with_part"),
+                &t!("library.model_transform.replace_with_part.tip"),
+                Size::Small,
+                editable && footprint_in_project_library(&app.project, footprint_name),
+            )
+            .named(&t!("library.model_transform.replace_with_part"))
+            .clicked()
+            {
+                let Some(directory) = companion_export_directory(app, footprint_name) else {
+                    app.message = companion_export_failure_message(app);
+                    return;
+                };
+                app.run(
+                    "library.footprint.export_companion_cad",
+                    json!({
+                        "name": footprint_name,
+                        "directory": directory,
+                        "base_name": companion_export_slug(footprint_name),
+                    }),
+                );
+                sync_model_from_project(app, footprint_name, def);
+            }
+            return;
         }
-        return;
+        Some(m) => m.path.clone(),
     };
-    let companion = pcbcraft_io::is_companion_project_path(&model.path);
+    let companion = pcbcraft_io::is_companion_project_path(&model_path);
     if !companion
         && ghost_button(
             ui,
@@ -199,7 +202,7 @@ pub(super) fn companion_cad_actions(
         .named(&t!("library.model_transform.open_in_cad_app"))
         .clicked()
     {
-        let mut open = json!({"path": model.path});
+        let mut open = json!({"path": model_path});
         if let Some(design_path) = optional_design_path(app) {
             open["design_path"] = json!(design_path);
         }
