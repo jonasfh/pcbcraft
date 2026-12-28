@@ -5447,21 +5447,5 @@
   "cutout.straighten.tip": "Make the picked side a straight line again.",
   "cutout.handles_hint": "Drag a corner to move it, or the ring on a side to bend it. Click one for more actions.",
   "cutout.from_shape": "Cut out this shape",
-  "cutout.from_shape.tip": "Turn the selected drawn shapes into a cut-out through the board.",
-  "library.dock.polar_cap.case.tip": "Tantalum case size {case}.",
-  "library.dock.polar_cap.electrolytic.row": "Electrolytic capacitor generator",
-  "library.dock.polar_cap.electrolytic.row.tip": "Make a radial electrolytic from value, voltage and pinout. The part is generic with no manufacturer number.",
-  "library.dock.polar_cap.electrolytic.summary": "Radial electrolytic, pitch 2.0 to 5.0 mm, polar marking",
-  "library.dock.polar_cap.makes": "Makes {name}, {value}, {voltage}",
-  "library.dock.polar_cap.notice": "Generic generated part {name}; no manufacturer part number.",
-  "library.dock.polar_cap.pin_map": "Pin {pin1} on pad {pad1}, pin {pin2} on pad {pad2}.",
-  "library.dock.polar_cap.pinout": "Pinout",
-  "library.dock.polar_cap.pinout.positive_pad_1": "Positive on pad 1",
-  "library.dock.polar_cap.pinout.positive_pad_2": "Positive on pad 2",
-  "library.dock.polar_cap.pitch.tip": "Radial lead pitch {pitch}.",
-  "library.dock.polar_cap.tantalum.row": "Tantalum capacitor generator",
-  "library.dock.polar_cap.tantalum.row.tip": "Make a chip tantalum from value, voltage and pinout. The part is generic with no manufacturer number.",
-  "library.dock.polar_cap.tantalum.summary": "Chip tantalum, cases A to D, positive pad marked",
-  "library.dock.polar_cap.voltage": "Voltage",
-  "library.dock.polar_cap.voltage.tip": "Store rating {rating} as entered."
+  "cutout.from_shape.tip": "Turn the selected drawn shapes into a cut-out through the board."
 }
