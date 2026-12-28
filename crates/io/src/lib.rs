@@ -10913,6 +10913,7 @@ mod tests {
         assert!(data.contains("MANIFOLD_SOLID_BREP('PAD_R1_2',"));
         assert!(!data.contains("EDGE_LINE("), "curves use EDGE_CURVE");
         assert_step_shell_edges_balanced(&step)?;
+        assert_step_uncertainty_reference(&step)?;
         assert!(data.contains("CARTESIAN_POINT('',(0.0000,0.0000,0.0000))"));
         let ring = vec![Point::new(0.0, 0.0); 100];
         assert!(
@@ -10985,6 +10986,26 @@ mod tests {
                 .join(name),
         )
         .unwrap_or_default()
+    }
+
+    fn assert_step_uncertainty_reference(step: &str) -> Result<(), String> {
+        let data = step_data_section(step)?;
+        let marker = "GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#";
+        let start = data.find(marker).ok_or("uncertainty context is missing")? + marker.len();
+        let end = data[start..]
+            .find(')')
+            .ok_or("uncertainty reference is malformed")?
+            + start;
+        let id: u32 = data[start..end]
+            .parse()
+            .map_err(|_| "uncertainty reference is malformed")?;
+        let map = step_entity_map(data);
+        let body = map.get(&id).ok_or("uncertainty entity is missing")?;
+        assert!(
+            body.starts_with("UNCERTAINTY_MEASURE_WITH_UNIT("),
+            "the uncertainty context must point at a measure entity, not {body}"
+        );
+        Ok(())
     }
 
     fn assert_step_shell_edges_balanced(step: &str) -> Result<(), String> {

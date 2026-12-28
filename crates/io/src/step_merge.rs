@@ -324,6 +324,13 @@ pub fn write_occurrence(
     let vendor_origin = doc.add(&format!(
         "AXIS2_PLACEMENT_3D('',#{global_origin},#{board_axis},#{board_reference})"
     ))?;
+    let vendor_shape_body = doc
+        .entity_body(links.shape_representation)
+        .ok_or("vendor shape representation is missing")?;
+    doc.set_entity(
+        links.shape_representation,
+        &append_shape_representation_item(&vendor_shape_body, vendor_origin)?,
+    )?;
     let transform = doc.add(&format!(
         "ITEM_DEFINED_TRANSFORMATION('','',#{vendor_origin},#{board_placement})"
     ))?;
@@ -339,34 +346,116 @@ pub fn write_occurrence(
     doc.add(&format!(
         "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{relation},#{occurrence_shape})"
     ))?;
-    let vendor_shape_body = doc
-        .entity_body(links.shape_representation)
-        .ok_or("vendor shape representation is missing")?;
-    doc.set_entity(
-        links.shape_representation,
-        &append_shape_representation_item(&vendor_shape_body, vendor_origin)?,
-    )?;
     Ok(board_placement)
 }
 
 fn append_shape_representation_item(body: &str, item: u32) -> Result<String, String> {
-    let open = body
-        .find(",(")
-        .ok_or("shape representation items are missing")?;
-    let close = body[open + 2..]
-        .find(')')
-        .ok_or("shape representation items are missing")?
-        + open
-        + 2;
-    let before = &body[..open + 2];
-    let inside = body[open + 2..close].trim();
-    let after = &body[close..];
+    let (open_paren, close_paren) = shape_representation_items_span(body)?;
+    let before = &body[..=open_paren];
+    let inside = body[open_paren + 1..close_paren].trim();
+    let after = &body[close_paren..];
     let inside = if inside.is_empty() {
         format!("#{item}")
     } else {
         format!("{inside},#{item}")
     };
     Ok(format!("{before}{inside}{after}"))
+}
+
+fn shape_representation_items_span(body: &str) -> Result<(usize, usize), String> {
+    let head = "SHAPE_REPRESENTATION(";
+    let start = body
+        .find(head)
+        .ok_or("shape representation items are missing")?;
+    let mut index = start + head.len();
+    index = skip_step_argument(body, index)?;
+    let bytes = body.as_bytes();
+    index = skip_step_whitespace(bytes, index);
+    if index >= bytes.len() || bytes[index] != b',' {
+        return Err("shape representation items are missing".into());
+    }
+    index += 1;
+    index = skip_step_whitespace(bytes, index);
+    if index >= bytes.len() || bytes[index] != b'(' {
+        return Err("shape representation items are missing".into());
+    }
+    let open_paren = index;
+    index = skip_step_argument(body, index)?;
+    let close_paren = index.saturating_sub(1);
+    Ok((open_paren, close_paren))
+}
+
+fn skip_step_whitespace(bytes: &[u8], mut index: usize) -> usize {
+    while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+        index += 1;
+    }
+    index
+}
+
+fn skip_step_quoted_string(body: &str, mut index: usize) -> Result<usize, String> {
+    let bytes = body.as_bytes();
+    index = skip_step_whitespace(bytes, index);
+    if index >= bytes.len() || bytes[index] != b'\'' {
+        return Err("shape representation items are missing".into());
+    }
+    index += 1;
+    while index < bytes.len() {
+        if bytes[index] == b'\'' {
+            index += 1;
+            if index < bytes.len() && bytes[index] == b'\'' {
+                index += 1;
+                continue;
+            }
+            return Ok(index);
+        }
+        index += 1;
+    }
+    Err("shape representation items are missing".into())
+}
+
+fn skip_step_argument(body: &str, mut index: usize) -> Result<usize, String> {
+    let bytes = body.as_bytes();
+    index = skip_step_whitespace(bytes, index);
+    if index >= bytes.len() {
+        return Err("shape representation items are missing".into());
+    }
+    match bytes[index] {
+        b'\'' => skip_step_quoted_string(body, index),
+        b'(' => {
+            let mut depth = 0usize;
+            while index < bytes.len() {
+                match bytes[index] {
+                    b'\'' => index = skip_step_quoted_string(body, index)?,
+                    b'(' => {
+                        depth += 1;
+                        index += 1;
+                    }
+                    b')' => {
+                        depth = depth.saturating_sub(1);
+                        index += 1;
+                        if depth == 0 {
+                            return Ok(index);
+                        }
+                    }
+                    _ => index += 1,
+                }
+            }
+            Err("shape representation items are missing".into())
+        }
+        b'#' => {
+            index += 1;
+            while index < bytes.len() && bytes[index].is_ascii_digit() {
+                index += 1;
+            }
+            Ok(index)
+        }
+        _ => {
+            while index < bytes.len() && bytes[index] != b',' && bytes[index] != b')' {
+                index += 1;
+            }
+            Ok(index)
+        }
+    }
 }
 
 fn placement_from_matrix(doc: &mut impl StepWriter, matrix: &[f64; 16]) -> Result<u32, String> {
@@ -456,5 +545,92 @@ mod tests {
         let huge = "ISO-10303-21;\nDATA;\n".to_string()
             + &"#1=CARTESIAN_POINT('',(0,0,0));\n".repeat(500_000);
         assert!(parse_exchange(&huge).is_err());
+    }
+
+    #[test]
+    fn append_shape_representation_item_handles_spaced_item_list() -> Result<(), String> {
+        let body = "SHAPE_REPRESENTATION('part', (#42), #7)";
+        let out = append_shape_representation_item(body, 99)?;
+        assert!(
+            out.contains("(#42,#99)"),
+            "the placement entity is listed after the solid: {out}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn write_occurrence_skips_assembly_when_items_cannot_be_updated() -> Result<(), String> {
+        let mut doc = RecordingWriter::default();
+        doc.lines
+            .push((10, "SHAPE_REPRESENTATION('x',#7)".to_string()));
+        doc.next = 11;
+        let links = VendorLinks {
+            product: 1,
+            product_definition: 2,
+            product_definition_shape: 3,
+            shape_representation: 10,
+        };
+        let matrix = [
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ];
+        let result = write_occurrence(&mut doc, 4, 5, &links, &matrix, "R2", 6, 7);
+        assert!(result.is_err(), "missing item list must fail");
+        let joined = doc
+            .lines
+            .iter()
+            .map(|(_, body)| body.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            !joined.contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE"),
+            "occurrence records must not be written when placement items fail"
+        );
+        Ok(())
+    }
+
+    #[derive(Default)]
+    struct RecordingWriter {
+        lines: Vec<(u32, String)>,
+        next: u32,
+    }
+
+    impl StepWriter for RecordingWriter {
+        fn next_id(&self) -> u32 {
+            self.next
+        }
+        fn add(&mut self, body: &str) -> Result<u32, String> {
+            let id = self.next;
+            self.next += 1;
+            self.lines.push((id, body.to_string()));
+            Ok(id)
+        }
+        fn push_entity(&mut self, id: u32, body: &str) -> Result<(), String> {
+            self.lines.push((id, body.to_string()));
+            if id >= self.next {
+                self.next = id + 1;
+            }
+            Ok(())
+        }
+        fn entity_body(&self, id: u32) -> Option<String> {
+            self.lines
+                .iter()
+                .find(|(entity, _)| *entity == id)
+                .map(|(_, body)| body.clone())
+        }
+        fn set_entity(&mut self, id: u32, body: &str) -> Result<(), String> {
+            let row = self
+                .lines
+                .iter_mut()
+                .find(|(entity, _)| *entity == id)
+                .ok_or("entity id is out of range")?;
+            row.1 = body.to_string();
+            Ok(())
+        }
+        fn point(&mut self, c: (f64, f64, f64)) -> Result<u32, String> {
+            self.add(&format!("CARTESIAN_POINT('',({},{},{})", c.0, c.1, c.2))
+        }
+        fn direction(&mut self, d: (f64, f64, f64)) -> Result<u32, String> {
+            self.add(&format!("DIRECTION('',({},{},{})", d.0, d.1, d.2))
+        }
     }
 }
