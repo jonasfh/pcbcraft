@@ -406,8 +406,8 @@
 # ---------- Outputs and fabrication ----------
 - area: outputs
   name: Gerber and drill files
-  summary: Write RS-274X copper and outline layers and an Excellon drill file into a folder.
-  status: desktop
+  summary: Write RS-274X copper and outline layers and an Excellon drill file.
+  status: available
   key: true
   evidence: [mcp:gerber.export]
 - area: outputs
@@ -419,9 +419,9 @@
 - area: outputs
   name: Bill of materials
   summary: Group components by value and footprint, with or without an assembly variant.
-  status: desktop
+  status: browser
   key: true
-  evidence: [command:bom.export]
+  evidence: [command:bom.export, test:a_newcomer_downloads_a_bill_of_materials_in_the_browser]
 - area: outputs
   name: Output jobs
   summary: Record a recipe of files and write all of them in one step.
@@ -494,13 +494,13 @@
 - area: assistant
   name: Assistant panel
   summary: Open the assistant, connect a model and ask it to change the design.
-  status: desktop
+  status: browser
   key: true
-  evidence: [test:a_newcomer_opens_the_assistant_and_is_told_how_to_connect_a_model, test:a_newcomer_asks_the_assistant_to_add_a_resistor]
+  evidence: [test:a_newcomer_opens_the_assistant_and_is_told_how_to_connect_a_model, test:a_newcomer_asks_the_assistant_to_add_a_resistor, test:a_newcomer_adds_a_key_and_the_assistant_answers_in_the_browser]
 - area: assistant
   name: You approve every change
   summary: Allow or refuse each change, and take back a group of changes with one undo.
-  status: desktop
+  status: available
   key: true
   evidence: [test:a_newcomer_denies_a_change_and_the_design_stays_as_it_was, test:a_newcomer_allows_two_changes_and_takes_them_back_with_one_undo]
 - area: assistant
@@ -575,7 +575,7 @@
 # ---------- Browser build ----------
 - area: browser
   name: Runs in a browser tab
-  summary: The shared interface compiles to WebAssembly. Open picks a file and Save downloads one; some exports need the desktop app.
+  summary: The shared interface compiles to WebAssembly. Open picks a file and Save downloads one; a few exports cannot be used in the browser yet.
   status: browser
   key: true
   evidence: [file:apps/pcbcraft-web]
