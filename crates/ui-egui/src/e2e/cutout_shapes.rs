@@ -247,8 +247,10 @@ fn a_newcomer_moves_a_side_and_removes_a_corner_on_a_drawn_board_polygon() -> Re
             app.message
         ));
     }
-    click_board(&ctx, &mut app, 30.0, 20.0);
-    authoring::tests::tap(&ctx, &mut app, "Remove corner")?;
+    let corner = screen_of(&app, Point::new(30.0, 20.0));
+    right_click(&ctx, &mut app, corner);
+    authoring::tests::tap(&ctx, &mut app, "Remove corner")
+        .map_err(|e| format!("right click on a corner opens remove, then picking it: {e}"))?;
     let graphic = app
         .project
         .graphics
