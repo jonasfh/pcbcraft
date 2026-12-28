@@ -71,7 +71,7 @@ pub(crate) fn symbol_outline(c: &Component, camera: Camera, rect: Rect) -> (Rect
     (drawn, bounds.expand(OUTLINE_MARGIN))
 }
 mod board_art;
-mod context;
+pub(crate) mod context;
 pub(crate) mod gestures;
 pub(crate) mod ghost;
 mod layer_shapes;
@@ -773,7 +773,7 @@ impl App {
         // Holding Space turns a plain drag into a pan. The canvas then senses hover only, so no
         // tool, selection or route gesture sees the drag; the pan itself reads the raw pointer.
         let space_pan =
-            ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().egui_wants_keyboard_input();
+            ui.input(|i| i.key_down(egui::Key::Space)) && !self.field_has_keyboard(ui.ctx());
         let (response, painter) = ui.allocate_painter(
             ui.available_size(),
             if space_pan {
@@ -783,6 +783,27 @@ impl App {
             },
         );
         let rect = response.rect;
+        if self.tab == Tab::Pcb {
+            self.layout_board_key_id = Some(response.id);
+            if response.clicked() {
+                response.request_focus();
+            }
+            if response.has_focus() {
+                ui.memory_mut(|m| {
+                    m.set_focus_lock_filter(
+                        response.id,
+                        egui::EventFilter {
+                            horizontal_arrows: true,
+                            vertical_arrows: true,
+                            escape: true,
+                            ..Default::default()
+                        },
+                    );
+                });
+            }
+        } else {
+            self.layout_board_key_id = None;
+        }
         self.canvas_rect = rect;
         let mut camera = if self.tab == Tab::Pcb {
             self.pcb
@@ -1809,7 +1830,7 @@ impl App {
                 .cutouts
                 .iter()
                 .filter(|_| self.board_edge_shown())
-                .find(|c| (c.center.distance(pos) - c.radius).abs() * (zoom as f64) < 10.0)
+                .find(|c| c.edge_distance(pos) * (zoom as f64) < 10.0)
             {
                 return Some(c.id);
             }
@@ -2096,7 +2117,7 @@ impl App {
     fn open_canvas_menu(&mut self, screen: Pos2, pos: Point, zoom: f32) {
         let kind = self.canvas_menu_target(pos, zoom);
         match &kind {
-            CanvasMenuKind::Empty => self.select(None),
+            CanvasMenuKind::Empty => {}
             CanvasMenuKind::Pin(pin) => {
                 self.select(Some(pin.component));
                 self.load_properties();
@@ -2854,11 +2875,20 @@ impl App {
             .iter()
             .filter(|_| self.layer_shown("Cutouts"))
         {
-            let center = camera.screen(c.center, rect);
-            let radius = c.radius as f32 * camera.zoom;
-            painter.circle_filled(center, radius, art.bg);
-            painter.circle_stroke(center, radius, Stroke::new(1.5, art.edge));
-            self.paint_keepout_ring(painter, center, radius);
+            let edge = Stroke::new(1.5, art.edge);
+            if let Some((centre, radius)) = c.as_circle() {
+                let center = camera.screen(centre, rect);
+                let radius = radius as f32 * camera.zoom;
+                painter.circle_filled(center, radius, art.bg);
+                painter.circle_stroke(center, radius, edge);
+                self.paint_keepout_ring(painter, center, radius);
+            } else {
+                let ring = c.ring(pcbcraft_doc::CUTOUT_CHORD_ERROR);
+                let screen: Vec<egui::Pos2> =
+                    ring.iter().map(|q| camera.screen(*q, rect)).collect();
+                crate::shape_preview::fill_concave(painter, &ring, &screen, art.bg);
+                painter.add(egui::Shape::closed_line(screen, edge));
+            }
         }
         self.paint_ratsnest(painter, rect, camera, p);
         // Paint far to near as the viewer sees the stack; layers nearer than the
@@ -3238,6 +3268,7 @@ impl App {
         }
         self.paint_axis_glyph(painter, rect, camera);
         self.paint_rulers(painter, rect, camera);
+        self.paint_keyboard_cursor(painter, rect, camera);
     }
 }
 
