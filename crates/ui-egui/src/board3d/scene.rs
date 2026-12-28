@@ -268,6 +268,28 @@ mod tests {
     const NEAR_BENCH_CHIP: Id = 100;
     /// Last bench resistor at (182, 122) mm on the far corner.
     const FAR_BENCH_CHIP: Id = 699;
+    const BENCH_COLS: usize = 30;
+    const BENCH_ORIGIN_X: f64 = 8.0;
+    const BENCH_ORIGIN_Y: f64 = 8.0;
+    const BENCH_PITCH_MM: f64 = 6.0;
+    const TEST_SW: usize = 800;
+    const TEST_SH: usize = 600;
+    const TEST_SS: usize = 2;
+
+    fn bench_footprint_xy(component: Id) -> Result<V, String> {
+        let index = component
+            .0
+            .checked_sub(100)
+            .ok_or_else(|| format!("unexpected bench component id {}", component.0))?
+            as usize;
+        let row = index / BENCH_COLS;
+        let col = index % BENCH_COLS;
+        Ok([
+            BENCH_ORIGIN_X + BENCH_PITCH_MM * col as f64,
+            BENCH_ORIGIN_Y + BENCH_PITCH_MM * row as f64,
+            0.0,
+        ])
+    }
 
     fn instanced_body_indices(scene: &Scene<'_>, component: Id) -> Option<(usize, usize)> {
         for draw in &scene.drawables {
@@ -283,14 +305,28 @@ mod tests {
         None
     }
 
-    fn scene_at(dist: f64) -> Result<(BoardMesh, Basis), String> {
-        let mesh = board_mesh(&bench_project_600_parts(), MeshLayers::default())?;
-        let view = View3d {
+    fn bench_mesh() -> Result<BoardMesh, String> {
+        board_mesh(&bench_project_600_parts(), MeshLayers::default())
+    }
+
+    fn view_basis(dist: f64, target: V) -> Basis {
+        View3d {
             dist,
-            target: [100.0, 100.0, 0.0],
+            target,
             ..View3d::default()
-        };
-        Ok((mesh, view.basis()))
+        }
+        .basis()
+    }
+
+    fn prepare_like_raster<'a>(mesh: &'a BoardMesh, basis: &Basis) -> Scene<'a> {
+        let focal = TEST_SH as f64 / 2.0 / super::FOV_TAN;
+        let (cx, cy) = (TEST_SW as f64 / 2.0, TEST_SH as f64 / 2.0);
+        prepare(mesh, basis, TEST_SW, TEST_SH, focal, cx, cy, TEST_SS)
+    }
+
+    fn scene_at(dist: f64) -> Result<(BoardMesh, Basis), String> {
+        let mesh = bench_mesh()?;
+        Ok((mesh, view_basis(dist, [100.0, 100.0, 0.0])))
     }
 
     #[test]
@@ -309,21 +345,26 @@ mod tests {
 
     #[test]
     fn lod_selects_full_body_for_close_parts() -> Result<(), String> {
-        let (mesh, basis) = scene_at(120.0)?;
-        let scene = prepare(&mesh, &basis, 800, 600, 400.0, 400.0, 300.0, 2);
-        let Some((near_proto, near_drawn)) = instanced_body_indices(&scene, NEAR_BENCH_CHIP) else {
+        let mesh = bench_mesh()?;
+        let near_target = bench_footprint_xy(NEAR_BENCH_CHIP)?;
+        let near_scene = prepare_like_raster(&mesh, &view_basis(45.0, near_target));
+        let Some((near_proto, near_drawn)) = instanced_body_indices(&near_scene, NEAR_BENCH_CHIP)
+        else {
             return Err("expected the grid-origin chip to draw as an instanced body".into());
         };
         assert_eq!(
             near_drawn, near_proto,
-            "the near corner chip must draw every prototype triangle"
+            "a close view of the grid-origin chip must draw every prototype triangle"
         );
-        let Some((far_proto, far_drawn)) = instanced_body_indices(&scene, FAR_BENCH_CHIP) else {
+        let far_target = bench_footprint_xy(FAR_BENCH_CHIP)?;
+        let far_scene = prepare_like_raster(&mesh, &view_basis(280.0, far_target));
+        let Some((far_proto, far_drawn)) = instanced_body_indices(&far_scene, FAR_BENCH_CHIP)
+        else {
             return Err("expected the far-corner chip to draw as an instanced body".into());
         };
         assert!(
             far_drawn < far_proto,
-            "the far-corner chip must fall back to lite detail with fewer triangles than full"
+            "a distant view of the far-corner chip must fall back to lite detail with fewer triangles than full"
         );
         Ok(())
     }
@@ -336,7 +377,7 @@ mod tests {
             .iter()
             .filter(|p| p.kind == PartKind::Body)
             .count();
-        let centred = prepare(&mesh, &basis, 800, 600, 400.0, 400.0, 300.0, 2);
+        let centred = prepare_like_raster(&mesh, &basis);
         let on_screen = centred
             .drawables
             .iter()
@@ -346,7 +387,17 @@ mod tests {
             on_screen > 0 && on_screen <= bodies,
             "a centred frame still draws board bodies"
         );
-        let off_frame = prepare(&mesh, &basis, 800, 600, 400.0, -600.0, 300.0, 2);
+        let focal = TEST_SH as f64 / 2.0 / super::FOV_TAN;
+        let off_frame = prepare(
+            &mesh,
+            &basis,
+            TEST_SW,
+            TEST_SH,
+            focal,
+            -600.0,
+            TEST_SH as f64 / 2.0,
+            TEST_SS,
+        );
         let drawn = off_frame
             .drawables
             .iter()
