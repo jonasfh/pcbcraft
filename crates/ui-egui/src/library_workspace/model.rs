@@ -418,7 +418,10 @@ impl App {
                             let cad_part = if same_path {
                                 model.as_ref().and_then(|m| m.cad_part.clone())
                             } else {
-                                Default::default()
+                                std::fs::read(&trimmed)
+                                    .ok()
+                                    .and_then(|b| pcbcraft_io::parse_stub(&b).ok())
+                                    .and_then(|s| s.cad_part)
                             };
                             let (offset, scale, rotate) = if same_path {
                                 (

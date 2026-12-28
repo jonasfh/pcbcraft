@@ -143,6 +143,11 @@ fn companion_stub_has_foreign_fields(bytes: &[u8]) -> Result<bool, String> {
     Ok(false)
 }
 
+/// True when the stub matches the pre-UI exporter on `main`: numeric `format`, no `name`.
+fn is_legacy_main_exporter_stub(root: &Map<String, Value>) -> bool {
+    root.get("name").is_none() && root.get("format").is_some_and(|format| format.is_number())
+}
+
 /// JSON document whose hash becomes `content_sha256` on companion stubs.
 ///
 /// Only PCBCraft-owned top-level fields and [`COMPANION_METADATA_KEY`] entries are included so a
@@ -151,6 +156,28 @@ fn companion_integrity_document(value: &Value) -> Result<Value, String> {
     let root = value
         .as_object()
         .ok_or_else(|| "The companion project file is not valid JSON.".to_string())?;
+    if is_legacy_main_exporter_stub(root) {
+        let format = root
+            .get("format")
+            .cloned()
+            .ok_or_else(|| "The companion project stub is missing its format.".to_string())?;
+        let units = root
+            .get("units")
+            .cloned()
+            .unwrap_or_else(|| Value::String("mm".into()));
+        let mut metadata = root.get("metadata").cloned().unwrap_or_else(|| json!({}));
+        if let Some(pcbcraft) = metadata
+            .get_mut(COMPANION_METADATA_KEY)
+            .and_then(Value::as_object_mut)
+        {
+            pcbcraft.remove("content_sha256");
+        }
+        return Ok(json!({
+            "format": format,
+            "units": units,
+            "metadata": metadata,
+        }));
+    }
     let format = root
         .get("format")
         .cloned()
@@ -1180,6 +1207,76 @@ mod tests {
         let path = project.to_str().ok_or("path")?;
         resolve_step_bytes(path, &after, Some("pkg"), None)?;
         restamp_companion_integrity(path, None)?;
+        Ok(())
+    }
+
+    #[test]
+    fn main_exporter_stub_loads_reimports_and_accepts_replace() -> Check {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let def = pcbcraft_library::FootprintDefinition {
+            name: "T".into(),
+            pads: vec![pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: pcbcraft_geom::Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: pcbcraft_geom::Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        def.validate().map_err(|e| e.to_string())?;
+        let base_name = "pkg";
+        let body_id = "body-1";
+        let step_text = crate::step_footprint_package(&def, 1.0).map_err(|e| e.to_string())?;
+        let step_path = dir.path().join(format!("{base_name}.step"));
+        let project_path = dir.path().join(format!("{base_name}.solidcraft"));
+        std::fs::write(&step_path, step_text.as_bytes()).map_err(|e| e.to_string())?;
+        let meta = json!({
+            "schema": COMPANION_SCHEMA,
+            "kind": "footprint_body",
+            "frame": "footprint_pad_plane",
+            "body_id": body_id,
+            "step_sidecar": format!("{base_name}.step"),
+            "cad_part": base_name,
+        });
+        let hash = content_sha256_hex(
+            serde_json::to_vec(&json!({
+                "format": COMPANION_FORMAT,
+                "units": "mm",
+                "metadata": { COMPANION_METADATA_KEY: meta.clone() },
+            }))
+            .map_err(|e| e.to_string())?
+            .as_slice(),
+        );
+        let doc = json!({
+            "format": COMPANION_FORMAT,
+            "units": "mm",
+            "metadata": {
+                COMPANION_METADATA_KEY: {
+                    "schema": COMPANION_SCHEMA,
+                    "kind": "footprint_body",
+                    "frame": "footprint_pad_plane",
+                    "body_id": body_id,
+                    "step_sidecar": format!("{base_name}.step"),
+                    "cad_part": base_name,
+                    "content_sha256": hash,
+                },
+            },
+        });
+        let bytes = serde_json::to_vec_pretty(&doc).map_err(|e| e.to_string())?;
+        std::fs::write(&project_path, &bytes).map_err(|e| e.to_string())?;
+        let path = project_path.to_str().ok_or("path")?;
+        assert_eq!(
+            companion_integrity_hash(&bytes)?,
+            hash,
+            "legacy integrity matches the exporter on main"
+        );
+        resolve_step_bytes(path, &bytes, Some(base_name), None)?;
+        restamp_companion_integrity(path, None)?;
+        write_footprint_body(&def, dir.path(), base_name, body_id, 1.0)?;
         Ok(())
     }
 

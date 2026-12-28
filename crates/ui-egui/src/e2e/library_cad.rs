@@ -124,6 +124,235 @@ fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), Strin
 }
 
 #[test]
+fn a_newcomer_attaches_a_companion_project_through_use_file() -> Result<(), String> {
+    let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let file = tmp
+        .path()
+        .join(format!(
+            "pcbcraft-e2e-usefile-{}.pcbcraft",
+            std::process::id()
+        ))
+        .to_string_lossy()
+        .into_owned();
+    app.path = file;
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Library);
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    tap_id(&ctx, &mut app, RESISTOR_CARD)?;
+    let card = app
+        .libws
+        .parts
+        .first()
+        .ok_or("a pick opens one part tab")?
+        .card
+        .clone();
+    let def = app
+        .dock_card_footprint(&card)
+        .ok_or("the resistor card carries a footprint")?;
+    let definition = serde_json::to_value(&def).map_err(|e| e.to_string())?;
+    assert!(
+        app.tool_call(
+            "library.footprint.upsert",
+            json!({"definition": definition})
+        ),
+        "the footprint is saved in the project library"
+    );
+    app.refresh();
+    app.libws.page = Page::Model;
+    for _ in 0..5 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    tap_named_holding(
+        &ctx,
+        &mut app,
+        "Button Replace with part",
+        egui::Modifiers::NONE,
+    )?;
+    app.refresh();
+    app.libws.model_rev += 1;
+    for _ in 0..5 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let fp_name = def.name.clone();
+    let (model_path, want_body, want_part) = {
+        let session = app
+            .session
+            .lock()
+            .map_err(|_| "session unavailable".to_string())?;
+        let model = session
+            .project
+            .library
+            .footprints
+            .iter()
+            .find(|f| f.name == fp_name)
+            .and_then(|f| f.model.as_ref())
+            .ok_or("export attaches a companion model")?;
+        (
+            model.path.clone(),
+            model.body_id.clone(),
+            model.cad_part.clone(),
+        )
+    };
+    assert!(
+        app.tool_call("library.footprint.clear_model", json!({"name": fp_name})),
+        "clearing the model leaves the export files on disk"
+    );
+    app.refresh();
+    app.libws.model_rev += 1;
+    for _ in 0..5 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    type_into(
+        &ctx,
+        &mut app,
+        "textinput:Model file path",
+        model_path.as_str(),
+    )?;
+    tap_id(&ctx, &mut app, "button:Use file")?;
+    app.refresh();
+    app.libws.model_rev += 1;
+    for _ in 0..5 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let session = app
+        .session
+        .lock()
+        .map_err(|_| "session unavailable".to_string())?;
+    let model = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == fp_name)
+        .and_then(|f| f.model.as_ref())
+        .ok_or("Use file reattaches the companion project")?;
+    assert_eq!(
+        model.path, model_path,
+        "Use file keeps the companion project path"
+    );
+    assert_eq!(
+        model.body_id, want_body,
+        "Use file keeps the stable body id"
+    );
+    assert_eq!(
+        model.cad_part, want_part,
+        "Use file keeps the export part slug when the path is unchanged"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_alignment_edit_keeps_companion_body_id_and_part() -> Result<(), String> {
+    let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let file = tmp
+        .path()
+        .join(format!(
+            "pcbcraft-e2e-align-{}.pcbcraft",
+            std::process::id()
+        ))
+        .to_string_lossy()
+        .into_owned();
+    app.path = file;
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Library);
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    tap_id(&ctx, &mut app, RESISTOR_CARD)?;
+    let card = app
+        .libws
+        .parts
+        .first()
+        .ok_or("a pick opens one part tab")?
+        .card
+        .clone();
+    let def = app
+        .dock_card_footprint(&card)
+        .ok_or("the resistor card carries a footprint")?;
+    let definition = serde_json::to_value(&def).map_err(|e| e.to_string())?;
+    assert!(
+        app.tool_call(
+            "library.footprint.upsert",
+            json!({"definition": definition})
+        ),
+        "the footprint is saved in the project library"
+    );
+    app.refresh();
+    app.libws.page = Page::Model;
+    for _ in 0..5 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    tap_named_holding(
+        &ctx,
+        &mut app,
+        "Button Replace with part",
+        egui::Modifiers::NONE,
+    )?;
+    app.refresh();
+    app.libws.model_rev += 1;
+    for _ in 0..5 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let fp_name = def.name.clone();
+    let (want_body, want_part) = {
+        let session = app
+            .session
+            .lock()
+            .map_err(|_| "session unavailable".to_string())?;
+        let model = session
+            .project
+            .library
+            .footprints
+            .iter()
+            .find(|f| f.name == fp_name)
+            .and_then(|f| f.model.as_ref())
+            .ok_or("export attaches a companion model")?;
+        (model.body_id.clone(), model.cad_part.clone())
+    };
+    type_into(&ctx, &mut app, "spinbutton:Offset X", "0.25")?;
+    app.refresh();
+    app.libws.model_rev += 1;
+    for _ in 0..5 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let session = app
+        .session
+        .lock()
+        .map_err(|_| "session unavailable".to_string())?;
+    let model = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == fp_name)
+        .and_then(|f| f.model.as_ref())
+        .ok_or("alignment edit keeps the model attached")?;
+    assert_eq!(
+        model.offset[0], 0.25,
+        "typing an offset updates the companion model"
+    );
+    assert_eq!(
+        model.body_id, want_body,
+        "alignment edits must keep the stable body id"
+    );
+    assert_eq!(
+        model.cad_part, want_part,
+        "alignment edits must keep the export part slug"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_model_page_leaves_mirrored_scale_unchanged() -> Result<(), String> {
     let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());

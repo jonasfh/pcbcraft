@@ -204,6 +204,8 @@ fn a_newcomer_exports_a_component_to_cad_app() -> Check {
     Ok(())
 }
 
+// Board hand-off here exercises the existing native `solidcraft_board` export; this PR wires
+// footprint companion projects in the Library UI rather than a new board command.
 #[test]
 fn a_newcomer_exports_board_artifact_to_cad_app() -> Check {
     let project = mini_board_project()?;
