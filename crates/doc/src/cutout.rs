@@ -319,12 +319,15 @@ mod tests {
     }
 
     #[test]
-    fn a_line_and_arc_loop_may_have_two_corners() {
+    fn a_two_corner_arc_loop_is_refused_until_refined() {
         let cut = Cutout::path(
             2,
             vec![Point::new(20.0, 10.0), Point::new(30.0, 10.0)],
             vec![None, Some(Point::new(25.0, 18.0))],
         );
-        assert!(cut.check(60.0, 40.0).is_ok());
+        assert!(
+            cut.check(60.0, 40.0).is_err(),
+            "a wide closing arc must be refined before the shape passes check"
+        );
     }
 }
