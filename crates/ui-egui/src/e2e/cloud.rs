@@ -1,7 +1,7 @@
 //! Stories for cloud open, share invites and read-only saves.
 
 use super::super::{App, Preferences};
-use super::support::{TallScope, frame, on_screen, tap_named_holding, type_into};
+use super::support::{TallScope, frame, on_screen, tap_id, tap_named_holding, type_into};
 use crate::cloud::{
     Account, CloudBackend, Event, Fault, Job, Post, open_entry, save, start, status,
 };
@@ -350,7 +350,7 @@ fn a_newcomer_shares_a_design_and_the_other_person_finds_it() -> Result<(), Stri
         return Err("Shared with me should list the invite, not the owner's copy".into());
     }
     drop(jobs);
-    crate::authoring::tests::tap(&ctx, &mut app, "design.pcbcraft")?;
+    tap_id(&ctx, &mut app, "button:design.pcbcraft")?;
     Ok(())
 }
 
