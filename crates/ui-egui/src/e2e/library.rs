@@ -2277,7 +2277,7 @@ fn a_newcomer_cancels_import_when_a_part_name_is_taken() -> Result<(), String> {
     tap_id(&ctx, &mut app, "button:Cancel")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(
-        app.project.library.symbols, library_before.symbols,
+        app.project.library, library_before,
         "cancel leaves the project library unchanged"
     );
     let _ = shared;

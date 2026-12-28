@@ -1604,7 +1604,8 @@ impl App {
             return false;
         }
         match fp_opt {
-            None => true,
+            None if sym.footprint.trim().is_empty() => true,
+            None => false,
             Some(fp) => self
                 .project
                 .library
@@ -2726,6 +2727,9 @@ impl App {
 
     /// Run `library.import_online`, or ask what to do when the name is taken.
     fn dock_run_import_online(&mut self, sku: &str, params: Value) {
+        if self.main_refuses("library.import_online", &params) {
+            return;
+        }
         let name = Self::dock_import_name(&params).to_owned();
         let outcome = self
             .session
@@ -2758,6 +2762,10 @@ impl App {
             }
         };
         if result.is_null() {
+            self.message = t!(
+                "dialogs.run_and_keep.command_reported",
+                command = "library.import_online"
+            );
             return;
         }
         self.message = t!(

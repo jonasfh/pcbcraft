@@ -501,7 +501,7 @@ impl App {
                 Some(Card::Online(p, _))
                     if p.source == pcbcraft_library::open_library::SOURCE_NAME =>
                 {
-                    !self.online_part_imported(&p.sku, &p.mpn, None)
+                    true
                 }
                 _ => false,
             };
@@ -561,14 +561,12 @@ impl App {
         }
     }
 
-    /// True when Import should run for this open-library online card in the Library tab.
+    /// True when the Library tab may run open-library Import, including idempotent re-import.
     fn library_online_import_enabled(&self, card: &Card) -> bool {
-        match card {
-            Card::Online(p, _) if p.source == pcbcraft_library::open_library::SOURCE_NAME => {
-                !self.online_part_imported(&p.sku, &p.mpn, None)
-            }
-            _ => false,
-        }
+        matches!(
+            card,
+            Card::Online(p, _) if p.source == pcbcraft_library::open_library::SOURCE_NAME
+        )
     }
 
     /// The card of the part the centre is showing, if one is.
