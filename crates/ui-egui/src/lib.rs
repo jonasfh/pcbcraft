@@ -4594,18 +4594,20 @@ impl App {
             self.export_submenu(ui);
             ui.separator();
             let artifacts = !self.project.artifacts.is_empty();
+            let generate_fabrication_tip = if artifacts {
+                t!("menu.file.generate_fabrication.tip")
+            } else {
+                t!("menu.file.generate_fabrication.none")
+            };
+            let generate_fabrication_disabled_tip = t!("menu.file.generate_fabrication.none");
             if Self::menubar_row(
                 ui,
                 muted,
                 &t!("menu.file.generate_fabrication"),
                 "",
-                if artifacts {
-                    &t!("menu.file.generate_fabrication.tip")
-                } else {
-                    &t!("menu.file.generate_fabrication.none")
-                },
+                &generate_fabrication_tip,
                 artifacts,
-                &t!("menu.file.generate_fabrication.none"),
+                &generate_fabrication_disabled_tip,
             )
             .clicked()
             {
