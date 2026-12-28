@@ -1,7 +1,7 @@
 //! Stories for cloud open, share invites and read-only saves.
 
 use super::super::{App, Preferences};
-use super::support::{TallScope, frame, paints_text, tap_named_holding, type_into};
+use super::support::{TallScope, frame, on_screen, tap_named_holding, type_into};
 use crate::cloud::{
     Account, CloudBackend, Event, Fault, Job, Post, open_entry, save, start, status,
 };
@@ -251,7 +251,7 @@ fn wait_for_shared_on_open(app: &mut App, ctx: &egui::Context) -> Result<(), Str
                     .as_str()
                     .is_some_and(|name| name.contains("design"))
         });
-        if invite_row && paints_text(ctx, app, "design.pcbcraft")? {
+        if invite_row && on_screen(ctx, app, "design.pcbcraft") {
             return Ok(());
         }
     }
