@@ -470,9 +470,11 @@ impl App {
             let Some(origin) = self.drag_origin(id) else {
                 return vec![];
             };
+            let (command, params) =
+                self.move_by_delta(id, at.x - origin.x, at.y - origin.y);
             return vec![pcbcraft_engine::Command {
-                command: "object.nudge".into(),
-                params: json!({"id":id,"dx":at.x - origin.x,"dy":at.y - origin.y}),
+                command: command.into(),
+                params,
             }];
         }
         let mut params = json!({"id":id,"position":self.item_to_page(id, at)});

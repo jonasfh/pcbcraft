@@ -4723,6 +4723,7 @@ struct BoardClearanceParams {
 /// # Rules
 /// - A locked object (`Project::is_locked`) is refused, never skipped.
 /// - A result outside the valid coordinate range is refused.
+/// - A junction label must land on a vertex of a drawn wire of its net.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs#is_locked
@@ -4817,12 +4818,23 @@ fn translate_object(p: &mut Project, id: Id, dx: f64, dy: f64) -> Result<(), Err
         d.hole = None;
         return Ok(());
     }
-    if let Some(l) = p.labels.iter_mut().find(|l| l.id == id) {
-        let position = shift(l.position);
+    if let Some(index) = p.labels.iter().position(|l| l.id == id) {
+        let label = &p.labels[index];
+        let position = shift(label.position);
         if !position.valid() {
             return Err(Error::Invalid("nudged position is out of range".into()));
         }
-        l.position = position;
+        if label.kind == "junction"
+            && !p
+                .drawn_wires
+                .iter()
+                .any(|w| w.net == Some(label.net) && w.points.contains(&position))
+        {
+            return Err(Error::Invalid(
+                "junction must sit on a vertex of a drawn wire of its net".into(),
+            ));
+        }
+        p.labels[index].position = position;
         return Ok(());
     }
     if let Some(t) = p.board.texts.iter_mut().find(|t| t.id == id) {
@@ -30279,6 +30291,34 @@ mod tests {
             s.project.object_groups.is_empty(),
             "a one-member group dissolves"
         );
+        Ok(())
+    }
+    #[test]
+    fn object_nudge_refuses_a_junction_off_its_wire() -> Result<(), Error> {
+        let mut s = Session::default();
+        disable_auto_sync(&mut s);
+        let net = s.execute("net.create", json!({"name":"SDA"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "wire.place",
+            json!({"points":[{"x":20.0,"y":15.0},{"x":30.0,"y":15.0}],"net":net}),
+            None,
+        )?;
+        let junction = s.execute(
+            "label.place",
+            json!({"kind":"junction","net":net,"position":{"x":20.0,"y":15.0}}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let revision = s.revision;
+        assert!(
+            s.execute("object.nudge", json!({"id":junction,"dx":1.0,"dy":0.0}), None).is_err(),
+            "a junction must stay on a wire vertex"
+        );
+        assert_eq!(s.revision, revision);
+        assert_eq!(s.project.labels[0].position, Point::new(20.0, 15.0));
         Ok(())
     }
     #[test]
