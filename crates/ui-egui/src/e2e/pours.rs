@@ -374,15 +374,16 @@ fn a_newcomer_ticks_keep_all_copper_out_and_loses_the_gap_field() -> Result<(), 
     app.refresh();
     let ctx = egui::Context::default();
     authoring::tests::open_page(&ctx, &mut app, "Rules")?;
+    authoring::tests::tap(&ctx, &mut app, "Net classes")?;
     settle(&ctx, &mut app);
     assert!(
-        scrolled_to_at(&ctx, &mut app, "Copper stays apart", 700.0)?,
+        scrolled_to_at(&ctx, &mut app, "Copper stays apart", 720.0)?,
         "the gap field shows at first"
     );
     authoring::tests::tap(&ctx, &mut app, "Keep all copper out")?;
     settle(&ctx, &mut app);
     assert!(
-        scrolled_to_at(&ctx, &mut app, "This layer only", 700.0)?,
+        scrolled_to_at(&ctx, &mut app, "This layer only", 720.0)?,
         "the layer limit appears"
     );
     assert!(

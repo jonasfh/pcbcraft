@@ -399,24 +399,8 @@ fn a_newcomer_keeps_two_connections_apart() -> Result<(), String> {
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::open_page(&ctx, &mut app, "Rules")?;
-    for _ in 0..14 {
-        frame(
-            &ctx,
-            &mut app,
-            vec![
-                egui::Event::PointerMoved(egui::pos2(1180.0, 500.0)),
-                egui::Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Line,
-                    delta: egui::vec2(0.0, -4.0),
-                    phase: egui::TouchPhase::Move,
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-            egui::Modifiers::NONE,
-        );
-    }
     assert!(
-        paints_text(&ctx, &mut app, "PAIR CLEARANCES")?,
+        scrolled_to_at(&ctx, &mut app, "PAIR CLEARANCES", 720.0)?,
         "the rules dock should offer pair spacing: {}",
         app.message
     );

@@ -69,24 +69,8 @@ fn a_newcomer_quiets_a_check_that_nags() -> Result<(), String> {
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::open_page(&ctx, &mut app, "Rules")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    for _ in 0..2 {
-        frame(
-            &ctx,
-            &mut app,
-            vec![
-                egui::Event::PointerMoved(egui::pos2(1180.0, 500.0)),
-                egui::Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Line,
-                    delta: egui::vec2(0.0, -4.0),
-                    phase: egui::TouchPhase::Move,
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-            egui::Modifiers::NONE,
-        );
-    }
     assert!(
-        paints_text(&ctx, &mut app, "HOW STRICT TO BE")?,
+        scrolled_to_at(&ctx, &mut app, "HOW STRICT TO BE", 720.0)?,
         "the rules dock should also say how loud each check is: {}",
         app.message
     );
@@ -267,24 +251,8 @@ fn a_newcomer_writes_their_own_check() -> Result<(), String> {
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::open_page(&ctx, &mut app, "Rules")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    for _ in 0..1 {
-        frame(
-            &ctx,
-            &mut app,
-            vec![
-                egui::Event::PointerMoved(egui::pos2(1180.0, 500.0)),
-                egui::Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Line,
-                    delta: egui::vec2(0.0, -4.0),
-                    phase: egui::TouchPhase::Move,
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-            egui::Modifiers::NONE,
-        );
-    }
     assert!(
-        paints_text(&ctx, &mut app, "CHECKS YOU WRITE")?,
+        scrolled_to_at(&ctx, &mut app, "CHECKS YOU WRITE", 720.0)?,
         "the rules dock invites a check of your own: {}",
         app.message
     );
