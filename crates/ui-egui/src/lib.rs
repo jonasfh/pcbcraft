@@ -69,6 +69,7 @@ mod library;
 mod library_builtin;
 mod library_collection_file;
 mod library_dock;
+mod library_dock_network;
 mod library_dock_passive;
 mod library_dock_series;
 mod library_drop;
@@ -3085,6 +3086,9 @@ impl App {
             self.note_merged_nets(&result);
         }
         self.refresh();
+        if success && name == "open" {
+            self.note_reroute();
+        }
         if success && name == "save" {
             self.assistant_save();
         }
@@ -5807,8 +5811,12 @@ impl App {
             .open(&mut open)
             .collapsible(false)
             .show(ctx, |ui| {
-                ui.label(
-                    "Compare the open design against an older saved file. Changed parts highlight on the schematic and board.",
+                ui.set_width(ui.available_width());
+                ui.add(
+                    egui::Label::new(
+                        "Compare the open design against an older saved file. Changed parts highlight on the schematic and board.",
+                    )
+                    .wrap(),
                 );
                 let picks = self.host.takes_bytes();
                 if picks
@@ -5820,19 +5828,17 @@ impl App {
                     self.webfs_pick_baseline();
                 }
                 if !picks {
-                    ui.horizontal(|ui| {
                     ui.label("Baseline file");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.compare_baseline_path)
                             .hint_text("path to the older design file")
-                            .desired_width(260.0),
+                            .desired_width(ui.available_width()),
                     )
                     .on_hover_text(
                         "The saved design you want to diff against; your open design is the newer side.",
                     );
-                    });
                 }
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if !picks && ui
                         .button("Run compare")
                         .on_hover_text(
@@ -5866,13 +5872,19 @@ impl App {
                     }
                 });
                 ui.separator();
-                ui.label(
-                    "Legend: green tint means added, amber tint means changed. Removed items appear in the text report only.",
+                ui.add(
+                    egui::Label::new(
+                        "Legend: green tint means added, amber tint means changed. Removed items appear in the text report only.",
+                    )
+                    .wrap(),
                 );
                 if let Some(diff) = &self.compare_diff {
-                    ui.label(
-                        self.catalog
-                            .plural("menu.file.compare.report_records", diff.changes.len() as u64),
+                    ui.add(
+                        egui::Label::new(
+                            self.catalog
+                                .plural("menu.file.compare.report_records", diff.changes.len() as u64),
+                        )
+                        .wrap(),
                     );
                 }
             });
@@ -9210,31 +9222,16 @@ impl eframe::App for App {
             storage.remove_string("recovery");
             self.browser_recovery_forget = false;
         }
-        if self.browser
-            && let Ok(session) = self.session.lock()
-        {
-            store_recovery(storage, &session.project);
+        if self.browser {
+            let outcome = self
+                .session
+                .lock()
+                .ok()
+                .map(|session| browser_recovery::store_recovery(storage, &session.project));
+            if let Some(outcome) = outcome {
+                browser_recovery::note_recovery_store_outcome(self, outcome);
+            }
         }
-    }
-}
-
-/// Write the open project into the browser's page storage under the key `recovery`.
-///
-/// The browser keeps no files, so this copy is how a reload brings the work back: the
-/// web entry point reads the same key before it builds the first session. A project over
-/// the size limit is not stored and the earlier copy stays.
-///
-/// # Rules
-/// - Called from `App::save` for the browser build only; the desktop build uses the
-///   recovery folder instead.
-///
-/// # Dependencies
-/// - apps/pcbcraft-web/src/main.rs (`opening_session` reads the key back)
-pub(crate) fn store_recovery(storage: &mut dyn eframe::Storage, project: &pcbcraft_doc::Project) {
-    if let Ok(text) = serde_json::to_string(project)
-        && text.len() <= pcbcraft_io_limit()
-    {
-        storage.set_string("recovery", text);
     }
 }
 
