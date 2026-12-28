@@ -654,11 +654,16 @@ impl App {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        let id = self.active_profile_id();
+        let template_index = self.protocol_template.template;
+        let profile_id = {
+            let index = template_index.min(TEMPLATES.len().saturating_sub(1));
+            TEMPLATES[index].profile_id.to_string()
+        };
+        let usb_pick = (profile_id == "usb2").then_some(template_index);
         let text = match pcbcraft_engine::profiles::profile_toml_for_project(
             &self.project,
             &self.user_config(),
-            id,
+            profile_id.as_str(),
         ) {
             Ok(text) => text,
             Err(reason) => {
@@ -684,11 +689,10 @@ impl App {
             let Some(kind) = role_kind(role) else {
                 continue;
             };
-            let usb_pick = (id == "usb2").then_some(self.protocol_template.template);
             let work: Vec<String> = if targets.is_empty() {
                 vec![String::new()]
             } else {
-                targets
+                targets.clone()
             };
             for target in work {
                 let key = if target.is_empty() {
