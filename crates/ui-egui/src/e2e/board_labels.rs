@@ -1561,5 +1561,18 @@ fn a_newcomer_sees_showcase_part_labels_without_collision() -> Result<(), String
             );
         }
     }
+    let pads: Vec<Rect> = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .flat_map(|footprint| footprint_pad_screen_bounds(&app, footprint))
+        .collect();
+    for (label, rect) in references.iter().chain(&values) {
+        assert!(
+            pads.iter().all(|pad| !rect.intersects(*pad)),
+            "showcase label {label} must not cover a pad"
+        );
+    }
     Ok(())
 }
