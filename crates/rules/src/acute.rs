@@ -13,7 +13,7 @@
 //! - One finding per unordered track pair at a junction, and per track and pad.
 //!
 //! Dependencies: `Track`, `Footprint` in `crates/doc/src/lib.rs`, `Point` in geom.
-use super::{Finding, inside};
+use super::{Finding, FindingMarkers, inside};
 use pcbcraft_doc::{Id, Pad, Project, Track};
 use pcbcraft_geom::{Point, point_segment};
 use std::collections::BTreeSet;
@@ -284,6 +284,7 @@ fn acute_rect_pad_findings(
                             ),
                             objects: vec![track.id, footprint.id],
                             hint: None,
+                            markers: FindingMarkers::default(),
                         });
                     }
                 }
@@ -370,6 +371,7 @@ pub(crate) fn acute_angle_findings(project: &Project) -> Vec<Finding> {
                             ),
                             objects: vec![id_a, id_b],
                             hint: None,
+                            markers: FindingMarkers::default(),
                         });
                     }
                 }
