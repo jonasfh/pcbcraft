@@ -328,7 +328,7 @@ impl App {
     /// The tool bar of the Sources page: Add source and Update all.
     ///
     /// # Rules
-    /// - Add source is off on Edit > Preferences in the browser build and when the host loads bytes; that dialog does not write the project.
+    /// - On Edit > Preferences in the browser build and when the host loads bytes, Add source is hidden; that dialog does not write the project.
     pub(crate) fn library_sources_toolbar(
         &mut self,
         ui: &mut egui::Ui,
@@ -384,7 +384,7 @@ impl App {
     /// - Call `library_sources_poll` before this when the folder list may have changed.
     ///
     /// # Dependencies
-    /// - crates/ui-egui/src/preferences/mod.rs (`prefs_libraries`)
+    /// - crates/ui-egui/src/preferences/libraries_tab.rs (`prefs_libraries`)
     pub(crate) fn library_sources_ui(&mut self, ui: &mut egui::Ui, surface: LibrarySourcesSurface) {
         let t = theme::tokens(ui.ctx());
         let rows = self.library_source_rows();
