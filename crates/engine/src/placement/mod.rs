@@ -6,8 +6,8 @@
 //! number named and justified, the plain data types, the seeded generator, and
 //! the function signatures. Functions that are not built yet return
 //! `Err("not built yet: slice-<issue>-<letter>")` naming the slice that fills
-//! them; the ignored tests in `crates/engine/tests/placement/` say what each
-//! slice must make pass.
+//! them; the tests in `crates/engine/tests/placement/` say what each slice must
+//! make pass.
 //!
 //! Local rules:
 //! - Every loop is bounded by a count, never by time. Same input and same seed

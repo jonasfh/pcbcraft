@@ -8,14 +8,15 @@
 //!
 //! # Dependencies
 //! - crates/doc/src/wire_follow.rs (`Project::follow_moved_pins`)
+//! - crates/engine/src/track_follow.rs (board copper after moves)
 //! - crates/engine/src/lib.rs (`run`, `Session::batch`)
 //! - crates/engine/src/dry_run.rs (previews through the same pass)
 //!
 //! # Do not
 //! - Run edits through `run` in a loop elsewhere; wires would be left behind.
 
-use super::{Command, Error, Id, Project, allocate, run, user_config};
-use serde_json::Value;
+use super::{Command, Error, Id, Project, allocate, run, track_follow, user_config};
+use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
@@ -74,6 +75,7 @@ pub(super) fn apply(
     let mut results = vec![];
     // The design the wiring was last settled against.
     let mut base = Cow::Borrowed(original);
+    let mut copper = track_follow::Follow::start(candidate);
     for (at, command) in commands.iter().enumerate() {
         let page = named_page(candidate, command)?;
         let known = page.map(|_| drawn(candidate));
@@ -103,6 +105,12 @@ pub(super) fn apply(
             if following.is_some() {
                 base = Cow::Owned(candidate.clone());
             }
+        }
+        let left = copper.after(candidate, next, name, following)?;
+        if !left.is_empty()
+            && let Some(Value::Object(result)) = results.last_mut()
+        {
+            result.insert("unfollowed".into(), json!(left));
         }
         candidate.validate()?;
     }
