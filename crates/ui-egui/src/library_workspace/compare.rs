@@ -58,7 +58,7 @@ impl Compare3dSlots {
             .footprint_keys
             .get(&part_key)
             .is_none_or(|k| k != footprint_key);
-        if footprint_changed {
+        if footprint_changed || !self.views.contains_key(&part_key) {
             let mut view = board3d::View3d::for_config(config);
             view.fit();
             let base = view.dist;
@@ -85,19 +85,19 @@ impl Compare3dSlots {
             self.span_ratio.insert(part_key.clone(), span_ratio);
         }
         let rev = self.revisions.get(&part_key).copied().unwrap_or(1);
-        let fk = footprint_key.to_owned();
-        let view = self.views.entry(part_key.clone()).or_insert_with(|| {
-            let mut view = board3d::View3d::for_config(config);
-            view.fit();
-            let base = view.dist;
-            view.dist = base * span_ratio;
-            self.fit_dist.insert(part_key.clone(), base);
-            self.span_ratio.insert(part_key.clone(), span_ratio);
-            self.footprint_keys.insert(part_key.clone(), fk);
-            self.revisions.entry(part_key.clone()).or_insert(1);
-            view
-        });
+        let view = self.view_for_part(&part_key);
         (view, rev)
+    }
+
+    /// The view for an open part after [`Self::prepare`] seeds the map.
+    #[expect(
+        clippy::expect_used,
+        reason = "prepare inserts a view before every call"
+    )]
+    fn view_for_part(&mut self, part_key: &str) -> &mut board3d::View3d {
+        self.views
+            .get_mut(part_key)
+            .expect("compare preview view exists after prepare")
     }
 
     /// Matched-scale ratio stored for one part, for end-to-end tests.
