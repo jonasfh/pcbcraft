@@ -1026,10 +1026,9 @@ impl App {
                 true,
             )
             .clicked()
+                && self.save_before_close()
             {
-                if self.save_before_close() {
-                    self.files_close_now();
-                }
+                self.files_close_now();
             }
             if button::secondary_button(
                 ui,
