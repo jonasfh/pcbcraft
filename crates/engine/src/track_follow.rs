@@ -415,7 +415,8 @@ impl Pass<'_> {
     }
 
     /// Copper whose every loose end sits on pads that moved the same way is
-    /// carried with them, shape and all.
+    /// carried with them, shape and all. When all those pads changed to the
+    /// same other face and no via is involved, the copper changes face too.
     fn move_islands(&mut self, untouched_vias: &BTreeSet<Id>) {
         let mut seen: BTreeSet<Id> = BTreeSet::new();
         let seeds: Vec<Id> = self.eligible.iter().copied().collect();
@@ -427,6 +428,8 @@ impl Pass<'_> {
             let mut vias: Vec<Id> = vec![];
             let mut rigid = true;
             let mut motion: Option<Motion> = None;
+            // The faces each pad under the island left and reached.
+            let mut faces: Option<(Vec<Layer>, Vec<Layer>)> = None;
             seen.insert(seed);
             let mut at = 0;
             while at < island.len() {
@@ -477,8 +480,9 @@ impl Pass<'_> {
                     }
                     match self.pad_at(end, t.net, t.layer, t.width / 2.0) {
                         Some(pad) => {
-                            // Copper cannot be carried to the other side.
-                            rigid &= pad.was.layers == pad.now.layers;
+                            let face = (pad.was.layers.clone(), pad.now.layers.clone());
+                            rigid &= faces.as_ref().is_none_or(|f| *f == face);
+                            faces = Some(face);
                             match motion {
                                 Some(m) => rigid &= m.same(&pad.motion),
                                 None => motion = Some(pad.motion),
@@ -491,13 +495,32 @@ impl Pass<'_> {
             let Some(motion) = motion.filter(|_| rigid) else {
                 continue;
             };
+            let flipped = faces.filter(|(was, now)| was != now);
+            let face = match &flipped {
+                None => None,
+                // A via joins two faces, so it cannot be carried across.
+                Some((was, now)) => {
+                    let one_face = vias.is_empty()
+                        && self
+                            .p
+                            .board
+                            .tracks
+                            .iter()
+                            .filter(|t| island.contains(&t.id))
+                            .all(|t| was.contains(&t.layer));
+                    match now.first().filter(|_| one_face) {
+                        Some(to) => Some(*to),
+                        None => continue,
+                    }
+                }
+            };
             let clean = island.iter().all(|id| {
                 self.p.board.tracks.iter().any(|t| {
                     t.id == *id
                         && self.clean(
                             &[motion.map(t.start), motion.map(t.end)],
                             t.net,
-                            t.layer,
+                            face.unwrap_or(t.layer),
                             t.width,
                             false,
                         )
@@ -511,6 +534,7 @@ impl Pass<'_> {
                     t.start = motion.map(t.start);
                     t.end = motion.map(t.end);
                     t.arc = t.arc.map(|q| motion.map(q));
+                    t.layer = face.unwrap_or(t.layer);
                     self.eligible.remove(&t.id);
                 }
             }
@@ -786,6 +810,9 @@ impl Pass<'_> {
         // Keep the run no longer in pieces than it was, so repeated nudges do
         // not pile up corners; then allow one more piece, then anything.
         'search: for keep_clear in [true, false] {
+            // A path search is costly on a full board and a drag preview runs
+            // this every frame, so each rejoin point is searched for once.
+            let mut found: Vec<Option<Option<Vec<Point>>>> = vec![None; count];
             for spare in [Some(0), Some(1), None] {
                 for i in 1..=count {
                     let Some(&corner) = points.get(i) else {
@@ -797,9 +824,18 @@ impl Pass<'_> {
                         corner
                     };
                     let beyond = points.get(i + 1).copied();
-                    let Some(path) =
-                        self.path(anchor, a.to, beyond, a.net, a.layer, width, keep_clear)
-                    else {
+                    let Some(slot) = found.get_mut(i - 1) else {
+                        continue;
+                    };
+                    // Around obstacles only from the nearest corner or the far
+                    // end; the corners between are tried with plain bends.
+                    let search = i == 1 || i == count;
+                    let path = slot.get_or_insert_with(|| {
+                        self.path(
+                            anchor, a.to, beyond, a.net, a.layer, width, keep_clear, search,
+                        )
+                    });
+                    let Some(path) = path.clone() else {
                         continue;
                     };
                     let pieces = path.len() - 1 + (count - i);
@@ -861,6 +897,7 @@ impl Pass<'_> {
         layer: Layer,
         width: f64,
         keep_clear: bool,
+        search: bool,
     ) -> Option<Vec<Point>> {
         if anchor.distance(to) < JOIN {
             return Some(vec![anchor]);
@@ -874,7 +911,7 @@ impl Pass<'_> {
             .map(|path| walk::tidy(&path))
             .filter(|path| self.clean(path, net, layer, width, keep_clear))
             .min_by_key(|path| (turns_back(path), path.len()));
-        if best.as_ref().is_some_and(|path| turns_back(path) == 0) {
+        if !search || best.as_ref().is_some_and(|path| turns_back(path) == 0) {
             return best;
         }
         let space = self.space(anchor, to, net, layer, width, keep_clear);
@@ -948,8 +985,8 @@ impl Pass<'_> {
     /// Add copper from a fixed point to the pad. False when nothing fits.
     fn stub(&mut self, a: &Attachment, width: f64) -> Result<bool, Error> {
         let path = self
-            .path(a.from, a.to, None, a.net, a.layer, width, true)
-            .or_else(|| self.path(a.from, a.to, None, a.net, a.layer, width, false));
+            .path(a.from, a.to, None, a.net, a.layer, width, true, true)
+            .or_else(|| self.path(a.from, a.to, None, a.net, a.layer, width, false, true));
         let Some(path) = path else {
             return Ok(false);
         };
@@ -1168,7 +1205,7 @@ impl Pass<'_> {
             }
             // A short track only: one that has to wander is no spot.
             let Some(lead) = self
-                .path(spot, pad.center, None, net, layer, width, true)
+                .path(spot, pad.center, None, net, layer, width, true, true)
                 .filter(|path| {
                     let length: f64 = path.windows(2).map(|s| s[0].distance(s[1])).sum();
                     length <= spot.distance(pad.center) * 1.5
