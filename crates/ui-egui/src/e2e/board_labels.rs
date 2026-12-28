@@ -4,6 +4,7 @@
 //! - crates/ui-egui/src/e2e/support.rs
 use super::super::*;
 use super::support::*;
+use egui::Pos2;
 
 const BOARD_SPOT: (f64, f64) = (22.0, 22.0);
 
