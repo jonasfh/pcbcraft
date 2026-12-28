@@ -2540,8 +2540,10 @@ fn a_newcomer_never_meets_a_control_too_small_to_hit() -> Result<(), String> {
         Tab::Pcb,
         Tab::Board3d,
         Tab::Rules,
+        Tab::Analyze,
         Tab::Settings,
         Tab::PlotFiles,
+        Tab::Library,
     ] {
         app.change_tab(tab);
         let rects = interactive_rects(&ctx, &mut app);
