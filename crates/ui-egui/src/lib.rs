@@ -9085,9 +9085,12 @@ impl eframe::App for App {
             self.browser_recovery_forget = false;
         }
         if self.browser {
-            if let Ok(session) = self.session.lock() {
-                let outcome = browser_recovery::store_recovery(storage, &session.project);
-                drop(session);
+            let outcome = self
+                .session
+                .lock()
+                .ok()
+                .map(|session| browser_recovery::store_recovery(storage, &session.project));
+            if let Some(outcome) = outcome {
                 browser_recovery::note_recovery_store_outcome(self, outcome);
             }
         }
