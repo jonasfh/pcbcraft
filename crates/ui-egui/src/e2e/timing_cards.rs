@@ -87,6 +87,10 @@ fn a_newcomer_makes_a_sixteen_megahertz_crystal_from_its_card_and_places_it_on_t
     tap_id(&ctx, &mut app, "button:Place on schematic")?;
     settle(&ctx, &mut app);
     assert_eq!(app.project.components.len(), before + 1);
+    assert!(
+        scrolled_to(&ctx, &mut app, "Case on pads 1 and 3")?,
+        "the alternate crystal pinout choice is scrolled into view"
+    );
     press(&ctx, &mut app, "Case on pads 1 and 3")?;
     let second = generate_timing_part(
         TimingKind::Crystal,
