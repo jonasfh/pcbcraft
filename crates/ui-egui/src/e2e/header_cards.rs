@@ -98,6 +98,55 @@ fn a_newcomer_makes_a_dual_row_pin_header_from_its_card_and_places_it_on_the_sch
     Ok(())
 }
 
+#[test]
+fn a_newcomer_makes_a_socket_from_its_card_and_places_it_on_the_schematic() -> Result<(), String> {
+    let (ctx, mut app) = dock();
+    open_card(&ctx, &mut app, "Socket generator")?;
+    assert!(
+        paints_text(
+            &ctx,
+            &mut app,
+            "Makes GEN-SKT-254-1x10-linear, pinout Linear 1 to N"
+        )?,
+        "the card opens on the common single-row choice"
+    );
+    let made = generate_header(&HeaderGeneratorInput {
+        kind: HeaderConnectorKind::Socket,
+        pitch_mm: 2.54,
+        rows: 1,
+        positions_per_row: 10,
+        pinout: HeaderPinout::Linear,
+        voltage_rating: None,
+        current_rating: None,
+        pin_pad_map: None,
+    })?;
+    assert!(
+        paints_text_tall(
+            &ctx,
+            &mut app,
+            &format!("Makes {}, pinout Linear 1 to N", made.name)
+        )?,
+        "the form shows the generic name and pinout"
+    );
+    let before = app.project.components.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(app.project.components.len(), before + 1, "{}", app.message);
+    let placed = app.project.components.last().ok_or("a part was placed")?;
+    assert_eq!(placed.value, "Generic socket");
+    assert!(
+        app.project
+            .library
+            .footprints
+            .iter()
+            .any(|f| f.name == made.footprint.name),
+        "the footprint joined the project library"
+    );
+    undo(&mut app)?;
+    assert_eq!(app.project.components.len(), before, "one undo removes it");
+    Ok(())
+}
+
 fn press_named(ctx: &egui::Context, app: &mut App, name: &str) -> Result<(), String> {
     tap_named_holding(ctx, app, name, egui::Modifiers::NONE)?;
     settle(ctx, app);
