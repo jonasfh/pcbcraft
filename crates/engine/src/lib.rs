@@ -35239,6 +35239,8 @@ mod tests {
         loaded.validate()?;
         assert_eq!(loaded, s.project);
         s.undo()?;
+        assert!(!s.project.rule_severity.contains_key("stub_length"));
+        s.undo()?;
         assert!(!s.project.rule_severity.contains_key("single_pin_net"));
         let before = s.inspect();
         for params in [
