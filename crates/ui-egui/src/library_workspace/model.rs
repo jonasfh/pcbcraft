@@ -357,7 +357,8 @@ impl App {
         let mut path = if synced_rev != self.libws.model_rev {
             bound_path.clone()
         } else {
-            ui.data_mut(|d| d.get_temp(key))
+            ui.data_mut(|d| d.get_temp::<String>(key))
+                .filter(|cached| cached == &bound_path)
                 .unwrap_or_else(|| bound_path.clone())
         };
         card(
@@ -398,7 +399,9 @@ impl App {
                                 model
                                     .as_ref()
                                     .and_then(|m| {
-                                        (!m.body_id.is_empty()).then(|| m.body_id.clone())
+                                        m.body_id
+                                            .clone()
+                                            .filter(|id| !id.is_empty())
                                     })
                                     .or_else(|| {
                                         std::fs::read(&trimmed).ok().and_then(|b| {

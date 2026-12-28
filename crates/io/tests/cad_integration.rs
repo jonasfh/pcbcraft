@@ -351,6 +351,90 @@ fn a_newcomer_reimports_part_keeps_alignment() -> Check {
 }
 
 #[test]
+fn a_newcomer_reimport_clears_embedded_companion_mesh() -> Check {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut def = resistor_footprint();
+    def.validate().map_err(|e| e.to_string())?;
+    let (project, _) =
+        write_footprint_body(&def, dir.path(), "pkg", "body", 1.0).map_err(|e| e.to_string())?;
+    let path = project.to_str().ok_or("path")?;
+    let step_path = dir.path().join("pkg.step");
+    let before_embed = load_model_with_part(path, &std::fs::read(&project).map_err(|e| e.to_string())?, Some("pkg"))
+        .map_err(|e| e.0)?;
+    let mut session = pcbcraft_engine::Session::default();
+    def.name = "R_embed".into();
+    session
+        .execute(
+            "library.footprint.upsert",
+            serde_json::json!({"definition": def}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.set_model",
+            serde_json::json!({
+                "name": "R_embed",
+                "path": path,
+                "body_id": "body",
+                "cad_part": "pkg",
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.embed_model",
+            serde_json::json!({"name": "R_embed"}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let embedded = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "R_embed")
+        .and_then(|f| f.model.as_ref())
+        .ok_or("model missing after embed")?;
+    assert!(
+        !embedded.embedded.is_empty(),
+        "embed stores a compact copy on the footprint"
+    );
+    std::fs::write(
+        &step_path,
+        include_bytes!("../tests/fixtures/offset_box.step"),
+    )
+    .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.footprint.reimport_companion_cad",
+            serde_json::json!({"name": "R_embed"}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let stored = session
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == "R_embed")
+        .and_then(|f| f.model.as_ref())
+        .ok_or("model missing after reimport")?;
+    assert!(
+        stored.embedded.is_empty(),
+        "reimport drops the stale embedded copy so the view reads the STEP sidecar"
+    );
+    let bytes_after = std::fs::read(&project).map_err(|e| e.to_string())?;
+    let reloaded = load_model_with_part(path, &bytes_after, Some("pkg")).map_err(|e| e.0)?;
+    assert_ne!(
+        before_embed.positions, reloaded.positions,
+        "reimport picks up geometry from the edited STEP sidecar"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_model_cache_reloads_after_a_step_sidecar_change() -> Check {
     use pcbcraft_io::ModelCache;
 

@@ -1596,6 +1596,15 @@ pub(super) fn run(
                 pcbcraft_io::restamp_companion_integrity(&path, Some(&baseline))
                     .map_err(Error::Invalid)?;
             }
+            if let Some(m) = p
+                .library
+                .footprints
+                .iter_mut()
+                .find(|s| s.name == a.name)
+                .and_then(|s| s.model.as_mut())
+            {
+                m.embedded.clear();
+            }
             Ok(json!({"name": a.name, "path": path, "reload": true}))
         }
         "library.companion.open_project" => {
