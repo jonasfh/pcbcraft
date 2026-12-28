@@ -26,9 +26,9 @@ manual dispatch. A new push to a pull request cancels its older run. Runs on
 `main`, in the merge queue and by hand are never cancelled. Every commit on
 `main` keeps its own result. The deploy (see below) waits for it.
 
-A draft pull request runs stage 1 (Lint, Clippy, Licenses), the site checks when
-they apply and the result job. The test, wasm build and E2E jobs wait until the
-pull request is marked ready. The first job, **Changes**, lists the files the change
+A draft pull request runs Changes, Lint and the result job, nothing else. Every other
+job waits until the pull request is marked ready, so a change nobody has approved yet
+leaves the runners to the ones about to merge. A green draft run is not a full pass. The first job, **Changes**, lists the files the change
 touches. When only Markdown, `docs/`, licence files or issue templates changed,
 the Rust jobs are skipped on a pull request. Lint still runs.
 
@@ -48,7 +48,7 @@ A skipped job does not fail it.
 | Stage | Job | Command | What it enforces |
 | --- | --- | --- | --- |
 | 0 | Changes | a shell step, then on pull requests `cargo xtask ci-select` | Decides which of the other jobs run and which tests (see below) |
-| 1 | Lint | `cargo update --workspace --locked`, then `cargo xtask lint` (add `--json` for a per-step result array), then on pull requests `cargo xtask changeset require` | No committed conflict markers, a current `Cargo.lock`, every workflow file parses and every `needs:` names a job, the CI/CD pipeline contract (`ci-contract`, issue #41), rustfmt, workspace lint policy, crate dependency layers, the documentation standard (`docs check`), the text catalog (`strings check`). Then the change file rule (see below) |
+| 1 | Lint | `cargo update --workspace --locked`, then `cargo xtask lint` (add `--json` for a per-step result array), then on pull requests `cargo xtask changeset require` | No committed conflict markers, a current `Cargo.lock`, every workflow file parses and every `needs:` names a job, the CI/CD pipeline contract (`ci-contract`, issue #41), rustfmt, workspace lint policy, crate dependency layers, the documentation standard (`docs check`), the text catalog (`strings check`), and tooltip text (`tooltips --strict` over the UI crate and the catalog; exemptions in `crates/ui-egui/tooltip-exemptions.txt`). Then the change file rule (see below) |
 | 1 | Clippy | `cargo xtask clippy` | Clippy with `-D warnings` on all targets |
 | 1 | Licenses and advisories | `cargo xtask deny` | `deny.toml`: licence allow list, RustSec advisories, yanked crates, unknown sources. On pull requests only when dependencies, the policy or `ci.yml` change |
 | 2 | Unit tests | `cargo xtask test --without-stories` | The tests of this run with cargo-nextest (profile `ci`, JUnit report uploaded) except the `ui-egui` stories, which the E2E job runs; doctests, and the standalone `examples/datasheet-spike` harness (issue #368) |
