@@ -639,6 +639,10 @@ fn a_newcomer_sees_a_quality_badge_beside_each_project_footprint() -> Result<(),
     }
     let badge_at = badge_at
         .ok_or("the project footprint list should show a badge with how many errors to fix")?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let badge_at = painted_quality_errors_badge_at(&ctx, &mut app)?.unwrap_or(badge_at);
     let hover = badge_at + egui::vec2(8.0, 6.0);
     assert!(
         paints_while_hovering(
@@ -813,17 +817,49 @@ fn a_newcomer_makes_a_qfn_from_its_datasheet_numbers() -> Result<(), String> {
         )?,
         "the form tells a newcomer what to type"
     );
-    // The datasheet says: 0.5 mm pitch, 32 pins, 5 by 5 mm body.
+    // The datasheet says: 0.4 mm pitch, 48 pins, 6 by 7 mm body (not the wizard defaults).
+    tap_id(&ctx, &mut app, "combobox:Package family")?;
+    authoring::tests::tap(&ctx, &mut app, "SOIC")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.library.editor.wizard.family, "soic",
+        "picking SOIC from the list should change the package family"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Lead span")?,
+        "SOIC shows the lead span field once it is selected"
+    );
     tap_id(&ctx, &mut app, "combobox:Package family")?;
     authoring::tests::tap(&ctx, &mut app, "QFN")?;
-    type_into(&ctx, &mut app, "textinput:Footprint name", "QFN32_5X5")?;
-    type_into(&ctx, &mut app, "spinbutton:Pitch", "0.5")?;
-    type_into(&ctx, &mut app, "spinbutton:Pins", "32")?;
-    type_into(&ctx, &mut app, "spinbutton:Body length", "5")?;
-    type_into(&ctx, &mut app, "spinbutton:Body width", "5")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.library.editor.wizard.family, "qfn",
+        "picking QFN from the list should change the package family back"
+    );
+    type_into(&ctx, &mut app, "textinput:Footprint name", "QFN48_6X7")?;
+    type_into(&ctx, &mut app, "spinbutton:Pitch", "0.4")?;
+    assert!(
+        (app.library.editor.wizard.pitch - 0.4).abs() < 1e-6,
+        "pitch should read 0.4 mm after typing it"
+    );
+    type_into(&ctx, &mut app, "spinbutton:Pins", "48")?;
+    assert_eq!(
+        app.library.editor.wizard.pin_count, 48,
+        "pin count should read 48 after typing it"
+    );
+    type_into(&ctx, &mut app, "spinbutton:Body length", "6")?;
+    assert!(
+        (app.library.editor.wizard.body_length - 6.0).abs() < 1e-6,
+        "body length should read 6 mm after typing it"
+    );
+    type_into(&ctx, &mut app, "spinbutton:Body width", "7")?;
+    assert!(
+        (app.library.editor.wizard.body_width - 7.0).abs() < 1e-6,
+        "body width should read 7 mm after typing it"
+    );
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        paints_text(&ctx, &mut app, "33 pads, with a thermal pad")?,
+        paints_text(&ctx, &mut app, "49 pads, with a thermal pad")?,
         "the preview counts the pads and shows the thermal pad"
     );
     authoring::tests::tap(&ctx, &mut app, "Create footprint")?;
@@ -834,10 +870,26 @@ fn a_newcomer_makes_a_qfn_from_its_datasheet_numbers() -> Result<(), String> {
         .library
         .footprints
         .iter()
-        .find(|f| f.name == "QFN32_5X5")
+        .find(|f| f.name == "QFN48_6X7")
         .ok_or("the library does not hold the new footprint")?;
-    assert_eq!(saved.pads.len(), 33, "32 pins plus the thermal pad");
+    assert_eq!(saved.pads.len(), 49, "48 pins plus the thermal pad");
     assert!(saved.pads.iter().any(|p| p.number == "EP"));
+    let pin = |n: &str| -> Result<&pcbcraft_library::FootprintPad, String> {
+        saved
+            .pads
+            .iter()
+            .find(|p| p.number == n)
+            .ok_or_else(|| format!("pad {n} missing from the generated footprint"))
+    };
+    let pitch_y = (pin("2")?.position.y - pin("1")?.position.y).abs();
+    assert!(
+        (pitch_y - 0.4).abs() < 0.05,
+        "adjacent pins on the left side should sit one pitch apart"
+    );
+    assert!(
+        pin("13")?.position.y.abs() > pin("1")?.position.x.abs(),
+        "a 6 by 7 mm body should put the top row farther out on y than pin 1 is on x"
+    );
     Ok(())
 }
 
