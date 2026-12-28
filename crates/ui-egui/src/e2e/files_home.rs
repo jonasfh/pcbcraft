@@ -59,12 +59,17 @@ fn key(key: egui::Key) -> egui::Event {
     }
 }
 
-/// Words that show only in the open File menu popup, not on the Files tool bar.
-const FILE_MENU_COLUMN_MARKERS: &[&str] = &[
+/// Labels in the File menu popup, same set as `a_newcomer_reads_the_final_file_menu_in_order`.
+const FILE_MENU_LABELS: &[&str] = &[
+    "New",
     "Open\u{2026}",
     "Open recent",
+    "Save",
     "Save as\u{2026}",
     "Compare with another design\u{2026}",
+    "Import",
+    "Export",
+    "Copy picture",
     "Generate fabrication files",
     "Project settings\u{2026}",
     "Close project",
@@ -74,37 +79,31 @@ const FILE_MENU_COLUMN_MARKERS: &[&str] = &[
 /// its label.
 fn tap_file_menu_item(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(), String> {
     let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
-    let mut markers: Vec<egui::Pos2> = Vec::new();
-    let mut targets: Vec<egui::Pos2> = Vec::new();
+    let mut seen: Vec<(String, egui::Pos2, egui::Vec2)> = Vec::new();
     for shape in &output.shapes {
         let egui::Shape::Text(text) = &shape.shape else {
             continue;
         };
-        let word = text.galley.text();
-        let center = text.pos + text.galley.size() / 2.0;
-        if !shape.clip_rect.contains(center) {
-            continue;
-        }
-        if FILE_MENU_COLUMN_MARKERS.contains(&word) {
-            markers.push(center);
-        }
-        if word == label {
-            targets.push(center);
+        let word = text.galley.text().to_string();
+        if FILE_MENU_LABELS.contains(&word.as_str()) {
+            seen.push((word, text.pos, text.galley.size()));
         }
     }
-    if markers.is_empty() {
+    if seen.is_empty() {
         return Err("the File menu is not open".to_owned());
     }
-    let column = markers
+    // The open menu is the vertical stack most of these labels share; the Files
+    // tool bar paints the same words farther right.
+    let column = seen
         .iter()
-        .map(|at| at.x)
-        .max_by_key(|x| markers.iter().filter(|m| (m.x - x).abs() < 1.0).count())
+        .map(|(_, at, _)| at.x)
+        .max_by_key(|x| seen.iter().filter(|(_, o, _)| (o.x - x).abs() < 1.0).count())
         .ok_or_else(|| "could not find the File menu column".to_owned())?;
-    let pos = targets
+    let (_, pos, size) = seen
         .into_iter()
-        .find(|at| (at.x - column).abs() < 1.0)
+        .find(|(word, at, _)| word == label && (at.x - column).abs() < 1.0)
         .ok_or_else(|| format!("{label} is not in the open File menu"))?;
-    tap_at(ctx, app, pos)
+    tap_at(ctx, app, pos + size / 2.0)
 }
 
 /// Row height on the Recent projects list (name plus when it was opened).
