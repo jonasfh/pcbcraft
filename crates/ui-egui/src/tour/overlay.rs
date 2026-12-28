@@ -313,7 +313,7 @@ fn paint_card(
                 let try_target = step
                     .wait_for
                     .is_some()
-                    .then(|| step.target.as_str())
+                    .then_some(step.target.as_str())
                     .filter(|t| !t.is_empty() && *t != "none");
                 keep_focus_in_card(ui, &button_ids, try_target);
             });
