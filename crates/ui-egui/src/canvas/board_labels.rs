@@ -118,14 +118,9 @@ struct PadSpatialIndex<'a> {
 impl<'a> PadSpatialIndex<'a> {
     fn new(footprint_pads: &'a [(Id, Layer, Vec<PadObstacle>)]) -> Self {
         let mut buckets: HashMap<(i32, i32), Vec<(usize, usize)>> = HashMap::new();
-        let inv = 1.0 / PAD_GRID_CELL_PX;
         for (fi, (_, _, pads)) in footprint_pads.iter().enumerate() {
             for (pi, pad) in pads.iter().enumerate() {
-                let r = pad.rect;
-                let x0 = (r.min.x * inv).floor() as i32;
-                let x1 = (r.max.x * inv).floor() as i32;
-                let y0 = (r.min.y * inv).floor() as i32;
-                let y1 = (r.max.y * inv).floor() as i32;
+                let (x0, x1, y0, y1) = spatial_grid_cell_bounds(pad.rect, PAD_GRID_CELL_PX);
                 for cx in x0..=x1 {
                     for cy in y0..=y1 {
                         buckets.entry((cx, cy)).or_default().push((fi, pi));
@@ -205,13 +200,8 @@ struct NeighbourSpatialIndex<'a> {
 impl<'a> NeighbourSpatialIndex<'a> {
     fn new(bodies: &'a [NeighbourBody]) -> Self {
         let mut buckets: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
-        let inv = 1.0 / NEIGHBOUR_GRID_CELL_PX;
         for (bi, body) in bodies.iter().enumerate() {
-            let r = body.rect;
-            let x0 = (r.min.x * inv).floor() as i32;
-            let x1 = (r.max.x * inv).floor() as i32;
-            let y0 = (r.min.y * inv).floor() as i32;
-            let y1 = (r.max.y * inv).floor() as i32;
+            let (x0, x1, y0, y1) = spatial_grid_cell_bounds(body.rect, NEIGHBOUR_GRID_CELL_PX);
             for cx in x0..=x1 {
                 for cy in y0..=y1 {
                     buckets.entry((cx, cy)).or_default().push(bi);
@@ -1499,7 +1489,8 @@ mod tests {
         let near = NeighbourBody {
             footprint_id: 2,
             mount_side: SIDE,
-            rect: Rect::from_center_size(Pos2::new(110.0, 100.0), Vec2::new(24.0, 20.0)),
+            // Same 96 px bucket as the candidate without overlapping its measured box.
+            rect: Rect::from_center_size(Pos2::new(80.0, 60.0), Vec2::new(24.0, 20.0)),
         };
         let mut bodies = vec![near];
         for index in 3..=40 {
@@ -1541,7 +1532,10 @@ mod tests {
 
     #[test]
     fn pad_obstacle_grid_skips_far_pads() -> Result<(), String> {
-        let near = pad_rect(Rect::from_center_size(Pos2::new(110.0, 100.0), Vec2::new(20.0, 16.0)));
+        let near = pad_rect(Rect::from_center_size(
+            Pos2::new(80.0, 60.0),
+            Vec2::new(20.0, 16.0),
+        ));
         let mut pads = vec![(2u64, SIDE, vec![near])];
         for index in 3..=40 {
             pads.push((
