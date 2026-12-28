@@ -901,7 +901,12 @@ mod tests {
         meta.remove("content_sha256");
         let hash =
             companion_integrity_hash(&serde_json::to_vec(value).map_err(|e| e.to_string())?)?;
-        meta.insert("content_sha256".into(), Value::String(hash));
+        value
+            .get_mut("metadata")
+            .and_then(|m| m.get_mut(COMPANION_METADATA_KEY))
+            .and_then(Value::as_object_mut)
+            .ok_or("metadata missing")?
+            .insert("content_sha256".into(), Value::String(hash));
         Ok(())
     }
 

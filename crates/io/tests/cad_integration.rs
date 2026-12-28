@@ -1032,7 +1032,9 @@ fn a_newcomer_replaces_model_with_cad_part() -> Check {
         scale: [1.0; 3],
         rotate: [0.0, 0.0, 45.0],
         raw_source: String::new(),
-        ..Default::default()
+        embedded: String::new(),
+        cad_part: None,
+        body_id: None,
     });
     session
         .execute(
