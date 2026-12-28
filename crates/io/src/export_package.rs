@@ -526,7 +526,10 @@ fn render_content(
             "csv",
             crate::bom_artifact_csv(p, &[], variant, package_bom_dnp(&c.options)?)?,
         ),
-        "bom_csv" => one("csv", crate::bom_csv(p, &[], variant)?),
+        "bom_csv" => one(
+            "csv",
+            crate::bom_csv_with_dnp(p, &[], variant, package_bom_dnp(&c.options)?)?,
+        ),
         "bom_xlsx" => Ok(vec![PackageEntry {
             name: name(None, None, Some("xlsx"))?,
             kind: c.kind.clone(),
@@ -971,7 +974,7 @@ mod tests {
 
     #[test]
     fn bom_package_entries_honour_dnp_option() -> Result<(), String> {
-        use pcbcraft_doc::{Component, Pin, Variant};
+        use pcbcraft_doc::{Component, PackageContent, Pin, Variant};
         use pcbcraft_geom::Point;
         let mut p = Project {
             name: "TestBoard".into(),
@@ -1034,6 +1037,12 @@ mod tests {
             .find(|d| d.id == "assembly_workbook")
             .cloned()
             .ok_or("missing")?;
+        def.files.push(PackageContent {
+            kind: "bom".into(),
+            format: "bom_csv".into(),
+            name: "{project}-bom-plain-{rev}.{ext}".into(),
+            options: std::collections::BTreeMap::from([("flavour".into(), "plain".into())]),
+        });
         for f in &mut def.files {
             f.options.insert("dnp".into(), "exclude".into());
         }
@@ -1048,6 +1057,38 @@ mod tests {
         assert!(!text.contains("DNP"));
         assert!(!text.contains("R2"));
         assert!(text.contains("R1"));
+        let (_, plain) = out
+            .files
+            .iter()
+            .find(|(n, _)| n.ends_with("-bom-plain-A.csv"))
+            .ok_or("no plain list was rendered")?;
+        let plain_text = String::from_utf8_lossy(plain);
+        assert!(!plain_text.contains("R2"));
+        assert!(plain_text.contains("R1"));
+
+        let mut def_list = bundled_packages()
+            .iter()
+            .find(|d| d.id == "assembly_workbook")
+            .cloned()
+            .ok_or("missing")?;
+        def_list.files = vec![PackageContent {
+            kind: "bom".into(),
+            format: "bom_csv".into(),
+            name: "{project}-bom-plain-{rev}.{ext}".into(),
+            options: std::collections::BTreeMap::from([
+                ("flavour".into(), "plain".into()),
+                ("dnp".into(), "list".into()),
+            ]),
+        }];
+        let out_list = build_package(&p, &def_list, Some("Build A"))?;
+        let (_, plain_list) = out_list
+            .files
+            .iter()
+            .find(|(n, _)| n.ends_with("-bom-plain-A.csv"))
+            .ok_or("no plain list was rendered")?;
+        let list_text = String::from_utf8_lossy(plain_list);
+        assert!(list_text.contains("R2"));
+        assert!(list_text.contains("R1"));
         Ok(())
     }
 }

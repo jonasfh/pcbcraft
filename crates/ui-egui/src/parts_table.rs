@@ -307,6 +307,7 @@ impl App {
             variant: None,
             ids: rows.iter().map(|r| r.id).collect(),
             group: true,
+            skip_variant_dnp: true,
         };
         let Ok(groups) = pcbcraft_io::bom_sheet_rows(&self.project, &params) else {
             return rows.to_vec();

@@ -8256,6 +8256,7 @@ pub fn bom_export(p: &Project, params: &Value) -> Result<Value, Error> {
         variant: a.variant.clone(),
         ids: a.ids.clone(),
         group: a.group,
+        skip_variant_dnp: true,
     };
     if a.ids.len() > 4096 {
         return Err(Error::Invalid(
