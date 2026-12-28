@@ -322,19 +322,21 @@ pub fn write_occurrence(
         "AXIS2_PLACEMENT_3D('',#{global_origin},#{board_axis},#{board_reference})"
     ))?;
     let transform = doc.add(&format!(
-        "ITEM_DEFINED_TRANSFORMATION('',#{local},#{global})"
+        "ITEM_DEFINED_TRANSFORMATION('','',#{local},#{global})"
     ))?;
     let relation = doc.add(&format!(
-        "(REPRESENTATION_RELATIONSHIP('','',#{board_shape_representation},#{}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{transform}) SHAPE_REPRESENTATION_RELATIONSHIP())",
+        "(REPRESENTATION_RELATIONSHIP('','',#{},#{board_shape_representation}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{transform}) SHAPE_REPRESENTATION_RELATIONSHIP())",
         links.shape_representation
     ))?;
-    let context = doc.add(&format!(
-        "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{relation},#{})",
-        links.product_definition_shape
+    let occurrence = doc.add(&format!(
+        "NEXT_ASSEMBLY_USAGE_OCCURRENCE('{safe}','','',#{board_product_definition},#{},'{safe}')",
+        links.product_definition
+    ))?;
+    let occurrence_shape = doc.add(&format!(
+        "PRODUCT_DEFINITION_SHAPE('','',#{occurrence})"
     ))?;
     doc.add(&format!(
-        "NEXT_ASSEMBLY_USAGE_OCCURRENCE('{safe}','',#{board_product_definition},#{},'{safe}',#{context})",
-        links.product_definition
+        "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{relation},#{occurrence_shape})"
     ))?;
     Ok(())
 }

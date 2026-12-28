@@ -2337,16 +2337,19 @@ impl StepDoc {
         z1: f64,
         thin: bool,
     ) -> Result<Vec<u32>, String> {
-        let ring = if thin {
+        let mut ring = if thin {
             thin_ring(ring)
         } else {
             prepare_ring(ring)
         };
+        if ring_signed_area(&ring) < 0.0 {
+            ring.reverse();
+        }
         let count = ring.len();
         if count < 3 {
             return Ok(Vec::new());
         }
-        let ccw = ring_signed_area(&ring) > 0.0;
+        let ccw = true;
         let mut bottom_pt = Vec::with_capacity(count);
         let mut top_pt = Vec::with_capacity(count);
         let mut bottom_v = Vec::with_capacity(count);
@@ -2492,7 +2495,7 @@ fn ring_signed_area(ring: &[Point]) -> f64 {
     sum * 0.5
 }
 
-/// Drop the duplicated closing vertex from a polygon ring.
+/// Drop the duplicated closing vertex and consecutive duplicates from a ring.
 fn prepare_ring(points: &[Point]) -> Vec<Point> {
     let mut ring: Vec<Point> = points.to_vec();
     if let (Some(first), Some(last)) = (ring.first().copied(), ring.last().copied())
@@ -2502,7 +2505,24 @@ fn prepare_ring(points: &[Point]) -> Vec<Point> {
     {
         ring.pop();
     }
-    ring
+    let mut deduped = Vec::with_capacity(ring.len());
+    for point in ring {
+        if let Some(last) = deduped.last()
+            && (point.x - last.x).abs() < 1e-9
+            && (point.y - last.y).abs() < 1e-9
+        {
+            continue;
+        }
+        deduped.push(point);
+    }
+    if deduped.len() > 1
+        && let (Some(first), Some(last)) = (deduped.first().copied(), deduped.last().copied())
+        && (first.x - last.x).abs() < 1e-9
+        && (first.y - last.y).abs() < 1e-9
+    {
+        deduped.pop();
+    }
+    deduped
 }
 
 /// Thin long pad rings so rounded pads stay affordable.
@@ -2601,7 +2621,7 @@ pub fn step_board_with_models(
     let board_product_definition = doc.add("PRODUCT_DEFINITION('design','',#2,#3)")?;
     doc.add("PRODUCT_DEFINITION_SHAPE('','',#4)")?;
     let shape = doc.add("SHAPE_REPRESENTATION('board',(#14,#15),#7)")?;
-    doc.add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#16))GLOBAL_UNIT_ASSIGNED_CONTEXT((#8,#9,#10))REPRESENTATION_CONTEXT('','',''))")?;
+    doc.add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#11))GLOBAL_UNIT_ASSIGNED_CONTEXT((#8,#9,#10))REPRESENTATION_CONTEXT('','',''))")?;
     doc.add("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.)LENGTH_MEASURE())")?;
     doc.add("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))")?;
     doc.add("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_MEASURE())")?;
@@ -9471,7 +9491,7 @@ pub fn step_footprint_package(
     doc.add("PRODUCT_DEFINITION('design','',#2,#3)")?;
     doc.add("PRODUCT_DEFINITION_SHAPE('','',#4)")?;
     let shape = doc.add("SHAPE_REPRESENTATION('package',(#14,#15),#7)")?;
-    doc.add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#16))GLOBAL_UNIT_ASSIGNED_CONTEXT((#8,#9,#10))REPRESENTATION_CONTEXT('','',''))")?;
+    doc.add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#11))GLOBAL_UNIT_ASSIGNED_CONTEXT((#8,#9,#10))REPRESENTATION_CONTEXT('','',''))")?;
     doc.add("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.)LENGTH_MEASURE())")?;
     doc.add("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))")?;
     doc.add("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_MEASURE())")?;
@@ -11001,30 +11021,36 @@ mod tests {
         let data = step_data_section(step)?;
         let map = step_entity_map(data);
         let marker = format!("NEXT_ASSEMBLY_USAGE_OCCURRENCE('{part}'");
-        let occurrence = map
-            .values()
-            .find(|body| body.starts_with(&marker))
+        let (occurrence_id, occurrence_body) = map
+            .iter()
+            .find(|(_, body)| body.starts_with(&marker))
+            .map(|(id, body)| (*id, body.as_str()))
             .ok_or("occurrence missing")?;
-        let context_text = occurrence
-            .trim_end_matches(')')
-            .rsplit(',')
-            .next()
-            .ok_or("context reference missing")?
-            .trim()
-            .trim_start_matches('#');
-        let context: u32 = context_text.parse().map_err(|_| "bad context reference")?;
-        let context_body = map.get(&context).ok_or("context entity missing")?;
-        let relation_text = context_body
-            .strip_prefix("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(")
-            .ok_or("context entity is not context dependent shape representation")?
-            .split(',')
-            .next()
-            .ok_or("representation relation missing")?
-            .trim()
-            .trim_start_matches('#');
-        let relation: u32 = relation_text
-            .parse()
-            .map_err(|_| "bad relation reference")?;
+        let pd_refs: Vec<u32> = step_entity_refs(occurrence_body);
+        if pd_refs.len() != 2 {
+            return Err("occurrence must relate two product definitions".into());
+        }
+        let occurrence_shape_id = map
+            .iter()
+            .find(|(_, body)| {
+                body.starts_with("PRODUCT_DEFINITION_SHAPE(")
+                    && step_entity_refs(body) == vec![occurrence_id]
+            })
+            .map(|(id, _)| *id)
+            .ok_or("occurrence product definition shape missing")?;
+        let context_body = map
+            .values()
+            .find(|body| {
+                body.starts_with("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(")
+                    && step_entity_refs(body)
+                        .last()
+                        .is_some_and(|pds| *pds == occurrence_shape_id)
+            })
+            .ok_or("context dependent shape representation missing")?;
+        let relation = step_entity_refs(context_body)
+            .first()
+            .copied()
+            .ok_or("representation relation missing")?;
         let relation_body = map.get(&relation).ok_or("relation entity missing")?;
         let marker = "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#";
         let transform_pos = relation_body
@@ -11042,15 +11068,10 @@ mod tests {
         if !transform_body.starts_with("ITEM_DEFINED_TRANSFORMATION(") {
             return Err("transform entity is not an item defined transformation".into());
         }
-        let local_text = transform_body
-            .split(',')
-            .nth(1)
-            .ok_or("local placement missing")?
-            .trim()
-            .trim_start_matches('#');
-        let local: u32 = local_text
-            .parse()
-            .map_err(|_| "bad local placement reference")?;
+        let local = step_entity_refs(transform_body)
+            .first()
+            .copied()
+            .ok_or("local placement missing")?;
         step_axis2_placement(&map, local)
     }
 
@@ -11334,6 +11355,28 @@ mod tests {
             step.matches("MANIFOLD_SOLID_BREP(").count(),
             1,
             "only the board solid is written"
+        );
+        assert_step_shell_edges_balanced(&step)?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_drops_repeated_outline_vertices() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        project.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(0.0, 0.0),
+            Point::new(40.0, 0.0),
+            Point::new(40.0, 30.0),
+            Point::new(0.0, 30.0),
+        ]);
+        let step = step_board(&project)?;
+        assert_eq!(
+            step.matches("MANIFOLD_SOLID_BREP(").count(),
+            1,
+            "repeated vertices still make one board solid"
         );
         assert_step_shell_edges_balanced(&step)?;
         Ok(())
