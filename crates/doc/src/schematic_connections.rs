@@ -123,7 +123,7 @@ impl<'a> Drawing<'a> {
     pub(crate) fn held(&self, page: Id, net: Id, at: Point, skip_wire: Id, dots: bool) -> bool {
         self.points
             .iter()
-            .any(|a| a.page == page && a.net.is_none_or(|n| n == net) && same_spot(a.at, at))
+            .any(|a| a.page == page && a.net == Some(net) && same_spot(a.at, at))
             || self
                 .project
                 .drawn_wires

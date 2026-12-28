@@ -282,6 +282,34 @@ mod tests {
     }
 
     #[test]
+    fn an_unassigned_pin_does_not_hide_a_loose_wire_end() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 10,
+            name: "SIG".into(),
+            ..Default::default()
+        });
+        let pin1 = Point::new(19.84, 0.0);
+        let loose = Point::new(30.0, 0.0);
+        p.components
+            .push(resistor(1, "R1", 24.92, 0.0, [Some(10), None]));
+        p.drawn_wires.push(DrawnWire {
+            id: 20,
+            net: Some(10),
+            points: vec![pin1, loose],
+        });
+        p.validate()?;
+        let breaks = schematic_wiring_breaks(&p);
+        assert!(
+            breaks
+                .iter()
+                .any(|b| b.code == "wire_loose_end" && b.objects == vec![20]),
+            "an unassigned pin at the wire end must not count as joined: {breaks:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn a_netlist_wire_alone_does_not_count_as_a_visible_pin_join() -> Result<(), String> {
         let mut p = Project::default();
         p.nets.push(Net {

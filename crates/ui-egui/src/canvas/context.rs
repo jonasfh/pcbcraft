@@ -457,7 +457,17 @@ impl App {
                 }
             }
             (CanvasAct::ClearSelection, _) => self.select(None),
-            (CanvasAct::PickItem(id), _) => self.select(Some(id)),
+            (CanvasAct::PickItem(id), _) => {
+                self.select(Some(id));
+                if let Some(at) = self.edit.menu_at {
+                    let zoom = if self.tab == Tab::Pcb {
+                        self.pcb.zoom
+                    } else {
+                        self.schematic.zoom
+                    };
+                    self.note_stack_click(at);
+                }
+            }
             (CanvasAct::Copy, _) => {
                 self.copy_selection(ctx);
             }

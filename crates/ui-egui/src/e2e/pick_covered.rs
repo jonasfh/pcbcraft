@@ -136,6 +136,12 @@ fn a_newcomer_picks_the_covered_track_from_the_menu_with_the_pointer_alone() -> 
     authoring::tests::tap(&ctx, &mut app, "Select what is here")?;
     authoring::tests::tap(&ctx, &mut app, "track on UNDER")?;
     assert_eq!(app.selected, Some(track), "{}", app.message);
+    click(&ctx, &mut app, at, Modifiers::NONE);
+    assert_eq!(
+        app.selected,
+        Some(part),
+        "after the menu pick, another click on the same spot should cycle back to the part on top"
+    );
     Ok(())
 }
 
@@ -348,7 +354,12 @@ fn a_newcomer_finds_a_covered_track_listed_under_its_net_in_the_layers_tree() ->
         Some(part),
         "the part on top is picked first on the canvas"
     );
-    app.tree.query = "UNDER".into();
+    for key in [
+        "side:top/copper".to_owned(),
+        format!("side:top/copper/net:{net}"),
+    ] {
+        app.tree.expanded.insert(key);
+    }
     frame(&ctx, &mut app, vec![], Modifiers::NONE);
     assert!(
         paints_text(&ctx, &mut app, "UNDER")?,
@@ -356,10 +367,8 @@ fn a_newcomer_finds_a_covered_track_listed_under_its_net_in_the_layers_tree() ->
     );
     assert!(
         paints_text(&ctx, &mut app, "Track 0.30 mm")?,
-        "the covered track stays listed under its net while the part stays selected"
+        "the covered track stays listed under its net without a tree search"
     );
-    app.tree.query.clear();
-    frame(&ctx, &mut app, vec![], Modifiers::NONE);
     click(&ctx, &mut app, at, Modifiers::NONE);
     click(&ctx, &mut app, at, Modifiers::NONE);
     assert_eq!(app.selected, Some(track), "{}", app.message);
