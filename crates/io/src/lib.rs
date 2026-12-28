@@ -4235,14 +4235,6 @@ pub fn fab_readme_text(
 /// # Do not
 /// - Add summary or DNP section lines here. `bom_artifact_csv` owns that flavour.
 pub fn bom_csv(p: &Project, fields: &[String], variant: Option<&str>) -> Result<String, String> {
-    // The same row collection and columns as the Export dialog's default
-    // flavour and the engine's bill export; with no requested keys, the
-    // columns the project itself defines are printed under their labels.
-    let keys: Vec<String> = if fields.is_empty() {
-        p.bom_fields.iter().map(|f| f.key.clone()).collect()
-    } else {
-        fields.to_vec()
-    };
     bom_csv_with_dnp(p, fields, variant, BomDnp::Exclude)
 }
 
