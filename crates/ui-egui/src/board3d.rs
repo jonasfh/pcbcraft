@@ -127,6 +127,9 @@ pub(crate) struct View3d {
     pub(crate) start_angle: Option<(f64, f64)>,
     /// Keep the camera when the mesh is rebuilt after an edit, instead of fitting it again.
     pub keep_camera: bool,
+    /// Last picture pixels from [`picture`], for tests that read the cached paint path.
+    #[cfg(test)]
+    pub(crate) last_picture: Option<egui::ColorImage>,
 }
 
 /// A rendered picture with its key; `TextureHandle` has no `Debug`.
@@ -203,6 +206,8 @@ impl Default for View3d {
             frame: None,
             start_angle: None,
             keep_camera: false,
+            #[cfg(test)]
+            last_picture: None,
         }
     }
 }
@@ -419,7 +424,7 @@ impl View3d {
         self.frame.as_ref().and_then(|Held(k, _)| k.selected)
     }
 
-    /// Paints through [`render_picture_image`] at this size, for tests that read the live path.
+    /// Paints through [`render_picture_image`], the same helper as the viewport cache in [`picture`].
     #[cfg(test)]
     pub(crate) fn themed_picture(
         &self,
@@ -918,6 +923,10 @@ fn picture(
         return Some(tex.id());
     }
     let image = render_picture_image(view, ctx, env, size, key.ss, OutlinePaint::default())?;
+    #[cfg(test)]
+    {
+        view.last_picture = Some(image.clone());
+    }
     let tex = match view.frame.take() {
         Some(Held(_, mut tex)) => {
             tex.set(image, egui::TextureOptions::LINEAR);
@@ -1334,6 +1343,64 @@ mod tests {
         assert!(
             changed > 40,
             "switching the active theme should change painted outline pixels through picture_look"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_picture_function_paints_the_ground_shadow() -> Result<(), String> {
+        let ctx = egui::Context::default();
+        let mut project = pcbcraft_doc::Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        let mesh = pcbcraft_io::board_mesh(&project, pcbcraft_io::MeshLayers::default())?;
+        let outline_rings = pcbcraft_io::board_carved_outline_rings(&project)?;
+        let outline_band = raster::merge_outline_bands(&outline_rings, project.board.thickness);
+        let mut view = View3d {
+            mesh: Some((1, mesh)),
+            outline_band,
+            outline_rings,
+            ..View3d::default()
+        };
+        view.fit();
+        let env = Env {
+            project: &project,
+            revision: 1,
+            selected: None,
+            bg: Color32::BLACK,
+            muted: Color32::GRAY,
+            design_dir: None,
+            message: None,
+        };
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(240.0, 200.0));
+        crate::theme::apply(&ctx, &crate::theme::Tokens::DARK);
+        assert!(
+            picture(&mut view, &ctx, rect, &env, false).is_some(),
+            "picture should paint a board frame"
+        );
+        let with = view
+            .last_picture
+            .clone()
+            .ok_or("picture should keep its pixels for tests")?;
+        view.outline_rings.clear();
+        view.frame = None;
+        view.yaw += 0.001;
+        assert!(
+            picture(&mut view, &ctx, rect, &env, false).is_some(),
+            "picture should repaint after the rings are cleared"
+        );
+        let without = view
+            .last_picture
+            .clone()
+            .ok_or("the second picture should keep pixels")?;
+        let probe_y = 140;
+        let probe_x = 100;
+        let at = probe_y * 240 + probe_x;
+        let lum = |p: &egui::Color32| i32::from(p.r()) + i32::from(p.g()) + i32::from(p.b());
+        let gain = lum(&without.pixels[at]) - lum(&with.pixels[at]);
+        assert!(
+            gain > 3,
+            "picture should darken a backdrop pixel when carved rings drive the ground shadow"
         );
         Ok(())
     }

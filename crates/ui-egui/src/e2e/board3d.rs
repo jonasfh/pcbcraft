@@ -1178,6 +1178,10 @@ fn a_newcomer_opens_3d_and_sees_the_outline_band_and_ground_shadow() -> Result<(
         "opening the 3D tab should build the view-only gold outline band"
     );
     assert!(
+        !app.view3d.outline_rings.is_empty(),
+        "opening the 3D tab should fill carved outline rings for the ground shadow"
+    );
+    assert!(
         edge_band_pixel_gain(&app, &ctx)? > 30,
         "the painted board should show more theme edge pixels when the outline band is on"
     );
