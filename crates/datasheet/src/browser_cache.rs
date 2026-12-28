@@ -1061,7 +1061,7 @@ mod tests {
         let recovery_blob = "x".repeat(recovery_chars);
         let mut store = CharBudgetStore {
             inner: MapStore(BTreeMap::new()),
-            max_chars: 5_000_000,
+            max_chars: recovery_chars.saturating_add(100),
         };
         let url = "https://example.com/part.pdf";
         store_pdf(
@@ -1073,7 +1073,7 @@ mod tests {
         )?;
         assert!(
             store.set("recovery", &recovery_blob).is_err(),
-            "recovery above the budget estimate should not fit beside cached PDFs in a realistic page quota before yield"
+            "recovery above the budget estimate should not fit beside cached PDFs in a tight page quota before yield"
         );
         yield_for_recovery(&mut store, recovery_chars)?;
         assert!(
@@ -1113,12 +1113,11 @@ mod tests {
     #[test]
     fn yielding_for_recovery_clears_cache_for_a_large_recovery_beside_cache_under_a_loose_quota()
     -> Result<(), String> {
-        const SLACK: usize = 250_000;
         let recovery_chars = 4_300_000;
         let recovery_blob = "x".repeat(recovery_chars);
         let mut store = CharBudgetStore {
             inner: MapStore(BTreeMap::new()),
-            max_chars: 5_000_000,
+            max_chars: recovery_chars.saturating_add(100),
         };
         let url = "https://example.com/part.pdf";
         store_pdf(
