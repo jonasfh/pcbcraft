@@ -37,6 +37,7 @@ mod browser;
 pub mod browser_recovery;
 mod bus_entry_tool;
 mod canvas;
+pub mod cloud;
 mod contrast;
 mod datasheet;
 mod datasheet_reader;
@@ -53,6 +54,7 @@ mod footprint_wizard;
 mod hover_affordance;
 mod icons;
 mod impedance_panel;
+mod keyboard_cursor;
 mod keymap;
 mod label_edit;
 mod layer_picker;
@@ -90,6 +92,7 @@ mod parts_table_variant;
 mod path_chooser;
 mod placement_machine_ui;
 mod plot_viewer;
+mod plugins_panel;
 mod pour_panel;
 mod preferences;
 pub mod presence_bar;
@@ -147,7 +150,7 @@ use targets::TapButton;
 
 /// Guidance shown when a panel section has no content yet: what belongs
 /// there and the command that fills it, so a first-run user is never left
-/// staring at a blank list. Each constant is a catalog key (en.txt), read
+/// staring at a blank list. Each constant is a catalog key (en.json), read
 /// through `empty_state`.
 #[cfg(test)]
 const EMPTY_SYMBOLS: &str = "empty.symbols";
@@ -1019,6 +1022,9 @@ struct Preferences {
     /// `installed`, `online`).
     #[serde(default)]
     library_sources_off: Vec<String>,
+    /// Local folder scanned for data-only plugin manifests (one subfolder per plugin).
+    #[serde(default)]
+    plugin_root: String,
     /// Show vendor and marketplace features; off hides every such control.
     #[serde(default)]
     vendor_integrations_enabled: bool,
@@ -1102,6 +1108,7 @@ impl Default for Preferences {
             board_grid_mm: default_board_grid_mm(),
             number_format: 0,
             library_sources_off: Vec::new(),
+            plugin_root: String::new(),
             vendor_integrations_enabled: false,
         }
     }
@@ -1340,6 +1347,10 @@ impl Camera {
         let (x, y) = self.turn(p.x - self.center.x, p.y - self.center.y);
         rect.center() + Vec2::new(x as f32 * self.zoom, y as f32 * self.zoom)
     }
+    /// Maps a canvas pixel back to world coordinates; inverse of [`Camera::screen`].
+    ///
+    /// # Rules
+    /// - Uses the same pan, zoom, mirror and quarter turns as painting and picking.
     fn world(self, p: egui::Pos2, rect: Rect) -> Point {
         let z = self.zoom as f64;
         let (x, y) = self.unturn(
@@ -1426,6 +1437,7 @@ pub struct App {
     /// Tree path of the layer row that is picked and lit on the canvas; the rest dims.
     layer_lit: Option<String>,
     make_dir: String,
+    plugins_ui: plugins_panel::State,
     rule_draft: Option<(pcbcraft_doc::Id, f64, f64)>,
     class_pick: Option<String>,
     build_note: Option<(String, String)>,
@@ -1565,6 +1577,10 @@ pub struct App {
     symbol_resize: Option<symbol_resize::SymbolGrab>,
     drag_offset: Point,
     cursor: Option<Point>,
+    /// Grid-step pointer on the board tab when the person routes without a mouse.
+    key_cursor: Option<Point>,
+    /// The board canvas response id this frame, for keyboard focus checks.
+    layout_board_key_id: Option<egui::Id>,
     /// What the armed Add tool shows under the pointer this frame.
     ghost: Option<canvas::ghost::PlacementGhost>,
     /// The armed library part's outline paths: the library path, the part name
@@ -1658,6 +1674,20 @@ pub struct App {
     recovery_dir: Option<std::path::PathBuf>,
     /// Roster row for everyone else in a collaborative room.
     presence_bar: craft_ui::presence::PresenceBar,
+    /// Cloud account, browse tree and in-flight Open and Save jobs.
+    pub cloud: cloud::CloudFiles,
+    /// Revisions saved to cloud per design uid, until Save completes.
+    pub(crate) cloud_sent: cloud::Sent,
+    /// Share link and permission UI for the active cloud design.
+    pub share: craft_ui::share::ShareDialog,
+    /// True while the cloud Save As window should stay open.
+    pub cloud_save_window: bool,
+    /// True while the home screen shows the cloud file browser.
+    pub cloud_browse: bool,
+    /// Stable id for the design open in this window for cloud encode and close.
+    pub design_uid: u64,
+    /// Browser hook that opens sign-in and provider URLs; unset on desktop.
+    pub(crate) cloud_open_url: Option<cloud::CloudOpenUrl>,
     /// The browser build reloaded a design from page storage; show the top banner.
     browser_recovery_banner: bool,
     /// Remove `recovery` from page storage on the next `save` call.
@@ -1670,6 +1700,9 @@ pub struct App {
 /// Plain-language facts about a selected board or schematic object that is not
 /// a component, so the properties panel can describe tracks, vias, zones,
 /// labels, wires and graphics instead of showing a bare id.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
 fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
     let net = |id: Id| project.net_name(id).to_string();
     let layer = |value: &pcbcraft_doc::Layer| project.layer_name(*value);
@@ -2037,7 +2070,16 @@ impl App {
         self.recovery_open = !self.recovery_offer.is_empty();
     }
 
-    /// Sets the open project path, records the saved revision, and loads assistant state for that path.
+    /// Builder: set the open path, record the saved revision, reload assistant state.
+    ///
+    /// # Rules
+    /// - Assistant chat loads only when `path` is `Some`.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/assistant/mod.rs
+    ///
+    /// # Do not
+    /// - Read the project from disk here; the session already holds it.
     pub fn with_project_path(mut self, path: Option<String>) -> Self {
         if let Some(path) = path {
             self.path = path;
@@ -2250,13 +2292,19 @@ impl App {
     pub(crate) fn user_config(&self) -> pcbcraft_engine::user_config::UserConfig {
         self.session.config().clone()
     }
+    /// Builds app state from the shared session, preferences and capture options.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/library.rs
+    /// - crates/ui-egui/src/authoring.rs
     fn create(
         session: SharedSession,
         preferences: Preferences,
         capture: Option<String>,
         tab: Option<&str>,
     ) -> Self {
-        Self::create_with_recovery(session, preferences, capture, tab, recovery_dir())
+        let recovery = pcbcraft_engine::recovery::folder(session.config()).ok();
+        Self::create_with_recovery(session, preferences, capture, tab, recovery)
     }
 
     pub(crate) fn create_with_recovery(
@@ -2323,6 +2371,7 @@ impl App {
             focus_layer: None,
             layer_lit: None,
             make_dir: String::new(),
+            plugins_ui: plugins_panel::State::default(),
             rule_draft: None,
             class_pick: None,
             build_note: None,
@@ -2460,6 +2509,8 @@ impl App {
             symbol_resize: None,
             drag_offset: Point::default(),
             cursor: None,
+            key_cursor: None,
+            layout_board_key_id: None,
             ghost: None,
             ghost_paths: None,
             capture_ghost: false,
@@ -2552,6 +2603,13 @@ impl App {
             recovery_offer,
             recovery_dir: recovery,
             presence_bar: presence_bar::new_presence_bar(),
+            cloud: cloud::CloudFiles::new(),
+            cloud_sent: HashMap::new(),
+            share: craft_ui::share::ShareDialog::new(),
+            cloud_save_window: false,
+            cloud_browse: false,
+            design_uid: 1,
+            cloud_open_url: None,
             browser_recovery_banner: false,
             browser_recovery_forget: false,
             sheet_text_position: None,
@@ -2648,7 +2706,16 @@ impl App {
             );
         }
     }
+    /// Pulls project, revision and checks from the session when they changed.
+    ///
+    /// # Rules
+    /// - Clears selection when the object id no longer exists.
+    /// - Autosave ticks only on a revision change.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/lib.rs
     fn refresh(&mut self) {
+        self.library.refuse_installed_roots = self.browser;
         self.poll_board_check();
         let mut autosave = self.autosave.take();
         let saved = self.saved_revision;
@@ -2751,6 +2818,7 @@ impl App {
             self.refresh();
         }
     }
+    /// Parses the command palette JSON draft and sends it through `run`.
     fn execute_palette_params(&mut self) {
         match serde_json::from_str(&self.params.clone()) {
             Ok(v) => {
@@ -2761,8 +2829,16 @@ impl App {
         }
     }
 
-    /// A list entry dragged from the library tab onto the canvas: the entry's
-    /// own path and name place a real symbol where the pointer let go.
+    /// Library drag onto the schematic: places a symbol and opens the Schematic tab.
+    ///
+    /// # Rules
+    /// - Only payloads with `kind: symbol` are accepted.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/canvas.rs
+    ///
+    /// # Do not
+    /// - Place symbols without `component.place_library`.
     fn place_dropped_library(&mut self, payload: &Value, position: Point) -> bool {
         if payload
             .get("kind")
@@ -2784,6 +2860,16 @@ impl App {
         true
     }
 
+    /// Sends one engine command from the UI and shows the outcome in the status line.
+    ///
+    /// # Rules
+    /// - Every edit goes through `Session::execute` with the app's current revision as `expected`, so a stale view is refused, not applied.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/lib.rs
+    ///
+    /// # Do not
+    /// - Change the project directly; the same command ids run from the CLI and MCP.
     fn run(&mut self, command: &str, params: Value) {
         if command == board_side::VIEW_FROM_BELOW {
             self.toggle_view_from_below();
@@ -2842,8 +2928,14 @@ impl App {
         // part new to the board follows the active layer after every command.
         self.adopt_active_layer(&known);
     }
-    /// Run a command and hand back its result object, for commands whose
-    /// answer is worth reading (a dry run, a plan, a count).
+    /// Runs one engine command, sets the status line, and returns `/result`, or null on error.
+    ///
+    /// # Rules
+    /// - Uses the same stale revision guard as `run`.
+    /// - Does not call `refresh`; callers that need an updated local copy must do that separately.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/lib.rs
     fn run_and_keep(&mut self, command: &str, params: Value) -> Value {
         let outcome = self
             .session
@@ -2864,6 +2956,16 @@ impl App {
             }
         }
     }
+    /// Runs an MCP tool by name and refreshes local project state on success.
+    ///
+    /// # Rules
+    /// - The browser build refuses tools that need disk when `browser.rs` says so.
+    ///
+    /// # Dependencies
+    /// - crates/mcp/src/lib.rs
+    ///
+    /// # Do not
+    /// - Call engine handlers directly; tools wrap the same session as the CLI.
     fn tool_call(&mut self, name: &str, args: Value) -> bool {
         if self.browser && browser::needs_desktop(name) {
             self.message = browser::refusal();
@@ -2907,18 +3009,29 @@ impl App {
     pub(crate) fn colours(&self) -> palette::ThemeColours {
         palette::palette(self.preferences.dark, self.preferences.accent)
     }
+    /// Accent colour from the active light or dark palette.
     fn accent(&self) -> Color32 {
         self.colours().accent
     }
+    /// Panel fill colour from the active theme.
     fn surface(&self) -> Color32 {
         self.colours().surface
     }
+    /// Secondary label colour from the active theme.
     fn muted(&self) -> Color32 {
         self.colours().muted
     }
+    /// Primary text colour from the active theme.
     fn ink(&self) -> Color32 {
         self.colours().ink
     }
+    /// Sets the legacy selection id and reloads property fields for it.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/selection.rs
+    ///
+    /// # Do not
+    /// - Prefer `select_subject` when the tree row must move too.
     fn select(&mut self, id: Option<Id>) {
         self.selected = id;
         self.edit.extra.clear();
@@ -2974,6 +3087,7 @@ impl App {
             self.subject_seen = now;
         }
     }
+    /// Copies position and value fields from the selected component or footprint.
     fn load_properties(&mut self) {
         if let Some(id) = self.selected {
             if let Some(c) = self.project.component(id) {
@@ -2996,11 +3110,18 @@ impl App {
             }
         }
     }
+    /// Switches the main tab, normalizes selection across schematic and board, resets the tool.
+    ///
+    /// # Rules
+    /// - `Tab::Checks` opens the bottom sheet instead of changing `tab`.
     fn change_tab(&mut self, tab: Tab) {
         if tab == Tab::Checks {
             // Checks live in the bottom sheet, not on a page of their own.
             self.open_sheet(bottom_sheet::SheetTab::Findings);
             return;
+        }
+        if tab != Tab::Pcb {
+            self.key_cursor = None;
         }
         if tab == Tab::Pcb
             && let Some(c) = self.selected.and_then(|id| self.project.component(id))
@@ -3039,6 +3160,10 @@ impl App {
     fn page_row_shown(&self, page: Id, row: &str) -> bool {
         self.layer_shown(&layers_tree::page_row_name(page, row))
     }
+    /// True when the layer name is not in the stored hidden set.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/layer_visibility.rs
     fn layer_shown(&self, name: &str) -> bool {
         !layer_visibility::hidden_contains_legacy(&self.preferences.hidden_layers, name)
     }
@@ -3060,6 +3185,16 @@ impl App {
         );
         self.board_sub_effective(&side, sub)
     }
+    /// Settings tab: stack presets, layer records, finish, thickness and substrate.
+    ///
+    /// # Rules
+    /// - Stack edits go through `run` and `tool_call` engine commands.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/lib.rs
+    ///
+    /// # Do not
+    /// - Write stackup fields on `project` without an engine command.
     fn stackup_section(&mut self, ui: &mut egui::Ui) {
         ui.label(
             egui::RichText::new(t!("board.stackup_section.board_stackup"))
@@ -3382,6 +3517,10 @@ impl App {
             self.run("board.set_machining", json!({"edge_plating": plated}));
         }
     }
+    /// Properties panel: lists mounting holes, tunes diameter, deletes through `run`.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/properties.rs
     fn holes_section(&mut self, ui: &mut egui::Ui) {
         ui.label(
             egui::RichText::new(t!("board.holes_section.mounting_holes"))
@@ -3471,6 +3610,10 @@ impl App {
         }
     }
 
+    /// Properties panel: lists fiducials, tunes size and layer, removes through `run`.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/properties.rs
     fn fiducials_section(&mut self, ui: &mut egui::Ui) {
         ui.label(
             egui::RichText::new(t!("board.fiducials_section.assembly_marks"))
@@ -3577,6 +3720,10 @@ impl App {
         }
     }
 
+    /// Rotates the selected component unit or board footprint by 90 degrees.
+    ///
+    /// # Do not
+    /// - Rotate geometry without `component.rotate` or `footprint.rotate`.
     fn rotate(&mut self) {
         if let Some(id) = self.selected {
             if let Some(c) = self.project.component(id) {
@@ -3663,7 +3810,6 @@ impl App {
                 self.shortcuts_open = false;
                 self.binding_capture = None;
                 self.canvas_menu = None;
-                self.edit.measure = None;
                 self.edit.box_from = None;
                 self.edit.box_to = None;
             }
@@ -3766,6 +3912,13 @@ impl App {
         }
     }
 
+    /// Frame hook: resolves keymap chords and single-key tool arms when focus allows.
+    ///
+    /// # Rules
+    /// - Skips while a context menu, text field or preferences sheet owns the keyboard.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/keymap.rs
     fn shortcuts(&mut self, ctx: &egui::Context) {
         // An open context menu owns the keys: its arrows, letters and Esc are not app shortcuts.
         if ui_kit::menu::any_open(ctx) {
@@ -3815,9 +3968,15 @@ impl App {
             });
             return;
         }
-        if ctx.egui_wants_keyboard_input() || self.prefs_ui.open {
+        if self.prefs_ui.open {
             return;
         }
+        if self.field_has_keyboard(ctx) {
+            return;
+        }
+        // The cursor goes first and consumes what it takes; a focused board
+        // still answers every other shortcut.
+        self.keyboard_cursor_input(ctx);
         let map = self.preferences.active_keymap().clone();
         let tab = self.tab;
         let command_open = self.command_open;
@@ -3875,6 +4034,11 @@ impl App {
         self.preferences.single_key_shortcuts
     }
 
+    /// Applies theme tokens and installs fonts on the first frame of a context.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/theme.rs
+    /// - crates/ui-egui/src/fonts.rs
     fn style(&self, ctx: &egui::Context) -> bool {
         let fonts_key = egui::Id::new("design-fonts-installed");
         let fresh = !ctx.data(|d| d.get_temp::<bool>(fonts_key).unwrap_or(false));
@@ -3890,6 +4054,7 @@ impl App {
         });
         fresh
     }
+    /// Shared side or top panel frame for the app bar and dock chrome.
     fn dock_frame(style: &egui::Style) -> egui::Frame {
         egui::Frame::side_top_panel(style).inner_margin(egui::Margin::symmetric(16, 12))
     }
@@ -3901,6 +4066,7 @@ impl App {
     /// The type scale: page title, section title, body, caption.
     const BODY: f32 = 14.0;
     const CAPTION: f32 = 12.0;
+    /// Top app bar: brand control, File, Edit, View and Help menus, optional presence.
     fn header(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("app-bar")
             .exact_size(Self::APP_BAR_HEIGHT)
@@ -4203,6 +4369,24 @@ impl App {
                                     t!("dialogs.start_home.type_a_path_or_pick.tip")
                                 },
                             );
+                            if cloud::available(self) {
+                                ui.add_space(18.0);
+                                ui.label(
+                                    egui::RichText::new(t!("cloud.section_title"))
+                                        .size(14.0)
+                                        .strong(),
+                                );
+                                if self.cloud_browse {
+                                    cloud::open_page(self, ui);
+                                } else if ui
+                                    .button(t!("cloud.browse"))
+                                    .on_hover_text(t!("cloud.browse.tip"))
+                                    .clicked()
+                                {
+                                    self.cloud_browse = true;
+                                    cloud::start(self);
+                                }
+                            }
                             if !self.browser && !self.recent_designs.is_empty() {
                                 ui.add_space(18.0);
                                 ui.label(
@@ -4251,76 +4435,177 @@ impl App {
     /// # Rules
     /// - Save and export use the same engine tools as non-interactive callers; the browser uses webfs where needed.
     fn file_menu(&mut self, ui: &mut egui::Ui) {
+        let save_shortcut = self
+            .preferences
+            .active_keymap()
+            .chord_for(keymap::KeyAction::Save)
+            .map(keymap::format_chord)
+            .unwrap_or_default();
+        let muted = self.muted();
         let file = ui.menu_button(t!("menu.file"), |ui| {
-            if ui
-                .button(t!("menu.file.new"))
-                .on_hover_text(t!("menu.file.new.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.new"),
+                "",
+                &t!("menu.file.new.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.tool_call("new_design", json!({}));
                 self.select(None);
             }
-            if ui
-                .button(t!("menu.file.open"))
-                .on_hover_text(t!("menu.file.open.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.open"),
+                "",
+                &t!("menu.file.open.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 if !self.webfs_open() {
                     self.show_files(files_home::Page::Open);
                 }
                 ui.close();
             }
-            if ui
-                .button(t!("menu.file.save"))
-                .on_hover_text(t!("menu.file.save.tip"))
-                .clicked()
+            let recent_ready = !self.recent_designs.is_empty();
+            let recent_tip = if recent_ready {
+                t!("menu.file.open_recent.tip")
+            } else {
+                t!("menu.file.open_recent.none")
+            };
+            let recent = ui
+                .add_enabled_ui(recent_ready, |ui| {
+                    ui.menu_button(t!("menu.file.open_recent"), |ui| {
+                        for path in self.recent_designs.clone() {
+                            if Self::menubar_row(
+                                ui,
+                                muted,
+                                &path,
+                                "",
+                                &t!("menu.file.open_recent.entry.tip"),
+                                true,
+                                "",
+                            )
+                            .clicked()
+                            {
+                                self.path = path;
+                                if self.tool_call("open", json!({"path": self.path})) {
+                                    self.select(None);
+                                    self.home_open = false;
+                                    self.change_tab(Tab::Schematic);
+                                }
+                                ui.close();
+                            }
+                        }
+                    })
+                })
+                .inner;
+            recent
+                .response
+                .on_hover_text(recent_tip)
+                .on_disabled_hover_text(t!("menu.file.open_recent.none"));
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.save"),
+                &save_shortcut,
+                &t!("menu.file.save.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.save_or_ask();
                 ui.close();
             }
-            if ui
-                .button(t!("menu.file.compare"))
-                .on_hover_text(t!("menu.file.compare.tip"))
-                .clicked()
-            {
-                self.compare_open = true;
-            }
-            if ui
-                .button(t!("menu.file.save_as"))
-                .on_hover_text(t!("menu.file.save_as.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.save_as"),
+                "",
+                &t!("menu.file.save_as.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 if !self.webfs_save() {
                     self.open_dialog(file_dialogs::Mode::SaveAs, None, None, vec![]);
                 }
                 ui.close();
             }
-            if ui
-                .button(t!("menu.file.project_settings"))
-                .on_hover_text(t!("menu.file.project_settings.tip"))
-                .clicked()
+            ui.separator();
+            self.import_submenu(ui);
+            self.export_submenu(ui);
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.copy_picture"),
+                "",
+                &t!("menu.file.copy_picture.tip"),
+                true,
+                "",
+            )
+            .clicked()
+            {
+                let ctx = ui.ctx().clone();
+                self.copy_plot_to_clipboard(&ctx);
+                ui.close();
+            }
+            ui.separator();
+            let artifacts = !self.project.artifacts.is_empty();
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.generate_fabrication"),
+                "",
+                &if artifacts {
+                    t!("menu.file.generate_fabrication.tip")
+                } else {
+                    t!("menu.file.generate_fabrication.none")
+                },
+                artifacts,
+                &t!("menu.file.generate_fabrication.none"),
+            )
+            .clicked()
+            {
+                self.generate_fabrication_files();
+                ui.close();
+            }
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.project_settings"),
+                "",
+                &t!("menu.file.project_settings.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.open_project_settings(project_settings::TAB_BOARD);
                 ui.close();
             }
-            if ui
-                .button(t!("menu.file.close"))
-                .on_hover_text(t!("menu.file.close.tip"))
-                .clicked()
+            ui.separator();
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.close"),
+                "",
+                &t!("menu.file.close.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.files_run(files_home::Command::Close);
                 ui.close();
-            }
-            ui.separator();
-            self.import_submenu(ui);
-            self.export_submenu(ui);
-            if ui
-                .button(t!("menu.file.copy_picture"))
-                .on_hover_text(t!("menu.file.copy_picture.tip"))
-                .clicked()
-            {
-                let ctx = ui.ctx().clone();
-                self.copy_plot_to_clipboard(&ctx);
             }
         });
         if self.capture.is_some() {
@@ -4337,118 +4622,158 @@ impl App {
     /// # Rules
     /// - Design edits use `tool_call` or `run`; undo and redo call `tool_call("undo", …)` and `tool_call("redo", …)` with empty JSON (no revision).
     fn edit_menu(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let map = self.preferences.active_keymap().clone();
+        let shortcut = |action: keymap::KeyAction| {
+            map.chord_for(action)
+                .map(keymap::format_chord)
+                .unwrap_or_default()
+        };
+        let chord = |key: egui::Key| ui_kit::menu::chord(&ctx, key);
+        let muted = self.muted();
+        let selected = self.selection_nonempty();
         ui.menu_button(t!("menu.edit"), |ui| {
             let (can_undo, can_redo) = self
                 .session
                 .lock()
                 .map(|s| (s.can_undo(), s.can_redo()))
                 .unwrap_or((false, false));
-            if ui
-                .add_enabled(can_undo, egui::Button::new(t!("menu.edit.undo")))
-                .on_hover_text(if can_undo {
-                    t!("menu.edit.undo.tip")
-                } else {
-                    t!("menu.edit.undo.none")
-                })
-                .on_disabled_hover_text(t!("menu.edit.undo.none"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.undo"),
+                &shortcut(keymap::KeyAction::Undo),
+                &t!("menu.edit.undo.tip"),
+                can_undo,
+                &t!("menu.edit.undo.none"),
+            )
+            .clicked()
             {
                 self.tool_call("undo", json!({}));
             }
-            if ui
-                .add_enabled(can_redo, egui::Button::new(t!("menu.edit.redo")))
-                .on_hover_text(t!("menu.edit.redo.tip"))
-                .on_disabled_hover_text(t!("menu.edit.redo.none"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.redo"),
+                &shortcut(keymap::KeyAction::Redo),
+                &t!("menu.edit.redo.tip"),
+                can_redo,
+                &t!("menu.edit.redo.none"),
+            )
+            .clicked()
             {
                 self.tool_call("redo", json!({}));
             }
             ui.separator();
-            if ui
-                .button(t!("menu.edit.copy"))
-                .on_hover_text(t!("menu.edit.copy.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.cut"),
+                &chord(egui::Key::X),
+                &t!("menu.edit.cut.tip"),
+                selected,
+                &t!("menu.edit.cut.none"),
+            )
+            .clicked()
             {
-                let ctx = ui.ctx().clone();
+                self.cut_selection(&ctx);
+            }
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.copy"),
+                &chord(egui::Key::C),
+                &t!("menu.edit.copy.tip"),
+                selected,
+                &t!("menu.edit.copy.none"),
+            )
+            .clicked()
+            {
                 self.copy_selection(&ctx);
             }
-            if ui
-                .button(t!("menu.edit.paste"))
-                .on_hover_text(t!("menu.edit.paste.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.paste"),
+                &chord(egui::Key::V),
+                &t!("menu.edit.paste.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.paste_last_copy();
             }
-            if ui
-                .button(t!("menu.edit.preferences"))
-                .on_hover_text(t!("menu.edit.preferences.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.delete"),
+                &shortcut(keymap::KeyAction::DeleteSelection),
+                &t!("menu.edit.delete.tip"),
+                selected,
+                &t!("menu.edit.delete.none"),
+            )
+            .clicked()
             {
-                self.open_preferences(preferences::TAB_APPEARANCE);
-                ui.close();
+                self.delete_selection();
             }
-            if ui
-                .button(t!("menu.edit.rules_checks"))
-                .on_hover_text(t!("menu.edit.rules_checks.tip"))
-                .clicked()
-            {
-                self.open_rules_dialog();
-                ui.close();
-            }
-            if ui
-                .button(t!("menu.edit.renumber"))
-                .on_hover_text(t!("menu.edit.renumber.tip"))
-                .clicked()
+            ui.separator();
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.renumber"),
+                "",
+                &t!("menu.edit.renumber.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.renumber_open = true;
                 ui.close();
             }
-            if self.tab == Tab::Pcb
-                && ui
-                    .button(t!("menu.edit.cleanup"))
-                    .on_hover_text(t!("menu.edit.cleanup.tip"))
-                    .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.rules_checks"),
+                &shortcut(keymap::KeyAction::RulesAndChecks),
+                &t!("menu.edit.rules_checks.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
-                self.cleanup_tracks();
+                self.open_rules_dialog();
+                ui.close();
             }
-            ui.separator();
-            self.arrange_menu(ui);
-            ui.separator();
-            if ui
-                .button(t!("menu.edit.sync"))
-                .on_hover_text(t!("menu.edit.sync.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.sync"),
+                &shortcut(keymap::KeyAction::UpdateBoardFromSchematic),
+                &t!("menu.edit.sync.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.run("board.sync", json!({}));
                 self.change_tab(Tab::Pcb);
             }
-            let mut auto = self.project.auto_sync;
-            if ui
-                .checkbox(&mut auto, t!("menu.edit.auto_sync"))
-                .on_hover_text(t!("menu.edit.auto_sync.tip"))
-                .changed()
-            {
-                self.run("project.set_auto_sync", json!({"auto_sync": auto}));
-            }
             ui.separator();
-            if let Some(lit) = self.highlight_net
-                && let Some(net) = self.project.nets.iter().find(|n| n.id == lit)
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.preferences"),
+                "",
+                &t!("menu.edit.preferences.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
-                let name = net.name.clone();
-                if ui
-                    .button(t!("menu.edit.clear_net", name = name))
-                    .on_hover_text(t!("menu.edit.clear_net.tip"))
-                    .clicked()
-                {
-                    self.run("net.unroute", json!({"net": lit}));
-                }
-            }
-            if ui
-                .button(t!("menu.edit.clear_all"))
-                .on_hover_text(t!("menu.edit.clear_all.tip"))
-                .clicked()
-            {
-                self.run("board.unroute", json!({}));
+                self.open_preferences(preferences::TAB_APPEARANCE);
+                ui.close();
             }
         })
         .response
@@ -7258,7 +7583,7 @@ impl App {
         }
     }
     /// The folder make files land in: the typed one, or "outputs" beside the design.
-    fn make_directory(&self) -> String {
+    pub(crate) fn make_directory(&self) -> String {
         if !self.make_dir.trim().is_empty() {
             return self.make_dir.trim().to_owned();
         }
@@ -7813,6 +8138,12 @@ impl App {
                             &t!("shape.status.tip"),
                             false,
                         );
+                    } else if let Some(text) = self.keyboard_cursor_status() {
+                        let layer = self.route_layer_status();
+                        let tip = t!("board.footer.key_cursor_xy_mm.tip");
+                        let cursor = status_item(ui, None, &text, &tip, false);
+                        status_item(ui, None, &layer, &t!("view.layer_status.tip"), false);
+                        a11y::announce_status(ui.ctx(), &cursor, &text);
                     } else if !matches!(self.tool, Tool::Select) {
                         status_item(
                             ui,
@@ -7986,6 +8317,21 @@ impl App {
                                     ui.label(egui::RichText::new(line).small().color(self.muted()));
                                 }
                             }
+                            if self.tab == Tab::Pcb {
+                                ui.add_space(8.0);
+                                ui.label(
+                                    egui::RichText::new(t!(
+                                        "board.footer.keyboard_on_board_heading"
+                                    ))
+                                    .strong(),
+                                )
+                                .on_hover_text(t!("board.footer.keyboard_on_board_heading.tip"));
+                                ui.label(
+                                    egui::RichText::new(t!("board.footer.keyboard_on_board_line"))
+                                        .small()
+                                        .color(self.muted()),
+                                );
+                            }
                             for (cmd, list_key) in self.tour.command_entries() {
                                 let label = pcbcraft_text::lookup(&list_key, &[]);
                                 if !query.is_empty()
@@ -8036,8 +8382,11 @@ impl App {
         brand::about_window(ui, &mut self.about_open, about_muted);
         self.array_window(ui.ctx());
         self.file_dialog_window(ui.ctx());
+        let chooser_was_open = self.chooser_open();
         if let Some(pick) = self.chooser_window(ui.ctx()) {
             self.chooser_done(ui.ctx(), pick);
+        } else if chooser_was_open && !self.chooser_open() {
+            self.library_export_cancel();
         }
         self.project_settings_window(ui.ctx());
         self.preferences_window(ui.ctx());
@@ -8537,6 +8886,9 @@ impl App {
             return;
         }
         self.webfs_frame(&ctx);
+        cloud::pump(self, &ctx);
+        cloud::conflict_modal(self, &ctx);
+        cloud::save_window(self, &ctx);
         self.file_shortcuts(&ctx);
         self.shortcuts(&ctx);
         if self.compare_open {
@@ -8593,6 +8945,7 @@ impl App {
             muted,
             accent,
         );
+        self.dismiss_unused_measures();
         self.capture(&ctx);
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
     }
@@ -8652,21 +9005,6 @@ impl Drop for App {
             Err(_) => slot.discard(),
         }
     }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn recovery_dir() -> Option<std::path::PathBuf> {
-    let pointed = pcbcraft_engine::recovery::override_dir();
-    if cfg!(test) {
-        pointed
-    } else {
-        pointed.or_else(|| pcbcraft_engine::recovery::default_dir().ok())
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn recovery_dir() -> Option<std::path::PathBuf> {
-    None
 }
 
 fn recovery_slots(
@@ -8811,9 +9149,9 @@ mod tests {
         }
         Ok(false)
     }
-    /// The visible loop a newcomer follows: type a folder, press Add folder,
-    /// watch its collections appear, select one, press Remove source, and
-    /// watch both the list and the remembered config forget it.
+    /// The visible loop a newcomer follows: choose a folder, watch its collections
+    /// appear, select one, press Remove source, and watch both the list and the
+    /// remembered config forget it.
     fn source_round_trip(config: &pcbcraft_engine::user_config::UserConfig) -> Result<(), String> {
         let file = config.file("library-sources.json")?;
         let shared = e2e::support::session_with(config);
@@ -8831,20 +9169,12 @@ mod tests {
         .map_err(|e| format!("fixture shelf missing: {e}"))?
         .to_string_lossy()
         .into_owned();
-        type_into(
-            &ctx,
-            &mut app,
-            "textinput:Folder to add as a library source",
-            &shelf,
-        )?;
-        let mut added = false;
-        for _ in 0..12 {
-            authoring::tests::tap(&ctx, &mut app, "Add folder")?;
-            if waits_until(&ctx, &mut app, |app| app.library.notice.contains("Added")) {
-                added = true;
-                break;
-            }
-        }
+        e2e::support::tap_id(&ctx, &mut app, "button:Choose folder")?;
+        e2e::support::type_into(&ctx, &mut app, "textinput:Folder path", &shelf)?;
+        e2e::support::tap_id(&ctx, &mut app, "button:Go")?;
+        e2e::support::tap_id(&ctx, &mut app, "button:Add this folder")?;
+        let added =
+            e2e::support::waits_until(&ctx, &mut app, |app| app.library.notice.contains("Added"));
         assert!(
             added,
             "adding the folder reports back: {}",
@@ -8870,6 +9200,27 @@ mod tests {
         assert!(
             !saved.contains(&shelf),
             "the forgotten folder is out of the config file"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn copy_plot_renders_the_current_view_for_the_clipboard() -> Result<(), String> {
+        let session =
+            pcbcraft_mcp::shared(pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?);
+        let mut app = App::create(session, Preferences::default(), None, None);
+        app.refresh();
+        let ctx = egui::Context::default();
+        app.copy_plot_to_clipboard(&ctx);
+        assert_eq!(
+            app.message,
+            t!("status.copy_plot_to_clipboard.plot_copied_to_the_clipboard")
+        );
+        app.tab = Tab::Schematic;
+        app.copy_plot_to_clipboard(&ctx);
+        assert_eq!(
+            app.message,
+            t!("status.copy_plot_to_clipboard.plot_copied_to_the_clipboard")
         );
         Ok(())
     }
@@ -10301,21 +10652,6 @@ mod tests {
     }
 
     #[test]
-    fn copy_plot_renders_the_current_view_for_the_clipboard() -> Result<(), String> {
-        let session =
-            pcbcraft_mcp::shared(pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?);
-        let mut app = App::create(session, Preferences::default(), None, None);
-        app.refresh();
-        let ctx = egui::Context::default();
-        app.copy_plot_to_clipboard(&ctx);
-        assert_eq!(app.message, "plot copied to the clipboard");
-        app.tab = Tab::Schematic;
-        app.copy_plot_to_clipboard(&ctx);
-        assert_eq!(app.message, "plot copied to the clipboard");
-        Ok(())
-    }
-
-    #[test]
     fn tab_click_preserves_component_identity_and_rotation_undo_works() -> Result<(), String> {
         let session =
             pcbcraft_mcp::shared(pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?);
@@ -10661,6 +10997,227 @@ mod tests {
             s1.x,
             s1.y
         );
+    }
+
+    #[test]
+    fn keyboard_cursor_steps_by_the_grid() {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.key_cursor = Some(Point::new(0.0, 0.0));
+        app.keyboard_cursor_move(1, 0);
+        assert_eq!(app.key_cursor, Some(Point::new(0.5, 0.0)));
+        app.keyboard_cursor_move(0, 2);
+        assert_eq!(app.key_cursor, Some(Point::new(0.5, 1.0)));
+    }
+
+    #[test]
+    fn escape_cancels_a_half_route() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.tab = Tab::Pcb;
+        let from = app
+            .project
+            .footprint(10)
+            .and_then(|f| f.pad_position("1"))
+            .ok_or("missing pad")?;
+        let to = app
+            .project
+            .footprint(11)
+            .and_then(|f| f.pad_position("1"))
+            .ok_or("missing second pad")?;
+        let before = app.project.board.tracks.len();
+        app.key_cursor = Some(from);
+        let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(
+            matches!(app.tool, Tool::Route(Some(_))),
+            "Enter on the first pad should start a route"
+        );
+        app.key_cursor = Some(to);
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(matches!(app.tool, Tool::Select));
+        assert!(
+            !app.route_drag.active(),
+            "Escape should clear the half-made route drag state"
+        );
+        assert_eq!(app.project.board.tracks.len(), before);
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert_eq!(
+            app.project.board.tracks.len(),
+            before,
+            "Enter after Escape must not finish the cancelled route"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn keys_do_nothing_while_the_command_palette_is_open() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tab = Tab::Pcb;
+        app.command_open = true;
+        app.command_focus = true;
+        let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::K,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(
+            app.key_cursor.is_none(),
+            "K must not arm the keyboard cursor while the command palette is open"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn arrow_keys_do_not_nudge_while_the_layers_tree_has_focus() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.change_tab(Tab::Pcb);
+        app.select(Some(10));
+        let before = app
+            .project
+            .footprint(10)
+            .map(|f| f.position)
+            .ok_or("footprint 10 should exist")?;
+        app.region().left_tab = "layers".to_owned();
+        let ctx = egui::Context::default();
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let row_key = "side:top";
+        let row_id = egui::Id::new(("layers-tree-row", row_key));
+        for _ in 0..12 {
+            app.tree.focus_row(row_key);
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            if app.tree.keyboard_focused() || ctx.memory(|m| m.has_focus(row_id)) {
+                break;
+            }
+        }
+        assert!(
+            app.tree.keyboard_focused() || ctx.memory(|m| m.has_focus(row_id)),
+            "the Layers tree should hold keyboard focus before arrows are tested"
+        );
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::ArrowRight,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        let after = app
+            .project
+            .footprint(10)
+            .map(|f| f.position)
+            .ok_or("footprint 10 should still exist")?;
+        assert_eq!(
+            after, before,
+            "arrows must not nudge a part while the Layers tree has focus"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn k_and_l_follow_the_single_key_shortcuts_preference() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tab = Tab::Pcb;
+        app.preferences.single_key_shortcuts = false;
+        let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::K,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(
+            app.key_cursor.is_none(),
+            "K must not toggle the keyboard cursor when single-key shortcuts are off"
+        );
+        let press = |app: &mut App, key: egui::Key| {
+            frame(
+                &ctx,
+                app,
+                vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                egui::Modifiers::NONE,
+            );
+        };
+        let layer = app.route_layer;
+        press(&mut app, egui::Key::L);
+        assert_eq!(app.route_layer, layer, "L is a single-key shortcut too");
+        app.preferences.single_key_shortcuts = true;
+        press(&mut app, egui::Key::L);
+        assert_ne!(app.route_layer, layer, "L changes the route layer");
+        press(&mut app, egui::Key::K);
+        assert!(app.key_cursor.is_some(), "K arms the keyboard cursor");
+        app.change_tab(Tab::Schematic);
+        assert!(
+            app.key_cursor.is_none(),
+            "the cursor stays on the Layout tab"
+        );
+        Ok(())
     }
 
     #[test]

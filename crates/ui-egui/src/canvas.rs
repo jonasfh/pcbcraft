@@ -71,7 +71,7 @@ pub(crate) fn symbol_outline(c: &Component, camera: Camera, rect: Rect) -> (Rect
     (drawn, bounds.expand(OUTLINE_MARGIN))
 }
 mod board_art;
-mod context;
+pub(crate) mod context;
 pub(crate) mod gestures;
 pub(crate) mod ghost;
 mod layer_shapes;
@@ -773,7 +773,7 @@ impl App {
         // Holding Space turns a plain drag into a pan. The canvas then senses hover only, so no
         // tool, selection or route gesture sees the drag; the pan itself reads the raw pointer.
         let space_pan =
-            ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().egui_wants_keyboard_input();
+            ui.input(|i| i.key_down(egui::Key::Space)) && !self.field_has_keyboard(ui.ctx());
         let (response, painter) = ui.allocate_painter(
             ui.available_size(),
             if space_pan {
@@ -783,12 +783,43 @@ impl App {
             },
         );
         let rect = response.rect;
+        if self.tab == Tab::Pcb {
+            self.layout_board_key_id = Some(response.id);
+            if response.clicked() {
+                response.request_focus();
+            }
+            if response.has_focus() {
+                ui.memory_mut(|m| {
+                    m.set_focus_lock_filter(
+                        response.id,
+                        egui::EventFilter {
+                            horizontal_arrows: true,
+                            vertical_arrows: true,
+                            escape: true,
+                            ..Default::default()
+                        },
+                    );
+                });
+            }
+        } else {
+            self.layout_board_key_id = None;
+        }
         self.canvas_rect = rect;
         let mut camera = if self.tab == Tab::Pcb {
             self.pcb
         } else {
             self.schematic
         };
+        // When side docks step aside for reflow, fit again so schematic labels stay inside.
+        let reflow_key = egui::Id::new("reflow-window-width");
+        let window_w = ui.ctx().content_rect().width().round() as i32;
+        let last_window_w: Option<i32> = ui.ctx().data(|d| d.get_temp(reflow_key));
+        if last_window_w.is_some_and(|last| {
+            !crate::aside::is_narrow(last as f32) && crate::aside::is_narrow(window_w as f32)
+        }) {
+            self.needs_fit = true;
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(reflow_key, window_w));
         // The window and the asides settle over the first frames, so an
         // automatic fit follows the canvas size until the user moves the view.
         let fit_key = egui::Id::new(("auto-fit", self.tab == Tab::Pcb));
@@ -2086,7 +2117,7 @@ impl App {
     fn open_canvas_menu(&mut self, screen: Pos2, pos: Point, zoom: f32) {
         let kind = self.canvas_menu_target(pos, zoom);
         match &kind {
-            CanvasMenuKind::Empty => self.select(None),
+            CanvasMenuKind::Empty => {}
             CanvasMenuKind::Pin(pin) => {
                 self.select(Some(pin.component));
                 self.load_properties();
@@ -3228,6 +3259,7 @@ impl App {
         }
         self.paint_axis_glyph(painter, rect, camera);
         self.paint_rulers(painter, rect, camera);
+        self.paint_keyboard_cursor(painter, rect, camera);
     }
 }
 

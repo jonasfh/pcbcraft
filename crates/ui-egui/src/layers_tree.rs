@@ -316,6 +316,11 @@ pub(crate) struct TreeView {
 }
 
 impl TreeView {
+    /// True when a tree row held keyboard focus on the last paint.
+    pub(crate) fn keyboard_focused(&self) -> bool {
+        self.has_focus
+    }
+
     /// Scroll the row with this key into view; opening its parents is the caller's job.
     pub(crate) fn reveal_row(&mut self, key: &str) {
         self.scroll_to = Some(key.to_owned());
@@ -3180,7 +3185,7 @@ fn row_item(
 ///
 /// # Dependencies
 /// - crates/ui-egui/src/ui_kit/menu.rs (`Menu`, `Item`).
-/// - crates/text/strings/en.txt (`tree.menu.*`).
+/// - crates/text/strings/en.json (`tree.menu.*`).
 ///
 /// # Do not
 /// - Call an action from here; return the row and let `run_row_act` do it.
@@ -3804,7 +3809,7 @@ fn toggle(view: &mut TreeView, key: &str) {
 ///   `every_row_kind_explains_itself` walks a full tree to prove there is none.
 ///
 /// # Dependencies
-/// - `crates/text/strings/en.txt` holds the `tree.explain.*` strings.
+/// - `crates/text/strings/en.json` holds the `tree.explain.*` strings.
 ///
 /// # Do not
 /// - Describe the click action here; the action hints live on the controls.

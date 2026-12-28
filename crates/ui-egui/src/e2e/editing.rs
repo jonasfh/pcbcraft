@@ -133,6 +133,82 @@ fn a_newcomer_measures_between_two_holes() -> Result<(), String> {
     Ok(())
 }
 
+/// The sample board with two holes, measured by hand with the toolbar ruler.
+fn measured_board() -> Result<(App, egui::Context), String> {
+    let mut app = sample();
+    app.change_tab(Tab::Pcb);
+    let holes = [Point::new(10.0, 10.0), Point::new(16.0, 18.0)];
+    for at in holes {
+        app.run("board.hole_place", json!({"position": at, "diameter": 3.2}));
+    }
+    let ctx = egui::Context::default();
+    tap_strip(&ctx, &mut app, "icon:tool-measure")?;
+    for at in holes {
+        let screen = pcb_screen(&app, at);
+        tap_at(&ctx, &mut app, screen)?;
+    }
+    assert!(
+        paints_text(&ctx, &mut app, "10.00 mm")?,
+        "the ruler draws its length: {}",
+        app.message
+    );
+    Ok((app, ctx))
+}
+
+fn assert_ruler_gone(ctx: &egui::Context, app: &mut App, way: &str) -> Result<(), String> {
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    assert!(app.edit.measure.is_none(), "{way} dismisses the drawn line");
+    assert!(
+        app.measure_readout().is_none(),
+        "{way} dismisses the reading"
+    );
+    assert!(
+        !paints_text(ctx, app, "10.00 mm")?,
+        "{way} leaves no length on screen"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_puts_the_ruler_away_by_picking_another_tool() -> Result<(), String> {
+    let (mut app, ctx) = measured_board()?;
+    tap_strip(&ctx, &mut app, "icon:tool-select")?;
+    assert!(matches!(app.tool, Tool::Select), "Select is picked");
+    assert_ruler_gone(&ctx, &mut app, "Picking Select")?;
+
+    let (mut app, ctx) = measured_board()?;
+    tap_strip(&ctx, &mut app, "icon:tool-via")?;
+    assert!(matches!(app.tool, Tool::Via), "Via is picked");
+    assert_ruler_gone(&ctx, &mut app, "Picking Via")?;
+
+    let (mut app, ctx) = measured_board()?;
+    crate::authoring::tests::tap(&ctx, &mut app, "Schematic")?;
+    assert_eq!(app.tab, Tab::Schematic, "the Schematic tab is open");
+    assert_ruler_gone(&ctx, &mut app, "Switching tabs")
+}
+
+#[test]
+fn a_newcomer_leaves_the_plot_ruler_by_switching_tabs() -> Result<(), String> {
+    let mut app = sample();
+    app.change_tab(Tab::PlotFiles);
+    let ctx = egui::Context::default();
+    {
+        let _tall = TallScope::enter();
+        crate::authoring::tests::tap(&ctx, &mut app, "Measure")?;
+    }
+    assert!(
+        paints_text_tall(&ctx, &mut app, "Measure (on)")?,
+        "the plot ruler is on"
+    );
+    crate::authoring::tests::tap(&ctx, &mut app, "Schematic")?;
+    crate::authoring::tests::tap(&ctx, &mut app, "Manufacture")?;
+    assert!(
+        !paints_text_tall(&ctx, &mut app, "Measure (on)")?,
+        "coming back finds the plot ruler off"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_extends_selection_with_shift_click() -> Result<(), String> {
     let mut app = sample();
@@ -166,7 +242,7 @@ fn a_newcomer_runs_track_cleanup_from_the_menu() -> Result<(), String> {
     app.tab = Tab::Pcb;
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Edit")?;
+    tap_strip(&ctx, &mut app, "button:More")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, "Clean up tracks")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -310,10 +386,10 @@ fn array_dialog_bounds_match_the_engine() -> Result<(), String> {
     Ok(())
 }
 
-/// A newcomer who has never seen the app learns to line up two parts and
-/// make a row of them, using only the Edit menu.
+/// A newcomer who has never seen the app learns to line up two parts from the
+/// canvas menu after selecting them.
 #[test]
-fn a_newcomer_aligns_two_parts_from_the_edit_menu() -> Result<(), String> {
+fn a_newcomer_aligns_two_parts_from_the_canvas_menu() -> Result<(), String> {
     let (mut app, ids) = four_board_parts()?;
     let ctx = egui::Context::default();
 
@@ -329,11 +405,9 @@ fn a_newcomer_aligns_two_parts_from_the_edit_menu() -> Result<(), String> {
         "the box picks both parts"
     );
 
-    // They open the Edit menu and look for the alignment tools.
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Edit")?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Align and distribute")?;
+    let mid = pcb_screen(&app, app.bounds_of(first).ok_or("first part has no box")?.0);
+    super::board::right_click(&ctx, &mut app, mid);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, "Align top")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -356,12 +430,12 @@ fn a_newcomer_aligns_two_parts_from_the_edit_menu() -> Result<(), String> {
     );
 
     // The newcomer wants to make a row of copies, so they select one part
-    // and open the array dialog from the menu.
+    // and open the array dialog from the Layout tool bar More menu.
     app.set_selection(vec![first]);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Edit")?;
+    tap_strip(&ctx, &mut app, "button:More")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Array...")?;
+    authoring::tests::tap(&ctx, &mut app, "Array…")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
 
     // The dialog is open; the newcomer clicks "Make array".

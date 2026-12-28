@@ -4139,7 +4139,7 @@ fn gerber_files_core(
     let mut names: Vec<String> = files.keys().cloned().collect();
     names.push("README-fabrication.txt".into());
     names.sort();
-    let mut readme = fab_export::fab_readme_text(p, &names)?;
+    let mut readme = fab_export::fab_readme_text(p, &names, None)?;
     if !warnings.is_empty() {
         readme.push_str("\nExport warnings\n");
         for warning in &warnings {
@@ -4156,8 +4156,12 @@ pub fn drill_map_plot(p: &Project) -> Result<String, String> {
 }
 
 /// Plain-text fabrication readme for the gerber bundle.
-pub fn fab_readme_text(p: &Project, file_names: &[String]) -> Result<String, String> {
-    fab_export::fab_readme_text(p, file_names)
+pub fn fab_readme_text(
+    p: &Project,
+    file_names: &[String],
+    variant: Option<&str>,
+) -> Result<String, String> {
+    fab_export::fab_readme_text(p, file_names, variant)
 }
 
 /// Generic CSV bill of materials. Identical parts share one row.
@@ -4396,6 +4400,35 @@ pub fn bom_rows(
     fields: &[String],
     variant: Option<&str>,
 ) -> Result<BomArtifact, String> {
+    bom_rows_grouped(p, fields, variant, true)
+}
+
+/// Compute the bill of materials rows for a project, optionally leaving each
+/// component on its own line when `group` is false.
+///
+/// # What
+/// Collects assembled and DNP rows, either grouped by value, footprint, MPN
+/// and requested properties, or one row per component.
+///
+/// # Why
+/// Artifact settings can turn grouping off to list one row per reference.
+///
+/// # Rules
+/// - Same validation, variant resolution and field limits as `bom_rows`.
+/// - When `group` is false, each component becomes its own line with quantity 1.
+///
+/// # Dependencies
+/// - `crates/io/src/bom_sheet.rs` for validation and variant resolution.
+/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+///
+/// # Do not
+/// - Do not change the grouped key rule when `group` is true.
+pub fn bom_rows_grouped(
+    p: &Project,
+    fields: &[String],
+    variant: Option<&str>,
+    group: bool,
+) -> Result<BomArtifact, String> {
     p.validate()?;
     if fields.len() > 16 {
         return Err("a bill of materials lists at most 16 properties".into());
@@ -4414,8 +4447,9 @@ pub fn bom_rows(
     } else {
         fields.to_vec()
     };
-    let mut groups: BTreeMap<(String, String, String, Vec<String>), BomGroup> = BTreeMap::new();
-    let mut dnp_groups: BTreeMap<(String, String, String, Vec<String>), BomGroup> = BTreeMap::new();
+    type BomRowKey = (String, String, String, Vec<String>, String);
+    let mut groups: BTreeMap<BomRowKey, BomGroup> = BTreeMap::new();
+    let mut dnp_groups: BTreeMap<BomRowKey, BomGroup> = BTreeMap::new();
     for c in &p.components {
         if !c.in_bom() {
             continue;
@@ -4434,19 +4468,24 @@ pub fn bom_rows(
                         "yes" | "y" | "true" | "x" | "dnp" | "1"
                     )
             });
-        let key = (c.value.clone(), footprint, mpn, property_values);
-        let group = if is_dnp {
+        let apart = if group {
+            String::new()
+        } else {
+            format!("{}\0{}", c.reference, c.id)
+        };
+        let key = (c.value.clone(), footprint, mpn, property_values, apart);
+        let entry = if is_dnp {
             dnp_groups.entry(key).or_default()
         } else {
             groups.entry(key).or_default()
         };
-        if !manufacturer.is_empty() && group.manufacturer.is_empty() {
-            group.manufacturer = manufacturer;
+        if !manufacturer.is_empty() && entry.manufacturer.is_empty() {
+            entry.manufacturer = manufacturer;
         }
         if !distributor_pn.is_empty() {
-            group.distributor_pns.insert(distributor_pn);
+            entry.distributor_pns.insert(distributor_pn);
         }
-        group.references.push(c.reference.clone());
+        entry.references.push(c.reference.clone());
     }
     let lines = build_bom_lines(groups);
     let dnp_lines = build_bom_lines(dnp_groups);
@@ -4469,10 +4508,10 @@ struct BomGroup {
 }
 
 fn build_bom_lines(
-    groups: BTreeMap<(String, String, String, Vec<String>), BomGroup>,
+    groups: BTreeMap<(String, String, String, Vec<String>, String), BomGroup>,
 ) -> Vec<BomLine> {
     let mut lines: Vec<BomLine> = Vec::new();
-    for ((value, footprint, mpn, property_values), group) in groups {
+    for ((value, footprint, mpn, property_values, _), group) in groups {
         let mut references = group.references;
         references.sort_by(|a, b| natural_key(a, b));
         let quantity = references.len();
@@ -4546,7 +4585,30 @@ pub fn bom_artifact_table(
     variant: Option<&str>,
     dnp: BomDnp,
 ) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
-    let artifact = bom_rows(p, fields, variant)?;
+    bom_artifact_table_grouped(p, fields, variant, dnp, true)
+}
+
+/// Build the header and body rows shared by the CSV and workbook writers,
+/// optionally leaving each component on its own row when `group` is false.
+///
+/// # Rules
+/// - Same columns, DNP handling and summary row as `bom_artifact_table`.
+/// - Passes `group` through to `bom_rows_grouped`.
+///
+/// # Dependencies
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
+/// - crates/doc/src/lib.rs for Project and BomDnp.
+///
+/// # Do not
+/// - Add formatting or escaping; callers do that per their format.
+pub fn bom_artifact_table_grouped(
+    p: &Project,
+    fields: &[String],
+    variant: Option<&str>,
+    dnp: BomDnp,
+    group: bool,
+) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
+    let artifact = bom_rows_grouped(p, fields, variant, group)?;
     let columns = bom_field_columns(p, fields)?;
     let mut header = vec![
         "Designator".to_string(),
@@ -4623,7 +4685,29 @@ pub fn bom_artifact_csv(
     variant: Option<&str>,
     dnp: BomDnp,
 ) -> Result<String, String> {
-    let (header, rows) = bom_artifact_table(p, fields, variant, dnp)?;
+    bom_artifact_csv_grouped(p, fields, variant, dnp, true)
+}
+
+/// Write the bill of materials as a CSV string, optionally leaving each
+/// component on its own row when `group` is false.
+///
+/// # Rules
+/// - Same quoting, DNP section and summary line as `bom_artifact_csv`.
+///
+/// # Dependencies
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
+/// - crates/doc/src/lib.rs for Project and BomDnp.
+///
+/// # Do not
+/// - Add a BOM or change the line ending.
+pub fn bom_artifact_csv_grouped(
+    p: &Project,
+    fields: &[String],
+    variant: Option<&str>,
+    dnp: BomDnp,
+    group: bool,
+) -> Result<String, String> {
+    let (header, rows) = bom_artifact_table_grouped(p, fields, variant, dnp, group)?;
     let mut out = String::new();
     out.push_str(
         &header
@@ -4670,7 +4754,29 @@ pub fn bom_xlsx(
     variant: Option<&str>,
     dnp: BomDnp,
 ) -> Result<Vec<u8>, String> {
-    let (header, rows) = bom_artifact_table(p, fields, variant, dnp)?;
+    bom_xlsx_grouped(p, fields, variant, dnp, true)
+}
+
+/// Write the bill of materials as an XLSX workbook, optionally leaving each
+/// component on its own row when `group` is false.
+///
+/// # Rules
+/// - Same sheet limits, inline strings and zip entries as `bom_xlsx`.
+///
+/// # Dependencies
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
+/// - crates/doc/src/lib.rs for Project and BomDnp.
+///
+/// # Do not
+/// - Add compression or change the zip entry order.
+pub fn bom_xlsx_grouped(
+    p: &Project,
+    fields: &[String],
+    variant: Option<&str>,
+    dnp: BomDnp,
+    group: bool,
+) -> Result<Vec<u8>, String> {
+    let (header, rows) = bom_artifact_table_grouped(p, fields, variant, dnp, group)?;
     if header.len() > 702 || rows.len() > 65_536 {
         return Err("the bill of materials workbook exceeds the sheet limits".into());
     }
@@ -9654,8 +9760,8 @@ mod tests {
         };
         p.validate()?;
         let names = vec!["pcb-F.Cu.gbr".into(), "pcb-B.Cu.gbr".into()];
-        let from_lib = fab_readme_text(&p, &names)?;
-        let from_export = fab_export::fab_readme_text(&p, &names)?;
+        let from_lib = fab_readme_text(&p, &names, None)?;
+        let from_export = fab_export::fab_readme_text(&p, &names, None)?;
         assert_eq!(from_lib, from_export);
         Ok(())
     }

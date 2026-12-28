@@ -1,6 +1,5 @@
 //! Showcase part placement by block, plus a reference and value label audit.
-//!
-//! The audit flags labels on another label, part or board edge without opening the app.
+//! The audit flags overlap with another label, a part or the board edge without opening the app.
 //!
 //! # Rules
 //! - Coordinates are millimetres from the top-left corner of the board.
@@ -8,7 +7,7 @@
 //! - Parts of one block share a rotation unless a pin order demands otherwise.
 //!
 //! # Dependencies
-//! - xtask/src/showcase/design.rs
+//! - xtask/data/src/showcase/design.rs
 //! - crates/ui-egui/src/canvas.rs (label offsets, mirrored by the constants below)
 //!
 //! # Do not
