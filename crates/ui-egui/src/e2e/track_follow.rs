@@ -143,7 +143,7 @@ fn net_named(app: &App, name: &str) -> Result<Id, String> {
 
 /// Square drawn wires on the LED sample so schematic drag preview can settle them.
 fn draw_sample_schematic_wires(app: &mut App) -> Result<(), String> {
-    let place = |from: (&str, &str), to: (&str, &str), net: &str| -> Result<(), String> {
+    let mut place = |from: (&str, &str), to: (&str, &str), net: &str| -> Result<(), String> {
         let from_id = component(app, from.0)?;
         let to_id = component(app, to.0)?;
         let a = app
