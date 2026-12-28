@@ -2,7 +2,7 @@
 
 use super::super::*;
 use super::support::*;
-use pcbcraft_library::{LedTvsKind, generate_led};
+use pcbcraft_library::{LedTvsKind, TvsTopology, generate_led, generate_tvs};
 
 const PASSIVE_CHIP: &str =
     "Show only resistors, capacitors, inductors, diodes and similar parts. Click again to clear.";
@@ -28,6 +28,10 @@ fn settle(ctx: &egui::Context, app: &mut App) {
 fn open_card(ctx: &egui::Context, app: &mut App, card: &str) -> Result<(), String> {
     let chip = format!("button:{}", super::audit::fold_label(PASSIVE_CHIP));
     tap_id(ctx, app, &chip)?;
+    let steady = waits_until(ctx, app, |app| {
+        app.dock.requests_sent > 0 && app.dock.applied == app.dock.requests_sent
+    });
+    assert!(steady, "the dock finished reading passive parts");
     settle(ctx, app);
     tap_id(ctx, app, &format!("button:{card}"))?;
     settle(ctx, app);
@@ -41,7 +45,7 @@ fn a_newcomer_makes_a_green_led_from_its_card_and_places_it_on_the_schematic() -
     open_card(&ctx, &mut app, "LED generator")?;
     let made = generate_led("Green", "0603", "cathode_pad_2")?;
     assert!(
-        paints_text(
+        paints_text_tall(
             &ctx,
             &mut app,
             &format!("Makes {}, Green", made.generic_name)
@@ -55,5 +59,22 @@ fn a_newcomer_makes_a_green_led_from_its_card_and_places_it_on_the_schematic() -
     let placed = app.project.components.last().ok_or("a part was placed")?;
     assert_eq!(placed.value, "Green");
     assert_eq!(app.dock.led_tvs.open_for_test(), Some(LedTvsKind::Led));
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_opens_the_tvs_generator_card_and_reads_what_it_makes() -> Result<(), String> {
+    let (ctx, mut app) = dock();
+    open_card(&ctx, &mut app, "TVS generator")?;
+    let made = generate_tvs(5.0, TvsTopology::OneWay, "SOD-323", "cathode_pad_2")?;
+    assert!(
+        paints_text_tall(
+            &ctx,
+            &mut app,
+            &format!("Makes {}, {}", made.generic_name, made.value)
+        )?,
+        "the form shows the generic name and standoff rating"
+    );
+    assert_eq!(app.dock.led_tvs.open_for_test(), Some(LedTvsKind::Tvs));
     Ok(())
 }
