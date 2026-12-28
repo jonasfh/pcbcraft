@@ -40,7 +40,7 @@ fn open_card(ctx: &egui::Context, app: &mut App, card: &str) -> Result<(), Strin
     assert!(steady, "the dock finished reading passive parts");
     settle(ctx, app);
     tap_id(ctx, app, &format!("button:{card}"))?;
-    let opened = waits_until(ctx, app, |_| app.dock.timing.open_for_test().is_some());
+    let opened = waits_until(ctx, app, |app| app.dock.timing.open_for_test().is_some());
     assert!(opened, "the timing generator card opened");
     settle(ctx, app);
     Ok(())
