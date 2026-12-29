@@ -776,6 +776,122 @@ mod tests {
         lint_stage_includes_tooltips_strict(&source)
     }
 
+    const FIXTURE_DOC: &str = "\
+# Tooltip standard
+
+## Examples
+
+**Save** (`menu.file.save.tip`, `crates/ui-egui/src/lib.rs`)
+
+\"Write the design to its file on disk. Ctrl+S does the same.\"
+
+**Library** (`library.browser.tab_library.tip`, `crates/ui-egui/src/workspace.rs`)
+
+\"Search the parts you can place.\"
+
+**Search** (`library.browser.search_parts_by_name.tip`, `crates/ui-egui/src/library_dock.rs`)
+
+\"Type any part name; the list below narrows as you type.\"
+
+**3D** (`board.board3d.3d_board_drag_to_turn.tip`, `crates/ui-egui/src/board3d.rs`)
+
+\"3D board. Drag to turn it, right-drag or Shift-drag to move it, scroll to zoom, click a part to select it.\"
+
+**Undo** (`menu.edit.undo.tip` and `menu.edit.undo.none`, `crates/ui-egui/src/lib.rs`)
+
+Enabled: \"Step back one action; every edit here is one undoable step. Ctrl+Z does the same.\"
+Disabled: \"Nothing to undo yet: make an edit first.\"
+
+## Checklist
+
+1. One
+";
+
+    const FIXTURE_CATALOG: &str = r#"{
+  "menu.file.save.tip": "Write the design to its file on disk. Ctrl+S does the same.",
+  "library.browser.tab_library.tip": "Search the parts you can place.",
+  "library.browser.search_parts_by_name.tip": "Type any part name; the list below narrows as you type.",
+  "board.board3d.3d_board_drag_to_turn.tip": "3D board. Drag to turn it, right-drag or Shift-drag to move it, scroll to zoom, click a part to select it.",
+  "menu.edit.undo.tip": "Step back one action; every edit here is one undoable step. Ctrl+Z does the same.",
+  "menu.edit.undo.none": "Nothing to undo yet: make an edit first."
+}
+"#;
+
+    const FIXTURE_UI_TIPS: &str = "\
+fn fixture_ui() {
+    let _ = t!(\"menu.file.save.tip\");
+    let _ = t!(\"library.browser.tab_library.tip\");
+    let _ = t!(\"library.browser.search_parts_by_name.tip\");
+    let _ = t!(\"board.board3d.3d_board_drag_to_turn.tip\");
+    let _ = t!(\"menu.edit.undo.tip\");
+    let _ = t!(\"menu.edit.undo.none\");
+}
+";
+
+    fn write_tooltip_standard_doc_fixture(root: &Path) -> Result<(), String> {
+        std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(root.join("crates/ui-egui/src")).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(root.join("crates/text/strings")).map_err(|e| e.to_string())?;
+        std::fs::write(
+            root.join(AGENTS),
+            format!("# Agents\n\nSee {TOOLTIP_DOC} for the tooltip standard.\n"),
+        )
+        .map_err(|e| e.to_string())?;
+        std::fs::write(root.join(TOOLTIP_DOC), FIXTURE_DOC).map_err(|e| e.to_string())?;
+        std::fs::write(root.join(CATALOG), FIXTURE_CATALOG).map_err(|e| e.to_string())?;
+        std::fs::write(root.join(SOURCE_DIR).join("fixture_ui.rs"), FIXTURE_UI_TIPS)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    fn fresh_tooltip_doc_fixture_dir() -> PathBuf {
+        std::env::temp_dir().join(format!("pcbcraft_tooltips_doc_{}", std::process::id()))
+    }
+
+    #[test]
+    fn tooltip_standard_doc_fixture_rejects_an_example_key_missing_from_catalog()
+    -> Result<(), String> {
+        let root = fresh_tooltip_doc_fixture_dir();
+        let _ = std::fs::remove_dir_all(&root);
+        write_tooltip_standard_doc_fixture(&root)?;
+        let doc_path = root.join(TOOLTIP_DOC);
+        let mut doc = std::fs::read_to_string(&doc_path).map_err(|e| e.to_string())?;
+        doc = doc.replace(
+            "**Save** (`menu.file.save.tip`,",
+            "**Save** (`menu.file.save.tip`, `fixture.missing.tip`,",
+        );
+        std::fs::write(&doc_path, doc).map_err(|e| e.to_string())?;
+        let err = check_tooltip_standard_doc(&root).unwrap_err();
+        assert!(
+            err.contains("fixture.missing.tip") && err.contains(&format!("missing from {CATALOG}")),
+            "unexpected error: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn tooltip_standard_doc_fixture_rejects_a_catalog_key_without_t_in_ui() -> Result<(), String> {
+        let root = fresh_tooltip_doc_fixture_dir();
+        let _ = std::fs::remove_dir_all(&root);
+        write_tooltip_standard_doc_fixture(&root)?;
+        let ui_path = root.join(SOURCE_DIR).join("fixture_ui.rs");
+        let ui = std::fs::read_to_string(&ui_path)
+            .map_err(|e| e.to_string())?
+            .replace(
+                r#"t!("menu.edit.undo.none")"#,
+                r#"t!("menu.edit.undo.tip")"#,
+            );
+        std::fs::write(&ui_path, ui).map_err(|e| e.to_string())?;
+        let err = check_tooltip_standard_doc(&root).unwrap_err();
+        assert!(
+            err.contains("menu.edit.undo.none") && err.contains("not used as t!(...)"),
+            "unexpected error: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
+    }
+
     #[test]
     fn tooltip_lint_scans_a_fixture_tree_and_strict_fails() -> Result<(), String> {
         let root =
