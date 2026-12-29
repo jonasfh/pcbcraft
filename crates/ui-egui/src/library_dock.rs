@@ -2150,6 +2150,8 @@ impl App {
         let mut b = b.clone();
         a.name.clear();
         b.name.clear();
+        a.model = None;
+        b.model = None;
         a == b
     }
 

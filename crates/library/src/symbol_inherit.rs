@@ -95,7 +95,8 @@ pub fn read_symbol_with_parents(
     let mut outermost = first.text()?.to_owned();
     let mut pieces: Vec<String> = Vec::new();
     let mut text = outermost.clone();
-    let mut name = resolve_symbol_name(&text, &symbol.name)?;
+    let leaf = resolve_symbol_name(&text, &symbol.name)?;
+    let mut name = leaf.clone();
     let mut depth = 0;
     while let Some(parent) = parent_of(&text, &name)? {
         depth += 1;
@@ -122,8 +123,9 @@ pub fn read_symbol_with_parents(
         .map_err(|e| invalid(format!("the symbol file could not be read: {e}")))?;
     let def = defs
         .iter()
-        .find(|d| d.name == name)
-        .or_else(|| defs.iter().find(|d| d.name == symbol.name))
+        .find(|d| d.name == symbol.name)
+        .or_else(|| defs.iter().find(|d| d.name == leaf))
+        .or_else(|| defs.iter().find(|d| d.name == name))
         .or_else(|| defs.iter().find(|_| defs.len() == 1))
         .ok_or_else(|| SourceError::NotFound(format!("{} {}", symbol.library, symbol.name)))?
         .clone();
