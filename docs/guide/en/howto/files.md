@@ -45,7 +45,13 @@ Choose {{ui:menu.file}}, then {{ui:library.project_library.export}}.
 6. Press {{ui:menu.file.compare.show_report}} to open {{ui:menu.file.compare.report_window}} and list every change.
 7. Press {{ui:menu.file.compare.stop}} to clear the highlights.
 
-<!-- guide-coverage: menu.file.compare.choose menu.file.compare.baseline_hint menu.file.compare.run.tip menu.file.compare.show_report.tip menu.file.compare.stop.tip menu.file.compare.baseline.tip menu.file.compare.report_empty -->
+What each button does:
+
+- {{ui:menu.file.compare.run}}: {{ui:menu.file.compare.run.tip}}
+- {{ui:menu.file.compare.show_report}}: {{ui:menu.file.compare.show_report.tip}}
+- {{ui:menu.file.compare.stop}}: {{ui:menu.file.compare.stop.tip}}
+
+Before the first comparison the report says: {{ui:menu.file.compare.report_empty}}
 
 Added parts show in green and changed parts in amber. Removed items appear only in the text report.
 

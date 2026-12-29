@@ -167,13 +167,7 @@ fn coverage_keys(catalog_keys: &BTreeSet<String>) -> Vec<String> {
 }
 
 fn page_mentions_key(body: &str, key: &str) -> bool {
-    if body.contains(&format!("{{{{ui:{key}}}}}")) {
-        return true;
-    }
-    body.split("<!-- guide-coverage:")
-        .nth(1)
-        .and_then(|tail| tail.split("-->").next())
-        .is_some_and(|keys| keys.split_whitespace().any(|k| k == key))
+    body.contains(&format!("{{{{ui:{key}}}}}"))
 }
 
 /// Count of menu, tool-strip and tab keys that no page mentions.

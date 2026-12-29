@@ -2815,17 +2815,24 @@ fn a_newcomer_sees_inspector_lengths_in_mils() -> Result<(), String> {
                 app.message
             )
         })?;
+    app.change_tab(Tab::Pcb);
     app.select(Some(track));
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    let width_note = t!(
-        "schematic.object_detail_rows.width_mm_chosen_for_this2",
-        width = pcbcraft_text::format_length_mm(width, "mil")
-    );
+    let formatted = pcbcraft_text::format_length_mm(width, "mil");
     assert!(
-        width_note.contains("mil"),
-        "the formatted width should name mils: {width_note}"
+        formatted.contains("mil"),
+        "the formatted width should name mils: {formatted}"
+    );
+    let width_note = object_detail_rows(&app.project, track)
+        .into_iter()
+        .find(|(name, _)| name == &t!("schematic.object_detail_rows.width"))
+        .map(|(_, value)| value)
+        .ok_or("the properties should have a width row")?;
+    assert!(
+        width_note.starts_with(&formatted),
+        "the width row should start with {formatted}: {width_note}"
     );
     assert!(
         paints_text_tall(&ctx, &mut app, &width_note)?,
