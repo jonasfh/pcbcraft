@@ -74,7 +74,7 @@ pub(crate) fn name_tree_row(
 /// - Prefer a visible label in the row when there is room.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/e2e/shell.rs` counts controls left without a name.
+/// - crates/ui-egui/src/e2e/shell.rs
 ///
 /// # Do not
 /// - Use on buttons; those use `name_control`.

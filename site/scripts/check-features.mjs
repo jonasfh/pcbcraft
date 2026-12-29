@@ -24,6 +24,17 @@ test('a_feature_that_names_another_tool_fails', () => {
   assert.throws(() => parseFeatures(bad, opts), /names another tool/);
 });
 
+test('guided_tours_summary_matches_spotlight_story_scope', () => {
+  const list = parseFeatures(yaml, opts);
+  const entry = list.find((e) => e.area === 'access' && e.name === 'Guided tours');
+  assert.ok(entry, 'Guided tours entry should exist');
+  assert.doesNotMatch(
+    entry.summary,
+    /each control in turn/i,
+    'one spotlight story does not prove every step highlights a control',
+  );
+});
+
 test('browser_status_cannot_claim_design_changes_without_a_browser_story', () => {
   const bad = `- area: assistant
   name: Assistant panel
