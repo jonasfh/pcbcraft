@@ -63,8 +63,8 @@ fn one_of_each_kind(app: &App) -> Vec<(String, Id, Point)> {
         .collect()
 }
 
-/// Every shape painted on the canvas, with its box on screen. Text counts its full line box.
-fn canvas_shapes(output: &egui::FullOutput, canvas: egui::Rect) -> Vec<(String, egui::Rect)> {
+/// Every shape the schematic paints, with its box on screen. Text counts its full line box.
+fn schematic_shapes(app: &App) -> Vec<(String, egui::Rect)> {
     fn flatten(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
         match shape {
             egui::Shape::Vec(inner) => inner.iter().for_each(|s| flatten(s, out)),
@@ -81,13 +81,15 @@ fn canvas_shapes(output: &egui::FullOutput, canvas: egui::Rect) -> Vec<(String, 
             }
         }
     }
+    let ctx = egui::Context::default();
+    crate::fonts::install(&ctx);
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        app.paint_schematic(ui.painter(), app.canvas_rect, app.schematic, &app.project);
+    });
+    output.textures_delta.clear();
     let mut out = Vec::new();
     for clipped in &output.shapes {
-        // The sheet's own painter is clipped to the canvas; panels and pop-ups are not.
-        let clip = clipped.clip_rect;
-        if clip.min.distance(canvas.min) < 2.0 && clip.max.distance(canvas.max) < 2.0 {
-            flatten(&clipped.shape, &mut out);
-        }
+        flatten(&clipped.shape, &mut out);
     }
     out
 }
@@ -95,12 +97,10 @@ fn canvas_shapes(output: &egui::FullOutput, canvas: egui::Rect) -> Vec<(String, 
 /// The outline of part `id` when selected, and the box of what it paints when not.
 ///
 /// The painted box owes nothing to the code that computes the outline: the part stands
-/// alone on an empty sheet, and its paint is every canvas shape that goes away with it.
-fn outline_and_paint(
-    ctx: &egui::Context,
-    app: &mut App,
-    id: Id,
-) -> Result<(egui::Rect, egui::Rect), String> {
+/// alone on a sheet, and its paint is every shape that goes away with it. The sheet is
+/// sized and centred on what it holds, so one long wire stays on it to keep its frame and
+/// grid in place when the part goes.
+fn outline_and_paint(app: &mut App, id: Id) -> Result<(egui::Rect, egui::Rect), String> {
     let whole = app.project.clone();
     let mut part = whole
         .component(id)
@@ -113,22 +113,26 @@ fn outline_and_paint(
     app.project = pcbcraft_doc::Project {
         nets: whole.nets.clone(),
         components: vec![part.clone()],
+        drawn_wires: vec![pcbcraft_doc::DrawnWire {
+            id: id + 1,
+            net: None,
+            points: vec![
+                part.position.offset(Point::new(-200.0, -200.0)),
+                part.position.offset(Point::new(200.0, 200.0)),
+            ],
+        }],
         ..Default::default()
     };
     app.schematic.zoom = 8.0;
     app.schematic.center = part.position;
     app.select(Some(id));
     canvas::LAST_OUTLINE.with(|cell| cell.set(None));
-    let away = || vec![egui::Event::PointerGone];
-    frame(ctx, app, away(), egui::Modifiers::NONE);
+    schematic_shapes(app);
     let outline = canvas::LAST_OUTLINE.with(|cell| cell.get());
     app.select(None);
-    frame(ctx, app, away(), egui::Modifiers::NONE);
-    let with = frame(ctx, app, away(), egui::Modifiers::NONE);
-    let with = canvas_shapes(&with, app.canvas_rect);
+    let with = schematic_shapes(app);
     app.project.components.clear();
-    let without = frame(ctx, app, away(), egui::Modifiers::NONE);
-    let without = canvas_shapes(&without, app.canvas_rect);
+    let without = schematic_shapes(app);
     app.project = whole;
     let painted = with
         .into_iter()
@@ -183,7 +187,7 @@ fn a_newcomer_selects_schematic_parts_and_outlines_cover_them() -> Result<(), St
                 "the {kind} outline has no handle on corner {corner:?}"
             );
         }
-        let (outline, painted) = outline_and_paint(&ctx, &mut app, id)?;
+        let (outline, painted) = outline_and_paint(&mut app, id)?;
         assert!(
             outline.contains_rect(painted),
             "the {kind} outline {outline:?} misses part of what is painted {painted:?}"
@@ -201,10 +205,8 @@ fn a_newcomer_selects_schematic_parts_and_outlines_cover_them() -> Result<(), St
 #[test]
 fn a_newcomer_moves_and_rotates_schematic_parts() -> Result<(), String> {
     let (ctx, mut app) = showcase()?;
-    let (_, id, at) = one_of_each_kind(&app)
-        .into_iter()
-        .next()
-        .ok_or("the showcase has schematic parts")?;
+    // A part of Main's own page: Main refuses to turn a part of another page.
+    let (id, at) = resizable_part(&app)?;
     let before = app
         .project
         .component(id)

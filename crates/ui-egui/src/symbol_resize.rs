@@ -245,9 +245,12 @@ mod tests {
     use super::super::*;
     use crate::fonts;
 
+    /// A context that can measure text: egui loads installed fonts on its first pass.
     fn test_ctx() -> egui::Context {
         let ctx = egui::Context::default();
         fonts::install(&ctx);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |_ui| {});
+        output.textures_delta.clear();
         ctx
     }
 
