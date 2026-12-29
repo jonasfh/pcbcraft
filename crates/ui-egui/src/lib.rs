@@ -154,7 +154,7 @@ use pcbcraft_doc::{Id, PanelSeparation, PinRef, Project, TEMPLATES};
 use pcbcraft_geom::Point;
 use pcbcraft_mcp::SharedSession;
 use pcbcraft_text::t;
-#[cfg(test)]
+#[cfg(any(test, feature = "shots"))]
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use targets::TapButton;

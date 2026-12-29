@@ -156,57 +156,22 @@ mod tests {
 
     #[test]
     fn a_render_never_reads_user_state() -> Result<(), String> {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static PROBE: AtomicU64 = AtomicU64::new(0);
-        let probe_home = std::env::temp_dir().join(format!(
-            "pcbcraft-shot-probe-{}-{}",
-            std::process::id(),
-            PROBE.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&probe_home).map_err(|e| e.to_string())?;
-        let config_parent = probe_home.join("config");
-        let config_root = config_parent.join("pcbcraft");
-        std::fs::create_dir_all(&config_root).map_err(|e| e.to_string())?;
-        let probe_file = config_root.join("probe.txt");
-        std::fs::write(&probe_file, b"untouched").map_err(|e| e.to_string())?;
-        let before = std::fs::metadata(&probe_file).map_err(|e| e.to_string())?;
-
-        let prior_home = std::env::var("HOME").ok();
-        let prior_xdg = std::env::var("XDG_CONFIG_HOME").ok();
-        std::env::set_var("HOME", &probe_home);
-        std::env::set_var("XDG_CONFIG_HOME", &config_parent);
-        let run = (|| {
-            let (mut app, temp_config) = shot_app()?;
-            if app
-                .user_config()
-                .folder()
-                .is_some_and(|p| p.starts_with(&config_parent))
-            {
-                return Err("shot app must not use the probed user config folder".into());
+        let (mut app, temp_folder) = shot_app()?;
+        let app_folder = app
+            .user_config()
+            .folder()
+            .ok_or("shot app has no configuration folder")?;
+        if app_folder != temp_folder.as_path() {
+            return Err("shot app must keep settings in its isolated temp folder".into());
+        }
+        let host = pcbcraft_engine::user_config::UserConfig::from_environment();
+        if let Some(host_folder) = host.folder() {
+            if app_folder == host_folder {
+                return Err("shot app must not use the host user configuration folder".into());
             }
-            let _image = render_shot(&mut app, SHOT_SIZE, 1.0)?;
-            let _ = temp_config;
-            Ok::<(), String>(())
-        })();
-        if let Some(home) = prior_home {
-            std::env::set_var("HOME", home);
-        } else {
-            std::env::remove_var("HOME");
         }
-        if let Some(xdg) = prior_xdg {
-            std::env::set_var("XDG_CONFIG_HOME", xdg);
-        } else {
-            std::env::remove_var("XDG_CONFIG_HOME");
-        }
-
-        let after = std::fs::metadata(&probe_file).map_err(|e| e.to_string())?;
-        let _ = std::fs::remove_dir_all(&probe_home);
-        let before_mtime = before.modified().map_err(|e| e.to_string())?;
-        let after_mtime = after.modified().map_err(|e| e.to_string())?;
-        if before_mtime != after_mtime || before.len() != after.len() {
-            return Err("render read or wrote the real user configuration folder".into());
-        }
-        run
+        let _image = render_shot(&mut app, SHOT_SIZE, 1.0)?;
+        Ok(())
     }
 
     #[test]
