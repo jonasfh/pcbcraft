@@ -204,7 +204,11 @@ fn a_newcomer_sees_no_developer_text_in_the_status_strip() -> Result<(), String>
         app.tab = tab;
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         if tab == Tab::Pcb {
-            tap_strip(&ctx, &mut app, "icon:tool-wire")?;
+            tap_strip(&ctx, &mut app, "icon:tool-route")?;
+            assert!(
+                matches!(app.tool, Tool::Route(_)),
+                "the Layout strip should arm the Route tool"
+            );
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         }
         let strings = status_strip_strings(&ctx, &mut app)?;
@@ -227,6 +231,13 @@ fn a_newcomer_sees_no_developer_text_in_the_status_strip() -> Result<(), String>
             "the status strip should not show {needle}"
         );
     }
+    app.tab = Tab::Pcb;
+    app.command_open = true;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        !paints_text(&ctx, &mut app, "Shift and arrows move ten steps")?,
+        "the command panel should not show the old keyboard-on-board help paragraph"
+    );
     Ok(())
 }
 
