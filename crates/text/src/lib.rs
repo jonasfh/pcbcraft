@@ -495,28 +495,35 @@ pub fn locale_may_omit_plural_key(tag: &str, key: &str, english: &[(String, Stri
 
 /// Problems with the plural keys of a language file, one line each: a base
 /// without `.other`, or a category the language does not use. Keys are the
-/// parsed `(key, value)` pairs.
+/// parsed `(key, value)` pairs. Only `{base}.other` families English defines
+/// are checked; dotted keys such as `assistant.run.one` are ignored.
 ///
 /// # Rules
 /// A translator adds exactly the categories the language needs.
 ///
 /// # Dependencies
-/// [`plural_categories`].
+/// - [`plural_categories`]
+/// - [`ENGLISH`] via [`parse_json`]
 ///
 /// # Do not
 /// Demand `.few` from every language.
 pub fn plural_problems(tag: &str, entries: &[(String, String)]) -> Vec<String> {
+    let english = parse_json(ENGLISH).0;
     let used = plural_categories(tag);
     let mut bases: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (key, _) in entries {
         if let Some((base, suffix)) = key.rsplit_once('.')
-            && Category::ALL.iter().any(|c| c.suffix() == suffix)
+            && Category::is_suffix(suffix)
         {
             bases.entry(base).or_default().push(suffix);
         }
     }
     let mut out = Vec::new();
     for (base, suffixes) in bases {
+        let other_key = format!("{base}.other");
+        if !english.iter().any(|(k, _)| k == &other_key) {
+            continue;
+        }
         if !suffixes.contains(&"other") {
             out.push(format!("{base}: no `.other` form"));
         }
