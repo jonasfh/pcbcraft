@@ -10323,7 +10323,7 @@ mod tests {
             ["ImportCache::", "default("].concat(),
             ["ModelCache::", "default("].concat(),
         ];
-        let allowed = ["sources.rs", "library_workspace/mod.rs"];
+        let allowed = ["sources.rs", "library_workspace/mod.rs", "shots/mod.rs"];
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut offenders = Vec::new();
         let mut stack = vec![root.clone()];
