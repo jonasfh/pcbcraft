@@ -22,8 +22,6 @@ pub(crate) enum AgentTest {
     Done(Result<String, String>),
 }
 
-type SharedTest = Arc<Mutex<AgentTest>>;
-
 pub(crate) struct AgentDialog {
     pub name: String,
     pub command: String,
