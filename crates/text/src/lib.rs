@@ -777,7 +777,12 @@ impl Catalog {
             "inch" => (value_mm / 25.4, "unit.inch", 3),
             _ => (value_mm, "unit.mm", 3),
         };
-        format!("{value:.places$} {}", self.get(key))
+        let body = if unit == "mm" {
+            trim_fraction_zeros(format!("{value:.3}"))
+        } else {
+            format!("{value:.places$}")
+        };
+        format!("{body} {}", self.get(key))
     }
 
     /// Keys asked for that the active language did not define, once each,
@@ -793,6 +798,19 @@ impl Catalog {
             list.push(key.to_string());
         }
     }
+}
+
+/// Drop trailing fractional zeros from a fixed three-decimal machine string.
+fn trim_fraction_zeros(mut text: String) -> String {
+    if let Some(dot) = text.find('.') {
+        while text.ends_with('0') && text.len() > dot + 1 {
+            text.pop();
+        }
+        if text.ends_with('.') {
+            text.pop();
+        }
+    }
+    text
 }
 
 thread_local! {
@@ -1555,10 +1573,21 @@ pub mod scan {
                 depth = 0;
                 continue;
             }
+            if trimmed.starts_with("#[cfg(test)] ") {
+                skip = true;
+                depth = 0;
+                let rest = trimmed["#[cfg(test)]".len()..].trim_start();
+                depth += rest.chars().filter(|c| *c == '{').count() as i32;
+                depth -= rest.chars().filter(|c| *c == '}').count() as i32;
+                if depth <= 0 && (trimmed.ends_with(';') || trimmed.ends_with('}')) {
+                    skip = false;
+                }
+                continue;
+            }
             if skip {
                 depth += line.chars().filter(|c| *c == '{').count() as i32;
                 depth -= line.chars().filter(|c| *c == '}').count() as i32;
-                if depth <= 0 && trimmed.ends_with(';') {
+                if depth <= 0 && (trimmed.ends_with(';') || trimmed.ends_with('}')) {
                     skip = false;
                 }
                 continue;
@@ -2040,6 +2069,17 @@ fn demo(ui: &u8) {
         let stripped = scan::without_cfg_test_items(sample);
         assert!(stripped.contains("Pick up where you left off"));
         assert!(!stripped.contains("mod early"));
+    }
+
+    #[test]
+    fn without_cfg_test_items_drops_an_inline_test_module() {
+        let sample = r#"
+ui.label("Save the board");
+#[cfg(test)] mod t { fn f() { ui.label("In a test"); } }
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("Save the board"));
+        assert!(!stripped.contains("In a test"));
     }
 
     #[test]
