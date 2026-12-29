@@ -35,12 +35,14 @@ mod impedance_fix;
 mod impedance_reading;
 mod impedance_target;
 mod mask_dam;
+mod mounting_hardware;
 mod net_pair_leg;
 mod pad_kinds;
 mod pair_properties;
 mod parallel_crosstalk;
 mod peripheral;
 mod return_path;
+mod same_net_gap;
 mod si_codes;
 mod silk;
 mod silk_line;
@@ -156,6 +158,7 @@ pub const CHECK_CODES: &[(&str, &str)] = &[
     ("stacked_microvia", "info"),
     ("min_track", "error"),
     ("min_space", "error"),
+    ("same_net_gap", "warning"),
     ("min_drill", "error"),
     ("annular_ring", "error"),
     ("copper_to_edge", "error"),
@@ -171,6 +174,9 @@ pub const CHECK_CODES: &[(&str, &str)] = &[
     ("hole_to_copper_via", "error"),
     ("hole_to_copper_pth", "error"),
     ("hole_to_copper_npth", "error"),
+    ("mounting_hole_screw_head", "warning"),
+    ("mounting_hole_washer", "warning"),
+    ("mounting_hole_standoff", "warning"),
     ("min_npth", "error"),
     ("copper_sliver", "error"),
     ("copper_to_vscore", "error"),
@@ -906,6 +912,13 @@ fn region_point_distance(outline: &[Point], holes: &[Vec<Point>], point: Point) 
         }
     }
     best
+}
+/// Distance from a point to the nearest copper edge on one item.
+pub(crate) fn point_to_copper(item: &Copper, point: Point) -> f64 {
+    match &item.outline {
+        Some(points) => region_point_distance(points, &item.cutouts, point) - item.outline_error,
+        None => point_segment(point, item.start, item.end) - item.contact_radius,
+    }
 }
 /// Distance from a copper region with knock-out holes to a shaped cut-out.
 ///
@@ -2707,10 +2720,12 @@ pub fn drc(project: &Project) -> Vec<Finding> {
     result.extend(silk_line::silk_line_findings(project));
     result.extend(pad_kinds::pad_kind_findings(project));
     result.extend(mask_dam::mask_dam_findings(project));
+    result.extend(same_net_gap::same_net_gap_findings(project));
     result.extend(drill::drill_findings(project));
     result.extend(drill::drill_spacing_findings(project));
     result.extend(hole_copper::hole_to_copper_findings(project));
     result.extend(hole_copper::npth_size_findings(project));
+    result.extend(mounting_hardware::mounting_hardware_findings(project));
     // Drawn machine layers sit beside the copper.
     // not run through a via or a pad, a mask figure must not cover an exposed
     // pad, and no figure may leave the board. Drawn silk and reference art are
@@ -5969,6 +5984,9 @@ mod tests {
             position: Point::new(14.0, 10.0),
             diameter: 2.0,
             end: Some(Point::new(20.0, 10.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         p.board.tracks.push(Track {
             id: 41,
@@ -6286,12 +6304,9 @@ mod tests {
                 end: Point::new(22.0, 20.0),
             },
         );
-        p.board.holes.push(pcbcraft_doc::Hole {
-            id: 25,
-            position: Point::new(20.0, 20.0),
-            diameter: 3.0,
-            end: None,
-        });
+        p.board
+            .holes
+            .push(pcbcraft_doc::Hole::round(25, Point::new(20.0, 20.0), 3.0));
         assert!(
             !codes(&p).contains(&"cut_hits_via"),
             "cutting through a mounting hole is normal"

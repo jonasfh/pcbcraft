@@ -119,6 +119,7 @@ mod schematic_selection_outline;
 mod schematic_symbols;
 mod schematic_wire_follow;
 mod schematic_wire_reconnect;
+mod secondary_toolbar;
 mod selection;
 mod settings;
 mod settings_freeze;
