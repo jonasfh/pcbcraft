@@ -153,7 +153,7 @@ impl App {
             self.dock.led_tvs.close();
             self.dock.polar_cap.close();
             self.dock.header.close();
-            self.dock.bipolar.open = None;
+            self.dock.bipolar.close();
             self.dock.inductor.start();
         }
     }
