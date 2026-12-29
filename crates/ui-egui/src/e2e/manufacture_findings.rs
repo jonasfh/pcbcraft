@@ -128,6 +128,10 @@ fn a_newcomer_sees_an_uncovered_net_in_the_bring_up_export_view() -> Result<(), 
     super::export::file_export(&ctx, &mut app, "More…")?;
     authoring::tests::tap(&ctx, &mut app, "Bring-up test plan")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "Nets without a probe pad")?,
+        "the bring-up export view heads its list of uncovered nets"
+    );
     let uncovered_line = "I2C_SDA has no probe pad";
     assert!(
         paints_text(&ctx, &mut app, uncovered_line)?,
