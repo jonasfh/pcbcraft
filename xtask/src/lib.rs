@@ -1564,17 +1564,25 @@ mod screenshot_args_tests {
     }
 
     #[test]
-    fn showcase_probe_screenshots_open_analyze_scope_and_the_power_page() {
-        let catalog = std::fs::read_to_string(
-            super::root()
-                .expect("repo root")
-                .join("docs/shots/catalog.toml"),
-        )
-        .expect("catalog");
+    fn legacy_view_stems_each_have_a_catalog_shot() -> Result<(), String> {
+        let catalog = std::fs::read_to_string(super::root()?.join("docs/shots/catalog.toml"))
+            .map_err(|e| e.to_string())?;
+        for (stem, _) in super::VIEWS {
+            let needle = format!("id = \"{stem}\"");
+            assert!(catalog.contains(&needle), "catalog missing shot id {stem}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn showcase_probe_screenshots_open_analyze_scope_and_the_power_page() -> Result<(), String> {
+        let catalog = std::fs::read_to_string(super::root()?.join("docs/shots/catalog.toml"))
+            .map_err(|e| e.to_string())?;
         assert!(catalog.contains("id = \"showcase-analyze\""));
         assert!(catalog.contains("analyze:scope"));
         assert!(catalog.contains("id = \"showcase-schematic-probes\""));
         assert!(catalog.contains("page:Power"));
+        Ok(())
     }
 }
 
