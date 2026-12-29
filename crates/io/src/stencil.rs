@@ -683,11 +683,11 @@ mod stencil_tests {
         // The LED sample is through-hole only; add one back SMD so cut export has a side to write.
         p.board.footprints.push(smd_footprint(
             15,
-            15,
+            16,
             Point::new(30.0, 20.0),
             Some(Layer::Back),
         ));
-        p.components.push(smd_component(15, "U4"));
+        p.components.push(smd_component(16, "U4"));
         crate::test_support::embed_pad_geometry(&mut p);
         p.validate()?;
         let files = stencil_files(&p, &StencilOptions::default())?;
