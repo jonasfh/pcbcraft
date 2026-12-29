@@ -26,6 +26,8 @@ const SPANISH_ES: &str = include_str!("../strings/es.txt");
 const GERMAN_DE: &str = include_str!("../strings/de.txt");
 /// The French catalog, shipped in every build.
 const FRENCH_FR: &str = include_str!("../strings/fr.txt");
+/// The Japanese catalog, shipped in every build.
+const JAPANESE_JA: &str = include_str!("../strings/ja.txt");
 #[cfg(feature = "fixture")]
 const FIXTURE_FR: &str = include_str!("../strings/fixture-fr.txt");
 #[cfg(feature = "fixture")]
@@ -195,6 +197,7 @@ pub struct Language {
 /// - `crates/text/strings/es.txt`
 /// - `crates/text/strings/de.txt`
 /// - `crates/text/strings/fr.txt`
+/// - `crates/text/strings/ja.txt`
 /// # Do not
 /// - Do not gate a real translation behind a feature; only the test
 ///   fixtures are optional.
@@ -215,6 +218,10 @@ pub fn shipped_languages() -> Vec<Language> {
         Language {
             tag: "fr".into(),
             name: language_name(FRENCH_FR),
+        },
+        Language {
+            tag: "ja".into(),
+            name: language_name(JAPANESE_JA),
         },
     ];
     list.extend(fixture_languages());
@@ -299,6 +306,7 @@ fn language_text(tag: &str) -> Option<&'static str> {
         "es" => Some(SPANISH_ES),
         "de" => Some(GERMAN_DE),
         "fr" => Some(FRENCH_FR),
+        "ja" => Some(JAPANESE_JA),
         #[cfg(feature = "fixture")]
         FIXTURE_FR_TAG => Some(FIXTURE_FR),
         #[cfg(feature = "fixture")]
@@ -961,7 +969,69 @@ mod tests {
     }
 
     #[test]
-    fn place_by_rule_and_mixed_line_keys_ship_in_de_es_and_fr() {
+    fn loading_japanese_swaps_menu_labels_and_keeps_placeholders() {
+        let english = Catalog::english();
+        let japanese = Catalog::english().with_language("ja", JAPANESE_JA);
+        assert_eq!(english.get("menu.file"), "File");
+        assert_ne!(japanese.get("menu.file"), english.get("menu.file"));
+        assert_eq!(japanese.get("language.name"), "日本語");
+        assert_eq!(match_locale("ja_JP.UTF-8"), "ja");
+        for (key, value) in parse(JAPANESE_JA).0 {
+            let base = english.get(&key);
+            assert_eq!(
+                placeholders(&base),
+                placeholders(&value),
+                "ja.txt keeps the placeholders of {key}"
+            );
+        }
+        assert!(
+            japanese.missing_keys().is_empty(),
+            "ja.txt defines every key, so nothing falls back"
+        );
+        assert_eq!(
+            japanese.plural("cmp.count", 1),
+            japanese.plural("cmp.count", 7)
+        );
+    }
+
+    #[test]
+    fn japanese_plural_keys_use_only_other() {
+        let entries = parse(JAPANESE_JA).0;
+        assert!(plural_problems("ja", &entries).is_empty());
+        assert!(entries.iter().any(|(k, _)| k == "cmp.count.other"));
+        assert!(!entries.iter().any(|(k, _)| k == "cmp.count.one"));
+    }
+
+    #[test]
+    fn the_japanese_file_defines_exactly_the_english_keys_and_every_placeholder() {
+        let english = parse_json(ENGLISH).0;
+        let ja = parse(JAPANESE_JA).0;
+        let ja_keys: BTreeSet<_> = ja.iter().map(|(k, _)| k.as_str()).collect();
+        for (key, value) in &english {
+            if let Some((_, suffix)) = key.rsplit_once('.')
+                && Category::ALL.iter().any(|c| c.suffix() == suffix)
+                && !plural_categories("ja").iter().any(|c| c.suffix() == suffix)
+            {
+                continue;
+            }
+            assert!(ja_keys.contains(key.as_str()), "ja.txt lacks {key}");
+            let ja_value = ja.iter().find(|(k, _)| k == key).map(|(_, v)| v).unwrap();
+            assert_eq!(
+                placeholders(value),
+                placeholders(ja_value),
+                "ja placeholder mismatch on {key}"
+            );
+        }
+        for (key, _) in &ja {
+            assert!(
+                english.iter().any(|(k, _)| k == key),
+                "ja.txt has extra key {key}"
+            );
+        }
+    }
+
+    #[test]
+    fn place_by_rule_and_mixed_line_keys_ship_in_de_es_fr_and_ja() {
         let keys = [
             "board.inspector.place_by_rule",
             "board.inspector.place_by_rule.tip",
@@ -971,7 +1041,12 @@ mod tests {
             "library.collection_browser.choose_an_entry_to_preview.tip",
         ];
         let english = Catalog::english();
-        for (tag, body) in [("de", GERMAN_DE), ("es", SPANISH_ES), ("fr", FRENCH_FR)] {
+        for (tag, body) in [
+            ("de", GERMAN_DE),
+            ("es", SPANISH_ES),
+            ("fr", FRENCH_FR),
+            ("ja", JAPANESE_JA),
+        ] {
             let locale = Catalog::english().with_language(tag, body);
             for key in keys {
                 locale.get(key);

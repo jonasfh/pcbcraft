@@ -187,6 +187,15 @@ fn i18n_pseudo_locale_fits_every_screen_at_1280_and_320() -> Result<(), String> 
 fn i18n_every_character_of_every_locale_has_a_glyph() -> Result<(), String> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../text/strings");
     let (ctx, mut app) = practice();
+    crate::fonts::install(&ctx);
+    for file in ["NotoSansJP-Regular.otf", "NotoSansSC-Regular.otf"] {
+        let path = format!("{}/assets/fonts/{file}", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        if !bytes.is_empty() {
+            crate::fonts::add_fallback(&ctx, crate::fonts::font_stem(file), bytes);
+        }
+    }
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let font = crate::fonts::Role::Body.font();
     let mut missing = Vec::new();

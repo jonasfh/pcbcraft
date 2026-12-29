@@ -665,6 +665,34 @@ mod tests {
     }
 
     #[test]
+    fn every_character_in_the_japanese_catalog_has_a_glyph_in_the_jp_font() {
+        const JA: &str = include_str!("../../text/strings/ja.txt");
+        let bytes = jp_font_bytes();
+        assert!(
+            !bytes.is_empty(),
+            "{JP_FONT} must exist with its license file beside it"
+        );
+        let parsed = skrifa::FontRef::new(&bytes);
+        assert!(
+            parsed.is_ok(),
+            "the font file did not parse: {:?}",
+            parsed.as_ref().err()
+        );
+        if let Ok(font) = &parsed {
+            use skrifa::MetadataProvider;
+            let cmap = font.charmap();
+            for (_, value) in pcbcraft_text::parse(JA).0 {
+                for ch in value.chars().filter(|c| !c.is_control()) {
+                    assert!(
+                        cmap.map(ch as u32).is_some(),
+                        "NotoSansJP-Regular.otf has no glyph for {ch}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn every_character_in_a_ja_test_string_has_a_glyph_in_the_loaded_font() {
         let bytes = jp_font_bytes();
         assert!(

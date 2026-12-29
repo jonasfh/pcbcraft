@@ -39,11 +39,31 @@ const SUFFIXES: [&str; 8] = [
 
 /// Keys English defines that `locale` lacks.
 pub fn missing_keys(english: &[(String, String)], locale: &[(String, String)]) -> Vec<String> {
+    missing_keys_for_tag("en", english, locale)
+}
+
+/// Like [`missing_keys`], but plural suffix keys English defines are optional when
+/// the language does not use that category (Japanese and Chinese use `.other` only).
+pub fn missing_keys_for_tag(
+    tag: &str,
+    english: &[(String, String)],
+    locale: &[(String, String)],
+) -> Vec<String> {
+    use pcbcraft_text::{Category, plural_categories};
+    let used: BTreeSet<&str> = plural_categories(tag).iter().map(|c| c.suffix()).collect();
     let have: BTreeSet<&str> = locale.iter().map(|(k, _)| k.as_str()).collect();
     english
         .iter()
         .map(|(k, _)| k.as_str())
-        .filter(|k| !have.contains(k))
+        .filter(|k| {
+            if let Some((_, suffix)) = k.rsplit_once('.')
+                && Category::ALL.iter().any(|c| c.suffix() == suffix)
+                && !used.contains(suffix)
+            {
+                return false;
+            }
+            !have.contains(k)
+        })
         .map(str::to_owned)
         .collect()
 }
@@ -322,7 +342,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
         let text = std::fs::read_to_string(strings.join(format!("{tag}.txt")))
             .map_err(|e| e.to_string())?;
         let locale = parse(&text).0;
-        let missing = missing_keys(&english, &locale).len();
+        let missing = missing_keys_for_tag(tag, &english, &locale).len();
         now.insert(("missing".into(), tag.into()), missing);
         for key in placeholder_mismatches(&english, &locale) {
             problems.push(format!("{tag}: `{key}` has different placeholders than en"));
@@ -402,6 +422,14 @@ mod tests {
         let en = entries("a = A\nb = B\nc = C");
         let de = entries("a = x\nc = z");
         assert_eq!(missing_keys(&en, &de), vec!["b".to_owned()]);
+    }
+
+    #[test]
+    fn japanese_may_omit_the_one_plural_form() {
+        let en = entries("n.one = one {n}\nn.other = {n} items\nplain = text\n");
+        let ja = entries("n.other = {n} 個\nplain = 文\n");
+        assert_eq!(missing_keys_for_tag("ja", &en, &ja), vec![]);
+        assert_eq!(missing_keys(&en, &ja), vec!["n.one".to_owned()]);
     }
 
     #[test]
