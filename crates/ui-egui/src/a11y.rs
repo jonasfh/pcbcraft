@@ -89,6 +89,7 @@ pub(crate) fn name_combo(response: &Response, name: &str) {
 /// # Rules
 /// - The name is short and says what the field holds, not its value.
 /// - Does nothing while no screen reader is attached.
+/// - English names come from the text catalog through `t!(...)`.
 ///
 /// # Dependencies
 /// - `crates/text/strings/en.json` holds the English screen reader names passed through the `t!` macro.

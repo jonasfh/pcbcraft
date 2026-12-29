@@ -90,6 +90,7 @@ mod pin_map;
 mod plot_viewer_layout;
 mod plugins_panel;
 mod pnp_machine;
+mod polar_cap_cards;
 mod pours;
 mod preferences;
 mod probes;

@@ -90,11 +90,17 @@ fn load_plot_folder(
 fn a_newcomer_keeps_load_and_clear_on_one_row_at_a_wide_window() -> Result<(), String> {
     let (ctx, mut app) = fresh_plot_tab();
     let out = settled_at(&ctx, &mut app, WIDE);
+    let folder_y =
+        text_top(&out, "Plot folder").ok_or("Plot folder should be visible on the plot viewer")?;
     let load_y = text_top(&out, "Load").ok_or("Load should be visible on the plot viewer")?;
     let clear_y = text_top(&out, "Clear").ok_or("Clear should be visible on the plot viewer")?;
     assert!(
-        (load_y - clear_y).abs() < 4.0,
-        "Load and Clear should share one row: Load at {load_y}, Clear at {clear_y}"
+        (load_y - folder_y).abs() < 4.0,
+        "Load should sit on the same row as Plot folder: folder at {folder_y}, Load at {load_y}"
+    );
+    assert!(
+        (clear_y - folder_y).abs() < 4.0,
+        "Clear should sit on the same row as Plot folder: folder at {folder_y}, Clear at {clear_y}"
     );
     Ok(())
 }
@@ -145,6 +151,18 @@ fn a_newcomer_fits_a_loaded_plot_viewer_at_three_hundred_twenty_points() -> Resu
     assert!(
         spills.is_empty(),
         "the loaded plot viewer should not spill past 320 points: {spills:?}"
+    );
+    assert!(
+        scrolled_to_at_size(&ctx, &mut app, "Layers", 400.0, REFLOW)?,
+        "the layer list heading should be visible at 320 points"
+    );
+    assert!(
+        scrolled_to_at_size(&ctx, &mut app, "Apertures", 400.0, REFLOW)?,
+        "the apertures heading should be visible at 320 points"
+    );
+    assert!(
+        scrolled_to_at_size(&ctx, &mut app, "Drill tools", 400.0, REFLOW)?,
+        "the drill tools heading should be visible at 320 points"
     );
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
