@@ -4104,7 +4104,10 @@ fn render_kind(
             }
             out.push(("board.step".into(), export.text.into_bytes()));
         }
-        "pdf" => out.push(("board.pdf".into(), pcbcraft_io::fab_drawing_pdf(p)?)),
+        "pdf" => out.push((
+            "board.pdf".into(),
+            pcbcraft_io::pdf_document(p, "pcb").map_err(Error::Invalid)?,
+        )),
         "svg" => out.push(("board.svg".into(), pcbcraft_io::svg(p, "pcb")?.into_bytes())),
         "ipc2581" => out.push((
             "board.xml".into(),
@@ -43392,6 +43395,18 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn pdf_output_job_writes_pcb_board_pdf_not_fabrication_drawing() -> Result<(), Error> {
+        let s = Session::sample()?;
+        let expected = pcbcraft_io::pdf_document(&s.project, "pcb").map_err(Error::Invalid)?;
+        let mut skipped = Vec::new();
+        let files = super::render_kind(&s.project, "pdf", None, None, &mut skipped, None)?;
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].0, "board.pdf");
+        assert_eq!(files[0].1, expected);
+        Ok(())
+    }
+
     fn project_where_fab_drawing_pdf_refuses(session: &mut Session) -> Result<(), Error> {
         let project = &mut session.project;
         project.board.layer_records.clear();
@@ -43480,7 +43495,7 @@ mod tests {
         project_where_fab_drawing_pdf_refuses(&mut s)?;
         s.execute(
             "output_job.add",
-            json!({"name":"look","kinds":["pdf","svg","raster"]}),
+            json!({"name":"look","kinds":["fab_drawing","svg","raster"]}),
             None,
         )?;
         let mut project = s.project.clone();
@@ -43514,8 +43529,8 @@ mod tests {
         assert!(
             failed
                 .iter()
-                .any(|entry| entry.get("kind") == Some(&json!("pdf"))),
-            "pdf should fail when the fabrication drawing does not fit"
+                .any(|entry| entry.get("kind") == Some(&json!("fab_drawing"))),
+            "fab_drawing should fail when the fabrication drawing does not fit"
         );
         assert!(
             failed.iter().any(|entry| {
@@ -43545,7 +43560,7 @@ mod tests {
         project_where_fab_drawing_pdf_refuses(&mut s)?;
         s.execute(
             "output_job.add",
-            json!({"name":"look","kinds":["pdf","placement"]}),
+            json!({"name":"look","kinds":["fab_drawing","placement"]}),
             None,
         )?;
         s.execute(
@@ -43585,12 +43600,12 @@ mod tests {
         assert_eq!(
             failed.len(),
             2,
-            "pdf and the linked placement record should both fail"
+            "fab_drawing and the linked placement record should both fail"
         );
         assert!(
             failed
                 .iter()
-                .any(|entry| entry.get("kind") == Some(&json!("pdf"))),
+                .any(|entry| entry.get("kind") == Some(&json!("fab_drawing"))),
             "each failure should name its kind"
         );
         assert!(
@@ -43601,7 +43616,8 @@ mod tests {
             "artifact export failures should name the record and kind"
         );
         assert!(
-            !directory.join("board.pdf").exists() && !directory.join("parts/place.txt").exists(),
+            !directory.join("fabrication-drawing.pdf").exists()
+                && !directory.join("parts/place.txt").exists(),
             "nothing should be written when every kind fails"
         );
         Ok(())
