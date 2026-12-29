@@ -89,7 +89,7 @@ fn each_footprint_width_matches_only_its_listing() -> Result<(), String> {
         compare_listing_package_keys(&narrow_listing.key, &wide_fp.key),
         ListingPackageKeyCompare::Different
     );
-    let mut p = LandPatternParams {
+    let p = LandPatternParams {
         name: "SOIC-8_3.9x4.9mm_P1.27mm".into(),
         description: String::new(),
         keywords: String::new(),
