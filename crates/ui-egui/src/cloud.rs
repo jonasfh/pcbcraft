@@ -145,6 +145,9 @@ impl App {
     /// The open design was replaced by one from elsewhere. A new uid leaves the
     /// old cloud entry behind, so Save can never write this design over it.
     pub(crate) fn cloud_document_replaced(&mut self) {
+        let old = self.design_uid;
+        self.cloud.origins.remove(&old);
+        self.cloud_sent.remove(&old);
         self.design_uid = self.design_uid.saturating_add(1).max(1);
     }
 
@@ -398,6 +401,40 @@ mod tests {
         };
         assert_eq!(service_url_from(read), Some("a".to_owned()));
         assert_eq!(service_url_from(|_| Some("  ".to_owned())), None);
+    }
+
+    #[test]
+    fn replacing_the_open_document_does_not_grow_cloud_origins() -> Result<(), String> {
+        use craft_cloud::{Entry, EntryKind};
+        use craft_ui::cloud::Origin;
+
+        let (mut app, _) = wired();
+        let file = Entry {
+            id: "mine/a.pcbcraft".into(),
+            room: "room:mine/a.pcbcraft".into(),
+            name: "a.pcbcraft".into(),
+            path: "/mine/a.pcbcraft".into(),
+            kind: EntryKind::File,
+            size: None,
+            modified: None,
+            mime: None,
+            etag: None,
+            writable: true,
+            shared_by: None,
+        };
+        app.cloud
+            .origins
+            .insert(app.design_uid, Origin { entry: file });
+        for _ in 0..10 {
+            app.cloud_document_replaced();
+        }
+        if app.cloud.origins.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "replacing the document should drop stale cloud origins, still have {}",
+            app.cloud.origins.len()
+        ))
     }
 
     #[test]
