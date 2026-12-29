@@ -1,5 +1,6 @@
 //! Helpers that connect placed components to three-layer library records.
 use pcbcraft_doc::{Component, PlacedPartLink, Project};
+use pcbcraft_library::listing::Lifecycle;
 use pcbcraft_library::records::{
     self, AttachRecords, AttachSourceListing, OrderablePartRecord, pin_to_pad_from_pin_numbers,
 };
@@ -115,11 +116,34 @@ pub fn attach_source_records(
     Ok(attach)
 }
 
+/// Make a placed part carry the facts of one orderable record.
+///
+/// # Rules
+/// - The typed sourcing record and the free-form fields both follow the record, because
+///   exports and screening prefer the typed value.
+/// - Facts of the previous part that the record does not hold are cleared.
 pub fn apply_orderable_fields(
     component: &mut Component,
     orderable: &OrderablePartRecord,
 ) -> Result<(), String> {
     clear_orderable_fields(component)?;
+    let sourcing = &mut component.sourcing;
+    sourcing.manufacturer = orderable.manufacturer.trim().to_owned();
+    sourcing.mpn = orderable.mpn.trim().to_owned();
+    let datasheet = orderable.datasheet_url.trim();
+    if !datasheet.is_empty() {
+        sourcing.datasheet_url = Some(datasheet.to_owned());
+    }
+    if orderable.lifecycle != Lifecycle::Unknown {
+        sourcing.lifecycle = Some(orderable.lifecycle);
+    }
+    for sku in &orderable.supplier_skus {
+        // The typed record needs a supplier name; a number without one stays a field.
+        if !sku.distributor.trim().is_empty() && !sku.sku.trim().is_empty() {
+            sourcing.set_supplier(&sku.distributor, Some(&sku.sku), None)?;
+        }
+    }
+    sourcing.validate()?;
     set_field(
         component,
         "Manufacturer",
@@ -140,7 +164,21 @@ pub fn apply_orderable_fields(
     Ok(())
 }
 
+/// Remove the facts of the ordered part from a placed part, typed and free-form.
+///
+/// # Rules
+/// - Clears maker, part number, datasheet link, suppliers, lifecycle, stock and snapshot times.
+/// - Keeps the description and the ratings, which can describe a generic part too.
 pub fn clear_orderable_fields(component: &mut Component) -> Result<(), String> {
+    let sourcing = &mut component.sourcing;
+    sourcing.manufacturer.clear();
+    sourcing.mpn.clear();
+    sourcing.datasheet_url = None;
+    sourcing.suppliers.clear();
+    sourcing.lifecycle = None;
+    sourcing.stock = None;
+    sourcing.retrieved_at = None;
+    sourcing.checked_at = None;
     for key in ["Manufacturer", "MPN", "Datasheet"] {
         clear_field(component, key)?;
     }

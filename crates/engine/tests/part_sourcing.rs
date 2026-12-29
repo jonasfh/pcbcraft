@@ -330,6 +330,80 @@ fn attach_source_appears_in_ungrouped_parts_table_csv() -> Result<(), Error> {
 }
 
 #[test]
+fn exports_follow_make_orderable_and_make_generic_after_an_attach() -> Result<(), Error> {
+    let (mut s, id) = session_with_part()?;
+    // Attaching part B first leaves its orderable record in the project library.
+    s.execute(
+        "part.attach_source",
+        json!({"id":id,"manufacturer":"Beta Parts","mpn":"B-200","datasheet":"https://example.test/b.pdf",
+               "distributor":"Depot","sku":"DEP-B","lifecycle":"Obsolete"}),
+        None,
+    )?;
+    let orderable_id = s
+        .project
+        .library
+        .orderable_parts
+        .iter()
+        .find(|o| o.mpn == "B-200")
+        .map(|o| o.id.clone())
+        .ok_or_else(missing)?;
+    s.execute(
+        "part.attach_source",
+        json!({"id":id,"manufacturer":"Alpha Parts","mpn":"A-100","datasheet":"https://example.test/a.pdf",
+               "distributor":"Mouser","sku":"MOU-A","lifecycle":"Active","stock":4200,
+               "retrieved_at":1_790_000_000u64,"checked_at":1_790_000_600u64}),
+        None,
+    )?;
+    let attached = sourcing_of(&s, id)?;
+    let export = |s: &Session| {
+        let columns = [
+            "Manufacturer",
+            "MPN",
+            "Datasheet",
+            "Suppliers",
+            "Lifecycle",
+            "Stock",
+        ]
+        .map(String::from);
+        pcbcraft_io::parts_table_csv(&s.project, &columns, None, false).map_err(Error::Invalid)
+    };
+    let of_a = ["Alpha Parts", "A-100", "a.pdf", "MOU-A", "active", "4200"];
+    let of_b = ["Beta Parts", "B-200", "b.pdf", "Depot: DEP-B", "obsolete"];
+    let csv = export(&s)?;
+    for text in of_a {
+        assert!(csv.contains(text), "{text} is exported after attach: {csv}");
+    }
+
+    s.execute(
+        "part.make_orderable",
+        json!({"id":id,"orderable_id":orderable_id}),
+        None,
+    )?;
+    let csv = export(&s)?;
+    for text in of_b {
+        assert!(csv.contains(text), "{text} is exported for part B: {csv}");
+    }
+    for text in of_a {
+        assert!(!csv.contains(text), "{text} of part A is gone: {csv}");
+    }
+    s.undo()?;
+    assert_eq!(
+        sourcing_of(&s, id)?,
+        attached,
+        "one undo brings part A back"
+    );
+    s.redo()?;
+
+    s.execute("part.make_generic", json!({"id":id}), None)?;
+    let csv = export(&s)?;
+    for text in of_a.into_iter().chain(of_b) {
+        assert!(!csv.contains(text), "{text} is gone when generic: {csv}");
+    }
+    assert!(sourcing_of(&s, id)?.is_empty());
+    Ok(())
+}
+
+#[test]
 fn attach_source_expands_bound_board_text_tokens() -> Result<(), Error> {
     let (mut s, id) = session_with_part()?;
     s.execute(

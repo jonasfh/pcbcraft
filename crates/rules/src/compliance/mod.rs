@@ -118,21 +118,21 @@ pub fn compliance_check(project: &Project) -> Vec<ComplianceFinding> {
     out
 }
 
-/// Manufacturer for screening and entity lists: typed `manufacturer()` first, then `Mfg` and `MFR` fields.
+/// Manufacturer for screening and entity lists: typed `manufacturer()` first, then the
+/// [`FIELD_MANUFACTURER`] fields in order, ignoring case.
 pub(crate) fn component_manufacturer(component: &Component) -> Option<&str> {
     let name = component.manufacturer().trim();
     if !name.is_empty() {
         return Some(name);
     }
-    for key in ["Mfg", "MFR"] {
-        if let Some(v) = component.field(key) {
-            let t = v.trim();
-            if !t.is_empty() {
-                return Some(t);
-            }
-        }
-    }
-    None
+    FIELD_MANUFACTURER.iter().find_map(|key| {
+        component
+            .fields
+            .iter()
+            .filter(|f| f.key.eq_ignore_ascii_case(key))
+            .map(|f| f.value.trim())
+            .find(|v| !v.is_empty())
+    })
 }
 
 pub(crate) fn is_unknown(d: &Declaration) -> bool {

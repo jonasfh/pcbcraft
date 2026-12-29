@@ -210,6 +210,37 @@ fn typed_sourcing_without_free_form_fields_reaches_ipc2581() -> Result<(), Strin
 }
 
 #[test]
+fn a_supplier_held_as_typed_value_and_field_is_listed_once() -> Result<(), String> {
+    let mut p = placed_board()?;
+    p.adopt_free_form_sourcing();
+    let c = p
+        .components
+        .iter_mut()
+        .find(|c| c.reference == "R1")
+        .ok_or("R1 missing")?;
+    assert_eq!(c.sourcing.supplier_number("Shop"), Some("123-ABC"));
+    assert_eq!(c.field("Shop PN"), Some("123-ABC"));
+    for (key, value) in [("SHOP SKU", "123-ABC"), ("Depot PN", "D-77")] {
+        c.fields.push(ComponentField {
+            key: key.into(),
+            value: value.into(),
+        });
+    }
+    let text = ipc2581_text(&p)?;
+    assert_eq!(
+        text.matches("<AvlMpn name=\"123-ABC\"").count(),
+        1,
+        "a supplier in both places is written once: {text}"
+    );
+    assert_eq!(
+        text.matches("<AvlMpn name=\"D-77\"").count(),
+        1,
+        "a supplier held only as a field is still written: {text}"
+    );
+    Ok(())
+}
+
+#[test]
 fn the_output_with_assembly_data_validates_against_the_schema() -> Result<(), String> {
     let p = placed_board()?;
     let text = ipc2581_text(&p)?;

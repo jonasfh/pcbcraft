@@ -434,7 +434,10 @@ fn supplier_part_numbers(c: &Component) -> Vec<(String, String)> {
         if value.is_empty() {
             continue;
         }
-        if let Some(name) = supplier_field_name(key) {
+        // Loading a project copies these fields into the typed suppliers and keeps the originals.
+        if let Some(name) = supplier_field_name(key)
+            && c.sourcing.supplier_number(&name).is_none()
+        {
             out.push((name, value.to_string()));
         }
     }
