@@ -19,17 +19,27 @@ use crate::a11y::audit;
 use crate::theme::{self, FOCUS_STROKE, Tokens};
 use crate::ui_kit::button::{self, Kind, Look, Size, State};
 use crate::ui_kit::chip::{self, BADGE_HEIGHT, BadgeKind, CHIP_HEIGHT};
-use crate::ui_kit::focus;
 use crate::ui_kit::gallery::{self, GalleryState, Page};
 use crate::ui_kit::icons;
 use crate::ui_kit::testing::{context, frame};
 use egui::{Color32, Event, Rect, Vec2};
+use std::cell::Cell;
 
 fn texts(out: &egui::FullOutput) -> Vec<String> {
     out.shapes
         .iter()
         .filter_map(|s| match &s.shape {
             egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn rect_fills(out: &egui::FullOutput) -> Vec<Color32> {
+    out.shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Rect(r) if r.fill != Color32::TRANSPARENT => Some(r.fill),
             _ => None,
         })
         .collect()
@@ -47,6 +57,36 @@ fn opaque_fills(out: &egui::FullOutput) -> Vec<Color32> {
         .collect()
 }
 
+fn stroke_colors(out: &egui::FullOutput) -> Vec<Color32> {
+    out.shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Rect(r) if r.stroke.width > 0.0 => Some(r.stroke.color),
+            _ => None,
+        })
+        .collect()
+}
+
+fn painted_color(out: &egui::FullOutput, want: Color32) -> bool {
+    out.shapes.iter().any(|s| match &s.shape {
+        egui::Shape::Rect(r) => r.fill == want || r.stroke.color == want,
+        egui::Shape::Text(t) => t.color() == want,
+        _ => false,
+    })
+}
+
+fn accesskit_labels(out: &egui::FullOutput) -> Vec<String> {
+    let Some(update) = &out.platform_output.accesskit_update else {
+        return Vec::new();
+    };
+    update
+        .nodes
+        .iter()
+        .filter_map(|(_, node)| node.label().map(|s| s.trim().to_owned()))
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
 fn has_focus_stroke(out: &egui::FullOutput, ink: Color32) -> bool {
     out.shapes.iter().any(|s| {
         let egui::Shape::Rect(r) = &s.shape else {
@@ -56,8 +96,8 @@ fn has_focus_stroke(out: &egui::FullOutput, ink: Color32) -> bool {
     })
 }
 
-fn paint_look(state: State, kind: Kind) -> egui::FullOutput {
-    let ctx = context(true);
+fn paint_look(dark: bool, state: State, kind: Kind) -> egui::FullOutput {
+    let ctx = context(dark);
     frame(&ctx, vec![], |ui| {
         let look = Look {
             kind,
@@ -118,11 +158,11 @@ fn a_newcomer_sees_every_button_state_in_the_kit_gallery() -> Result<(), String>
         out.textures_delta.clear();
         let joined = texts(&out).join("\n");
         for needle in [
-            "Rest",
-            "Hover",
-            "Active",
-            "Disabled",
-            "Focus",
+            "REST",
+            "HOVER",
+            "ACTIVE",
+            "DISABLED",
+            "FOCUS",
             "Primary",
             "Secondary",
             "Ghost",
@@ -143,71 +183,125 @@ fn a_newcomer_sees_every_button_state_in_the_kit_gallery() -> Result<(), String>
 
 #[test]
 fn ui_kit_primary_button_states() -> Result<(), String> {
-    let t = Tokens::DARK;
-    let rest = paint_look(State::Rest, Kind::Primary);
-    let hover = paint_look(State::Hover, Kind::Primary);
-    assert!(
-        opaque_fills(&rest).contains(&t.copper),
-        "primary rest should use copper"
-    );
-    assert!(
-        opaque_fills(&hover).contains(&button::brighten(t.copper)),
-        "primary hover should brighten copper"
-    );
-    let disabled = paint_look(State::Disabled, Kind::Primary);
-    assert!(
-        opaque_fills(&disabled).iter().all(|c| c.a() < 200),
-        "primary disabled should fade"
-    );
-    let focus = paint_look(State::Focus, Kind::Primary);
-    assert!(
-        has_focus_stroke(&focus, t.text),
-        "primary focus should draw the focus ring"
-    );
+    for dark in [true, false] {
+        let t = Tokens::for_dark(dark);
+        let rest = paint_look(dark, State::Rest, Kind::Primary);
+        let hover = paint_look(dark, State::Hover, Kind::Primary);
+        let active = paint_look(dark, State::Active, Kind::Primary);
+        assert!(
+            opaque_fills(&rest).contains(&t.copper),
+            "primary rest should use copper (dark={dark})"
+        );
+        assert!(
+            opaque_fills(&hover).contains(&button::brighten(t.copper)),
+            "primary hover should brighten copper (dark={dark})"
+        );
+        assert!(
+            opaque_fills(&active).contains(&button::darken(t.copper)),
+            "primary active should darken copper (dark={dark})"
+        );
+        let disabled = paint_look(dark, State::Disabled, Kind::Primary);
+        assert!(
+            opaque_fills(&disabled).iter().all(|c| c.a() < 200),
+            "primary disabled should fade (dark={dark})"
+        );
+        let focus = paint_look(dark, State::Focus, Kind::Primary);
+        assert!(
+            has_focus_stroke(&focus, t.text),
+            "primary focus should draw the focus ring (dark={dark})"
+        );
+    }
     Ok(())
 }
 
 #[test]
 fn ui_kit_secondary_button_states() -> Result<(), String> {
-    let t = Tokens::DARK;
-    let rest = paint_look(State::Rest, Kind::Secondary);
-    assert!(
-        opaque_fills(&rest).contains(&t.raised),
-        "secondary rest should use raised fill"
-    );
-    let active = paint_look(State::Active, Kind::Secondary);
-    assert!(
-        opaque_fills(&active)
-            .iter()
-            .any(|c| *c == t.copper || *c == t.raised),
-        "secondary active should show pressed colours"
-    );
+    for dark in [true, false] {
+        let t = Tokens::for_dark(dark);
+        let rest = paint_look(dark, State::Rest, Kind::Secondary);
+        assert!(
+            opaque_fills(&rest).contains(&t.raised),
+            "secondary rest should use raised fill (dark={dark})"
+        );
+        let active = paint_look(dark, State::Active, Kind::Secondary);
+        assert!(
+            opaque_fills(&active).contains(&t.raised),
+            "secondary active should keep raised fill (dark={dark})"
+        );
+        assert!(
+            stroke_colors(&active).contains(&t.copper),
+            "secondary active should use a copper border (dark={dark})"
+        );
+        assert!(
+            !stroke_colors(&rest).contains(&t.copper),
+            "secondary rest should not use a copper border (dark={dark})"
+        );
+    }
     Ok(())
 }
 
 #[test]
 fn ui_kit_ghost_button_states() -> Result<(), String> {
-    let t = Tokens::DARK;
-    let hover = paint_look(State::Hover, Kind::Ghost);
-    assert!(
-        opaque_fills(&hover).contains(&t.hover),
-        "ghost hover should use hover fill"
-    );
+    for dark in [true, false] {
+        let t = Tokens::for_dark(dark);
+        let hover = paint_look(dark, State::Hover, Kind::Ghost);
+        assert!(
+            opaque_fills(&hover).contains(&t.hover),
+            "ghost hover should use hover fill (dark={dark})"
+        );
+        let active = paint_look(dark, State::Active, Kind::Ghost);
+        assert!(
+            stroke_colors(&active).contains(&t.copper),
+            "ghost active should use a copper border (dark={dark})"
+        );
+    }
     Ok(())
 }
 
 #[test]
 fn ui_kit_icon_button_states() -> Result<(), String> {
-    let ctx = context(true);
-    let mut side = 0.0;
-    frame(&ctx, vec![], |ui| {
-        let r = button::icon_button(ui, icons::PLUS, "Add", "Add a layer", Size::Normal, true);
-        side = r.rect.width();
-    });
-    assert!(
-        (side - 28.0).abs() < 0.1,
-        "icon button should be 28 by 28, got {side}"
-    );
+    for dark in [true, false] {
+        let t = Tokens::for_dark(dark);
+        let ctx = context(dark);
+        let mut side = 0.0;
+        let mut rect = Rect::NOTHING;
+        frame(&ctx, vec![], |ui| {
+            let r = button::icon_button(ui, icons::PLUS, "Add", "Add a layer", Size::Normal, true);
+            side = r.rect.width();
+            rect = r.rect;
+        });
+        assert!(
+            (side - 28.0).abs() < 0.1,
+            "icon button should be 28 by 28, got {side} (dark={dark})"
+        );
+        let hover = frame(&ctx, vec![Event::PointerMoved(rect.center())], |ui| {
+            button::icon_button(ui, icons::PLUS, "Add", "Add a layer", Size::Normal, true);
+        });
+        assert!(
+            opaque_fills(&hover).contains(&t.raised),
+            "icon hover should use raised fill (dark={dark})"
+        );
+        let at = rect.center();
+        let active = frame(
+            &ctx,
+            vec![
+                Event::PointerMoved(at),
+                Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            |ui| {
+                button::icon_button(ui, icons::PLUS, "Add", "Add a layer", Size::Normal, true);
+            },
+        );
+        assert!(
+            painted_color(&active, t.copper),
+            "icon active should use copper ink (dark={dark})"
+        );
+    }
     Ok(())
 }
 
@@ -259,7 +353,7 @@ fn ui_kit_badge_states() -> Result<(), String> {
     );
     let (fill, _) = chip::badge_colors(BadgeKind::Warning, &Tokens::DARK);
     assert!(
-        opaque_fills(&out).contains(&fill),
+        rect_fills(&out).contains(&fill),
         "badge should paint its warning tint"
     );
     Ok(())
@@ -267,27 +361,24 @@ fn ui_kit_badge_states() -> Result<(), String> {
 
 #[test]
 fn ui_kit_focus_ring_visible() -> Result<(), String> {
-    let ctx = context(true);
-    let mut rect = Rect::NOTHING;
-    let out = frame(&ctx, vec![], |ui| {
-        let r = button::primary_button(ui, None, "Save", "Save the project", Size::Normal, true);
-        rect = r.rect;
-        focus::paint_ring(ui.painter(), rect, theme::RADIUS_CONTROL, &Tokens::DARK);
-    });
-    assert!(
-        has_focus_stroke(&out, Tokens::DARK.text),
-        "focus ring should be 2 px text colour outside the control"
-    );
-    let expanded = rect.expand(FOCUS_STROKE);
-    assert!(
-        out.shapes.iter().any(|s| {
-            let egui::Shape::Rect(r) = &s.shape else {
-                return false;
-            };
-            r.stroke.width == FOCUS_STROKE && (r.rect.width() - expanded.width()).abs() < 1.0
-        }),
-        "focus ring rect should sit outside the button"
-    );
+    for dark in [true, false] {
+        let t = Tokens::for_dark(dark);
+        let ctx = context(dark);
+        let focus_id = Cell::new(None);
+        let draw = |ui: &mut egui::Ui| {
+            let r =
+                button::primary_button(ui, None, "Save", "Save the project", Size::Normal, true);
+            focus_id.set(Some(r.id));
+        };
+        frame(&ctx, vec![], draw);
+        let id = focus_id.get().ok_or("the button did not get an id")?;
+        ctx.memory_mut(|m| m.request_focus(id));
+        let out = frame(&ctx, vec![], draw);
+        assert!(
+            has_focus_stroke(&out, t.text),
+            "live button with keyboard focus should draw the focus ring (dark={dark})"
+        );
+    }
     Ok(())
 }
 
@@ -327,9 +418,10 @@ fn ui_kit_accessible_names_set() -> Result<(), String> {
     let out = frame(&ctx, vec![], |ui| {
         chip::badge(ui, "3", BadgeKind::Neutral, "Count");
     });
+    let labels = accesskit_labels(&out);
     assert!(
-        texts(&out).iter().any(|t| t == "3"),
-        "badge should paint its label for screen readers and sighted users"
+        labels.iter().any(|name| name == "3"),
+        "badge accessible name should be its text, got {labels:?}"
     );
     Ok(())
 }

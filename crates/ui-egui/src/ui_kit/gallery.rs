@@ -1088,7 +1088,8 @@ pub fn show(ui: &mut egui::Ui, state: &mut GalleryState) {
 mod tests {
     use super::*;
     use crate::a11y::audit;
-    use crate::theme;
+    use crate::theme::{self, FOCUS_STROKE};
+    use crate::ui_kit::button;
 
     /// Run every gallery page once, with the accessibility tree on, and return
     /// the interactive nodes as (role, name).
@@ -1147,11 +1148,11 @@ mod tests {
     #[test]
     fn the_buttons_gallery_paints_every_state_in_both_themes() -> Result<(), String> {
         let need = [
-            "Rest",
-            "Hover",
-            "Active",
-            "Disabled",
-            "Focus",
+            "REST",
+            "HOVER",
+            "ACTIVE",
+            "DISABLED",
+            "FOCUS",
             "Primary",
             "Secondary",
             "Ghost",
@@ -1188,7 +1189,7 @@ mod tests {
                     return Err(format!("buttons gallery dark={dark} missing label {word}"));
                 }
             }
-            let copper = state.tokens.copper;
+            let t = state.tokens;
             let fills: Vec<_> = out
                 .shapes
                 .iter()
@@ -1197,9 +1198,34 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-            if !fills.contains(&copper) {
+            for (label, fill) in [
+                ("rest", t.copper),
+                ("hover", button::brighten(t.copper)),
+                ("active", button::darken(t.copper)),
+            ] {
+                if !fills.contains(&fill) {
+                    return Err(format!(
+                        "buttons gallery dark={dark} should paint primary {label} fill"
+                    ));
+                }
+            }
+            if !fills.iter().any(|c| c.a() < 200) {
                 return Err(format!(
-                    "buttons gallery dark={dark} should paint at least one primary copper fill"
+                    "buttons gallery dark={dark} should paint a faded disabled primary"
+                ));
+            }
+            let ink = t.text;
+            let has_focus_ring = out.shapes.iter().any(|s| {
+                let egui::Shape::Rect(r) = &s.shape else {
+                    return false;
+                };
+                r.stroke.width == FOCUS_STROKE
+                    && r.stroke.color == ink
+                    && r.fill == egui::Color32::TRANSPARENT
+            });
+            if !has_focus_ring {
+                return Err(format!(
+                    "buttons gallery dark={dark} should paint a focus ring on the focus column"
                 ));
             }
         }
