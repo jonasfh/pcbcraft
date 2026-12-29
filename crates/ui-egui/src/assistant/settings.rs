@@ -24,9 +24,9 @@ use crate::ui_kit::select::select;
 use crate::ui_kit::table::{self, Column};
 use crate::{App, fonts, theme};
 use pcbcraft_assistant::{
-    Connection, HttpFn, KeptIn, Mode, PRESETS, Protocol, ProviderKind, RETRIEVAL_KEY_ID,
-    RetrievalConfig, anthropic_model_list, key_safe_for, model_list, new_id, normalize_url,
-    test_anthropic_endpoint, test_retrieval,
+    Connection, HttpFn, KeptIn, Mode, ModelKeyStore, PRESETS, Protocol, ProviderKind,
+    RETRIEVAL_KEY_ID, RetrievalConfig, anthropic_model_list, key_safe_for, model_list, new_id,
+    normalize_url, test_anthropic_endpoint, test_retrieval,
 };
 use pcbcraft_text::t;
 use std::sync::{Arc, Mutex};
@@ -645,13 +645,13 @@ fn knowledge_url_edited(app: &mut App, url: &str) {
     {
         app.preferences.assistant_retrieval = None;
     } else {
+        if let Some(keys) = app.assistant.host.keys.clone() {
+            let _ = keys.clear(RETRIEVAL_KEY_ID);
+        }
         let cfg = retrieval_cfg_mut(app);
         cfg.base_url = url.to_string();
         cfg.tool_name.clear();
         cfg.has_key = false;
-        if let Some(keys) = &app.assistant.host.keys {
-            let _ = keys.clear(RETRIEVAL_KEY_ID);
-        }
         app.assistant.knowledge_key.clear();
     }
     app.assistant.knowledge_test_url = None;
@@ -681,6 +681,7 @@ fn apply_retrieval_test(app: &mut App) {
     if url != test_url {
         return;
     }
+    let keys_store = app.assistant.host.keys.clone();
     let pending_key = (!app.assistant.knowledge_key.is_empty() && key_safe_for(&url))
         .then(|| std::mem::take(&mut app.assistant.knowledge_key));
     let cfg = retrieval_cfg_mut(app);
@@ -690,7 +691,7 @@ fn apply_retrieval_test(app: &mut App) {
         return;
     }
     if let Some(key) = pending_key {
-        if let Some(keys) = &app.assistant.host.keys {
+        if let Some(keys) = keys_store {
             if keys.set(RETRIEVAL_KEY_ID, &key).is_ok() {
                 cfg.has_key = true;
             }
@@ -1271,7 +1272,7 @@ mod knowledge_tests {
     use super::*;
     use crate::Preferences;
     use crate::assistant::Host;
-    use pcbcraft_assistant::{MemKeys, RetrievalConfig};
+    use pcbcraft_assistant::{MemKeys, ModelKeyStore, RetrievalConfig};
     use std::sync::Arc;
 
     const TEST_URL: &str = "http://127.0.0.1:7654/mcp";
