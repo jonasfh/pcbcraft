@@ -861,7 +861,9 @@ fn fixture_ui() {
             "**Save** (`menu.file.save.tip`, `fixture.missing.tip`,",
         );
         std::fs::write(&doc_path, doc).map_err(|e| e.to_string())?;
-        let err = check_tooltip_standard_doc(&root).unwrap_err();
+        let err = check_tooltip_standard_doc(&root)
+            .err()
+            .ok_or_else(|| "expected check_tooltip_standard_doc to fail".to_string())?;
         assert!(
             err.contains("fixture.missing.tip") && err.contains(&format!("missing from {CATALOG}")),
             "unexpected error: {err}"
@@ -883,7 +885,9 @@ fn fixture_ui() {
                 r#"t!("menu.edit.undo.tip")"#,
             );
         std::fs::write(&ui_path, ui).map_err(|e| e.to_string())?;
-        let err = check_tooltip_standard_doc(&root).unwrap_err();
+        let err = check_tooltip_standard_doc(&root)
+            .err()
+            .ok_or_else(|| "expected check_tooltip_standard_doc to fail".to_string())?;
         assert!(
             err.contains("menu.edit.undo.none") && err.contains("not used as t!(...)"),
             "unexpected error: {err}"
