@@ -1090,7 +1090,6 @@ mod tests {
     use super::*;
     use crate::a11y::audit;
     use crate::theme::{self, FOCUS_STROKE};
-    use crate::ui_kit::button;
 
     /// Run every gallery page once, with the accessibility tree on, and return
     /// the interactive nodes as (role, name).

@@ -218,8 +218,8 @@ fn ui_kit_primary_button_states() -> Result<(), String> {
         );
         let disabled = paint_look(dark, State::Disabled, Kind::Primary);
         assert!(
-            opaque_fills(&disabled).iter().all(|c| c.a() < 200),
-            "primary disabled should fade (dark={dark})"
+            rect_fills(&disabled).contains(&Tokens::faded(t.copper, 0.45)),
+            "primary disabled should fade its copper fill (dark={dark})"
         );
         let focus = paint_look(dark, State::Focus, Kind::Primary);
         assert!(
@@ -261,6 +261,11 @@ fn ui_kit_secondary_button_states() -> Result<(), String> {
         assert!(
             rect_fills(&disabled).contains(&Tokens::faded(t.raised, 0.45)),
             "secondary disabled should fade its raised fill (dark={dark})"
+        );
+        let focus = paint_look(dark, State::Focus, Kind::Secondary);
+        assert!(
+            has_focus_stroke(&focus, t.text),
+            "secondary focus should draw the focus ring (dark={dark})"
         );
     }
     Ok(())
@@ -412,6 +417,18 @@ fn ui_kit_chip_states() -> Result<(), String> {
             opaque_fills(&hover).contains(&t.hover),
             "chip hover should use hover fill (dark={dark})"
         );
+        let focus_id = Cell::new(None);
+        let draw = |ui: &mut egui::Ui| {
+            focus_id.set(Some(chip::chip(ui, "VCC", "Net VCC").id));
+        };
+        frame(&ctx, vec![Event::PointerGone], draw);
+        let id = focus_id.get().ok_or("the chip did not get an id")?;
+        ctx.memory_mut(|m| m.request_focus(id));
+        let focus = frame(&ctx, vec![], draw);
+        assert!(
+            has_focus_stroke(&focus, t.text),
+            "chip focus should draw the focus ring (dark={dark})"
+        );
     }
     Ok(())
 }
@@ -430,11 +447,26 @@ fn ui_kit_badge_states() -> Result<(), String> {
             (height - BADGE_HEIGHT).abs() < 0.1,
             "badge should be {BADGE_HEIGHT} high, got {height} (dark={dark})"
         );
-        let (fill, _) = chip::badge_colors(BadgeKind::Warning, &t);
         assert!(
-            rect_fills(&out).contains(&fill),
-            "badge should paint its warning tint (dark={dark})"
+            painted_color(&out, chip::badge_colors(BadgeKind::Warning, &t).1),
+            "badge should write its count in the warning colour (dark={dark})"
         );
+        for kind in [
+            BadgeKind::Neutral,
+            BadgeKind::Warning,
+            BadgeKind::Error,
+            BadgeKind::Success,
+            BadgeKind::Accent,
+        ] {
+            let out = frame(&ctx, vec![], |ui| {
+                chip::badge(ui, "3", kind, "Three findings");
+            });
+            let (fill, ink) = chip::badge_colors(kind, &t);
+            assert!(
+                rect_fills(&out).contains(&fill) && painted_color(&out, ink),
+                "a {kind:?} badge should paint its own tint and text colour (dark={dark})"
+            );
+        }
     }
     Ok(())
 }
@@ -514,15 +546,20 @@ fn ui_kit_size_variants() -> Result<(), String> {
         (Size::Large, 32.0),
     ] {
         let ctx = context(true);
-        let mut height = 0.0;
+        let mut heights = Vec::new();
         frame(&ctx, vec![], |ui| {
-            height = button::primary_button(ui, None, "Save", "Save", size, true)
-                .rect
-                .height();
+            heights = [
+                button::primary_button(ui, None, "Save", "Save", size, true),
+                button::secondary_button(ui, None, "Cancel", "Cancel", size, true),
+                button::ghost_button(ui, None, "Hide", "Hide", size, true),
+                button::icon_button(ui, icons::PLUS, "Add layer", "Add", size, true),
+            ]
+            .map(|r| r.rect.height())
+            .to_vec();
         });
         assert!(
-            (height - want).abs() < 0.1,
-            "{size:?} button height wanted {want}, got {height}"
+            heights.len() == 4 && heights.iter().all(|h| (h - want).abs() < 0.1),
+            "every {size:?} button should be {want} high, got {heights:?}"
         );
     }
     Ok(())
