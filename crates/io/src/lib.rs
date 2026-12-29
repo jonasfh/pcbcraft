@@ -56,6 +56,7 @@ mod stencil_laser;
 pub use board_mesh::bench_project_600_parts;
 mod large_board_bench;
 pub use large_board_bench::bench_project_10k_pads;
+mod capture_import;
 mod compliance_list;
 mod datasheet_cache;
 mod diff;
@@ -94,6 +95,7 @@ mod raster;
 mod registry;
 mod schematic_import;
 mod schematic_sim;
+mod scope_export;
 mod si_export;
 mod spice_netlist;
 mod step_merge;
@@ -156,6 +158,7 @@ pub use cam_drill::{
     drill_gcode, drill_tools, outline_gcode,
 };
 pub use cam_shapes::{LayerShape, layer_shapes as cam_layer_shapes};
+pub use capture_import::{CaptureChannel, ImportedCapture, import_capture};
 pub use companion_cad::{
     COMPANION_FORMAT_STAMP, COMPANION_METADATA_KEY, COMPANION_SCHEMA, companion_cache_token,
     companion_integrity_hash, companion_step_sidecar_recheck_paths, content_sha256_hex,
@@ -318,6 +321,7 @@ pub use raster::{
 };
 pub use registry::{build_catalogue, generate_index_html, rebuild_site, verify_registry_manifest};
 pub use schematic_sim::{SchematicNetlist, build_schematic_netlist, sim_pins, spice_netlist};
+pub use scope_export::{ScopePngOptions, render_scope_png, write_scope_csv};
 pub use si_export::{impedance_table_csv, si_net_results_csv, touchstone_text};
 pub use snapmaker::{
     ResolvedMillTool, SnapmakerSettings, drill_mill_tool, drill_tool_ids_from_settings,
