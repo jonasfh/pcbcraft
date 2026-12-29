@@ -1634,7 +1634,6 @@ pub mod scan {
         let mut i = 0;
         while i < bytes.len() {
             if bytes[i] == b'"' {
-                let start = i + 1;
                 i += 1;
                 let mut lit = String::new();
                 while i < bytes.len() && bytes[i] != b'"' {
