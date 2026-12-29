@@ -115,8 +115,8 @@ const WINDOW_SMOKE: [(&str, &[&str]); 3] = [
     ("files", &["--sample", "--tab", "files"]),
 ];
 
-/// Extra window captures for review and for the site: (file stem, extra app arguments).
-/// The first eight legacy stems now live in `docs/shots/catalog.toml`.
+/// Legacy full capture list kept for tests until every stem lives in `docs/shots/catalog.toml`.
+#[cfg(test)]
 const VIEWS: [(&str, &[&str]); 24] = [
     ("schematic", &["--sample", "--tab", "schematic"]),
     (
