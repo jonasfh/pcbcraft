@@ -192,6 +192,19 @@ fn routed_copper_cost(p: &Project, routed: &[RoutedConnection]) -> f64 {
     copper_cost(p, &tracks, &vias)
 }
 
+fn routed_track_length(p: &Project, routed: &[RoutedConnection]) -> f64 {
+    let mut tracks = BTreeSet::new();
+    for step in routed {
+        tracks.extend(step.tracks.iter().copied());
+    }
+    p.board
+        .tracks
+        .iter()
+        .filter(|t| tracks.contains(&t.id))
+        .map(|t| t.length())
+        .sum()
+}
+
 fn remove_copper(
     p: &mut Project,
     tracks: &BTreeSet<Id>,
@@ -299,6 +312,7 @@ fn improve_routed(
     let mut rng = Rng::new(opts.seed.wrapping_add(0x524F_5545_4D50));
     let mut kept = 0u32;
     let mut best_cost = routed_copper_cost(p, routed);
+    let mut best_track_length = routed_track_length(p, routed);
     let max_tries = opts.max_attempts.min(candidates.len() as u32 * 16);
 
     for _ in 0..max_tries {
@@ -353,8 +367,10 @@ fn improve_routed(
         }
 
         let trial_cost = routed_copper_cost(p, routed);
-        if trial_cost + 1e-6 < best_cost {
+        let trial_track_length = routed_track_length(p, routed);
+        if trial_cost + 1e-6 < best_cost && trial_track_length <= best_track_length + 1e-6 {
             best_cost = trial_cost;
+            best_track_length = trial_track_length;
             kept += 1;
         } else {
             p.board = saved_board;
@@ -1427,7 +1443,7 @@ mod tests {
             )?;
             let auto_len = total_board_copper_length(&s2) - b2;
             assert!(
-                only_auto + 1e-6 >= auto_len,
+                only_auto <= auto_len + 1e-6,
                 "improvement must not grow length versus the same route without it"
             );
         }
