@@ -1821,7 +1821,7 @@ impl App {
                     armed: false,
                     symbol: None,
                 };
-                let Some(part) = self.project_part_record(*id) else {
+                let Some(part) = self.project_part_record(*id).cloned() else {
                     return empty;
                 };
                 let sym = self

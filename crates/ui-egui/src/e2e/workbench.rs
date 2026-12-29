@@ -57,7 +57,7 @@ pub(crate) fn fresh() -> App {
     app
 }
 
-fn fresh_with_datasheet_fixture() -> App {
+pub(crate) fn fresh_with_datasheet_fixture() -> App {
     use std::sync::Arc;
     let mut app = fresh();
     let path = crate::datasheet_reader::fixture_pdf_path();

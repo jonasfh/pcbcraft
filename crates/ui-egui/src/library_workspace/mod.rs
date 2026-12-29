@@ -411,7 +411,7 @@ impl App {
                 if let Some(part) = self.project_part_record(*id) {
                     f.manufacturer = part.manufacturer.clone();
                     f.mpn = part.mpn.clone();
-                    f.description = what;
+                    f.description = part.manufacturer.clone();
                     if let Some(ds) = &part.datasheet {
                         if !ds.url.is_empty() {
                             f.datasheet = Some(ds.url.clone());

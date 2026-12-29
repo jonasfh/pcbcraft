@@ -81,9 +81,9 @@ impl App {
                 ui.horizontal(|ui| {
                     let (badge, kind) = Self::part_record_badge(&part);
                     let size = chip::badge_size(ui, &badge);
-                    let spot = ui.allocate_exact_size(size, egui::Sense::hover());
-                    chip::paint_badge(ui, spot.rect, &badge, kind, &tkn);
-                    spot.on_hover_text(badge_tip);
+                    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+                    chip::paint_badge(ui, rect, &badge, kind, &tkn);
+                    response.on_hover_text(badge_tip);
                 });
                 form_row(
                     ui,
