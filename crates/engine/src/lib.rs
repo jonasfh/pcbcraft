@@ -2998,6 +2998,14 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
+            "variant.set_omitted_part",
+            "Record why a build leaves one unpopulated part off, the first value to try and any risk; clears the record when every field is blank",
+            schema(
+                json!({"name":{"type":"string","minLength":1,"maxLength":64},"component":id_schema(),"reason":{"type":["string","null"],"maxLength":256},"first_value":{"type":["string","null"],"maxLength":128},"risk":{"type":["string","null"],"maxLength":256}}),
+                &["name", "component"],
+            ),
+        ),
+        (
             "variant.remove",
             "Delete an assembly variant by name",
             schema(
@@ -8032,6 +8040,27 @@ struct VariantDnpParams {
     #[serde(default)]
     dnp: Option<bool>,
 }
+/// Parameters of `variant.set_omitted_part`: record or clear metadata for one DNP part.
+///
+/// # Rules
+/// - The component must already be unpopulated on the variant.
+/// - Blank or null fields clear that slice of the record.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
+/// - crates/library/src/omitted_part.rs
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VariantOmittedPartParams {
+    name: String,
+    component: Id,
+    #[serde(default)]
+    reason: Option<String>,
+    #[serde(default)]
+    first_value: Option<String>,
+    #[serde(default)]
+    risk: Option<String>,
+}
 /// Parameters of `variant.set_footprint` and `variant.clear_footprint`: swap or restore one component footprint on a variant.
 ///
 /// # Rules
@@ -12783,6 +12812,7 @@ fn run_command(
         | "variant.create"
         | "variant.set_note"
         | "variant.set_dnp"
+        | "variant.set_omitted_part"
         | "variant.set_footprint"
         | "variant.clear_footprint"
         | "variant.remove"
@@ -23986,6 +24016,7 @@ fn run_command_part_20(
                 name: name.clone(),
                 note: a.note,
                 dnp,
+                omitted_parts: Default::default(),
                 footprints: vec![],
             });
             p.variants.sort_by(|x, y| x.name.cmp(&y.name));
@@ -24024,6 +24055,7 @@ fn run_command_part_20(
             };
             if fitting && a.ids.is_empty() {
                 v.dnp.clear();
+                v.omitted_parts.clear();
             } else if fitting {
                 for id in a.ids {
                     if !v.dnp.contains(&id) {
@@ -24032,9 +24064,58 @@ fn run_command_part_20(
                 }
                 v.dnp.sort();
             } else {
+                for id in &a.ids {
+                    v.omitted_parts.remove(id);
+                }
                 v.dnp.retain(|x| !a.ids.contains(x));
             }
             Ok(json!({"name": name, "dnp": v.dnp.len()}))
+        }
+        "variant.set_omitted_part" => {
+            let a: VariantOmittedPartParams = parse(params)?;
+            let name = a.name.trim();
+            if !p.components.iter().any(|c| c.id == a.component) {
+                return Err(Error::Invalid(format!(
+                    "no component has id {}",
+                    a.component
+                )));
+            }
+            let Some(v) = p.variants.iter_mut().find(|v| v.name == name) else {
+                return Err(Error::Invalid(format!("no variant named {name}")));
+            };
+            if !v.dnp.contains(&a.component) {
+                return Err(Error::Invalid(
+                    "the part must be left off this build before you record a reason".into(),
+                ));
+            }
+            let reason = a
+                .reason
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().to_string());
+            let first_value = a
+                .first_value
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().to_string());
+            let risk = a
+                .risk
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().to_string());
+            let record = pcbcraft_library::OmittedPartRecord {
+                reason,
+                first_value,
+                risk,
+            };
+            if !record.valid() {
+                return Err(Error::Invalid(
+                    "reason and risk hold at most 256 bytes; first value holds at most 128".into(),
+                ));
+            }
+            if record.is_empty() {
+                v.omitted_parts.remove(&a.component);
+            } else {
+                v.omitted_parts.insert(a.component, record);
+            }
+            Ok(json!({"name": name, "component": a.component}))
         }
         "variant.set_footprint" => {
             let a: VariantFootprintParams = parse(params)?;
@@ -34405,6 +34486,59 @@ mod tests {
             s.execute("bom.export", json!({"variant":"Ghost"}), None)
                 .is_err(),
             "a bill for an unknown variant is refused"
+        );
+        Ok(())
+    }
+    #[test]
+    fn variant_omitted_part_notes_reach_the_grouped_bill() -> Result<(), Error> {
+        let mut s = Session::default();
+        let r1 = s
+            .execute(
+                "component.add",
+                json!({"kind":"resistor","reference":"R1","value":"10k","position":{"x":10.0,"y":10.0}}),
+                None,
+            )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute("variant.create", json!({"name":"NoLed"}), None)?;
+        s.execute("variant.set_dnp", json!({"name":"NoLed","ids":[r1]}), None)?;
+        assert!(
+            s.execute(
+                "variant.set_omitted_part",
+                json!({"name":"NoLed","component":r1,"reason":"panel LED option"}),
+                None,
+            )
+            .is_ok(),
+            "a DNP part can carry a reason"
+        );
+        s.execute(
+            "variant.set_omitted_part",
+            json!({"name":"NoLed","component":r1,"reason":"panel LED option","first_value":"DNP","risk":"wrong colour"}),
+            None,
+        )?;
+        let csv = pcbcraft_io::bom_artifact_csv(
+            &s.project,
+            &[],
+            Some("NoLed"),
+            pcbcraft_io::BomDnp::List,
+        )
+        .map_err(Error::Invalid)?;
+        assert!(
+            csv.contains("panel LED option"),
+            "the grouped bill prints the reason"
+        );
+        assert!(
+            csv.contains("wrong colour"),
+            "the grouped bill prints the risk"
+        );
+        s.execute(
+            "variant.set_dnp",
+            json!({"name":"NoLed","ids":[r1],"dnp":false}),
+            None,
+        )?;
+        assert!(
+            s.project.variants[0].omitted_parts.is_empty(),
+            "removing DNP clears the note"
         );
         Ok(())
     }
