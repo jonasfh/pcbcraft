@@ -147,21 +147,23 @@ fn frame_paints(output: &egui::FullOutput, needle: &str) -> bool {
     })
 }
 
-/// Six stale artifacts and a folder unique to `tag` for parallel sheet output stories.
-fn sheet_output_run_fixtures(app: &mut App, tag: &str) -> Result<(Vec<Id>, String), String> {
+/// Stale artifacts and a folder unique to `tag` for parallel sheet output stories.
+/// `copper_count` gerber plots are queued before a placement file written last.
+fn sheet_output_run_fixtures(
+    app: &mut App,
+    tag: &str,
+    copper_count: usize,
+) -> Result<(Vec<Id>, String), String> {
     let folder = std::env::temp_dir().join(format!("pcbcraft-sheet-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     app.make_dir = folder.to_string_lossy().into_owned();
-    for (i, path) in ["a.gbr", "b.gbr", "c.gbr", "d.gbr", "e.gbr"]
-        .iter()
-        .enumerate()
-    {
+    for i in 0..copper_count {
         app.run(
             "artifact.add",
             json!({
                 "name": format!("Copper plot {i}"),
                 "kind": "copper_plot",
-                "path": path,
+                "path": format!("copper-{i}.gbr"),
                 "layers": ["F.Cu"]
             }),
         );
@@ -171,9 +173,10 @@ fn sheet_output_run_fixtures(app: &mut App, tag: &str) -> Result<(Vec<Id>, Strin
         json!({"name": "Bottom placement", "kind": "placement", "path": "placement.txt", "settings": {"side": "bottom"}}),
     );
     app.refresh();
+    let expected = copper_count + 1;
     let ids: Vec<Id> = app.project.artifacts.iter().map(|a| a.id).collect();
-    if ids.len() != 6 {
-        return Err(format!("expected six artifacts, got {}", ids.len()));
+    if ids.len() != expected {
+        return Err(format!("expected {expected} artifacts, got {}", ids.len()));
     }
     let dir = app.make_directory();
     Ok((ids, dir))
@@ -227,7 +230,7 @@ fn a_newcomer_keeps_the_bottom_sheet_collapsed_after_reopening_the_app() -> Resu
 #[test]
 fn a_newcomer_sees_output_progress_while_fabrication_files_are_written() -> Result<(), String> {
     let (ctx, mut app) = pcb_app();
-    let (ids, dir) = sheet_output_run_fixtures(&mut app, "progress")?;
+    let (ids, dir) = sheet_output_run_fixtures(&mut app, "progress", 5)?;
     app.begin_sheet_output_run(ids, dir);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
@@ -244,7 +247,7 @@ fn a_newcomer_sees_output_progress_while_fabrication_files_are_written() -> Resu
 #[test]
 fn a_newcomer_cancels_fabrication_output_from_the_sheet() -> Result<(), String> {
     let (ctx, mut app) = pcb_app();
-    let (ids, dir) = sheet_output_run_fixtures(&mut app, "cancel")?;
+    let (ids, dir) = sheet_output_run_fixtures(&mut app, "cancel", 11)?;
     app.begin_sheet_output_run(ids, dir.clone());
     authoring::tests::tap(&ctx, &mut app, "Cancel")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
