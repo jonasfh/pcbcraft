@@ -96,12 +96,11 @@ fn findings_for_part(project: &Project, c: &Component) -> Vec<Finding> {
     let inputs = RegulatorInputs::from_component(c);
     let mut problems = collect_missing(&inputs);
 
-    if let Some(args) = thermal_args(&inputs) {
-        if let Err(err) = components::ldo_thermal(args) {
-            if let Some(reason) = calc_problem(&err) {
-                problems.push(("thermal check".into(), reason));
-            }
-        }
+    if let Some(args) = thermal_args(&inputs)
+        && let Err(err) = components::ldo_thermal(args)
+        && let Some(reason) = calc_problem(&err)
+    {
+        problems.push(("thermal check".into(), reason));
     }
 
     if !problems.is_empty() {

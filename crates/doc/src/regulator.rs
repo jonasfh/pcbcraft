@@ -63,13 +63,21 @@ pub enum FieldRead {
 /// Parsed regulator inputs ready for `ldo_thermal`.
 #[derive(Clone, Debug)]
 pub struct RegulatorInputs {
+    /// Parsed input voltage (`reg.vin`).
     pub vin: FieldRead,
+    /// Parsed output voltage (`reg.vout`).
     pub vout: FieldRead,
+    /// Parsed load current (`reg.iload`).
     pub iload: FieldRead,
+    /// Parsed quiescent current (`reg.iq`).
     pub iq: FieldRead,
+    /// Parsed ambient temperature (`reg.ambient`).
     pub ambient: FieldRead,
+    /// Parsed junction-to-ambient thermal resistance (`reg.theta_ja`).
     pub theta_ja: FieldRead,
+    /// Parsed maximum junction temperature (`reg.tj_max`).
     pub tj_max: FieldRead,
+    /// Parsed rated output current limit (`reg.iout_max`).
     pub iout_max: FieldRead,
 }
 
