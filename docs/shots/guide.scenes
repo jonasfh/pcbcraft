@@ -10,10 +10,6 @@ shot start-screen
 click Design setup wizard
 click Skip
 
-scene start-tabs
-open sample
-shot start-tabs
-
 scene first-board
 click PCBCraft start screen
 click New design
@@ -87,6 +83,7 @@ shot export-gerber
 
 scene window
 open sample
+shot start-tabs
 shot window
 click File
 click Open recent
