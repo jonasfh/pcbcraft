@@ -286,10 +286,25 @@ impl crate::Project {
 #[cfg(test)]
 mod migration_tests {
     use super::*;
+    use crate::{MachineProfile, Project, WorkArea};
+
+    fn laser_galvo_profile(laser: LaserSection) -> MachineProfile {
+        MachineProfile {
+            id: "test-laser".into(),
+            name: "Test laser".into(),
+            kind: "laser_galvo".into(),
+            work_area: WorkArea {
+                x: 100.0,
+                y: 100.0,
+                ..Default::default()
+            },
+            laser,
+            ..MachineProfile::default()
+        }
+    }
 
     #[test]
     fn migration_prefers_the_laser_profile_that_picked_a_rivet() -> Result<(), String> {
-        use crate::{MachineProfile, Project};
         let rivet_only = LaserSection {
             rivet: vec![ViaRivet {
                 name: "spare".into(),
@@ -312,16 +327,8 @@ mod migration_tests {
             ..LaserSection::default()
         };
         let mut p = Project::default();
-        p.machine_profiles.push(MachineProfile {
-            kind: "laser_galvo".into(),
-            laser: rivet_only,
-            ..MachineProfile::default()
-        });
-        p.machine_profiles.push(MachineProfile {
-            kind: "laser_galvo".into(),
-            laser: picked,
-            ..MachineProfile::default()
-        });
+        p.machine_profiles.push(laser_galvo_profile(rivet_only));
+        p.machine_profiles.push(laser_galvo_profile(picked));
         p.migrate_layer_connection_from_machines();
         p.board.layer_connection.validate()?;
         assert_eq!(
@@ -334,22 +341,17 @@ mod migration_tests {
 
     #[test]
     fn migration_keeps_rivet_list_when_nothing_was_picked_on_main() -> Result<(), String> {
-        use crate::{MachineProfile, Project};
         let mut p = Project::default();
-        p.machine_profiles.push(MachineProfile {
-            kind: "laser_galvo".into(),
-            laser: LaserSection {
-                rivet: vec![ViaRivet {
-                    name: "M0.9x2.5".into(),
-                    barrel_mm: 0.9,
-                    length_mm: 2.5,
-                    head_mm: None,
-                    pad_mm: Some(1.8),
-                }],
-                ..LaserSection::default()
-            },
-            ..MachineProfile::default()
-        });
+        p.machine_profiles.push(laser_galvo_profile(LaserSection {
+            rivet: vec![ViaRivet {
+                name: "M0.9x2.5".into(),
+                barrel_mm: 0.9,
+                length_mm: 2.5,
+                head_mm: None,
+                pad_mm: Some(1.8),
+            }],
+            ..LaserSection::default()
+        }));
         p.migrate_layer_connection_from_machines();
         p.validate()?;
         assert_eq!(p.board.layer_connection.rivet.len(), 1);
