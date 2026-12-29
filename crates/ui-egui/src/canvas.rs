@@ -2987,8 +2987,25 @@ impl App {
                 (f64::from_bits(*width) as f32 * camera.zoom).max(1.0),
                 colour,
             );
+            let cue = crate::theme::colour_digit_cue(*net);
+            let ink = if colour.g() > 128 {
+                Color32::BLACK
+            } else {
+                Color32::WHITE
+            };
+            let mut net_cue = false;
             for run in crate::track_runs::assemble(segs) {
                 let points: Vec<Pos2> = run.iter().map(|q| camera.screen(*q, rect)).collect();
+                if !net_cue && let Some(&first) = points.first() {
+                    painter.text(
+                        first,
+                        egui::Align2::CENTER_CENTER,
+                        &cue,
+                        crate::fonts::Role::Caption.font(),
+                        ink,
+                    );
+                    net_cue = true;
+                }
                 if *layer == Layer::Back {
                     for shape in egui::Shape::dashed_line(&points, stroke, 4.0, 3.0) {
                         painter.add(shape);

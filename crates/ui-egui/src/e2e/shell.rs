@@ -2836,12 +2836,13 @@ fn a_newcomer_places_a_part_with_the_keyboard_only() -> Result<(), String> {
     );
     let params =
         r#"{"kind":"resistor","reference":"R1","value":"1k","position":{"x":50.0,"y":40.0}}"#;
+    frame(&ctx, &mut app, vec![key_event(egui::Key::A, ctrl)], ctrl);
     send_text(&ctx, &mut app, params);
     frame(
         &ctx,
         &mut app,
-        vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
-        egui::Modifiers::NONE,
+        vec![key_event(egui::Key::Enter, ctrl)],
+        ctrl,
     );
     let after = shared
         .lock()
@@ -2890,21 +2891,40 @@ fn high_contrast_preference_persists_and_applies() -> Result<(), String> {
 fn layer_and_net_colours_carry_a_second_cue_on_canvas_and_in_the_tree() -> Result<(), String> {
     let (ctx, mut app) = practice_app();
     app.change_tab(Tab::Pcb);
+    app.region().left_tab = "layers".to_owned();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let top_row = t!("tree.layer.top", n = 1);
+    let bottom_row = t!("tree.layer.bottom", n = 2);
     assert!(
-        paints_text(&ctx, &mut app, &t!("tree.layer.cue.top"))?,
-        "the top copper row shows a letter cue besides colour"
+        tree_swatch_cue_painted(&ctx, &mut app, &top_row, &t!("tree.layer.cue.top"))?,
+        "the top copper row shows T on its swatch"
     );
     assert!(
-        paints_text(&ctx, &mut app, &t!("tree.layer.cue.bottom"))?,
-        "the bottom copper row shows a letter cue besides colour"
+        tree_swatch_cue_painted(&ctx, &mut app, &bottom_row, &t!("tree.layer.cue.bottom"))?,
+        "the bottom copper row shows B on its swatch"
+    );
+    let gnd = app
+        .project
+        .nets
+        .iter()
+        .find(|n| n.name == "GND")
+        .ok_or("the sample board names a GND net")?;
+    let net_cue = theme::colour_digit_cue(gnd.id);
+    assert!(
+        tree_swatch_cue_painted(&ctx, &mut app, "GND", &net_cue)?,
+        "the GND net row shows its digit on the swatch"
     );
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let back = theme::CanvasColors::for_dark(app.preferences.dark).bottom_copper;
+    let back = app.colours().canvas.back;
     let rgb = [back.r(), back.g(), back.b()];
     let segments = board_line_segment_count(&app, &output, rgb);
     assert!(
         segments > 4,
         "bottom copper tracks are dashed so layer is not colour alone: {segments} segments"
+    );
+    assert!(
+        paints_exact_text_on_board(&app, &output, &net_cue),
+        "the layout canvas paints a net digit on the board besides track colour"
     );
     Ok(())
 }

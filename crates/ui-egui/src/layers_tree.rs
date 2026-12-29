@@ -531,7 +531,7 @@ fn net_rows(env: &Env, path: &str, unit_key: &str) -> Vec<Row> {
             };
             r.swatch = Some(net_colour(&env.colours, n.id));
             r.round = true;
-            r.swatch_cue = Some(((n.id % 9) + 1).to_string());
+            r.swatch_cue = Some(crate::theme::colour_digit_cue(n.id));
             r.net = Some(n.id);
             r.expandable = true;
             r
@@ -679,7 +679,7 @@ fn top_level(env: &Env) -> Vec<Row> {
                 } else if i + 1 >= total {
                     Some(t!("tree.layer.cue.bottom"))
                 } else {
-                    None
+                    Some(crate::theme::colour_digit_cue(i as u64))
                 };
                 r.expandable = true;
                 r.target = Layer::from_index(i as u8).ok().map(Target::Copper);
@@ -1083,7 +1083,7 @@ fn layout_children(env: &Env, key: &str) -> Vec<Row> {
                 r.count = n.to_string();
                 r.swatch = Some(net_colour(&c, id));
                 r.round = true;
-                r.swatch_cue = Some(((id % 9) + 1).to_string());
+                r.swatch_cue = Some(crate::theme::colour_digit_cue(id));
                 r.net = Some(id);
                 r.expandable = true;
                 out.push(r);
@@ -1286,7 +1286,7 @@ fn layout_children(env: &Env, key: &str) -> Vec<Row> {
                 r.count = t!("tree.pads", n = pads);
                 r.swatch = Some(net_colour(&c, n.id));
                 r.round = true;
-                r.swatch_cue = Some(((n.id % 9) + 1).to_string());
+                r.swatch_cue = Some(crate::theme::colour_digit_cue(n.id));
                 r.net = Some(n.id);
                 r.expandable = true;
                 out.push(r);

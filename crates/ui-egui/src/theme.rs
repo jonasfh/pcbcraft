@@ -348,6 +348,11 @@ impl CanvasColors {
     }
 }
 
+/// A one-character digit paired with a net or inner-layer colour.
+pub(crate) fn colour_digit_cue(id: u64) -> String {
+    ((id % 9) + 1).to_string()
+}
+
 /// Composite a translucent colour over an opaque background.
 ///
 /// Why: contrast is measured on what the eye sees, so tints are flattened first.

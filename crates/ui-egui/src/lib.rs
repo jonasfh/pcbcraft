@@ -8505,14 +8505,6 @@ impl App {
                         }
                     }
                     if enter
-                        && search.has_focus()
-                        && let Some(spec) =
-                            matches.get(step_index(self.command_index, matches.len(), 0))
-                    {
-                        self.command = spec.id.into();
-                        self.params = params_template(spec);
-                        fields.request_focus();
-                    } else if enter
                         && search.lost_focus()
                         && let Some(spec) =
                             matches.get(step_index(self.command_index, matches.len(), 0))
