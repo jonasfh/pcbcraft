@@ -1,10 +1,10 @@
 //! Form row: a label column and a control column with a hairline divider.
 //!
-//! Context: design system 5.9. The label column is 200 wide on pages and dialogs and
-//! 104 in an aside; the control column takes the rest. A row is 40 high (36 in an
-//! aside), with an optional hint under the label and an error under the control.
-//! Local rules: the unit goes inside the control, never in the label; the divider is
-//! the `line` colour at 55 percent.
+//! Context: design system 5.9. Label column 200 on pages and dialogs, 104 in an aside;
+//! the control column takes the rest. Below 360 on a page or dialog and 260 in an aside
+//! the label stacks above the control. Row height 40 (36 in an aside), with optional
+//! hint and error lines.
+//! Local rules: the unit goes inside the control; the divider is `line` at 55 percent.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/theme.rs
@@ -48,6 +48,8 @@ impl FormWidth {
 /// Below this row width an aside row stacks its label over its control, so the
 /// control keeps the whole width instead of what the 104 point label column leaves.
 const STACK_BELOW: f32 = 260.0;
+/// Below this row width a page or dialog row stacks the same way (Preferences at 320 points).
+const PAGE_STACK_BELOW: f32 = 360.0;
 
 /// Draw a form row: `label`, an optional `hint`, the control from `control`, and an
 /// optional `error` below it.
@@ -75,7 +77,9 @@ pub fn form_row<R>(
     let total = ui.available_width();
     let start = ui.cursor().min;
     let h = width.row_height();
-    if width == FormWidth::Aside && total < STACK_BELOW {
+    if (width == FormWidth::Aside && total < STACK_BELOW)
+        || (width == FormWidth::Page && total < PAGE_STACK_BELOW)
+    {
         return stacked_row(ui, label, hint, error, control);
     }
     let result = ui
@@ -268,6 +272,25 @@ mod tests {
             );
             assert!(y_span >= h && y_span < h + 4.0, "{width:?}: y {y_span}");
         }
+    }
+
+    /// A page row stacks its label and control when the row is narrower than 360 points.
+    #[test]
+    fn a_page_row_stacks_when_the_panel_is_narrow() {
+        let ctx = context(true);
+        let mut control_x = 0.0;
+        frame(&ctx, vec![], |ui| {
+            ui.set_width(300.0);
+            let top = ui.cursor().min;
+            form_row(ui, FormWidth::Page, "Language", None, None, |ui| {
+                control_x = ui.cursor().min.x - top.x;
+                ui.label("v");
+            });
+        });
+        assert!(
+            control_x < 8.0,
+            "the control should sit under the label, not at x {control_x}"
+        );
     }
 
     /// A hint and an error make the row taller than the minimum.

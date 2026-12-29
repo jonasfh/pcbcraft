@@ -69,11 +69,7 @@ impl App {
     pub(crate) fn reference_image_section(&mut self, ui: &mut egui::Ui) {
         let key = egui::Id::new("reference-image-form");
         let mut form: Form = ui.data_mut(|d| d.get_temp(key)).unwrap_or_default();
-        ui.label(
-            egui::RichText::new("REFERENCE IMAGE")
-                .size(10.0)
-                .color(self.muted()),
-        );
+        ui.label(crate::fonts::section_caption("REFERENCE IMAGE").color(self.muted()));
         field_help(
             ui,
             "Show a picture under the board to copy from, such as a logo. It is only for tracing and never goes into any output file.",
@@ -85,7 +81,7 @@ impl App {
                 .hint_text("PNG file path")
                 .desired_width(180.0),
         )
-        .named("PNG file path")
+        .named(&t!("a11y.png_file_path"))
         .on_hover_text("The path of a PNG picture on this computer, up to 4096 pixels on a side.");
         if ui
             .button("Attach PNG")
@@ -133,7 +129,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label("Opacity");
                 let resp = ui
-                    .add(egui::DragValue::new(&mut edit[0]).range(0.0..=1.0).speed(0.01)).named("Picture opacity")
+                    .add(egui::DragValue::new(&mut edit[0]).range(0.0..=1.0).speed(0.01)).named(&t!("a11y.picture_opacity"))
                     .on_hover_text("How strongly the picture shows through, from 0 (hidden) to 1 (solid).");
                 commit |= resp.drag_stopped() || resp.lost_focus();
                 ui.label("Size");
@@ -143,7 +139,7 @@ impl App {
                             .range(0.001..=100.0)
                             .speed(0.005)
                             .suffix(" mm/px"),
-                    ).named("Picture size")
+                    ).named(&t!("a11y.picture_size"))
                     .on_hover_text("Set how many millimetres one picture pixel covers; larger makes the picture bigger. From 0.001 to 100 millimetres per pixel.");
                 commit |= resp.drag_stopped() || resp.lost_focus();
             });
@@ -203,11 +199,7 @@ impl App {
         }
         if let Some(reference) = form.reference {
             ui.add_space(8.0);
-            ui.label(
-                egui::RichText::new("TRACE TO LAYER")
-                    .size(10.0)
-                    .color(self.muted()),
-            );
+            ui.label(crate::fonts::section_caption("TRACE TO LAYER").color(self.muted()));
             field_help(
                 ui,
                 "Turns the dark parts of the picture into editable outlines on a board layer.",
@@ -315,7 +307,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label("Threshold");
                 ui.add(egui::DragValue::new(&mut form.threshold).range(0..=255))
-                    .named("Threshold")
+                    .named(&t!("a11y.threshold"))
                     .on_hover_text(
                         "Pixels darker than this count as ink, from 0 to 255. Raise it to catch lighter greys.",
                     );
@@ -326,7 +318,7 @@ impl App {
                         .speed(0.01)
                         .suffix(" mm"),
                 )
-                .named("Smoothing")
+                .named(&t!("a11y.smoothing"))
                 .on_hover_text("Round off pixel steps; larger gives fewer, straighter corners. From 0 to 10 millimetres.");
             });
             if ui
