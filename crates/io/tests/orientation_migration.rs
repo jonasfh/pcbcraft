@@ -198,7 +198,7 @@ fn uneven_box_enclosure_bytes() -> Result<Vec<u8>, String> {
     for i in 0..positions.len() as u32 - base {
         triangles.extend([0, 1, base + i]);
     }
-    let flat: Vec<f64> = positions.into_iter().flat_map(|p| p).collect();
+    let flat: Vec<f64> = positions.into_iter().flatten().collect();
     let design = SolidcraftDesign {
         format: "solidcraft/22".into(),
         name: "box".into(),
