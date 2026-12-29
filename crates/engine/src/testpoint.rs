@@ -85,7 +85,7 @@ mod tests {
             s.execute("net.create", json!({"name": name}), None)?;
         }
         for (reference, value, x, kind) in [
-            ("V1", "", 0.0, "library"),
+            ("V1", "", 0.0, "resistor"),
             ("R1", "1k", 5.0, "resistor"),
             ("R2", "1k", 10.0, "resistor"),
             ("TP1", "TP", 15.0, "test_point"),
