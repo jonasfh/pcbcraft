@@ -10830,7 +10830,7 @@ mod tests {
 
     #[test]
     fn two_layer_gerber_keeps_pcb_f_cu_and_pcb_b_cu_filenames() -> Result<(), String> {
-        let mut project = Project::default();
+        let project = Project::default();
         project.validate()?;
         let files = gerber_files(&project)?;
         assert!(files.contains_key("pcb-F.Cu.gbr"));
