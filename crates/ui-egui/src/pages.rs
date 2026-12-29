@@ -307,7 +307,9 @@ impl App {
     /// - The name commits on Enter or blur through `rename_page`. Main has no name field and no Remove.
     ///
     /// # Dependencies
-    /// - crates/ui-egui/src/ui_kit/section.rs (also form_row.rs, button.rs)
+    /// - crates/ui-egui/src/ui_kit/section.rs
+    /// - crates/ui-egui/src/ui_kit/form_row.rs
+    /// - crates/ui-egui/src/ui_kit/button.rs
     /// - crates/ui-egui/src/properties.rs (`properties_header`)
     ///
     /// # Do not

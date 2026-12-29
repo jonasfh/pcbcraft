@@ -142,74 +142,110 @@ fn pathish_list_token(token: &str) -> bool {
     !t.is_empty() && Path::new(t).extension().is_some()
 }
 
-/// Splits a list item on commas not inside parentheses.
-fn comma_segments_depth_zero(item: &str) -> Vec<String> {
+/// True when `token` is a repo-root file or directory path on a dependency line.
+fn dependency_path_token(token: &str) -> bool {
+    let t = token.trim();
+    if t.is_empty() {
+        return false;
+    }
+    if Path::new(t).extension().is_some() {
+        return true;
+    }
+    t.contains('/')
+}
+
+/// Splits a list item on commas and ` and ` not inside parentheses.
+fn depth_zero_clauses(item: &str) -> Vec<String> {
     let mut depth = 0i32;
     let mut parts: Vec<String> = Vec::new();
     let mut current = String::new();
-    for c in item.chars() {
-        match c {
+    let mut byte_i = 0usize;
+    while byte_i < item.len() {
+        if depth == 0 && item[byte_i..].starts_with(" and ") {
+            parts.push(current.clone());
+            current.clear();
+            byte_i += 5;
+            continue;
+        }
+        let Some(ch) = item[byte_i..].chars().next() else {
+            break;
+        };
+        let ch_len = ch.len_utf8();
+        match ch {
             '(' => {
                 depth += 1;
-                current.push(c);
+                current.push(ch);
             }
             ')' => {
                 depth = depth.saturating_sub(1);
-                current.push(c);
+                current.push(ch);
             }
             ',' if depth == 0 => {
                 parts.push(current.clone());
                 current.clear();
             }
-            _ => current.push(c),
+            _ => current.push(ch),
         }
+        byte_i += ch_len;
     }
     parts.push(current);
     parts
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
-/// True when the item names more than one path outside parentheses on one line.
-fn item_lists_multiple_paths(item: &str) -> bool {
-    let segments = comma_segments_depth_zero(item);
-    let path_count = segments
-        .iter()
-        .map(|s| item_path(s))
-        .filter(|p| pathish_list_token(p))
-        .count();
-    if path_count > 1 {
-        return true;
-    }
-    let first = item_path(item);
-    if first.is_empty() {
-        return false;
-    }
-    let Some(idx) = item.find(&first) else {
-        return false;
-    };
-    let mut rest = item[idx + first.len()..].chars().peekable();
+/// File paths named inside `(...)` on a dependency list item, for example `also a.rs, b.rs`.
+fn parenthetical_path_tokens(item: &str) -> Vec<String> {
+    let mut out = Vec::new();
     let mut depth = 0i32;
-    while let Some(c) = rest.next() {
+    let mut inner = String::new();
+    for c in item.chars() {
         match c {
-            '(' => depth += 1,
-            ')' => depth = depth.saturating_sub(1),
-            _ if depth == 0 && !c.is_whitespace() && c != ',' && c != '#' => {
-                let mut token = String::new();
-                token.push(c);
-                while let Some(&next) = rest.peek() {
-                    if next.is_whitespace() || next == '(' || next == ')' || next == ',' {
-                        break;
-                    }
-                    token.push(rest.next().unwrap_or(next));
+            '(' => {
+                if depth == 0 {
+                    inner.clear();
+                } else {
+                    inner.push(c);
                 }
-                let bare = token.split('#').next().unwrap_or(&token);
-                if bare.contains('/') && Path::new(bare).extension().is_some() {
-                    return true;
+                depth += 1;
+            }
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    for fragment in inner.split(',') {
+                        for word in fragment.split_whitespace() {
+                            let word = word.trim_end_matches(',');
+                            if pathish_list_token(word) {
+                                out.push(word.to_string());
+                                break;
+                            }
+                        }
+                    }
+                    inner.clear();
+                } else {
+                    inner.push(c);
                 }
             }
+            _ if depth > 0 => inner.push(c),
             _ => {}
         }
     }
-    false
+    out
+}
+
+/// True when the item names more than one path on one line.
+fn item_lists_multiple_paths(item: &str) -> bool {
+    let mut path_count = 0usize;
+    for clause in depth_zero_clauses(item) {
+        let p = item_path(&clause);
+        if dependency_path_token(&p) {
+            path_count += 1;
+        }
+    }
+    path_count += parenthetical_path_tokens(item).len();
+    path_count > 1
 }
 
 fn push_path_existence_error(
@@ -1044,6 +1080,62 @@ mod tests {
         );
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("one path per line"));
+    }
+
+    #[test]
+    fn a_bare_rs_name_after_and_on_a_dependency_line_is_reported() {
+        let text = fx(
+            "|//! # Dependencies\n|//! - crates/ui-egui/src/library.rs and authoring.rs (callers)\n",
+        );
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&[
+                "crates/ui-egui/src/library.rs",
+                "crates/ui-egui/src/authoring.rs",
+            ]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(
+            bad.iter()
+                .all(|m| m.contains("f.rs:3") && m.contains("one path per line"))
+        );
+    }
+
+    #[test]
+    fn paths_inside_parentheses_on_a_dependency_line_are_reported() {
+        let text = fx(
+            "|//! # Dependencies\n|//! - crates/ui-egui/src/ui_kit/section.rs (also form_row.rs, button.rs)\n",
+        );
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&[
+                "crates/ui-egui/src/ui_kit/section.rs",
+                "crates/ui-egui/src/ui_kit/form_row.rs",
+                "crates/ui-egui/src/ui_kit/button.rs",
+            ]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(
+            bad.iter()
+                .all(|m| m.contains("f.rs:3") && m.contains("one path per line"))
+        );
+    }
+
+    #[test]
+    fn two_directory_paths_joined_with_and_on_a_dependency_line_are_reported() {
+        let text = fx("|//! # Dependencies\n|//! - crates/doc (model) and crates/library (pads)\n");
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/doc", "crates/library"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(
+            bad.iter()
+                .all(|m| m.contains("f.rs:3") && m.contains("one path per line"))
+        );
     }
 
     #[test]
