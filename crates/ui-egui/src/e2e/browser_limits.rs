@@ -24,6 +24,7 @@ use std::rc::Rc;
 #[derive(Clone)]
 struct BytesHost(Rc<RefCell<MemHost>>);
 
+/// Contract: crates/mcp/src/project_host.rs
 impl ProjectHost for BytesHost {
     fn takes_bytes(&self) -> bool {
         true
