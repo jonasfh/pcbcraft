@@ -499,10 +499,9 @@ impl App {
                         .add_enabled(n > 3, egui::Button::new(t!("shape.corner.remove")))
                         .on_hover_text(t!("shape.corner.remove.tip"))
                         .clicked()
+                    && self.shape_remove_corner(corner)
                 {
-                    if self.shape_remove_corner(corner) {
-                        self.outline_ui.clear_pick();
-                    }
+                    self.outline_ui.clear_pick();
                 }
             },
         );
