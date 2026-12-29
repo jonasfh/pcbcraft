@@ -597,6 +597,9 @@ fn design_with_uncovered_probe_net(shared: &pcbcraft_mcp::SharedSession) -> Resu
             note: String::new(),
         },
     );
+    s.project.board.width = 60.0;
+    s.project.board.height = 40.0;
+    s.project.validate()?;
     s.revision += 1;
     Ok(net_id)
 }
@@ -615,8 +618,9 @@ fn a_newcomer_adds_a_test_point_for_an_uncovered_net() -> Result<(), String> {
     for _ in 0..6 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
+    let summary = t!("props.testpoint_coverage.summary", covered = 0, total = 1);
     assert!(
-        paints_text(&ctx, &mut app, "Probe coverage")?,
+        paints_text(&ctx, &mut app, &summary)?,
         "Manufacture Properties lists probe coverage"
     );
     assert!(
