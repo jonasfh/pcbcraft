@@ -67,7 +67,7 @@ impl ServerKind {
     }
 
     /// Key store name of the server address.
-    pub fn address_key(self) -> &'static str {
+    pub const fn address_key(self) -> &'static str {
         match self {
             Self::PartDb => "partdb.url",
             Self::InvenTree => "inventree.url",
@@ -76,7 +76,7 @@ impl ServerKind {
     }
 
     /// Key store name of the access token.
-    pub fn token_key(self) -> &'static str {
+    pub const fn token_key(self) -> &'static str {
         match self {
             Self::PartDb => "partdb.token",
             Self::InvenTree => "inventree.token",
