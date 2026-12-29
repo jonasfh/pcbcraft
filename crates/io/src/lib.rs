@@ -4803,7 +4803,7 @@ pub fn bom_rows(
 /// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
-/// - Do not change the grouped key rule when `group` is true.
+/// - Do not change the grouped key for populated rows when `group` is true.
 pub fn bom_rows_grouped(
     p: &Project,
     fields: &[String],
@@ -4850,7 +4850,21 @@ pub fn bom_rows_grouped(
                     )
             });
         let apart = if group {
-            String::new()
+            if is_dnp {
+                variant
+                    .and_then(|v| v.omitted_parts.get(&c.id))
+                    .map(|rec| {
+                        format!(
+                            "{}\0{}\0{}",
+                            rec.reason.as_deref().unwrap_or(""),
+                            rec.first_value.as_deref().unwrap_or(""),
+                            rec.risk.as_deref().unwrap_or("")
+                        )
+                    })
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            }
         } else {
             format!("{}\0{}", c.reference, c.id)
         };
