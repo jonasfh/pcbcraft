@@ -334,27 +334,32 @@ fn connection_still_open(p: &Project, conn: &Connection) -> bool {
         .any(|w| w.net == conn.net && w.from == conn.from && w.to == conn.to)
 }
 
+struct RouteConnectionOpts<'a> {
+    layer: Layer,
+    mode: Mode,
+    protected_tracks: &'a BTreeSet<Id>,
+    protected_vias: &'a BTreeSet<Id>,
+    net_widths: &'a BTreeMap<Id, f64>,
+}
+
 fn route_connection(
     p: &mut Project,
     next: &mut Id,
     conn: &Connection,
-    layer: Layer,
-    mode: Mode,
-    protected_tracks: &BTreeSet<Id>,
-    protected_vias: &BTreeSet<Id>,
-    net_widths: &BTreeMap<Id, f64>,
+    opts: &RouteConnectionOpts<'_>,
 ) -> Result<RoutedConnection, String> {
     let saved_tracks = p.board.tracks.clone();
     let saved_vias = p.board.vias.clone();
     let saved_next = *next;
     let (before_tracks, before_vias) = copper_id_set(p);
 
-    let width = net_widths
+    let width = opts
+        .net_widths
         .get(&conn.net)
         .copied()
         .unwrap_or_else(|| crate::class_width(p, conn.net));
-    let from = layer_anchor(p, conn.from, conn.net, layer).unwrap_or(conn.from);
-    let to = layer_anchor(p, conn.to, conn.net, layer).unwrap_or(conn.to);
+    let from = layer_anchor(p, conn.from, conn.net, opts.layer).unwrap_or(conn.from);
+    let to = layer_anchor(p, conn.to, conn.net, opts.layer).unwrap_or(conn.to);
 
     if let Err(e) = crate::route::run(
         p,
@@ -363,9 +368,9 @@ fn route_connection(
         to,
         conn.net,
         width,
-        layer,
-        mode,
-        protected_tracks,
+        opts.layer,
+        opts.mode,
+        opts.protected_tracks,
     ) {
         p.board.tracks = saved_tracks;
         p.board.vias = saved_vias;
@@ -387,7 +392,7 @@ fn route_connection(
             .iter()
             .find(|t| t.id == *id)
             .is_some_and(|t| t.net == conn.net)
-            && !protected_tracks.contains(id)
+            && !opts.protected_tracks.contains(id)
     });
     vias.retain(|id| {
         p.board
@@ -395,7 +400,7 @@ fn route_connection(
             .iter()
             .find(|v| v.id == *id)
             .is_some_and(|v| v.net == conn.net)
-            && !protected_vias.contains(id)
+            && !opts.protected_vias.contains(id)
     });
 
     Ok(RoutedConnection {
@@ -523,11 +528,13 @@ fn improve_routed(
                 p,
                 next,
                 conn,
-                opts.layer,
-                trial_mode,
-                opts.protected_tracks,
-                opts.protected_vias,
-                &net_widths,
+                &RouteConnectionOpts {
+                    layer: opts.layer,
+                    mode: trial_mode,
+                    protected_tracks: opts.protected_tracks,
+                    protected_vias: opts.protected_vias,
+                    net_widths: &net_widths,
+                },
             ) {
                 Ok(updated) => routed[pos] = updated,
                 Err(_) => {
@@ -702,15 +709,19 @@ struct RunOutcome {
     findings_before: usize,
 }
 
+struct AutoRouteBodyInput<'a> {
+    layer: Option<Layer>,
+    mode: Mode,
+    scope_name: &'a str,
+    connections: &'a [Connection],
+    net_widths: &'a BTreeMap<Id, f64>,
+}
+
 fn auto_route_body(
     p: &mut Project,
     next: &mut Id,
     a: &RouteAutoParams,
-    layer: Option<Layer>,
-    mode: Mode,
-    scope_name: &str,
-    connections: &[Connection],
-    net_widths: &BTreeMap<Id, f64>,
+    input: &AutoRouteBodyInput<'_>,
 ) -> Result<RunOutcome, Error> {
     let before = crate::route::errors(p);
     let (protected_tracks, protected_vias) = if a.keep_existing {
@@ -719,29 +730,29 @@ fn auto_route_body(
         (BTreeSet::new(), BTreeSet::new())
     };
 
-    let open_count = connections.len();
+    let open_count = input.connections.len();
     let mut completed = 0u64;
     let mut failed: Vec<Value> = vec![];
     let mut attempts = 0u64;
     let mut routed: Vec<RoutedConnection> = vec![];
 
-    let on = layer.unwrap_or_else(|| p.copper_layers().into_iter().next().unwrap_or(Layer::Front));
-    let routing_nets: BTreeSet<Id> = connections.iter().map(|c| c.net).collect();
+    let on = input
+        .layer
+        .unwrap_or_else(|| p.copper_layers().into_iter().next().unwrap_or(Layer::Front));
+    let routing_nets: BTreeSet<Id> = input.connections.iter().map(|c| c.net).collect();
     let foreign_track_floor =
         foreign_net_track_floor_protected(p, &protected_tracks, &routing_nets);
 
-    for conn in connections {
+    let route_opts = RouteConnectionOpts {
+        layer: on,
+        mode: input.mode,
+        protected_tracks: &protected_tracks,
+        protected_vias: &protected_vias,
+        net_widths: input.net_widths,
+    };
+    for conn in input.connections {
         attempts += 1;
-        match route_connection(
-            p,
-            next,
-            conn,
-            on,
-            mode,
-            &protected_tracks,
-            &protected_vias,
-            net_widths,
-        ) {
+        match route_connection(p, next, conn, &route_opts) {
             Ok(step) => {
                 completed += 1;
                 routed.push(step);
@@ -782,7 +793,7 @@ fn auto_route_body(
                 foreign_track_floor: &foreign_track_floor,
                 before_errors: &before,
                 layer: on,
-                mode,
+                mode: input.mode,
                 seed: a.seed,
                 max_attempts: improve_cap,
             },
@@ -799,7 +810,7 @@ fn auto_route_body(
     }
 
     Ok(RunOutcome {
-        scope: scope_name.to_string(),
+        scope: input.scope_name.to_string(),
         open_count,
         completed,
         failed,
@@ -921,11 +932,13 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
         p,
         next,
         &a,
-        layer,
-        mode,
-        scope_name,
-        &connections,
-        &net_widths,
+        &AutoRouteBodyInput {
+            layer,
+            mode,
+            scope_name,
+            connections: &connections,
+            net_widths: &net_widths,
+        },
     )?;
     Ok(run_outcome_json(&out))
 }
@@ -998,11 +1011,13 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
         p,
         next,
         &auto,
-        Some(layer),
-        mode,
-        "net",
-        &connections,
-        &net_widths,
+        &AutoRouteBodyInput {
+            layer: Some(layer),
+            mode,
+            scope_name: "net",
+            connections: &connections,
+            net_widths: &net_widths,
+        },
     ) {
         Err(e) => {
             p.board = saved_board;
