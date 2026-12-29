@@ -1,7 +1,7 @@
 //! Pin and pad checks for built-in USB connectors and serial bridge parts.
 use pcbcraft_geom::Point;
 use pcbcraft_library::{
-    FindingSeverity, FootprintPad, GeneratedBuiltinPart, auto_fill, catalog_listings,
+    FindingSeverity, FootprintPad, GeneratedBuiltinPart, auto_fill, builtin_ids, catalog_listings,
     check_footprint, generate_builtin_part, load_builtin, parse_part_file, validate_pin_pad_map,
 };
 
@@ -33,8 +33,6 @@ fn the_catalog_lists_usb_connectors_and_serial_bridges() -> Result<(), String> {
     let list = catalog_listings()?;
     for (id, cat) in [
         ("usb4105-gf-a", "connector"),
-        ("usb3140", "connector"),
-        ("usb1046-gf-a", "connector"),
         ("cp2102n", "ic_logic"),
         ("ft232rl", "ic_logic"),
         ("ch340g", "ic_logic"),
@@ -53,15 +51,83 @@ fn usb_type_c_receptacle_pins_match_its_footprint_pads() -> Result<(), String> {
     assert_pin_pad_map("usb4105-gf-a", "smt_top")
 }
 
+/// USB4105 revision B4, sheet 1, recommended PCB layout seen from the component side:
+/// solder tails at the top, board edge at the bottom, contacts listed left to right.
 #[test]
-fn usb_type_c_a1_sits_on_the_tail_side_with_positive_x() -> Result<(), String> {
+fn usb_type_c_contacts_follow_the_maker_layout_from_a1_on_the_left() -> Result<(), String> {
     let part = make("usb4105-gf-a", "smt_top")?;
-    let a1 = pad_named(&part, "1")?;
-    if a1.position.x <= 0.0 {
-        return Err("A1 must be at positive x when the mouth faces negative y".into());
+    let front = pad_named(&part, "14")?.position;
+    for (number, name, x) in [
+        ("1", "GND", -3.2),
+        ("2", "VBUS", -2.4),
+        ("3", "SBU2", -1.75),
+        ("4", "CC1", -1.25),
+        ("5", "D-", -0.75),
+        ("6", "D+", -0.25),
+        ("7", "D-", 0.25),
+        ("8", "D+", 0.75),
+        ("9", "SBU1", 1.25),
+        ("10", "CC2", 1.75),
+        ("11", "VBUS", 2.4),
+        ("12", "GND", 3.2),
+    ] {
+        let pin = part
+            .symbol
+            .pins
+            .iter()
+            .find(|p| p.number == number)
+            .ok_or_else(|| format!("pin {number} is missing"))?;
+        assert_eq!(pin.name, name, "signal on contact {number}");
+        let at = pad_named(&part, number)?.position;
+        assert!(
+            (at.x - x).abs() < 0.001,
+            "contact {number} ({name}) sits at x {}, the drawing has {x}",
+            at.x
+        );
+        // Contact edge 4.18 behind the front stakes, plus half of the 1.15 pad.
+        assert!(
+            (front.y - at.y - 4.755).abs() < 0.001,
+            "contact {number} ({name}) is not on the tail side of the front stakes"
+        );
     }
-    if a1.position.y >= 0.0 {
-        return Err("signal contacts must sit on the solder-tail side (negative y)".into());
+    Ok(())
+}
+
+/// Shortest distance from `point` to the copper rectangle of an unrotated pad.
+fn distance_to_pad(point: Point, pad: &FootprintPad) -> f64 {
+    let dx = ((point.x - pad.position.x).abs() - pad.size.x / 2.0).max(0.0);
+    let dy = ((point.y - pad.position.y).abs() - pad.size.y / 2.0).max(0.0);
+    dx.hypot(dy)
+}
+
+#[test]
+fn no_unplated_hole_cuts_into_a_pad() -> Result<(), String> {
+    for id in builtin_ids() {
+        let file = load_builtin(id)?;
+        for pkg in &file.package {
+            let part = generate_builtin_part(&file, &pkg.id)?;
+            let (holes, copper): (Vec<_>, Vec<_>) = part
+                .footprint
+                .pads
+                .iter()
+                .partition(|p| p.pad_type == "unplated");
+            for hole in holes {
+                let drill = hole
+                    .drill
+                    .as_ref()
+                    .ok_or_else(|| format!("{id} {} has a hole with no drill", pkg.id))?;
+                let radius = drill.size.x.max(drill.size.y) / 2.0;
+                for pad in &copper {
+                    assert!(
+                        distance_to_pad(hole.position, pad) > radius,
+                        "{id} {}: the hole at {:?} cuts into pad {}",
+                        pkg.id,
+                        hole.position,
+                        pad.number
+                    );
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -95,48 +161,18 @@ fn usb_type_c_has_two_locating_holes_from_the_maker_drawing() -> Result<(), Stri
     if holes.len() != 2 {
         return Err(format!("expected two locating holes, got {}", holes.len()));
     }
+    // The drawing puts the pegs 5.78 apart and 3.68 behind the front stakes.
+    let front = pad_named(&part, "14")?.position;
     for hole in holes {
         if hole.size != Point::new(0.65, 0.65) {
             return Err(format!("locating hole size {:?}", hole.size));
         }
+        let at = hole.position;
+        if (at.x.abs() - 2.89).abs() > 0.001 || (front.y - at.y - 3.68).abs() > 0.001 {
+            return Err(format!("locating hole position {at:?}"));
+        }
     }
     Ok(())
-}
-
-#[test]
-fn micro_usb_shell_stakes_keep_the_cited_oval_height() -> Result<(), String> {
-    let part = make("usb3140", "smt_vertical")?;
-    let stake = pad_named(&part, "6")?;
-    if stake.size != Point::new(1.4, 1.95) {
-        return Err(format!("stake 6 copper size {:?}", stake.size));
-    }
-    if stake.shape != "oval" {
-        return Err("stake 6 must be oval".into());
-    }
-    Ok(())
-}
-
-#[test]
-fn usb_type_a_shell_stakes_keep_the_cited_oval_height() -> Result<(), String> {
-    let part = make("usb1046-gf-a", "smt_horizontal")?;
-    let stake = pad_named(&part, "5")?;
-    if stake.size != Point::new(1.2, 2.9) {
-        return Err(format!("stake 5 copper size {:?}", stake.size));
-    }
-    if stake.shape != "oval" {
-        return Err("stake 5 must be oval".into());
-    }
-    Ok(())
-}
-
-#[test]
-fn micro_usb_receptacle_pins_match_its_footprint_pads() -> Result<(), String> {
-    assert_pin_pad_map("usb3140", "smt_vertical")
-}
-
-#[test]
-fn usb_type_a_receptacle_pins_match_its_footprint_pads() -> Result<(), String> {
-    assert_pin_pad_map("usb1046-gf-a", "smt_horizontal")
 }
 
 #[test]

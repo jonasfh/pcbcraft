@@ -6,15 +6,8 @@ use gerber_parser::gerber_types::{Command, DCode, FunctionCode, Operation};
 use pcbcraft_engine::Session;
 use pcbcraft_geom::Point;
 use pcbcraft_io::gerber_files_at;
-use pcbcraft_library::{LandStyle, builtin_ids, generate_builtin_part, load_builtin};
+use pcbcraft_library::{builtin_ids, generate_builtin_part, load_builtin};
 use serde_json::json;
-
-fn cited_connector_skips_pad_winding(
-    file: &pcbcraft_library::PartFile,
-    pkg: &pcbcraft_library::PackageVariant,
-) -> bool {
-    file.part.dock_category == "connector" && pkg.land.style == LandStyle::Cited
-}
 
 fn flashes(text: &str) -> Result<Vec<Point>, String> {
     let doc = gerber_parser::parse(std::io::BufReader::new(text.as_bytes()))
@@ -92,8 +85,18 @@ fn builtin_footprints_face_up_in_the_copper_files() -> Result<(), String> {
                     "{at}: no flash at {pad:?}"
                 );
             }
-            if cited_connector_skips_pad_winding(&file, pkg) {
-                continue;
+            // The contacts are one row, so the winding below follows the shell stakes only.
+            // The maker layout has A1 (pad 1) on the left and A12 (pad 12) on the right
+            // with the front stakes (pad 14) below them, so 1, 12, 14 turn clockwise.
+            if *id == "usb4105-gf-a" {
+                let pad_at = |number: &str| {
+                    footprint
+                        .pad_position(number)
+                        .ok_or_else(|| format!("{at}: pad {number} is missing from the board"))
+                };
+                let (a1, a12, front) = (pad_at("1")?, pad_at("12")?, pad_at("14")?);
+                let turn = (a12.x - a1.x) * (front.y - a1.y) - (a12.y - a1.y) * (front.x - a1.x);
+                assert!(turn < 0.0, "{at} has mirrored contacts in the copper file");
             }
             // A single row has no handedness.
             if pads.iter().all(|p| (p.y - pads[0].y).abs() < 0.001) {

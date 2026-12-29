@@ -1,15 +1,8 @@
 //! Pin tables and pad layouts of the built-in PIC parts, typed from the datasheets.
 use pcbcraft_library::{
-    FootprintPad, GeneratedBuiltinPart, Graphic, LandStyle, auto_fill, catalog_listings,
+    FootprintPad, GeneratedBuiltinPart, Graphic, auto_fill, catalog_listings,
     generate_builtin_part, load_builtin, parse_part_file, validate_pin_pad_map,
 };
-
-fn cited_connector_skips_pad_winding(
-    file: &pcbcraft_library::PartFile,
-    pkg: &pcbcraft_library::PackageVariant,
-) -> bool {
-    file.part.dock_category == "connector" && pkg.land.style == LandStyle::Cited
-}
 
 fn make(id: &str, package: &str) -> Result<GeneratedBuiltinPart, String> {
     generate_builtin_part(&load_builtin(id)?, package)
@@ -202,9 +195,6 @@ fn no_footprint_is_mirrored_on_the_board() -> Result<(), String> {
     for id in pcbcraft_library::builtin_ids() {
         let file = load_builtin(id)?;
         for pkg in &file.package {
-            if cited_connector_skips_pad_winding(&file, pkg) {
-                continue;
-            }
             let part = generate_builtin_part(&file, &pkg.id)?;
             let pads = &part.footprint.pads;
             if pads.iter().all(|p| p.position.y.abs() < 0.001) {

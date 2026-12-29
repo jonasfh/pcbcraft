@@ -66,7 +66,7 @@ pub(crate) fn builtin_part_rows(query: &str) -> Vec<BuiltinPartRow> {
             "ic_regulator" => "regulator ldo linear voltage",
             "ic_analog" => "op amp operational amplifier comparator analog",
             "ic_logic" => "usb uart bridge serial converter",
-            "connector" => "usb connector receptacle type-c micro",
+            "connector" => "usb connector receptacle type-c",
             _ => "microcontroller mcu pic",
         };
         let hay = format!(

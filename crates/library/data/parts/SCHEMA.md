@@ -30,7 +30,7 @@ Optional `[limits]`: supply and logic fields the rule checks may read later (`vd
 
 ## Generation
 
-Footprint pads come from `[package.land]`, numbered counterclockwise from pin 1 seen from the top, in footprint coordinates, which are y down; the fabrication files flip them. Symbols place pins on a 2.54 mm grid with names and electrical types from the file.
+Footprint pads come from `[package.land]`, numbered counterclockwise from pin 1 seen from the top, in footprint coordinates, which are y down; the fabrication files flip them. A `cited` land pattern keeps the pad order of the maker's layout, drawn from the component side, and a test per connector pins where contact 1 sits. Symbols place pins on a 2.54 mm grid with names and electrical types from the file.
 
 ## Tests
 
