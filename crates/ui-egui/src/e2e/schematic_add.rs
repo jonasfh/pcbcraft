@@ -691,12 +691,15 @@ fn a_newcomer_draws_a_schematic_box_and_a_heading() -> Result<(), String> {
     tap_strip(&ctx, &mut app, "icon:tool-box")?;
     app.canvas_click(Point::new(20.0, 30.0), 10.0);
     app.canvas_click(Point::new(50.0, 45.0), 10.0);
-    let rect = app
-        .project
-        .graphics
-        .iter()
-        .find(|g| g.layer == "schematic" && g.shape == "rect")
-        .ok_or_else(|| format!("a box is on the sheet: {}", app.message))?;
+    {
+        let rect = app
+            .project
+            .graphics
+            .iter()
+            .find(|g| g.layer == "schematic" && g.shape == "rect")
+            .ok_or_else(|| format!("a box is on the sheet: {}", app.message))?;
+        assert_eq!(rect.layer, "schematic");
+    }
     tap_strip(&ctx, &mut app, "icon:tool-text")?;
     let note_at = Point::new(22.0, 28.0);
     click(
@@ -712,7 +715,6 @@ fn a_newcomer_draws_a_schematic_box_and_a_heading() -> Result<(), String> {
         .iter()
         .find(|g| g.layer == "schematic" && g.shape == "text" && g.text == "Block title")
         .ok_or_else(|| format!("the heading is on the sheet: {}", app.message))?;
-    assert_eq!(rect.layer, "schematic");
     assert_eq!(text.layer, "schematic");
     let empty = {
         let mut p = app.project.clone();

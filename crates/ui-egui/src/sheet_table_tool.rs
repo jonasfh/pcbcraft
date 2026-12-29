@@ -22,7 +22,7 @@ impl App {
     /// - One click places the default reference and value table at the snapped point.
     ///
     /// # Dependencies
-    /// - crates/engine/src/lib.rs (`schematic.table` defaults)
+    /// - crates/engine/src/lib.rs for default `schematic.table` fields
     pub(crate) fn sheet_table_click(&mut self, pos: Point) {
         self.run(
             "schematic.table",
