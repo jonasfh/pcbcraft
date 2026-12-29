@@ -540,6 +540,7 @@ pub fn build(g: &mut Gen) -> Res<()> {
     super::finish::cap_vias_in_pads(g)?;
     super::finish::builds(g)?;
     super::finish::battery_testpoint_ground(g)?;
+    super::finish::decoupling_ground_vias(g)?;
     report(g);
     for f in pcbcraft_rules::drc(&g.s.project)
         .iter()
