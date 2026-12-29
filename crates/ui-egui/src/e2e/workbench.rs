@@ -309,19 +309,11 @@ fn a_newcomer_opens_a_part_and_reads_its_datasheet() -> Result<(), String> {
         scrolled_to(&ctx, &mut app, "TEST-SOIC8")?,
         "Part number from the part record should show in Properties"
     );
-    scrolled_to(&ctx, &mut app, "View datasheet")?;
-    let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let at = centre_of(&out, "View datasheet", f32::MAX).ok_or("datasheet action visible")?;
-    // A real click is a press and a release.
-    for pressed in [true, false] {
-        let event = egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let _ = frame(&ctx, &mut app, vec![event], egui::Modifiers::NONE);
-    }
+    assert!(
+        !app.datasheet.open,
+        "the reader stays closed until View datasheet is pressed"
+    );
+    super::support::tap_id(&ctx, &mut app, "button:View datasheet")?;
     // Wait for the datasheet to open.
     for _ in 0..32 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
