@@ -1,0 +1,202 @@
+//! Project-library part records in the dock and Properties: verification badge,
+//! thumbnails, Verify now, failure lines and requirements with datasheet pages.
+//!
+//! # Rules
+//! - Every control has a catalog tooltip; edits go through `part.verify` only here.
+//! - Manufacturer and part number come from the record when a component links to it.
+//!
+//! # Dependencies
+//! - crates/library/src/part_types.rs (`Part`, `Verification`)
+//! - crates/engine/src/part.rs (`part.verify`)
+//! - crates/ui-egui/src/properties.rs (`part_properties` calls `part_record_aside`)
+//!
+//! # Do not
+//! - Store verification messages on the document; the last run lives in egui temp data.
+use super::*;
+use crate::fonts::{self, Role};
+use crate::theme;
+use crate::ui_kit::{
+    button::{Size, ghost_button, secondary_button},
+    chip::{self, BadgeKind},
+    form_row::{FormWidth, form_row},
+    section::section,
+};
+use pcbcraft_library::Part;
+
+const ROW: FormWidth = FormWidth::Aside;
+
+fn verify_messages_id(part_id: Id) -> egui::Id {
+    egui::Id::new(("part-verify-messages", part_id))
+}
+
+impl App {
+    /// The project-library part for `id`, if it exists.
+    pub(crate) fn project_part_record(&self, id: Id) -> Option<&Part> {
+        self.project.library.parts.iter().find(|p| p.id == id)
+    }
+
+    /// Words and colour for the verification badge on a record.
+    pub(crate) fn part_record_badge(part: &Part) -> (String, BadgeKind) {
+        if part.verification.verified {
+            (t!("part.record.verified"), BadgeKind::Success)
+        } else {
+            (t!("part.record.unverified"), BadgeKind::Warning)
+        }
+    }
+
+    /// Paint the verification badge in `rect`.
+    pub(crate) fn paint_part_record_badge(ui: &egui::Ui, rect: egui::Rect, part: &Part) {
+        let (text, kind) = Self::part_record_badge(part);
+        let t = theme::tokens(ui.ctx());
+        let size = chip::badge_size(ui, &text);
+        let spot = egui::Rect::from_min_size(
+            egui::pos2(rect.right() - size.x - 8.0, rect.top() + 8.0),
+            size,
+        );
+        chip::paint_badge(ui, spot, &text, kind, &t);
+    }
+
+    /// Properties section for one linked or library-selected part record.
+    pub(crate) fn part_record_aside(
+        &mut self,
+        ui: &mut egui::Ui,
+        part_id: Id,
+        show_datasheet: bool,
+    ) {
+        let Some(part) = self.project_part_record(part_id).cloned() else {
+            return;
+        };
+        let badge_tip = if part.verification.verified {
+            t!("part.record.verified.tip")
+        } else {
+            t!("part.record.unverified.tip")
+        };
+        section(
+            ui,
+            "part-record",
+            &t!("part.record.section"),
+            &t!("part.record.section.tip"),
+            |ui| {
+                let tkn = theme::tokens(ui.ctx());
+                ui.horizontal(|ui| {
+                    let (badge, kind) = Self::part_record_badge(&part);
+                    let size = chip::badge_size(ui, &badge);
+                    let spot = ui.allocate_exact_size(size, egui::Sense::hover());
+                    chip::paint_badge(ui, spot.rect, &badge, kind, &tkn);
+                    spot.on_hover_text(badge_tip);
+                });
+                form_row(
+                    ui,
+                    ROW,
+                    &t!("props.sourcing.manufacturer"),
+                    None,
+                    Some(&t!("props.sourcing.manufacturer.tip")),
+                    |ui| {
+                        let shown = if part.manufacturer.is_empty() {
+                            t!("libws.not_listed")
+                        } else {
+                            part.manufacturer.clone()
+                        };
+                        ui.label(fonts::text(Role::Body, shown).color(tkn.text));
+                    },
+                );
+                form_row(
+                    ui,
+                    ROW,
+                    &t!("props.sourcing.mpn"),
+                    None,
+                    Some(&t!("props.sourcing.mpn.tip")),
+                    |ui| {
+                        ui.label(fonts::text(Role::Mono, &part.mpn).color(tkn.text));
+                    },
+                );
+                if !part.requirements.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(fonts::caption(&t!("part.record.requirements")).color(tkn.muted))
+                        .on_hover_text(t!("part.record.requirements.tip"));
+                    for req in &part.requirements {
+                        let line = if req.detail.is_empty() {
+                            req.kind.clone()
+                        } else {
+                            format!("{}: {}", req.kind, req.detail)
+                        };
+                        let page = req.source.trim();
+                        let tip = if page.is_empty() {
+                            t!("part.record.requirement_line.tip")
+                        } else {
+                            t!("part.record.requirement_page.tip", page = page)
+                        };
+                        form_row(ui, ROW, &line, None, None, |ui| {
+                            let page_shown = if page.is_empty() {
+                                t!("part.record.requirement_no_page")
+                            } else {
+                                t!("part.record.requirement_page", page = page)
+                            };
+                            ui.label(fonts::text(Role::Caption, page_shown).color(tkn.muted))
+                                .on_hover_text(tip);
+                        });
+                    }
+                }
+                let messages: Vec<String> = ui
+                    .ctx()
+                    .data(|d| d.get_temp(verify_messages_id(part_id)).unwrap_or_default());
+                if !messages.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(fonts::caption(&t!("part.record.failures")).color(tkn.muted))
+                        .on_hover_text(t!("part.record.failures.tip"));
+                    for msg in &messages {
+                        ui.label(fonts::text(Role::Body, msg).color(tkn.text))
+                            .on_hover_text(t!("part.record.failure_line.tip"));
+                    }
+                }
+                if secondary_button(
+                    ui,
+                    None,
+                    &t!("part.record.verify_now"),
+                    &t!("part.record.verify_now.tip"),
+                    Size::Small,
+                    true,
+                )
+                .clicked()
+                {
+                    let result = self.run_and_keep("part.verify", json!({"id": part_id}));
+                    self.refresh();
+                    if let Some(msgs) = result.get("messages").and_then(Value::as_array) {
+                        let parsed: Vec<String> = msgs
+                            .iter()
+                            .filter_map(|m| m.as_str().map(str::to_owned))
+                            .collect();
+                        ui.ctx()
+                            .data_mut(|d| d.insert_temp(verify_messages_id(part_id), parsed));
+                    }
+                }
+                if show_datasheet {
+                    let url = part
+                        .datasheet
+                        .as_ref()
+                        .map(|d| d.url.clone())
+                        .filter(|u| !u.is_empty());
+                    form_row(ui, ROW, &t!("props.datasheet"), None, None, |ui| {
+                        if ghost_button(
+                            ui,
+                            None,
+                            &t!("board.inspector.view_datasheet"),
+                            &if url.is_some() {
+                                t!("board.inspector.open_this_part_s_datasheet")
+                            } else {
+                                t!("board.inspector.this_part_has_no_web")
+                            },
+                            Size::Small,
+                            url.is_some(),
+                        )
+                        .clicked()
+                            && let Some(url) = url
+                        {
+                            self.open_datasheet(ui.ctx(), url);
+                        }
+                    });
+                }
+            },
+        );
+    }
+}

@@ -480,6 +480,9 @@ impl App {
         if on_board {
             self.pads_section(ui, id);
         }
+        if let Some(part_id) = c.part {
+            self.part_record_aside(ui, part_id, true);
+        }
         if !bare || on_board {
             section(
                 ui,
@@ -538,26 +541,28 @@ impl App {
                             );
                         }
                     }
-                    let sheet = Self::datasheet_url(c.field(&t!("board.inspector.datasheet")));
-                    form_row(ui, ROW, &t!("props.datasheet"), None, None, |ui| {
-                        if ghost_button(
-                            ui,
-                            None,
-                            &t!("board.inspector.view_datasheet"),
-                            &if sheet.is_some() {
-                                t!("board.inspector.open_this_part_s_datasheet")
-                            } else {
-                                t!("board.inspector.this_part_has_no_web")
-                            },
-                            Size::Small,
-                            sheet.is_some(),
-                        )
-                        .clicked()
-                            && let Some(url) = sheet.clone()
-                        {
-                            self.open_datasheet(ui.ctx(), url);
-                        }
-                    });
+                    if c.part.is_none() {
+                        let sheet = Self::datasheet_url(c.field(&t!("board.inspector.datasheet")));
+                        form_row(ui, ROW, &t!("props.datasheet"), None, None, |ui| {
+                            if ghost_button(
+                                ui,
+                                None,
+                                &t!("board.inspector.view_datasheet"),
+                                &if sheet.is_some() {
+                                    t!("board.inspector.open_this_part_s_datasheet")
+                                } else {
+                                    t!("board.inspector.this_part_has_no_web")
+                                },
+                                Size::Small,
+                                sheet.is_some(),
+                            )
+                            .clicked()
+                                && let Some(url) = sheet.clone()
+                            {
+                                self.open_datasheet(ui.ctx(), url);
+                            }
+                        });
+                    }
                 },
             );
         }

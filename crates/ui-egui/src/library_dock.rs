@@ -299,6 +299,8 @@ impl Dock {
 pub(crate) enum Card {
     BuiltIn(&'static str, &'static str),
     Project(Box<SymbolDefinition>),
+    /// A verified part bundle in the project library (`library.parts`).
+    Record(Id),
     Installed(Installed),
     Online(Box<PartResult>, String),
 }
@@ -309,6 +311,7 @@ impl Card {
         match self {
             Card::BuiltIn(kind, _) => format!("built-in/{kind}"),
             Card::Project(d) => format!("project/{}", d.name),
+            Card::Record(id) => format!("part-record/{id}"),
             Card::Installed(i) => format!("installed/{}/{}", i.path, i.name),
             Card::Online(p, _) => format!("online/{}/{}", p.source, p.mpn),
         }
@@ -318,6 +321,7 @@ impl Card {
         match self {
             Card::BuiltIn(_, label) => (*label).to_owned(),
             Card::Project(d) => d.name.clone(),
+            Card::Record(id) => format!("part-record-{id}"),
             Card::Installed(i) => i.name.clone(),
             Card::Online(p, _) => p.mpn.clone(),
         }
@@ -524,6 +528,18 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
                 },
                 None,
             ),
+            Entry::Part(Card::Record(_)) => found_for(
+                &CardFacts {
+                    source: ListingSource::Project,
+                    source_id: "part-record",
+                    source_ref: "part-record",
+                    mpn: "",
+                    manufacturer: "",
+                    description: "",
+                    package: "",
+                },
+                None,
+            ),
             Entry::Part(Card::Installed(i)) => found_for(
                 &CardFacts {
                     source: ListingSource::Installed,
@@ -723,7 +739,7 @@ fn led_tvs_words(kind: LedTvsKind) -> (String, String, String, &'static str) {
 
 fn card_has_footprint(card: &Card) -> bool {
     match card {
-        Card::BuiltIn(..) | Card::Online(..) => true,
+        Card::BuiltIn(..) | Card::Online(..) | Card::Record(_) => true,
         Card::Project(d) => !d.footprint.trim().is_empty(),
         Card::Installed(i) => !i.package.trim().is_empty(),
     }
@@ -1047,6 +1063,19 @@ impl App {
                 }
                 if set.is_empty() || !self.hidden_sets.contains(&set) {
                     cards.push(Entry::Part(Card::Project(Box::new(d.clone()))));
+                }
+            }
+        }
+        if !self.dock.hide_project {
+            for part in &self.project.library.parts {
+                let matches = query.is_empty()
+                    || finds(query, &part.mpn)
+                    || finds(query, &part.manufacturer)
+                    || finds(query, &part.symbol)
+                    || finds(query, &part.footprint);
+                let kind_ok = self.kind_allows(&category_name("", &part.mpn));
+                if matches && kind_ok {
+                    cards.push(Entry::Part(Card::Record(part.id)));
                 }
             }
         }
@@ -1781,6 +1810,50 @@ impl App {
                     symbol: Some(key),
                 }
             }
+            Card::Record(id) => {
+                let empty = CardFacts {
+                    name: t!("part.record.missing"),
+                    what: String::new(),
+                    source: t!("library.dock.note.project"),
+                    meta: String::new(),
+                    licence: None,
+                    outside: false,
+                    armed: false,
+                    symbol: None,
+                };
+                let Some(part) = self.project_part_record(*id) else {
+                    return empty;
+                };
+                let sym = self
+                    .project
+                    .library
+                    .symbols
+                    .iter()
+                    .find(|s| s.name == part.symbol);
+                let key = format!("part-record/{}/{}", part.id, part.symbol);
+                if let Some(d) = sym
+                    && !self.dock.drawings.contains_key(&key)
+                {
+                    let paths = library::library_geometry_paths(Some(d), None, 1);
+                    self.dock.drawings.insert(key.clone(), paths);
+                }
+                let meta = [part.symbol.as_str(), part.footprint.as_str()]
+                    .iter()
+                    .filter(|s| !s.is_empty())
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join(" \u{b7} ");
+                CardFacts {
+                    name: part.mpn.clone(),
+                    what: part.manufacturer.clone(),
+                    source: t!("part.record.card.source"),
+                    meta,
+                    licence: None,
+                    outside: false,
+                    armed: false,
+                    symbol: sym.map(|_| key),
+                }
+            }
             Card::Installed(i) => {
                 let library = i
                     .path
@@ -1953,6 +2026,22 @@ impl App {
             }
             Card::BuiltIn(kind, _) => {
                 (format!("built-in/{kind}"), library_builtin::footprint(kind))
+            }
+            Card::Record(id) => {
+                let part = self.project_part_record(*id)?;
+                if part.footprint.trim().is_empty() {
+                    return None;
+                }
+                let def = self
+                    .project
+                    .library
+                    .footprints
+                    .iter()
+                    .find(|f| f.name == part.footprint)?;
+                (
+                    format!("part-record/{}/{}/{}", part.id, def.name, def.pads.len()),
+                    Some(def.clone()),
+                )
             }
             _ => return None,
         };
@@ -2166,6 +2255,18 @@ impl App {
         let hovered = ui.rect_contains_pointer(rect);
         let accent = self.accent();
         let thumb = self.paint_card_frame(ui, rect, facts.armed, hovered);
+        if let Card::Record(id) = card {
+            if let Some(part) = self.project_part_record(*id) {
+                Self::paint_part_record_badge(ui, rect, part);
+                if part.model3d.is_some() {
+                    let spot = egui::Rect::from_center_size(
+                        thumb.left_bottom() + egui::vec2(12.0, -10.0),
+                        egui::vec2(14.0, 14.0),
+                    );
+                    icons::icon_at(ui, spot, "view-3d", self.muted());
+                }
+            }
+        }
         let painter = ui.painter_at(rect);
         let want_symbol = self.dock.view != ViewKind::Footprints;
         let want_footprint = self.dock.view != ViewKind::Symbols;
@@ -2708,6 +2809,7 @@ impl App {
                 };
                 self.dock_place(ui.ctx(), card, target, at);
             }
+            Card::Record(_) => self.library_open_part(ui.ctx(), card),
         }
     }
 
@@ -2747,6 +2849,10 @@ impl App {
                     Card::Project(_) => (
                         t!("library.dock.note.project"),
                         t!("library.dock.licence.project"),
+                    ),
+                    Card::Record(_) => (
+                        t!("part.record.card.source"),
+                        t!("part.record.card.licence"),
                     ),
                     Card::Installed(i) => {
                         let library = i
@@ -2831,6 +2937,14 @@ impl App {
                 .get(&p.sku)
                 .and_then(Option::as_ref)
                 .and_then(|(_, f)| f.clone()),
+            Card::Record(id) => self.project_part_record(*id).and_then(|part| {
+                self.project
+                    .library
+                    .footprints
+                    .iter()
+                    .find(|f| f.name == part.footprint)
+                    .cloned()
+            }),
         }
     }
 
@@ -2906,6 +3020,7 @@ impl App {
                     sheet,
                 },
             ),
+            Card::Record(_) => {}
         }
     }
 
