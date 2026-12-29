@@ -287,12 +287,12 @@ fn read_ascii_values(
             tokens.next_token("first value")?,
             complex,
         )?);
-        for col in 1..n_vars {
+        for (col, column) in columns.iter_mut().enumerate().take(n_vars).skip(1) {
             let follow = lines
                 .next()
                 .ok_or(format!("Values point {point} is missing variable {col}"))?;
             let mut follow_tokens = TokenLine::new(follow);
-            columns[col].push(parse_sample_token(
+            column.push(parse_sample_token(
                 follow_tokens.next_token("value")?,
                 complex,
             )?);
@@ -371,13 +371,13 @@ fn read_binary_columns(
     let mut columns = vec![Vec::with_capacity(n_points); n_vars];
     let mut offset = 0usize;
     for _point in 0..n_points {
-        for col in 0..n_vars {
+        for column in columns.iter_mut().take(n_vars) {
             if complex {
                 let re = read_f64_le(bytes, &mut offset)?;
                 let im = read_f64_le(bytes, &mut offset)?;
-                columns[col].push(SpiceRawSample::Complex { re, im });
+                column.push(SpiceRawSample::Complex { re, im });
             } else {
-                columns[col].push(SpiceRawSample::Real(read_f64_le(bytes, &mut offset)?));
+                column.push(SpiceRawSample::Real(read_f64_le(bytes, &mut offset)?));
             }
         }
     }
