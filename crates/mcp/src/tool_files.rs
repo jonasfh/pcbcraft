@@ -3,6 +3,7 @@ use pcbcraft_doc::Project;
 use serde_json::{Value, json};
 use std::path::Path;
 
+/// Produce the files a write-style MCP tool would create, without touching the host filesystem.
 pub fn write_tool_files(
     project: &Project,
     name: &str,

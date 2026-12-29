@@ -93,14 +93,16 @@ fn export_body_step_errors_never_name_the_desktop_app() -> Result<(), Error> {
     let mut s = Session::default();
     let directory = scratch("wording");
     std::fs::create_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
-    let refused = s
-        .execute(
-            "library.footprint.export_body_step",
-            json!({"name": "NoSuchFootprint", "directory": directory.to_string_lossy()}),
-            None,
-        )
-        .unwrap_err()
-        .to_string();
+    let refused = match s.execute(
+        "library.footprint.export_body_step",
+        json!({"name": "NoSuchFootprint", "directory": directory.to_string_lossy()}),
+        None,
+    ) {
+        Ok(_) => {
+            return Err(Error::Invalid("unknown footprint must be refused".into()));
+        }
+        Err(e) => e.to_string(),
+    };
     assert!(
         !refused.to_ascii_lowercase().contains("desktop app"),
         "refusal text must stay neutral: {refused}"

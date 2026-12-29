@@ -1520,11 +1520,7 @@ impl App {
             return;
         }
         let params = json!({"kind": kind, "path": path.trim(), "names": names});
-        let files = self
-            .session
-            .lock()
-            .map_err(|_| t!("dialogs.run.session_unavailable"))
-            .and_then(|s| pcbcraft_mcp::write_tool_files(&s.project, "library.export", &params));
+        let files = pcbcraft_mcp::write_tool_files(&self.session, "library.export", &params);
         let line = match files {
             Ok(files) if files.is_empty() => {
                 t!("library.project_library.export_pick_at_least_one")
