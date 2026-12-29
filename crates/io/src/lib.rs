@@ -2207,6 +2207,8 @@ const STEP_MAX_RING: usize = 32;
 const STEP_BOARD_PRISM_ENTITIES_PER_VERTEX: u32 = 29;
 /// Room in one file for headers, pads, parts, and merged vendor bodies.
 const STEP_BOARD_NON_OUTLINE_ENTITY_BUDGET: u32 = 25_000;
+/// Vertex cap for a board outline in [`Project::validate`].
+const STEP_BOARD_MAX_OUTLINE_VERTICES: usize = 64;
 
 type Coords = (f64, f64, f64);
 
@@ -2633,7 +2635,7 @@ fn thin_board_outline_for_step(points: &[Point]) -> Vec<Point> {
     let budget = STEP_MAX_ENTITIES.saturating_sub(STEP_BOARD_NON_OUTLINE_ENTITY_BUDGET);
     while ring.len() > 3 {
         let prism_entities = 16 + STEP_BOARD_PRISM_ENTITIES_PER_VERTEX * ring.len() as u32;
-        if prism_entities <= budget {
+        if prism_entities <= budget && ring.len() <= STEP_BOARD_MAX_OUTLINE_VERTICES {
             break;
         }
         ring = ring.into_iter().step_by(2).collect();
