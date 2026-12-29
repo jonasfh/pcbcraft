@@ -4884,6 +4884,8 @@
   "schematic.shape.arc.tip": "Draw a curve through three points: the ends and one point on the curve.",
   "schematic.shape.polygon": "Polygon",
   "schematic.shape.polygon.tip": "Draw a closed outline; click each corner and click the first one to finish.",
+  "schematic.tool_strip.draw": "Draw",
+  "schematic.tool_strip.draw.tip": "Draw lines, boxes, circles, arcs and outlines on the sheet.",
   "board.tool_hint.lmb_place_sheet_shape": "Place {name}. Click to start, click again to place. {common}",
   "export.pin_map.write_failed": "The pin map file could not be written.",
   "datasheet.pane.extract": "Find tables",
