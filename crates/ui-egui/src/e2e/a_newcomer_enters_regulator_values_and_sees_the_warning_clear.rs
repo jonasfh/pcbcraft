@@ -1,9 +1,9 @@
 //! Regulator thermal fields in Properties and the checks sheet.
 
+use super::super::bottom_sheet::SeverityFilter;
 use super::super::*;
 use super::support::*;
 use pcbcraft_doc::FIELD_ILOAD;
-use pcbcraft_rules::SeverityFilter;
 
 #[test]
 fn a_newcomer_enters_regulator_values_and_sees_the_warning_clear() -> Result<(), String> {
