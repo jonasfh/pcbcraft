@@ -88,7 +88,7 @@ vendors review each application before they grant access, and these sources have
 recorded answers only. JLCPCB looks up its part codes (such as C1525), not keywords. Secret fields are masked. In the desktop app, with no key
 stored, the Digi-Key card starts open and the others wait for a click. In the web app every card starts
 closed; click a card title to open it. The Library dock has no key fields. With no key stored it has one
-button, Add a distributor key in Library, Sources, which opens that page.
+button, Add distributor key, which opens that page.
 
 - Save key keeps the values on this computer through the key store in
   `crates/library/src/credentials.rs`: the system keychain, or a plain file in the settings folder

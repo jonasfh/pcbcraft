@@ -220,11 +220,7 @@ fn a_newcomer_on_the_web_reads_no_wall_of_lines_and_finds_a_series_among_parts()
             "the dock does not say {gone:?}"
         );
     }
-    for card in [
-        "Add a distributor key in Library, Sources",
-        "TSW series",
-        "Resistor generator",
-    ] {
+    for card in ["Add distributor key", "TSW series", "Resistor generator"] {
         assert!(
             paints_text_tall(&web.ctx, &mut web.app, card)?,
             "the dock lists {card}"

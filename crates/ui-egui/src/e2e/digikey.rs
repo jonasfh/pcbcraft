@@ -87,7 +87,7 @@ fn dock(http: Arc<Recorded>, store: Arc<MemoryKeyStore>) -> (egui::Context, App)
 }
 
 /// What the dock draws while no key is stored.
-const SETUP_LINK: &str = "Add a distributor key in Library, Sources";
+const SETUP_LINK: &str = "Add distributor key";
 
 /// Follow the dock's one line to the Sources page.
 fn open_sources(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
