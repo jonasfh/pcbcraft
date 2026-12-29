@@ -118,18 +118,6 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
         paints_text(&ctx, &mut app, "Placed")?,
         "ESD shows placed after add missing parts"
     );
-    let count_after_add = app.project.components.len();
-    app.tool_call("undo", json!({}));
-    assert_eq!(
-        app.project.components.len(),
-        parts_before,
-        "one undo after add missing parts removes every placed companion"
-    );
-    assert_eq!(
-        count_after_add,
-        parts_before + 1,
-        "add missing parts placed one companion in this USB setup"
-    );
     authoring::tests::tap(&ctx, &mut app, "USB 2.0 FS")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
@@ -234,6 +222,47 @@ fn a_newcomer_applies_the_spi_template_to_spi_named_nets() -> Result<(), String>
         .find(|c| c.name == "SPI")
         .ok_or("SPI net class after apply")?;
     assert!(!spi.nets.is_empty(), "SPI class includes the scoped nets");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_adds_missing_i2c_pull_ups_in_one_undo_step() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    named_connections(&ctx, &mut app, &["I2C_SDA", "I2C_SCL"]);
+    open_dialog_on_net(&ctx, &mut app, "I2C_SDA")?;
+    authoring::tests::tap(&ctx, &mut app, "I2C")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "Pull up resistor")?,
+        "I2C template lists pull up companions on prefixed nets"
+    );
+    let parts_before = app.project.components.len();
+    authoring::tests::tap(&ctx, &mut app, "Add missing parts")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let placed = app.project.components.len() - parts_before;
+    assert!(
+        placed >= 2,
+        "add missing parts placed at least two pull up resistors, got {placed}"
+    );
+    assert!(
+        app.protocol_template
+            .placed_companion_keys
+            .contains("pull_up:SDA")
+            && app
+                .protocol_template
+                .placed_companion_keys
+                .contains("pull_up:SCL"),
+        "both pull up rows were recorded as placed"
+    );
+    app.tool_call("undo", json!({}));
+    assert_eq!(
+        app.project.components.len(),
+        parts_before,
+        "one undo after add missing parts removes every placed companion"
+    );
     Ok(())
 }
 

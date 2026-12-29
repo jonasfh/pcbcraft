@@ -19,6 +19,7 @@ use crate::ui_kit::dialog::{self, Dialog, Outcome};
 use crate::ui_kit::segmented::{Segment, segmented};
 use crate::ui_kit::select::select;
 use crate::{App, fonts, number_entry, theme};
+use pcbcraft_engine::Command;
 use pcbcraft_engine::profiles::BUILT_INS;
 use pcbcraft_io::interface_profile_from_toml;
 use pcbcraft_rules::pair_leg_matches_net;
@@ -673,7 +674,7 @@ impl App {
         let mut added = 0u32;
         let mut x = 30.0;
         let nets = self.protocol_template.nets.clone();
-        let mut batch_commands: Vec<Value> = Vec::new();
+        let mut batch_commands: Vec<Command> = Vec::new();
         let mut batch_keys: Vec<String> = Vec::new();
         for row in &companions {
             let role = row.get("role").and_then(Value::as_str).unwrap_or_default();
@@ -715,17 +716,17 @@ impl App {
                 {
                     continue;
                 }
-                batch_commands.push(json!({
-                    "command": "component.add",
-                    "params": {"kind": kind, "value": value, "position": {"x": x, "y": 30.0}},
-                }));
+                batch_commands.push(Command {
+                    command: "component.add".into(),
+                    params: json!({"kind": kind, "value": value, "position": {"x": x, "y": 30.0}}),
+                });
                 batch_keys.push(key);
                 x += 15.0;
             }
         }
         if !batch_commands.is_empty() {
-            self.run("batch", json!({"commands": batch_commands}));
-            if self.canvas_refusal.is_none() {
+            let done = self.run_together(&batch_commands);
+            if done {
                 added = batch_keys.len() as u32;
                 for key in batch_keys {
                     self.protocol_template.placed_companion_keys.insert(key);
