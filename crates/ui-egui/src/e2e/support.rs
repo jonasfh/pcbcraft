@@ -165,7 +165,7 @@ pub(crate) fn painted_text_at(
 
 /// The egui area of an open modal dialog registered with `dialog::show`.
 pub(crate) fn dialog_area_rect(ctx: &egui::Context, id: &str) -> Option<egui::Rect> {
-    ctx.memory(|m| m.area_rect(egui::Id::new(id)))
+    ctx.memory(|m| m.area_rect(egui::Id::new(("pcbcraft-dialog", id))))
 }
 
 /// Center of the leftmost on-screen text shape whose label is exactly `word`
@@ -207,6 +207,9 @@ pub(crate) fn leftmost_painted_text_center_in_dialog(
     word: &str,
     dialog_id: &str,
 ) -> Result<Option<egui::Pos2>, String> {
+    for _ in 0..2 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
     let area = dialog_area_rect(ctx, dialog_id)
         .ok_or_else(|| format!("the {dialog_id} dialog is not open"))?;
     leftmost_painted_text_center_filtered(ctx, app, word, |c| area.contains(c))
