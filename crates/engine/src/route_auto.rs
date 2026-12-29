@@ -223,33 +223,141 @@ fn net_copper_cost(p: &Project, nets: &BTreeSet<Id>) -> f64 {
     copper_cost(p, &tracks, &vias)
 }
 
-/// Tracks and vias on every net touched by the selection, so partial
-/// selection and T junctions do not leave stubs or via bridges beside a new path.
-fn copper_to_rip_for_selected_nets(
+/// Endpoints within this distance count as one joint between track pieces.
+const IMPROVE_TRACK_JOIN_MM: f64 = 1e-6;
+
+fn improve_copper_component_root(parents: &mut [usize], i: usize) -> usize {
+    let mut at = i;
+    while parents[at] != at {
+        let next = parents[at];
+        parents[at] = parents[next];
+        at = next;
+    }
+    at
+}
+
+#[derive(Clone, Copy)]
+enum ImproveNetCopper {
+    Track(usize),
+    Via(usize),
+}
+
+fn improve_net_copper_touches(
     p: &Project,
-    selected: &BTreeSet<Id>,
-) -> (BTreeSet<Id>, BTreeSet<Id>) {
-    let mut nets = BTreeSet::new();
-    for id in selected {
-        if let Some(t) = p.board.tracks.iter().find(|t| t.id == *id) {
-            nets.insert(t.net);
+    track_board_idx: usize,
+    via_board_idx: usize,
+    a: ImproveNetCopper,
+    b: ImproveNetCopper,
+) -> bool {
+    let track_at = |ti: usize| &p.board.tracks[ti];
+    let via_at = |vi: usize| &p.board.vias[vi];
+    match (a, b) {
+        (ImproveNetCopper::Track(ti), ImproveNetCopper::Track(tj)) => {
+            let ta = track_at(track_board_idx[ti]);
+            let tb = track_at(track_board_idx[tj]);
+            let near = |p: Point, q: Point| p.distance(q) < IMPROVE_TRACK_JOIN_MM;
+            near(ta.start, tb.start)
+                || near(ta.start, tb.end)
+                || near(ta.end, tb.start)
+                || near(ta.end, tb.end)
+        }
+        (ImproveNetCopper::Track(ti), ImproveNetCopper::Via(vj)) => {
+            let t = track_at(track_board_idx[ti]);
+            let v = via_at(via_board_idx[vj]);
+            let r = v.diameter / 2.0;
+            t.start.distance(v.position) <= r + IMPROVE_TRACK_JOIN_MM
+                || t.end.distance(v.position) <= r + IMPROVE_TRACK_JOIN_MM
+        }
+        (ImproveNetCopper::Via(vj), ImproveNetCopper::Track(ti)) => improve_net_copper_touches(
+            p,
+            track_board_idx,
+            via_board_idx,
+            ImproveNetCopper::Track(ti),
+            ImproveNetCopper::Via(vj),
+        ),
+        (ImproveNetCopper::Via(vi), ImproveNetCopper::Via(vj)) => {
+            let a = via_at(via_board_idx[vi]);
+            let b = via_at(via_board_idx[vj]);
+            let touch = a.diameter.max(b.diameter) / 2.0;
+            a.position.distance(b.position) <= touch + IMPROVE_TRACK_JOIN_MM
         }
     }
-    let tracks = p
-        .board
-        .tracks
-        .iter()
-        .filter(|t| nets.contains(&t.net))
-        .map(|t| t.id)
-        .collect();
-    let vias = p
-        .board
-        .vias
-        .iter()
-        .filter(|v| nets.contains(&v.net))
-        .map(|v| v.id)
-        .collect();
-    (tracks, vias)
+}
+
+/// Tracks and vias in the same connected piece as the selection on each net.
+///
+/// Stitching grids and hand-routed branches the selection does not touch stay.
+fn copper_to_rip_for_improve_selection(
+    p: &Project,
+    selected: &BTreeSet<Id>,
+    nets: &BTreeSet<Id>,
+) -> (BTreeSet<Id>, BTreeSet<Id>) {
+    let mut rip_tracks = BTreeSet::new();
+    let mut rip_vias = BTreeSet::new();
+    for &net in nets {
+        let track_board_idx: Vec<usize> = p
+            .board
+            .tracks
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.net == net)
+            .map(|(i, _)| i)
+            .collect();
+        let via_board_idx: Vec<usize> = p
+            .board
+            .vias
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v.net == net)
+            .map(|(i, _)| i)
+            .collect();
+        let n_tracks = track_board_idx.len();
+        let n_vias = via_board_idx.len();
+        let n = n_tracks + n_vias;
+        if n == 0 {
+            continue;
+        }
+        let node = |i: usize| -> ImproveNetCopper {
+            if i < n_tracks {
+                ImproveNetCopper::Track(i)
+            } else {
+                ImproveNetCopper::Via(i - n_tracks)
+            }
+        };
+        let mut parent: Vec<usize> = (0..n).collect();
+        for i in 0..n {
+            for j in (i + 1)..n {
+                if improve_net_copper_touches(p, &track_board_idx, &via_board_idx, node(i), node(j))
+                {
+                    let ri = improve_copper_component_root(&mut parent, i);
+                    let rj = improve_copper_component_root(&mut parent, j);
+                    if ri != rj {
+                        parent[rj] = ri;
+                    }
+                }
+            }
+        }
+        let mut rip_roots = BTreeSet::new();
+        for i in 0..n_tracks {
+            let id = p.board.tracks[track_board_idx[i]].id;
+            if selected.contains(&id) {
+                rip_roots.insert(improve_copper_component_root(&mut parent, i));
+            }
+        }
+        for i in 0..n {
+            if rip_roots.contains(&improve_copper_component_root(&mut parent, i)) {
+                match node(i) {
+                    ImproveNetCopper::Track(ti) => {
+                        rip_tracks.insert(p.board.tracks[track_board_idx[ti]].id);
+                    }
+                    ImproveNetCopper::Via(vi) => {
+                        rip_vias.insert(p.board.vias[via_board_idx[vi]].id);
+                    }
+                }
+            }
+        }
+    }
+    (rip_tracks, rip_vias)
 }
 
 /// True when the selection omitted at least one owned track on an affected net.
@@ -714,7 +822,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "route.improve",
-            description: "Remove the listed tracks, re-route the affected connections, and run the same bounded improvement pass as route.auto; one undo step; identical input and seed produce identical copper",
+            description: "Remove the listed tracks and any touching copper on their connections, re-route the opened connections, and run the same bounded improvement pass as route.auto; one undo step; identical input and seed produce identical copper",
             input_schema: schema(
                 json!({
                     "tracks":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1,"maxItems":1024,"description":"track ids to rip up and revisit"},
@@ -1011,18 +1119,30 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
     let before_cost = net_copper_cost(p, &nets);
     let allow_same_cost = selection_misses_owned_tracks_on_affected_net(p, &selected, &nets)
         && other_nets_have_routed_copper(p, &nets);
-    let (rip_tracks, rip_vias) = copper_to_rip_for_selected_nets(p, &selected);
-    let layer = routing_layer_for_tracks(p, &rip_tracks);
-    let net_widths = routing_widths_for_tracks(p, &rip_tracks);
+    let (rip_tracks, rip_vias) = copper_to_rip_for_improve_selection(p, &selected, &nets);
+    let layer = routing_layer_for_tracks(p, &selected);
+    let net_widths = routing_widths_for_tracks(p, &selected);
     let mode = a.mode.unwrap_or(Mode::Octilinear);
     let net_list: Vec<Id> = nets.iter().copied().collect();
+    let mut protected_tracks = BTreeSet::new();
+    let mut protected_vias = BTreeSet::new();
+    for t in &p.board.tracks {
+        if nets.contains(&t.net) && !rip_tracks.contains(&t.id) {
+            protected_tracks.insert(t.id);
+        }
+    }
+    for v in &p.board.vias {
+        if nets.contains(&v.net) && !rip_vias.contains(&v.id) {
+            protected_vias.insert(v.id);
+        }
+    }
 
     remove_copper(
         p,
         &rip_tracks,
         &rip_vias,
-        &BTreeSet::new(),
-        &BTreeSet::new(),
+        &protected_tracks,
+        &protected_vias,
     );
 
     let connections = open_connections(p, "net", &net_list);
@@ -2057,6 +2177,66 @@ mod tests {
             airwires(&s.project).iter().all(|w| w.net != n_long),
             "the long net must stay fully routed after improve"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn route_improve_leaves_stitching_vias_that_do_not_touch_the_selection() -> Result<(), Error> {
+        let (mut s, net) = two_resistors_on_one_net()?;
+        s.execute(
+            "route.auto",
+            json!({"scope":"net","nets":[net],"improve":false}),
+            None,
+        )?;
+        let track = s
+            .project
+            .board
+            .tracks
+            .iter()
+            .find(|t| t.net == net)
+            .map(|t| t.id)
+            .ok_or_else(|| Error::Invalid("expected a route track".into()))?;
+        s.execute("board.resize", json!({"width":60,"height":50}), None)?;
+        s.execute(
+            "via.stitch",
+            json!({
+                "net":net,
+                "bounds":{"x":2.0,"y":35.0,"width":20.0,"height":10.0},
+                "spacing":5.0,
+                "diameter":1.4,
+                "drill":0.4
+            }),
+            None,
+        )?;
+        let stitch_before = s.project.board.vias.len();
+        assert!(
+            stitch_before > 1,
+            "the stitch grid should add several vias, got {stitch_before}"
+        );
+        let before_positions: Vec<_> = s.project.board.vias.iter().map(|v| v.position).collect();
+        let len_before = total_board_copper_length(&s);
+        let r = s.execute("route.improve", json!({"tracks":[track],"seed":1}), None);
+        if r.is_ok() {
+            assert!(
+                total_board_copper_length(&s) + 1e-6 < len_before,
+                "a kept improve must shorten total track length"
+            );
+        }
+        assert_eq!(
+            s.project.board.vias.len(),
+            stitch_before,
+            "stitching vias off the selected route must survive improve"
+        );
+        for pos in before_positions {
+            assert!(
+                s.project
+                    .board
+                    .vias
+                    .iter()
+                    .any(|v| v.position.distance(pos) < 1e-6),
+                "each stitching via must remain at {pos:?}"
+            );
+        }
         Ok(())
     }
 
