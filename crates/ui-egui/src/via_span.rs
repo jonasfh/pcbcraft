@@ -5,6 +5,8 @@ use super::*;
 use crate::a11y::Named;
 use pcbcraft_doc::Layer;
 
+const VIA_START_LAYER_TIP: &str = "The upper copper layer this via touches. Through spans both outer layers; blind stops on an outer layer; buried stays inside; micro is a shallow laser-drilled blind. Only allowed layers are listed.";
+
 /// Read-only facts about a via's span, for the properties rows.
 pub(crate) fn via_span_rows(project: &Project, via: &pcbcraft_doc::Via) -> Vec<(String, String)> {
     let (upper, lower) = project.via_span(via);
@@ -83,10 +85,9 @@ impl App {
                         }
                     }
                 })
-                .response.named(&t!("a11y.start_layer"))
-                .on_hover_text(
-                    "The upper layer this via starts on. Through reaches both outer layers; blind ends on one outer layer; buried stays inside; micro is a shallow laser blind. Only layers the board allows are listed.",
-                );
+                .response
+                .named(&t!("a11y.start_layer"))
+                .on_hover_text(VIA_START_LAYER_TIP);
         });
         ui.horizontal(|ui| {
             ui.label("End layer");
@@ -217,5 +218,21 @@ impl App {
             );
         }
         ui.add_space(8.0);
+    }
+}
+
+#[cfg(test)]
+mod tooltip_copy_tests {
+    use super::VIA_START_LAYER_TIP;
+
+    #[test]
+    fn via_start_layer_tip_names_copper_and_drilled_micro_vias() -> Result<(), String> {
+        if !VIA_START_LAYER_TIP.contains("upper copper layer") {
+            return Err("via start-layer tip should name copper".to_string());
+        }
+        if !VIA_START_LAYER_TIP.contains("laser-drilled") {
+            return Err("via start-layer tip should name laser-drilled micro vias".to_string());
+        }
+        Ok(())
     }
 }

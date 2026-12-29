@@ -1724,6 +1724,38 @@ mod area_tests {
     }
 
     #[test]
+    #[test]
+    fn build_report_docs_name_en_json_not_en_txt() -> Result<(), String> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../CONTRIBUTING.md");
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("read CONTRIBUTING.md: {e}"))?;
+        if !text.contains("crates/text/strings/en.json") || !text.contains("not `en.txt`") {
+            return Err(
+                "CONTRIBUTING build report should name en.json and warn against en.txt".to_string(),
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn review_follow_ups_name_about_and_rules_done_destinations() -> Result<(), String> {
+        let about = lookup("about.close.tip", &[]);
+        if !about.contains("About window") || !about.contains("design") {
+            return Err(format!(
+                "about.close.tip should name the About window and the design: {about}"
+            ));
+        }
+        let done = lookup("rules.dialog.done.tip", &[]);
+        if !done.contains("design") {
+            return Err(format!(
+                "rules.dialog.done.tip should say where return goes: {done}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn every_key_used_by_dialogs_exists() -> Result<(), String> {
         keys_exist(&[
             ("lib.rs", "start_home"),
