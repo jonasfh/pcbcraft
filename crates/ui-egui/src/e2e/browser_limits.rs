@@ -150,13 +150,37 @@ fn a_newcomer_in_the_browser_downloads_a_project_library_export() -> Result<(), 
     let mut app = App::create(shared, Preferences::default(), None, None)
         .with_project_host(Box::new(BytesHost(inner.clone())));
     app.browser = true;
-    app.tool_call("sample_design", json!({}));
+    assert!(
+        app.tool_call("sample_design", json!({})),
+        "sample design loads: {}",
+        app.message
+    );
+    assert!(
+        app.tool_call(
+            "library.footprint.generate",
+            json!({
+                "family": "chip_2terminal",
+                "name": "R_export_test",
+                "pitch": 1.0,
+                "pin_count": 2,
+                "body_x": 2.0,
+                "body_y": 1.25,
+                "body_z": 0.5
+            }),
+        ),
+        "a footprint is added to the project library: {}",
+        app.message
+    );
     app.refresh();
     app.change_tab(Tab::Library);
     let ctx = egui::Context::default();
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
+    assert!(
+        waits_for_text(&ctx, &mut app, "R_export_test")?,
+        "the project library lists the generated footprint"
+    );
     authoring::tests::tap(&ctx, &mut app, "Export")?;
     for _ in 0..2 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -167,8 +191,10 @@ fn a_newcomer_in_the_browser_downloads_a_project_library_export() -> Result<(), 
     );
     let downloads = inner.borrow().downloads.clone();
     assert!(
-        !downloads.is_empty(),
-        "library export should hand a file to the host for download"
+        downloads
+            .iter()
+            .any(|(name, bytes)| name == "R_export_test.kicad_mod" && !bytes.is_empty()),
+        "library export should hand R_export_test.kicad_mod to the host for download"
     );
     Ok(())
 }
