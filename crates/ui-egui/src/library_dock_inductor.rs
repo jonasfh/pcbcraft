@@ -153,6 +153,7 @@ impl App {
             self.dock.led_tvs.close();
             self.dock.polar_cap.close();
             self.dock.header.close();
+            self.dock.bipolar.open = None;
             self.dock.inductor.start();
         }
     }
@@ -311,9 +312,9 @@ impl App {
                 "footprint": part.footprint,
                 "notice": t!("library.dock.inductor.notice", number = part.mpn),
                 "value": value_text(part.value),
-                "fields": [
-                    {"key": "Current rating", "value": part.current_rating},
-                ],
+                "parameters": {
+                    "Current rating": part.current_rating,
+                },
             }),
             sheet,
         );

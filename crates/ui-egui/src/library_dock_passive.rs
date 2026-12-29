@@ -219,6 +219,7 @@ impl App {
             self.dock.passive.open = None;
         } else {
             self.dock.inductor.close();
+            self.dock.bipolar.open = None;
             self.dock.header.close();
             self.dock.polar_cap.close();
             self.dock.led_tvs.close();

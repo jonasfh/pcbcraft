@@ -252,7 +252,6 @@ pub(crate) fn network_cards_wanted(query: &str) -> Vec<NetworkCard> {
 fn preset_name(id: &str) -> String {
     match id {
         "iso-1-2-3-4" => t!("library.dock.network.preset.adjacent"),
-        "iso-1-8-2-7" => t!("library.dock.network.preset.opposite"),
         "bus-com-pin-1" => t!("library.dock.network.preset.common_first"),
         "bus-com-pin-5" => t!("library.dock.network.preset.common_last"),
         "plus-minus-ac-ac" => t!("library.dock.bridge.preset.dc_first"),
@@ -623,6 +622,7 @@ impl App {
                 "footprint": part.footprint,
                 "notice": t!("library.dock.network.notice", name = part.catalog_name),
                 "value": value,
+                "parameters": part.parameters,
             }),
             sheet,
         );
@@ -646,6 +646,7 @@ impl App {
                 "footprint": part.footprint,
                 "notice": t!("library.dock.bridge.notice", name = part.catalog_name),
                 "value": value,
+                "parameters": part.parameters,
             }),
             sheet,
         );
