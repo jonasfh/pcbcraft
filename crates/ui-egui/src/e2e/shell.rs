@@ -2135,7 +2135,7 @@ fn footprint_editor_with_expanded_pad(ctx: &egui::Context, app: &mut App) -> Res
     prepare_library_collections(ctx, app)?;
     tap_id(ctx, app, "button:New footprint")?;
     frame(ctx, app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(ctx, app, "Pad 1 · thru_hole")?;
+    authoring::tests::tap(ctx, app, "Pad 1 · Plated through-hole")?;
     Ok(())
 }
 
@@ -2342,7 +2342,7 @@ fn every_interactive_accesskit_node_has_a_name_on_each_tab() -> Result<(), Strin
     assert_named_accesskit_nodes(&out)?;
 
     let (_shared, mut app, ctx) = authoring::tests::editor("footprint-editor")?;
-    authoring::tests::tap(&ctx, &mut app, "Pad 1 · thru_hole")?;
+    authoring::tests::tap(&ctx, &mut app, "Pad 1 · Plated through-hole")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_named_accesskit_nodes(&out)?;
