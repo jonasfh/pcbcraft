@@ -380,6 +380,7 @@ fn import(
     match p.library.symbols.iter().find(|s| s.name == symbol.name) {
         None => write_symbol = true,
         Some(e) if symbols_same_for_import(e, &symbol) => {}
+        Some(e) if symbols_same_modulo_footprint_link(e, &symbol) => write_symbol = true,
         Some(_) => match on_conflict {
             Conflict::Refuse => return Err(refusal("symbol", &symbol.name)),
             Conflict::Replace => write_symbol = true,
@@ -460,6 +461,18 @@ fn bare_footprint_field_name(field: &str) -> &str {
         .split_once(':')
         .map(|(_, name)| name.trim())
         .unwrap_or(trimmed)
+}
+
+/// True when every field but the linked footprint name matches.
+fn symbols_same_modulo_footprint_link(
+    stored: &SymbolDefinition,
+    incoming: &SymbolDefinition,
+) -> bool {
+    let mut a = stored.clone();
+    let mut b = incoming.clone();
+    a.footprint.clear();
+    b.footprint.clear();
+    a == b
 }
 
 /// First `name_2`, `name_3`, ... that is not taken.
