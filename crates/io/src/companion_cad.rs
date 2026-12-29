@@ -404,6 +404,52 @@ fn read_sidecar_bytes(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|_| "The STEP sidecar could not be read.".to_string())
 }
 
+fn copy_dir_all(from: &Path, to: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    for entry in std::fs::read_dir(from).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let target = to.join(entry.file_name());
+        if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+            copy_dir_all(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+/// Copy the `companion-cad` folder beside a design when the project is saved to a new parent folder.
+///
+/// Folder-relative companion model paths stay unchanged; only the sidecar tree moves with the
+/// design file.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn copy_companion_folder_for_relocated_save(
+    previous_design: &Path,
+    new_design: &Path,
+) -> Result<(), String> {
+    if previous_design == new_design {
+        return Ok(());
+    }
+    let Some(old_parent) = previous_design
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+    else {
+        return Ok(());
+    };
+    let Some(new_parent) = new_design.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return Ok(());
+    };
+    if old_parent == new_parent {
+        return Ok(());
+    }
+    let source = old_parent.join("companion-cad");
+    if !source.is_dir() {
+        return Ok(());
+    }
+    let destination = new_parent.join("companion-cad");
+    copy_dir_all(&source, &destination)
+}
+
 /// Read a companion project file from disk with the same size limit as model loading.
 pub fn read_companion_project_file(path: &str) -> Result<Vec<u8>, String> {
     let path = Path::new(path);

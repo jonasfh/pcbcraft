@@ -655,3 +655,101 @@ fn a_newcomer_must_save_the_design_before_companion_export() -> Result<(), Strin
     );
     Ok(())
 }
+
+const LED_CARD: &str = "button:LED, Built in \u{b7} MIT OR Apache-#.#";
+
+#[test]
+fn a_newcomer_compares_parts_with_a_folder_relative_companion_model() -> Result<(), String> {
+    let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let file = tmp
+        .path()
+        .join(format!(
+            "pcbcraft-e2e-compare-{}.pcbcraft",
+            std::process::id()
+        ))
+        .to_string_lossy()
+        .into_owned();
+    app.path = file.clone();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Library);
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    tap_id(&ctx, &mut app, RESISTOR_CARD)?;
+    let card = app
+        .libws
+        .parts
+        .first()
+        .ok_or("a pick opens one part tab")?
+        .card
+        .clone();
+    let resistor_key = card.key();
+    let def = app
+        .dock_card_footprint(&card)
+        .ok_or("the resistor card carries a footprint")?;
+    let definition = serde_json::to_value(&def).map_err(|e| e.to_string())?;
+    assert!(
+        app.tool_call(
+            "library.footprint.upsert",
+            json!({"definition": definition})
+        ),
+        "the footprint is saved in the project library"
+    );
+    app.refresh();
+    app.libws.page = Page::Model;
+    for _ in 0..5 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    tap_named_holding(
+        &ctx,
+        &mut app,
+        "Button Replace with part",
+        egui::Modifiers::NONE,
+    )?;
+    app.refresh();
+    for _ in 0..8 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let model_path = {
+        let session = app
+            .session
+            .lock()
+            .map_err(|_| "session unavailable".to_string())?;
+        session
+            .project
+            .library
+            .footprints
+            .iter()
+            .find(|f| f.name == def.name)
+            .and_then(|f| f.model.as_ref())
+            .map(|m| m.path.clone())
+            .ok_or("companion export attaches a folder-relative model")?
+    };
+    assert!(
+        Path::new(&model_path).is_relative(),
+        "compare expects a folder-relative companion path: {model_path}"
+    );
+    tap_id(&ctx, &mut app, LED_CARD)?;
+    assert_eq!(app.libws.parts.len(), 2, "two parts are open as tabs");
+    tap_id(&ctx, &mut app, "tab:Compare")?;
+    assert!(
+        paints_text(&ctx, &mut app, "Footprint and 3D previews")?,
+        "the compare page shows the matched 3D previews: {}",
+        painted(&ctx, &mut app)
+    );
+    for _ in 0..10 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        app.libws
+            .compare_3d
+            .model_status_for(&resistor_key, pcbcraft_doc::Id(1)),
+        Some(pcbcraft_io::ModelStatus::Loaded),
+        "the compare preview loads the folder-relative companion model"
+    );
+    Ok(())
+}

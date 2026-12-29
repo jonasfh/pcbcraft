@@ -3095,7 +3095,23 @@ impl App {
         if name == "save" && self.read_only_share_needs_copy() {
             return false;
         }
-        let result = pcbcraft_mcp::call_tool(&self.session, name, &args);
+        let call_args = if name == "save" {
+            let mut call_args = args.clone();
+            if let (Some(new_path), Some(obj)) = (
+                call_args.get("path").and_then(Value::as_str),
+                call_args.as_object_mut(),
+            ) && !obj.contains_key("previous_path")
+            {
+                let old = self.path.trim();
+                if !old.is_empty() && old != new_path.trim() {
+                    obj.insert("previous_path".into(), json!(old));
+                }
+            }
+            call_args
+        } else {
+            args
+        };
+        let result = pcbcraft_mcp::call_tool(&self.session, name, &call_args);
         let success = result.get("isError").and_then(Value::as_bool) != Some(true);
         self.message = if success {
             project_status::done_sentence(name, &args).unwrap_or_default()
