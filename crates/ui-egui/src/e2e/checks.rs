@@ -506,6 +506,7 @@ fn a_newcomer_changes_the_decoupling_limit_and_sees_the_findings_change() -> Res
             .ok_or("U1 supply pad moved")?;
         let c1_fp = s.project.footprint(fp_c1).ok_or("C1 footprint")?;
         let c1_pad = c1_fp.pad_position("1").ok_or("C1 supply pad")?;
+        let c1_pos = c1_fp.position;
         let target_y = u1_at.y - 5.0;
         exec(
             &mut s,
@@ -513,8 +514,8 @@ fn a_newcomer_changes_the_decoupling_limit_and_sees_the_findings_change() -> Res
             json!({
                 "id":fp_c1,
                 "position":{
-                    "x":c1_fp.position.x + u1_at.x - c1_pad.x,
-                    "y":c1_fp.position.y + target_y - c1_pad.y,
+                    "x":c1_pos.x + u1_at.x - c1_pad.x,
+                    "y":c1_pos.y + target_y - c1_pad.y,
                 }
             }),
         )?;
