@@ -8,9 +8,9 @@
 //! - Plot preview is skipped when generation fails or the kind is not textual or Gerber.
 //!
 //! # Dependencies
-//! - crates/engine/src/lib.rs (`artifact.generate`)
-//! - crates/io/src/plot_read.rs (`parse_gerber_layer`)
-//! - crates/text/strings/en.json (`artifact.preview.*`)
+//! - crates/engine/src/lib.rs for `artifact.generate`
+//! - crates/io/src/plot_read.rs for `parse_gerber_layer`
+//! - crates/text/strings/en.json for artifact preview keys
 //! - crates/ui-egui/src/plot_viewer.rs
 //!
 //! # Do not
