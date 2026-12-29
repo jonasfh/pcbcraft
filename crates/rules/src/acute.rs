@@ -130,7 +130,6 @@ fn segment_cross_t(
     c: Point,
     d: Point,
     pad_end_on_edge: bool,
-    track_len: f64,
 ) -> Option<f64> {
     let rx = b.x - a.x;
     let ry = b.y - a.y;
@@ -143,7 +142,8 @@ fn segment_cross_t(
     let t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / denom;
     let u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / denom;
     let t_max = if pad_end_on_edge {
-        1.0 + PAD_EDGE_TOUCH_MM / track_len.max(NODE_MERGE_MM)
+        let edge_len = sx.hypot(sy);
+        1.0 + PAD_EDGE_TOUCH_MM * edge_len / denom.abs()
     } else {
         1.0
     };
@@ -174,7 +174,7 @@ fn entry_on_rect_pad(
     for i in 0..outline.len().saturating_sub(1) {
         let c = outline[i];
         let d = outline[i + 1];
-        let Some(t) = segment_cross_t(from_outside, pad_end, c, d, pad_end_on_edge, track_len)
+        let Some(t) = segment_cross_t(from_outside, pad_end, c, d, pad_end_on_edge)
         else {
             continue;
         };
@@ -1094,15 +1094,14 @@ mod tests {
         let five_deg = 5.0_f64.to_radians();
         let short = 8e-4;
         let run = 12.0;
-        let end_x = -1.0 - short;
-        let end = Point::new(end_x, 0.0);
-        let start = Point::new(end_x - run, -run * five_deg.tan());
+        let end = Point::new(0.9, 1.0 + short);
+        let start = Point::new(-11.1, 1.0 + short + run * five_deg.tan());
         track(&mut p, 101, start, end);
         p.validate()?;
         assert_eq!(
             acute(&p).len(),
             1,
-            "shallow entry with the end inside the edge touch slack must still report"
+            "5° entry ending just outside the pad top edge must still report"
         );
         Ok(())
     }
