@@ -991,6 +991,7 @@ pub mod bridge_pinout;
 pub mod led_tvs_generator;
 pub mod passive_generator;
 pub mod passive_series;
+pub mod polarized_capacitor_generator;
 pub mod resistor_network_generator;
 pub mod resistor_network_pinout;
 pub mod timing_generator;
@@ -1008,6 +1009,10 @@ pub use led_tvs_generator::{
     pins_match_pads,
 };
 pub use passive_generator::{GeneratedPassive, generate_passive};
+pub use polarized_capacitor_generator::{
+    ELECTROLYTIC_PITCHES, GeneratedPolarCap, POLAR_CAP_PINOUTS, PolarCapKind, PolarCapPinout,
+    TANTALUM_CASES, generate_electrolytic, generate_tantalum,
+};
 pub use resistor_network_generator::{
     GeneratedResistorNetwork, NetworkPinoutChoice, NetworkRatings, generate_bussed_network,
     generate_isolated_network, network_value_text,
