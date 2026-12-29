@@ -43,6 +43,7 @@ mod cutout_edit;
 mod datasheet;
 mod datasheet_reader;
 mod datums;
+mod distributor_place;
 mod distributors;
 mod draw_target;
 mod drill_table;
@@ -71,12 +72,14 @@ mod library_collection_file;
 mod library_dock;
 mod library_dock_bipolar;
 mod library_dock_header;
+mod library_dock_inductor;
 mod library_dock_led_tvs;
 mod library_dock_network;
 mod library_dock_part;
 mod library_dock_passive;
 mod library_dock_polar_cap;
 mod library_dock_series;
+mod library_dock_timing;
 mod library_drop;
 mod library_online;
 mod library_online_update;
@@ -122,9 +125,11 @@ mod schematic_port;
 mod selection;
 mod setup_wizard;
 mod shape_preview;
+mod sheet_dimension_tool;
 mod sheet_lit;
 mod sheet_rows;
 mod sheet_shape_tool;
+mod sheet_table_tool;
 mod sheet_text_tool;
 #[cfg(feature = "shots")]
 mod shots;
@@ -622,6 +627,8 @@ fn tool_hint(tool: &Tool) -> String {
             name = kind.name(),
             common = common
         ),
+        Tool::SheetDimension => t!("board.tool_hint.lmb_place_sheet_dimension", common = common),
+        Tool::SheetPartTable => t!("board.tool_hint.lmb_place_part_table", common = common),
     }
 }
 
@@ -1320,6 +1327,8 @@ enum Tool {
     Pad,
     SheetShape(sheet_shape_tool::SheetShapeKind),
     SheetText,
+    SheetDimension,
+    SheetPartTable,
 }
 /// The figure the machine-layer draw tool places next.
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -1617,6 +1626,7 @@ pub struct App {
     rules_dialog: rules_dialog::State,
     /// Apply protocol template for nets picked in the Layers tree.
     protocol_template: protocol_template_dialog::State,
+    distributor_place: distributor_place::State,
     setup_wizard: setup_wizard::State,
     /// Left edge of the central page, so tests can check text keeps its margin.
     page_left: f32,
@@ -2589,6 +2599,7 @@ impl App {
             renumber_open: false,
             rules_dialog: rules_dialog::State::default(),
             protocol_template: protocol_template_dialog::State::default(),
+            distributor_place: distributor_place::State::default(),
             setup_wizard: setup_wizard::State::default(),
             active_page: 0,
             main_view: std::sync::Mutex::new(page_scope::MainViewCache::default()),
@@ -2738,6 +2749,7 @@ impl App {
             || self.renumber_open
             || self.rules_dialog.open
             || self.protocol_template.open
+            || self.distributor_place.draft.is_some()
             || self.edit.dialog.open
             || self.edit.dialog.preview_open
     }
@@ -7992,7 +8004,10 @@ impl App {
                             .show(ui, |ui| self.draw_tool_options(ui));
                     }
                     if self.tab == Tab::Schematic
-                        && matches!(self.tool, Tool::SheetShape(_) | Tool::SheetText)
+                        && matches!(
+                            self.tool,
+                            Tool::SheetShape(_) | Tool::SheetText | Tool::SheetDimension
+                        )
                     {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::ZERO)
@@ -9140,6 +9155,7 @@ impl App {
         self.renumber_window(&ctx);
         self.rules_dialog_window(&ctx);
         self.protocol_template_dialog_window(&ctx);
+        self.distributor_place_window(&ctx);
         self.online_update_dialog_window(&ctx);
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);
