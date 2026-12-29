@@ -1,8 +1,11 @@
 //! Stories for the secondary tool bar under the tab nav on each work area.
 use super::super::*;
+use super::layers::pcb_app;
 use super::support::*;
+use crate::selection::Selection;
 use crate::theme::{self, BAR_HEIGHT};
 use egui::accesskit::Role;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn sample_app() -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -28,6 +31,27 @@ fn paints_on_tool_strip(ctx: &egui::Context, app: &mut App, needle: &str) -> Res
         } else {
             false
         }
+    }))
+}
+
+/// True when a tool bar control with `label` is painted and can be pressed.
+fn toolbar_control_enabled(
+    ctx: &egui::Context,
+    app: &mut App,
+    label: &str,
+) -> Result<bool, String> {
+    if !paints_on_tool_strip(ctx, app, label)? {
+        return Err(format!(
+            "{label} is not on the tool bar: {}",
+            painted(ctx, app)
+        ));
+    }
+    let label = super::audit::fold_label(label);
+    Ok(super::audit::controls(ctx, app).into_iter().any(|c| {
+        c.enabled
+            && c.id
+                .as_deref()
+                .is_some_and(|id| id.split_once(':').is_some_and(|(_, name)| name == label))
     }))
 }
 
@@ -124,6 +148,55 @@ fn three_d_tab_shows_correct_tools() -> Result<(), String> {
             "the 3D tool bar shows {icon}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_keeps_a_selected_output_after_export_on_the_manufacture_tool_bar()
+-> Result<(), String> {
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
+    let folder = std::env::temp_dir().join(format!(
+        "pcbcraft-mfg-toolbar-{}-{call}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&folder);
+    let (ctx, mut app) = pcb_app();
+    app.make_dir = folder.to_string_lossy().into_owned();
+    app.run(
+        "artifact.add",
+        json!({"name": "Top copper plot", "kind": "copper_plot", "path": "pcb-F.Cu.gbr", "layers": ["F.Cu"]}),
+    );
+    app.refresh();
+    let copper = app
+        .project
+        .artifacts
+        .iter()
+        .find(|a| a.kind == "copper_plot")
+        .map(|a| a.id)
+        .ok_or("the copper plot record should exist")?;
+    let want = Selection::Artifact(format!("copper_plot:{copper}"));
+    app.change_tab(Tab::PlotFiles);
+    app.select_subject(want.clone());
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        toolbar_control_enabled(&ctx, &mut app, "Export")?,
+        "Export is enabled with a picked output: {}",
+        app.message
+    );
+    tap_id(&ctx, &mut app, "button:Export")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.subject, want,
+        "export from the tool bar keeps the artifact selected: {}",
+        app.message
+    );
+    assert!(
+        toolbar_control_enabled(&ctx, &mut app, "Export")?,
+        "Export stays enabled after writing: {}",
+        app.message
+    );
+    let _ = std::fs::remove_dir_all(folder);
     Ok(())
 }
 

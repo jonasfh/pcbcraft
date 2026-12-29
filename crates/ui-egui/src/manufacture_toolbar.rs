@@ -181,6 +181,14 @@ impl App {
         if self.revision != before {
             self.refresh();
             self.message = t!("manufacture.tool.add_output.done");
+            if let Some(a) = self
+                .project
+                .artifacts
+                .iter()
+                .find(|a| a.kind == "copper_plot")
+            {
+                self.select_subject(Selection::Artifact(artifact_rows::rest_of(a)));
+            }
         }
     }
 
@@ -201,6 +209,9 @@ impl App {
     }
 
     fn manufacture_export_selection(&mut self) {
+        let Selection::Artifact(rest) = self.subject.clone() else {
+            return;
+        };
         let Some(id) = self.manufacture_selected_artifact() else {
             return;
         };
@@ -213,6 +224,8 @@ impl App {
             "artifact.export",
             json!({"id": id, "directory": &directory}),
         );
+        // The command reports the record id, which `run` takes for an object.
+        self.select_subject(Selection::Artifact(rest));
     }
 
     fn manufacture_run_selection(&mut self) {
