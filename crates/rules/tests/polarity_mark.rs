@@ -279,8 +279,8 @@ fn a_mark_hidden_under_the_body_is_reported() -> T {
         graphics: vec![
             fab_outline(),
             Graphic::Line {
-                start: Point::new(-0.5, -0.4),
-                end: Point::new(-0.5, 0.4),
+                start: Point::new(0.0, -0.4),
+                end: Point::new(0.0, 0.4),
                 width: 0.15,
                 layer: SILK.into(),
             },
@@ -299,9 +299,9 @@ fn a_mark_hidden_under_the_body_is_reported() -> T {
 fn u_shaped_diode_silk_with_cathode_bar() -> Vec<Graphic> {
     let w = 0.12;
     [
-        (Point::new(-1.0, 0.6), Point::new(1.0, 0.6)),
-        (Point::new(-1.0, -0.6), Point::new(1.0, -0.6)),
-        (Point::new(-1.0, 0.6), Point::new(-1.0, -0.6)),
+        (Point::new(-1.6, 0.6), Point::new(1.0, 0.6)),
+        (Point::new(-1.6, -0.6), Point::new(1.0, -0.6)),
+        (Point::new(-1.6, 0.6), Point::new(-1.6, -0.6)),
     ]
     .into_iter()
     .map(|(start, end)| Graphic::Line {
@@ -321,8 +321,8 @@ fn a_lone_cathode_bar_counts_as_a_polarity_mark() -> T {
         graphics: vec![
             fab_outline(),
             Graphic::Line {
-                start: Point::new(-1.0, -0.5),
-                end: Point::new(-1.0, 0.5),
+                start: Point::new(-1.6, -0.5),
+                end: Point::new(-1.6, 0.5),
                 width: 0.15,
                 layer: SILK.into(),
             },
