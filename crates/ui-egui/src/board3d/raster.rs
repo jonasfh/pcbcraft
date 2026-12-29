@@ -809,9 +809,21 @@ mod mark_tests {
 
     #[test]
     fn upward_top_copper_faces_the_camera_from_above() -> Result<(), String> {
-        let mut part = MeshPart::new(PartKind::CopperTop, "copper".into());
-        part.positions = vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]];
-        part.indices = vec![0, 1, 2];
+        let part = MeshPart {
+            kind: PartKind::CopperTop,
+            name: "copper".into(),
+            component: None,
+            family: None,
+            height_source: None,
+            model: None,
+            color: None,
+            prototype: None,
+            instance: None,
+            materials: vec![],
+            authored_colors: vec![],
+            positions: vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]],
+            indices: vec![0, 1, 2],
+        };
         let mesh = BoardMesh {
             parts: vec![part],
             warnings: vec![],
