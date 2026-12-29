@@ -47,8 +47,8 @@ impl FormWidth {
 
 /// Below this row width an aside row stacks its label over its control, so the
 /// control keeps the whole width instead of what the 104 point label column leaves.
-const ASIDE_STACK_BELOW: f32 = 260.0;
-/// Below this row width a page row stacks the same way (Preferences at 320 points).
+const STACK_BELOW: f32 = 260.0;
+/// Below this row width a page or dialog row stacks the same way (Preferences at 320 points).
 const PAGE_STACK_BELOW: f32 = 360.0;
 
 /// Draw a form row: `label`, an optional `hint`, the control from `control`, and an
@@ -77,11 +77,9 @@ pub fn form_row<R>(
     let total = ui.available_width();
     let start = ui.cursor().min;
     let h = width.row_height();
-    let stack = match width {
-        FormWidth::Aside => total < ASIDE_STACK_BELOW,
-        FormWidth::Page => total < PAGE_STACK_BELOW,
-    };
-    if stack {
+    if (width == FormWidth::Aside && total < STACK_BELOW)
+        || (width == FormWidth::Page && total < PAGE_STACK_BELOW)
+    {
         return stacked_row(ui, label, hint, error, control);
     }
     let result = ui

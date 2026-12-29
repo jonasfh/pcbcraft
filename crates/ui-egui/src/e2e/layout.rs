@@ -806,6 +806,60 @@ fn a_newcomer_lets_the_app_arrange_the_unlocked_parts() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String> {
+    let (session, ids) = arrange_session()?;
+    let shared = pcbcraft_mcp::shared(session);
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.change_tab(Tab::Pcb);
+    let ctx = egui::Context::default();
+    let places = |app: &App| -> Vec<(u64, f64, f64, f64)> {
+        app.project
+            .board
+            .footprints
+            .iter()
+            .map(|f| (f.id, f.position.x, f.position.y, f.rotation))
+            .collect()
+    };
+    let errors = |app: &App| -> usize {
+        pcbcraft_rules::drc(&app.project)
+            .iter()
+            .filter(|f| f.severity == "error")
+            .count()
+    };
+    let at = |list: &[(u64, f64, f64, f64)], id: u64| list.iter().copied().find(|p| p.0 == id);
+    let (before, errors_before) = (places(&app), errors(&app));
+    tap_strip(&ctx, &mut app, "icon:tool-arrange")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.refresh();
+    let after = places(&app);
+    assert!(
+        at(&before, ids[0]) != at(&after, ids[0]) || at(&before, ids[1]) != at(&after, ids[1]),
+        "Arrange moved at least one resistor: {}",
+        app.message
+    );
+    assert!(
+        errors(&app) <= errors_before,
+        "polishing must not add a new error: {} -> {}",
+        errors_before,
+        errors(&app)
+    );
+    assert_eq!(
+        at(&before, ids[2]),
+        at(&after, ids[2]),
+        "the locked connector stayed put: {}",
+        app.message
+    );
+    assert!(
+        app.tool_call("undo", json!({})),
+        "one undo is available: {}",
+        app.message
+    );
+    assert_eq!(places(&app), before, "one undo puts every part back");
+    Ok(())
+}
+
+#[test]
 fn a_latin_net_name_inside_a_pseudo_rtl_sentence_stays_in_order() -> Result<(), String> {
     use crate::mixed_line;
     use pcbcraft_text::{Catalog, FIXTURE_RTL_TAG, activate};
@@ -862,18 +916,20 @@ fn a_latin_net_name_inside_a_pseudo_rtl_sentence_stays_in_order() -> Result<(), 
 }
 
 fn layout_key(ctx: &egui::Context, app: &mut App, key: egui::Key) {
-    frame(
-        ctx,
-        app,
-        vec![egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        egui::Modifiers::NONE,
-    );
+    for pressed in [true, false] {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+    }
 }
 
 fn walk_keyboard_cursor_to(
