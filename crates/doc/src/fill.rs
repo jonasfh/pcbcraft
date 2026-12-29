@@ -869,9 +869,7 @@ fn pad_items(footprint: &Footprint) -> Vec<(Id, Pad, f64, Point, Piece)> {
         let Some(piece) = piece_of(&pad.outline_points(), |point| footprint.place(point)) else {
             continue;
         };
-        let at = footprint
-            .pad_position(&pad.number)
-            .unwrap_or_else(|| centroid(&piece));
+        let at = footprint.pad_world_position(pad);
         let rotation =
             footprint.rotation + pad.geometry.as_ref().map(|g| g.rotation).unwrap_or(0.0);
         result.push((footprint.id, pad.clone(), rotation, at, piece));

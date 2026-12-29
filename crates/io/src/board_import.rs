@@ -1225,7 +1225,7 @@ impl ImportCtx {
                 if let Some(stripped) = definition.name.strip_prefix("pcbcraft_") {
                     definition.name = stripped.to_owned();
                 }
-                match self.repair_definition(&mut definition, rotation, bottom) {
+                match self.repair_definition(&mut definition, &pad_nets, rotation, bottom) {
                     Ok(placed_pads) => {
                         library = Some(definition);
                         placed = placed_pads;
@@ -1275,6 +1275,7 @@ impl ImportCtx {
                     geometry: Some(geometry.clone()),
                 });
             }
+            share_pin_nets(&mut built);
             pads = built;
             let pins = pins_from(&pads);
             if pins.is_empty() || pins.len() > 256 {
@@ -1313,13 +1314,14 @@ impl ImportCtx {
             });
         } else {
             let mut built: Vec<Pad> = Vec::new();
-            let mut seen: BTreeSet<String> = BTreeSet::new();
+            let mut nets = PinNets::default();
             for (i, pad_node) in pad_nodes.iter().enumerate() {
                 if matches!(pad_node.value(2), "np_thru_hole") {
                     continue;
                 }
                 let number = pad_node.value(1).to_owned();
-                if number.is_empty() || number.len() > 16 || !seen.insert(number.clone()) {
+                let net = pad_nets.get(i).copied().flatten();
+                if number.is_empty() || number.len() > 16 || !nets.join(&number, net) {
                     continue;
                 }
                 let size = self.xy(pad_node, "size").unwrap_or(Point::new(0.5, 0.5));
@@ -1329,7 +1331,7 @@ impl ImportCtx {
                     number,
                     offset,
                     diameter: if diameter > 0.0 { diameter } else { 0.1 },
-                    net: pad_nets.get(i).copied().flatten(),
+                    net,
                     castellated: None,
                     geometry: None,
                 });
@@ -1341,6 +1343,7 @@ impl ImportCtx {
                 );
                 return;
             }
+            share_pin_nets(&mut built);
             let pins = pins_from(&built);
             pads = built;
             let reference = self.unique_reference(&reference);
@@ -1412,6 +1415,7 @@ impl ImportCtx {
     fn repair_definition(
         &mut self,
         definition: &mut FootprintDefinition,
+        pad_nets: &[Option<Id>],
         rotation: f64,
         bottom: bool,
     ) -> Result<Vec<FootprintPad>, String> {
@@ -1424,8 +1428,9 @@ impl ImportCtx {
         let mut renamed = 0usize;
         let mut fixed = 0usize;
         let mut seen: BTreeSet<String> = BTreeSet::new();
+        let mut nets = PinNets::default();
         let mut counter = 0usize;
-        for pad in &mut definition.pads {
+        for (index, pad) in definition.pads.iter_mut().enumerate() {
             // Pad angles in a board file include the part rotation.
             pad.rotation -= rotation;
             if bottom {
@@ -1494,7 +1499,11 @@ impl ImportCtx {
                 pad.number = format!("~{counter}");
                 renamed += 1;
             }
-            if !seen.insert(pad.number.clone()) {
+            // Pads that repeat a number are one pin and stay so, unless the
+            // file puts them on two nets.
+            let net = pad_nets.get(index).copied().flatten();
+            let split = !nets.join(&pad.number, net);
+            if !seen.insert(pad.number.clone()) && split {
                 let base = pad.number.clone();
                 let mut n = 2;
                 loop {
@@ -1536,7 +1545,7 @@ impl ImportCtx {
         }
         if renamed > 0 {
             self.notice(
-                "pads with repeated or missing numbers were renamed",
+                "pads with a missing number, or one number on two nets, were renamed",
                 &format!("{renamed} pads on {}", definition.name),
             );
         }
@@ -2187,6 +2196,35 @@ fn graphic_layer(g: &pcbcraft_library::Graphic) -> &str {
         | Graphic::Arc { layer, .. }
         | Graphic::Polyline { layer, .. }
         | Graphic::Text { layer, .. } => layer,
+    }
+}
+
+/// The one net each pad number has been seen on.
+#[derive(Default)]
+struct PinNets(BTreeMap<String, Id>);
+
+impl PinNets {
+    /// Record a pad on `number`. False when the number already sits on another net.
+    fn join(&mut self, number: &str, net: Option<Id>) -> bool {
+        let Some(net) = net else { return true };
+        *self.0.entry(number.to_owned()).or_insert(net) == net
+    }
+}
+
+/// Give every copper pad of a pin the net any of them has, since a pin is on one net.
+fn share_pin_nets(pads: &mut [Pad]) {
+    let mut nets = PinNets::default();
+    for pad in pads.iter() {
+        nets.join(&pad.number, pad.net);
+    }
+    for pad in pads {
+        let bare = pad
+            .geometry
+            .as_ref()
+            .is_some_and(|g| g.pad_type == "unplated");
+        if !bare {
+            pad.net = nets.0.get(&pad.number).copied();
+        }
     }
 }
 

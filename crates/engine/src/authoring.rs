@@ -2598,6 +2598,12 @@ pub(super) fn run(
                     .iter_mut()
                     .find(|f| f.name == a.name)
                     .ok_or_else(missing)?;
+                if footprint.pads.iter().filter(|q| q.number == number).count() > 1 {
+                    return Err(Error::Invalid(format!(
+                        "footprint {} has several pads numbered {number}; import the footprint again to change one",
+                        a.name
+                    )));
+                }
                 let replaced = footprint.pads.iter().any(|q| q.number == number);
                 if let Some(existing) = footprint.pads.iter_mut().find(|q| q.number == number) {
                     *existing = a.pad;
@@ -2678,26 +2684,31 @@ pub(super) fn run(
                 .iter_mut()
                 .find(|f| f.name == name)
                 .ok_or_else(missing)?;
-            let pad = footprint
-                .pads
-                .iter_mut()
-                .find(|q| q.number == a.pad)
-                .ok_or_else(|| Error::Invalid(format!("footprint {name} has no pad {}", a.pad)))?;
-            let moved = Point::new(pad.position.x + a.delta.x, pad.position.y + a.delta.y);
-            if !moved.valid() {
-                return Err(Error::Invalid(
-                    "the shifted pad left the board coordinate range".into(),
-                ));
+            if !footprint.pads.iter().any(|q| q.number == a.pad) {
+                return Err(Error::Invalid(format!(
+                    "footprint {name} has no pad {}",
+                    a.pad
+                )));
             }
-            pad.position = moved;
-            if let Some(drill) = &mut pad.drill {
-                let shifted = Point::new(drill.offset.x + a.delta.x, drill.offset.y + a.delta.y);
-                if !shifted.valid() {
+            // All pads of the pin move together.
+            for pad in footprint.pads.iter_mut().filter(|q| q.number == a.pad) {
+                let moved = Point::new(pad.position.x + a.delta.x, pad.position.y + a.delta.y);
+                if !moved.valid() {
                     return Err(Error::Invalid(
-                        "the shifted drill left the board coordinate range".into(),
+                        "the shifted pad left the board coordinate range".into(),
                     ));
                 }
-                drill.offset = shifted;
+                pad.position = moved;
+                if let Some(drill) = &mut pad.drill {
+                    let shifted =
+                        Point::new(drill.offset.x + a.delta.x, drill.offset.y + a.delta.y);
+                    if !shifted.valid() {
+                        return Err(Error::Invalid(
+                            "the shifted drill left the board coordinate range".into(),
+                        ));
+                    }
+                    drill.offset = shifted;
+                }
             }
             footprint
                 .validate()
@@ -2722,37 +2733,42 @@ pub(super) fn run(
                 .iter_mut()
                 .find(|f| f.name == name)
                 .ok_or_else(missing)?;
-            let pad = footprint
-                .pads
-                .iter_mut()
-                .find(|q| q.number == a.pad)
-                .ok_or_else(|| Error::Invalid(format!("footprint {name} has no pad {}", a.pad)))?;
-            if command == "library.footprint.pad_rotate" {
-                if !a.degrees.is_some_and(f64::is_finite) || a.degrees.unwrap_or(0.0).abs() > 1e5 {
-                    return Err(Error::Invalid(
-                        "rotation must be finite and within 100000 degrees".into(),
-                    ));
-                }
-                if a.axis.is_some() {
-                    return Err(Error::Invalid("rotation needs degrees, not an axis".into()));
-                }
-                let rad = a.degrees.unwrap_or(0.0).to_radians();
-                pad.position = rot(pad.position, rad.cos(), rad.sin())?;
-                pad.rotation = turn(pad.rotation, rad.sin(), rad.cos())?;
-                if let Some(drill) = &mut pad.drill {
-                    drill.offset = rot(drill.offset, rad.cos(), rad.sin())?;
-                }
-            } else {
-                if a.axis.as_deref() != Some("y") {
-                    return Err(Error::Invalid("mirror needs axis \"y\"".into()));
-                }
-                if a.degrees.is_some() {
-                    return Err(Error::Invalid("mirror needs an axis, not degrees".into()));
-                }
-                pad.position = flip_x(pad.position);
-                pad.rotation = flip_angle(pad.rotation)?;
-                if let Some(drill) = &mut pad.drill {
-                    drill.offset = flip_x(drill.offset);
+            if !footprint.pads.iter().any(|q| q.number == a.pad) {
+                return Err(Error::Invalid(format!(
+                    "footprint {name} has no pad {}",
+                    a.pad
+                )));
+            }
+            for pad in footprint.pads.iter_mut().filter(|q| q.number == a.pad) {
+                if command == "library.footprint.pad_rotate" {
+                    if !a.degrees.is_some_and(f64::is_finite)
+                        || a.degrees.unwrap_or(0.0).abs() > 1e5
+                    {
+                        return Err(Error::Invalid(
+                            "rotation must be finite and within 100000 degrees".into(),
+                        ));
+                    }
+                    if a.axis.is_some() {
+                        return Err(Error::Invalid("rotation needs degrees, not an axis".into()));
+                    }
+                    let rad = a.degrees.unwrap_or(0.0).to_radians();
+                    pad.position = rot(pad.position, rad.cos(), rad.sin())?;
+                    pad.rotation = turn(pad.rotation, rad.sin(), rad.cos())?;
+                    if let Some(drill) = &mut pad.drill {
+                        drill.offset = rot(drill.offset, rad.cos(), rad.sin())?;
+                    }
+                } else {
+                    if a.axis.as_deref() != Some("y") {
+                        return Err(Error::Invalid("mirror needs axis \"y\"".into()));
+                    }
+                    if a.degrees.is_some() {
+                        return Err(Error::Invalid("mirror needs an axis, not degrees".into()));
+                    }
+                    pad.position = flip_x(pad.position);
+                    pad.rotation = flip_angle(pad.rotation)?;
+                    if let Some(drill) = &mut pad.drill {
+                        drill.offset = flip_x(drill.offset);
+                    }
                 }
             }
             footprint

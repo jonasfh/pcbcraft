@@ -80,6 +80,7 @@ mod library_workspace;
 mod machine_library;
 mod minimap;
 mod modifiers;
+mod multi_pad;
 mod net_class_si;
 mod nets;
 mod network_cards;

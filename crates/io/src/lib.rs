@@ -612,6 +612,19 @@ fn quote(value: &str) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "\"\"".into())
 }
 
+/// The pin name of one pad in a design file. Router files need a name per pad,
+/// so a repeat of a number is written `39@1`, `39@2` and so on.
+fn specctra_pin(footprint: &pcbcraft_doc::Footprint, index: usize) -> String {
+    let number = footprint
+        .pads
+        .get(index)
+        .map_or("", |pad| pad.number.as_str());
+    match footprint.pad_ordinal(index) {
+        0 => number.to_owned(),
+        repeat => format!("{number}@{repeat}"),
+    }
+}
+
 fn specctra_layer_id(p: &Project, layer: pcbcraft_doc::Layer) -> String {
     p.layer_name(layer)
 }
@@ -6669,9 +6682,13 @@ pub fn specctra_dsn(p: &Project) -> Result<String, String> {
             let c = refs
                 .get(&f.component)
                 .ok_or("footprint references an unknown component")?;
-            for pad in &f.pads {
+            for (index, pad) in f.pads.iter().enumerate() {
                 if pad.net == Some(net.id) {
-                    pins.push(format!("{}.{}", quote(&c.reference), quote(&pad.number)));
+                    pins.push(format!(
+                        "{}.{}",
+                        quote(&c.reference),
+                        quote(&specctra_pin(f, index))
+                    ));
                 }
             }
         }
@@ -6743,13 +6760,13 @@ pub fn specctra_dsn(p: &Project) -> Result<String, String> {
             f.rotation.rem_euclid(360.0),
             point(&f.position)?
         ));
-        for pad in &f.pads {
+        for (index, pad) in f.pads.iter().enumerate() {
             bump(&mut count)?;
             let world = f.place(pad.offset);
             out.push_str(&format!(
                 "    (pin (name {}.{}) (length 0) (at {}) (shape (circle (path (0 0)) (width {}))) (number {}))\n",
                 quote(&c.reference),
-                quote(&pad.number),
+                quote(&specctra_pin(f, index)),
                 point(&world)?,
                 um(pad.diameter.max(0.1))?,
                 quote(&pad.number)
