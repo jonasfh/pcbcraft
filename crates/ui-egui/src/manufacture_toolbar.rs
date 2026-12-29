@@ -23,8 +23,15 @@ use crate::ui_kit::button::{self, Size};
 use crate::ui_kit::checkbox::checkbox;
 use crate::ui_kit::icons;
 
+/// Narrowest tool bar that still shows a label beside each icon.
+const LABELS_FROM: f32 = 860.0;
+
 impl App {
     /// The tool bar on the Manufacture tab.
+    ///
+    /// # Rules
+    /// - In a narrow window the tools are icons only, named for screen readers, and the
+    ///   words beside the icons and the stale count are left out so the row still fits.
     pub(crate) fn manufacture_toolbar(&mut self, ui: &mut egui::Ui) {
         let tokens = theme::tokens(ui.ctx());
         let stale = self.tree.stale_ids(&self.project, self.revision);
@@ -55,105 +62,102 @@ impl App {
         } else {
             t!("manufacture.tool.run.off_tip")
         };
+        let labels = ui.available_width() >= LABELS_FROM;
+        let tool = |ui: &mut egui::Ui, icon: icons::Icon, label: &str, tip: &str, enabled| {
+            if labels {
+                button::ghost_button(ui, Some(icon), label, tip, Size::Normal, enabled).clicked()
+            } else {
+                button::icon_button(ui, icon, label, tip, Size::Normal, enabled).clicked()
+            }
+        };
         ui.horizontal_centered(|ui| {
             ui.add_space(Self::PAGE_GUTTER - theme::SPACE[1]);
             ui.spacing_mut().item_spacing.x = theme::SPACE[0];
-            if button::primary_button(
-                ui,
-                None,
-                &t!("manufacture.tool.generate_all"),
-                &generate_tip,
-                Size::Normal,
-                has_artifacts,
-            )
-            .named(&t!("manufacture.tool.generate_all"))
-            .clicked()
-            {
+            let generate = t!("manufacture.tool.generate_all");
+            let generate_clicked = if labels {
+                button::primary_button(
+                    ui,
+                    None,
+                    &generate,
+                    &generate_tip,
+                    Size::Normal,
+                    has_artifacts,
+                )
+                .clicked()
+            } else {
+                tool(ui, icons::BOLT, &generate, &generate_tip, has_artifacts)
+            };
+            if generate_clicked {
                 self.generate_fabrication_files();
             }
             Self::toolbar_divider(ui, &tokens);
-            if button::ghost_button(
+            if tool(
                 ui,
-                Some(icons::PLUS),
+                icons::PLUS,
                 &t!("manufacture.tool.add_output"),
                 &t!("manufacture.tool.add_output.tip"),
-                Size::Normal,
                 true,
-            )
-            .named(&t!("manufacture.tool.add_output"))
-            .clicked()
-            {
+            ) {
                 self.manufacture_add_default_output();
             }
-            if button::ghost_button(
+            if tool(
                 ui,
-                Some(icons::LAYERS),
+                icons::LAYERS,
                 &t!("manufacture.tool.panelize"),
                 &panel_tip,
-                Size::Normal,
                 self.panel_enabled,
-            )
-            .named(&t!("manufacture.tool.panelize"))
-            .clicked()
-            {
+            ) {
                 self.export_panel_files();
             }
             Self::toolbar_divider(ui, &tokens);
-            if button::ghost_button(
+            if tool(
                 ui,
-                Some(icons::GEAR),
+                icons::GEAR,
                 &t!("manufacture.tool.machine_picker"),
                 &t!("manufacture.tool.machine_picker.tip"),
-                Size::Normal,
                 true,
-            )
-            .named(&t!("manufacture.tool.machine_picker"))
-            .clicked()
-            {
+            ) {
                 self.region().left_tab = "machines".to_owned();
             }
-            if button::ghost_button(
+            if tool(
                 ui,
-                None,
+                icons::REFRESH,
                 &t!("manufacture.tool.run"),
                 &run_tip,
-                Size::Normal,
                 self.manufacture_run_enabled(),
-            )
-            .named(&t!("manufacture.tool.run"))
-            .clicked()
-            {
+            ) {
                 self.manufacture_run_selection();
             }
-            if button::ghost_button(
+            if tool(
                 ui,
-                Some(icons::UPLOAD),
+                icons::UPLOAD,
                 &t!("manufacture.tool.export"),
                 &export_tip,
-                Size::Normal,
                 self.manufacture_export_enabled(),
-            )
-            .named(&t!("manufacture.tool.export"))
-            .clicked()
-            {
+            ) {
                 self.manufacture_export_selection();
             }
             Self::toolbar_divider(ui, &tokens);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = theme::SPACE[2];
-                if stale_count > 0 {
+                if labels && stale_count > 0 {
                     let label = t!("manufacture.tool.stale_count", count = stale_count);
                     ui.label(crate::fonts::caption(label.clone()).color(tokens.gold))
                         .on_hover_text(t!("manufacture.tool.stale_count.tip"))
                         .named(&label);
                 }
                 ui.add_space(theme::SPACE[2]);
-                // Right to left: the words come first so they sit right of the box.
-                ui.label(
-                    crate::fonts::text(crate::fonts::Role::Body, t!("manufacture.tool.preview"))
+                if labels {
+                    // Right to left: the words come first so they sit right of the box.
+                    ui.label(
+                        crate::fonts::text(
+                            crate::fonts::Role::Body,
+                            t!("manufacture.tool.preview"),
+                        )
                         .color(tokens.text),
-                )
-                .on_hover_text(t!("manufacture.tool.preview.tip"));
+                    )
+                    .on_hover_text(t!("manufacture.tool.preview.tip"));
+                }
                 checkbox(
                     ui,
                     &mut self.plot_viewer.show_preview,

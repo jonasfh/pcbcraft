@@ -123,7 +123,7 @@ fn layout_tab_shows_correct_tools() -> Result<(), String> {
     let (ctx, mut app) = sample_app();
     app.change_tab(Tab::Pcb);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    for label in ["Select", "Route", "Via", "Keepout", "Measure"] {
+    for label in ["Select", "Move", "Route", "Via", "Keepout"] {
         assert!(
             paints_on_tool_strip(&ctx, &mut app, label)?,
             "the Layout tool bar shows {label}"
@@ -132,6 +132,12 @@ fn layout_tab_shows_correct_tools() -> Result<(), String> {
     assert!(
         on_screen(&ctx, &mut app, "icon:tool-box"),
         "the Layout strip keeps shape tools on the row"
+    );
+    // The tools that do not fit fold into More, where Measure can still be picked.
+    tap_strip(&ctx, &mut app, "icon:tool-measure")?;
+    assert!(
+        matches!(app.tool, Tool::Measure),
+        "Measure arms from the Layout tool bar or its More menu"
     );
     Ok(())
 }
@@ -155,10 +161,17 @@ fn three_d_tab_shows_correct_tools() -> Result<(), String> {
     let (ctx, mut app) = sample_app();
     app.change_tab(Tab::Board3d);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    for icon in ["rotate", "view-front", "view-side", "fit"] {
+    let names = toolbar_control_names(&ctx, &mut app)?;
+    for want in [
+        t!("workspace.turn.tip"),
+        t!("board.board3d.top_view.tip"),
+        t!("workspace.front.tip"),
+        t!("workspace.side.tip"),
+        t!("board.board3d.reset_view.tip"),
+    ] {
         assert!(
-            on_screen(&ctx, &mut app, &format!("icon:{icon}")),
-            "the 3D tool bar shows {icon}"
+            names.contains(&want),
+            "the 3D tool bar has a button named {want}: {names:?}"
         );
     }
     Ok(())
