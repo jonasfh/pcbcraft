@@ -161,7 +161,7 @@ pub use part_validation::{
 };
 pub use part_verify::{VerifyContext, verify_part};
 use pcbcraft_geom::Point;
-pub use pin_kind::{PinKind, pin_kind_from_library_string};
+pub use pin_kind::{PinKind, pin_electrical_type_for_kind, pin_kind_from_library_string};
 pub use pin_pad_map::{
     PadRole, PinPadFinding, PinPadMap, PinPadRow, auto_fill, footprint_pad_labels, pad_label,
     validate_pin_pad_map,
@@ -991,6 +991,7 @@ pub mod bridge_pinout;
 pub mod led_tvs_generator;
 pub mod passive_generator;
 pub mod passive_series;
+pub mod polarized_capacitor_generator;
 pub mod resistor_network_generator;
 pub mod resistor_network_pinout;
 #[cfg(feature = "vendor-integrations")]
@@ -1007,6 +1008,10 @@ pub use led_tvs_generator::{
     pins_match_pads,
 };
 pub use passive_generator::{GeneratedPassive, generate_passive};
+pub use polarized_capacitor_generator::{
+    ELECTROLYTIC_PITCHES, GeneratedPolarCap, POLAR_CAP_PINOUTS, PolarCapKind, PolarCapPinout,
+    TANTALUM_CASES, generate_electrolytic, generate_tantalum,
+};
 pub use resistor_network_generator::{
     GeneratedResistorNetwork, NetworkPinoutChoice, NetworkRatings, generate_bussed_network,
     generate_isolated_network, network_value_text,

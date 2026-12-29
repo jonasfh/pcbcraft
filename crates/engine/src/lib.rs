@@ -17990,6 +17990,9 @@ fn run_command_part_9(
                 .iter()
                 .position(|o| o.id == a.id)
                 .ok_or_else(missing)?;
+            if p.is_locked(a.id) {
+                return Err(Error::Invalid("the object is locked".into()));
+            }
             let sheet = a.sheet.unwrap_or_else(|| p.ports[index].sheet);
             if sheet != 0 && !p.sheets.iter().any(|s| s.id == sheet) {
                 return Err(Error::Invalid("the page does not exist".into()));
@@ -31183,6 +31186,31 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn schematic_move_port_refuses_a_locked_port() -> Result<(), Error> {
+        let mut s = Session::default();
+        let net = s.execute("net.create", json!({"name":"CLK"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let port = s.execute(
+            "schematic.place_port",
+            json!({"name":"CLK","net":net,"sheet":0,"position":[20.0,15.0]}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute("object.set_locked", json!({"id":port,"locked":true}), None)?;
+        assert!(
+            s.execute(
+                "schematic.move_port",
+                json!({"id":port,"position":[21.0,15.0]}),
+                None
+            )
+            .is_err(),
+            "schematic.move_port refuses a locked port"
+        );
+        Ok(())
+    }
+    #[test]
     fn graphic_group_still_round_trips_after_object_group_added() -> Result<(), Error> {
         let (mut s, fp, track, _) = group_fixture()?;
         s.execute("object.group", json!({"members":[fp,track]}), None)?;
@@ -33836,6 +33864,45 @@ mod tests {
         assert!(
             findings.iter().any(|f| f["code"] == "lib_pad_overlap"),
             "overlap fixture must report lib_pad_overlap: {findings:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_footprint_check_command_reports_clockwise_pins() -> Result<(), Error> {
+        let mut s = Session::default();
+        let params = pcbcraft_library::LandPatternParams {
+            name: "MirrorSoic".into(),
+            pitch: 1.27,
+            pin_count: 8,
+            body_length: 4.9,
+            body_width: 3.9,
+            ..Default::default()
+        };
+        let mut definition = pcbcraft_library::generate_footprint(
+            "soic",
+            pcbcraft_library::LandPatternDensity::Nominal,
+            &params,
+        )
+        .map_err(Error::Invalid)?;
+        for pad in &mut definition.pads {
+            pad.position.x = -pad.position.x;
+        }
+        definition.name = "MirrorSoic".into();
+        let out = s.execute(
+            "library.footprint.check",
+            json!({"definition": definition}),
+            None,
+        )?;
+        let findings = out["result"]["findings"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            findings
+                .iter()
+                .any(|f| f["code"] == "lib_pin_order_clockwise"),
+            "mirrored SOIC must report clockwise numbering: {findings:?}"
         );
         Ok(())
     }
@@ -49634,7 +49701,7 @@ mod tests {
         Ok(())
     }
 
-    fn enclosure_fixture_with_datum() -> Result<std::path::PathBuf, Error> {
+    fn enclosure_fixture_with_datum() -> Result<(tempfile::TempDir, std::path::PathBuf), Error> {
         let src =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../io/tests/fixtures/box.step");
         let mut text = std::fs::read_to_string(&src).map_err(|e| Error::Invalid(e.to_string()))?;
@@ -49645,17 +49712,15 @@ mod tests {
         } else {
             text.push_str(insert);
         }
-        let path = std::env::temp_dir().join(format!(
-            "pcbcraft-enclosure-import-{}.step",
-            std::process::id()
-        ));
+        let dir = tempfile::tempdir().map_err(|e| Error::Invalid(e.to_string()))?;
+        let path = dir.path().join("box.step");
         std::fs::write(&path, text).map_err(|e| Error::Invalid(e.to_string()))?;
-        Ok(path)
+        Ok((dir, path))
     }
 
     #[test]
     fn enclosure_import_is_one_undo_step() -> Result<(), Error> {
-        let path = enclosure_fixture_with_datum()?;
+        let (_fixture, path) = enclosure_fixture_with_datum()?;
         let mut s = Session::default();
         s.execute(
             "enclosure.import",
@@ -49667,13 +49732,12 @@ mod tests {
         s.undo()?;
         assert!(s.project.board.enclosure.is_none());
         assert!(s.project.board.datums.is_empty());
-        let _ = std::fs::remove_file(path);
         Ok(())
     }
 
     #[test]
     fn enclosure_import_refuses_a_bad_transform() -> Result<(), Error> {
-        let path = enclosure_fixture_with_datum()?;
+        let (_fixture, path) = enclosure_fixture_with_datum()?;
         let mut s = Session::default();
         let bad = json!({
             "path": path.to_string_lossy(),
@@ -49681,13 +49745,12 @@ mod tests {
         });
         assert!(s.execute("enclosure.import", bad, None).is_err());
         assert!(s.project.board.enclosure.is_none());
-        let _ = std::fs::remove_file(path);
         Ok(())
     }
 
     #[test]
     fn enclosure_record_round_trips_through_save() -> Result<(), Error> {
-        let path = enclosure_fixture_with_datum()?;
+        let (_fixture, path) = enclosure_fixture_with_datum()?;
         let mut s = Session::default();
         s.execute(
             "enclosure.import",
@@ -49700,7 +49763,27 @@ mod tests {
         project.validate().map_err(Error::Invalid)?;
         assert!(project.board.enclosure.is_some());
         assert_eq!(project.board.datums.len(), 1);
-        let _ = std::fs::remove_file(path);
+        Ok(())
+    }
+
+    #[test]
+    fn enclosure_fixture_paths_stay_distinct_when_created_back_to_back() -> Result<(), Error> {
+        let (first, first_path) = enclosure_fixture_with_datum()?;
+        let (_second, second_path) = enclosure_fixture_with_datum()?;
+        assert_ne!(first_path, second_path);
+        drop(first);
+        if !second_path.is_file() {
+            return Err(Error::Invalid(
+                "enclosure fixture file missing after the first fixture was dropped".into(),
+            ));
+        }
+        let mut session = Session::default();
+        session.execute(
+            "enclosure.import",
+            json!({"path": second_path.to_string_lossy()}),
+            None,
+        )?;
+        assert!(session.project.board.enclosure.is_some());
         Ok(())
     }
 

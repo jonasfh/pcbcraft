@@ -73,6 +73,7 @@ mod library_dock_led_tvs;
 mod library_dock_network;
 mod library_dock_part;
 mod library_dock_passive;
+mod library_dock_polar_cap;
 mod library_dock_series;
 mod library_drop;
 mod library_online;
@@ -2395,6 +2396,27 @@ impl App {
         } else {
             tab
         };
+        let tour = {
+            let tours = tour::data::embedded_for_shell();
+            let mut catalog = Vec::new();
+            for t in tours.tour {
+                if let (Some(ws), Some(tr)) = (
+                    tour::state::WorkspaceId::parse(&t.workspace),
+                    tour::state::Trigger::parse(&t.trigger),
+                ) {
+                    catalog.push(tour::state::TourMeta {
+                        id: t.id,
+                        version: t.version,
+                        trigger: tr,
+                        workspace: ws,
+                        step_count: t.steps.len(),
+                    });
+                }
+            }
+            #[cfg(test)]
+            catalog.extend(tour::state::e2e_fixture_catalog());
+            tour::Controller::for_shell_at_app_create(catalog, capture.as_deref())
+        };
         let mut app = Self {
             session,
             assistant: assistant::State::default(),
@@ -2648,34 +2670,7 @@ impl App {
             compare_diff: None,
             compare_tint: std::collections::BTreeMap::new(),
             library,
-            tour: {
-                let tours = tour::data::embedded_for_shell();
-                let mut catalog = Vec::new();
-                for t in tours.tour {
-                    if let (Some(ws), Some(tr)) = (
-                        tour::state::WorkspaceId::parse(&t.workspace),
-                        tour::state::Trigger::parse(&t.trigger),
-                    ) {
-                        catalog.push(tour::state::TourMeta {
-                            id: t.id,
-                            version: t.version,
-                            trigger: tr,
-                            workspace: ws,
-                            step_count: t.steps.len(),
-                        });
-                    }
-                }
-                #[cfg(test)]
-                catalog.extend(tour::state::e2e_fixture_catalog());
-                let controller = tour::Controller::new(catalog);
-                #[cfg(test)]
-                let controller = {
-                    let mut quiet = controller;
-                    quiet.set_unprompted_offers(false);
-                    quiet
-                };
-                controller
-            },
+            tour,
             #[cfg(test)]
             icon_rects: BTreeMap::new(),
             autosave,
@@ -10757,6 +10752,27 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn create_with_capture_suppresses_unprompted_first_launch_tour_offer() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(
+            shared,
+            Preferences::default(),
+            Some("showcase-analyze".into()),
+            None,
+        );
+        if app.preferences.tour_first_launch_done {
+            return Err("expected default preferences to leave first launch open".into());
+        }
+        let ctx = egui::Context::default();
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let title = pcbcraft_text::lookup("tour.card.first_launch.title", &[]);
+        if e2e::support::paints_text(&ctx, &mut app, &title)? {
+            return Err("capture mode must not offer the first-launch tour card".into());
+        }
+        Ok(())
     }
 }
 

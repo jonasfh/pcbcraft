@@ -483,9 +483,9 @@ fn spec(page: Page) -> &'static PageSpec {
         Page::Firmware => &FIRMWARE,
         Page::Hitl => &HITL,
         Page::IdeLink => &IDE_LINK,
-        Page::Checks | Page::NetClasses | Page::RuleSets | Page::Pending | Page::EyeDiagram => {
-            &PLAIN
-        }
+        Page::Checks | Page::NetClasses | Page::RuleSets | Page::Pending => &PLAIN,
+        // Tab routing uses `analyze_eye_center` instead; this arm keeps `spec` exhaustive.
+        Page::EyeDiagram => &PLAIN,
     }
 }
 
