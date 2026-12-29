@@ -50,7 +50,10 @@ the user configuration folder.
 
 ### Packaging
 
-Release packages must ship `pcbcraft-cli` next to the `pcbcraft` binary. If the
+Every desktop package ships `pcbcraft-cli` next to the `pcbcraft` binary (inside
+`PCBCraft.app/Contents/MacOS` on macOS), and the package jobs fail if one does
+not (`.github/scripts/check-helpers.sh`). The CLI is the only helper PCBCraft
+provides; the agent itself is the user's own install. If the
 CLI is missing, the ACP backend refuses with: `pcbcraft-cli was not found beside
 the app`.
 

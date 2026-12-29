@@ -40,6 +40,7 @@ mod e2e;
 mod guide_check;
 mod i18n;
 mod lint;
+mod package_helpers;
 mod packaging_id;
 mod release_signing;
 mod status_data;
