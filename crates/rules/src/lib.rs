@@ -40,6 +40,7 @@ mod pad_kinds;
 mod pair_properties;
 mod parallel_crosstalk;
 mod peripheral;
+mod regulator;
 mod return_path;
 mod si_codes;
 mod silk;
@@ -195,6 +196,9 @@ pub const CHECK_CODES: &[(&str, &str)] = &[
     ("acute_angle", "warning"),
     ("track_radius", "error"),
     ("probe_out_of_range", "warning"),
+    ("regulator_overheat", "warning"),
+    ("regulator_overload", "warning"),
+    ("regulator_not_checked", "info"),
 ];
 
 #[derive(Clone, Debug, Serialize)]
@@ -1629,6 +1633,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
         }
     }
     result.extend(decoupling::missing_decoupling(project));
+    result.extend(regulator::regulator_findings(project));
     result.extend(esd_device_far_findings(project));
     // Rules stored on the project. The built-in interface checks are not part of the live checks.
     if !project.companion_rules.is_empty() {
