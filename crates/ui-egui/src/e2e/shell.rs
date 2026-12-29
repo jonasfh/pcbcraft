@@ -2955,7 +2955,7 @@ fn tab_nav_has_no_extra_tabs() -> Result<(), String> {
     for retired in [
         t!("docks.workbench_tabs.checks"),
         t!("docks.workbench_tabs.rules"),
-        "Settings",
+        t!("docks.workbench_tabs.settings"),
     ] {
         let row = text_row(&ctx, &mut app, &retired);
         assert!(

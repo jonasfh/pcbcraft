@@ -4265,7 +4265,7 @@ impl App {
     /// Top menu bar: brand control, File, Edit, View and Help menus, optional presence.
     fn header(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("app-bar")
-            .exact_size(theme::MENU_BAR_HEIGHT)
+            .exact_size(Self::APP_BAR_HEIGHT)
             .frame(Self::dock_frame(ui.style()))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
