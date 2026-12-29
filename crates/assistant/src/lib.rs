@@ -23,7 +23,7 @@ mod transcript;
 mod turn;
 
 pub use acp::{
-    AcpBackend, Detection as AcpDetection, Found as AcpFound, Login, detect as detect_acp_agents,
+    AcpBackend, Detection as AcpDetection, Found as AcpFound, Login, Missing as AcpMissing, detect as detect_acp_agents,
     resolve_cli, split_command, test_agent,
 };
 pub use agent_prefs::{

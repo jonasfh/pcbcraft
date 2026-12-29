@@ -1035,3 +1035,78 @@ fn a_newcomer_connects_her_own_coding_agent_and_asks_for_a_part() -> Result<(), 
     let _ = std::fs::remove_dir_all(&fixture_dir);
     Ok(())
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_newcomer_copies_an_install_command_and_searches_for_agents_again() -> Result<(), String> {
+    const INSTALL: &str = "npm install -g example-agent";
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.open_preferences(crate::preferences::TAB_ASSISTANT);
+    let ctx = egui::Context::default();
+    let searched = |ctx: &egui::Context, app: &mut App| {
+        for _ in 0..2000 {
+            settle(ctx, app);
+            if app.assistant.agent_detection.is_some() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        Err("the search for agents did not finish".to_string())
+    };
+    searched(&ctx, &mut app)?;
+    // What this computer has installed differs, so the story starts from one missing agent.
+    app.assistant.agent_detection = Some(pcbcraft_assistant::AcpDetection {
+        missing: vec![pcbcraft_assistant::AcpMissing {
+            id: "example",
+            name: "Example agent",
+            install: INSTALL,
+        }],
+        ..Default::default()
+    });
+    settle(&ctx, &mut app);
+    let _tall = TallScope::enter();
+    let pos = interactive_rects(&ctx, &mut app)
+        .into_iter()
+        .find(|(name, _)| name == "Button Copy install")
+        .map(|(_, rect)| rect.center())
+        .ok_or("the missing agent offers no Copy install button")?;
+    let mut copied = false;
+    for pressed in [true, false] {
+        let output = frame(
+            &ctx,
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            egui::Modifiers::NONE,
+        );
+        copied |= output
+            .platform_output
+            .commands
+            .iter()
+            .any(|c| matches!(c, egui::OutputCommand::CopyText(t) if t == INSTALL));
+    }
+    assert!(copied, "Copy install puts the command on the clipboard");
+    tap_id(&ctx, &mut app, "button:Refresh")?;
+    for _ in 0..2000 {
+        settle(&ctx, &mut app);
+        let stale = app
+            .assistant
+            .agent_detection
+            .as_ref()
+            .is_some_and(|d| d.missing.iter().any(|m| m.id == "example"));
+        if !stale {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    Err("Refresh did not search this computer again".to_string())
+}
