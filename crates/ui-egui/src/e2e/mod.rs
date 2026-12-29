@@ -87,6 +87,7 @@ mod parts_table;
 mod passive_cards;
 mod pick_covered;
 mod pin_map;
+mod plot_viewer_layout;
 mod plugins_panel;
 mod pnp_machine;
 mod pours;

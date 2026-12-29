@@ -17,6 +17,20 @@ use pcbcraft_geom::Point;
 use pcbcraft_io::{PlotPackage, distance_mm, layer_bounds, load_plot_folder};
 use pcbcraft_text::{Catalog, t};
 
+/// Maximum width of the plot folder path field so Load and Clear stay on one row.
+const PATH_FIELD_MAX: f32 = 220.0;
+/// Layer list column width cap in the loaded-package layout.
+const SIDE_LIST_MAX: f32 = 180.0;
+/// Aperture list column width cap in the loaded-package layout.
+const APERTURE_LIST_MAX: f32 = 200.0;
+/// Minimum plot canvas height when a package is loaded.
+const CANVAS_MIN_HEIGHT: f32 = 180.0;
+
+/// Width for the path field from the space left on the load row.
+fn path_field_desired_width(available: f32) -> f32 {
+    available.min(PATH_FIELD_MAX).max(80.0)
+}
+
 /// Camera for the plot canvas: a world centre in millimetres and a zoom.
 ///
 /// # Rules
@@ -165,7 +179,7 @@ pub fn ui(
 
     ui.horizontal_wrapped(|ui| {
         ui.label(crate::fonts::caption("Plot folder").color(theme.muted));
-        let field_w = ui.available_width().max(80.0);
+        let field_w = path_field_desired_width(ui.available_width());
         let path_response = ui
             .add(
                 crate::targets::text_field(&mut state.folder_path)
@@ -227,7 +241,7 @@ pub fn ui(
     });
 
     if let Some(hint) = &state.hint_banner {
-        ui.label(crate::fonts::caption(hint).color(theme.muted));
+        ui.add(egui::Label::new(crate::fonts::caption(hint).color(theme.muted)).wrap());
     }
 
     ui.horizontal_wrapped(|ui| {
@@ -268,19 +282,21 @@ pub fn ui(
     }
 
     let Some(package) = state.package.clone() else {
-        ui.add(
-            egui::Label::new(
-                crate::fonts::caption("Load a folder of plot files to inspect layers here.")
-                    .color(theme.muted),
-            )
-            .wrap(),
-        );
+        ui.vertical_centered(|ui| {
+            ui.add(
+                egui::Label::new(
+                    crate::fonts::caption("Load a folder of plot files to inspect layers here.")
+                        .color(theme.muted),
+                )
+                .wrap(),
+            );
+        });
         return;
     };
 
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.vertical(|ui| {
-            ui.set_min_width(180.0);
+            ui.set_max_width(SIDE_LIST_MAX);
             ui.label(crate::fonts::caption("Layers").color(theme.muted))
                 .on_hover_text("Toggle which files are drawn on the canvas.");
             for layer in &package.layers {
@@ -305,11 +321,14 @@ pub fn ui(
             }
         });
         ui.separator();
-        let canvas = ui.available_rect_before_wrap();
-        paint_canvas(ui, state, &package, canvas, &theme);
+        ui.vertical(|ui| {
+            ui.set_min_height(CANVAS_MIN_HEIGHT);
+            let canvas = ui.available_rect_before_wrap();
+            paint_canvas(ui, state, &package, canvas, &theme);
+        });
         ui.separator();
         ui.vertical(|ui| {
-            ui.set_min_width(200.0);
+            ui.set_max_width(APERTURE_LIST_MAX);
             ui.label(crate::fonts::caption("Apertures").color(theme.muted))
                 .on_hover_text("Tooling definitions from the loaded gerber files.");
             egui::ScrollArea::vertical()
@@ -469,4 +488,17 @@ fn paint_canvas(
     }
 
     ui.allocate_rect(rect, egui::Sense::hover());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::path_field_desired_width;
+
+    #[test]
+    fn the_path_field_width_stays_capped_at_two_hundred_twenty_points() {
+        assert_eq!(path_field_desired_width(600.0), 220.0);
+        assert_eq!(path_field_desired_width(220.0), 220.0);
+        assert_eq!(path_field_desired_width(150.0), 150.0);
+        assert_eq!(path_field_desired_width(40.0), 80.0);
+    }
 }
