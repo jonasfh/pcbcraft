@@ -13,7 +13,6 @@ import {
   assertDownloadCatalogMatchesReleaseWorkflow,
   downloadAssetNames,
   parseLatestDownloadNames,
-  requiredVersionlessFromReleaseWorkflow,
 } from '../src/lib/release-downloads.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -64,15 +63,7 @@ export function runLinkGate() {
 test('download_names_match_release_assets', () => {
   const releaseYml = readFileSync(join(repoRoot, '.github/workflows/release.yml'), 'utf8');
   assertDownloadCatalogMatchesReleaseWorkflow(releaseYml);
-  const required = new Set(requiredVersionlessFromReleaseWorkflow(releaseYml));
   const catalog = new Set(downloadAssetNames());
-  for (const name of catalog) {
-    if (name === 'SHA256SUMS.txt') continue;
-    assert.ok(
-      required.has(name) || name.startsWith('pcbcraft-linux-'),
-      `catalog lists ${name} which the release workflow does not version-less copy`,
-    );
-  }
   const builtDownload = join(dist, 'download/index.html');
   assert.ok(existsSync(builtDownload), 'build the site before test:links so download/index.html exists');
   const linked = new Set(parseLatestDownloadNames(readFileSync(builtDownload, 'utf8')));

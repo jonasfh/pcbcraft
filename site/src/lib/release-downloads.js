@@ -68,7 +68,7 @@ export function latestDownloadUrl(name, repoUrl = REPO_URL) {
 }
 
 /**
- * Names the release draft job requires as version-less copies (parsed from release.yml).
+ * Names the release draft job smoke-tests as version-less copies (parsed from release.yml).
  * @param {string} releaseWorkflowYaml
  */
 export function requiredVersionlessFromReleaseWorkflow(releaseWorkflowYaml) {
@@ -83,13 +83,57 @@ export function requiredVersionlessFromReleaseWorkflow(releaseWorkflowYaml) {
   return names;
 }
 
-/** Every package file name the release workflow requires as version-less copies. */
-export function assertDownloadCatalogMatchesReleaseWorkflow(releaseWorkflowYaml) {
-  const required = requiredVersionlessFromReleaseWorkflow(releaseWorkflowYaml);
-  const listed = downloadAssetNames().filter((name) => name !== CHECKSUMS_ASSET);
-  const missing = required.filter((name) => !listed.includes(name));
+/**
+ * Suffixes on tagged artifacts the draft job copies to version-less names (release.yml case arm).
+ * @param {string} releaseWorkflowYaml
+ */
+function versionlessCopySuffixesFromReleaseWorkflow(releaseWorkflowYaml) {
+  const line = releaseWorkflowYaml
+    .split(/\r?\n/)
+    .find((row) => row.includes('*.AppImage') && row.includes('*.flatpak'));
+  if (!line) {
+    throw new Error('release.yml: missing version-less copy case pattern');
+  }
+  return new Set([...line.matchAll(/\*(\.[A-Za-z0-9.]+)/g)].map((m) => m[1]));
+}
+
+/**
+ * Linux package names the release draft attaches (case copy step plus Linux packaging outputs).
+ * @param {string} releaseWorkflowYaml
+ */
+export function linuxVersionlessNamesFromReleaseWorkflow(releaseWorkflowYaml) {
+  const copied = versionlessCopySuffixesFromReleaseWorkflow(releaseWorkflowYaml);
+  const missing = LINUX_SUFFIXES.filter((suffix) => !copied.has(suffix));
   if (missing.length) {
-    throw new Error(`download catalog missing release.yml assets: ${missing.join(', ')}`);
+    throw new Error(`release.yml case pattern does not copy linux suffixes: ${missing.join(', ')}`);
+  }
+  return LINUX_ARCHES.flatMap((arch) =>
+    LINUX_SUFFIXES.map((suffix) => `pcbcraft-linux-${arch}${suffix}`),
+  );
+}
+
+/**
+ * Every version-less package file the release draft job attaches (no SHA256SUMS).
+ * @param {string} releaseWorkflowYaml
+ */
+export function versionlessPackageNamesFromReleaseWorkflow(releaseWorkflowYaml) {
+  const explicit = requiredVersionlessFromReleaseWorkflow(releaseWorkflowYaml);
+  const nonLinux = explicit.filter((name) => !name.startsWith('pcbcraft-linux-'));
+  return [...linuxVersionlessNamesFromReleaseWorkflow(releaseWorkflowYaml), ...nonLinux];
+}
+
+/** Catalog and release workflow version-less package names must match exactly. */
+export function assertDownloadCatalogMatchesReleaseWorkflow(releaseWorkflowYaml) {
+  const attached = versionlessPackageNamesFromReleaseWorkflow(releaseWorkflowYaml);
+  const listed = downloadAssetNames().filter((name) => name !== CHECKSUMS_ASSET);
+  const missing = attached.filter((name) => !listed.includes(name));
+  if (missing.length) {
+    throw new Error(`download catalog missing release workflow assets: ${missing.join(', ')}`);
+  }
+  const attachedSet = new Set(attached);
+  const extra = listed.filter((name) => !attachedSet.has(name));
+  if (extra.length) {
+    throw new Error(`download catalog lists assets the release workflow does not attach: ${extra.join(', ')}`);
   }
 }
 
