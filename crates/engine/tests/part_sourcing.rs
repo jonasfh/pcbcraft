@@ -318,7 +318,7 @@ fn attach_source_appears_in_ungrouped_parts_table_csv() -> Result<(), Error> {
         None,
         false,
     )
-    .map_err(|e| Error::Invalid(e))?;
+    .map_err(Error::Invalid)?;
     assert!(csv.contains("Yageo"), "manufacturer column: {csv}");
     assert!(csv.contains("RC0603"), "mpn column: {csv}");
     assert!(
