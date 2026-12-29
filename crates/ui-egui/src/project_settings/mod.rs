@@ -126,6 +126,11 @@ pub(super) const SELECT_NARROW: f32 = 140.0;
 /// Width of a text field in a form row.
 pub(super) const TEXT_WIDTH: f32 = 320.0;
 
+/// Control width capped to what the row still has beside its label.
+pub(super) fn control_width(ui: &egui::Ui, preferred: f32) -> f32 {
+    preferred.min(ui.available_width().max(0.0))
+}
+
 /// A millimetre field spec: range, 0.01 step, three decimals.
 pub(super) fn mm_spec(min: f64, max: f64) -> NumberSpec<'static> {
     NumberSpec {
@@ -168,7 +173,7 @@ pub(super) fn num(
 /// A muted paragraph under a heading, wrapped to the width.
 pub(super) fn note(ui: &mut egui::Ui, text: impl Into<String>) {
     let muted = theme::tokens(ui.ctx()).muted;
-    ui.label(fonts::caption(text).color(muted));
+    ui.add(egui::Label::new(fonts::caption(text).color(muted)).wrap());
 }
 
 /// A single-line text field that writes only when the person leaves it with a changed
@@ -336,7 +341,8 @@ impl App {
             t!("settings.project.cancel.tip"),
         );
         let save = (t!("settings.project.save"), t!("settings.project.save.tip"));
-        let width = (ctx.content_rect().width() - 2.0 * theme::SPACE[5]).clamp(640.0, DIALOG_WIDTH);
+        let margin = 2.0 * theme::SPACE[5];
+        let width = (ctx.content_rect().width() - margin).clamp(margin, DIALOG_WIDTH);
         let spec = Dialog {
             id: "project-settings",
             title: &title,

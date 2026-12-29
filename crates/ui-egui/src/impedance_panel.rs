@@ -146,7 +146,7 @@ impl App {
             .sum()
     }
 
-    fn tune_section(&mut self, ui: &mut egui::Ui, track: Id, net: Id) {
+    pub(crate) fn tune_section(&mut self, ui: &mut egui::Ui, track: Id, net: Id) {
         ui.add_space(12.0);
         ui.label(
             egui::RichText::new("TUNE LENGTH")

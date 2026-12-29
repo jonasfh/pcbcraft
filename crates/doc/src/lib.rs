@@ -33,6 +33,14 @@ mod net_merge;
 mod power_port;
 mod wire_follow;
 pub use net_merge::NetMerge;
+/// True when `at` sits on a vertex of a drawn wire of `net`, where a junction
+/// dot may be.
+pub fn junction_on_wire_vertex(project: &Project, net: Id, at: Point) -> bool {
+    project
+        .drawn_wires
+        .iter()
+        .any(|w| w.net == Some(net) && w.points.iter().any(|q| q.distance(at) < 0.05))
+}
 mod corner;
 mod cutout;
 mod net_properties;
@@ -5770,6 +5778,16 @@ impl Project {
             || self.board.datums.iter().any(|d| d.id == id)
             || self.board.texts.iter().any(|t| t.id == id)
     }
+    /// True when `id` names an object `object.set_locked` may target.
+    pub fn is_lockable(&self, id: Id) -> bool {
+        self.is_groupable(id)
+            || self.board.holes.iter().any(|h| h.id == id)
+            || self.board.fiducials.iter().any(|f| f.id == id)
+            || self.board.netties.iter().any(|t| t.id == id)
+            || self.board.rule_areas.iter().any(|a| a.id == id)
+            || self.labels.iter().any(|l| l.id == id)
+            || self.ports.iter().any(|q| q.id == id)
+    }
     /// True when the object is locked: a footprint by its own flag, any other
     /// kind by an entry in `locked_objects`.
     pub fn is_locked(&self, id: Id) -> bool {
@@ -5791,18 +5809,21 @@ impl Project {
         {
             return;
         }
-        let alive = |p: &Project, id: Id| p.is_groupable(id);
+        let groupable = |p: &Project, id: Id| p.is_groupable(id);
         let groups = std::mem::take(&mut self.object_groups);
         self.object_groups = groups
             .into_iter()
             .map(|mut g| {
-                g.members.retain(|id| alive(self, *id));
+                g.members.retain(|id| groupable(self, *id));
                 g
             })
             .filter(|g| g.members.len() >= 2)
             .collect();
         let locked = std::mem::take(&mut self.locked_objects);
-        self.locked_objects = locked.into_iter().filter(|id| alive(self, *id)).collect();
+        self.locked_objects = locked
+            .into_iter()
+            .filter(|id| self.is_lockable(*id))
+            .collect();
         self.prune_constraints();
     }
     /// The copper span of a via as (upper, lower) layers; an unset end is the
@@ -7551,12 +7572,7 @@ impl Project {
             if !l.rotation.is_finite() || l.rotation.abs() > 360_000.0 {
                 return Err("invalid label rotation".into());
             }
-            if l.kind == "junction"
-                && !self
-                    .drawn_wires
-                    .iter()
-                    .any(|w| w.net == Some(l.net) && w.points.contains(&l.position))
-            {
+            if l.kind == "junction" && !junction_on_wire_vertex(self, l.net, l.position) {
                 return Err("junction must sit on a vertex of a drawn wire of its net".into());
             }
         }
