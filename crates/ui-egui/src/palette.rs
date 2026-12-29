@@ -313,7 +313,7 @@ mod copper_layer_colour_tests {
                 .collect();
             let mut uniq = colours.clone();
             uniq.sort_by_key(|c| (c.r(), c.g(), c.b()));
-            uniq.ded_by_key(|c| (c.r(), c.g(), c.b()));
+            uniq.dedup_by_key(|c| (c.r(), c.g(), c.b()));
             assert_eq!(
                 uniq.len(),
                 6,
