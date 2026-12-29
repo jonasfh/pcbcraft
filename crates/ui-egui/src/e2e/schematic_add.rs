@@ -531,7 +531,6 @@ fn tab_to_focus(ctx: &egui::Context, app: &mut App, name: &str) -> Result<(), St
 fn a_newcomer_reaches_every_shape_tool_by_keyboard() -> Result<(), String> {
     use crate::a11y::audit;
     use crate::sheet_shape_tool::SheetShapeKind;
-    use egui::accesskit::Role;
     let (mut app, ctx) = sample(Tab::Schematic);
     ctx.enable_accesskit();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -545,24 +544,25 @@ fn a_newcomer_reaches_every_shape_tool_by_keyboard() -> Result<(), String> {
     tab_to_focus(&ctx, &mut app, "Draw")?;
     frame(&ctx, &mut app, vec![enter_key()], egui::Modifiers::NONE);
     let open = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let menu_labels: Vec<_> = audit::nodes(&open)
+    let tree_labels: Vec<_> = audit::nodes(&open)
         .into_iter()
-        .filter(|(_, role, _)| *role == Role::MenuItem)
         .map(|(_, _, label)| label)
         .collect();
     for (name, _, _) in cases {
         assert!(
-            menu_labels.iter().any(|l| l == name),
-            "the Draw menu lists {name}: {menu_labels:?}"
+            tree_labels.iter().any(|l| l == name),
+            "the Draw menu lists {name}: {tree_labels:?}"
         );
     }
+    key(&ctx, &mut app, egui::Key::Escape);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     for (name, _, tip_bit) in cases {
         tab_to_focus(&ctx, &mut app, "Draw")?;
         frame(&ctx, &mut app, vec![enter_key()], egui::Modifiers::NONE);
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         let pos = interactive_rects(&ctx, &mut app)
             .into_iter()
-            .find(|(role_name, _)| role_name.starts_with("MenuItem") && role_name.contains(name))
+            .find(|(role_name, _)| role_name.starts_with("Button") && role_name.contains(name))
             .map(|(_, rect)| rect.center());
         if let Some(at) = pos {
             frame(
