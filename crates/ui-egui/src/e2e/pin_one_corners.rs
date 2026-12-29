@@ -174,13 +174,14 @@ fn a_newcomer_sees_pin_one_in_the_same_corner_in_the_preview_and_on_the_board() 
         mesh_one.x < mesh_two.x && mesh_one.y > mesh_two.y,
         "mesh copper should keep pad 1 north west of pad 2: {mesh_one:?} vs {mesh_two:?}"
     );
+    let copper_z = crate::board3d::copper_top_surface_z(&mesh)?;
     let (top_one, _) = app
         .view3d
-        .project_point(rect, [one.x, one.y, 0.0])
+        .project_point(rect, [one.x, one.y, copper_z])
         .ok_or("pad 1 should show in the 3D top view")?;
     let (top_two, _) = app
         .view3d
-        .project_point(rect, [two.x, two.y, 0.0])
+        .project_point(rect, [two.x, two.y, copper_z])
         .ok_or("pad 2 should show in the 3D top view")?;
     assert!(
         top_one.x < top_two.x && top_one.y < top_two.y,
@@ -193,7 +194,7 @@ fn a_newcomer_sees_pin_one_in_the_same_corner_in_the_preview_and_on_the_board() 
         rect,
         image_w,
         image_h,
-        [one.x, one.y, 0.0],
+        [one.x, one.y, copper_z],
         0.5,
         0.5,
     )?;
@@ -202,7 +203,7 @@ fn a_newcomer_sees_pin_one_in_the_same_corner_in_the_preview_and_on_the_board() 
         rect,
         image_w,
         image_h,
-        [two.x, two.y, 0.0],
+        [two.x, two.y, copper_z],
         1.0,
         1.0,
     )?;

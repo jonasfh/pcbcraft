@@ -868,6 +868,17 @@ pub(crate) fn viewport(view: &mut View3d, ui: &mut egui::Ui, env: &mut Env<'_>, 
     }
 }
 
+/// The board-space z of the outward top copper surface in a mesh.
+#[cfg(test)]
+pub(crate) fn copper_top_surface_z(mesh: &BoardMesh) -> Result<f64, String> {
+    mesh.parts
+        .iter()
+        .find(|p| p.kind == PartKind::CopperTop)
+        .and_then(|p| p.bounds())
+        .map(|(_, hi)| hi[2])
+        .ok_or_else(|| "top copper mesh missing".into())
+}
+
 #[cfg(test)]
 pub(crate) fn raster_probe_pixels(rect: Rect, max_side: usize) -> (usize, usize) {
     let rw = rect.width().max(1.0);
@@ -1057,20 +1068,35 @@ mod tests {
             mesh_one.x < mesh_two.x && mesh_one.y > mesh_two.y,
             "mesh copper should keep pad 1 north west of pad 2: {mesh_one:?} vs {mesh_two:?}"
         );
+        let copper_z = copper_top_surface_z(mesh)?;
         let (s1, _) = view
-            .project_point(rect, [one.x, one.y, 0.0])
+            .project_point(rect, [one.x, one.y, copper_z])
             .ok_or("pad 1 should project in the top view")?;
         let (s2, _) = view
-            .project_point(rect, [two.x, two.y, 0.0])
+            .project_point(rect, [two.x, two.y, copper_z])
             .ok_or("pad 2 should project in the top view")?;
         assert!(
             s1.x < s2.x && s1.y < s2.y,
             "pad 1 should be drawn north west of pad 2: {s1:?} vs {s2:?}"
         );
-        let (half_one_x, half_one_y) =
-            pad_halo_half_extents(&view, rect, image_w, image_h, [one.x, one.y, 0.0], 0.5, 0.5)?;
-        let (half_two_x, half_two_y) =
-            pad_halo_half_extents(&view, rect, image_w, image_h, [two.x, two.y, 0.0], 1.0, 1.0)?;
+        let (half_one_x, half_one_y) = pad_halo_half_extents(
+            &view,
+            rect,
+            image_w,
+            image_h,
+            [one.x, one.y, copper_z],
+            0.5,
+            0.5,
+        )?;
+        let (half_two_x, half_two_y) = pad_halo_half_extents(
+            &view,
+            rect,
+            image_w,
+            image_h,
+            [two.x, two.y, copper_z],
+            1.0,
+            1.0,
+        )?;
         let halo_one = copper_halo_pixels(&view, mesh, rect, s1, half_one_x, half_one_y);
         let halo_two = copper_halo_pixels(&view, mesh, rect, s2, half_two_x, half_two_y);
         assert!(

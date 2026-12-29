@@ -307,20 +307,23 @@ fn laser_board_cut_svg_places_an_off_centre_cutout_by_pad_one_in_the_north_west(
         cut_svg.distance(cutout_target) < 1.5,
         "cutout should open near pad 1 on the page in svg y down: drawn {cut_svg:?}, expected {cutout_target:?}"
     );
-    let board_mid = Point::new(s.project.board.width / 2.0, s.project.board.height / 2.0);
-    let mid_svg = board_point_to_laser_svg(height, page_min, board_mid);
+    let one_svg = board_point_to_laser_svg(height, page_min, one);
+    let two_svg = board_point_to_laser_svg(height, page_min, two);
     assert!(
-        cut_svg.x < mid_svg.x && cut_svg.y < mid_svg.y,
-        "the north west cutout should sit above and left of the board centre on the page: cutout {cut_svg:?}, centre {mid_svg:?}"
+        one_svg.x < two_svg.x && one_svg.y < two_svg.y,
+        "pad 1 should sit above and left of pad 2 on the page in svg y down: {one_svg:?} vs {two_svg:?}"
+    );
+    assert!(
+        cut_svg.x < two_svg.x && cut_svg.y < two_svg.y,
+        "the north west cutout should sit above and left of pad 2 on the page: cutout {cut_svg:?}, pad 2 {two_svg:?}"
     );
     assert!(
         pad_one_is_north_west_of_pad_two(one, two),
         "board pads keep pad 1 north west of pad 2: {one:?} vs {two:?}"
     );
     assert!(
-        cutout_center.x < s.project.board.width / 2.0
-            && cutout_center.y > s.project.board.height / 2.0,
-        "the cutout hugging pad 1 should sit in the north west of the board: {cutout_center:?}"
+        cutout_center.x < one.x && cutout_center.y > one.y,
+        "the cutout should hug pad 1 toward the north west: {cutout_center:?} vs {one:?}"
     );
     Ok(())
 }
