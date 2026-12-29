@@ -1589,7 +1589,8 @@ mod tests {
             codes.contains(&"length_group_skew"),
             "a three millimetre spread reports"
         );
-        let message = s.checks()["drc"]
+        let checks = s.checks();
+        let message = checks["drc"]
             .as_array()
             .and_then(|a| {
                 a.iter()
