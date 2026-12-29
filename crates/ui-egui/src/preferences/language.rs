@@ -47,8 +47,8 @@ impl App {
     fn prefs_language_card(&mut self, ui: &mut egui::Ui) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            // Once per window: the files are large and this page repaints often. A missing
-            // file is reported by `set_language`, when the person picks that language.
+            // Once per window: the files are large and this page repaints often.
+            // A missing file is reported when its language is chosen, not for a name in the list.
             let loaded = egui::Id::new("language-name-fonts-loaded");
             let first = ui
                 .ctx()

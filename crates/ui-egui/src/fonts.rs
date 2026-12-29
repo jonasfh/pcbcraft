@@ -329,10 +329,7 @@ pub fn load_for_language(ctx: &egui::Context, tag: &str) -> Option<&'static str>
 }
 
 /// Load every fallback font a shipped language name in the picker may need.
-///
-/// # Rules
-/// - A missing file is skipped without a warning: the person has not chosen that language.
-///   `App::set_language` reports it when they do.
+/// A missing file is skipped: [`load_for_language`] reports it when that language is chosen.
 ///
 /// # Dependencies
 /// - crates/text/src/lib.rs (`shipped_languages`)
