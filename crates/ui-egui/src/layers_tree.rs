@@ -13,11 +13,11 @@
 //! Every glyph is drawn by [`glyph`]; swapping in the shared icon set is a
 //! change to that one function.
 
-use crate::a11y::{Named, name_control};
+use crate::a11y::{Named, name_control, name_tree_row};
 use crate::draw_target::{Side, Target};
 use crate::layer_visibility::{self, SubLayer};
 use crate::palette::ThemeColours;
-use egui::{Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, epaint};
+use egui::{Align2, Color32, Event, Modifiers, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, epaint};
 use pcbcraft_doc::{Id, Layer, Project};
 use pcbcraft_text::t;
 use std::collections::BTreeSet;
@@ -315,7 +315,13 @@ pub(crate) struct TreeView {
     cache: Option<(u64, std::rc::Rc<Vec<Row>>)>,
     /// Out of date artifact records, worked out once per document change.
     pub(crate) stale: Option<crate::artifact_rows::StaleCache>,
+    /// Letters typed for row type-ahead while the tree holds focus.
+    typeahead: String,
+    typeahead_at: f64,
 }
+
+/// How long typed letters keep adding to row type-ahead, in seconds.
+const TYPEAHEAD_SECONDS: f64 = 1.0;
 
 impl TreeView {
     /// True when a tree row held keyboard focus on the last paint.
@@ -373,6 +379,8 @@ impl Default for TreeView {
             viewport: 400.0,
             cache: None,
             stale: None,
+            typeahead: String::new(),
+            typeahead_at: 0.0,
         }
     }
 }
@@ -2233,8 +2241,9 @@ fn ghost_button(
 ///
 /// # Rules
 /// - Rows are virtualized: only rows in view are laid out.
-/// - Arrows move, Right expands, Left collapses, Space toggles visibility,
-///   F focuses, L locks, Enter selects; keys work while a tree row has keyboard focus.
+/// - Arrows move, Right expands, Left collapses, Home and End jump, printable
+///   keys type to the next matching row, Space toggles visibility, F focuses,
+///   L locks, Enter selects; keys work while a tree row has keyboard focus.
 /// - A canvas selection that changed since last frame opens its ancestors and
 ///   scrolls its row into view.
 ///
@@ -2301,6 +2310,10 @@ pub(crate) fn show(ui: &mut Ui, env: &Env, view: &mut TreeView) -> Vec<Action> {
         }
     }
     view.editing_drawn = false;
+    keep_cursor(view, &all);
+    if ui.input(|i| i.time) - view.typeahead_at > TYPEAHEAD_SECONDS {
+        view.typeahead.clear();
+    }
     if n == 0 && !view.query.trim().is_empty() {
         ui.add_space(8.0);
         ui.label(
@@ -3117,7 +3130,12 @@ fn paint_row(
         _ if !r.sub.is_empty() => format!("{}, {}", r.label, r.sub),
         _ => r.label.clone(),
     };
-    name_control(&resp, &state, Some(selected));
+    let tree_expanded = if r.expandable {
+        Some(view.expanded.contains(&r.key) || searching)
+    } else {
+        None
+    };
+    name_tree_row(&resp, &state, selected, r.level, tree_expanded);
     let tip = Some(explain(env.tab, r))
         .filter(|t| !t.is_empty())
         .unwrap_or_else(|| match r.kind {
@@ -3977,8 +3995,80 @@ fn activate(view: &mut TreeView, r: &Row, actions: &mut Vec<Action>) {
     }
 }
 
+/// Move the cursor to the first visible row at or above the old key.
+fn keep_cursor(view: &mut TreeView, all: &[Row]) {
+    if all.is_empty() {
+        view.cursor = None;
+        return;
+    }
+    let Some(key) = view.cursor.as_deref() else {
+        return;
+    };
+    if all.iter().any(|r| r.key == key) {
+        return;
+    }
+    let mut rest = key;
+    while let Some(split) = rest.rfind('/') {
+        rest = &key[..split];
+        if all.iter().any(|r| r.key == rest) {
+            view.cursor = Some(rest.to_owned());
+            view.focus_pending = Some(rest.to_owned());
+            view.scroll_to = Some(rest.to_owned());
+            return;
+        }
+    }
+    let first = all[0].key.clone();
+    view.cursor = Some(first.clone());
+    view.focus_pending = Some(first.clone());
+    view.scroll_to = Some(first);
+}
+
+/// Row index the next type-ahead match starts from.
+fn typeahead_row(all: &[Row], at: usize, typed: &str) -> Option<usize> {
+    let typed = typed.to_lowercase();
+    if typed.is_empty() {
+        return None;
+    }
+    let list: Vec<usize> = all
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.kind != RowKind::Divider)
+        .map(|(i, _)| i)
+        .collect();
+    if list.is_empty() {
+        return None;
+    }
+    let offset = if typed.chars().count() > 1 { 0 } else { 1 };
+    let start = list
+        .iter()
+        .position(|&i| i == at)
+        .map(|s| s + offset)
+        .unwrap_or(0);
+    (0..list.len())
+        .map(|k| list[(start + k) % list.len()])
+        .find(|&i| all[i].label.to_lowercase().starts_with(&typed))
+}
+
+fn take_typeahead(ui: &mut Ui) -> String {
+    ui.input_mut(|i| {
+        let mut typed = String::new();
+        for event in &i.events {
+            if let Event::Text(text) = event {
+                typed.push_str(&text.to_lowercase());
+            }
+        }
+        i.events.retain(|event| !matches!(event, Event::Text(_)));
+        typed
+    })
+}
+
 fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &mut Vec<Action>) {
-    if !view.has_focus || all.is_empty() {
+    if !view.has_focus || all.is_empty() || view.rename.is_some() {
+        return;
+    }
+    if ui.input(|i| {
+        i.modifiers.any() && i.modifiers != Modifiers::SHIFT && i.modifiers != Modifiers::NONE
+    }) {
         return;
     }
     let current = view
@@ -3986,8 +4076,7 @@ fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &
         .as_ref()
         .and_then(|k| all.iter().position(|r| &r.key == k))
         .unwrap_or(0);
-    let press =
-        |ui: &mut Ui, key: egui::Key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+    let press = |ui: &mut Ui, key: egui::Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
     let go = |view: &mut TreeView, index: usize| {
         let index = index.min(all.len() - 1);
         let key = all[index].key.clone();
@@ -3996,26 +4085,33 @@ fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &
         view.scroll_to = Some(key);
     };
     let row = &all[current];
+    let mut moved = false;
     if press(ui, egui::Key::ArrowDown) {
         go(view, current + 1);
+        moved = true;
     } else if press(ui, egui::Key::ArrowUp) {
         go(view, current.saturating_sub(1));
+        moved = true;
     } else if press(ui, egui::Key::Home) {
         go(view, 0);
+        moved = true;
     } else if press(ui, egui::Key::End) {
         go(view, all.len() - 1);
+        moved = true;
     } else if press(ui, egui::Key::ArrowRight) {
         if row.expandable && !view.expanded.contains(&row.key) {
             view.expanded.insert(row.key.clone());
         } else if all.get(current + 1).is_some_and(|n| n.depth > row.depth) {
             go(view, current + 1);
         }
+        moved = true;
     } else if press(ui, egui::Key::ArrowLeft) {
         if row.expandable && view.expanded.contains(&row.key) {
             view.expanded.remove(&row.key);
         } else if let Some(parent) = all[..current].iter().rposition(|p| p.depth < row.depth) {
             go(view, parent);
         }
+        moved = true;
     } else if press(ui, egui::Key::F2) {
         if let Some(rename) = rename_for(env, row) {
             view.rename = Some(rename);
@@ -4055,6 +4151,23 @@ fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &
     {
         let on = env.focus == Some(ctl.key.as_str());
         actions.push(Action::Focus(if on { None } else { Some(ctl.key) }));
+    }
+    if moved {
+        view.typeahead.clear();
+        return;
+    }
+    let typed = take_typeahead(ui);
+    if typed.is_empty() {
+        return;
+    }
+    let now = ui.input(|i| i.time);
+    if now - view.typeahead_at > TYPEAHEAD_SECONDS {
+        view.typeahead.clear();
+    }
+    view.typeahead.push_str(&typed);
+    view.typeahead_at = now;
+    if let Some(index) = typeahead_row(all, current, &view.typeahead) {
+        go(view, index);
     }
 }
 
@@ -4843,6 +4956,111 @@ mod tests {
             .map(|r| r.label.clone())
             .collect();
         assert_eq!(shown.len(), 5, "Show empty lists all five: {shown:?}");
+    }
+
+    #[test]
+    fn typeahead_finds_the_next_row_by_label() {
+        let rows = vec![
+            Row {
+                key: "a".into(),
+                depth: 0,
+                level: 0,
+                kind: RowKind::Layer,
+                label: "Apple".into(),
+                sub: String::new(),
+                count: String::new(),
+                mono: false,
+                dim: false,
+                expandable: false,
+                select: None,
+                marks: false,
+                controls: None,
+                swatch: None,
+                round: false,
+                target: None,
+                net: None,
+                page: None,
+                stack: None,
+                sheet_row: None,
+            },
+            Row {
+                key: "b".into(),
+                depth: 0,
+                level: 0,
+                kind: RowKind::Net,
+                label: "Banana".into(),
+                sub: String::new(),
+                count: String::new(),
+                mono: false,
+                dim: false,
+                expandable: false,
+                select: None,
+                marks: false,
+                controls: None,
+                swatch: None,
+                round: false,
+                target: None,
+                net: None,
+                page: None,
+                stack: None,
+                sheet_row: None,
+            },
+            Row {
+                key: "c".into(),
+                depth: 0,
+                level: 0,
+                kind: RowKind::Net,
+                label: "Berry".into(),
+                sub: String::new(),
+                count: String::new(),
+                mono: false,
+                dim: false,
+                expandable: false,
+                select: None,
+                marks: false,
+                controls: None,
+                swatch: None,
+                round: false,
+                target: None,
+                net: None,
+                page: None,
+                stack: None,
+                sheet_row: None,
+            },
+        ];
+        assert_eq!(typeahead_row(&rows, 0, "b"), Some(1));
+        assert_eq!(typeahead_row(&rows, 1, "b"), Some(2));
+        assert_eq!(typeahead_row(&rows, 2, "b"), Some(1));
+    }
+
+    #[test]
+    fn collapsing_a_branch_keeps_the_cursor_on_a_visible_row() {
+        let rows = vec![Row {
+            key: "group".into(),
+            depth: 0,
+            level: 0,
+            kind: RowKind::Group,
+            label: "Group".into(),
+            sub: String::new(),
+            count: String::new(),
+            mono: false,
+            dim: false,
+            expandable: true,
+            select: None,
+            marks: false,
+            controls: None,
+            swatch: None,
+            round: false,
+            target: None,
+            net: None,
+            page: None,
+            stack: None,
+            sheet_row: None,
+        }];
+        let mut view = TreeView::default();
+        view.cursor = Some("group/child".into());
+        keep_cursor(&mut view, &rows);
+        assert_eq!(view.cursor.as_deref(), Some("group"));
     }
 
     #[test]

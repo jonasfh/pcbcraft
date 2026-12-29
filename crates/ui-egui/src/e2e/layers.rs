@@ -81,6 +81,147 @@ fn a_newcomer_finds_anything_through_one_tree() -> Result<(), String> {
     Ok(())
 }
 
+/// Reach a tree row with the keyboard cursor and settle focus.
+fn focus_tree_row(ctx: &egui::Context, app: &mut App, key: &str) {
+    app.tree.focus_row(key);
+    for _ in 0..6 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
+}
+
+/// Type text while a tree row holds focus (not the filter field).
+fn type_tree(ctx: &egui::Context, app: &mut App, text: &str) {
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::Text(text.to_owned())],
+        egui::Modifiers::NONE,
+    );
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+}
+
+#[test]
+fn a_newcomer_walks_the_whole_tree_with_the_keyboard_alone() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    focus_tree_row(&ctx, &mut app, "root");
+    assert!(
+        app.tree.keyboard_focused(),
+        "the tree holds focus before keys are tested: {}",
+        app.message
+    );
+    key(&ctx, &mut app, egui::Key::Home);
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some("root"),
+        "Home jumps to the first row: {}",
+        app.message
+    );
+    key(&ctx, &mut app, egui::Key::End);
+    assert!(
+        app.tree.cursor.is_some(),
+        "End leaves a row focused: {}",
+        app.message
+    );
+    key(&ctx, &mut app, egui::Key::Home);
+    for _ in 0..5 {
+        key(&ctx, &mut app, egui::Key::ArrowDown);
+        assert!(
+            app.tree.cursor.is_some(),
+            "arrow down never drops focus: {}",
+            app.message
+        );
+    }
+    focus_tree_row(&ctx, &mut app, "root");
+    type_tree(&ctx, &mut app, "n");
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some("nets"),
+        "typing n jumps to Nets: {}",
+        app.message
+    );
+    app.tree.expanded.insert("components".to_owned());
+    let fp = app.project.board.footprints[0].id;
+    let part_row = format!("components/fp:{fp}");
+    focus_tree_row(&ctx, &mut app, &part_row);
+    key(&ctx, &mut app, egui::Key::ArrowLeft);
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some("components"),
+        "Left from a part row moves to the Parts group: {}",
+        app.message
+    );
+    press_on(&ctx, &mut app, "components", egui::Key::ArrowLeft);
+    assert!(
+        !app.tree.expanded.contains("components"),
+        "Left on the group row collapses it"
+    );
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some("components"),
+        "collapsing Parts keeps focus on the group row: {}",
+        app.message
+    );
+    press_on(&ctx, &mut app, "components", egui::Key::ArrowRight);
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some("components"),
+        "Right on a collapsed group stays on the row: {}",
+        app.message
+    );
+    key(&ctx, &mut app, egui::Key::End);
+    assert!(
+        app.tree.cursor.is_some(),
+        "End still leaves a row focused after expand and collapse: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_toggles_a_layer_with_the_keyboard() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    assert!(
+        !app.preferences
+            .hidden_layers
+            .iter()
+            .any(|h| h == "group:side:top"),
+        "the top layer starts visible"
+    );
+    focus_tree_row(&ctx, &mut app, "side:top");
+    key(&ctx, &mut app, egui::Key::Space);
+    assert!(
+        app.preferences
+            .hidden_layers
+            .iter()
+            .any(|h| h == "group:side:top"),
+        "Space hides the top layer row: {}",
+        app.message
+    );
+    key(&ctx, &mut app, egui::Key::Space);
+    assert!(
+        !app.preferences
+            .hidden_layers
+            .iter()
+            .any(|h| h == "group:side:top"),
+        "Space again shows the layer: {}",
+        app.message
+    );
+    focus_tree_row(&ctx, &mut app, "side:top/copper");
+    key(&ctx, &mut app, egui::Key::L);
+    assert!(
+        app.tree.locked.contains("copper:front"),
+        "L locks the tracks row from the keyboard: {}",
+        app.message
+    );
+    key(&ctx, &mut app, egui::Key::L);
+    assert!(
+        !app.tree.locked.contains("copper:front"),
+        "L again unlocks the row: {}",
+        app.message
+    );
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_hides_and_locks_a_layer_from_the_tree() -> Result<(), String> {
     let (ctx, mut app) = pcb_app();
