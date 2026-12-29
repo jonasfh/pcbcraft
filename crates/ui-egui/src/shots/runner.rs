@@ -1,0 +1,277 @@
+//! Runs one catalog shot through the headless harness.
+//!
+//! # Rules
+//! - Steps are thin wrappers over `e2e::support` and `authoring::tests`.
+//! - Each shot gets a fresh app; targets resolve through audit ids, not pixels.
+//!
+//! # Dependencies
+//! - crates/ui-egui/src/shots/mod.rs (`render_shot`)
+//! - crates/ui-egui/src/e2e/support.rs
+//!
+//! # Do not
+//! - Read the host settings folder.
+
+use super::catalog::Shot;
+use super::{RendererId, last_renderer_id, render_shot};
+use crate::Tab;
+use crate::authoring::tests as authoring_tests;
+use crate::e2e::audit;
+use crate::e2e::support::{self, scrolled_to, tap_id, type_into};
+use egui::Vec2;
+use image::RgbaImage;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+const DUMMY_CAPTURE: &str = "target/shots/.unused.png";
+
+/// Build the app for one catalog entry.
+pub fn app_for_shot(shot: &Shot, repo: &Path) -> Result<crate::App, String> {
+    let (config, _folder) = crate::e2e_session::private_config(&format!("shot-{}", shot.id))?;
+    let mut session = if shot.sample || shot.project.as_deref() == Some("sample") {
+        pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?
+    } else if let Some(path) = shot.project.as_deref() {
+        let mut session = pcbcraft_engine::Session::default();
+        let loaded = pcbcraft_io::load_for_open(repo.join(path).as_path())?;
+        session.open_project(loaded).map_err(|e| e.to_string())?;
+        session
+    } else {
+        pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?
+    };
+    session.config = config;
+    let mut preferences = crate::Preferences {
+        offer_tours: false,
+        dark: shot.theme != "light",
+        ..crate::Preferences::default()
+    };
+    preferences.normalize_keymaps();
+    let tab = tab_name(&shot.tab);
+    let mut app = crate::App::create_with_recovery(
+        pcbcraft_mcp::shared(session),
+        preferences,
+        Some(DUMMY_CAPTURE.into()),
+        tab,
+        None,
+    );
+    app.recent_designs.clear();
+    app.tour.set_unprompted_offers(false);
+    apply_setup_steps(&mut app, shot);
+    app.refresh();
+    Ok(app)
+}
+
+fn tab_name(tab: &str) -> Option<&str> {
+    match tab {
+        "files" => Some("files"),
+        "schematic" => Some("schematic"),
+        "pcb" | "layout" => Some("pcb"),
+        "analyze" => Some("analyze"),
+        "rules" => Some("rules"),
+        "library" | "libraries" => Some("libraries"),
+        other => Some(other),
+    }
+}
+
+fn apply_setup_steps(app: &mut crate::App, shot: &Shot) {
+    for step in &shot.steps {
+        if let Some(toml::Value::String(which)) = step.get("left") {
+            let _ = app.with_left_tab(Some(which.clone()));
+        }
+        if let Some(toml::Value::String(query)) = step.get("search") {
+            let _ = app.with_capture_search(Some(query.clone()));
+        }
+        if let Some(value) = step.get("sheet") {
+            match value {
+                toml::Value::Boolean(open) => {
+                    let _ = app.with_capture_sheet(*open);
+                }
+                toml::Value::String(page) => {
+                    let _ = app.with_capture_schematic_page(Some(page.clone()));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Map a catalog key to the audit control id used by `tap_id`.
+pub fn audit_id_for_key(
+    ctx: &egui::Context,
+    app: &mut crate::App,
+    shot_id: &str,
+    key: &str,
+) -> Result<String, String> {
+    let painted = pcbcraft_text::lookup_known(key)
+        .ok_or_else(|| format!("{shot_id}: missing catalog key `{key}`"))?;
+    support::frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let controls = audit::controls(ctx, app);
+    for control in controls {
+        let Some(id) = control.id.as_ref() else {
+            continue;
+        };
+        let Some((_, label)) = id.split_once(':') else {
+            continue;
+        };
+        if label == painted || audit::fold_label(label) == audit::fold_label(&painted) {
+            return Ok(id.clone());
+        }
+    }
+    Err(format!("{shot_id}: `{key}` is not on screen"))
+}
+
+/// Run every interactive step; fails with the shot id and key when a target is missing.
+pub fn run_steps(ctx: &egui::Context, app: &mut crate::App, shot: &Shot) -> Result<(), String> {
+    for step in &shot.steps {
+        if step.contains_key("left") || step.contains_key("search") || step.contains_key("sheet") {
+            continue;
+        }
+        run_one_step(ctx, app, shot, step)?;
+    }
+    Ok(())
+}
+
+fn run_one_step(
+    ctx: &egui::Context,
+    app: &mut crate::App,
+    shot: &Shot,
+    step: &BTreeMap<String, toml::Value>,
+) -> Result<(), String> {
+    if let Some(toml::Value::String(name)) = step.get("tab") {
+        app.change_tab(parse_tab(name)?);
+        support::frame(ctx, app, vec![], egui::Modifiers::NONE);
+        return Ok(());
+    }
+    if let Some(toml::Value::String(key)) = step.get("tap_key") {
+        let id = audit_id_for_key(ctx, app, &shot.id, key)?;
+        tap_id(ctx, app, &id)?;
+        return Ok(());
+    }
+    if let Some(toml::Value::String(icon)) = step.get("tap_icon") {
+        authoring_tests::tap_icon(ctx, app, icon)?;
+        return Ok(());
+    }
+    if let Some(toml::Value::String(key)) = step.get("type_key") {
+        let id = audit_id_for_key(ctx, app, &shot.id, key)?;
+        let text = step
+            .get("text")
+            .and_then(toml::Value::as_str)
+            .ok_or_else(|| format!("{}: type_key needs text", shot.id))?;
+        type_into(ctx, app, &id, text)?;
+        return Ok(());
+    }
+    if let Some(toml::Value::String(name)) = step.get("key") {
+        let key =
+            egui::Key::from_name(name).ok_or_else(|| format!("{}: unknown key {name}", shot.id))?;
+        support::frame(
+            ctx,
+            app,
+            vec![egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        support::frame(
+            ctx,
+            app,
+            vec![egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed: false,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        return Ok(());
+    }
+    if let Some(toml::Value::String(key)) = step.get("hover_key") {
+        let id = audit_id_for_key(ctx, app, &shot.id, key)?;
+        let center = support::interactive_rects(ctx, app)
+            .into_iter()
+            .find(|(name, _)| name == &id)
+            .map(|(_, rect)| rect.center())
+            .ok_or_else(|| format!("{}: `{key}` is not on screen", shot.id))?;
+        support::frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(center)],
+            egui::Modifiers::NONE,
+        );
+        return Ok(());
+    }
+    if let Some(toml::Value::String(key)) = step.get("scroll_to_key") {
+        let painted = pcbcraft_text::lookup(key, &[]);
+        scrolled_to(ctx, app, &painted)?;
+        return Ok(());
+    }
+    if let Some(toml::Value::Integer(frames)) = step.get("wait_frames") {
+        let n = usize::try_from(*frames)
+            .map_err(|_| format!("{}: wait_frames out of range", shot.id))?;
+        for _ in 0..n {
+            support::frame(ctx, app, vec![], egui::Modifiers::NONE);
+        }
+        return Ok(());
+    }
+    if let Some(toml::Value::Table(call)) = step.get("tool_call") {
+        let name = call
+            .get("name")
+            .and_then(toml::Value::as_str)
+            .ok_or_else(|| format!("{}: tool_call needs name", shot.id))?;
+        let json = call.get("json").cloned().unwrap_or(Value::Null);
+        if !app.tool_call(name, json) {
+            return Err(format!("{}: tool_call {name} failed", shot.id));
+        }
+        return Ok(());
+    }
+    if step.contains_key("open_dialog")
+        || step.contains_key("click_pad")
+        || step.contains_key("click_point")
+    {
+        return Err(format!("{}: step kind is not wired yet", shot.id));
+    }
+    Err(format!("{}: empty or unknown step", shot.id))
+}
+
+fn parse_tab(name: &str) -> Result<Tab, String> {
+    match name {
+        "files" => Ok(Tab::Files),
+        "schematic" => Ok(Tab::Schematic),
+        "pcb" | "layout" => Ok(Tab::Pcb),
+        "analyze" => Ok(Tab::Analyze),
+        "rules" => Ok(Tab::Rules),
+        "library" | "libraries" => Ok(Tab::Library),
+        other => Err(format!("unknown tab {other}")),
+    }
+}
+
+/// Render twice; fails when the settled frames differ.
+pub fn render_twice_stable(
+    app: &mut crate::App,
+    size: Vec2,
+    scale: f32,
+) -> Result<RgbaImage, String> {
+    let first = render_shot(app, size, scale)?;
+    let second = render_shot(app, size, scale)?;
+    if first.as_raw() != second.as_raw() {
+        return Err("two renders of the same shot differ".into());
+    }
+    Ok(first)
+}
+
+/// Run one shot end to end and return the settled image plus renderer id.
+pub fn run_shot(shot: &Shot, repo: &Path) -> Result<(RgbaImage, RendererId), String> {
+    let mut app = app_for_shot(shot, repo)?;
+    let ctx = egui::Context::default();
+    for _ in 0..45 {
+        support::frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    run_steps(&ctx, &mut app, shot)?;
+    let size = Vec2::new(shot.size[0], shot.size[1]);
+    let image = render_twice_stable(&mut app, size, shot.scale)?;
+    let renderer = last_renderer_id().ok_or("renderer id was not recorded")?;
+    Ok((image, renderer))
+}

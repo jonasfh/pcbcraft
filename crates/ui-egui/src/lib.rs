@@ -127,7 +127,7 @@ mod sheet_rows;
 mod sheet_shape_tool;
 mod sheet_text_tool;
 #[cfg(feature = "shots")]
-mod shots;
+pub mod shots;
 mod showcase;
 mod si_findings;
 mod sources;
@@ -11634,7 +11634,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "shots"))]
 mod e2e;
 #[cfg(any(test, feature = "shots"))]
 pub(crate) mod e2e_session;

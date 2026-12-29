@@ -1,4 +1,127 @@
-# Guide shot ids. Step definitions and the runner land in issue #254.
+# Scripted UI shots. The runner reads this file; see issue #254.
 
 [[shot]]
 id = "start-tabs"
+group = "guide"
+project = "sample"
+tab = "files"
+theme = "dark"
+scale = 1
+lang = "en"
+size = [1440.0, 940.0]
+steps = []
+alt_key = "docks.workbench_tabs.files"
+guide = true
+orphan = false
+
+[[shot]]
+id = "schematic"
+group = "legacy"
+project = "sample"
+tab = "schematic"
+theme = "dark"
+scale = 1
+lang = "en"
+size = [1920.0, 1240.0]
+steps = []
+alt_key = "docks.workbench_tabs.schematic"
+guide = false
+orphan = true
+
+[[shot]]
+id = "schematic-tree"
+group = "legacy"
+project = "sample"
+tab = "schematic"
+theme = "dark"
+scale = 1
+lang = "en"
+size = [1920.0, 1240.0]
+steps = [{ left = "layers" }]
+alt_key = "docks.workbench_tabs.schematic"
+guide = false
+orphan = true
+
+[[shot]]
+id = "schematic-light"
+group = "legacy"
+project = "sample"
+tab = "schematic"
+theme = "light"
+scale = 1
+lang = "en"
+size = [1920.0, 1240.0]
+steps = []
+alt_key = "docks.workbench_tabs.schematic"
+guide = false
+orphan = true
+
+[[shot]]
+id = "layout"
+group = "legacy"
+project = "sample"
+tab = "pcb"
+theme = "dark"
+scale = 1
+lang = "en"
+size = [1920.0, 1240.0]
+steps = []
+alt_key = "docks.workbench_tabs.layout"
+guide = false
+orphan = true
+
+[[shot]]
+id = "layout-sheet"
+group = "legacy"
+project = "sample"
+tab = "pcb"
+theme = "dark"
+scale = 1
+lang = "en"
+size = [1920.0, 1240.0]
+steps = [{ sheet = true }]
+alt_key = "docks.workbench_tabs.layout"
+guide = false
+orphan = true
+
+[[shot]]
+id = "layout-library"
+group = "legacy"
+project = "sample"
+tab = "pcb"
+theme = "dark"
+scale = 1
+lang = "en"
+size = [1920.0, 1240.0]
+steps = [{ left = "library" }]
+alt_key = "docks.workbench_tabs.layout"
+guide = false
+orphan = true
+
+[[shot]]
+id = "layout-search"
+group = "legacy"
+project = "sample"
+tab = "pcb"
+theme = "dark"
+scale = 1
+lang = "en"
+size = [1920.0, 1240.0]
+steps = [{ left = "library" }, { search = "resistor" }]
+alt_key = "docks.workbench_tabs.layout"
+guide = false
+orphan = true
+
+[[shot]]
+id = "layout-online"
+group = "legacy"
+project = "sample"
+tab = "pcb"
+theme = "dark"
+scale = 1
+lang = "en"
+size = [1920.0, 1240.0]
+steps = [{ left = "library" }, { search = "LQFP-64" }]
+alt_key = "docks.workbench_tabs.layout"
+guide = false
+orphan = true
