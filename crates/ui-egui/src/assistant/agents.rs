@@ -7,8 +7,7 @@
 //! Do not: start a login or session during discovery.
 
 use pcbcraft_assistant::{
-    AcpDetection, AcpFound, AgentPrefs, AssistantBackend, CustomAgent, Login, detect_acp_agents,
-    split_command,
+    AcpDetection, AcpFound, AgentPrefs, AssistantBackend, CustomAgent, Login, split_command,
 };
 
 /// One row in Settings and the pane switcher.

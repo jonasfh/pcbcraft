@@ -413,7 +413,13 @@ mod resolve_cli_tests {
             "pcbcraft"
         });
         std::fs::write(&fake_app, []).map_err(|e| e.to_string())?;
-        let err = resolve_cli(&fake_app).expect_err("cli should be missing");
+        let err = match resolve_cli(&fake_app) {
+            Ok(_) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                return Err("cli should be missing".into());
+            }
+            Err(e) => e,
+        };
         assert_eq!(err, "pcbcraft-cli was not found beside the app");
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())

@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) enum AgentTest {
+    #[default]
     Idle,
     Running,
     Done(Result<String, String>),
@@ -68,14 +69,15 @@ pub(crate) fn agents_card(app: &mut App, ui: &mut egui::Ui) {
                         AssistantBackend::Agent { id } => id == &row.id,
                         _ => false,
                     };
+                    let use_label = if in_use {
+                        text::agent_in_use()
+                    } else {
+                        text::agent_use()
+                    };
                     if button::secondary_button(
                         ui,
                         None,
-                        if in_use {
-                            &text::agent_in_use()
-                        } else {
-                            &text::agent_use()
-                        },
+                        &use_label,
                         &text::agent_use_tip(),
                         Size::Small,
                         !in_use,
@@ -226,6 +228,7 @@ fn agent_add_dialog(app: &mut App, ctx: &egui::Context) {
     };
     let mut open = true;
     let mut save = false;
+    let mut cancel = false;
     egui::Window::new(text::add_agent_title())
         .collapsible(false)
         .resizable(true)
@@ -259,7 +262,7 @@ fn agent_add_dialog(app: &mut App, ctx: &egui::Context) {
                     save = true;
                 }
                 if ui.button(text::cancel()).clicked() {
-                    open = false;
+                    cancel = true;
                 }
             });
         });
@@ -284,7 +287,7 @@ fn agent_add_dialog(app: &mut App, ctx: &egui::Context) {
         app.assistant.agent_prefs.backend = AssistantBackend::Agent { id };
         app.assistant_save_agent_prefs();
         app.assistant_reconnect();
-    } else if open {
+    } else if open && !cancel {
         app.assistant.agent_dialog = Some(dialog);
     }
 }

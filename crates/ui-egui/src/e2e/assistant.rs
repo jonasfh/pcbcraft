@@ -952,6 +952,10 @@ fn acp_bin_fixture() -> Result<(std::path::PathBuf, std::path::PathBuf), String>
 #[test]
 fn a_newcomer_connects_her_own_coding_agent_and_asks_for_a_part() -> Result<(), String> {
     let (agent, app_exe) = acp_bin_fixture()?;
+    let fixture_dir = app_exe
+        .parent()
+        .ok_or("fixture folder missing")?
+        .to_path_buf();
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
@@ -1013,6 +1017,6 @@ fn a_newcomer_connects_her_own_coding_agent_and_asks_for_a_part() -> Result<(), 
         !app.project.components.iter().any(|c| c.reference == "R1"),
         "undo removes the part"
     );
-    let _ = std::fs::remove_dir_all(app_exe.parent().ok_or("fixture folder missing")?);
+    let _ = std::fs::remove_dir_all(&fixture_dir);
     Ok(())
 }

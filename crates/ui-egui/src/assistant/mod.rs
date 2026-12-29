@@ -8,7 +8,7 @@
 //! Keep the pane body in `pane.rs` a self-contained function so the dock work can move it.
 
 mod agents;
-mod agents_settings;
+pub(crate) mod agents_settings;
 mod capture;
 mod cards;
 pub(crate) mod pane;
@@ -19,8 +19,8 @@ mod text;
 use super::{App, Tab};
 use pcbcraft_assistant::{
     AcpBackend, AcpDetection, AgentPrefs, ApiBackend, AssistantBackend, AuthMethod, ChatBackend,
-    CloudProvider, CustomAgent, Event, HttpFn, Item, ModelKeyStore, PromptPart, ProviderBackend,
-    StartContext, StepState, ToolRequest, Transcript, Transport, Turn, Verdict, load_agent_prefs,
+    CloudProvider, Event, HttpFn, Item, ModelKeyStore, PromptPart, ProviderBackend, StartContext,
+    StepState, ToolRequest, Transcript, Transport, Turn, Verdict, load_agent_prefs,
     save_agent_prefs,
 };
 #[cfg(not(target_arch = "wasm32"))]
