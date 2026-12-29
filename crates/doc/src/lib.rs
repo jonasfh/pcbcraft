@@ -63,8 +63,8 @@ mod vendor_handoff;
 mod via_protection;
 pub use assumption::{
     AssumptionAuthor, AssumptionField, AssumptionObject, AssumptionRecord, AssumptionState,
-    MAX_ASSUMPTION_NOTE, MAX_ASSUMPTION_SOURCE, MAX_ASSUMPTION_VALUE, MAX_ASSUMPTIONS, field_value,
-    validate_object_field,
+    MAX_ASSUMPTION_NOTE, MAX_ASSUMPTION_SOURCE, MAX_ASSUMPTION_VALUE,
+    MAX_ASSUMPTION_VERIFIED_VALUE, MAX_ASSUMPTIONS, field_value, validate_object_field,
 };
 pub use compliance::{
     Compliance, ComplianceFindingMute, ComplianceOrgRole, ComplianceProjectSettings,

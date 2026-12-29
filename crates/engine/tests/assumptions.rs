@@ -62,6 +62,9 @@ fn records_survive_save_open_undo_and_redo() -> Result<(), String> {
         .execute("component.value", json!({"id": component_id(&session, "R1").map_err(|e| e.to_string())?, "value": "360 Ω"}), Some(revision))
         .map_err(|e| e.to_string())?;
     session.undo().map_err(|e| e.to_string())?;
+    session
+        .execute("assumption.list", json!({}), None)
+        .map_err(|e| e.to_string())?;
     session.redo().map_err(|e| e.to_string())?;
     let list = session
         .execute("assumption.list", json!({}), None)
@@ -229,5 +232,177 @@ fn agent_authorship_and_publication_strip() -> Result<(), String> {
     let stripped = strip_assumption_sources(&mut session.project);
     assert_eq!(stripped, 1);
     assert!(session.project.assumptions[0].source.is_empty());
+    session.project.validate().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[test]
+fn clearing_a_field_does_not_block_the_edit() -> Result<(), String> {
+    let mut session = Session::sample().map_err(|e| e.to_string())?;
+    let id = component_id(&session, "R1").map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "component.field",
+            json!({"id": id, "key": "Mfr", "value": "Yageo"}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "assumption.add",
+            json!({
+                "object": {"component": id},
+                "field": {"kind": "named", "key": "Mfr"},
+                "value": "Yageo",
+                "source": "BOM",
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let rev = session.revision;
+    session
+        .execute(
+            "component.field",
+            json!({"id": id, "key": "Mfr", "value": null}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    assert!(session.revision > rev);
+    assert_eq!(
+        session
+            .execute("assumption.list", json!({}), None)
+            .map_err(|e| e.to_string())?["result"]["records"][0]["state"],
+        "unverified"
+    );
+    Ok(())
+}
+
+#[test]
+fn listing_assumptions_does_not_change_revision_or_redo() -> Result<(), String> {
+    let mut session = Session::sample().map_err(|e| e.to_string())?;
+    add_value_assumption(&mut session, "R1", "330 Ω", "note").map_err(|e| e.to_string())?;
+    let id = component_id(&session, "R1").map_err(|e| e.to_string())?;
+    let rev = session.revision;
+    session
+        .execute(
+            "component.value",
+            json!({"id": id, "value": "360 Ω"}),
+            Some(rev),
+        )
+        .map_err(|e| e.to_string())?;
+    session.undo().map_err(|e| e.to_string())?;
+    assert!(session.can_redo());
+    let revision_before_list = session.revision;
+    session
+        .execute("assumption.list", json!({}), None)
+        .map_err(|e| e.to_string())?;
+    assert_eq!(session.revision, revision_before_list);
+    session.redo().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn pad(number: &str, x: f64) -> serde_json::Value {
+    json!({
+        "number": number,
+        "pad_type": "smd",
+        "shape": "rect",
+        "position": {"x": x, "y": 0.0},
+        "rotation": 0.0,
+        "size": {"x": 1.0, "y": 0.6},
+        "layers": ["F.Cu", "F.Paste", "F.Mask"],
+        "drill": null,
+        "roundrect_ratio": null,
+        "raw_source": ""
+    })
+}
+
+fn schematic_pin(number: &str) -> serde_json::Value {
+    json!({
+        "number": number,
+        "name": "~",
+        "position": {"x": 0.0, "y": 0.0},
+        "angle": 0.0,
+        "length": 2.54,
+        "electrical_type": "passive",
+        "unit": 1,
+        "body_style": 1,
+        "graphical_style": "line",
+        "visible": true
+    })
+}
+
+#[test]
+fn pin_map_verify_accepts_a_typical_map() -> Result<(), String> {
+    let mut session = Session::default();
+    let pins: Vec<serde_json::Value> = (1..=10).map(|n| schematic_pin(&n.to_string())).collect();
+    let pads: Vec<serde_json::Value> = (1..=10).map(|n| pad(&n.to_string(), n as f64)).collect();
+    session
+        .execute(
+            "library.footprint.upsert",
+            json!({"definition": {
+                "name": "Deca_FP",
+                "description": "",
+                "keywords": "",
+                "pads": pads,
+                "graphics": [],
+                "raw_source": "",
+                "unsupported": [],
+                "retained": []
+            }}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.symbol.upsert",
+            json!({"definition": {
+                "name": "Deca",
+                "reference": "U",
+                "value": "Deca",
+                "description": "",
+                "keywords": "",
+                "footprint": "Deca_FP",
+                "pins": pins,
+                "graphics": [],
+                "raw_source": "",
+                "unsupported": []
+            }}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "library.pin_pad_assign",
+            json!({"name": "Deca", "pin": "1", "pad": "1"}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute(
+            "assumption.add",
+            json!({
+                "object": {"symbol": "Deca"},
+                "field": {"kind": "pin_map"},
+                "value": "as in datasheet table 4",
+                "source": "datasheet table 4",
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    session
+        .execute_as(
+            SessionActor::AppPerson,
+            "assumption.verify",
+            json!({
+                "object": {"symbol": "Deca"},
+                "field": {"kind": "pin_map"},
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    let list = session
+        .execute("assumption.list", json!({}), None)
+        .map_err(|e| e.to_string())?;
+    assert_eq!(list["result"]["records"][0]["state"], "verified");
     Ok(())
 }

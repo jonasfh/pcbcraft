@@ -21,6 +21,8 @@ use std::collections::BTreeSet;
 pub const MAX_ASSUMPTIONS: usize = 2048;
 /// Maximum bytes in the recorded value text.
 pub const MAX_ASSUMPTION_VALUE: usize = 256;
+/// Maximum bytes in a stored field snapshot from verify (pin maps may be longer).
+pub const MAX_ASSUMPTION_VERIFIED_VALUE: usize = 4096;
 /// Maximum bytes in source text or a verify note.
 pub const MAX_ASSUMPTION_SOURCE: usize = 512;
 /// Maximum bytes in a verify note (same bound as source).
@@ -129,7 +131,7 @@ impl AssumptionRecord {
     /// Checks one record against size and reference rules.
     pub fn validate(&self, project: &Project) -> Result<(), String> {
         bounded("assumption value", &self.value, MAX_ASSUMPTION_VALUE)?;
-        bounded("assumption source", &self.source, MAX_ASSUMPTION_SOURCE)?;
+        bounded_optional("assumption source", &self.source, MAX_ASSUMPTION_SOURCE)?;
         bounded_optional(
             "assumption verify note",
             &self.verify_note,
@@ -141,12 +143,9 @@ impl AssumptionRecord {
             return Err("assumption page must be positive when set".into());
         }
         if let Some(v) = &self.verified_value {
-            bounded("verified value", v, MAX_ASSUMPTION_VALUE)?;
+            bounded("verified value", v, MAX_ASSUMPTION_VERIFIED_VALUE)?;
         }
         validate_object_field(project, &self.object, &self.field)?;
-        if field_value(project, &self.object, &self.field).is_none() {
-            return Err("assumption object or field is missing on the design".into());
-        }
         Ok(())
     }
 
@@ -319,6 +318,34 @@ fn footprint_pin_map_text(project: &Project, footprint: &str) -> Option<String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stripped_source_and_missing_field_value_still_validate() -> Result<(), String> {
+        let mut project = Project::default();
+        project.components.push(Component {
+            id: 1,
+            reference: "R1".into(),
+            value: "10k".into(),
+            ..Component::default()
+        });
+        let mut record = AssumptionRecord {
+            object: AssumptionObject::Component { id: 1 },
+            field: AssumptionField::Value,
+            value: "10k".into(),
+            author: AssumptionAuthor::Person,
+            source: "datasheet".into(),
+            page: None,
+            verify_note: String::new(),
+            verified_value: Some("10k".into()),
+        };
+        record.validate(&project)?;
+        record.source.clear();
+        record.validate(&project)?;
+        project.components[0].value.clear();
+        record.validate(&project)?;
+        project.validate_assumptions()?;
+        Ok(())
+    }
 
     #[test]
     fn changing_the_field_unverifies_by_state() -> Result<(), String> {
