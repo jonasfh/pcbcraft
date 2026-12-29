@@ -200,9 +200,11 @@ impl Controller {
 
     /// Tour controller wired from [`crate::App::create_with_recovery`].
     pub fn for_shell_at_app_create(catalog: Vec<TourMeta>, capture: Option<&str>) -> Self {
-        let capturing =
-            Self::shell_capture_suppresses_offers(capture) || cfg!(test) && capture.is_none();
-        Self::for_shell(catalog, capturing)
+        if cfg!(test) && capture.is_none() {
+            Self::for_shell(catalog, true)
+        } else {
+            Self::for_shell_with_capture(catalog, capture)
+        }
     }
 
     /// Allow or stop offers the controller makes on its own. Capture mode and the
