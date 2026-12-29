@@ -87,6 +87,7 @@ mod parts_table;
 mod passive_cards;
 mod pick_covered;
 mod pin_map;
+mod pin_one_corners;
 mod plugins_panel;
 mod pnp_machine;
 mod polar_cap_cards;

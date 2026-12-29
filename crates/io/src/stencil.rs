@@ -128,7 +128,7 @@ pub(crate) fn opening_rings(
     let mut outline: Ring = pad
         .outline_points()
         .into_iter()
-        .map(|v| fp.position.offset(v.rotate(-fp.rotation)))
+        .map(|v| fp.place(v))
         .collect();
     if outline.first() != outline.last()
         && let Some(first) = outline.first().copied()
@@ -506,13 +506,13 @@ mod stencil_tests {
         fp.side = None;
         fp.rotation = 90.0;
         let svg = stencil_cut_svg(&p, Layer::Front, &StencilOptions::default())?;
-        assert!(svg.contains("viewBox=\"29.6 17.4 0.8 1.2\""), "{svg}");
+        assert!(svg.contains("viewBox=\"29.6 21.4 0.8 1.2\""), "{svg}");
         let kerfed = StencilOptions {
             kerf_mm: 0.2,
             ..StencilOptions::default()
         };
         let svg = stencil_cut_svg(&p, Layer::Front, &kerfed)?;
-        assert!(svg.contains("viewBox=\"29.7 17.5 0.6 1\""), "{svg}");
+        assert!(svg.contains("viewBox=\"29.7 21.5 0.6 1\""), "{svg}");
         Ok(())
     }
 

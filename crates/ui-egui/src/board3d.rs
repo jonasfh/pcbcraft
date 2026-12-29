@@ -880,6 +880,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn top_view_keeps_pad_one_north_west_of_pad_two_on_screen() -> Result<(), String> {
+        use pcbcraft_doc::LibraryFootprint;
+        use pcbcraft_library::read_footprint;
+        use std::f64::consts::FRAC_PI_2;
+        const SKEWED: &str = "(footprint \"Skewed\" (layer \"F.Cu\") \
+            (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")) \
+            (pad \"2\" smd rect (at 2 1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")))";
+        let mut session = pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?;
+        let definition = read_footprint(SKEWED).map_err(|e| e.to_string())?;
+        let part = session
+            .project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R1")
+            .ok_or("no R1")?;
+        part.library_footprint = Some(LibraryFootprint {
+            library: "project".into(),
+            definition,
+        });
+        session
+            .execute("board.sync", serde_json::json!({}), None)
+            .map_err(|e| e.to_string())?;
+        let project = session.project;
+        let fp = project.footprint(11).ok_or("no footprint")?;
+        let one = fp.pad_position("1").ok_or("no pad 1")?;
+        let two = fp.pad_position("2").ok_or("no pad 2")?;
+        let mesh = pcbcraft_io::board_mesh(&project, pcbcraft_io::MeshLayers::default())?;
+        let mut view = View3d {
+            mesh: Some((1, mesh)),
+            yaw: -FRAC_PI_2,
+            pitch: 1.5,
+            ..View3d::default()
+        };
+        view.fit();
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let (s1, _) = view
+            .project_point(rect, [one.x, one.y, 0.0])
+            .ok_or("pad 1 should project in the top view")?;
+        let (s2, _) = view
+            .project_point(rect, [two.x, two.y, 0.0])
+            .ok_or("pad 2 should project in the top view")?;
+        assert!(
+            s1.x < s2.x && s1.y < s2.y,
+            "pad 1 should be north west of pad 2 on screen: {s1:?} vs {s2:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn the_target_projects_to_the_centre_and_a_ray_returns_to_it() {
         let view = View3d {
             target: [10.0, 20.0, 0.0],

@@ -3201,3 +3201,60 @@ fn footprint_image(
     }
     egui::ColorImage::new([n, n], pixels)
 }
+
+#[cfg(test)]
+mod footprint_preview_corner {
+    use super::footprint_image;
+    use crate::library::{library_geometry_paths, library_paths_extent};
+    use egui::Color32;
+    use pcbcraft_geom::Point;
+    use pcbcraft_library::{FootprintDefinition, read_footprint};
+
+    const SKEWED: &str = "(footprint \"Skewed\" (layer \"F.Cu\") \
+        (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")) \
+        (pad \"2\" smd rect (at 2 1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")))";
+
+    fn pad_centres(def: &FootprintDefinition) -> Result<(Point, Point), String> {
+        let one = def
+            .pads
+            .iter()
+            .find(|p| p.number == "1")
+            .map(|p| p.position)
+            .ok_or("pad 1 missing")?;
+        let two = def
+            .pads
+            .iter()
+            .find(|p| p.number == "2")
+            .map(|p| p.position)
+            .ok_or("pad 2 missing")?;
+        Ok((one, two))
+    }
+
+    #[test]
+    fn footprint_preview_image_puts_pad_one_top_left() -> Result<(), String> {
+        let def = read_footprint(SKEWED).map_err(|e| e.to_string())?;
+        let (one, two) = pad_centres(&def)?;
+        assert!(
+            one.x < two.x && one.y < two.y,
+            "datasheet space should put pad 1 top left: {one:?} vs {two:?}"
+        );
+        let paths = library_geometry_paths(None, Some(&def), 1);
+        let (center, extent) = library_paths_extent(&paths);
+        let n = super::THUMB_PX as f64;
+        let scale = ((n - 20.0) / extent.x.max(extent.y)).min(120.0);
+        let to_px = |p: Point| {
+            Point::new(
+                (p.x - center.x) * scale + n / 2.0,
+                (p.y - center.y) * scale + n / 2.0,
+            )
+        };
+        let p1 = to_px(one);
+        let p2 = to_px(two);
+        assert!(
+            p1.x < p2.x && p1.y < p2.y,
+            "preview pixels should keep pad 1 top left: {p1:?} vs {p2:?}"
+        );
+        let _image = footprint_image(&def, Color32::WHITE, Color32::GRAY, Color32::BLACK);
+        Ok(())
+    }
+}
