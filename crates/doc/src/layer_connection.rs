@@ -188,16 +188,18 @@ mod tests {
 
     #[test]
     fn rivet_method_sizes_vias_from_the_design_rules() -> Result<(), String> {
-        let mut c = LayerConnection::default();
-        c.method = LayerConnectionMethod::Rivet;
-        c.rivet.push(ViaRivet {
-            name: "M0.9x2.5".into(),
-            barrel_mm: 0.9,
-            length_mm: 2.5,
-            head_mm: None,
-            pad_mm: Some(1.8),
-        });
-        c.via_rivet = Some("M0.9x2.5".into());
+        let c = LayerConnection {
+            method: LayerConnectionMethod::Rivet,
+            rivet: vec![ViaRivet {
+                name: "M0.9x2.5".into(),
+                barrel_mm: 0.9,
+                length_mm: 2.5,
+                head_mm: None,
+                pad_mm: Some(1.8),
+            }],
+            via_rivet: Some("M0.9x2.5".into()),
+            ..Default::default()
+        };
         c.validate()?;
         assert_eq!(c.rivet_via_size(), Some((1.8, 0.95)));
         Ok(())
