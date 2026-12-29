@@ -157,8 +157,8 @@ mod tests {
     #[test]
     fn a_render_never_reads_user_state() -> Result<(), String> {
         let (mut app, temp_folder) = shot_app()?;
-        let app_folder = app
-            .user_config()
+        let user_config = app.user_config();
+        let app_folder = user_config
             .folder()
             .ok_or("shot app has no configuration folder")?;
         if app_folder != temp_folder.as_path() {
