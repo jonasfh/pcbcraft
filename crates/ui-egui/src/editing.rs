@@ -453,23 +453,32 @@ impl App {
             return (vec![], None);
         };
         let ids = self.with_group_members(self.selection());
-        let mut commands = Vec::new();
         let mut refused: Option<String> = None;
+        let mut candidates = Vec::new();
         for id in ids {
             if self.follows_selection(id) {
                 continue;
             }
-            let (command, params) = self.move_by_delta(id, dx, dy);
             if self.project.is_lockable(id) && self.project.is_locked(id) {
                 if refused.is_none() {
                     refused = Some("the object is locked".into());
                 }
                 continue;
             }
-            let candidate = pcbcraft_engine::Command {
+            let (command, params) = self.move_by_delta(id, dx, dy);
+            candidates.push(pcbcraft_engine::Command {
                 command: command.into(),
                 params,
-            };
+            });
+        }
+        if candidates.is_empty() {
+            return (vec![], refused);
+        }
+        if session.preview(&candidates).is_ok() {
+            return (candidates, refused);
+        }
+        let mut commands = Vec::new();
+        for candidate in candidates {
             let mut trial = commands.clone();
             trial.push(candidate.clone());
             match session.preview(&trial) {
