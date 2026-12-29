@@ -21,7 +21,7 @@ use pcbcraft_io::{GeneratedOutput, generate, output_hash, write_generated};
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// True for the commands that only read (the artifact queries and `design.summary`), so the
+/// True for the commands that only read (artifact queries, `assumption.list`, and peers), so the
 /// session runs them without a commit.
 ///
 /// # Rules
@@ -48,6 +48,7 @@ pub fn command_is_read_only(id: &str) -> bool {
             | "layout.rules_for"
             | "layout.place_suggest"
             | "bring_up.preview"
+            | "assumption.list"
     )
 }
 
