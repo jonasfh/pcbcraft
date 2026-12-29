@@ -1958,10 +1958,7 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
         rows.push((t!("schematic.object_detail_rows.text"), t.text.clone()));
         rows.push((
             t!("schematic.object_detail_rows.size"),
-            t!(
-                "schematic.object_detail_rows.size_mm",
-                size = len(t.size)
-            ),
+            t!("schematic.object_detail_rows.size_mm", size = len(t.size)),
         ));
         rows.push((t!("schematic.object_detail_rows.layer"), layer(&t.layer)));
         rows.push((

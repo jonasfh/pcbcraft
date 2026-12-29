@@ -1602,7 +1602,9 @@ pub mod scan {
                 }
             }
             for hit in file_ui_literal_excerpts(source) {
-                out.push(format!("{file}: literal text outside the catalog near `{hit}`"));
+                out.push(format!(
+                    "{file}: literal text outside the catalog near `{hit}`"
+                ));
             }
         }
         out

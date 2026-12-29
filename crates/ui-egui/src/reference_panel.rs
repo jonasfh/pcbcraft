@@ -85,8 +85,7 @@ impl App {
         let key = egui::Id::new("reference-image-form");
         let mut form: Form = ui.data_mut(|d| d.get_temp(key)).unwrap_or_default();
         ui.label(
-            crate::fonts::section_caption(t!("board.reference_panel.section"))
-                .color(self.muted()),
+            crate::fonts::section_caption(t!("board.reference_panel.section")).color(self.muted()),
         );
         field_help(ui, "board.reference_panel.help", self.muted());
         ui.add_space(4.0);
@@ -147,7 +146,11 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(t!("board.reference_panel.opacity"));
                 let resp = ui
-                    .add(egui::DragValue::new(&mut edit[0]).range(0.0..=1.0).speed(0.01))
+                    .add(
+                        egui::DragValue::new(&mut edit[0])
+                            .range(0.0..=1.0)
+                            .speed(0.01),
+                    )
                     .named(&t!("a11y.picture_opacity"))
                     .on_hover_text(t!("board.reference_panel.opacity.tip"));
                 commit |= resp.drag_stopped() || resp.lost_focus();
@@ -248,12 +251,8 @@ impl App {
                 .selected_text(lookup(TARGETS[form.target].0, &[]))
                 .show_ui(ui, |ui| {
                     for (i, (label_key, _, tip_key)) in TARGETS.iter().enumerate() {
-                        ui.selectable_value(
-                            &mut form.target,
-                            i,
-                            lookup(label_key, &[]),
-                        )
-                        .on_hover_text(lookup(tip_key, &[]));
+                        ui.selectable_value(&mut form.target, i, lookup(label_key, &[]))
+                            .on_hover_text(lookup(tip_key, &[]));
                     }
                 })
                 .response

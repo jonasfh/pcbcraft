@@ -1037,43 +1037,50 @@ impl App {
             .collect();
         let muted = self.muted();
         ui.add_space(8.0);
-        egui::Frame::NONE.inner_margin(egui::Margin::symmetric(12, 0)).show(ui, |ui| {
-        egui::Frame::group(ui.style())
-            .inner_margin(egui::Margin::same(10))
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(12, 0))
             .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(t!("artifact.kind.bom")).strong())
-                        .on_hover_text(formats::FORMATS.iter().find(|f| f.id == "bom").map_or("", |f| f.tip));
-                    ui.label(egui::RichText::new(format!("{rows} rows")).color(muted));
-                });
-                ui.label(
-                    crate::fonts::caption(if jobs.is_empty() {
-                        "Not in an output job yet.".to_owned()
-                    } else {
-                        format!("Also written by the output jobs: {}.", jobs.join(", "))
-                    })
-                    .color(muted),
-                );
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .button(t!("library.browser.preview"))
-                        .on_hover_text(t!("file.dialogs.bom_preview_all.tip"))
-                        .clicked()
-                    {
-                        self.edit.dialog.preview_open = true;
-                    }
-                    if ui
-                        .button(t!("file.dialogs.export_ellipsis"))
-                        .on_hover_text(t!("file.dialogs.export_bom_card.tip"))
-                        .clicked()
-                    {
-                        self.open_dialog(Mode::Export, Some("bom"), None, vec![]);
-                    }
-                });
+                egui::Frame::group(ui.style())
+                    .inner_margin(egui::Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new(t!("artifact.kind.bom")).strong())
+                                .on_hover_text(
+                                    formats::FORMATS
+                                        .iter()
+                                        .find(|f| f.id == "bom")
+                                        .map_or("", |f| f.tip),
+                                );
+                            ui.label(egui::RichText::new(format!("{rows} rows")).color(muted));
+                        });
+                        ui.label(
+                            crate::fonts::caption(if jobs.is_empty() {
+                                "Not in an output job yet.".to_owned()
+                            } else {
+                                format!("Also written by the output jobs: {}.", jobs.join(", "))
+                            })
+                            .color(muted),
+                        );
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .button(t!("library.browser.preview"))
+                                .on_hover_text(t!("file.dialogs.bom_preview_all.tip"))
+                                .clicked()
+                            {
+                                self.edit.dialog.preview_open = true;
+                            }
+                            if ui
+                                .button(t!("file.dialogs.export_ellipsis"))
+                                .on_hover_text(t!("file.dialogs.export_bom_card.tip"))
+                                .clicked()
+                            {
+                                self.open_dialog(Mode::Export, Some("bom"), None, vec![]);
+                            }
+                        });
+                    });
             });
-        });
     }
 
     fn bom_preview_window(&mut self, ctx: &egui::Context) {
@@ -1325,10 +1332,9 @@ fn detail(
     }
     ui.add_space(10.0);
     let (label, tip) = match d.mode {
-        Mode::Export if f.id == "bom" && browser => (
-            t!("file.dialogs.download"),
-            t!("file.dialogs.download.tip"),
-        ),
+        Mode::Export if f.id == "bom" && browser => {
+            (t!("file.dialogs.download"), t!("file.dialogs.download.tip"))
+        }
         Mode::Export => (
             t!("file.dialogs.export_action"),
             t!("file.dialogs.export_action.tip"),

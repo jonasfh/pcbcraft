@@ -81,7 +81,8 @@ impl App {
                         }
                     }
                 })
-                .response.named(&t!("a11y.start_layer"))
+                .response
+                .named(&t!("a11y.start_layer"))
                 .on_hover_text(t!("board.via_span.start_layer.tip"));
         });
         ui.horizontal(|ui| {
@@ -95,7 +96,8 @@ impl App {
                         }
                     }
                 })
-                .response.named(&t!("a11y.end_layer"))
+                .response
+                .named(&t!("a11y.end_layer"))
                 .on_hover_text(t!("board.via_span.end_layer.tip"));
         });
         ui.add_space(4.0);
@@ -116,8 +118,7 @@ impl App {
     pub(crate) fn via_spans_section(&mut self, ui: &mut egui::Ui) {
         ui.add_space(8.0);
         ui.label(
-            crate::fonts::section_caption(t!("board.via_span.spans_section"))
-                .color(self.muted()),
+            crate::fonts::section_caption(t!("board.via_span.spans_section")).color(self.muted()),
         );
         ui.add_space(4.0);
         let allowed = self.project.allowed_via_spans();

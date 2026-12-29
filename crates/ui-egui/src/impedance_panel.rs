@@ -48,10 +48,7 @@ impl App {
     pub(crate) fn impedance_section(&mut self, ui: &mut egui::Ui, track: Id, net: Id) {
         let unit = self.project.unit.as_str();
         ui.add_space(12.0);
-        ui.label(
-            crate::fonts::section_caption(t!("board.impedance.section"))
-                .color(self.muted()),
-        );
+        ui.label(crate::fonts::section_caption(t!("board.impedance.section")).color(self.muted()));
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.label(t!("board.impedance.target"));
@@ -151,8 +148,7 @@ impl App {
         let unit = self.project.unit.as_str();
         ui.add_space(12.0);
         ui.label(
-            crate::fonts::section_caption(t!("board.impedance.tune_section"))
-                .color(self.muted()),
+            crate::fonts::section_caption(t!("board.impedance.tune_section")).color(self.muted()),
         );
         ui.add_space(4.0);
         let now = self.net_length(net);
@@ -226,16 +222,16 @@ impl App {
                             .get("warnings")
                             .and_then(Value::as_array)
                             .map(|a| {
-                                a.iter().filter_map(Value::as_str).map(String::from).collect()
+                                a.iter()
+                                    .filter_map(Value::as_str)
+                                    .map(String::from)
+                                    .collect()
                             })
                             .unwrap_or_default(),
                         note: t!("board.impedance.via_barrels_note"),
                     });
                     self.message = "track.tune_length · committed".into();
-                    if let Some(first) = r
-                        .get("ids")
-                        .and_then(|i| i.get(0))
-                        .and_then(Value::as_u64)
+                    if let Some(first) = r.get("ids").and_then(|i| i.get(0)).and_then(Value::as_u64)
                     {
                         self.selected = Some(first);
                     }

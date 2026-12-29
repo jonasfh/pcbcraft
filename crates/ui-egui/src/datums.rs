@@ -70,10 +70,8 @@ impl App {
     /// The DATUMS group of the board tree: an add row and one row per datum.
     pub(super) fn datums_section(&mut self, ui: &mut egui::Ui) {
         ui.add_space(8.0);
-        ui.label(
-            crate::fonts::section_caption(t!("board.datum.section")).color(self.muted()),
-        )
-        .on_hover_text(t!("board.datum.section.tip"));
+        ui.label(crate::fonts::section_caption(t!("board.datum.section")).color(self.muted()))
+            .on_hover_text(t!("board.datum.section.tip"));
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(8, 6))
             .show(ui, |ui| {
@@ -184,7 +182,8 @@ impl App {
         }
         ui.label(crate::fonts::title(&d.name));
         ui.label(
-            crate::fonts::caption(t!("board.datum.stable_id", id = id.to_string())).color(self.muted()),
+            crate::fonts::caption(t!("board.datum.stable_id", id = id.to_string()))
+                .color(self.muted()),
         );
         ui.add_space(8.0);
         ui.label(t!("board.datum.name"));

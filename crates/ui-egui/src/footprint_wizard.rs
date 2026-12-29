@@ -15,7 +15,10 @@ use pcbcraft_library::{FootprintDefinition, LandPatternDensity, LandPatternParam
 use pcbcraft_text::lookup;
 
 const FAMILIES: [(&str, &str); 18] = [
-    ("chip_2terminal", "library.footprint_wizard.family.chip_2terminal"),
+    (
+        "chip_2terminal",
+        "library.footprint_wizard.family.chip_2terminal",
+    ),
     ("sod", "library.footprint_wizard.family.sod"),
     ("sot", "library.footprint_wizard.family.sot"),
     ("soic", "library.footprint_wizard.family.soic"),
@@ -29,8 +32,14 @@ const FAMILIES: [(&str, &str); 18] = [
     ("lga", "library.footprint_wizard.family.lga"),
     ("dip", "library.footprint_wizard.family.dip"),
     ("to_single", "library.footprint_wizard.family.to_single"),
-    ("header_single", "library.footprint_wizard.family.header_single"),
-    ("header_double", "library.footprint_wizard.family.header_double"),
+    (
+        "header_single",
+        "library.footprint_wizard.family.header_single",
+    ),
+    (
+        "header_double",
+        "library.footprint_wizard.family.header_double",
+    ),
     ("radial", "library.footprint_wizard.family.radial"),
     ("axial", "library.footprint_wizard.family.axial"),
 ];
@@ -151,15 +160,12 @@ impl App {
                         )
                         .show_ui(ui, |ui| {
                             for (id, label_key) in FAMILIES {
-                                ui.selectable_value(
-                                    &mut w.family,
-                                    id,
-                                    lookup(label_key, &[]),
-                                )
-                                .on_hover_text(family_tip.as_str());
+                                ui.selectable_value(&mut w.family, id, lookup(label_key, &[]))
+                                    .on_hover_text(family_tip.as_str());
                             }
                         })
-                        .response.named(&t!("a11y.package_family"))
+                        .response
+                        .named(&t!("a11y.package_family"))
                         .on_hover_text(family_tip);
                 });
                 ui.horizontal(|ui| {

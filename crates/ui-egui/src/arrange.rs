@@ -19,14 +19,26 @@ pub(super) const PITCH_MAX: f64 = 10_000.0;
 
 /// The eight modes of `align.distribute`: menu label key, engine mode, tooltip key.
 const MODES: [(&str, &str, &str); 8] = [
-    ("layout.arrange.align_left", "left", "layout.arrange.align_left.tip"),
+    (
+        "layout.arrange.align_left",
+        "left",
+        "layout.arrange.align_left.tip",
+    ),
     (
         "layout.arrange.align_centres",
         "center_x",
         "layout.arrange.align_centres.tip",
     ),
-    ("layout.arrange.align_right", "right", "layout.arrange.align_right.tip"),
-    ("layout.arrange.align_top", "top", "layout.arrange.align_top.tip"),
+    (
+        "layout.arrange.align_right",
+        "right",
+        "layout.arrange.align_right.tip",
+    ),
+    (
+        "layout.arrange.align_top",
+        "top",
+        "layout.arrange.align_top.tip",
+    ),
     (
         "layout.arrange.align_middles",
         "center_y",
@@ -195,32 +207,34 @@ impl App {
             .show(ctx, |ui| {
                 ui.add_space(6.0);
                 let a = &mut self.edit.arrange;
-                egui::Grid::new("array-grid").spacing([16.0, 8.0]).show(ui, |ui| {
-                    ui.label(t!("layout.arrange.rows"));
-                    ui.add(egui::DragValue::new(&mut a.rows).range(1..=ARRAY_MAX))
-                        .on_hover_text(t!("layout.arrange.rows.tip"));
-                    ui.end_row();
-                    ui.label(t!("layout.arrange.columns"));
-                    ui.add(egui::DragValue::new(&mut a.columns).range(1..=ARRAY_MAX))
-                        .on_hover_text(t!("layout.arrange.columns.tip"));
-                    ui.end_row();
-                    ui.label(t!("layout.arrange.pitch_across"));
-                    ui.add(
-                        egui::DragValue::new(&mut a.pitch_x)
-                            .range(0.1..=PITCH_MAX)
-                            .speed(0.1),
-                    )
-                    .on_hover_text(t!("layout.arrange.pitch_across.tip"));
-                    ui.end_row();
-                    ui.label(t!("layout.arrange.pitch_down"));
-                    ui.add(
-                        egui::DragValue::new(&mut a.pitch_y)
-                            .range(0.1..=PITCH_MAX)
-                            .speed(0.1),
-                    )
-                    .on_hover_text(t!("layout.arrange.pitch_down.tip"));
-                    ui.end_row();
-                });
+                egui::Grid::new("array-grid")
+                    .spacing([16.0, 8.0])
+                    .show(ui, |ui| {
+                        ui.label(t!("layout.arrange.rows"));
+                        ui.add(egui::DragValue::new(&mut a.rows).range(1..=ARRAY_MAX))
+                            .on_hover_text(t!("layout.arrange.rows.tip"));
+                        ui.end_row();
+                        ui.label(t!("layout.arrange.columns"));
+                        ui.add(egui::DragValue::new(&mut a.columns).range(1..=ARRAY_MAX))
+                            .on_hover_text(t!("layout.arrange.columns.tip"));
+                        ui.end_row();
+                        ui.label(t!("layout.arrange.pitch_across"));
+                        ui.add(
+                            egui::DragValue::new(&mut a.pitch_x)
+                                .range(0.1..=PITCH_MAX)
+                                .speed(0.1),
+                        )
+                        .on_hover_text(t!("layout.arrange.pitch_across.tip"));
+                        ui.end_row();
+                        ui.label(t!("layout.arrange.pitch_down"));
+                        ui.add(
+                            egui::DragValue::new(&mut a.pitch_y)
+                                .range(0.1..=PITCH_MAX)
+                                .speed(0.1),
+                        )
+                        .on_hover_text(t!("layout.arrange.pitch_down.tip"));
+                        ui.end_row();
+                    });
                 ui.add_space(6.0);
                 ui.checkbox(&mut a.renumber, t!("layout.arrange.renumber_references"))
                     .on_hover_text(t!("layout.arrange.renumber_references.tip"));
