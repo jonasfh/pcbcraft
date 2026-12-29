@@ -904,7 +904,7 @@ mod tests {
 
     #[test]
     fn spanish_catalog_uses_informal_address() {
-        const BANNED: [&str; 46] = [
+        const BANNED: [&str; 61] = [
             "usted",
             "Usted",
             "librer",
@@ -951,6 +951,33 @@ mod tests {
             "Use Corregir",
             "Use Editar",
             "Use Cargar",
+            "Ejecute",
+            "Borre",
+            "Lea",
+            "Introduzca",
+            "Inicie",
+            "Suba",
+            "Asigne",
+            "Apague",
+            "enderécelo",
+            "suéltelo",
+            "añádalo",
+            "Reanude",
+            "Reinicie",
+        ];
+        const PHRASE_BANNED: [&str; 12] = [
+            "el arrastra",
+            " o arrastra ahora",
+            " o cree ",
+            " o ajuste el ",
+            " que escribió",
+            " que comprobó",
+            " lo dejó",
+            " no la ve,",
+            " que abrió:",
+            " que puede colocar",
+            " que necesita van",
+            " que inicie la",
         ];
         for (key, value) in parse(SPANISH_ES).0 {
             let lower = value.to_lowercase();
@@ -963,6 +990,17 @@ mod tests {
                     lower.contains(token)
                 };
                 assert!(!hit, "es.txt key {key} still uses formal Spanish ({token})");
+            }
+            for phrase in PHRASE_BANNED {
+                let hit = if phrase == " no la ve," {
+                    value.contains(phrase)
+                } else {
+                    lower.contains(phrase)
+                };
+                assert!(
+                    !hit,
+                    "es.txt key {key} still uses formal Spanish ({phrase})"
+                );
             }
         }
     }
