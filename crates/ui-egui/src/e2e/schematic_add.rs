@@ -581,7 +581,7 @@ fn a_newcomer_reaches_every_shape_tool_by_keyboard() -> Result<(), String> {
     }
     key(&ctx, &mut app, egui::Key::Escape);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    ctx.style_mut(|style| {
+    ctx.all_styles_mut(|style| {
         style.interaction.tooltip_delay = 0.0;
         style.interaction.tooltip_grace_time = 0.0;
         style.interaction.show_tooltips_only_when_still = false;
