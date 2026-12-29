@@ -5057,8 +5057,10 @@ mod tests {
             stack: None,
             sheet_row: None,
         }];
-        let mut view = TreeView::default();
-        view.cursor = Some("group/child".into());
+        let mut view = TreeView {
+            cursor: Some("group/child".into()),
+            ..Default::default()
+        };
         keep_cursor(&mut view, &rows);
         assert_eq!(view.cursor.as_deref(), Some("group"));
     }
