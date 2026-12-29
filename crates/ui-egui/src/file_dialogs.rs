@@ -1052,13 +1052,19 @@ impl App {
                                         .find(|f| f.id == "bom")
                                         .map_or("", |f| f.tip),
                                 );
-                            ui.label(egui::RichText::new(format!("{rows} rows")).color(muted));
+                            ui.label(
+                                egui::RichText::new(t!(
+                                    "file.dialogs.bom_rows",
+                                    rows = rows.to_string()
+                                ))
+                                .color(muted),
+                            );
                         });
                         ui.label(
                             crate::fonts::caption(if jobs.is_empty() {
-                                "Not in an output job yet.".to_owned()
+                                t!("file.dialogs.bom_not_in_job")
                             } else {
-                                format!("Also written by the output jobs: {}.", jobs.join(", "))
+                                t!("file.dialogs.bom_also_in_jobs", jobs = jobs.join(", "))
                             })
                             .color(muted),
                         );
@@ -1300,8 +1306,11 @@ fn detail(
     ui.add_space(8.0);
     match d.mode {
         Mode::Export => {
-            ui.label(crate::fonts::caption(format!("Saves into {make_dir}")).color(muted))
-                .on_hover_text(t!("file.dialogs.make_folder.tip"));
+            ui.label(
+                crate::fonts::caption(t!("file.dialogs.saves_into", make_dir = make_dir.as_str()))
+                    .color(muted),
+            )
+            .on_hover_text(t!("file.dialogs.make_folder.tip"));
         }
         Mode::SaveAs => {
             ui.horizontal(|ui| {
@@ -1444,7 +1453,10 @@ fn bom_needs_ui(ui: &mut egui::Ui, table: &bom_export::Table, o: &bom_export::Op
             shown.join(", ")
         );
         if more > 0 {
-            text.push_str(&format!(" and {more} more"));
+            text.push_str(&t!(
+                "file.dialogs.bom_missing_more",
+                more = more.to_string()
+            ));
         }
         ui.colored_label(ui.visuals().warn_fg_color, text)
             .on_hover_text(t!("file.dialogs.bom_missing_field.tip"));

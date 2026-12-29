@@ -2030,17 +2030,15 @@ impl App {
         let mut open = true;
         let mut chose: Option<(String, bool)> = None;
         let muted = self.muted();
-        egui::Window::new("Pick up where you left off")
+        egui::Window::new(t!("shell.recovery.window"))
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(ui, |ui| {
-                ui.label(
-                    "PCBCraft closed before this work was saved. Recover it, or throw the snapshot away.",
-                );
+                ui.label(t!("shell.recovery.body"));
                 ui.add_space(6.0);
                 if entries.is_empty() {
-                    ui.label("Nothing is left to recover.");
+                    ui.label(t!("shell.recovery.empty"));
                 }
                 for entry in &entries {
                     let what = match &entry.path {
@@ -2061,19 +2059,15 @@ impl App {
                             );
                             ui.horizontal(|ui| {
                                 if ui
-                                    .button("Recover")
-                                    .on_hover_text(
-                                        "Open this snapshot as the design, as unsaved work you can keep editing or save.",
-                                    )
+                                    .button(t!("shell.recovery.recover"))
+                                    .on_hover_text(t!("shell.recovery.recover.tip"))
                                     .clicked()
                                 {
                                     chose = Some((entry.id.clone(), true));
                                 }
                                 if ui
-                                    .button("Discard")
-                                    .on_hover_text(
-                                        "Delete this snapshot and its record; the design file on disk is not touched.",
-                                    )
+                                    .button(t!("web.recovery.discard"))
+                                    .on_hover_text(t!("shell.recovery.discard.tip"))
                                     .clicked()
                                 {
                                     chose = Some((entry.id.clone(), false));
@@ -5845,17 +5839,12 @@ impl App {
     fn compare_window(&mut self, ctx: &egui::Context) {
         let was_open = self.compare_open;
         let mut open = self.compare_open;
-        egui::Window::new("Compare design")
+        egui::Window::new(t!("menu.file.compare.window"))
             .open(&mut open)
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.set_width(ui.available_width());
-                ui.add(
-                    egui::Label::new(
-                        "Compare the open design against an older saved file. Changed parts highlight on the schematic and board.",
-                    )
-                    .wrap(),
-                );
+                ui.add(egui::Label::new(t!("menu.file.compare.intro")).wrap());
                 let picks = self.host.takes_bytes();
                 if picks
                     && ui
@@ -5866,21 +5855,20 @@ impl App {
                     self.webfs_pick_baseline();
                 }
                 if !picks {
-                    ui.label("Baseline file");
+                    ui.label(t!("menu.file.compare.baseline"));
                     ui.add(
                         egui::TextEdit::singleline(&mut self.compare_baseline_path)
-                            .hint_text("path to the older design file")
+                            .hint_text(t!("menu.file.compare.baseline_hint"))
                             .desired_width(ui.available_width()),
                     )
-                    .on_hover_text(
-                        "The saved design you want to diff against; your open design is the newer side.",
-                    );
+                    .on_hover_text(t!("menu.file.compare.baseline.tip"));
                 }
                 ui.horizontal_wrapped(|ui| {
-                    if !picks && ui
-                        .button(t!("menu.file.compare.run"))
-                        .on_hover_text(t!("menu.file.compare.run.tip"))
-                        .clicked()
+                    if !picks
+                        && ui
+                            .button(t!("menu.file.compare.run"))
+                            .on_hover_text(t!("menu.file.compare.run.tip"))
+                            .clicked()
                         && let Err(err) = self.run_design_compare()
                     {
                         self.message = err;
@@ -5906,18 +5894,13 @@ impl App {
                     }
                 });
                 ui.separator();
-                ui.add(
-                    egui::Label::new(
-                        "Legend: green tint means added, amber tint means changed. Removed items appear in the text report only.",
-                    )
-                    .wrap(),
-                );
+                ui.add(egui::Label::new(t!("menu.file.compare.legend")).wrap());
                 if let Some(diff) = &self.compare_diff {
                     ui.add(
-                        egui::Label::new(
-                            self.catalog
-                                .plural("menu.file.compare.report_records", diff.changes.len() as u64),
-                        )
+                        egui::Label::new(self.catalog.plural(
+                            "menu.file.compare.report_records",
+                            diff.changes.len() as u64,
+                        ))
                         .wrap(),
                     );
                 }
@@ -5928,7 +5911,7 @@ impl App {
         }
         if self.compare_report_open {
             let mut report_open = self.compare_report_open;
-            egui::Window::new("Compare report")
+            egui::Window::new(t!("menu.file.compare.report_window"))
                 .open(&mut report_open)
                 .default_width(420.0)
                 .show(ctx, |ui| {
@@ -5936,7 +5919,7 @@ impl App {
                         if let Some(diff) = &self.compare_diff {
                             ui.monospace(diff.to_text());
                         } else {
-                            ui.label("Run compare first to build a report.");
+                            ui.label(t!("menu.file.compare.report_empty"));
                         }
                     });
                 });

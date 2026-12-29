@@ -148,7 +148,7 @@ pub fn unused_keys(keys: &[String], sources: &[String]) -> Vec<String> {
 /// User-visible string literals handed straight to a text call, outside test code.
 /// A literal needs two letters in a row to count; a lone glyph such as "x" is not text.
 pub fn hardcoded_literals(source: &str) -> usize {
-    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    let code = pcbcraft_text::scan::without_cfg_test_items(source);
     let mut count = 0;
     for call in TEXT_CALLS {
         let mut rest = code;
@@ -176,7 +176,7 @@ pub fn hardcoded_literals(source: &str) -> usize {
 
 /// `Window::new` titles that are still string literals (not `t!(…)`).
 pub fn hardcoded_window_titles(source: &str) -> usize {
-    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    let code = pcbcraft_text::scan::without_cfg_test_items(source);
     let mut count = 0;
     let mut rest = code;
     const PREFIX: &str = "Window::new(";
@@ -223,7 +223,7 @@ fn balanced(text: &str, from: usize) -> &str {
 /// Places that join translated fragments: a `format!` call holding two catalog lookups, or a
 /// lookup added to another with `+`.
 pub fn concatenations(source: &str) -> usize {
-    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    let code = pcbcraft_text::scan::without_cfg_test_items(source);
     let mut count = 0;
     for (at, _) in code.match_indices("format!(") {
         if lookups(balanced(code, at + "format!(".len())) >= 2 {

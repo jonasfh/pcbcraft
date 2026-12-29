@@ -775,7 +775,7 @@ impl Catalog {
         let (value, key, places) = match unit {
             "mil" => (value_mm / 0.0254, "unit.mil", 1),
             "inch" => (value_mm / 25.4, "unit.inch", 3),
-            _ => (value_mm, "unit.mm", 2),
+            _ => (value_mm, "unit.mm", 3),
         };
         format!("{value:.places$} {}", self.get(key))
     }
@@ -1364,7 +1364,8 @@ mod tests {
         assert_eq!(c.format_length(2.54, "mm"), "2.54 mm");
         assert_eq!(c.format_length(2.54, "mil"), "100.0 mil");
         assert_eq!(c.format_length(25.4, "inch"), "1.000 in");
-        assert_eq!(c.format_length(1.0, "furlong"), "1.00 mm");
+        assert_eq!(c.format_length(1.0, "furlong"), "1.000 mm");
+        assert_eq!(c.format_length(0.127, "mm"), "0.127 mm");
     }
 
     #[test]
@@ -1505,7 +1506,7 @@ mod tests {
 pub mod scan {
     /// Calls whose first argument is text a person reads (compact match for
     /// converted function bodies).
-    const TEXT_CALLS: [&str; 7] = [
+    const TEXT_CALLS: [&str; 12] = [
         "button(",
         "on_hover_text(",
         "on_disabled_hover_text(",
@@ -1513,10 +1514,16 @@ pub mod scan {
         "Label::new(",
         "label(",
         "heading(",
+        "hint_text(",
+        "selectable_label(",
+        "checkbox(",
+        "tap_button(",
+        "ComboBox::from_label(",
     ];
 
-    /// Same set as the localization gate in `xtask/src/i18n.rs`.
-    const UI_TEXT_CALLS: [&str; 11] = [
+    /// Same set as the localization gate in `xtask/src/i18n.rs`, plus method
+    /// names that carry readable text.
+    const UI_TEXT_CALLS: [&str; 16] = [
         ".button(",
         ".small_button(",
         ".label(",
@@ -1528,7 +1535,39 @@ pub mod scan {
         "RichText::new(",
         "Label::new(",
         "Button::new(",
+        ".hint_text(",
+        ".selectable_label(",
+        ".checkbox(",
+        ".tap_button(",
+        "ComboBox::from_label(",
     ];
+
+    /// Drop `#[cfg(test)]` items so scans still see production UI after an
+    /// early test-only `mod` declaration.
+    pub fn without_cfg_test_items(source: &str) -> String {
+        let mut out = String::with_capacity(source.len());
+        let mut skip = false;
+        let mut depth = 0i32;
+        for line in source.lines() {
+            let trimmed = line.trim();
+            if trimmed == "#[cfg(test)]" {
+                skip = true;
+                depth = 0;
+                continue;
+            }
+            if skip {
+                depth += line.chars().filter(|c| c == '{').count() as i32;
+                depth -= line.chars().filter(|c| c == '}').count() as i32;
+                if depth <= 0 && trimmed.ends_with(';') {
+                    skip = false;
+                }
+                continue;
+            }
+            out.push_str(line);
+            out.push('\n');
+        }
+        out
+    }
 
     fn looks_like_words(text: &str) -> bool {
         let chars: Vec<char> = text.chars().collect();
@@ -1561,7 +1600,7 @@ pub mod scan {
 
     /// User-visible string literals in production code, for a whole file.
     pub fn file_ui_literal_excerpts(source: &str) -> Vec<String> {
-        let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+        let code = without_cfg_test_items(source);
         let mut found = Vec::new();
         for call in UI_TEXT_CALLS {
             let mut rest = code;
@@ -1742,6 +1781,23 @@ pub mod scan {
             for hit in file_ui_literal_excerpts(source) {
                 out.push(format!(
                     "{file}: literal text outside the catalog near `{hit}`"
+                ));
+            }
+        }
+        for (file, function) in converted_fns() {
+            let Some((_, source)) = files.iter().find(|(name, _)| *name == file) else {
+                out.push(format!("converted-fns.txt names missing file {file}"));
+                continue;
+            };
+            let Some(body) = fn_body(source, &function) else {
+                out.push(format!(
+                    "converted-fns.txt names missing fn {file} {function}"
+                ));
+                continue;
+            };
+            for hit in literal_violations(body) {
+                out.push(format!(
+                    "{file} fn {function}: literal text outside the catalog near `{hit}`"
                 ));
             }
         }
@@ -1970,6 +2026,20 @@ mod area_tests {
             hits.iter().any(|h| h.contains("Rows")),
             "expected a literal excerpt, got {hits:?}"
         );
+    }
+
+    #[test]
+    fn without_cfg_test_items_keeps_ui_after_an_early_test_mod() {
+        let sample = r#"
+#[cfg(test)]
+mod early;
+fn demo(ui: &u8) {
+    ui.label("Pick up where you left off");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("Pick up where you left off"));
+        assert!(!stripped.contains("mod early"));
     }
 
     #[test]

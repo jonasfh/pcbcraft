@@ -209,6 +209,29 @@ fn ui_sources(dir: &std::path::Path, base: &std::path::Path) -> Vec<(String, Str
     out
 }
 
+/// Each listed function must appear in converted-fns.txt and carry no string
+/// literals in UI text calls.
+fn converted_fns_have_no_literals(fns: &[(&str, &str)]) -> Result<(), String> {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let listed = pcbcraft_text::scan::converted_fns();
+    for (file, function) in fns {
+        assert!(
+            listed.contains(&(file.to_string(), function.to_string())),
+            "{file} {function} is listed in converted-fns.txt"
+        );
+        let text = std::fs::read_to_string(src.join(file)).map_err(|e| e.to_string())?;
+        let body = pcbcraft_text::scan::fn_body(&text, function)
+            .ok_or_else(|| format!("{file}: no fn {function}"))?;
+        let hits = pcbcraft_text::scan::literal_violations(body);
+        if !hits.is_empty() {
+            return Err(format!(
+                "{file} {function}: literal text outside the catalog: {hits:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn no_user_visible_literal_outside_the_catalog() -> Result<(), String> {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -225,8 +248,7 @@ fn no_user_visible_literal_outside_the_catalog() -> Result<(), String> {
 
 #[test]
 fn board_layout_strings_are_all_catalog_keys() -> Result<(), String> {
-    let listed = pcbcraft_text::scan::converted_fns();
-    for (file, function) in [
+    converted_fns_have_no_literals(&[
         ("lib.rs", "stackup_section"),
         ("lib.rs", "holes_section"),
         ("lib.rs", "fiducials_section"),
@@ -239,37 +261,23 @@ fn board_layout_strings_are_all_catalog_keys() -> Result<(), String> {
         ("canvas.rs", "paint_board"),
         ("canvas.rs", "canvas_click"),
         ("board3d.rs", "show"),
-    ] {
-        assert!(
-            listed.contains(&(file.to_string(), function.to_string())),
-            "{file} {function} is listed in converted-fns.txt"
-        );
-    }
-    Ok(())
+    ])
 }
 
 #[test]
 fn schematic_strings_are_all_catalog_keys() -> Result<(), String> {
-    let listed = pcbcraft_text::scan::converted_fns();
-    for (file, function) in [
+    converted_fns_have_no_literals(&[
         ("lib.rs", "nets_tab"),
         ("lib.rs", "object_detail_rows"),
         ("lib.rs", "type_note"),
         ("lib.rs", "empty_state"),
         ("canvas.rs", "paint_schematic"),
-    ] {
-        assert!(
-            listed.contains(&(file.to_string(), function.to_string())),
-            "{file} {function} is listed in converted-fns.txt"
-        );
-    }
-    Ok(())
+    ])
 }
 
 #[test]
 fn library_strings_are_all_catalog_keys() -> Result<(), String> {
-    let listed = pcbcraft_text::scan::converted_fns();
-    for (file, function) in [
+    converted_fns_have_no_literals(&[
         ("library.rs", "request"),
         ("library.rs", "search"),
         ("library.rs", "poll"),
@@ -284,83 +292,48 @@ fn library_strings_are_all_catalog_keys() -> Result<(), String> {
         ("lib.rs", "library_starter_symbols"),
         ("library_quality.rs", "quality_badge"),
         ("library_quality.rs", "refresh_footprint_quality"),
-    ] {
-        assert!(
-            listed.contains(&(file.to_string(), function.to_string())),
-            "{file} {function} is listed in converted-fns.txt"
-        );
-    }
-    Ok(())
+    ])
 }
 
 #[test]
 fn rules_strings_are_all_catalog_keys() -> Result<(), String> {
-    let listed = pcbcraft_text::scan::converted_fns();
-    for (file, function) in [
+    converted_fns_have_no_literals(&[
         ("lib.rs", "rules_tab"),
         ("lib.rs", "param_help"),
         ("lib.rs", "field_help"),
-    ] {
-        assert!(
-            listed.contains(&(file.to_string(), function.to_string())),
-            "{file} {function} is listed in converted-fns.txt"
-        );
-    }
-    Ok(())
+    ])
 }
 
 #[test]
 fn checks_strings_are_all_catalog_keys() -> Result<(), String> {
-    let listed = pcbcraft_text::scan::converted_fns();
-    for (file, function) in [
+    converted_fns_have_no_literals(&[
         ("lib.rs", "checks_view"),
         ("lib.rs", "human_code"),
         ("lib.rs", "custom_heading"),
         ("lib.rs", "custom_measure_line"),
         ("lib.rs", "empty_state"),
-    ] {
-        assert!(
-            listed.contains(&(file.to_string(), function.to_string())),
-            "{file} {function} is listed in converted-fns.txt"
-        );
-    }
-    Ok(())
+    ])
 }
 
 #[test]
 fn settings_strings_are_all_catalog_keys() -> Result<(), String> {
-    let listed = pcbcraft_text::scan::converted_fns();
-    for (file, function) in [("lib.rs", "settings_tab"), ("lib.rs", "shortcuts")] {
-        assert!(
-            listed.contains(&(file.to_string(), function.to_string())),
-            "{file} {function} is listed in converted-fns.txt"
-        );
-    }
-    Ok(())
+    converted_fns_have_no_literals(&[("lib.rs", "settings_tab"), ("lib.rs", "shortcuts")])
 }
 
 #[test]
 fn docks_strings_are_all_catalog_keys() -> Result<(), String> {
-    let listed = pcbcraft_text::scan::converted_fns();
-    for (file, function) in [
+    converted_fns_have_no_literals(&[
         ("lib.rs", "dock_frame"),
         ("lib.rs", "workbench_tabs"),
         ("lib.rs", "builds_tab"),
         ("lib.rs", "shortcut_rows"),
         ("lib.rs", "command_tip"),
-    ] {
-        assert!(
-            listed.contains(&(file.to_string(), function.to_string())),
-            "{file} {function} is listed in converted-fns.txt"
-        );
-    }
-    Ok(())
+    ])
 }
 
 #[test]
 fn dialogs_strings_are_all_catalog_keys() -> Result<(), String> {
-    let listed = pcbcraft_text::scan::converted_fns();
-    for (file, function) in [
+    converted_fns_have_no_literals(&[
         ("lib.rs", "start_home"),
         ("lib.rs", "execute_palette_params"),
         ("lib.rs", "params_template"),
@@ -382,13 +355,7 @@ fn dialogs_strings_are_all_catalog_keys() -> Result<(), String> {
         ("lib.rs", "write_uv_print_files"),
         ("lib.rs", "write_job_file"),
         ("lib.rs", "capture"),
-    ] {
-        assert!(
-            listed.contains(&(file.to_string(), function.to_string())),
-            "{file} {function} is listed in converted-fns.txt"
-        );
-    }
-    Ok(())
+    ])
 }
 
 #[test]
