@@ -918,9 +918,10 @@ impl App {
                 ui.ctx().request_repaint();
             }
         }
+        let mut space_pan_cursor = None;
         if space_pan && response.contains_pointer() {
             let dragging = ui.input(|i| i.pointer.primary_down());
-            ui.ctx().set_cursor_icon(if dragging {
+            space_pan_cursor = Some(if dragging {
                 egui::CursorIcon::Grabbing
             } else {
                 egui::CursorIcon::Grab
@@ -942,6 +943,9 @@ impl App {
         let cursor = response.hover_pos().map(|p| camera.world(p, rect));
         self.cursor = cursor;
         self.gesture_frame(ui, held, response.hovered(), cursor, camera.zoom);
+        if let Some(icon) = space_pan_cursor {
+            ui.ctx().set_cursor_icon(icon);
+        }
         if let Some(released) = response.dnd_release_payload::<Value>() {
             let world = response
                 .hover_pos()
