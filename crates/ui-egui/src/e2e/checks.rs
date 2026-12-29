@@ -515,7 +515,7 @@ fn a_newcomer_changes_the_decoupling_limit_and_sees_the_findings_change() -> Res
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::open_page(&ctx, &mut app, "Rules")?;
     authoring::tests::tap(&ctx, &mut app, "Net classes")?;
-    press(&ctx, &mut app, "Supply")?;
+    authoring::tests::tap(&ctx, &mut app, "Supply")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         paints_text(&ctx, &mut app, "Decoupling distance limit")?,

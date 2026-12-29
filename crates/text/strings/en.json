@@ -1720,6 +1720,7 @@
   "rules.fab.source": "{name}, retrieved {date}. Source: {url}",
   "rules.fab.not_set": "not set",
   "rules.fab.origin.default": "default",
+  "rules.fab.origin.class": "class",
   "rules.fab.origin.class_pair": "class pair",
   "rules.fab.origin.pair": "pair",
   "rules.fab.origin.area": "area",
