@@ -163,13 +163,8 @@ fn footprint_pad_outline(f: &Footprint, pad: &pcbcraft_doc::Pad) -> Vec<Point> {
         .collect()
 }
 
-fn push_zone(shapes: &mut Vec<Shape>, zone: &CopperZone, p: &Project) -> Result<(), String> {
-    if !zone.filled {
-        return Ok(());
-    }
-    let mut pieces = pcbcraft_doc::zone_fill(p, zone)?.pieces;
-    crate::gerber_pour::order_containers_first(&mut pieces);
-    for piece in &pieces {
+fn push_pour_pieces(shapes: &mut Vec<Shape>, pieces: &[pcbcraft_geom::poly::Piece], p: &Project) {
+    for piece in pieces {
         for (ring_index, ring) in piece.iter().enumerate() {
             let mapped: Vec<Point> = ring
                 .iter()
@@ -183,7 +178,6 @@ fn push_zone(shapes: &mut Vec<Shape>, zone: &CopperZone, p: &Project) -> Result<
             shapes.push(Shape::Polygon(mapped, pol));
         }
     }
-    Ok(())
 }
 
 fn push_track(shapes: &mut Vec<Shape>, track: &Track, p: &Project) {
@@ -456,9 +450,15 @@ pub fn layer_shapes(p: &Project, layer: FabLayer) -> Result<LayerShapes, String>
         FabLayer::CopperTop | FabLayer::CopperBottom => {
             let top = matches!(layer, FabLayer::CopperTop);
             let copper = if top { Layer::Front } else { Layer::Back };
+            let mut pour_pieces = Vec::new();
             for z in p.board.zones.iter().filter(|z| z.layer == copper) {
-                push_zone(&mut out.shapes, z, p)?;
+                if !z.filled {
+                    continue;
+                }
+                pour_pieces.extend(pcbcraft_doc::zone_fill(p, z)?.pieces);
             }
+            crate::gerber_pour::order_containers_first(&mut pour_pieces);
+            push_pour_pieces(&mut out.shapes, &pour_pieces, p);
             for t in p.board.tracks.iter().filter(|t| t.layer == copper) {
                 push_track(&mut out.shapes, t, p);
             }

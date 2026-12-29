@@ -1107,9 +1107,9 @@ mod tests {
     fn a_poured_zone_rasterises_with_its_clearance_gap() -> Result<(), String> {
         let p = pour_with_foreign_track()?;
         let fill = zone_fill(&p, &p.board.zones[0])?;
-        let beside = Point::new(12.0, 13.5);
+        let void_beside_track = Point::new(12.0, 14.65);
         assert!(
-            !fill.contains(beside),
+            !fill.contains(void_beside_track),
             "the pour leaves a clearance void beside the foreign track"
         );
         let opts = base_opts(FabLayer::CopperTop);
@@ -1118,7 +1118,7 @@ mod tests {
             return Err("expected grey".into());
         };
         assert!(
-            pixel_at_board(&img, &p, &opts, beside) >= 128,
+            pixel_at_board(&img, &p, &opts, void_beside_track) >= 128,
             "the clearance gap shows as white pixels"
         );
         assert!(
@@ -1127,8 +1127,74 @@ mod tests {
         );
         let svg = raster_svg(&p, &opts)?;
         assert!(
-            svg.contains("fill=\"white\""),
-            "SVG clearance voids use white fill"
+            svg.contains("fill=\"white\" stroke=\"none\""),
+            "SVG clearance voids use white filled paths, not only the sheet background"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_zone_inside_a_larger_zones_cutout_still_rasterises_when_listed_first() -> Result<(), String>
+    {
+        let mut p = Project::default();
+        p.board.width = 40.0;
+        p.board.height = 30.0;
+        p.nets.push(Net {
+            id: 1,
+            name: "GND".into(),
+            ..Default::default()
+        });
+        let cutout = vec![
+            Point::new(15.0, 10.0),
+            Point::new(25.0, 10.0),
+            Point::new(25.0, 20.0),
+            Point::new(15.0, 20.0),
+            Point::new(15.0, 10.0),
+        ];
+        p.board.zones.push(CopperZone {
+            id: 1,
+            net: 1,
+            layer: Layer::Front,
+            outline: vec![
+                Point::new(16.0, 11.0),
+                Point::new(24.0, 11.0),
+                Point::new(24.0, 19.0),
+                Point::new(16.0, 19.0),
+                Point::new(16.0, 11.0),
+            ],
+            cutouts: vec![],
+            filled: true,
+            kind: None,
+            preserved: pcbcraft_doc::PreservedSource::default(),
+            pour: None,
+        });
+        p.board.zones.push(CopperZone {
+            id: 2,
+            net: 1,
+            layer: Layer::Front,
+            outline: vec![
+                Point::new(0.0, 0.0),
+                Point::new(40.0, 0.0),
+                Point::new(40.0, 30.0),
+                Point::new(0.0, 30.0),
+                Point::new(0.0, 0.0),
+            ],
+            cutouts: vec![cutout],
+            filled: true,
+            kind: None,
+            preserved: pcbcraft_doc::PreservedSource::default(),
+            pour: None,
+        });
+        p.validate()?;
+        let inside_cutout = Point::new(20.0, 15.0);
+        let opts = base_opts(FabLayer::CopperTop);
+        let raster = layer_raster(&p, &opts)?;
+        let RasterPixels::Grey(img) = raster.pixels else {
+            return Err("expected grey".into());
+        };
+        assert!(
+            pixel_at_board(&img, &p, &opts, inside_cutout) < 128,
+            "the inner zone stays visible after the host cutout is cleared"
         );
         Ok(())
     }
