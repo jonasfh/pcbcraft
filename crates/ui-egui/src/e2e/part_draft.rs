@@ -3,6 +3,7 @@
 use super::super::*;
 use super::support::*;
 use crate::distributor_place::{FootPick, SymbolPick};
+use pcbcraft_assistant::{MemProvider, Protocol};
 use pcbcraft_library::credentials::{KeyStore, MemoryKeyStore, keys};
 use pcbcraft_library::http_client::{HttpClient, HttpError, HttpRequest, HttpResponse};
 use pcbcraft_library::part_draft::{PackageField, PartDraft, Section, Span};
@@ -11,6 +12,11 @@ use std::sync::Arc;
 
 const MPN: &str = "INA180A1IDBVR";
 const INA180: &str = include_str!("../../../library/fixtures/part_draft/ina180a1.json");
+
+const PINS_REPLY: &str =
+    include_str!("../../../library/fixtures/part_draft/replies/ina180a1-pins.txt");
+const PACKAGE_REPLY: &str =
+    include_str!("../../../library/fixtures/part_draft/replies/ina180a1-package.txt");
 
 /// Answers the Mouser search with one part no library here has.
 struct Recorded;
@@ -64,6 +70,16 @@ pub(crate) fn sheet_for(draft: &PartDraft) -> Vec<u8> {
         let size = fact.value.map(|s| s.text()).unwrap_or_default();
         if !size.is_empty() {
             put(fact.page, format!("{}: {size}", field.label()));
+        }
+    }
+    // The headings a reader looks for, and what the package drawing repeats.
+    for (page, heading) in [
+        (4, "Pin Functions"),
+        (40, "PACKAGE OUTLINE SOT-23 5 leads"),
+        (41, "LAND PATTERN EXAMPLE"),
+    ] {
+        if let Some(text) = pages.get_mut(page - 1) {
+            text.insert_str(0, &format!("{heading}\n"));
         }
     }
     pcbcraft_datasheet::fixtures::text_pages(&pages)
@@ -293,5 +309,75 @@ fn saved_parts_survive_a_restart_and_unknown_entries_are_kept() -> Result<(), St
     assert_eq!(kept, json!([{"from": "a newer version"}]));
     state.load("not json");
     assert_eq!(kept.to_string(), state.store());
+    Ok(())
+}
+
+/// A model that gives the written answers, oldest first.
+fn model(replies: &[&str]) -> Arc<MemProvider> {
+    let replies = replies
+        .iter()
+        .map(|r| Ok(MemProvider::text_reply(r)))
+        .collect();
+    Arc::new(MemProvider::new(Protocol::OpenAi, replies))
+}
+
+#[test]
+fn a_newcomer_has_a_model_fill_in_the_part_and_still_compares_it() -> Result<(), String> {
+    let (ctx, mut app) = opened()?;
+    let asked = model(&[PINS_REPLY, PACKAGE_REPLY]);
+    app.part_draft.test_model = Some(asked.clone());
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        tap_id(&ctx, &mut app, "button:Read with the assistant").is_err(),
+        "nothing is sent before the person agrees"
+    );
+    tap_id(
+        &ctx,
+        &mut app,
+        "checkbox:Send datasheet pages to test model",
+    )?;
+    tap_id(&ctx, &mut app, "button:Read with the assistant")?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(asked.requests(), 2);
+    let open = window(&mut app)?;
+    assert_eq!(open.draft.pins.len(), 5, "{}", open.note);
+    assert_eq!(open.draft.reader, "test model");
+    assert_eq!(
+        open.draft.package.pitch.value,
+        Some(Span::exact(0.95)),
+        "{}",
+        open.note
+    );
+    tap_id(&ctx, &mut app, "button:Save part")?;
+    assert!(
+        app.part_draft.saved.is_empty(),
+        "an answer is never saved without the person"
+    );
+    compare_all(&ctx, &mut app)?;
+    tap_id(&ctx, &mut app, "button:Save part")?;
+    assert_eq!(app.part_draft.saved.len(), 1, "{}", app.message);
+    Ok(())
+}
+
+#[test]
+fn an_answer_that_cannot_be_used_leaves_the_values_alone() -> Result<(), String> {
+    let (ctx, mut app) = opened()?;
+    fill(&mut app)?;
+    let before = window(&mut app)?.draft.pins.clone();
+    app.part_draft.test_model = Some(model(&["I cannot help with that."]));
+    tap_id(
+        &ctx,
+        &mut app,
+        "checkbox:Send datasheet pages to test model",
+    )?;
+    tap_id(&ctx, &mut app, "button:Read with the assistant")?;
+    assert!(paints_text_tall(
+        &ctx,
+        &mut app,
+        "The model's answer was not used"
+    )?);
+    assert_eq!(window(&mut app)?.draft.pins, before);
     Ok(())
 }

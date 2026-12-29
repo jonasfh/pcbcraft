@@ -6283,5 +6283,18 @@
   "part_draft.loading": "Fetching the datasheet.",
   "part_draft.no_sheet": "No datasheet is open. Attach the PDF, or drop it on this window.",
   "part_draft.fetch_failed": "The datasheet could not be fetched: {reason}. Attach the PDF instead.",
-  "part_draft.attach_in_browser": "This page cannot fetch the datasheet itself. Open it on the web, save it, then attach it here."
+  "part_draft.attach_in_browser": "This page cannot fetch the datasheet itself. Open it on the web, save it, then attach it here.",
+  "part_draft.read": "Read with the assistant",
+  "part_draft.read.tip": "Ask the model to fill in the pins, sizes and pads. You still compare each page with the datasheet.",
+  "part_draft.read.consent": "Send datasheet pages to {model}",
+  "part_draft.read.consent.tip": "Page text goes to the model chosen in Settings, with page pictures when it takes them. Your design is not sent.",
+  "part_draft.read.by": "Filled in by {model}. Compare each value with its page.",
+  "part_draft.read.pins": "Reading the pin table.",
+  "part_draft.read.package": "Reading the package drawing.",
+  "part_draft.read.stop": "Stop",
+  "part_draft.read.stop.tip": "Ignore the answer and keep the values as they are.",
+  "part_draft.read.stopped": "the request ended with no answer",
+  "part_draft.read.failed": "The model's answer was not used: {reason}.",
+  "part_draft.read.no_pages": "No page looks like a pin table or package drawing. Fill in the values yourself.",
+  "part_draft.read.no_model": "To have a model fill this in, switch the assistant on and add a connection in Settings. A model on this computer works too."
 }
