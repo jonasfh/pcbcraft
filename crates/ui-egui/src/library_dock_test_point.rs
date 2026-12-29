@@ -6,7 +6,7 @@
 //!
 //! # Dependencies
 //! - crates/library/src/test_point_generator.rs
-//! - crates/engine/src/authoring.rs (`part.place`)
+//! - crates/engine/src/authoring.rs
 //! - crates/ui-egui/src/library_dock.rs
 //!
 //! # Do not
