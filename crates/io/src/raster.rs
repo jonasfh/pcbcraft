@@ -1264,7 +1264,7 @@ mod tests {
             Point::new(15.0, 10.0),
         ];
         p.board.zones.push(CopperZone {
-            id: 1,
+            id: 10,
             net: 1,
             layer: Layer::Front,
             outline: vec![
@@ -1281,7 +1281,7 @@ mod tests {
             pour: None,
         });
         p.board.zones.push(CopperZone {
-            id: 2,
+            id: 11,
             net: 1,
             layer: Layer::Front,
             outline: vec![
