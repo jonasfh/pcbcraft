@@ -1101,10 +1101,10 @@ mod mark_tests {
             if rayon::current_num_threads() != cap {
                 self.wrong_pool.store(true, Ordering::Relaxed);
             }
-            if let Some(i) = rayon::current_thread_index() {
-                if i < usize::BITS as usize {
-                    self.worker_bits.fetch_or(1usize << i, Ordering::Relaxed);
-                }
+            if let Some(i) = rayon::current_thread_index()
+                && i < usize::BITS as usize
+            {
+                self.worker_bits.fetch_or(1usize << i, Ordering::Relaxed);
             }
         }
 
