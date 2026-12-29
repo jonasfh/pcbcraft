@@ -6836,6 +6836,7 @@ mod tests {
     -> Result<(), String> {
         let mut p = six_layer_project();
         let mut pad_geom = thru_hole_pad_geometry();
+        pad_geom.size = Point::new(3.0, 3.0);
         if let Some(drill) = pad_geom.drill.as_mut() {
             drill.size = Point::new(1.0, 2.4);
         }
@@ -6868,7 +6869,7 @@ mod tests {
             pads: vec![Pad {
                 number: "1".into(),
                 offset: Point::default(),
-                diameter: 1.6,
+                diameter: 3.0,
                 net: Some(1),
                 castellated: None,
                 geometry: Some(pad_geom),
