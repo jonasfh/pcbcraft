@@ -192,7 +192,8 @@ fn a_newcomer_is_told_when_a_browser_open_is_dropped_because_the_design_changed_
         edited_during_open,
         "the story should edit the design while the loading view is still up"
     );
-    let expected = expected_after_edit.ok_or("the story should record the design after the edit")?;
+    let expected =
+        expected_after_edit.ok_or("the story should record the design after the edit")?;
     assert_eq!(
         app.project, expected,
         "the open design should stay when the load is abandoned: {}",
