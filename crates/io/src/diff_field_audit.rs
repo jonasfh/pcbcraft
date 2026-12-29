@@ -2,13 +2,14 @@
 use super::diff_design_fields::{BOARD_FIELDS, FieldClass, PROJECT_FIELDS};
 use super::project_diff;
 use pcbcraft_doc::{
-    Artifact, Binding, BoardText, BomField, ClassPairRule, CompanionRule, Constraint,
-    ConstraintKind, ConstraintValue, CustomCheck, Cutout, DrawnWire, EmbeddedFile, FabRules,
-    Fiducial, Field, Graphic, GraphicGroup, Hole, Label, LaserOperation, LaserSection, LayerShape,
-    LibraryLink, MachineOrigin, MachineOutput, MachineProfile, ManufacturerRecord, Net, NetClass,
-    NetPairRule, NetTie, NoConnectFlag, ObjectGroup, OutputJob, PackageContent, PackageDef,
-    PackageRun, Padstack, Parameter, PinRef, PlacedPartLink, Port, Probe, Project, ReferenceImage,
-    RuleArea, RuleRegion, Sheet, SheetInstance, Variant, Wire, WorkArea,
+    Artifact, AssumptionAuthor, AssumptionField, AssumptionObject, AssumptionRecord, Binding,
+    BoardText, BomField, ClassPairRule, CompanionRule, Constraint, ConstraintKind, ConstraintValue,
+    CustomCheck, Cutout, DrawnWire, EmbeddedFile, FabRules, Fiducial, Field, Graphic, GraphicGroup,
+    Hole, Label, LaserOperation, LaserSection, LayerShape, LibraryLink, MachineOrigin,
+    MachineOutput, MachineProfile, ManufacturerRecord, Net, NetClass, NetPairRule, NetTie,
+    NoConnectFlag, ObjectGroup, OutputJob, PackageContent, PackageDef, PackageRun, Padstack,
+    Parameter, PinRef, PlacedPartLink, Port, Probe, Project, ReferenceImage, RuleArea, RuleRegion,
+    Sheet, SheetInstance, Variant, Wire, WorkArea,
 };
 use pcbcraft_geom::Point;
 
@@ -304,6 +305,18 @@ pub(crate) fn tweak_compared_project_field(
                 measure: "via count above".into(),
                 limit: 1.0,
                 severity: "warning".into(),
+            });
+        }
+        "assumptions" => {
+            project.assumptions.push(AssumptionRecord {
+                object: AssumptionObject::Component { id: 1 },
+                field: AssumptionField::Value,
+                value: "10k".into(),
+                author: AssumptionAuthor::Person,
+                source: "note".into(),
+                page: None,
+                verify_note: String::new(),
+                verified_value: None,
             });
         }
         "probes" => {
