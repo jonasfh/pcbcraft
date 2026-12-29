@@ -746,12 +746,13 @@ fn a_newcomer_reaches_the_last_analyze_toolbar_button_at_three_twenty_points() -
         (analyze::Entry::Placement, "Placement"),
     ];
     for (entry, aside) in pages {
-        press_narrow(&ctx, &mut app, aside)?;
+        // Below 640 points the left aside steps aside (aside::is_narrow); pick the page directly.
+        app.analyze.entry = entry;
+        settled_narrow(&ctx, &mut app);
         assert_eq!(
             app.analyze.entry, entry,
-            "the aside picks {aside} before the toolbar is measured"
+            "{aside} is open before the toolbar is measured at 320 points"
         );
-        settled_narrow(&ctx, &mut app);
         let last = last_analyze_tool(entry);
         let reach = reach_toolbar_button(&ctx, &mut app, last)?;
         match reach {
