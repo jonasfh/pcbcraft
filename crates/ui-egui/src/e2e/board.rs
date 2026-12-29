@@ -2033,7 +2033,7 @@ fn a_newcomer_holds_space_and_drags_to_pan_the_layout_view() -> Result<(), Strin
         .board
         .tracks
         .first()
-        .map(|t| (t.id, t.points.clone()));
+        .map(|t| (t.id, t.start, t.end, t.arc));
     let before = app.pcb.center;
 
     drag_on_canvas(&ctx, &mut app, from, to, true);
@@ -2054,20 +2054,20 @@ fn a_newcomer_holds_space_and_drags_to_pan_the_layout_view() -> Result<(), Strin
     );
     if let Some((id, pos)) = first_part {
         assert_eq!(
-            app.project.board.footprint(id).map(|f| f.position),
+            app.project.footprint(id).map(|f| f.position),
             Some(pos),
             "the pan moves no part"
         );
     }
-    if let Some((id, points)) = first_track {
+    if let Some((id, start, end, arc)) = first_track {
         let after = app
             .project
             .board
             .tracks
             .iter()
             .find(|t| t.id == id)
-            .map(|t| t.points.clone());
-        assert_eq!(after, Some(points), "the pan moves no track");
+            .map(|t| (t.start, t.end, t.arc));
+        assert_eq!(after, Some((start, end, arc)), "the pan moves no track");
     }
 
     let before = app.pcb.center;
