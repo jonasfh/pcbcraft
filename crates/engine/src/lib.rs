@@ -12377,6 +12377,7 @@ fn run_command(
         || layout::handles(command)
         || command == "sim.dc"
         || command == "sim.tran"
+        || command == "bring_up.preview"
         || probe::handles_read(command)
         || publication::handles(command)
         || firmware_plugin_handles(command)
