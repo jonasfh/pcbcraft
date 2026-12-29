@@ -44,6 +44,7 @@ mod editing;
 mod export;
 
 mod export_packages;
+mod manufacture_findings;
 
 mod a_newcomer_types_a_rise_time_in_nanoseconds;
 mod bipolar_cards;
@@ -140,6 +141,7 @@ mod track_round_corners;
 mod tree_rows;
 mod type_scale_audit;
 mod ui_kit_rows;
+mod ui_kit_tabs;
 mod via_backdrill;
 mod via_covering;
 mod vias;

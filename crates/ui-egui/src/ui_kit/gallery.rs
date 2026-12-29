@@ -8,6 +8,7 @@
 //! # Dependencies
 //! - crates/ui-egui/src/theme.rs
 //! - crates/ui-egui/examples/ui_kit_gallery.rs
+//! - crates/ui-egui/src/e2e/ui_kit_tabs.rs (gallery proofs)
 //!
 //! # Do not
 //! - Add a component here that the kit does not export.
