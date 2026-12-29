@@ -551,11 +551,12 @@ fn plan_depth(
                 let world = flip(*p);
                 let rel = sub(world, basis.eye);
                 let z = dot(rel, basis.fwd);
-                (z > NEAR).then(|| {
-                    let x = dot(rel, basis.right);
-                    let y = dot(rel, basis.up);
-                    (cx + x / z * focal, cy - y / z * focal, 1.0 / z, world)
-                })
+                if z <= NEAR {
+                    return None;
+                }
+                let x = dot(rel, basis.right);
+                let y = dot(rel, basis.up);
+                Some((cx + x / z * focal, cy - y / z * focal, 1.0 / z, world))
             })
             .collect();
         for tri in indices.as_chunks::<3>().0.iter() {
@@ -1175,37 +1176,66 @@ mod mark_tests {
         Ok(())
     }
 
-    #[test]
-    fn the_far_face_of_the_board_slab_is_not_planned() -> Result<(), String> {
-        let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
-        // Looking up at the underside.
-        let basis = View3d {
-            pitch: -1.45,
-            dist: 80.0,
-            ..View3d::default()
-        }
-        .basis();
-        let view = DepthView {
+    fn board_slab_normal_z(
+        mesh: &BoardMesh,
+        basis: &Basis,
+        view: DepthView,
+    ) -> Result<Vec<f32>, String> {
+        let scene = prepare(
+            mesh, basis, view.sw, view.sh, view.focal, view.cx, view.cy, view.ss,
+        );
+        let table = plan_depth(&scene, mesh, basis, view, |_| {});
+        Ok(table
+            .iter()
+            .filter(|(part, _)| mesh.parts[*part as usize].kind == PartKind::Board)
+            .map(|(_, normal)| normal[2])
+            .collect())
+    }
+
+    fn slab_test_view() -> DepthView {
+        DepthView {
             sw: 128,
             sh: 128,
             focal: 64.0 / FOV_TAN,
             cx: 64.0,
             cy: 64.0,
             ss: 1,
-        };
-        let scene = prepare(
-            &mesh, &basis, view.sw, view.sh, view.focal, view.cx, view.cy, view.ss,
-        );
-        let table = plan_depth(&scene, &mesh, &basis, view, |_| {});
-        let slab: Vec<f32> = table
-            .iter()
-            .filter(|(part, _)| mesh.parts[*part as usize].kind == PartKind::Board)
-            .map(|(_, normal)| normal[2])
-            .collect();
+        }
+    }
+
+    #[test]
+    fn the_far_face_of_the_board_slab_is_not_planned() -> Result<(), String> {
+        let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
+        // Looking up at the underside: same path as [`render`], which plans then rasterises.
+        let basis = View3d {
+            pitch: -1.45,
+            dist: 80.0,
+            ..View3d::default()
+        }
+        .basis();
+        let slab = board_slab_normal_z(&mesh, &basis, slab_test_view())?;
         assert!(slab.iter().any(|z| *z < -0.9), "the underside is drawn");
         assert!(
             !slab.iter().any(|z| *z > 0.9),
             "the top of a closed slab cannot be seen from below"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_near_face_of_the_board_slab_is_planned_from_above() -> Result<(), String> {
+        let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
+        let basis = View3d {
+            pitch: 1.45,
+            dist: 80.0,
+            ..View3d::default()
+        }
+        .basis();
+        let slab = board_slab_normal_z(&mesh, &basis, slab_test_view())?;
+        assert!(slab.iter().any(|z| *z > 0.9), "the top is drawn from above");
+        assert!(
+            !slab.iter().any(|z| *z < -0.9),
+            "the underside of a closed slab cannot be seen from above"
         );
         Ok(())
     }
