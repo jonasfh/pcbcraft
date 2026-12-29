@@ -236,23 +236,23 @@ fn a_newcomer_is_told_when_the_browser_refuses_to_save_recovery_for_a_small_desi
 
 #[test]
 fn a_newcomer_is_told_when_recovery_is_off_because_the_design_is_too_large() -> Result<(), String> {
-    let mut project = pcbcraft_doc::Project::default();
-    project.files.push(pcbcraft_doc::EmbeddedFile {
-        name: "pad".into(),
-        data: "x".repeat(super::super::pcbcraft_io_limit() + 1),
-        encoding: String::new(),
-    });
-    let mut session = pcbcraft_engine::Session::default();
-    session
-        .replace(project)
-        .map_err(|e| format!("the oversized design opens: {e}"))?;
-    let mut app = App::create(
-        pcbcraft_mcp::shared(session),
-        Preferences::default(),
-        None,
-        None,
-    );
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     app.browser = true;
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let chunk = "x".repeat(256 * 1024);
+    {
+        let mut session = shared.lock().map_err(|e| e.to_string())?;
+        for index in 0..32 {
+            session.project.files.push(pcbcraft_doc::EmbeddedFile {
+                name: format!("f{index:02}"),
+                data: chunk.clone(),
+                encoding: String::new(),
+            });
+        }
+        session.revision += 1;
+    }
     app.refresh();
     let mut storage = MemoryStorage::default();
     eframe::App::save(&mut app, &mut storage);
