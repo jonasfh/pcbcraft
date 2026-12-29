@@ -833,7 +833,10 @@ impl App {
             return;
         }
         let t = theme::tokens(ui.ctx());
-        let items = self.toolbar_items();
+        let mut items = self.toolbar_items();
+        if self.shell_rtl {
+            items.reverse();
+        }
         let pcb = self.tab == Tab::Pcb;
         // Width the right-hand options take; the tools get the rest.
         let keepout_on = pcb && matches!(self.tool, Tool::Keepout);
@@ -1005,7 +1008,7 @@ impl App {
     /// The right-hand options: Keepout toggles while that tool is active, Corners
     /// and Width while Route is active.
     fn toolbar_options(&mut self, ui: &mut egui::Ui, t: &Tokens) {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.with_layout(shell_layout::end_aligned_layout(self.shell_rtl), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             ui.add_space(16.0);
             if matches!(self.tool, Tool::Route(_)) {

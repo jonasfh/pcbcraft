@@ -4276,6 +4276,9 @@ impl ObjectGroup {
 }
 /// An assembly variant of the design: a named alternate build in which a
 /// chosen set of components is marked do not populate.
+///
+/// # Rules
+/// - `omitted_parts` keys must appear in `dnp` and pass `OmittedPartRecord::valid`.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Variant {
     /// Variant name, unique within the project.
@@ -4286,6 +4289,9 @@ pub struct Variant {
     /// Ids of components this variant leaves unpopulated.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dnp: Vec<Id>,
+    /// Why each unpopulated part is left off and what to try instead.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub omitted_parts: BTreeMap<Id, pcbcraft_library::OmittedPartRecord>,
     /// Components this variant populates with a different package, ordered by
     /// component id. A variant bill of materials skips unpopulated parts and
     /// prints these swaps in place of the footprints the design places.
@@ -4298,6 +4304,11 @@ impl Variant {
             && self.name.len() <= 64
             && self.note.as_ref().is_none_or(|n| n.len() <= 256)
             && self.dnp.len() <= 2048
+            && self.omitted_parts.len() <= 2048
+            && self
+                .omitted_parts
+                .iter()
+                .all(|(id, rec)| self.dnp.contains(id) && rec.valid())
             && self.footprints.len() <= 512
             && self.footprints.iter().all(|o| {
                 !o.footprint.trim().is_empty() && o.footprint.len() <= 128 && o.component != 0
