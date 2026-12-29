@@ -85,3 +85,76 @@ fn same_net_pieces_touching_no_finding() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn same_net_arc_track_does_not_warn_against_itself() -> Result<(), String> {
+    let mut p = Project::default();
+    p.nets.push(Net {
+        id: 1,
+        name: "SIG".into(),
+        ..Default::default()
+    });
+    p.board.rules = Some(FabRules {
+        min_space: Some(0.15),
+        ..FabRules::default()
+    });
+    let start = Point::new(3.0, 0.0);
+    let end = Point::new(0.0, 3.0);
+    let mid = Point::new(
+        3.0 * std::f64::consts::FRAC_1_SQRT_2,
+        3.0 * std::f64::consts::FRAC_1_SQRT_2,
+    );
+    p.board.tracks.push(Track {
+        id: 20,
+        net: 1,
+        start,
+        end,
+        width: 0.15,
+        layer: Layer::Front,
+        arc: Some(mid),
+        preserved: pcbcraft_doc::PreservedSource::default(),
+    });
+    assert!(
+        same_net(&drc(&p)).is_empty(),
+        "arc chord samples must not report same_net_gap against themselves"
+    );
+    Ok(())
+}
+
+#[test]
+fn same_net_gap_skipped_when_middle_segment_fills_the_space() -> Result<(), String> {
+    let mut p = Project::default();
+    p.nets.push(Net {
+        id: 1,
+        name: "SIG".into(),
+        ..Default::default()
+    });
+    p.board.rules = Some(FabRules {
+        min_space: Some(0.15),
+        ..FabRules::default()
+    });
+    let track = |id: u64, start: Point, end: Point| Track {
+        id,
+        net: 1,
+        start,
+        end,
+        width: 0.2,
+        layer: Layer::Front,
+        arc: None,
+        preserved: pcbcraft_doc::PreservedSource::default(),
+    };
+    p.board
+        .tracks
+        .push(track(30, Point::new(0.0, 0.0), Point::new(10.0, 0.0)));
+    p.board
+        .tracks
+        .push(track(31, Point::new(10.0, 0.0), Point::new(10.3, 0.0)));
+    p.board
+        .tracks
+        .push(track(32, Point::new(10.3, 0.0), Point::new(20.0, 0.0)));
+    assert!(
+        same_net(&drc(&p)).is_empty(),
+        "collinear middle copper between end segments must not count as a gap"
+    );
+    Ok(())
+}
