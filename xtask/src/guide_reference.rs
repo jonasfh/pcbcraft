@@ -189,7 +189,8 @@ fn tools(entries: &[(String, String)]) -> String {
 
 /// Generated end of the shortcuts page: every `shortcut.*` key once, gestures included.
 fn shortcuts(entries: &[(String, String)]) -> String {
-    let mut out = String::from("## Shortcut and gesture names\n\n| Text | Catalog key |\n| --- | --- |\n");
+    let mut out =
+        String::from("## Shortcut and gesture names\n\n| Text | Catalog key |\n| --- | --- |\n");
     for (k, v) in entries.iter().filter(|(k, _)| k.starts_with("shortcut.")) {
         out.push_str(&format!("| {} | `{k}` |\n", cell(v)));
     }

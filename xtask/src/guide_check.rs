@@ -595,11 +595,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .join("\n"));
     }
     let catalog_keys: BTreeSet<String> = pairs.iter().map(|(k, _)| k.clone()).collect();
-    let reference = crate::guide_reference::generate(
-        &pairs,
-        &crate::guide_reference::load_commands(),
-        &|p| std::fs::read_to_string(root.join(p)).ok(),
-    );
+    let reference =
+        crate::guide_reference::generate(&pairs, &crate::guide_reference::load_commands(), &|p| {
+            std::fs::read_to_string(root.join(p)).ok()
+        });
     if args.iter().any(|a| a == "--write-reference") {
         for (path, text) in &reference {
             let path_buf = root.join(path);
