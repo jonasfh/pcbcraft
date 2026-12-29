@@ -6835,6 +6835,7 @@ impl App {
                         }
                     });
                 } else {
+                    self.class_decoupling_limit(ui, &class);
                     self.class_fab_fields(ui, &class);
                     ui.label(
                         egui::RichText::new(t!(
