@@ -91,7 +91,7 @@ pub(crate) fn name_combo(response: &Response, name: &str) {
 /// - Does nothing while no screen reader is attached.
 ///
 /// # Dependencies
-/// - `crates/text/strings/en.json` holds the English accessible names passed through the `t!` macro.
+/// - `crates/text/strings/en.json` holds the English screen reader names passed through the `t!` macro.
 /// - `crates/ui-egui/src/e2e/shell.rs` gate counts controls left without a name.
 ///
 /// # Do not
