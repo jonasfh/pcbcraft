@@ -587,6 +587,7 @@ mod drop_skip_tests {
     use super::*;
     use std::sync::Arc;
 
+    #[derive(Debug)]
     struct DummyPdf;
 
     impl egui::DroppedFile for DummyPdf {
@@ -598,6 +599,7 @@ mod drop_skip_tests {
         }
     }
 
+    #[derive(Debug)]
     struct DummyDesign;
 
     impl egui::DroppedFile for DummyDesign {

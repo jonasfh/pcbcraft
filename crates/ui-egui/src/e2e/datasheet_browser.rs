@@ -235,6 +235,7 @@ fn centre_of_ink(output: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {
 
 struct SharedMemHost(Rc<RefCell<MemHost>>);
 
+/// Contract: crates/mcp/src/project_host.rs
 impl ProjectHost for SharedMemHost {
     fn takes_bytes(&self) -> bool {
         true
