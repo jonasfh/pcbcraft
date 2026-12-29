@@ -558,7 +558,7 @@ pub fn run_place_global(
     Err(not_built("slice-1121-d"))
 }
 
-/// The command body of `layout.polish` (slice 1122-e).
+/// The command body of `layout.place_polish` (slice 1122-e).
 ///
 /// Why: the polish command builds the model, anneals it, checks the final
 /// state once with the real rule set (`route::errors`, courtyard pairs) and
