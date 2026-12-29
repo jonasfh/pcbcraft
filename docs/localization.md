@@ -29,6 +29,6 @@ count above the file fails, and a count below it fails until the file is lowered
 ## Reported only
 
 Plural rules beyond one and other, and number, unit and date formatting per locale have no check.
-Right-to-left layout is also unchecked. Each has an open issue.
+Right-to-left shell layout (docks, menus and inspector rows, not the canvases) is covered by pseudo RTL stories in `crates/ui-egui/src/e2e/layout.rs`. Plural rules, locale number formatting and bidirectional text reordering are still unchecked.
 
 Run it locally with `cargo xtask i18n`.

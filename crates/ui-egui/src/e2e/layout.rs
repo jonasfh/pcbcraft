@@ -1393,3 +1393,266 @@ fn a_newcomer_nudges_a_part_after_clicking_the_board_with_two_arrows() -> Result
     );
     Ok(())
 }
+
+fn aside_center_x(ctx: &egui::Context, id: &str) -> Result<f32, String> {
+    let rect = egui::containers::panel::PanelState::load(ctx, egui::Id::new(id))
+        .ok_or_else(|| format!("panel {id} never appeared"))?
+        .outer_rect;
+    Ok(rect.center().x)
+}
+
+fn menubar_marker_x(output: &egui::FullOutput, markers: &[&str]) -> Result<Vec<f32>, String> {
+    let mut found: Vec<(String, f32)> = Vec::new();
+    for shape in &output.shapes {
+        if let egui::Shape::Text(text) = &shape.shape {
+            let word = text.galley.text();
+            if markers.iter().any(|m| word.contains(m)) {
+                found.push((word.to_string(), text.pos.x));
+            }
+        }
+    }
+    found.sort_by(|a, b| a.1.total_cmp(&b.1));
+    found.dedup_by(|a, b| (a.1 - b.1).abs() < 2.0 && a.0 == b.0);
+    let xs: Vec<f32> = markers
+        .iter()
+        .filter_map(|want| {
+            found
+                .iter()
+                .find(|(word, _)| word.contains(want))
+                .map(|(_, x)| *x)
+        })
+        .collect();
+    if xs.len() < 2 {
+        return Err(format!(
+            "expected menubar markers {markers:?}, saw {found:?}"
+        ));
+    }
+    Ok(xs)
+}
+
+fn workbench_tab_x(
+    output: &egui::FullOutput,
+    labels: &[&str],
+) -> Result<Vec<(String, f32)>, String> {
+    let mut seen = Vec::new();
+    for shape in &output.shapes {
+        if let egui::Shape::Text(text) = &shape.shape {
+            let word = text.galley.text().to_string();
+            if labels.contains(&word.as_str()) {
+                seen.push((word, text.pos.x));
+            }
+        }
+    }
+    seen.sort_by(|a, b| a.1.total_cmp(&b.1));
+    if seen.len() < labels.len() {
+        return Err(format!("wanted tab labels {labels:?}, saw {seen:?}"));
+    }
+    Ok(seen)
+}
+
+#[test]
+fn a_newcomer_picks_the_pseudo_right_to_left_language_and_the_docks_flip() -> Result<(), String> {
+    use pcbcraft_text::FIXTURE_RTL_TAG;
+
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Library);
+    let ctx = egui::Context::default();
+    for _ in 0..4 {
+        frame_at(
+            &ctx,
+            &mut app,
+            Vec2::new(1280.0, 900.0),
+            vec![],
+            egui::Modifiers::NONE,
+        );
+    }
+    let ltr_library = aside_center_x(&ctx, "left-aside-library")?;
+    let ltr_inspector = aside_center_x(&ctx, "inspector")?;
+    assert!(
+        ltr_library < ltr_inspector,
+        "in English the library dock sits left of the inspector: {ltr_library} vs {ltr_inspector}"
+    );
+    let ltr_tabs = workbench_tab_x(
+        &frame_at(
+            &ctx,
+            &mut app,
+            Vec2::new(1280.0, 900.0),
+            vec![],
+            egui::Modifiers::NONE,
+        ),
+        &[
+            "Files",
+            "Schematic",
+            "Layout",
+            "Analyze",
+            "Manufacture",
+            "Library",
+        ],
+    )?;
+    let ltr_file = ltr_tabs
+        .iter()
+        .find(|(w, _)| w == "Files")
+        .map(|(_, x)| *x)
+        .ok_or("Files tab missing")?;
+    let ltr_library_tab = ltr_tabs
+        .iter()
+        .find(|(w, _)| w == "Library")
+        .map(|(_, x)| *x)
+        .ok_or("Library tab missing")?;
+    assert!(
+        ltr_file < ltr_library_tab,
+        "in English the Files tab is left of Library: {ltr_tabs:?}"
+    );
+    let ltr_menu = menubar_marker_x(
+        &frame_at(
+            &ctx,
+            &mut app,
+            Vec2::new(1280.0, 900.0),
+            vec![],
+            egui::Modifiers::NONE,
+        ),
+        &["File", "Help"],
+    )?;
+    assert!(
+        ltr_menu[0] < ltr_menu[1],
+        "in English File sits left of Help on the menu bar: {ltr_menu:?}"
+    );
+
+    app.set_language(&ctx, FIXTURE_RTL_TAG);
+    for _ in 0..4 {
+        frame_at(
+            &ctx,
+            &mut app,
+            Vec2::new(1280.0, 900.0),
+            vec![],
+            egui::Modifiers::NONE,
+        );
+    }
+    let rtl_library = aside_center_x(&ctx, "left-aside-library")?;
+    let rtl_inspector = aside_center_x(&ctx, "inspector")?;
+    assert!(
+        rtl_library > rtl_inspector,
+        "in pseudo RTL the library dock sits right of the inspector: {rtl_library} vs {rtl_inspector}"
+    );
+    let rtl_tabs = workbench_tab_x(
+        &frame_at(
+            &ctx,
+            &mut app,
+            Vec2::new(1280.0, 900.0),
+            vec![],
+            egui::Modifiers::NONE,
+        ),
+        &[
+            "Files",
+            "Schematic",
+            "Layout",
+            "Analyze",
+            "Manufacture",
+            "Library",
+        ],
+    )?;
+    let rtl_file = rtl_tabs
+        .iter()
+        .find(|(w, _)| w == "Files")
+        .map(|(_, x)| *x)
+        .ok_or("Files tab missing after RTL")?;
+    let rtl_library_tab = rtl_tabs
+        .iter()
+        .find(|(w, _)| w == "Library")
+        .map(|(_, x)| *x)
+        .ok_or("Library tab missing after RTL")?;
+    assert!(
+        rtl_file > rtl_library_tab,
+        "in pseudo RTL the Files tab is right of Library: {rtl_tabs:?}"
+    );
+    let rtl_menu = menubar_marker_x(
+        &frame_at(
+            &ctx,
+            &mut app,
+            Vec2::new(1280.0, 900.0),
+            vec![],
+            egui::Modifiers::NONE,
+        ),
+        &["eliF", "pleH"],
+    )?;
+    assert!(
+        rtl_menu[0] > rtl_menu[1],
+        "in pseudo RTL the File menu sits right of Help: {rtl_menu:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_board_and_schematic_canvases_keep_their_orientation_in_rtl() -> Result<(), String> {
+    use pcbcraft_text::FIXTURE_RTL_TAG;
+
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let ctx = egui::Context::default();
+    let size = Vec2::new(1280.0, 900.0);
+
+    let rel = |app: &App, world: pcbcraft_geom::Point| -> Result<(f32, f32), String> {
+        let rect = app.canvas_rect;
+        let spot = app.pcb.screen(world, rect);
+        Ok((spot.x - rect.left(), spot.y - rect.top()))
+    };
+
+    app.change_tab(Tab::Pcb);
+    for _ in 0..4 {
+        frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
+    }
+    let board_world = app
+        .project
+        .footprint(10)
+        .map(|f| f.position)
+        .ok_or("sample board should include footprint 10")?;
+    let board_ltr = rel(&app, board_world)?;
+
+    app.change_tab(Tab::Schematic);
+    for _ in 0..4 {
+        frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
+    }
+    let sch_comp = app
+        .sheet_view()
+        .components
+        .first()
+        .ok_or("sample schematic should include a part")?;
+    let sch_world = sch_comp.position;
+    let sch_ltr = {
+        let rect = app.canvas_rect;
+        let spot = app.schematic.screen(sch_world, rect);
+        (spot.x - rect.left(), spot.y - rect.top())
+    };
+
+    app.set_language(&ctx, FIXTURE_RTL_TAG);
+
+    app.change_tab(Tab::Pcb);
+    for _ in 0..4 {
+        frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
+    }
+    let board_rtl = rel(&app, board_world)?;
+    assert!(
+        (board_rtl.0 - board_ltr.0).abs() < 1.0 && (board_rtl.1 - board_ltr.1).abs() < 1.0,
+        "board point keeps the same place inside the canvas: LTR {board_ltr:?} RTL {board_rtl:?}"
+    );
+
+    app.change_tab(Tab::Schematic);
+    for _ in 0..4 {
+        frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
+    }
+    let sch_rtl = {
+        let rect = app.canvas_rect;
+        let spot = app.schematic.screen(sch_world, rect);
+        (spot.x - rect.left(), spot.y - rect.top())
+    };
+    assert!(
+        (sch_rtl.0 - sch_ltr.0).abs() < 1.0 && (sch_rtl.1 - sch_ltr.1).abs() < 1.0,
+        "schematic point keeps the same place inside the canvas: LTR {sch_ltr:?} RTL {sch_rtl:?}"
+    );
+    Ok(())
+}

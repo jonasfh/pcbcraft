@@ -131,6 +131,7 @@ mod sheet_rows;
 mod sheet_shape_tool;
 mod sheet_table_tool;
 mod sheet_text_tool;
+mod shell_layout;
 #[cfg(feature = "shots")]
 mod shots;
 mod showcase;
@@ -1478,6 +1479,8 @@ pub struct App {
     preferences: Preferences,
     /// Text for the language chosen in Settings.
     catalog: std::sync::Arc<pcbcraft_text::Catalog>,
+    /// Set each frame from `catalog.direction` for dock and menu mirroring.
+    shell_rtl: bool,
     /// Embedded in-app tour definitions (#769).
     #[allow(dead_code)]
     tours: tour::data::Doc,
@@ -2470,6 +2473,7 @@ impl App {
             catalog: std::sync::Arc::new(pcbcraft_text::Catalog::for_language(
                 &preferences.language,
             )),
+            shell_rtl: false,
             tours: tour::data::embedded_for_shell(),
             preferences,
             recent_designs: pcbcraft_engine::recents::load_recent_paths(&config),
@@ -4265,30 +4269,46 @@ impl App {
             .exact_size(Self::APP_BAR_HEIGHT)
             .frame(Self::dock_frame(ui.style()))
             .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    let label = crate::fonts::strong(t!("app.name")).color(self.ink());
-
-                    let button = match brand::image(ui.ctx(), 20.0) {
-                        Some(mark) => egui::Button::image_and_text(mark, label),
-                        None => egui::Button::new(label),
-                    };
-                    let brand = ui.add(button.frame(false).min_size(Vec2::splat(Self::MIN_TARGET)));
-                    a11y::name_control(&brand, "PCBCraft start screen", None);
-                    if brand.on_hover_text(t!("app.brand.tip")).clicked() {
-                        self.home_open = true;
-                    }
-                    if self.library.editor.mode == 0 {
-                        ui.separator();
-                        self.file_menu(ui);
-                        self.edit_menu(ui);
-                        self.view_menu(ui);
-                        self.help_menu(ui);
-                    }
-                    // Inside the menu row: the bar is one row high, so anything below it is clipped.
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        self.cloud_title_bar(ui);
-                    });
-                });
+                let rtl = self.shell_rtl;
+                let end_layout = shell_layout::end_aligned_layout(rtl);
+                ui.with_layout(
+                    if rtl {
+                        egui::Layout::right_to_left(egui::Align::Center)
+                    } else {
+                        egui::Layout::left_to_right(egui::Align::Center)
+                    },
+                    |ui| {
+                        ui.with_layout(end_layout, |ui| {
+                            self.cloud_title_bar(ui);
+                        });
+                        if self.library.editor.mode == 0 {
+                            if rtl {
+                                self.help_menu(ui);
+                                self.view_menu(ui);
+                                self.edit_menu(ui);
+                                self.file_menu(ui);
+                                ui.separator();
+                            } else {
+                                ui.separator();
+                                self.file_menu(ui);
+                                self.edit_menu(ui);
+                                self.view_menu(ui);
+                                self.help_menu(ui);
+                            }
+                        }
+                        let label = crate::fonts::strong(t!("app.name")).color(self.ink());
+                        let button = match brand::image(ui.ctx(), 20.0) {
+                            Some(mark) => egui::Button::image_and_text(mark, label),
+                            None => egui::Button::new(label),
+                        };
+                        let brand =
+                            ui.add(button.frame(false).min_size(Vec2::splat(Self::MIN_TARGET)));
+                        a11y::name_control(&brand, "PCBCraft start screen", None);
+                        if brand.on_hover_text(t!("app.brand.tip")).clicked() {
+                            self.home_open = true;
+                        }
+                    },
+                );
             });
     }
     /// The tab row: Files, Schematic, Layout, Analyze, Manufacture and Library, left-aligned
@@ -4332,10 +4352,20 @@ impl App {
             })
             .unwrap_or(usize::MAX);
         let was = current;
-        let items: Vec<ui_kit::tab_bar::TabItem<'_>> = labels
+        let mut items: Vec<ui_kit::tab_bar::TabItem<'_>> = labels
             .iter()
             .map(|(_, label, tip)| ui_kit::tab_bar::TabItem::new(label, tip))
             .collect();
+        let mut tab_anchors: Vec<&str> = TAB_ANCHORS.to_vec();
+        if self.shell_rtl {
+            items.reverse();
+            tab_anchors.reverse();
+        }
+        let bar_index = if current == usize::MAX {
+            usize::MAX
+        } else {
+            shell_layout::mirror_tab_index(self.shell_rtl, items.len(), current)
+        };
         egui::Panel::top("tab-nav")
             .exact_size(theme::BAR_HEIGHT)
             .frame(
@@ -4345,17 +4375,17 @@ impl App {
             )
             .show(ui, |ui| {
                 // Another page (Rules, Settings) leaves `current` past the end: no tab is active.
-                let mut index = current;
+                let mut index = bar_index;
                 let response = ui_kit::tab_bar::tab_bar(
                     ui,
                     "workbench-tabs",
                     &mut index,
                     &items,
                     ui_kit::tab_bar::TabSize::Nav,
-                    Some(&TAB_ANCHORS),
+                    Some(&tab_anchors),
                 );
-                if response.changed() {
-                    current = index;
+                if response.changed() && index != usize::MAX {
+                    current = shell_layout::mirror_tab_index(self.shell_rtl, items.len(), index);
                 }
             });
         if current != was
@@ -5248,7 +5278,7 @@ impl App {
             "left-aside"
         };
         let widths = aside::aside_widths(ui.ctx().content_rect().width(), self.tab == Tab::Library);
-        egui::Panel::left(id)
+        shell_layout::side_panel(self.shell_rtl, id, shell_layout::AsideSide::Start)
             .default_size(widths.left_default)
             .size_range(widths.left_min..=widths.left_max)
             .frame(egui::Frame::NONE.fill(ui.style().visuals.panel_fill))
@@ -5273,7 +5303,7 @@ impl App {
             self.region().left_tab = tabs[0].id.to_owned();
         }
         let labels: Vec<(String, String)> = tabs.iter().map(|t| ((t.label)(), (t.tip)())).collect();
-        let items: Vec<ui_kit::tab_bar::TabItem<'_>> = labels
+        let mut items: Vec<ui_kit::tab_bar::TabItem<'_>> = labels
             .iter()
             .zip(tabs)
             .map(|((label, tip), tab)| {
@@ -5282,15 +5312,22 @@ impl App {
                 item
             })
             .collect();
-        let mut current = tabs
+        if self.shell_rtl {
+            items.reverse();
+        }
+        let logical = tabs
             .iter()
             .position(|t| t.id == self.region().left_tab)
             .unwrap_or(0);
+        let mut current = shell_layout::mirror_tab_index(self.shell_rtl, items.len(), logical);
         let ws = self.workspace().id();
-        let region_ids: Vec<String> = tabs
+        let mut region_ids: Vec<String> = tabs
             .iter()
             .map(|t| tour::anchor::region_tab_id(ws, t.id))
             .collect();
+        if self.shell_rtl {
+            region_ids.reverse();
+        }
         let region_refs: Vec<&str> = region_ids.iter().map(String::as_str).collect();
         let tokens = theme::tokens(ui.ctx());
         let response = egui::Frame::NONE
@@ -5312,10 +5349,11 @@ impl App {
             rule,
             egui::Stroke::new(theme::BORDER, tokens.line),
         );
-        if response.changed()
-            && let Some(tab) = tabs.get(current)
-        {
-            self.region().left_tab = tab.id.to_owned();
+        if response.changed() {
+            let picked = shell_layout::mirror_tab_index(self.shell_rtl, items.len(), current);
+            if let Some(tab) = tabs.get(picked) {
+                self.region().left_tab = tab.id.to_owned();
+            }
         }
         if self.region().left_tab == "library" {
             self.tour_panel_hints(ui);
@@ -7944,17 +7982,18 @@ impl App {
         }
         let tokens = theme::tokens(ui.ctx());
         let (default, range) = Self::right_aside_sizes(ui);
-        let panel = egui::Panel::right("inspector")
-            .default_size(default)
-            .size_range(range)
-            .frame(
-                egui::Frame::NONE
-                    .fill(tokens.panel)
-                    .stroke(egui::Stroke::new(theme::BORDER, tokens.line)),
-            )
-            .show(ui, |ui| {
-                self.inspector_body(ui, 0.0);
-            });
+        let panel =
+            shell_layout::side_panel(self.shell_rtl, "inspector", shell_layout::AsideSide::End)
+                .default_size(default)
+                .size_range(range)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(tokens.panel)
+                        .stroke(egui::Stroke::new(theme::BORDER, tokens.line)),
+                )
+                .show(ui, |ui| {
+                    self.inspector_body(ui, 0.0);
+                });
         if let Some(ws) = workspace::workspace_for(self.tab) {
             let id = format!("{}.inspector", ws.id());
             tour::anchor::anchor(ui, &id, &panel.response);
@@ -7976,7 +8015,11 @@ impl App {
             if assistant::shown(self) {
                 items.push(ui_kit::tab_bar::TabItem::new(&assist, &assist_tip));
             }
-            let mut index = usize::from(self.preferences.aside_lower_tab);
+            if self.shell_rtl {
+                items.reverse();
+            }
+            let logical = usize::from(self.preferences.aside_lower_tab);
+            let mut index = shell_layout::mirror_tab_index(self.shell_rtl, items.len(), logical);
             let response = ui_kit::tab_bar::tab_bar(
                 ui,
                 "right-aside-tabs",
@@ -7986,7 +8029,8 @@ impl App {
                 None,
             );
             if response.changed() {
-                self.preferences.aside_lower_tab = index as _;
+                self.preferences.aside_lower_tab =
+                    shell_layout::mirror_tab_index(self.shell_rtl, items.len(), index) as _;
             }
         }
         if self.preferences.aside_lower_tab == 1 && assistant::shown(self) {
@@ -8413,7 +8457,7 @@ impl App {
                             false,
                         );
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.with_layout(shell_layout::end_aligned_layout(self.shell_rtl), |ui| {
                         let zoom_text = t!("board.footer.zoom_pct", zoom_pct = zoom_pct);
                         let zoom_level = t!("board.footer.zoom_level");
                         status_item_named(
@@ -8709,7 +8753,7 @@ impl App {
                                 ));
                             });
                             ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
+                                shell_layout::end_aligned_layout(self.shell_rtl),
                                 |ui| {
                                     if ui
                                         .button(t!("library.library.place_in_schematic"))
@@ -9154,6 +9198,7 @@ impl App {
         let ctx = ui.ctx().clone();
         self.repaint = Some(ctx.clone());
         pcbcraft_text::activate(&self.catalog);
+        self.shell_rtl = shell_layout::shell_reads_rtl(&self.catalog);
         #[cfg(any(test, feature = "shots"))]
         self.icon_rects.clear();
         self.refresh();
