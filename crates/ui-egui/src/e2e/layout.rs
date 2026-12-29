@@ -262,11 +262,10 @@ const REFLOW_SIZE: Vec2 = Vec2::new(320.0, 640.0);
 const WIDE_REFLOW_SIZE: Vec2 = Vec2::new(1600.0, 640.0);
 const SHORT_REFLOW_SIZE: Vec2 = Vec2::new(320.0, 256.0);
 
-/// Wheel lanes over the stacked detail pane, not the capped format list.
+/// Wheel lanes over the stacked dialog body scroll, not the window chrome.
 fn short_stacked_export_wheel_lanes(screen_height: f32) -> [(f32, f32); 3] {
     let body = (screen_height - 100.0).max(96.0);
-    let list = (body * 0.4).clamp(72.0, 120.0);
-    let y = (list + body * 0.55).min(screen_height - 20.0);
+    let y = (screen_height - body * 0.5).clamp(72.0, screen_height - 24.0);
     [(160.0, y), (160.0, y + 20.0), (160.0, y + 40.0)]
 }
 

@@ -586,13 +586,10 @@ impl App {
                 } else {
                     (screen.x - 300.0).clamp(240.0, 520.0)
                 };
-                // Side by side, each column scrolls by itself. Stacked, the list and detail
-                // scroll as siblings so the wheel is not trapped inside one of them.
+                // Side by side, each column scrolls by itself. Stacked, one body scroll area
+                // wraps the list and detail so the wheel is not trapped in a short pane.
                 let column_height = (!narrow).then_some(tallest);
                 let body_height = (screen.y - 100.0).max(96.0);
-                let stacked_list_height = narrow.then(|| (body_height * 0.4).clamp(72.0, 120.0));
-                let stacked_detail_height =
-                    stacked_list_height.map(|list| (body_height - list - 16.0).max(72.0));
                 note_probe(ui.ctx(), |p| {
                     p.stacked = narrow;
                     p.detail_width = detail_width;
@@ -604,11 +601,7 @@ impl App {
                         column_scroll(
                             ui,
                             "file-dialog-formats",
-                            if narrow {
-                                stacked_list_height
-                            } else {
-                                column_height
-                            },
+                            if narrow { None } else { column_height },
                             |ui| {
                                 format_list(ui, &mut d, &project, muted);
                             },
@@ -626,11 +619,7 @@ impl App {
                         column_scroll(
                             ui,
                             "file-dialog-options",
-                            if narrow {
-                                stacked_detail_height
-                            } else {
-                                column_height
-                            },
+                            if narrow { None } else { column_height },
                             |ui| match spec(&d.format) {
                                 None => {
                                     if !d.package_pick.is_empty() {
@@ -753,7 +742,13 @@ impl App {
                     });
                 };
                 let row = if narrow {
-                    ui.vertical(columns).response.rect
+                    egui::ScrollArea::vertical()
+                        .id_salt("file-dialog-stacked-body")
+                        .max_height(body_height)
+                        .show(ui, |ui| {
+                            ui.vertical(columns);
+                        })
+                        .inner
                 } else {
                     ui.horizontal_top(columns).response.rect
                 };
