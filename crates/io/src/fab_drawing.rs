@@ -144,7 +144,7 @@ impl OutlinePanel {
 
     fn design_w(&self, p: &Project) -> f64 {
         let edge = board_edge(p);
-        let (min_x, max_x, min_y, max_y) = edge.iter().fold(
+        let (min_x, max_x, _min_y, _max_y) = edge.iter().fold(
             (
                 f64::INFINITY,
                 f64::NEG_INFINITY,
@@ -165,7 +165,7 @@ impl OutlinePanel {
 
     fn design_h(&self, p: &Project) -> f64 {
         let edge = board_edge(p);
-        let (min_x, max_x, min_y, max_y) = edge.iter().fold(
+        let (_min_x, _max_x, min_y, max_y) = edge.iter().fold(
             (
                 f64::INFINITY,
                 f64::NEG_INFINITY,

@@ -279,7 +279,7 @@ pub fn drill_tools(p: &Project) -> Result<Vec<DrillTool>, String> {
 }
 
 fn cam_drill_hits(p: &Project) -> Result<Vec<DrillHit>, String> {
-    crate::fab_export::collect_drill_hits(p)?
+    Ok(crate::fab_export::collect_drill_hits(p)?
         .into_iter()
         .map(|hit| DrillHit {
             x: hit.x,
@@ -290,7 +290,7 @@ fn cam_drill_hits(p: &Project) -> Result<Vec<DrillHit>, String> {
             slot_uy: hit.uy,
             plated: hit.plated,
         })
-        .collect()
+        .collect())
 }
 
 fn effective_drill_diameter(hit: &DrillHit, profile: &CamProfile) -> f64 {
