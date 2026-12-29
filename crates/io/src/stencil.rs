@@ -550,8 +550,8 @@ mod stencil_tests {
     }
 
     fn smd_footprint(
-        footprint_id: u32,
-        component_id: u32,
+        footprint_id: u64,
+        component_id: u64,
         position: Point,
         side: Option<Layer>,
     ) -> Footprint {
@@ -587,7 +587,7 @@ mod stencil_tests {
         }
     }
 
-    fn smd_component(id: u32, reference: &str) -> pcbcraft_doc::Component {
+    fn smd_component(id: u64, reference: &str) -> pcbcraft_doc::Component {
         pcbcraft_doc::Component {
             id,
             reference: reference.into(),
