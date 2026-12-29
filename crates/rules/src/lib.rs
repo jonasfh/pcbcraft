@@ -354,12 +354,25 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
                 };
                 if plated {
                     for layer in project.copper_layers() {
-                        if !pcbcraft_doc::fill::pad_exports_on_layer(project, f, pad, layer) {
-                            continue;
+                        if pcbcraft_doc::fill::pad_exports_on_layer(project, f, pad, layer) {
+                            let mut copy = item.clone();
+                            copy.layer = layer;
+                            result.push(copy);
+                        } else if let Some(h) = &hole {
+                            // The land is omitted on this layer but the plated barrel
+                            // still spans it; keep drill-sized copper for clearance and
+                            // hole-to-copper checks without a full land.
+                            if h.radius > 0.0 {
+                                let mut barrel = item.clone();
+                                barrel.layer = layer;
+                                barrel.radius = h.radius;
+                                barrel.contact_radius = h.radius;
+                                barrel.conservative = false;
+                                barrel.outline = None;
+                                barrel.outline_error = 0.0;
+                                result.push(barrel);
+                            }
                         }
-                        let mut copy = item.clone();
-                        copy.layer = layer;
-                        result.push(copy);
                     }
                 } else {
                     result.push(item);
@@ -6597,6 +6610,11 @@ mod tests {
             name: "N1".into(),
             ..Default::default()
         });
+        p.nets.push(pcbcraft_doc::Net {
+            id: 2,
+            name: "N2".into(),
+            ..Default::default()
+        });
         p
     }
 
@@ -6710,17 +6728,97 @@ mod tests {
         p.validate()?;
         let items = copper(&p);
         let inner = Layer::from_index(2).map_err(|e| e.to_string())?;
+        let inner_pad = items
+            .iter()
+            .find(|c| c.id == fp_id && c.pad && c.layer == inner)
+            .ok_or("inner barrel copper missing")?;
         assert!(
-            !items
-                .iter()
-                .any(|c| c.id == fp_id && c.pad && c.layer == inner),
-            "rule copper should skip an unconnected inner through-hole pad"
+            (inner_pad.radius - 0.4).abs() < 1e-6,
+            "inner rule copper should be drill-sized, not the full land"
+        );
+        let top = items
+            .iter()
+            .find(|c| c.id == fp_id && c.pad && c.layer == Layer::Front)
+            .ok_or("top pad copper missing")?;
+        assert!(
+            top.radius > inner_pad.radius,
+            "the top end layer should still carry the full land"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_foreign_net_track_through_a_removed_inner_pad_drill_still_fails_drc() -> Result<(), String>
+    {
+        let mut p = six_layer_project();
+        let pad_geom = thru_hole_pad_geometry();
+        if let Some(mut c) = component_template("resistor", 2, "R1".into(), Point::new(12.0, 10.0))
+        {
+            c.pins.truncate(1);
+            for pin in &mut c.pins {
+                pin.net = Some(1);
+            }
+            c.library_footprint = Some(LibraryFootprint {
+                library: "test".into(),
+                definition: FootprintDefinition {
+                    name: "TH".into(),
+                    pads: vec![pad_geom.clone()],
+                    ..Default::default()
+                },
+            });
+            p.components.push(c);
+        }
+        let fp_id = 12;
+        p.board.footprints.push(Footprint {
+            id: fp_id,
+            component: 2,
+            position: Point::new(12.0, 10.0),
+            rotation: 0.0,
+            locked: None,
+            side: None,
+            pads: vec![Pad {
+                number: "1".into(),
+                offset: Point::default(),
+                diameter: 1.6,
+                net: Some(1),
+                castellated: None,
+                geometry: Some(pad_geom),
+            }],
+            preserved: Default::default(),
+        });
+        let track_id = 40;
+        let inner = Layer::from_index(2).map_err(|e| e.to_string())?;
+        p.board.tracks.push(Track {
+            id: track_id,
+            net: 2,
+            start: Point::new(11.0, 10.0),
+            end: Point::new(13.0, 10.0),
+            width: 0.25,
+            layer: inner,
+            arc: None,
+            preserved: Default::default(),
+        });
+        p.board.rules = Some(FabRules {
+            hole_to_copper_pth: Some(0.6),
+            ..Default::default()
+        });
+        p.validate()?;
+        let findings = drc(&p);
+        assert!(
+            findings.iter().any(|f| {
+                (f.code == "clearance" || f.code == "copper_short")
+                    && f.objects.contains(&fp_id)
+                    && f.objects.contains(&track_id)
+            }),
+            "clearance should see the plated barrel on the inner layer: {findings:?}"
         );
         assert!(
-            items
-                .iter()
-                .any(|c| c.id == fp_id && c.pad && c.layer == Layer::Front),
-            "the top end layer should still carry the pad"
+            findings.iter().any(|f| {
+                f.code == "hole_to_copper_pth"
+                    && f.objects.contains(&fp_id)
+                    && f.objects.contains(&track_id)
+            }),
+            "hole-to-copper should probe the barrel on the inner layer: {findings:?}"
         );
         Ok(())
     }
