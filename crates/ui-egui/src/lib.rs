@@ -929,6 +929,12 @@ fn is_character_shortcut_key(key: egui::Key) -> bool {
             | egui::Key::Plus
             | egui::Key::Equals
             | egui::Key::Backslash
+            | egui::Key::Questionmark
+            | egui::Key::Colon
+            | egui::Key::Pipe
+            | egui::Key::Exclamationmark
+            | egui::Key::OpenCurlyBracket
+            | egui::Key::CloseCurlyBracket
     )
 }
 
@@ -11438,6 +11444,84 @@ mod tests {
             "arrows must not nudge a part while the Layers tree has focus"
         );
         Ok(())
+    }
+
+    #[test]
+    fn every_printable_key_is_covered_by_the_single_key_switch() {
+        const NON_CHARACTER: &[egui::Key] = &[
+            egui::Key::ArrowDown,
+            egui::Key::ArrowLeft,
+            egui::Key::ArrowRight,
+            egui::Key::ArrowUp,
+            egui::Key::Escape,
+            egui::Key::Tab,
+            egui::Key::Backspace,
+            egui::Key::Enter,
+            egui::Key::Insert,
+            egui::Key::Delete,
+            egui::Key::Home,
+            egui::Key::End,
+            egui::Key::PageUp,
+            egui::Key::PageDown,
+            egui::Key::Copy,
+            egui::Key::Cut,
+            egui::Key::Paste,
+            egui::Key::Space,
+            egui::Key::F1,
+            egui::Key::F2,
+            egui::Key::F3,
+            egui::Key::F4,
+            egui::Key::F5,
+            egui::Key::F6,
+            egui::Key::F7,
+            egui::Key::F8,
+            egui::Key::F9,
+            egui::Key::F10,
+            egui::Key::F11,
+            egui::Key::F12,
+            egui::Key::F13,
+            egui::Key::F14,
+            egui::Key::F15,
+            egui::Key::F16,
+            egui::Key::F17,
+            egui::Key::F18,
+            egui::Key::F19,
+            egui::Key::F20,
+            egui::Key::F21,
+            egui::Key::F22,
+            egui::Key::F23,
+            egui::Key::F24,
+            egui::Key::F25,
+            egui::Key::F26,
+            egui::Key::F27,
+            egui::Key::F28,
+            egui::Key::F29,
+            egui::Key::F30,
+            egui::Key::F31,
+            egui::Key::F32,
+            egui::Key::F33,
+            egui::Key::F34,
+            egui::Key::F35,
+            egui::Key::BrowserBack,
+            egui::Key::ShiftLeft,
+            egui::Key::ShiftRight,
+            egui::Key::ControlLeft,
+            egui::Key::ControlRight,
+            egui::Key::AltLeft,
+            egui::Key::AltRight,
+            egui::Key::SuperLeft,
+            egui::Key::SuperRight,
+            egui::Key::IntlBackslash,
+        ];
+        for key in egui::Key::ALL {
+            let covered =
+                is_character_shortcut_key(*key) || NON_CHARACTER.contains(key);
+            assert!(
+                covered,
+                "key {} must be in is_character_shortcut_key or NON_CHARACTER",
+                key.name()
+            );
+        }
     }
 
     #[test]
