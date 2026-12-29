@@ -1,6 +1,11 @@
 //! CI `cargo xtask` subcommands. Replay any workflow job locally.
+//!
+//! CI filters tests with `package(xtask)`; cargo-nextest builds each selected package with
+//! `--lib` and `--bins`. The dispatcher stays in this file; `main.rs` is the binary entry only.
+//!
 //! # Rules
 //! - One subcommand per CI job, added before the job. Print the command and exit non-zero on failure.
+//!
 //! # Dependencies
 //! - .github/workflows/ci.yml
 //! - docs/ci.md
@@ -398,7 +403,34 @@ fn test(without_stories: bool) -> Result<(), String> {
     } else {
         run_env("cargo", &["test", "--workspace", "--locked"], &pinned)?
     }
+    shots_tests()?;
     datasheet_spike()
+}
+
+/// Headless GPU shot harness tests (`pcbcraft-ui-egui` with feature `shots`).
+///
+/// # Rules
+/// - One test thread so `a_render_never_reads_user_state` may probe process `HOME` safely.
+fn shots_tests() -> Result<(), String> {
+    let pinned = [SOURCE_DATE, ("WGPU_BACKEND", "vulkan")];
+    run_env(
+        "cargo",
+        &[
+            "test",
+            "-p",
+            "pcbcraft-ui-egui",
+            "--locked",
+            "--features",
+            "shots",
+            "--",
+            "--test-threads=1",
+            // The module paths, so every harness test runs whatever its name starts with.
+            "shots::tests::",
+            // The user guide against the app (docs/shots/guide.scenes).
+            "shots::docs::",
+        ],
+        &pinned,
+    )
 }
 
 /// The plan `cargo xtask ci-select` made for this CI run. Without one, everything runs.
