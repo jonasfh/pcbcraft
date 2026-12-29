@@ -18,11 +18,10 @@ use pcbcraft_geom::{Point, point_segment};
 
 const SLACK_MM: f64 = 1e-6;
 
-struct HardwareCircle<'a> {
+struct HardwareCircle {
     code: &'static str,
     label: &'static str,
     diameter: f64,
-    hole: &'a Hole,
 }
 
 fn position_tolerance(project: &Project) -> f64 {
@@ -86,19 +85,16 @@ pub fn mounting_hardware_findings(project: &Project) -> Vec<Finding> {
                 code: "mounting_hole_screw_head",
                 label: "screw head",
                 diameter: d,
-                hole,
             }),
             hole.washer_diameter.map(|d| HardwareCircle {
                 code: "mounting_hole_washer",
                 label: "washer",
                 diameter: d,
-                hole,
             }),
             hole.standoff_diameter.map(|d| HardwareCircle {
                 code: "mounting_hole_standoff",
                 label: "standoff",
                 diameter: d,
-                hole,
             }),
         ];
         for circle in circles.into_iter().flatten() {
