@@ -21,7 +21,7 @@ label = "QFN-56 7x7mm"
 pin_count = 57
 body_length_mm = 7.0
 body_width_mm = 7.0
-pinout = "Figure 171 and tables 636 to 639, datasheet pages 587 to 589"
+pinout = "Figure 171 and tables 636 to 642, datasheet pages 587 to 590"
 drawing = "Figure 168 recommended PCB footprint, datasheet page 584"
 
 [package.land]

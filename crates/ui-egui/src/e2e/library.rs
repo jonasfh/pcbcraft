@@ -186,12 +186,50 @@ fn a_newcomer_sees_what_each_part_is_and_hides_a_whole_set() -> Result<(), Strin
         "the part itself is offered under its set: {}",
         app.message
     );
+    let at = app.schematic.center;
+    app.run(
+        "part.place",
+        json!({
+            "target": "schematic",
+            "position": {"x": at.x, "y": at.y + 24.0},
+            "name": "SetR"
+        }),
+    );
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let on_sheet = app
+        .project
+        .components
+        .iter()
+        .filter(|c| {
+            c.library_symbol
+                .as_ref()
+                .is_some_and(|s| s.definition.name == "SetR")
+        })
+        .count();
+    assert_eq!(
+        on_sheet, 1,
+        "placing from the set puts the part on the schematic"
+    );
     authoring::tests::tap(&ctx, &mut app, "Power bits (1 part)")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         !paints_text(&ctx, &mut app, "SetR")?,
-        "unticking the set hides every part inside it: {}",
+        "hiding the set drops its cards from the add list: {}",
         app.message
+    );
+    let still_on_sheet = app
+        .project
+        .components
+        .iter()
+        .filter(|c| {
+            c.library_symbol
+                .as_ref()
+                .is_some_and(|s| s.definition.name == "SetR")
+        })
+        .count();
+    assert_eq!(
+        still_on_sheet, 1,
+        "the placed part stays on the schematic when its set is hidden"
     );
     authoring::tests::tap(&ctx, &mut app, "Power bits (1 part)")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -652,6 +690,51 @@ fn a_newcomer_sees_a_quality_badge_beside_each_project_footprint() -> Result<(),
             "This footprint has mistakes that can make a bad board"
         )?,
         "hovering the badge should paint its explanation"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_the_clockwise_pin_warning_in_the_library() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(
+        shared,
+        Preferences::default(),
+        None,
+        Some("footprint-editor"),
+    );
+    app.refresh();
+    let params = pcbcraft_library::LandPatternParams {
+        name: "MirrorSoic".into(),
+        pitch: 1.27,
+        pin_count: 8,
+        body_length: 4.9,
+        body_width: 3.9,
+        ..Default::default()
+    };
+    let mut def = pcbcraft_library::generate_footprint(
+        "soic",
+        pcbcraft_library::LandPatternDensity::Nominal,
+        &params,
+    )?;
+    for pad in &mut def.pads {
+        pad.position.x = -pad.position.x;
+    }
+    def.name = "MirrorSoic".into();
+    app.run("library.footprint.upsert", json!({"definition": def}));
+    let revision = app.revision;
+    app.refresh_footprint_quality();
+    assert_eq!(
+        app.revision, revision,
+        "checking a footprint must not change the design"
+    );
+    assert!(
+        app.library
+            .quality
+            .findings_for("MirrorSoic")
+            .iter()
+            .any(|f| f.code == "lib_pin_order_clockwise"),
+        "the mirrored SOIC should warn about clockwise pins"
     );
     Ok(())
 }
