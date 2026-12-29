@@ -18,7 +18,7 @@
 //! # Limits
 //! - Neighbour avoidance uses pad courtyards and measured labels, not library silk or board text.
 //! - Pad and neighbour courtyard checks use a fixed-size spatial grid; placed labels are scanned linearly per candidate.
-//! - `sparse_thousand_part_label_layout_stays_within_budget` guards layout time on a thousand sparse parts with pads; run with `cargo xtask bench`.
+//! - `sparse_thousand_part_label_layout_stays_within_budget` guards layout time on a thousand sparse parts with pads.
 //! - Courtyard obstacles use axis-aligned pad bounds; a neighbour that fully encloses this part's courtyard is ignored so labels on parts inside a large outline still paint.
 //! - Rotation and partial overlap with a neighbour courtyard can still hide labels.
 //! - Placed labels block later candidates on every mount side.
@@ -1842,7 +1842,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "timed bench: sparse thousand-part label layout, run with cargo xtask bench, #345"]
     fn sparse_thousand_part_label_layout_stays_within_budget() -> Result<(), String> {
         use std::time::Duration;
         let ctx = test_fonts();
