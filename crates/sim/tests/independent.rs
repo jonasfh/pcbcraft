@@ -150,7 +150,7 @@ fn tolerance_covers_spread(
 }
 
 fn read_deck(case: &str) -> Result<String, String> {
-    let text = std::fs::read_to_string(fixture(case, "deck.cir"))?;
+    let text = std::fs::read_to_string(fixture(case, "deck.cir")).map_err(|e| e.to_string())?;
     if text.to_ascii_lowercase().contains(".control") {
         return Err(format!("{case}: .control is refused"));
     }
@@ -177,7 +177,7 @@ fn fixture(case: &str, file: &str) -> PathBuf {
 
 fn load_golden(case: &str) -> Result<Golden, String> {
     let path = fixture(case, "golden.txt");
-    let text = std::fs::read_to_string(&path)?;
+    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let mut provenance = HashMap::new();
     let mut fields = HashMap::new();
     let mut body = Vec::new();
@@ -394,7 +394,7 @@ fn golden_files_are_complete() -> Result<(), String> {
 fn golden_decks_match() -> Result<(), String> {
     for case in CASES {
         let g = load_golden(case)?;
-        let deck = std::fs::read(fixture(case, "deck.cir"))?;
+        let deck = std::fs::read(fixture(case, "deck.cir")).map_err(|e| e.to_string())?;
         let hash = sha256_hex(&deck);
         if hash != g.deck_hash {
             return Err(format!(
