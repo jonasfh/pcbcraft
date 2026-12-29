@@ -151,7 +151,7 @@ pub fn hardcoded_literals(source: &str) -> usize {
     let code = pcbcraft_text::scan::without_cfg_test_items(source);
     let mut count = 0;
     for call in TEXT_CALLS {
-        let mut rest = code;
+        let mut rest = code.as_str();
         while let Some(at) = rest.find(call) {
             let after = rest[at + call.len()..].trim_start();
             if let Some(body) = after.strip_prefix('"') {
@@ -178,7 +178,7 @@ pub fn hardcoded_literals(source: &str) -> usize {
 pub fn hardcoded_window_titles(source: &str) -> usize {
     let code = pcbcraft_text::scan::without_cfg_test_items(source);
     let mut count = 0;
-    let mut rest = code;
+    let mut rest = code.as_str();
     const PREFIX: &str = "Window::new(";
     while let Some(at) = rest.find(PREFIX) {
         let after = rest[at + PREFIX.len()..].trim_start();
@@ -226,7 +226,7 @@ pub fn concatenations(source: &str) -> usize {
     let code = pcbcraft_text::scan::without_cfg_test_items(source);
     let mut count = 0;
     for (at, _) in code.match_indices("format!(") {
-        if lookups(balanced(code, at + "format!(".len())) >= 2 {
+        if lookups(balanced(&code, at + "format!(".len())) >= 2 {
             count += 1;
         }
     }
