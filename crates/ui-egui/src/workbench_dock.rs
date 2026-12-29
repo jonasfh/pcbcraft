@@ -180,11 +180,11 @@ impl TabViewer for Viewer<'_> {
                 name.clone(),
             )
         });
-        response.ctx().accesskit_node_builder(response.id, |node| {
+        response.ctx.accesskit_node_builder(response.id, |node| {
             node.set_role(egui::accesskit::Role::Tab);
-            node.set_label(&name);
+            node.set_label(name.as_str());
             if selected {
-                node.set_selected(Some(true));
+                node.set_selected(true);
             }
         });
         response.clone().on_hover_text(doc_tip(*tab));
