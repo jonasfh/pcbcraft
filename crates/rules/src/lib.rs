@@ -7787,8 +7787,9 @@ mod pour_tests {
             .ok_or("D1 track missing")?;
         d1.end = Point::new(12.0, 20.0);
         p.validate()?;
-        let skew: Vec<&Finding> = drc(&p)
-            .into_iter()
+        let found = drc(&p);
+        let skew: Vec<&Finding> = found
+            .iter()
             .filter(|f| f.code == "length_group_skew")
             .collect();
         assert_eq!(
@@ -7860,10 +7861,8 @@ mod pour_tests {
         group.same_layer = true;
         p.board.length_groups.push(group);
         p.validate()?;
-        let layers: Vec<&Finding> = drc(&p)
-            .into_iter()
-            .filter(|f| f.code == "layer_change")
-            .collect();
+        let found = drc(&p);
+        let layers: Vec<&Finding> = found.iter().filter(|f| f.code == "layer_change").collect();
         assert_eq!(
             layers.len(),
             1,
