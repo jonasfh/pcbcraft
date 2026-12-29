@@ -1,7 +1,7 @@
 //! User guide checks behind `cargo xtask guide-check`.
 //!
 //! Validates pages under `docs/guide/en/`: catalog directives, shots, prose,
-//! links, the index file, and the reverse coverage ratchet in `doc-ratchet.toml`.
+//! links, the index file, generated reference pages, and the coverage ratchet in `doc-ratchet.toml`.
 //!
 //! # Rules
 //! - Pure checks take text and maps; only `run` reads the tree unless tests pass fixtures.
@@ -12,6 +12,7 @@
 //! - docs/shots/catalog.toml
 //! - crates/text/strings/en.json
 //! - xtask/doc-ratchet.toml
+//! - xtask/src/guide_reference.rs
 //! - xtask/src/main.rs
 //!
 //! # Do not
@@ -455,7 +456,8 @@ pub fn problems(input: &CheckInput<'_>) -> Vec<String> {
             errors.extend(sentence_length_errors(&page.body, &page.rel));
         }
         let shots = shot_directives(&page.body);
-        if shots.is_empty() {
+        let generated = page.body.contains(crate::guide_reference::GENERATED_MARKER);
+        if shots.is_empty() && !generated {
             errors.push(format!("{}: page needs at least one shot:", page.rel));
         }
         if let Some(catalog) = input.shot_ids {
@@ -582,7 +584,20 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .collect::<Vec<_>>()
             .join("\n"));
     }
-    let catalog_keys: BTreeSet<String> = pairs.into_iter().map(|(k, _)| k).collect();
+    let catalog_keys: BTreeSet<String> = pairs.iter().map(|(k, _)| k.clone()).collect();
+    let reference =
+        crate::guide_reference::generate(&pairs, &crate::guide_reference::load_commands());
+    if args.iter().any(|a| a == "--write-reference") {
+        for (path, text) in &reference {
+            let path_buf = root.join(path);
+            if let Some(parent) = path_buf.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("{}: {e}", parent.display()))?;
+            }
+            std::fs::write(&path_buf, text).map_err(|e| format!("{}: {e}", path_buf.display()))?;
+        }
+        println!("wrote {} reference page(s)", reference.len());
+    }
 
     let catalog_file = root.join(SHOT_CATALOG);
     let shot_ids = if catalog_file.is_file() {
@@ -615,7 +630,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
         exists: &exists,
         read_text: &read_text,
     };
-    let errors = problems(&input);
+    let mut errors = problems(&input);
+    errors.extend(crate::guide_reference::check_fresh(&reference, &|p| {
+        if exists(p) {
+            std::fs::read_to_string(root.join(p)).ok()
+        } else {
+            None
+        }
+    }));
     let count = unmentioned_coverage_count(&pages, &catalog_keys);
     if count < coverage_limit && !args.iter().any(|a| a == "--write-ratchet") {
         println!(
