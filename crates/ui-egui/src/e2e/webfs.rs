@@ -125,10 +125,10 @@ fn a_newcomer_sees_the_opening_loading_view_while_a_design_opens_in_the_browser(
     authoring::tests::tap(&ctx, &mut app, "Open…")?;
     let mut status_sequence: Vec<&str> = Vec::new();
     for _ in 0..12 {
-        if let Some(line) = painted_loading_status(&ctx, &mut app)? {
-            if status_sequence.last() != Some(&line) {
-                status_sequence.push(line);
-            }
+        if let Some(line) = painted_loading_status(&ctx, &mut app)?
+            && status_sequence.last() != Some(&line)
+        {
+            status_sequence.push(line);
         }
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         if app.project == sample {
