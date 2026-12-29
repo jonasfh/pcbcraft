@@ -5,6 +5,30 @@
 use pcbcraft_doc::{Board, Project};
 use std::collections::BTreeSet;
 
+macro_rules! design_diff_compared_one {
+    ($field:ident, compared) => {
+        stringify!($field),
+    };
+    ($field:ident, excluded) => {};
+    ($field:ident, nested) => {};
+}
+
+macro_rules! design_diff_excluded_one {
+    ($field:ident, excluded, $reason:literal) => {
+        (stringify!($field), $reason),
+    };
+    ($field:ident, excluded) => {};
+    ($field:ident, compared) => {};
+    ($field:ident, nested) => {};
+}
+
+macro_rules! design_diff_insert_nested {
+    ($set:ident, $field:ident, nested) => {
+        let _ = $set.insert(stringify!($field));
+    };
+    ($set:ident, $field:ident, $other:ident) => {};
+}
+
 macro_rules! design_diff_fields {
     (
         struct $struct:ident
@@ -33,26 +57,15 @@ macro_rules! design_diff_fields {
 
     (@compared const $name:ident, $( $field:ident : $kind:ident ),* $(,)?) => {
         pub(crate) const $name: &[&str] = &[
-            $( design_diff_fields! { @compared_one $field, $kind } )*
+            $( design_diff_compared_one! { $field, $kind } )*
         ];
     };
-    (@compared_one $field:ident, compared) => {
-        stringify!($field),
-    };
-    (@compared_one $field:ident, excluded) => {};
-    (@compared_one $field:ident, nested) => {};
 
     (@excluded const $name:ident, $( $field:ident : $kind:ident $(, $reason:literal)? ),* $(,)?) => {
         pub(crate) const $name: &[(&str, &str)] = &[
-            $( design_diff_fields! { @excluded_one $field, $kind $(, $reason)? } )*
+            $( design_diff_excluded_one! { $field, $kind $(, $reason)? } )*
         ];
     };
-    (@excluded_one $field:ident, excluded, $reason:literal) => {
-        (stringify!($field), $reason),
-    };
-    (@excluded_one $field:ident, excluded) => {};
-    (@excluded_one $field:ident, compared) => {};
-    (@excluded_one $field:ident, nested) => {};
 
     (@all const $name:ident, $($field:ident),* $(,)?) => {
         pub(crate) const $name: &[&str] = &[ $( stringify!($field) ),* ];
@@ -95,7 +108,7 @@ macro_rules! design_diff_fields {
             }
             let nested: BTreeSet<&str> = {
                 let mut set = BTreeSet::new();
-                $( design_diff_fields! { @insert_nested set, $field, $kind } )*
+                $( design_diff_insert_nested! { set, $field, $kind } )*
                 set
             };
             for name in &nested {
@@ -115,10 +128,6 @@ macro_rules! design_diff_fields {
             }
         }
     };
-    (@insert_nested $set:ident, $field:ident, nested) => {
-        let _ = $set.insert(stringify!($field));
-    };
-    (@insert_nested $set:ident, $field:ident, $other:ident) => {};
 }
 
 design_diff_fields! {
