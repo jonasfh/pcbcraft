@@ -16,6 +16,10 @@ The commands the engine accepts. The command line and the assistant server use t
 | `artifact.remove` | Remove a recorded output by id | `id` |
 | `artifact.set` | Replace fields on a recorded output; unknown kinds and settings over 4 KiB are refused | `id`, `job` (optional), `kind` (optional), `layers` (optional), `machine` (optional), `name` (optional), `path` (optional), `settings` (optional) |
 | `artifact.stale` | List output ids whose stored hash no longer matches a fresh generation | `ids` (optional) |
+| `assumption.add` | Record an assumed value or choice on a component field or project-library part with source text and optional document page; replaces any record for the same object and field | `field`, `object`, `page` (optional), `source`, `value` |
+| `assumption.list` | List assumption records with computed verified or unverified state from the live field values |  |
+| `assumption.remove` | Remove one assumption record; refused for the agent actor | `field`, `object` |
+| `assumption.verify` | Mark the current field value as verified by the app person with an optional note; refused for the agent actor | `field`, `note` (optional), `object` |
 | `barcode.place` | Draw a Code 39 barcode of up to 48 characters as bar graphics at a position, with optional height in millimetres, module width in millimetres and layer | `height` (optional), `layer` (optional), `module` (optional), `position`, `text` |
 | `board.bounds` | Report the bounding box in millimetres of the board outline and of placed objects, overall and per copper side, from object anchors, pad and via extents and zone outlines |  |
 | `board.clear_conformal_coat_keepout` | Stop exporting a conformal coating keep-out plot from the board |  |
@@ -476,8 +480,9 @@ The commands the engine accepts. The command line and the assistant server use t
 | `rules.preset_list` | List the built-in fabrication capability presets |  |
 | `rules.profile_add` | Add one interface rule profile to the project library from TOML text | `toml` |
 | `rules.profile_apply` | Apply a built-in profile by id or a profile TOML file from disk; optional dry run returns the plan without changing the design | `dry_run` (optional), `id` (optional), `limits` (optional), `nets_override` (optional), `path` (optional), `text` (optional) |
-| `rules.profile_list` | List built-in interface rule profiles with id, name, category and summary |  |
+| `rules.profile_list` | List built-in, user and project interface rule profiles with origin, metadata and content counts |  |
 | `rules.profile_read` | Read one interface rule profile by built-in id or file path: the nets it catches, its pairs, every value with its source, its bus template name and unsupported fields | `id` (optional), `nets_override` (optional), `path` (optional), `text` (optional) |
+| `rules.profile_remove` | Remove one interface rule profile from the project library by id | `confirm` (optional), `id` |
 | `rules.severity` | Change how one check code reports: error, warning, info, or off to silence it; null or omitting severity restores its default | `code`, `severity` (optional) |
 | `rules.stitch_distance_mm` | Set how close in millimetres a ground stitching via must sit to a layer change on a fast net for the return_path check; the default is 2 | `distance_mm` |
 | `schematic.cleanup` | Tidy the schematic in one undoable step: merge junctions that repeat the same net at the same point, drop vertices where a wire repeats itself or runs straight through, and leave any vertex a junction still depends on exactly where it is |  |
