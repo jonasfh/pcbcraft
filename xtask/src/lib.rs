@@ -430,6 +430,7 @@ fn shots_tests() -> Result<(), String> {
             "shots::tests::",
             // The user guide against the app (docs/shots/guide.scenes).
             "shots::docs::",
+            "shots::swatch_page::",
         ],
         &pinned,
     )
