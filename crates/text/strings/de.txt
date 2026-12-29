@@ -3015,6 +3015,7 @@ library.datasheet_reader.link_out.lead = Dieses Datenblatt kann hier nicht geles
 library.datasheet_reader.link_out.tip = Abrufe über andere Ursprünge sind blockiert. Öffnen Sie den Link, laden Sie das PDF herunter und legen Sie die Datei auf diesen Reader, um sie zuzuordnen.
 library.datasheet_reader.forget_cache = Gespeicherte Kopie löschen
 library.datasheet_reader.forget_cache.tip = Entfernt das für diesen Link gespeicherte PDF, damit Sie die Herstellerseite öffnen oder eine andere Datei zuordnen können.
+library.datasheet_reader.saved_copies_removed = Gespeicherte Datenblatt-Kopien wurden entfernt, um Platz für die Wiederherstellung zu schaffen.
 library.dock.show_source = Quelle und Lizenz zeigen
 library.dock.show_source.tip = Angeben, woher dieses Bauteil stammt und unter welcher Lizenz.
 library.dock.source_line = {name} stammt aus {source}. {licence}

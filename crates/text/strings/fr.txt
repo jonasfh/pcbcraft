@@ -2944,6 +2944,7 @@ library.datasheet_reader.link_out.lead = Cette fiche technique ne peut pas être
 library.datasheet_reader.link_out.tip = Les téléchargements inter-origines sont bloqués. Ouvrez le lien, téléchargez le PDF, puis déposez le fichier sur ce lecteur pour l’attacher.
 library.datasheet_reader.forget_cache = Effacer la copie enregistrée
 library.datasheet_reader.forget_cache.tip = Supprime le PDF conservé pour ce lien afin d’ouvrir le site du fabricant ou d’attacher un autre fichier.
+library.datasheet_reader.saved_copies_removed = Les copies de fiche technique enregistrées ont été retirées pour libérer de la place pour la récupération.
 library.dock.show_source = Afficher la source et la licence
 library.dock.show_source.tip = Indiquer d'où vient cette pièce et sous quelle licence.
 library.dock.source_line = {name} provient de {source}. {licence}
