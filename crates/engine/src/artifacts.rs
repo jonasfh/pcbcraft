@@ -44,6 +44,9 @@ pub fn command_is_read_only(id: &str) -> bool {
             | "sim.tran"
             | "probe.list"
             | "probe.read"
+            | "layout.report"
+            | "layout.rules_for"
+            | "layout.place_suggest"
     )
 }
 
