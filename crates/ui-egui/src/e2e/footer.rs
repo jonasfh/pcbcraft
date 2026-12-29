@@ -174,6 +174,7 @@ fn a_newcomer_sees_plain_words_in_the_footer_of_the_browser_build() -> Result<()
 /// Painted status-strip text and the footer message must not read like debug output.
 fn status_strip_strings(ctx: &egui::Context, app: &mut App) -> Result<Vec<String>, String> {
     let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    // The replay screen is 940 high, so the status strip is the last 40 rows.
     let floor = 900.0_f32;
     let mut lines = BTreeSet::new();
     for shape in &output.shapes {
@@ -212,6 +213,10 @@ fn a_newcomer_sees_no_developer_text_in_the_status_strip() -> Result<(), String>
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         }
         let strings = status_strip_strings(&ctx, &mut app)?;
+        assert!(
+            !strings.is_empty(),
+            "the {tab:?} status strip should paint some text to check"
+        );
         let mut bad = Vec::new();
         for text in strings {
             if let Some(why) = crate::ui_kit::gates::developer_wording(&text) {
@@ -225,19 +230,38 @@ fn a_newcomer_sees_no_developer_text_in_the_status_strip() -> Result<(), String>
             bad.join("; ")
         );
     }
-    for needle in ["Tool:", "rev ", "Keys:"] {
-        assert!(
-            !paints_text(&ctx, &mut app, needle)?,
-            "the status strip should not show {needle}"
-        );
-    }
+    Ok(())
+}
+
+/// The command panel on Layout starts with things to run, not a paragraph of keys.
+///
+/// Why: the paragraph sat at the top of the panel's list, between the help of the typed
+/// command and the first row. With no command typed the first row is what a person sees
+/// there, so finding that row proves the place was looked at.
+#[test]
+fn a_newcomer_opens_the_command_panel_without_a_key_hint_paragraph() -> Result<(), String> {
+    let (mut app, ctx, _path) = app_with_sample(false, "command-panel");
     app.tab = Tab::Pcb;
     app.command_open = true;
+    app.command.clear();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let first_row = match app.tour.command_entries().first() {
+        Some((_, key)) => t!("tour.command.row", label = pcbcraft_text::lookup(key, &[])),
+        None => pcbcraft_engine::commands()
+            .first()
+            .map(|spec| spec.id.to_string())
+            .ok_or("the engine should list commands")?,
+    };
     assert!(
-        !paints_text(&ctx, &mut app, "Shift and arrows move ten steps")?,
-        "the command panel should not show the old keyboard-on-board help paragraph"
+        paints_text(&ctx, &mut app, &first_row)?,
+        "the command panel is open and its list starts with {first_row}"
     );
+    for gone in ["Keyboard on the board", "Shift and arrows move ten steps"] {
+        assert!(
+            !paints_text(&ctx, &mut app, gone)?,
+            "the command panel should not show the key hint text: {gone}"
+        );
+    }
     Ok(())
 }
 
