@@ -247,7 +247,7 @@ fn laser_board_cut_svg_places_an_off_centre_cutout_by_pad_one_in_the_north_west(
     );
     let mut by_area: Vec<(f64, &Vec<Point>)> =
         paths.iter().map(|p| (path_bbox_area(p), p)).collect();
-    by_area.sort_by(|a, b| b.0.total_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    by_area.sort_by(|a, b| b.0.total_cmp(&a.0));
     let outline = by_area[0].1;
     let cutout = by_area[1].1;
     let cut_svg = laser_path_centroid_svg(&svg, cutout)?;
