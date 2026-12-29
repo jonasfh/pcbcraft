@@ -768,10 +768,10 @@ mod tests {
 
     #[test]
     fn each_tvs_package_uses_its_named_land_pattern() -> Result<(), String> {
-        // Millimetres: pad centre half-pitch, pad length, pad width.
-        // SOD-323: JEDEC MO-236AA land table, 2.1 mm pad pitch.
-        // SOD-123: JEDEC DO-219AA land table, 3.2 mm pad pitch.
-        // SMA: JEDEC DO-214AC land table, 4.6 mm pad pitch.
+        // Independent mm literals from JEDEC reflow lands (not from `tvs_land`).
+        // SOD-323 / MO-236AA: 2.1 mm terminal span, 0.8 × 0.7 mm pads.
+        // SOD-123 / DO-219AA: 3.2 mm pad pitch, 1.1 × 0.9 mm pads.
+        // SMA / DO-214AC: 4.6 mm pad pitch, 2.0 × 2.2 mm tab pads.
         const EXPECTED: [(&str, f64, f64, f64); 3] = [
             ("SOD-323", 1.05, 0.8, 0.7),
             ("SOD-123", 1.6, 1.1, 0.9),
