@@ -44,6 +44,7 @@ mod part_records;
 mod part_save;
 mod pin_map;
 pub mod placement;
+mod plugin_import;
 mod plugins;
 mod power_port;
 mod probe;
@@ -2540,7 +2541,7 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "rules.profile_list",
-            "List built-in interface rule profiles with id, name, category and summary",
+            "List built-in, user and project interface rule profiles with origin, metadata and content counts",
             schema(json!({}), &[]),
         ),
         (
@@ -2577,6 +2578,25 @@ pub fn commands() -> Vec<CommandSpec> {
                         }}
                 }),
                 &[],
+            ),
+        ),
+        (
+            "rules.profile_add",
+            "Add one interface rule profile to the project library from TOML text",
+            schema(
+                json!({"toml":{"type":"string","minLength":1,"maxLength":1048576}}),
+                &["toml"],
+            ),
+        ),
+        (
+            "rules.profile_remove",
+            "Remove one interface rule profile from the project library by id",
+            schema(
+                json!({
+                    "id":{"type":"string","minLength":1,"maxLength":64},
+                    "confirm":{"type":"boolean","default":false,"description":"required when the design still uses the profile"}
+                }),
+                &["id"],
             ),
         ),
         (
@@ -3500,6 +3520,14 @@ impl Session {
             self.next_id = next;
         }
         Ok(json!({"revision":self.revision,"results":results}))
+    }
+    /// Applies default-plugin proposed changes as one undo step.
+    pub fn apply_plugin_proposed_changes(
+        &mut self,
+        changes: &[pcbcraft_plugin_sdk::ProposedChange],
+        expected: Option<u64>,
+    ) -> Result<Value, Error> {
+        plugin_import::apply_proposed_changes(self, changes, expected)
     }
     /// The design as `commands` would leave it, with wiring and copper
     /// settled, without committing anything: no revision bump, no undo entry.
@@ -12772,6 +12800,8 @@ fn run_command(
         | "rules.profile_list"
         | "rules.profile_read"
         | "rules.profile_apply"
+        | "rules.profile_add"
+        | "rules.profile_remove"
         | "plugins.list"
         | "plugins.approve"
         | "plugins.export"
@@ -22635,13 +22665,15 @@ fn run_command_part_17(
             }
             Ok(json!({"id": a.id}))
         }
-        // rules.profile_list: lists built-in interface rule profiles.
-        "rules.profile_list" => Ok(profiles::profile_list()),
+        // rules.profile_list: lists built-in, user and project interface rule profiles.
+        "rules.profile_list" => Ok(profiles::profile_list(p, config)),
         "rules.profile_read" => profiles::profile_read(p, config, params).map_err(Error::Invalid),
         // rules.profile_apply: applies one interface rule profile by id or path.
         "rules.profile_apply" => {
             profiles::profile_apply(p, next, config, params).map_err(Error::Invalid)
         }
+        "rules.profile_add" => profiles::profile_add(p, params).map_err(Error::Invalid),
+        "rules.profile_remove" => profiles::profile_remove(p, params).map_err(Error::Invalid),
         "plugins.list" => plugins::plugins_list(params).map_err(Error::Invalid),
         "plugins.approve" => plugins::plugins_approve(params).map_err(Error::Invalid),
         "plugins.export" => plugins::plugins_export(p, params).map_err(Error::Invalid),
