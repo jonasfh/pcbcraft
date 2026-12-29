@@ -367,48 +367,94 @@ mod tests {
             .join("\n")
     }
 
-    /// `.size(` on a `RichText` builder, including when rustfmt splits the chain.
-    fn rich_text_raw_sizes(production: &str) -> usize {
-        let code = without_line_comments(production);
+    /// True when a chain slice carries `.size(` with a numeric argument (not `.size()`).
+    fn chain_has_numeric_size(chain: &str) -> bool {
+        let mut rest = chain;
+        while let Some(at) = rest.find(".size(") {
+            let after = rest[at + ".size(".len()..].trim_start();
+            if after
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_digit() || c == '-' || c == '+')
+            {
+                return true;
+            }
+            rest = &rest[at + 1..];
+        }
+        false
+    }
+
+    /// Scans one builder call from its opening `(` through the end of the statement.
+    fn scan_builder_chain(code: &str, chain_start: usize, open_paren: usize) -> bool {
         let bytes = code.as_bytes();
-        let mut count = 0;
-        let mut i = 0;
-        while let Some(rel) = code[i..].find("RichText::new") {
-            let at = i + rel;
-            let mut j = at + "RichText::new".len();
-            let mut depth = 0i32;
-            let mut in_str = false;
-            let mut str_q = b'"';
-            while j < bytes.len() {
-                let c = bytes[j];
-                if in_str {
-                    if c == b'\\' && j + 1 < bytes.len() {
-                        j += 2;
-                        continue;
-                    }
-                    if c == str_q {
-                        in_str = false;
-                    }
-                    j += 1;
+        let mut j = open_paren + 1;
+        let mut depth = 1i32;
+        let mut in_str = false;
+        let mut str_q = b'"';
+        while j < bytes.len() {
+            let c = bytes[j];
+            if in_str {
+                if c == b'\\' && j + 1 < bytes.len() {
+                    j += 2;
                     continue;
                 }
-                match c {
-                    b'"' | b'\'' => {
-                        in_str = true;
-                        str_q = c;
-                    }
-                    b'(' => depth += 1,
-                    b')' => depth = depth.saturating_sub(1),
-                    b';' if depth == 0 => break,
-                    _ => {}
+                if c == str_q {
+                    in_str = false;
                 }
                 j += 1;
+                continue;
             }
-            let end = j.min(code.len());
-            if code[at..end].contains(".size(") {
-                count += 1;
+            match c {
+                b'"' | b'\'' => {
+                    in_str = true;
+                    str_q = c;
+                }
+                b'(' => depth += 1,
+                b')' => {
+                    depth -= 1;
+                    if depth < 0 {
+                        depth = 0;
+                    }
+                }
+                b';' if depth <= 0 => break,
+                _ => {}
             }
-            i = at + 1;
+            j += 1;
+        }
+        let end = j.min(code.len());
+        chain_has_numeric_size(&code[chain_start..end])
+    }
+
+    /// `.size(N)` on a `RichText` builder, including role helpers and rustfmt splits.
+    fn rich_text_raw_sizes(production: &str) -> usize {
+        let code = without_line_comments(production);
+        let mut count = 0;
+        let starters = [
+            "RichText::new",
+            "fonts::text(",
+            "fonts::caption(",
+            "fonts::section_caption(",
+            "fonts::mono(",
+            "fonts::strong(",
+            "fonts::title(",
+            "fonts::display(",
+        ];
+        for needle in starters {
+            let mut i = 0;
+            while let Some(rel) = code[i..].find(needle) {
+                let at = i + rel;
+                let open_paren = if needle == "RichText::new" {
+                    at + needle.len()
+                } else {
+                    at + needle.len() - 1
+                };
+                if open_paren < code.len() && code.as_bytes()[open_paren] == b'(' {
+                    if scan_builder_chain(&code, at, open_paren) {
+                        count += 1;
+                    }
+                }
+                i = at + 1;
+            }
         }
         count
     }
@@ -525,6 +571,12 @@ mod tests {
         assert_eq!(rich_text_raw_sizes(multi), 1);
         assert_eq!(
             font_size_assignments("let mut font = base;\nfont.size = 16.0;"),
+            1
+        );
+        let after_label = "ui.label(RichText::new(\"x\"));\nlet g = galley.size();";
+        assert_eq!(rich_text_raw_sizes(after_label), 0);
+        assert_eq!(
+            rich_text_raw_sizes("crate::fonts::caption(\"x\").size(10.0)"),
             1
         );
     }
