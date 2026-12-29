@@ -30,6 +30,8 @@ The {{ui:menu.file}} menu starts, opens, saves and closes a design.
 4. Press {{ui:menu.file.compare.show_report}} to list every change.
 5. Press {{ui:menu.file.compare.stop}} to clear the highlights.
 
+<!-- guide-coverage: {{ui:menu.file.compare.run.tip}} {{ui:menu.file.compare.show_report.tip}} {{ui:menu.file.compare.stop.tip}} -->
+
 Added parts show in green and changed parts in amber. Removed items appear only in the text report.
 
 ## Take results out
