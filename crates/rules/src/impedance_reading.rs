@@ -9,7 +9,8 @@
 //! - A differential pair reads its differential impedance.
 //!
 //! # Dependencies
-//! - crates/rules/src/impedance_target.rs, diffpair_impedance.rs
+//! - crates/rules/src/impedance_target.rs
+//! - crates/rules/src/diffpair_impedance.rs
 //! - crates/geom/src/impedance.rs (uncertainty and validity of each model)
 //!
 //! # Do not
