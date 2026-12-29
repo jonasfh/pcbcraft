@@ -430,7 +430,7 @@ pub fn stencil_cut_files(
 ) -> Result<Vec<StencilCutFile>, String> {
     p.validate()?;
     validate_stencil_options(options)?;
-    let mut out = Vec::new();
+    let mut out: Vec<StencilCutFile> = Vec::new();
     for layer in [Layer::Front, Layer::Back] {
         let rings = stencil_cut_rings(p, layer, options)?;
         if rings.is_empty() {
