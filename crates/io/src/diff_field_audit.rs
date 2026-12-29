@@ -660,6 +660,9 @@ pub(crate) fn tweak_compared_board_field(
                 position: Point::new(3.0, 3.0),
                 diameter: 1.0,
                 end: None,
+                screw_head_diameter: None,
+                washer_diameter: None,
+                standoff_diameter: None,
             });
         }
         "datums" => {
