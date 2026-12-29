@@ -870,9 +870,12 @@ fn a_newcomer_sees_how_often_a_part_is_already_on_the_design() -> Result<(), Str
             "value": "1k",
             "description": "A deliberately long project part description so the library card wraps this text to two lines before the used count line",
             "keywords": "",
-            "footprint": "",
+            "footprint": "Resistor_SMD:R_0805_2012Metric",
             "set": "",
             "pins": [{"number": "1", "name": "", "position": {"x": -5.0, "y": 0.0},
+                "angle": 0.0, "length": 2.5, "electrical_type": "passive",
+                "unit": 1, "body_style": 0},
+                {"number": "2", "name": "", "position": {"x": 5.0, "y": 0.0},
                 "angle": 0.0, "length": 2.5, "electrical_type": "passive",
                 "unit": 1, "body_style": 0}],
             "graphics": [],
@@ -897,10 +900,19 @@ fn a_newcomer_sees_how_often_a_part_is_already_on_the_design() -> Result<(), Str
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert_eq!(set_on_design(&app, "UseCount"), 2);
-    settle(&ctx, &mut app);
+    set_library_aside_width(&ctx, 240.0);
+    for _ in 0..5 {
+        frame_at(
+            &ctx,
+            &mut app,
+            egui::vec2(1200.0, 640.0),
+            vec![],
+            egui::Modifiers::NONE,
+        );
+    }
     assert!(
-        paints_text(&ctx, &mut app, "Used 2")?,
-        "the project card counts both placements on the schematic"
+        painted_text_at(&ctx, &mut app, "Used 2")?.is_some(),
+        "the used count is its own text at the narrow library width even when the footprint name is long"
     );
     Ok(())
 }
