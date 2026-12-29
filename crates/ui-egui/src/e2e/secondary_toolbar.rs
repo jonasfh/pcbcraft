@@ -49,10 +49,10 @@ fn toolbar_control_names(ctx: &egui::Context, app: &mut App) -> Result<Vec<Strin
         if center_y < bar.top() || center_y > bar.bottom() {
             continue;
         }
-        if let Some(name) = node.label() {
-            if !name.trim().is_empty() {
-                names.push(name.trim().to_owned());
-            }
+        if let Some(name) = node.label()
+            && !name.trim().is_empty()
+        {
+            names.push(name.trim().to_owned());
         }
     }
     Ok(names)
