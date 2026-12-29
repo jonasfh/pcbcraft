@@ -600,7 +600,8 @@ fn design_with_uncovered_probe_net(shared: &pcbcraft_mcp::SharedSession) -> Resu
     s.project.board.width = 60.0;
     s.project.board.height = 40.0;
     s.project.validate()?;
-    s.revision += 1;
+    let project = s.project.clone();
+    s.replace(project).map_err(|e| e.to_string())?;
     Ok(net_id)
 }
 
