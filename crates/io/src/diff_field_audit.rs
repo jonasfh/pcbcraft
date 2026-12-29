@@ -236,6 +236,7 @@ pub(crate) fn tweak_compared_project_field(
                 name: "V".into(),
                 note: None,
                 dnp: vec![],
+                omitted_parts: Default::default(),
                 footprints: vec![],
             });
         }
