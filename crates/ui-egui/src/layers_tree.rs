@@ -4177,15 +4177,15 @@ fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &
             drop_text_events(ui, "l");
             moved = true;
         }
-    } else if !typing && press(ui, egui::Key::F) {
-        if let Some(ctl) = layer_of(all, current)
-            && ctl.focusable
-        {
-            let on = env.focus == Some(ctl.key.as_str());
-            actions.push(Action::Focus(if on { None } else { Some(ctl.key) }));
-            drop_text_events(ui, "f");
-            moved = true;
-        }
+    } else if !typing
+        && press(ui, egui::Key::F)
+        && let Some(ctl) = layer_of(all, current)
+        && ctl.focusable
+    {
+        let on = env.focus == Some(ctl.key.as_str());
+        actions.push(Action::Focus(if on { None } else { Some(ctl.key) }));
+        drop_text_events(ui, "f");
+        moved = true;
     }
     if moved {
         view.typeahead.clear();

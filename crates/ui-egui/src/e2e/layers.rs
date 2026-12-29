@@ -338,7 +338,7 @@ fn filtering_with_the_filter_field_focused_does_not_pull_focus_into_the_tree() -
         "TextInput Filter layers and objects",
         egui::Modifiers::NONE,
     )?;
-    let hide = if net.name == "VCC" {
+    let hide: String = if net.name == "VCC" {
         "GND".into()
     } else {
         "VCC".into()
