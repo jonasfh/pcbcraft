@@ -746,7 +746,7 @@ pub(crate) fn run_field_audit(base: &Project) {
         )
     });
 
-    for ((&(field, class), tweak)) in project.chain(board) {
+    for (&(field, class), tweak) in project.chain(board) {
         let mut new = base.clone();
         match class {
             FieldClass::Compared => {
