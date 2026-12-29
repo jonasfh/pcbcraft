@@ -5629,6 +5629,7 @@
   "libws.page_tab.parts.tip": "Show the parts you opened: previews, prices, the 3D model and the editors.",
   "libws.sources.page_title": "Library sources",
   "libws.sources.page_caption": "Switch a source off to hide its parts from searches.",
+  "libws.sources.browser_note": "Live distributor keys and linked library folders run in the installed app, not in the browser.",
   "libws.sources.table_title": "Sources",
   "libws.sources.table_caption": "Searches look in every source that is switched on",
   "libws.sources.col.on": "On",
