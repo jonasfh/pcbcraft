@@ -37,13 +37,9 @@ const SUFFIXES: [&str; 8] = [
     ".tip", ".zero", ".one", ".two", ".few", ".many", ".other", ".aria",
 ];
 
-/// Keys English defines that `locale` lacks.
-pub fn missing_keys(english: &[(String, String)], locale: &[(String, String)]) -> Vec<String> {
-    missing_keys_for_tag("en", english, locale)
-}
-
-/// Like [`missing_keys`], but plural suffix keys English defines are optional when
-/// the language does not use that category (Japanese and Chinese use `.other` only).
+/// Keys English defines that `locale` lacks. Pass `tag` for the locale file name.
+/// With `tag == "en"`, every English plural suffix is required; Japanese and Chinese
+/// may omit categories they do not use (they ship `.other` only).
 pub fn missing_keys_for_tag(
     tag: &str,
     english: &[(String, String)],
@@ -421,15 +417,18 @@ mod tests {
     fn a_missing_key_is_found() {
         let en = entries("a = A\nb = B\nc = C");
         let de = entries("a = x\nc = z");
-        assert_eq!(missing_keys(&en, &de), vec!["b".to_owned()]);
+        assert_eq!(missing_keys_for_tag("en", &en, &de), vec!["b".to_owned()]);
     }
 
     #[test]
     fn japanese_may_omit_the_one_plural_form() {
         let en = entries("n.one = one {n}\nn.other = {n} items\nplain = text\n");
         let ja = entries("n.other = {n} 個\nplain = 文\n");
-        assert_eq!(missing_keys_for_tag("ja", &en, &ja), vec![]);
-        assert_eq!(missing_keys(&en, &ja), vec!["n.one".to_owned()]);
+        assert_eq!(missing_keys_for_tag("ja", &en, &ja), Vec::<String>::new());
+        assert_eq!(
+            missing_keys_for_tag("en", &en, &ja),
+            vec!["n.one".to_owned()]
+        );
     }
 
     #[test]

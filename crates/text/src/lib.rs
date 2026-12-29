@@ -1020,10 +1020,10 @@ mod tests {
                 continue;
             }
             assert!(ja_keys.contains(key.as_str()), "ja.txt lacks {key}");
-            let ja_value = ja.iter().find(|(k, _)| k == key).map(|(_, v)| v).unwrap();
+            let ja_value = ja.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
             assert_eq!(
-                placeholders(value),
-                placeholders(ja_value),
+                ja_value.map(placeholders),
+                Some(placeholders(value)),
                 "ja placeholder mismatch on {key}"
             );
         }
