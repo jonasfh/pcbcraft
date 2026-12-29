@@ -14,7 +14,7 @@
 //! - crates/ui-egui/src/arrange.rs
 //!
 use super::*;
-use egui::{Pos2, Sense};
+use egui::{Align2, Color32, Pos2, Sense};
 use pcbcraft_doc::{Component, Id, Layer, PinRef, Project};
 use text_style::{TextRole, font_mm, role_font};
 
@@ -26,7 +26,7 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 /// Gap between a part's drawn box (with its labels) and its selection outline, in points.
-const OUTLINE_MARGIN: f32 = 9.0;
+pub(crate) const OUTLINE_MARGIN: f32 = 9.0;
 
 /// Distance from a part's centre to its reference and value text, in points.
 fn symbol_label_offset(c: &Component, zoom: f32) -> f32 {
@@ -53,20 +53,87 @@ fn symbol_label_offset(c: &Component, zoom: f32) -> f32 {
 /// Screen box of a drawn schematic part and its selection outline.
 ///
 /// Returns `(drawn, outline)`. `drawn` is the symbol body and pins. `outline`
-/// adds reference, value, and margin. `c` is the part at the sheet position.
+/// adds reference, value, pin labels, and margin. `c` is the part at the sheet
+/// position.
 ///
 /// # Rules
 /// - One place computes the outline. Painting and resize drags use the same box.
-pub(crate) fn symbol_outline(c: &Component, camera: Camera, rect: Rect) -> (Rect, Rect) {
+/// - Text bounds match what `symbol` paints, measured with `ctx` fonts.
+pub(crate) fn symbol_outline(
+    c: &Component,
+    camera: Camera,
+    rect: Rect,
+    p: &Project,
+    ctx: &egui::Context,
+) -> (Rect, Rect) {
     let center = camera.screen(c.position, rect);
-    let label_offset = symbol_label_offset(c, camera.zoom);
+    let zoom = camera.zoom;
+    let at = |local: Point| camera.screen(c.position.offset(local.rotate(-c.rotation)), rect);
     let mut drawn = Rect::from_center_size(center, Vec2::ZERO);
-    for p in c.drawing_points() {
-        drawn.extend_with(camera.screen(c.position.offset(p.rotate(-c.rotation)), rect));
+    for point in c.drawing_points() {
+        drawn.extend_with(at(point));
     }
+    const PIN_RADIUS: f32 = 3.5;
+    for pin in &c.pins {
+        let position = at(pin.offset);
+        drawn.extend_with(position + Vec2::splat(PIN_RADIUS));
+        drawn.extend_with(position - Vec2::splat(PIN_RADIUS));
+    }
+    let text_rect = |pos: Pos2, align: Align2, text: &str, role: TextRole| -> Rect {
+        ctx.fonts_mut(|fonts| {
+            let galley =
+                fonts.layout_no_wrap(text.to_owned(), role_font(role, zoom), Color32::PLACEHOLDER);
+            align.anchor_size(pos, galley.size())
+        })
+    };
+    let label_offset = symbol_label_offset(c, zoom);
     let mut bounds = drawn;
-    bounds.extend_with(center - Vec2::new(0.0, label_offset + 22.0));
-    bounds.extend_with(center + Vec2::new(0.0, label_offset + 20.0));
+    bounds = bounds.union(text_rect(
+        center - Vec2::new(0.0, label_offset),
+        Align2::CENTER_BOTTOM,
+        &c.reference,
+        TextRole::Reference,
+    ));
+    bounds = bounds.union(text_rect(
+        center + Vec2::new(0.0, label_offset),
+        Align2::CENTER_TOP,
+        &c.value,
+        TextRole::Value,
+    ));
+    let is_connector = c.library_symbol.is_none() && c.kind == "connector";
+    for pin in &c.pins {
+        let position = at(pin.offset);
+        let toward = center - position;
+        let spot = if toward.x.abs() >= toward.y.abs() {
+            position + Vec2::new(toward.x.signum() * 7.0, -10.0)
+        } else {
+            position + Vec2::new(9.0, toward.y.signum() * 9.0)
+        };
+        bounds = bounds.union(text_rect(
+            spot,
+            Align2::CENTER_CENTER,
+            &pin.number,
+            TextRole::PinNumber,
+        ));
+        if is_connector {
+            let generic = pin.name.len() <= 1 || pin.name.starts_with("Pin");
+            let name = match pin.net {
+                Some(net) if generic => p.net_name(net).to_string(),
+                _ => pin.name.clone(),
+            };
+            let inward = toward.x.signum();
+            bounds = bounds.union(text_rect(
+                at(Point::new(pin.offset.x.signum() * 2.7, 0.0)),
+                if inward > 0.0 {
+                    Align2::LEFT_CENTER
+                } else {
+                    Align2::RIGHT_CENTER
+                },
+                &name,
+                TextRole::PinName,
+            ));
+        }
+    }
     (drawn, bounds.expand(OUTLINE_MARGIN))
 }
 
@@ -1404,8 +1471,8 @@ impl App {
         // A corner handle on a selected symbol resizes its body. This runs
         // before the move press below, so grabbing a corner resizes rather
         // than dragging the whole part somewhere else.
-        self.symbol_resize_drag(&response, cursor, pressed_at, camera, rect);
-        self.symbol_resize_hint(&response, camera, rect);
+        self.symbol_resize_drag(response.ctx(), &response, cursor, pressed_at, camera, rect);
+        self.symbol_resize_hint(response.ctx(), &response, camera, rect);
         if response.drag_started_by(egui::PointerButton::Primary)
             && matches!(self.tool, Tool::Select)
             && !self.route_drag.active()
@@ -2914,9 +2981,9 @@ impl App {
             );
         }
         if selected && !ghost {
-            let outline = symbol_outline(c, camera, rect).1;
+            let (drawn, outline) = symbol_outline(c, camera, rect, &self.project, painter.ctx());
             #[cfg(test)]
-            LAST_OUTLINE.with(|cell| cell.set(Some((outline, symbol_outline(c, camera, rect).0))));
+            LAST_OUTLINE.with(|cell| cell.set(Some((outline, drawn))));
             sheet::paint_selection(painter, outline, &sc);
         }
     }

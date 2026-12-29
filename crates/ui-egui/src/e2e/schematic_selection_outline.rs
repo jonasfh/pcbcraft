@@ -6,6 +6,7 @@
 
 use super::super::*;
 use super::support::*;
+use pcbcraft_doc::{Component, Project};
 
 fn showcase() -> Result<(egui::Context, App), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -63,6 +64,150 @@ fn one_of_each_kind(app: &App) -> Vec<(String, Id, Point)> {
         .collect()
 }
 
+/// Screen labels `view` paints, including connector net names on generic pins.
+fn part_label_strings(view: &Component, project: &Project) -> Vec<String> {
+    let mut labels = vec![view.reference.clone(), view.value.clone()];
+    let is_connector = view.library_symbol.is_none() && view.kind == "connector";
+    for pin in &view.pins {
+        labels.push(pin.number.clone());
+        if is_connector {
+            let generic = pin.name.len() <= 1 || pin.name.starts_with("Pin");
+            let name = match pin.net {
+                Some(net) if generic => project.net_name(net).to_string(),
+                _ => pin.name.clone(),
+            };
+            labels.push(name);
+        }
+    }
+    labels
+}
+
+/// Furthest a body or pin mark sits from the part centre on screen, in points.
+fn part_body_reach(app: &App, view: &Component) -> (egui::Pos2, f32) {
+    let camera = app.schematic;
+    let sheet = app.canvas_rect;
+    let center = camera.screen(view.position, sheet);
+    let at =
+        |local: Point| camera.screen(view.position.offset(local.rotate(-view.rotation)), sheet);
+    let mut reach = 0.0f32;
+    for point in view.drawing_points() {
+        reach = reach.max(center.distance(at(point)));
+    }
+    for pin in &view.pins {
+        reach = reach.max(center.distance(at(pin.offset)));
+    }
+    (center, reach + 12.0)
+}
+
+fn is_resize_handle(rect: egui::Rect) -> bool {
+    (rect.width() - 9.0).abs() < 0.5 && (rect.height() - 9.0).abs() < 0.5
+}
+
+fn shape_bounds(shape: &egui::Shape) -> Option<egui::Rect> {
+    match shape {
+        egui::Shape::Text(text) => Some(text.galley.rect.translate(text.pos.to_vec2())),
+        egui::Shape::Circle(circle) => Some(egui::Rect::from_center_size(
+            circle.center,
+            egui::Vec2::splat(circle.radius * 2.0),
+        )),
+        egui::Shape::Rect(square) => Some(square.rect),
+        egui::Shape::LineSegment { points, .. } => {
+            Some(egui::Rect::from_two_pos(points[0], points[1]))
+        }
+        egui::Shape::Path(path) if !path.points.is_empty() => {
+            let mut bounds = egui::Rect::NOTHING;
+            for point in &path.points {
+                bounds.extend_with(*point);
+            }
+            Some(bounds)
+        }
+        egui::Shape::Vec(shapes) => shapes
+            .iter()
+            .filter_map(shape_bounds)
+            .reduce(|a, b| a.union(b)),
+        _ => None,
+    }
+}
+
+fn shape_within(shape: &egui::Shape, center: egui::Pos2, reach: f32) -> bool {
+    let close = |point: &egui::Pos2| center.distance(*point) <= reach;
+    match shape {
+        egui::Shape::Circle(circle) => close(&circle.center),
+        egui::Shape::Rect(square) => close(&square.rect.center()),
+        egui::Shape::LineSegment { points, .. } => points.iter().all(close),
+        egui::Shape::Path(path) => path.points.iter().all(close),
+        egui::Shape::Vec(shapes) => shapes.iter().all(|s| shape_within(s, center, reach)),
+        _ => false,
+    }
+}
+
+fn walk_shapes(
+    shape: &egui::Shape,
+    center: egui::Pos2,
+    body_reach: f32,
+    labels: &[String],
+    painted: &mut egui::Rect,
+    any: &mut bool,
+) {
+    match shape {
+        egui::Shape::Text(text) => {
+            let body = text.galley.text();
+            if labels.iter().any(|label| label == body) {
+                let rect = text.galley.rect.translate(text.pos.to_vec2());
+                if rect.center().distance(center) <= body_reach + 45.0 {
+                    *painted = painted.union(rect);
+                    *any = true;
+                }
+            }
+        }
+        egui::Shape::Vec(shapes) => shapes
+            .iter()
+            .for_each(|inner| walk_shapes(inner, center, body_reach, labels, painted, any)),
+        _ => {
+            if let Some(bounds) = shape_bounds(shape) {
+                if !is_resize_handle(bounds) && shape_within(shape, center, body_reach) {
+                    *painted = painted.union(bounds);
+                    *any = true;
+                }
+            }
+        }
+    }
+}
+
+/// Screen rectangle that wraps the body, pins and text this part paints.
+fn painted_part_bounds(
+    output: &egui::FullOutput,
+    app: &App,
+    view: &Component,
+) -> Result<egui::Rect, String> {
+    let canvas = app.canvas_rect;
+    let (center, body_reach) = part_body_reach(app, view);
+    let labels = part_label_strings(view, &app.project);
+    let mut painted = egui::Rect::NOTHING;
+    let mut any = false;
+    for clipped in &output.shapes {
+        if !canvas.intersects(clipped.clip_rect) {
+            continue;
+        }
+        walk_shapes(
+            &clipped.shape,
+            center,
+            body_reach,
+            &labels,
+            &mut painted,
+            &mut any,
+        );
+    }
+    if any {
+        Ok(painted)
+    } else {
+        Err(format!(
+            "the {} paints nothing recognisable near its centre",
+            view.reference
+        ))
+    }
+}
+
 #[test]
 fn a_newcomer_selects_schematic_parts_and_outlines_cover_them() -> Result<(), String> {
     let (ctx, mut app) = showcase()?;
@@ -81,18 +226,25 @@ fn a_newcomer_selects_schematic_parts_and_outlines_cover_them() -> Result<(), St
         assert_eq!(app.selected, Some(id), "a click on the {kind} selects it");
         canvas::LAST_OUTLINE.with(|cell| cell.set(None));
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        let (outline, drawn) = canvas::LAST_OUTLINE
+        let (outline, _) = canvas::LAST_OUTLINE
             .with(|cell| cell.get())
             .ok_or_else(|| format!("the selected {kind} paints an outline"))?;
-        // The outline holds the whole drawn part: symbol body and pins.
+        let view = app
+            .sheet_view()
+            .component(id)
+            .ok_or_else(|| format!("the showcase still holds the selected {kind}"))?;
+        let painted = painted_part_bounds(&output, &app, &view)?;
+        let margin = canvas::OUTLINE_MARGIN;
         assert!(
-            outline.contains_rect(drawn),
-            "the {kind} outline {outline:?} misses part of the drawn part {drawn:?}"
+            outline.contains_rect(painted),
+            "the {kind} outline {outline:?} misses part of what was painted {painted:?}"
         );
-        // And it stays close: no more than the small fixed margin beside the part.
         assert!(
-            outline.left() >= drawn.left() - 10.0 && outline.right() <= drawn.right() + 10.0,
-            "the {kind} outline {outline:?} reaches far beside the drawn part {drawn:?}"
+            (outline.left() - painted.left() + margin).abs() < 1.0
+                && (outline.right() - painted.right() - margin).abs() < 1.0
+                && (outline.top() - painted.top() + margin).abs() < 1.0
+                && (outline.bottom() - painted.bottom() - margin).abs() < 1.0,
+            "the {kind} outline {outline:?} is not the painted box {painted:?} plus the {margin} point margin"
         );
         // A resize handle: a 9 pixel square is painted on every outline corner.
         let corners = [
