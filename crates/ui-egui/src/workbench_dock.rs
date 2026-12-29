@@ -192,9 +192,13 @@ impl App {
     /// # Rules
     /// - Closing the document in front brings its neighbour forward.
     /// - The last open document cannot be closed.
+    /// - A right-to-left shell paints the row in reverse; the dock keeps its own order.
     pub(crate) fn show_document_tab_nav(&mut self, ui: &mut Ui) {
         focus_document(&mut self.documents, self.tab);
-        let docs = main_nav_docs(&self.documents);
+        let mut docs = main_nav_docs(&self.documents);
+        if self.shell_rtl {
+            docs.reverse();
+        }
         let labels: Vec<String> = docs.iter().map(|d| doc_title(*d)).collect();
         let tips: Vec<String> = docs.iter().map(|d| doc_tip(*d)).collect();
         let items: Vec<TabItem<'_>> = labels
@@ -239,8 +243,8 @@ impl App {
                     },
                 );
             });
-        if let Some(i) = close_ix {
-            self.close_document(&docs, i);
+        if let Some(doc) = close_ix.and_then(|i| docs.get(i)) {
+            self.close_document(*doc);
         } else if current != was
             && let Some(doc) = docs.get(current)
         {
@@ -248,17 +252,18 @@ impl App {
         }
     }
 
-    /// Closes the document at `i` of `docs`, unless it is the only one open.
-    fn close_document(&mut self, docs: &[Doc], i: usize) {
-        let Some(doc) = docs.get(i) else {
+    /// Closes `doc`, unless it is the only document open.
+    fn close_document(&mut self, doc: Doc) {
+        let docs = main_nav_docs(&self.documents);
+        let Some(i) = docs.iter().position(|d| *d == doc) else {
             return;
         };
         let neighbour = docs.get(i + 1).or_else(|| docs.get(i.checked_sub(1)?));
-        let (Some(neighbour), Some(path)) = (neighbour, self.documents.find_tab(doc)) else {
+        let (Some(neighbour), Some(path)) = (neighbour, self.documents.find_tab(&doc)) else {
             return;
         };
         self.documents.remove_tab(path);
-        if Doc::from(self.tab) == *doc {
+        if Doc::from(self.tab) == doc {
             self.show_document(*neighbour);
         }
     }
