@@ -9,7 +9,8 @@
 //! - Cache keys use stub integrity, STEP sidecar content, and CAD-owned document fields.
 //!
 //! # Dependencies
-//! - crates/io/src/step_read.rs, crates/io/src/model_load.rs
+//! - crates/io/src/step_read.rs
+//! - crates/io/src/model_load.rs
 //!
 //! # Do not
 //! - Do not link the CAD app's crates; exchange is documented data only.

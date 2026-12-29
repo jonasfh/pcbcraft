@@ -151,6 +151,26 @@ impl App {
             hit.target(),
             gesture,
         );
+        match (gesture, action, hit) {
+            // A pour or an area fills space: a drag on it box selects until it
+            // is picked.
+            (Gesture::Drag, ClickAction::MovePart, Hit::Other(id))
+                if self.is_area(*id) && !self.selection().contains(id) =>
+            {
+                return ClickAction::BoxSelect;
+            }
+            // A part that is nothing but one pad has no body to drag it by.
+            (Gesture::Drag, ClickAction::StartRoute, Hit::Pad(id, _))
+                if self.selected == Some(*id)
+                    && self
+                        .project
+                        .footprint(*id)
+                        .is_some_and(|f| f.pads.len() == 1) =>
+            {
+                return ClickAction::MovePart;
+            }
+            _ => {}
+        }
         if gesture != Gesture::Drag || self.selection().len() < 2 {
             return action;
         }
@@ -167,6 +187,12 @@ impl App {
             }
             _ => action,
         }
+    }
+
+    /// True for a copper pour or a rule area.
+    fn is_area(&self, id: Id) -> bool {
+        let board = &self.project.board;
+        board.zones.iter().any(|z| z.id == id) || board.rule_areas.iter().any(|a| a.id == id)
     }
 
     /// Start a part drag from a press on the part body or on one of its pins or pads.
@@ -231,7 +257,7 @@ impl App {
     }
 
     /// What is under `pos`: pins and pads first, then vias, junctions, labels,
-    /// vertices, track ends, segments and finally whole parts.
+    /// vertices, track ends, whole parts, then track segments and other ids.
     ///
     /// # Rules
     /// - Reach is in screen points, so it feels the same at every zoom.
@@ -264,6 +290,11 @@ impl App {
                 if near(t.end.distance(pos), 6.0) {
                     return Hit::TrackEnd(t.id, true);
                 }
+            }
+            if let Some(id) = self.pick_filtered(pos, zoom)
+                && (self.project.component(id).is_some() || self.project.footprint(id).is_some())
+            {
+                return Hit::Part(id);
             }
             if let Some(id) = self.pick_track(pos, zoom) {
                 return Hit::TrackSegment(id);
@@ -311,6 +342,7 @@ impl App {
                 .find(|l| l.id == *id)
                 .map(|l| self.project.net_name(l.net).to_owned())
                 .unwrap_or_default(),
+            Hit::Other(id) | Hit::Port(id) | Hit::Junction(id) => self.item_name(*id),
             _ => String::new(),
         }
     }
@@ -529,7 +561,7 @@ impl App {
 
     /// A press started moving on the Select tool: decide by what is under it.
     pub(crate) fn press_start(&mut self, pos: Point, zoom: f32, held: Held) {
-        let hit = self.hit_at(pos, zoom);
+        let hit = self.prefer_selected(self.hit_at(pos, zoom), pos, zoom);
         let action = self.resolved(&hit, held, Gesture::Drag);
         let extend = tm::active(
             &self.preferences.modifiers,
@@ -588,6 +620,21 @@ impl App {
                     press.origin = at;
                 }
             }
+            (ClickAction::MovePart, Hit::Other(hit_id) | Hit::Port(hit_id)) => {
+                if !self.promote_member(*hit_id) {
+                    if self.pick_filtered(pos, zoom) == Some(*hit_id) {
+                        self.select_at(pos, zoom);
+                    } else {
+                        self.select(Some(*hit_id));
+                    }
+                }
+                if let Some(id) = self.selected {
+                    let original = self.drag_origin(id).unwrap_or(pos);
+                    self.drag_offset = Point::new(original.x - pos.x, original.y - pos.y);
+                    self.drag = Some((id, original));
+                    press.origin = original;
+                }
+            }
             (ClickAction::MovePart, Hit::Pin(pin)) => {
                 self.begin_part_drag(pin.component, pos, zoom);
                 if let Some((_, at)) = self.drag {
@@ -608,7 +655,8 @@ impl App {
                     }
                 }
             }
-            (ClickAction::MovePart, Hit::NetLabel(id)) => {
+            (ClickAction::MovePart, Hit::NetLabel(id) | Hit::Junction(id)) => {
+                self.select(Some(*id));
                 if let Some(at) = self.label_press(*id) {
                     press.origin = at;
                 }
@@ -689,7 +737,7 @@ impl App {
                     self.run("via.move", json!({"id": id, "position": to}));
                 }
             }
-            (ClickAction::MovePart, Hit::NetLabel(id)) => {
+            (ClickAction::MovePart, Hit::NetLabel(id) | Hit::Junction(id)) => {
                 if let Some(p) = pos {
                     let to = Self::label_drop_point(
                         press.origin,
@@ -712,6 +760,12 @@ impl App {
                     && let Some(origin) = self.drag_origin(id)
                 {
                     self.move_selection(at.x - origin.x, at.y - origin.y);
+                } else if self.project.footprint(id).is_none()
+                    && self.project.component(id).is_none()
+                {
+                    if let Some(origin) = self.drag_origin(id) {
+                        self.nudge_item(id, at.x - origin.x, at.y - origin.y);
+                    }
                 } else {
                     let at = self.item_to_page(id, at);
                     let mut params = json!({"id":id,"position":at});
@@ -841,7 +895,7 @@ impl App {
                     v.position = press.origin.offset(d);
                 }
             }
-            (ClickAction::MovePart, Hit::NetLabel(id)) => {
+            (ClickAction::MovePart, Hit::NetLabel(id) | Hit::Junction(id)) => {
                 let to = Self::label_drop_point(press.origin, press.from, press.to, true);
                 let to = self.drop_on_pin(*id, to, self.schematic.zoom);
                 let power = visible
@@ -958,25 +1012,46 @@ impl App {
 
     /// Alt+click selects the next object stacked under the pointer.
     fn pick_under(&mut self, pos: Point, zoom: f32) {
-        let reach = 4.0 / zoom as f64;
-        let stack = self.ids_in_rect(
-            Point::new(pos.x - reach, pos.y - reach),
-            Point::new(pos.x + reach, pos.y + reach),
-        );
-        if stack.is_empty() {
+        let here = self.items_under(pos, zoom);
+        if here.is_empty() {
             return;
         }
         let next = self
             .selected
-            .and_then(|cur| stack.iter().position(|id| *id == cur))
-            .map_or(0, |i| (i + 1) % stack.len());
-        let id = stack[next];
-        self.select(Some(id));
-        self.message = t!(
-            "modifier.pick_under.message",
-            number = next + 1,
-            count = stack.len()
-        );
+            .and_then(|cur| here.iter().position(|id| *id == cur))
+            .map_or(0, |i| (i + 1) % here.len());
+        self.pick_item(here[next], &here);
+        self.note_stack_click(pos);
+    }
+
+    /// A drag that starts on the selected item moves it, even where something
+    /// else lies on top of it.
+    fn prefer_selected(&self, hit: Hit, pos: Point, zoom: f32) -> Hit {
+        let (Hit::Part(top) | Hit::Other(top)) = hit else {
+            return hit;
+        };
+        let Some(id) = self.selected else {
+            return hit;
+        };
+        if id == top || self.selection().len() > 1 || !self.items_under(pos, zoom).contains(&id) {
+            return hit;
+        }
+        if self.project.footprint(id).is_some() || self.project.component(id).is_some() {
+            Hit::Part(id)
+        } else if self.project.board.tracks.iter().any(|t| t.id == id) {
+            Hit::TrackSegment(id)
+        } else if self.project.drawn_wires.iter().any(|w| w.id == id) {
+            let sheet = self.sheet_view();
+            let near = |d: f64, px: f64| d * zoom as f64 <= px;
+            let segment = sheet.drawn_wires.iter().find(|w| w.id == id).and_then(|w| {
+                w.points.windows(2).enumerate().find_map(|(i, pair)| {
+                    near(segment_distance(pos, pair[0], pair[1]), 5.0).then_some(i)
+                })
+            });
+            Hit::WireSegment(id, segment.unwrap_or(0))
+        } else {
+            Hit::Other(id)
+        }
     }
 
     /// Wire tool, Ctrl+click on a node or junction.

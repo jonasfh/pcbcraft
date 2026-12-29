@@ -20,6 +20,7 @@ pub use connector_partnumber::{
     SeriesLimits, SeriesSpec, first_slice_specs, load_embedded_series,
 };
 pub mod cc0_component;
+pub mod common;
 mod connector_parametric;
 mod connector_series_data;
 mod connector_series_generate;
@@ -72,6 +73,7 @@ mod validation;
 pub mod wall_clock;
 pub use component_kind::infer_component_kind;
 pub use drop_in_check::{DropInFinding, DropInPart, DropInPin, DropInReport, drop_in_check};
+pub mod builtin_part;
 pub mod connector_catalog;
 pub mod datasheet;
 pub mod datasheet_annotations;
@@ -98,6 +100,11 @@ pub mod service_api;
 pub mod service_client;
 pub mod starter_models;
 pub mod vendor_fields;
+pub use builtin_part::{
+    BuiltinPartListing, GeneratedBuiltinPart, LandBasis, LandPattern, LandStyle, PackagePin,
+    PackageVariant, PartFile, builtin_ids, catalog_listings, generate_builtin_part,
+    library_listings, listing_for, load_builtin, parse_part_file,
+};
 pub use connector_parametric::{
     ConnectorParametricSpec, PARAMETRIC_MODEL_PATH, body_fits_courtyard, housing_length_mm,
 };
@@ -159,7 +166,7 @@ pub use pin_pad_map::{
     PadRole, PinPadFinding, PinPadMap, PinPadRow, auto_fill, footprint_pad_labels, pad_label,
     validate_pin_pad_map,
 };
-pub use reader::{read_footprint, read_specctra_session, read_symbols};
+pub use reader::{read_footprint, read_session_routes, read_specctra_session, read_symbols};
 use serde::{Deserialize, Serialize};
 pub use sexpr::{Error, Limits, Node, line_number_at_offset, parse, parse_limits};
 pub use sexpr::{parse as parse_sexpr, parse_limits as parse_sexpr_limits};
@@ -577,6 +584,49 @@ pub struct SessionNet {
     /// Pins on the net as (reference designator, pin number) pairs.
     pub pins: Vec<(String, String)>,
 }
+
+/// Routed copper read from a design session file before it is applied to a board.
+///
+/// # Rules
+/// - Coordinates and widths are millimetres in the board plane (y down).
+/// - Wires carry at least two points; vias carry a padstack name and one position.
+///
+/// # Dependencies
+/// - `crates/library/src/reader.rs` parses session routes.
+///
+/// # Do not
+/// - Treat this as a complete session file; only routes are read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionRoutes {
+    /// Straight or multi-segment wires in file order.
+    pub wires: Vec<SessionRouteWire>,
+    /// Placed vias in file order.
+    pub vias: Vec<SessionRouteVia>,
+}
+
+/// One wire from the session `network_out` section.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionRouteWire {
+    /// Net name from the enclosing `net` block or the wire.
+    pub net: String,
+    /// Copper layer name from the path.
+    pub layer: String,
+    /// Stroke width in millimetres.
+    pub width_mm: f64,
+    /// Vertices along the path in millimetres.
+    pub points: Vec<Point>,
+}
+
+/// One via from the session `network_out` section.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionRouteVia {
+    /// Padstack or via type name from the session file.
+    pub name: String,
+    /// Net name from the enclosing `net` block or the via.
+    pub net: String,
+    /// Centre position in millimetres.
+    pub position: Point,
+}
 /// A footprint definition parsed from the interchange format.
 ///
 /// # Rules
@@ -634,7 +684,7 @@ pub struct FootprintDefinition {
 ///
 /// # Dependencies
 /// - crates/engine/src/authoring.rs stores this on a project-library footprint.
-/// - `crates/io` reads it when building meshes and STEP bodies.
+/// - crates/io/src/part_bodies.rs reads it when building meshes beside STEP bodies
 ///
 /// # Do not
 /// - Use this for 2D courtyard or fab outlines; those stay in footprint graphics.
