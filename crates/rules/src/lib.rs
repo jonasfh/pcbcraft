@@ -6691,7 +6691,9 @@ mod tests {
     -> Result<(), String> {
         let mut p = six_layer_project();
         let pad_geom = thru_hole_pad_geometry();
-        if let Some(mut c) = component_template("resistor", 2, "R1".into(), Point::new(12.0, 10.0))
+        let part_id = 10;
+        if let Some(mut c) =
+            component_template("resistor", part_id, "R1".into(), Point::new(12.0, 10.0))
         {
             c.pins.truncate(1);
             for pin in &mut c.pins {
@@ -6710,7 +6712,7 @@ mod tests {
         let fp_id = 12;
         p.board.footprints.push(Footprint {
             id: fp_id,
-            component: 2,
+            component: part_id,
             position: Point::new(12.0, 10.0),
             rotation: 0.0,
             locked: None,
@@ -6752,7 +6754,9 @@ mod tests {
     {
         let mut p = six_layer_project();
         let pad_geom = thru_hole_pad_geometry();
-        if let Some(mut c) = component_template("resistor", 2, "R1".into(), Point::new(12.0, 10.0))
+        let part_id = 10;
+        if let Some(mut c) =
+            component_template("resistor", part_id, "R1".into(), Point::new(12.0, 10.0))
         {
             c.pins.truncate(1);
             for pin in &mut c.pins {
@@ -6771,7 +6775,7 @@ mod tests {
         let fp_id = 12;
         p.board.footprints.push(Footprint {
             id: fp_id,
-            component: 2,
+            component: part_id,
             position: Point::new(12.0, 10.0),
             rotation: 0.0,
             locked: None,
@@ -6788,11 +6792,13 @@ mod tests {
         });
         let track_id = 40;
         let inner = Layer::from_index(2).map_err(|e| e.to_string())?;
+        // Pass beside the barrel on the inner layer: close enough for hole-to-copper,
+        // not through the drill centre (that overlap is clearance-only).
         p.board.tracks.push(Track {
             id: track_id,
             net: 2,
-            start: Point::new(11.0, 10.0),
-            end: Point::new(13.0, 10.0),
+            start: Point::new(11.0, 10.55),
+            end: Point::new(13.0, 10.55),
             width: 0.25,
             layer: inner,
             arc: None,
