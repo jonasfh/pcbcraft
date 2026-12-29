@@ -292,6 +292,27 @@ fn routing_layer_for_tracks(p: &Project, track_ids: &BTreeSet<Id>) -> Layer {
     }
 }
 
+/// Per-net width taken from ripped tracks when every segment on that net agrees.
+fn routing_widths_for_tracks(p: &Project, track_ids: &BTreeSet<Id>) -> BTreeMap<Id, f64> {
+    let mut by_net: BTreeMap<Id, Vec<f64>> = BTreeMap::new();
+    for id in track_ids {
+        let Some(track) = p.board.tracks.iter().find(|t| t.id == *id) else {
+            continue;
+        };
+        by_net.entry(track.net).or_default().push(track.width);
+    }
+    let mut out = BTreeMap::new();
+    for (net, widths) in by_net {
+        let Some(&w) = widths.first() else {
+            continue;
+        };
+        if widths.iter().all(|&x| (x - w).abs() < 1e-9) {
+            out.insert(net, w);
+        }
+    }
+    out
+}
+
 fn remove_copper(
     p: &mut Project,
     tracks: &BTreeSet<Id>,
@@ -321,13 +342,17 @@ fn route_connection(
     mode: Mode,
     protected_tracks: &BTreeSet<Id>,
     protected_vias: &BTreeSet<Id>,
+    net_widths: &BTreeMap<Id, f64>,
 ) -> Result<RoutedConnection, String> {
     let saved_tracks = p.board.tracks.clone();
     let saved_vias = p.board.vias.clone();
     let saved_next = *next;
     let (before_tracks, before_vias) = copper_id_set(p);
 
-    let width = crate::class_width(p, conn.net);
+    let width = net_widths
+        .get(&conn.net)
+        .copied()
+        .unwrap_or_else(|| crate::class_width(p, conn.net));
     let from = layer_anchor(p, conn.from, conn.net, layer).unwrap_or(conn.from);
     let to = layer_anchor(p, conn.to, conn.net, layer).unwrap_or(conn.to);
 
@@ -455,6 +480,7 @@ fn improve_routed(
         Mode::OctilinearShove => Mode::Octilinear,
         m => m,
     };
+    let net_widths = BTreeMap::new();
 
     for _ in 0..max_tries {
         let idx = rng.below(candidates.len());
@@ -501,6 +527,7 @@ fn improve_routed(
                 trial_mode,
                 opts.protected_tracks,
                 opts.protected_vias,
+                &net_widths,
             ) {
                 Ok(updated) => routed[pos] = updated,
                 Err(_) => {
@@ -683,6 +710,7 @@ fn auto_route_body(
     mode: Mode,
     scope_name: &str,
     connections: &[Connection],
+    net_widths: &BTreeMap<Id, f64>,
 ) -> Result<RunOutcome, Error> {
     let before = crate::route::errors(p);
     let (protected_tracks, protected_vias) = if a.keep_existing {
@@ -704,7 +732,16 @@ fn auto_route_body(
 
     for conn in connections {
         attempts += 1;
-        match route_connection(p, next, conn, on, mode, &protected_tracks, &protected_vias) {
+        match route_connection(
+            p,
+            next,
+            conn,
+            on,
+            mode,
+            &protected_tracks,
+            &protected_vias,
+            net_widths,
+        ) {
             Ok(step) => {
                 completed += 1;
                 routed.push(step);
@@ -879,7 +916,17 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
         }));
     }
 
-    let out = auto_route_body(p, next, &a, layer, mode, scope_name, &connections)?;
+    let net_widths = BTreeMap::new();
+    let out = auto_route_body(
+        p,
+        next,
+        &a,
+        layer,
+        mode,
+        scope_name,
+        &connections,
+        &net_widths,
+    )?;
     Ok(run_outcome_json(&out))
 }
 
@@ -920,6 +967,7 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
     let before_cost = net_copper_cost(p, &nets);
     let rip_tracks = connected_tracks_to_rip_up(p, &selected);
     let layer = routing_layer_for_tracks(p, &rip_tracks);
+    let net_widths = routing_widths_for_tracks(p, &rip_tracks);
     let mode = a.mode.unwrap_or(Mode::Octilinear);
     let net_list: Vec<Id> = nets.iter().copied().collect();
 
@@ -946,7 +994,16 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
         max_improvement_attempts: a.max_improvement_attempts,
     };
 
-    let out = match auto_route_body(p, next, &auto, Some(layer), mode, "net", &connections) {
+    let out = match auto_route_body(
+        p,
+        next,
+        &auto,
+        Some(layer),
+        mode,
+        "net",
+        &connections,
+        &net_widths,
+    ) {
         Err(e) => {
             p.board = saved_board;
             *next = saved_next;
@@ -1855,6 +1912,49 @@ mod tests {
         assert!(
             r.is_err(),
             "ripping and re-laying a minimal route should refuse when length does not fall"
+        );
+        assert_eq!(
+            board_tracks_json(&s)?,
+            before,
+            "the board must match the snapshot"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn route_improve_restores_the_board_when_reroute_fails() -> Result<(), Error> {
+        let (mut s, net) = two_resistors_on_one_net()?;
+        s.execute(
+            "route.auto",
+            json!({"scope":"net","nets":[net],"layer":"F.Cu","improve":false}),
+            None,
+        )?;
+        let track = s
+            .project
+            .board
+            .tracks
+            .iter()
+            .find(|t| t.net == net)
+            .map(|t| t.id)
+            .ok_or_else(|| Error::Invalid("expected a track".into()))?;
+        for t in s.project.board.tracks.iter_mut() {
+            if t.net == net {
+                t.layer = Layer::Back;
+            }
+        }
+        let before = board_tracks_json(&s)?;
+        let r = s.execute("route.improve", json!({"tracks":[track]}), None);
+        assert!(
+            r.is_err(),
+            "re-route must fail when pads do not reach the ripped layer"
+        );
+        let msg = match r {
+            Err(e) => e.to_string(),
+            Ok(_) => String::new(),
+        };
+        assert!(
+            msg.contains("re-route failed"),
+            "expected a re-route failure message, got: {msg}"
         );
         assert_eq!(
             board_tracks_json(&s)?,
