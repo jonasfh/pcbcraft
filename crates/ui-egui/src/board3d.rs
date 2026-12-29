@@ -877,12 +877,17 @@ pub(crate) fn viewport(view: &mut View3d, ui: &mut egui::Ui, env: &mut Env<'_>, 
 
 #[cfg(test)]
 pub(crate) fn copper_halo_pixels(view: &View3d, mesh: &BoardMesh, rect: Rect, at: Pos2) -> usize {
-    let side = 400usize;
+    let max_side = 400usize;
+    let rw = rect.width().max(1.0);
+    let rh = rect.height().max(1.0);
+    let scale = max_side as f32 / rw.max(rh);
+    let w = ((rw * scale).round() as usize).clamp(1, max_side);
+    let h = ((rh * scale).round() as usize).clamp(1, max_side);
     let image = raster::render(
         mesh,
         &view.basis(),
-        side,
-        side,
+        w,
+        h,
         &raster::Look {
             gold: false,
             selected: None,
@@ -891,18 +896,18 @@ pub(crate) fn copper_halo_pixels(view: &View3d, mesh: &BoardMesh, rect: Rect, at
             silk: raster::SILK_SRGB,
         },
     );
-    let x0 = ((at.x - rect.min.x) / rect.width() * side as f32)
+    let x0 = ((at.x - rect.min.x) / rw * w as f32)
         .round()
-        .clamp(0.0, side as f32 - 1.0) as usize;
-    let y0 = ((at.y - rect.min.y) / rect.height() * side as f32)
+        .clamp(0.0, w as f32 - 1.0) as usize;
+    let y0 = ((at.y - rect.min.y) / rh * h as f32)
         .round()
-        .clamp(0.0, side as f32 - 1.0) as usize;
+        .clamp(0.0, h as f32 - 1.0) as usize;
     let mut count = 0usize;
     for dy in -14..=14 {
         for dx in -14..=14 {
             let x = x0 as i32 + dx;
             let y = y0 as i32 + dy;
-            if x < 0 || y < 0 || x as usize >= side || y as usize >= side {
+            if x < 0 || y < 0 || x as usize >= w || y as usize >= h {
                 continue;
             }
             let [r, g, b, a] = image[(x as usize, y as usize)].to_srgba_unmultiplied();

@@ -103,21 +103,31 @@ fn parse_path_points(d: &str) -> Result<Vec<Point>, String> {
     Ok(pts)
 }
 
-fn opening_centroid(svg: &str) -> Result<Point, String> {
+fn opening_centroid_near(svg: &str, target: Point) -> Result<Point, String> {
     let chunk = svg
         .split("<g id=\"paste-openings\"")
         .nth(1)
         .and_then(|t| t.split("</g>").next())
         .ok_or("paste openings group missing")?;
-    let d = chunk
-        .split("d=\"")
-        .nth(1)
-        .and_then(|t| t.split('"').next())
-        .ok_or("opening path missing")?;
-    let pts = parse_path_points(d)?;
-    let (sx, sy) = pts.iter().fold((0.0, 0.0), |(x, y), p| (x + p.x, y + p.y));
-    let n = pts.len() as f64;
-    Ok(Point::new(sx / n, sy / n))
+    let mut rest = chunk;
+    let mut best: Option<(f64, Point)> = None;
+    while let Some(start) = rest.find("d=\"") {
+        let d = rest[(start + 3)..]
+            .split('"')
+            .next()
+            .ok_or("opening path data missing")?;
+        let pts = parse_path_points(d)?;
+        let (sx, sy) = pts.iter().fold((0.0, 0.0), |(x, y), p| (x + p.x, y + p.y));
+        let n = pts.len() as f64;
+        let centroid = Point::new(sx / n, sy / n);
+        let dist = centroid.distance(target);
+        if best.is_none_or(|(d, _)| dist < d) {
+            best = Some((dist, centroid));
+        }
+        rest = &rest[(start + 3 + d.len() + 1)..];
+    }
+    best.map(|(_, p)| p)
+        .ok_or_else(|| "no paste opening paths in stencil svg".into())
 }
 
 fn laser_page_height(svg: &str) -> Result<f64, String> {
@@ -161,6 +171,24 @@ fn laser_path_centroid_svg(svg: &str, path: &[Point]) -> Result<Point, String> {
     Ok(Point::new(sx / n, height - sy / n))
 }
 
+fn laser_board_to_svg(height: f64, origin: Point, board: Point) -> Point {
+    Point::new(
+        board.x - origin.x,
+        height - (board.y - origin.y),
+    )
+}
+
+fn laser_page_origin(paths: &[Vec<Point>]) -> Point {
+    let mut min = Point::new(f64::INFINITY, f64::INFINITY);
+    for path in paths {
+        for p in path {
+            min.x = min.x.min(p.x);
+            min.y = min.y.min(p.y);
+        }
+    }
+    min
+}
+
 fn path_bbox_area(path: &[Point]) -> f64 {
     let mut min = Point::new(f64::INFINITY, f64::INFINITY);
     let mut max = Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
@@ -200,7 +228,7 @@ fn stencil_cut_svg_centroid_matches_top_copper_for_pad_one() -> T {
         svg.contains("scale(1,-1)"),
         "stencil cut is drawn y down: {svg}"
     );
-    let open = opening_centroid(&svg)?;
+    let open = opening_centroid_near(&svg, one)?;
     assert!(
         near(open, Point::new(flash_one.0, flash_one.1)),
         "stencil opening at {open:?}, copper flash at {:?}",
@@ -234,26 +262,30 @@ fn laser_board_cut_svg_places_an_off_centre_cutout_by_pad_one_in_the_north_west(
     );
     let paths = laser_cut_paths(&svg)?;
     let height = laser_page_height(&svg)?;
-    let width = svg
-        .split("width=\"")
-        .nth(1)
-        .and_then(|t| t.split("mm\"").next())
-        .ok_or("svg width missing")?
-        .parse::<f64>()
-        .map_err(|_| "svg width is not a number")?;
     assert!(
         paths.len() >= 2,
         "expected outline and cutout paths, got {paths:?}"
     );
+    let origin = laser_page_origin(&paths);
+    let cutout_target = laser_board_to_svg(height, origin, cutout_center);
     let mut by_area: Vec<(f64, &Vec<Point>)> =
         paths.iter().map(|p| (path_bbox_area(p), p)).collect();
     by_area.sort_by(|a, b| b.0.total_cmp(&a.0));
     let outline = by_area[0].1;
-    let cutout = by_area[1].1;
+    let mut cutout = by_area[1].1;
+    let mut best_dist = f64::INFINITY;
+    for (_, path) in &by_area[1..] {
+        let centroid = laser_path_centroid_svg(&svg, path)?;
+        let dist = centroid.distance(cutout_target);
+        if dist < best_dist {
+            best_dist = dist;
+            cutout = path;
+        }
+    }
     let cut_svg = laser_path_centroid_svg(&svg, cutout)?;
     assert!(
-        cut_svg.x < width / 2.0 && cut_svg.y < height / 2.0,
-        "cutout should sit in the north west of the page as opened in svg y down: {cut_svg:?} on {width}x{height}"
+        cut_svg.distance(cutout_target) < 1.5,
+        "cutout should open near pad 1 on the page in svg y down: drawn {cut_svg:?}, expected {cutout_target:?}"
     );
     let outline_svg = laser_path_centroid_svg(&svg, outline)?;
     assert!(
@@ -269,6 +301,5 @@ fn laser_board_cut_svg_places_an_off_centre_cutout_by_pad_one_in_the_north_west(
             && cutout_center.y > s.project.board.height / 2.0,
         "the cutout hugging pad 1 should sit in the north west of the board: {cutout_center:?}"
     );
-    let _ = height;
     Ok(())
 }
