@@ -990,6 +990,7 @@ fn a_newcomer_rotates_and_deletes_pins_and_pads_from_the_canvas() -> Result<(), 
     authoring::tests::tap(&ctx, &mut app, "Select")?;
     authoring::tests::library_world_click(&ctx, &mut app, Point::new(0.0, 0.0))?;
     let angle_before = authoring::tests::draft_symbol(&app)?.pins[0].angle;
+    authoring::tests::library_world_hover(&ctx, &mut app, Point::new(0.0, 0.0))?;
     key(&ctx, &mut app, egui::Key::R);
     let angle_after = authoring::tests::draft_symbol(&app)?.pins[0].angle;
     assert_eq!(
@@ -997,6 +998,7 @@ fn a_newcomer_rotates_and_deletes_pins_and_pads_from_the_canvas() -> Result<(), 
         (angle_before + 90.0).rem_euclid(360.0),
         "R rotates the selected pin ninety degrees"
     );
+    authoring::tests::library_world_hover(&ctx, &mut app, Point::new(0.0, 0.0))?;
     key(&ctx, &mut app, egui::Key::Delete);
     assert!(
         authoring::tests::draft_symbol(&app)?.pins.is_empty(),
@@ -1016,6 +1018,7 @@ fn a_newcomer_rotates_and_deletes_pins_and_pads_from_the_canvas() -> Result<(), 
         })
         .ok_or("pad missing")?;
     authoring::tests::library_world_click(&ctx, &mut app, pad_pos)?;
+    authoring::tests::library_world_hover(&ctx, &mut app, pad_pos)?;
     let rot_before = match app.library.editor.draft.as_ref() {
         Some(Draft::Footprint(f)) => f.pads[0].rotation,
         _ => return Err("footprint draft missing".into()),
@@ -1034,6 +1037,7 @@ fn a_newcomer_rotates_and_deletes_pins_and_pads_from_the_canvas() -> Result<(), 
         Some(Draft::Footprint(f)) => f.pads.len(),
         _ => return Err("footprint draft missing".into()),
     };
+    authoring::tests::library_world_hover(&ctx, &mut app, pad_pos)?;
     key(&ctx, &mut app, egui::Key::Delete);
     let pads_after = match app.library.editor.draft.as_ref() {
         Some(Draft::Footprint(f)) => f.pads.len(),
