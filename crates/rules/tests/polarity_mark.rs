@@ -188,13 +188,36 @@ fn an_unmarked_polarised_capacitor_is_reported() -> T {
         graphics: vec![fab_outline()],
         ..Default::default()
     };
-    let p = fixture_board("capacitor", "C1", def)?;
+    let mut p = fixture_board("capacitor", "C1", def)?;
+    for pin in &mut p.components[0].pins {
+        if pin.number == "1" {
+            pin.name = "+".into();
+        }
+        if pin.number == "2" {
+            pin.name = "-".into();
+        }
+    }
     assert_eq!(
         polarity_codes(&p),
         vec!["polarity_mark_missing"],
         "{:?}",
         polarity_codes(&p)
     );
+    Ok(())
+}
+
+#[test]
+fn an_unmarked_ceramic_capacitor_is_not_reported() -> T {
+    let def = FootprintDefinition {
+        name: "C".into(),
+        description: "Ceramic capacitor".into(),
+        keywords: "capacitor ceramic mlcc".into(),
+        pads: vec![smd_pad("1", -0.8, 0.0), smd_pad("2", 0.8, 0.0)],
+        graphics: vec![fab_outline()],
+        ..Default::default()
+    };
+    let p = fixture_board("capacitor", "C1", def)?;
+    assert!(polarity_codes(&p).is_empty(), "{:?}", polarity_codes(&p));
     Ok(())
 }
 
@@ -207,7 +230,7 @@ fn a_visible_mark_beside_an_outline_segment_on_a_pad_is_not_hidden() -> T {
             let mut g = vec![fab_outline()];
             g.extend(symmetrical_silk_outline());
             g.push(Graphic::Circle {
-                center: Point::new(-1.1, 0.0),
+                center: Point::new(-1.6, 0.0),
                 radius: 0.15,
                 width: 0.12,
                 fill: "none".into(),
@@ -270,6 +293,61 @@ fn a_mark_hidden_under_the_body_is_reported() -> T {
         "{:?}",
         polarity_codes(&p)
     );
+    Ok(())
+}
+
+fn u_shaped_diode_silk_with_cathode_bar() -> Vec<Graphic> {
+    let w = 0.12;
+    [
+        (Point::new(-1.0, 0.6), Point::new(1.0, 0.6)),
+        (Point::new(-1.0, -0.6), Point::new(1.0, -0.6)),
+        (Point::new(-1.0, 0.6), Point::new(-1.0, -0.6)),
+    ]
+    .into_iter()
+    .map(|(start, end)| Graphic::Line {
+        start,
+        end,
+        width: w,
+        layer: SILK.into(),
+    })
+    .collect()
+}
+
+#[test]
+fn a_lone_cathode_bar_counts_as_a_polarity_mark() -> T {
+    let def = FootprintDefinition {
+        name: "D".into(),
+        pads: vec![smd_pad("1", -0.8, 0.0), smd_pad("2", 0.8, 0.0)],
+        graphics: vec![
+            fab_outline(),
+            Graphic::Line {
+                start: Point::new(-1.0, -0.5),
+                end: Point::new(-1.0, 0.5),
+                width: 0.15,
+                layer: SILK.into(),
+            },
+        ],
+        ..Default::default()
+    };
+    let p = fixture_board("diode", "D1", def)?;
+    assert!(polarity_codes(&p).is_empty(), "{:?}", polarity_codes(&p));
+    Ok(())
+}
+
+#[test]
+fn a_u_shaped_diode_silk_with_a_cathode_bar_passes() -> T {
+    let def = FootprintDefinition {
+        name: "D".into(),
+        pads: vec![smd_pad("1", -0.8, 0.0), smd_pad("2", 0.8, 0.0)],
+        graphics: {
+            let mut g = vec![fab_outline()];
+            g.extend(u_shaped_diode_silk_with_cathode_bar());
+            g
+        },
+        ..Default::default()
+    };
+    let p = fixture_board("diode", "D1", def)?;
+    assert!(polarity_codes(&p).is_empty(), "{:?}", polarity_codes(&p));
     Ok(())
 }
 

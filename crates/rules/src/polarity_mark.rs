@@ -6,13 +6,13 @@
 //! - Chamfered pads are visible marks; only silk geometry is checked for cover.
 //! - Silk marks hidden under a pad opening or under the fabrication body report.
 //! - Resistors, inductors, connectors and other non-polarised kinds are skipped.
-//! - Capacitors are checked for a visible positive mark regardless of pin names.
+//! - Capacitors are checked only when `+`/`-` pin names or footprint text shows polarisation.
 //!
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`Component`, `Footprint`, `Pad`, `Project`)
 //! - crates/library/src/lib.rs (`FootprintDefinition`, `Graphic`)
 use super::{Finding, FindingMarkers};
-use pcbcraft_doc::{Footprint, Layer, Project};
+use pcbcraft_doc::{Component, Footprint, Layer, Project};
 use pcbcraft_geom::{Point, point_in_polygon, segment_distance};
 use pcbcraft_library::{FootprintDefinition, Graphic};
 
@@ -40,11 +40,37 @@ fn to_world(f: &Footprint, p: Point) -> Point {
     f.place(local)
 }
 
-fn needs_polarity_mark(kind: &str) -> bool {
-    matches!(
-        kind,
-        "capacitor" | "diode" | "led" | "transistor" | "mosfet"
-    )
+fn pin_names_show_polarity(component: &Component) -> bool {
+    component.pins.iter().any(|pin| {
+        let name = pin.name.trim().to_ascii_lowercase();
+        matches!(name.as_str(), "+" | "-" | "anode" | "cathode")
+    })
+}
+
+fn footprint_text_show_polar_cap(def: &FootprintDefinition) -> bool {
+    let text = format!("{} {}", def.keywords, def.description).to_ascii_lowercase();
+    [
+        "electrolytic",
+        "tantalum",
+        "polarised",
+        "polarized",
+        "polar capacitor",
+        "polar cap",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle))
+}
+
+fn capacitor_is_polarised(component: &Component, def: &FootprintDefinition) -> bool {
+    pin_names_show_polarity(component) || footprint_text_show_polar_cap(def)
+}
+
+fn part_needs_polarity_mark(component: &Component, def: &FootprintDefinition) -> bool {
+    match component.kind.as_str() {
+        "diode" | "led" | "transistor" | "mosfet" => true,
+        "capacitor" => capacitor_is_polarised(component, def),
+        _ => false,
+    }
 }
 
 fn pin1_mark_present(def: &FootprintDefinition) -> bool {
@@ -129,17 +155,55 @@ fn is_vertical_bar(a: Point, b: Point) -> bool {
     dy >= 0.3 && dx < dy * 0.15
 }
 
-fn is_package_outline_vertical_edge(a: Point, b: Point, bbox_min: Point, bbox_max: Point) -> bool {
+fn full_height_vertical_on_bbox_edge(
+    a: Point,
+    b: Point,
+    bbox_min: Point,
+    bbox_max: Point,
+) -> Option<bool> {
     if !is_vertical_bar(a, b) {
-        return false;
+        return None;
     }
     let dy = (b.y - a.y).abs();
     let height = bbox_max.y - bbox_min.y;
     if height < 0.3 || dy < height * 0.85 {
-        return false;
+        return None;
     }
     let x = (a.x + b.x) / 2.0;
-    (x - bbox_min.x).abs() <= 0.08 || (x - bbox_max.x).abs() <= 0.08
+    if (x - bbox_min.x).abs() <= 0.08 {
+        return Some(true);
+    }
+    if (x - bbox_max.x).abs() <= 0.08 {
+        return Some(false);
+    }
+    None
+}
+
+fn opposing_package_outline_vertical(
+    on_left: bool,
+    lines: &[(Point, Point)],
+    bbox_min: Point,
+    bbox_max: Point,
+) -> bool {
+    if bbox_max.x - bbox_min.x < 0.15 {
+        return false;
+    }
+    lines.iter().any(|(a, b)| {
+        full_height_vertical_on_bbox_edge(*a, *b, bbox_min, bbox_max) == Some(!on_left)
+    })
+}
+
+fn is_package_outline_vertical_edge(
+    a: Point,
+    b: Point,
+    lines: &[(Point, Point)],
+    bbox_min: Point,
+    bbox_max: Point,
+) -> bool {
+    let Some(on_left) = full_height_vertical_on_bbox_edge(a, b, bbox_min, bbox_max) else {
+        return false;
+    };
+    opposing_package_outline_vertical(on_left, lines, bbox_min, bbox_max)
 }
 
 fn cathode_bar_segments(def: &FootprintDefinition) -> Vec<(Point, Point)> {
@@ -148,9 +212,11 @@ fn cathode_bar_segments(def: &FootprintDefinition) -> Vec<(Point, Point)> {
         return vec![];
     };
     lines
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|(a, b)| {
-            is_vertical_bar(*a, *b) && !is_package_outline_vertical_edge(*a, *b, bbox_min, bbox_max)
+            is_vertical_bar(*a, *b)
+                && !is_package_outline_vertical_edge(*a, *b, &lines, bbox_min, bbox_max)
         })
         .collect()
 }
@@ -319,10 +385,10 @@ pub(crate) fn polarity_mark_findings(project: &Project) -> Vec<Finding> {
         let Some(library) = component.library_footprint.as_ref() else {
             continue;
         };
-        if !needs_polarity_mark(&component.kind) {
+        let def = &library.definition;
+        if !part_needs_polarity_mark(component, def) {
             continue;
         }
-        let def = &library.definition;
         let reference = component.reference.clone();
         let footprint_id = f.id;
         if !has_polarity_mark(def) {
