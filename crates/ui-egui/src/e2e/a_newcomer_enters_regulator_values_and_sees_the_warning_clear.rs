@@ -33,7 +33,7 @@ fn a_newcomer_enters_regulator_values_and_sees_the_warning_clear() -> Result<(),
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert!(
-        scrolled_to(&ctx, &mut app, "Regulator")?,
+        scrolled_to(&ctx, &mut app, "REGULATOR")?,
         "the Regulator section is visible in Properties"
     );
 
