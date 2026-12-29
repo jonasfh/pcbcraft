@@ -11,6 +11,7 @@
 //! - The drill-shaped copper ring of the hole itself is skipped.
 //!
 //! Dependencies: `crates/rules/src/lib.rs` (`copper`, `point_to_copper`),
+//! `crates/rules/src/courtyard.rs` (`footprint_meets_hardware_circle`),
 //! `crates/doc/src/lib.rs`, `crates/geom/src/lib.rs`.
 use super::{Copper, Finding, FindingMarkers, copper, courtyard, point_to_copper};
 use pcbcraft_doc::{Hole, Id, Project};
