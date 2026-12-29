@@ -278,6 +278,13 @@ impl App {
                 painter.line_segment([pair[0], pair[1]], Stroke::new(stroke_w, color));
             }
         }
+        for region in &layer.regions {
+            let pts: Vec<Pos2> = region
+                .iter()
+                .map(|(x, y)| camera.screen(pcbcraft_geom::Point::new(*x, *y), rect))
+                .collect();
+            painter.add(egui::Shape::closed_line(pts, Stroke::new(stroke_w, color)));
+        }
         for flash in &layer.flashes {
             let center = camera.screen(pcbcraft_geom::Point::new(flash.x_mm, flash.y_mm), rect);
             let r = (0.18 * camera.zoom).clamp(2.0, 14.0);

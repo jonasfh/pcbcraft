@@ -347,6 +347,18 @@ fn a_newcomer_previews_the_copper_before_sending_it() -> Result<(), String> {
     let (ctx, mut app) = pcb_app();
     let (_copper, _) = add_plots(&mut app)?;
     let bom = add_bom(&mut app)?;
+    // The practice board has pads only; give the plot a track to draw as a line.
+    let net = app
+        .project
+        .nets
+        .first()
+        .map(|n| n.id)
+        .ok_or("the practice design should have a net")?;
+    app.run(
+        "track.add",
+        json!({"net": net, "start": [3.0, 3.0], "end": [9.0, 3.0], "width": 0.3, "layer": "F.Cu"}),
+    );
+    app.refresh();
     tap_id(&ctx, &mut app, "tab:Manufacture")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_id(&ctx, &mut app, "button:Output Top copper plot")?;
