@@ -75,7 +75,11 @@ pub(crate) fn polar_cap_cards(query: &str) -> Vec<PolarCapKind> {
         (PolarCapKind::Tantalum, &["tantalum", "polarized"]),
     ];
     for (kind, words) in cards {
-        if q.is_empty() || words.iter().any(|w| q.contains(w)) {
+        if q.is_empty()
+            || words
+                .iter()
+                .any(|w| w.contains(q.as_str()) || q.contains(w))
+        {
             out.push(kind);
         }
     }
@@ -108,6 +112,10 @@ impl PolarCapState {
 
     pub(crate) fn is_open(&self, kind: PolarCapKind) -> bool {
         self.open == Some(kind)
+    }
+
+    pub(crate) fn close(&mut self) {
+        self.open = None;
     }
 
     pub(crate) fn start(&mut self, kind: PolarCapKind) {
@@ -170,8 +178,14 @@ impl App {
 
     pub(crate) fn dock_polar_cap_toggle(&mut self, kind: PolarCapKind) {
         if self.dock.polar_cap.is_open(kind) {
-            self.dock.polar_cap.open = None;
+            self.dock.polar_cap.close();
         } else {
+            self.dock.passive.close();
+            self.dock.series.close();
+            self.dock.network.close();
+            self.dock.led_tvs.close();
+            self.dock.inductor.close();
+            self.dock.header.close();
             self.dock.polar_cap.start(kind);
         }
     }
