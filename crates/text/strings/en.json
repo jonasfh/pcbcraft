@@ -443,7 +443,7 @@
   "board.inspector.dock_edge.tip": "Slide this part until its copper sits flush against the {edge} board edge. Undo slides it back.",
   "board.inspector.place_by_rule": "Place by rule",
   "board.inspector.place_by_rule.tip": "Move this part to the best scored position for decoupling, crystal, ESD or edge rules in one undo step.",
-  "board.inspector.place_by_rule.none": "No placement rule fits this part, or every candidate is off the board.",
+  "board.inspector.place_by_rule.none": "No placement rule fits this part, or no candidate stays on the board within the distance limit and clearance.",
   "board.inspector.place_by_rule.done": "Placed {reference} using the {rule} rule.",
   "board.inspector.unlock": "Unlock",
   "board.inspector.lock_in_place": "Lock in place",
