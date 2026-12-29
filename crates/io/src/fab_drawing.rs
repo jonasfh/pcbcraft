@@ -1143,6 +1143,9 @@ mod tests {
             position: Point::new(20.0, 20.0),
             diameter: 2.0,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.nets.push(Net {
             id: 4,
@@ -1191,6 +1194,9 @@ mod tests {
                     position: Point::new(3.0 * id as f64, 5.0),
                     diameter,
                     end: None,
+                    screw_head_diameter: None,
+                    washer_diameter: None,
+                    standoff_diameter: None,
                 });
             }
             project.validate()?;
@@ -1348,12 +1354,18 @@ mod tests {
             position: Point::new(1.5, 1.5),
             diameter: 3.2,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.holes.push(pcbcraft_doc::Hole {
             id: 4,
             position: Point::new(10.0, 10.0),
             diameter: 1.0,
             end: Some(Point::new(14.0, 10.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.nets.push(Net {
             id: 5,
