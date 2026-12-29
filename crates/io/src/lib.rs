@@ -346,6 +346,9 @@ pub use solidcraft_format::{
     write_solidcraft_json,
 };
 pub use spice_netlist::{TranCard, spice_number, write_spice_netlist};
+/// SPICE raw plot limits, parsed plot types, and `read_spice_raw`.
+/// # Dependencies
+/// - crates/io/src/spice_raw.rs
 pub use spice_raw::{
     MAX_HEADER_LINES, MAX_POINTS, MAX_RAW_BYTES, MAX_VARIABLES, SpiceRawPlot, SpiceRawSample,
     SpiceRawVariable, read_spice_raw,

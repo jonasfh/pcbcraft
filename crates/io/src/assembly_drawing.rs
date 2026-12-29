@@ -22,10 +22,12 @@ struct AssemblyOptions {
     mirror: bool,
 }
 
+/// Returns whether `view` is an assembly drawing page name.
 pub fn view_is_assembly(view: &str) -> bool {
     matches!(view, "assembly-top" | "assembly-bottom")
 }
 
+/// Returns the page corner points for an assembly or preview `view`.
 pub fn page_bounds(p: &Project, view: &str) -> (Point, Point) {
     let (mut min, mut max) = board_bounds(p);
     let margin = 8.0;
