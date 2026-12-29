@@ -588,7 +588,10 @@ mod tests {
             markers: Default::default(),
         });
         app.sync_si_focus_from_findings();
-        let f = app.si_focus.ok_or("the finding still exists in checks")?;
+        let f = app
+            .si_focus
+            .as_ref()
+            .ok_or("the finding still exists in checks")?;
         assert_eq!(f.message, "live finding text");
         assert_eq!(f.markers.gap_mm, Some([12.0, 20.0]));
         Ok(())
