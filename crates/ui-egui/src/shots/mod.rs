@@ -15,6 +15,8 @@
 
 #[cfg(test)]
 mod catalog;
+#[cfg(test)]
+mod docs;
 
 use super::App;
 use egui::Vec2;
