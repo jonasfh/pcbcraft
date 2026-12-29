@@ -346,6 +346,11 @@ fn shortcut_rows() -> Vec<(String, String, String)> {
             t!("shortcut.context.canvas"),
         ),
         (
+            t!("shortcut.keys.ctrl_click"),
+            t!("shortcut.add_or_remove_an_object"),
+            t!("shortcut.context.canvas"),
+        ),
+        (
             t!("shortcut.keys.drag_on_empty_canvas"),
             t!("shortcut.draw_a_box_and_select"),
             t!("shortcut.context.canvas"),
@@ -830,10 +835,15 @@ enum Tab {
     Board3d,
     Analyze,
     Rules,
-    Checks,
     Settings,
     PlotFiles,
     Library,
+}
+
+/// A View menu entry that switches tabs or opens the Findings sheet.
+enum ViewMenuAct {
+    Tab(Tab),
+    Findings,
 }
 
 /// Rejects `--tab` values that no longer map to a page.
@@ -2387,6 +2397,13 @@ impl App {
             editor: authoring::initial_editor(tab, &project),
             ..Default::default()
         };
+        // The old checks page is gone; embedded launchers still pass "checks" here.
+        let open_findings_sheet = tab == Some("checks");
+        let tab = if open_findings_sheet {
+            Some("pcb")
+        } else {
+            tab
+        };
         let mut app = Self {
             session,
             assistant: assistant::State::default(),
@@ -2394,7 +2411,7 @@ impl App {
             revision: u64::MAX,
             checks: json!({}),
             tab: match tab {
-                Some("pcb" | "layout" | "checks") => Tab::Pcb,
+                Some("pcb" | "layout") => Tab::Pcb,
                 Some("files") => Tab::Files,
                 Some("library") => Tab::Library,
                 Some("analyze") => Tab::Analyze,
@@ -2618,8 +2635,7 @@ impl App {
             capture_select: None,
             capture_menu: false,
             capture_menu_tag: None,
-            // `--tab checks` is Layout with the Findings sheet expanded.
-            capture_sheet: tab == Some("checks"),
+            capture_sheet: open_findings_sheet,
             capture_schematic_sheet: None,
             frames: 0,
             binding_capture: None,
@@ -2818,6 +2834,7 @@ impl App {
                 self.si_focus = None;
             }
             let was_bottom = self.route_on_bottom();
+            let prev_board_track_width = self.project.board.track_width;
             self.project = p;
             self.keep_route_layer_valid(was_bottom);
             self.revision = r;
@@ -2836,6 +2853,9 @@ impl App {
             }
             self.width = self.project.board.width;
             self.height = self.project.board.height;
+            if (self.project.board.track_width - prev_board_track_width).abs() > 1e-9 {
+                self.track_width = self.project.board.track_width;
+            }
             self.load_properties();
             self.load_panel_fields_from_project();
         }
@@ -2975,7 +2995,9 @@ impl App {
                         len = skipped.len()
                     );
                 }
-                if let Some(id) = v.pointer("/result/id").and_then(Value::as_u64) {
+                if command != "net.set_private"
+                    && let Some(id) = v.pointer("/result/id").and_then(Value::as_u64)
+                {
                     if self.selected != Some(id) {
                         self.selected_unit = 1;
                     }
@@ -3251,14 +3273,7 @@ impl App {
     }
     /// Switches the main tab, normalizes selection across schematic and board, resets the tool.
     ///
-    /// # Rules
-    /// - `Tab::Checks` opens the bottom sheet instead of changing `tab`.
     fn change_tab(&mut self, tab: Tab) {
-        if tab == Tab::Checks {
-            // Checks live in the bottom sheet, not on a page of their own.
-            self.open_sheet(bottom_sheet::SheetTab::Findings);
-            return;
-        }
         if tab != Tab::Pcb {
             self.key_cursor = None;
         }
@@ -3279,9 +3294,9 @@ impl App {
             self.selected = Some(f.component);
         }
         self.closed_tabs.retain(|t| *t != tab);
-        // Rules, Checks and Settings are pages, not canvases: going to one or
-        // coming back from one keeps the user's zoom and pan.
-        let page = |t: Tab| matches!(t, Tab::Rules | Tab::Checks | Tab::Settings);
+        // Rules and Settings are pages, not canvases: going to one or coming
+        // back from one keeps the user's zoom and pan.
+        let page = |t: Tab| matches!(t, Tab::Rules | Tab::Settings);
         if !page(tab) && !page(self.tab) {
             self.needs_fit = true;
         }
@@ -3938,7 +3953,11 @@ impl App {
             KeyAction::ZoomToSelection => {
                 self.needs_zoom_selection = true;
             }
-            KeyAction::DeleteSelection => self.delete_selection(),
+            KeyAction::DeleteSelection => {
+                if !self.remove_picked_corner() {
+                    self.delete_selection();
+                }
+            }
             KeyAction::ReturnToSelect => {
                 self.cancel_schematic_gestures();
                 self.tool = Tool::Select;
@@ -4242,8 +4261,8 @@ impl App {
             });
     }
     /// The tab row: Files, Schematic, Layout, Analyze, Manufacture and Library, left-aligned
-    /// with the active tab underlined. Rules, Checks and Settings are reached
-    /// from the File, Edit and View menus and the status bar.
+    /// with the active tab underlined. Rules and Settings are reached from the
+    /// File, Edit and View menus; Findings from View and the status bar counts.
     fn workbench_tabs(&mut self, ui: &mut egui::Ui) {
         const TAB_ANCHORS: [&str; 6] = [
             "shell.tab.files",
@@ -4569,35 +4588,94 @@ impl App {
             self.home_open = false;
         }
     }
-    /// The File menu: new, open, save, import, export and copy picture.
+    /// The File menu: new, open, save, compare, import, export and copy picture.
     ///
     /// # Rules
     /// - Save and export use the same engine tools as non-interactive callers; the browser uses webfs where needed.
     fn file_menu(&mut self, ui: &mut egui::Ui) {
+        let save_shortcut = self
+            .preferences
+            .active_keymap()
+            .chord_for(keymap::KeyAction::Save)
+            .map(keymap::format_chord)
+            .unwrap_or_default();
         let muted = self.muted();
         let file = ui.menu_button(t!("menu.file"), |ui| {
-            if ui
-                .button(t!("menu.file.new"))
-                .on_hover_text(t!("menu.file.new.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.new"),
+                "",
+                &t!("menu.file.new.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.tool_call("new_design", json!({}));
                 self.select(None);
             }
-            if ui
-                .button(t!("menu.file.open"))
-                .on_hover_text(t!("menu.file.open.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.open"),
+                "",
+                &t!("menu.file.open.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
-                if !self.webfs_open() {
-                    self.show_files(files_home::Page::Open);
-                }
+                self.files_run(files_home::Command::Open);
                 ui.close();
             }
-            if ui
-                .button(t!("menu.file.save"))
-                .on_hover_text(t!("menu.file.save.tip"))
-                .clicked()
+            let recent_ready = !self.recent_designs.is_empty();
+            let recent_tip = if recent_ready {
+                t!("menu.file.open_recent.tip")
+            } else {
+                t!("menu.file.open_recent.none")
+            };
+            let recent = ui
+                .add_enabled_ui(recent_ready, |ui| {
+                    ui.menu_button(t!("menu.file.open_recent"), |ui| {
+                        for path in self.recent_designs.clone() {
+                            if Self::menubar_row(
+                                ui,
+                                muted,
+                                &path,
+                                "",
+                                &t!("menu.file.open_recent.entry.tip"),
+                                true,
+                                "",
+                            )
+                            .clicked()
+                            {
+                                self.path = path;
+                                if self.tool_call("open", json!({"path": self.path})) {
+                                    self.select(None);
+                                    self.home_open = false;
+                                    self.change_tab(Tab::Schematic);
+                                }
+                                ui.close();
+                            }
+                        }
+                    })
+                })
+                .inner;
+            recent
+                .response
+                .on_hover_text(recent_tip)
+                .on_disabled_hover_text(t!("menu.file.open_recent.none"));
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.save"),
+                &save_shortcut,
+                &t!("menu.file.save.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.save_or_ask();
                 ui.close();
@@ -4646,54 +4724,72 @@ impl App {
                 self.compare_open = true;
                 ui.close();
             }
-            if ui
-                .button(t!("menu.file.project_settings"))
-                .on_hover_text(t!("menu.file.project_settings.tip"))
-                .clicked()
-            {
-                self.open_project_settings(project_settings::TAB_BOARD);
-                ui.close();
-            }
-            if ui
-                .button(t!("menu.file.close"))
-                .on_hover_text(t!("menu.file.close.tip"))
-                .clicked()
-            {
-                self.files_run(files_home::Command::Close);
-                ui.close();
-            }
             ui.separator();
             self.import_submenu(ui);
             self.export_submenu(ui);
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.copy_picture"),
+                "",
+                &t!("menu.file.copy_picture.tip"),
+                true,
+                "",
+            )
+            .clicked()
+            {
+                let ctx = ui.ctx().clone();
+                self.copy_plot_to_clipboard(&ctx);
+                ui.close();
+            }
             ui.separator();
             let artifacts = !self.project.artifacts.is_empty();
-            let generate_fabrication_tip = if artifacts {
-                t!("menu.file.generate_fabrication.tip")
-            } else {
-                t!("menu.file.generate_fabrication.none")
-            };
-            let generate_fabrication_disabled_tip = t!("menu.file.generate_fabrication.none");
             if Self::menubar_row(
                 ui,
                 muted,
                 &t!("menu.file.generate_fabrication"),
                 "",
-                &generate_fabrication_tip,
+                &if artifacts {
+                    t!("menu.file.generate_fabrication.tip")
+                } else {
+                    t!("menu.file.generate_fabrication.none")
+                },
                 artifacts,
-                &generate_fabrication_disabled_tip,
+                &t!("menu.file.generate_fabrication.none"),
             )
             .clicked()
             {
                 self.generate_fabrication_files();
                 ui.close();
             }
-            if ui
-                .button(t!("menu.file.copy_picture"))
-                .on_hover_text(t!("menu.file.copy_picture.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.project_settings"),
+                "",
+                &t!("menu.file.project_settings.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
-                let ctx = ui.ctx().clone();
-                self.copy_plot_to_clipboard(&ctx);
+                self.open_project_settings(project_settings::TAB_BOARD);
+                ui.close();
+            }
+            ui.separator();
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.close"),
+                "",
+                &t!("menu.file.close.tip"),
+                true,
+                "",
+            )
+            .clicked()
+            {
+                self.files_run(files_home::Command::Close);
+                ui.close();
             }
         });
         if self.capture.is_some() {
@@ -4710,118 +4806,158 @@ impl App {
     /// # Rules
     /// - Design edits use `tool_call` or `run`; undo and redo call `tool_call("undo", …)` and `tool_call("redo", …)` with empty JSON (no revision).
     fn edit_menu(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let map = self.preferences.active_keymap().clone();
+        let shortcut = |action: keymap::KeyAction| {
+            map.chord_for(action)
+                .map(keymap::format_chord)
+                .unwrap_or_default()
+        };
+        let chord = |key: egui::Key| ui_kit::menu::chord(&ctx, key);
+        let muted = self.muted();
+        let selected = self.selection_nonempty();
         ui.menu_button(t!("menu.edit"), |ui| {
             let (can_undo, can_redo) = self
                 .session
                 .lock()
                 .map(|s| (s.can_undo(), s.can_redo()))
                 .unwrap_or((false, false));
-            if ui
-                .add_enabled(can_undo, egui::Button::new(t!("menu.edit.undo")))
-                .on_hover_text(if can_undo {
-                    t!("menu.edit.undo.tip")
-                } else {
-                    t!("menu.edit.undo.none")
-                })
-                .on_disabled_hover_text(t!("menu.edit.undo.none"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.undo"),
+                &shortcut(keymap::KeyAction::Undo),
+                &t!("menu.edit.undo.tip"),
+                can_undo,
+                &t!("menu.edit.undo.none"),
+            )
+            .clicked()
             {
                 self.tool_call("undo", json!({}));
             }
-            if ui
-                .add_enabled(can_redo, egui::Button::new(t!("menu.edit.redo")))
-                .on_hover_text(t!("menu.edit.redo.tip"))
-                .on_disabled_hover_text(t!("menu.edit.redo.none"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.redo"),
+                &shortcut(keymap::KeyAction::Redo),
+                &t!("menu.edit.redo.tip"),
+                can_redo,
+                &t!("menu.edit.redo.none"),
+            )
+            .clicked()
             {
                 self.tool_call("redo", json!({}));
             }
             ui.separator();
-            if ui
-                .button(t!("menu.edit.copy"))
-                .on_hover_text(t!("menu.edit.copy.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.cut"),
+                &chord(egui::Key::X),
+                &t!("menu.edit.cut.tip"),
+                selected,
+                &t!("menu.edit.cut.none"),
+            )
+            .clicked()
             {
-                let ctx = ui.ctx().clone();
+                self.cut_selection(&ctx);
+            }
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.copy"),
+                &chord(egui::Key::C),
+                &t!("menu.edit.copy.tip"),
+                selected,
+                &t!("menu.edit.copy.none"),
+            )
+            .clicked()
+            {
                 self.copy_selection(&ctx);
             }
-            if ui
-                .button(t!("menu.edit.paste"))
-                .on_hover_text(t!("menu.edit.paste.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.paste"),
+                &chord(egui::Key::V),
+                &t!("menu.edit.paste.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.paste_last_copy();
             }
-            if ui
-                .button(t!("menu.edit.preferences"))
-                .on_hover_text(t!("menu.edit.preferences.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.delete"),
+                &shortcut(keymap::KeyAction::DeleteSelection),
+                &t!("menu.edit.delete.tip"),
+                selected,
+                &t!("menu.edit.delete.none"),
+            )
+            .clicked()
             {
-                self.open_preferences(preferences::TAB_APPEARANCE);
-                ui.close();
+                self.delete_selection();
             }
-            if ui
-                .button(t!("menu.edit.rules_checks"))
-                .on_hover_text(t!("menu.edit.rules_checks.tip"))
-                .clicked()
-            {
-                self.open_rules_dialog();
-                ui.close();
-            }
-            if ui
-                .button(t!("menu.edit.renumber"))
-                .on_hover_text(t!("menu.edit.renumber.tip"))
-                .clicked()
+            ui.separator();
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.renumber"),
+                "",
+                &t!("menu.edit.renumber.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.renumber_open = true;
                 ui.close();
             }
-            if self.tab == Tab::Pcb
-                && ui
-                    .button(t!("menu.edit.cleanup"))
-                    .on_hover_text(t!("menu.edit.cleanup.tip"))
-                    .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.rules_checks"),
+                &shortcut(keymap::KeyAction::RulesAndChecks),
+                &t!("menu.edit.rules_checks.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
-                self.cleanup_tracks();
+                self.open_rules_dialog();
+                ui.close();
             }
-            ui.separator();
-            self.arrange_menu(ui);
-            ui.separator();
-            if ui
-                .button(t!("menu.edit.sync"))
-                .on_hover_text(t!("menu.edit.sync.tip"))
-                .clicked()
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.sync"),
+                &shortcut(keymap::KeyAction::UpdateBoardFromSchematic),
+                &t!("menu.edit.sync.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
                 self.run("board.sync", json!({}));
                 self.change_tab(Tab::Pcb);
             }
-            let mut auto = self.project.auto_sync;
-            if ui
-                .checkbox(&mut auto, t!("menu.edit.auto_sync"))
-                .on_hover_text(t!("menu.edit.auto_sync.tip"))
-                .changed()
-            {
-                self.run("project.set_auto_sync", json!({"auto_sync": auto}));
-            }
             ui.separator();
-            if let Some(lit) = self.highlight_net
-                && let Some(net) = self.project.nets.iter().find(|n| n.id == lit)
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.preferences"),
+                "",
+                &t!("menu.edit.preferences.tip"),
+                true,
+                "",
+            )
+            .clicked()
             {
-                let name = net.name.clone();
-                if ui
-                    .button(t!("menu.edit.clear_net", name = name))
-                    .on_hover_text(t!("menu.edit.clear_net.tip"))
-                    .clicked()
-                {
-                    self.run("net.unroute", json!({"net": lit}));
-                }
-            }
-            if ui
-                .button(t!("menu.edit.clear_all"))
-                .on_hover_text(t!("menu.edit.clear_all.tip"))
-                .clicked()
-            {
-                self.run("board.unroute", json!({}));
+                self.open_preferences(preferences::TAB_APPEARANCE);
+                ui.close();
             }
         })
         .response
@@ -4872,29 +5008,39 @@ impl App {
     pub fn report_missing_font(&mut self, file: &str) {
         self.message = pcbcraft_text::lookup("font.the_font_file_for_this", &[("file", file)]);
     }
+
     /// The View menu: pages that are not tabs.
     fn view_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button(t!("menu.view"), |ui| {
-            for (tab, label, tip) in [
+            for (label, tip, act) in [
                 (
-                    Tab::Analyze,
                     t!("menu.view.analyze"),
                     t!("menu.view.analyze.tip"),
+                    ViewMenuAct::Tab(Tab::Analyze),
                 ),
                 (
-                    Tab::Checks,
                     t!("menu.view.checks"),
                     t!("menu.view.checks.tip"),
+                    ViewMenuAct::Findings,
                 ),
-                (Tab::Rules, t!("menu.view.rules"), t!("menu.view.rules.tip")),
                 (
-                    Tab::Settings,
+                    t!("menu.view.rules"),
+                    t!("menu.view.rules.tip"),
+                    ViewMenuAct::Tab(Tab::Rules),
+                ),
+                (
                     t!("menu.view.board_settings"),
                     t!("menu.view.board_settings.tip"),
+                    ViewMenuAct::Tab(Tab::Settings),
                 ),
             ] {
                 if ui.button(label).on_hover_text(tip).clicked() {
-                    self.change_tab(tab);
+                    match act {
+                        ViewMenuAct::Tab(tab) => self.change_tab(tab),
+                        ViewMenuAct::Findings => {
+                            self.open_sheet(bottom_sheet::SheetTab::Findings);
+                        }
+                    }
                     ui.close();
                 }
             }
@@ -5445,6 +5591,14 @@ impl App {
                         .clicked()
                     {
                         self.highlight_net = if lit { None } else { Some(net.id) };
+                    }
+                    if net.private {
+                        ui.label(
+                            egui::RichText::new(t!("schematic.nets_tab.private_badge"))
+                                .small()
+                                .color(self.muted()),
+                        )
+                        .on_hover_text(t!("schematic.nets_tab.private_badge.tip"));
                     }
                     if ui
                         .tap_button(t!("schematic.nets_tab.rename"))
@@ -6240,7 +6394,7 @@ impl App {
             .on_hover_text(t!("settings.settings_tab.erc_electrical_drc_board.tip"))
             .clicked()
         {
-            self.change_tab(Tab::Checks);
+            self.open_sheet(bottom_sheet::SheetTab::Findings);
         }
         ui.label(
             egui::RichText::new(t!("settings.settings_tab.initial_checks_full_erc_drc"))
@@ -6686,6 +6840,7 @@ impl App {
                         }
                     });
                 } else {
+                    self.class_decoupling_limit(ui, &class);
                     self.class_fab_fields(ui, &class);
                     ui.label(
                         egui::RichText::new(t!(
@@ -7682,7 +7837,7 @@ impl App {
         }
     }
     /// The folder make files land in: the typed one, or "outputs" beside the design.
-    fn make_directory(&self) -> String {
+    pub(crate) fn make_directory(&self) -> String {
         if !self.make_dir.trim().is_empty() {
             return self.make_dir.trim().to_owned();
         }
@@ -8324,7 +8479,7 @@ impl App {
                             false,
                         );
                         if fix_btn.clicked() || warn_btn.clicked() {
-                            self.change_tab(Tab::Checks);
+                            self.open_sheet(bottom_sheet::SheetTab::Findings);
                         }
                     });
                 });
@@ -9076,7 +9231,6 @@ impl App {
                                 egui::ScrollArea::vertical()
                                     .show(ui, |ui| Self::margined(ui, |ui| self.rules_tab(ui)));
                             }
-                            Tab::Checks => {}
                             Tab::Settings => {
                                 egui::ScrollArea::vertical()
                                     .show(ui, |ui| Self::margined(ui, |ui| self.settings_tab(ui)));
@@ -9358,6 +9512,27 @@ mod tests {
         assert!(
             !saved.contains(&shelf),
             "the forgotten folder is out of the config file"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn copy_plot_renders_the_current_view_for_the_clipboard() -> Result<(), String> {
+        let session =
+            pcbcraft_mcp::shared(pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?);
+        let mut app = App::create(session, Preferences::default(), None, None);
+        app.refresh();
+        let ctx = egui::Context::default();
+        app.copy_plot_to_clipboard(&ctx);
+        assert_eq!(
+            app.message,
+            t!("status.copy_plot_to_clipboard.plot_copied_to_the_clipboard")
+        );
+        app.tab = Tab::Schematic;
+        app.copy_plot_to_clipboard(&ctx);
+        assert_eq!(
+            app.message,
+            t!("status.copy_plot_to_clipboard.plot_copied_to_the_clipboard")
         );
         Ok(())
     }
@@ -10298,7 +10473,7 @@ mod tests {
                 "second pad",
             ),
             (Tool::Move, "drop"),
-            (Tool::Cutout, "cutout"),
+            (Tool::Cutout, "shape"),
             (Tool::Hole, "mounting hole"),
             (Tool::Keepout, "keepout"),
             (Tool::NoConnect, "unused"),
@@ -10750,7 +10925,7 @@ mod tests {
         );
 
         // Step 3: every tab paints, and each one shows something useful.
-        for tab in [Tab::Pcb, Tab::Library, Tab::Checks, Tab::Schematic] {
+        for tab in [Tab::Pcb, Tab::Library, Tab::Schematic] {
             app.change_tab(tab);
             let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
             assert_eq!(
@@ -10759,9 +10934,11 @@ mod tests {
                 "the tab a beginner just clicked must paint, not throw"
             );
         }
+        app.open_sheet(bottom_sheet::SheetTab::Findings);
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         assert!(
             app.checks.get("erc").is_some() && app.checks.get("drc").is_some(),
-            "the checks tab has real results to show"
+            "the Findings sheet has real results to show"
         );
         Ok(())
     }
@@ -10785,21 +10962,6 @@ mod tests {
             .board
             .width;
         assert!(width > 70.0, "the outline from the box sized the board");
-        Ok(())
-    }
-
-    #[test]
-    fn copy_plot_renders_the_current_view_for_the_clipboard() -> Result<(), String> {
-        let session =
-            pcbcraft_mcp::shared(pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?);
-        let mut app = App::create(session, Preferences::default(), None, None);
-        app.refresh();
-        let ctx = egui::Context::default();
-        app.copy_plot_to_clipboard(&ctx);
-        assert_eq!(app.message, "plot copied to the clipboard");
-        app.tab = Tab::Schematic;
-        app.copy_plot_to_clipboard(&ctx);
-        assert_eq!(app.message, "plot copied to the clipboard");
         Ok(())
     }
 

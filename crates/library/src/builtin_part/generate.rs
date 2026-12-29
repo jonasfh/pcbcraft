@@ -16,15 +16,15 @@ use pcbcraft_geom::Point;
 /// Generated symbol, footprint and catalog fields for one package choice.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeneratedBuiltinPart {
-    /// Maker part number.
+    /// Manufacturer part number from the cited file.
     pub mpn: String,
     /// Land pattern for the chosen package.
     pub footprint: FootprintDefinition,
-    /// Schematic symbol with the file pin names.
+    /// Symbol with pins aligned to footprint pad order.
     pub symbol: SymbolDefinition,
-    /// Which package was built.
+    /// Package variant id from the part file.
     pub package_id: String,
-    /// Datasheet the tables were read from.
+    /// Datasheet URL copied from the cited file.
     pub datasheet_url: String,
 }
 
@@ -78,11 +78,7 @@ fn symbol_for_package(
         reference: "U".into(),
         value: file.part.mpn.clone(),
         description,
-        keywords: if file.part.keywords.is_empty() {
-            file.part.mpn.clone()
-        } else {
-            format!("{} {}", file.part.keywords, file.part.mpn)
-        },
+        keywords: symbol_keywords(file),
         footprint: footprint.name.clone(),
         set: String::new(),
         pins,
@@ -104,6 +100,24 @@ fn symbol_for_package(
     };
     symbol.validate().map_err(|e| e.to_string())?;
     Ok(symbol)
+}
+
+/// The keywords a placed symbol carries, ending with its kind.
+///
+/// # Rules
+/// - A project card takes its dock kind from these words, so the part file's kind is written out.
+fn symbol_keywords(file: &PartFile) -> String {
+    let kind = match file.part.dock_category.as_str() {
+        "ic_mcu" => "microcontroller",
+        "ic_regulator" => "regulator",
+        _ => "",
+    };
+    [file.part.keywords.as_str(), file.part.mpn.as_str(), kind]
+        .iter()
+        .filter(|word| !word.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn symbol_pin(row: &PackagePin, x: f64, y: f64, angle: f64) -> SymbolPin {

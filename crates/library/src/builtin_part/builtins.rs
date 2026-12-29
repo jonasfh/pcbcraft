@@ -16,13 +16,13 @@ macro_rules! part {
 /// One embedded part file.
 #[derive(Clone, Copy)]
 pub struct BuiltinPart {
-    /// Stable id within the file or catalog.
+    /// Stable part id used in the catalog and `load_builtin`.
     pub id: &'static str,
-    /// The embedded part file text.
+    /// Embedded TOML for the part family.
     pub toml: &'static str,
 }
 
-/// Embedded part files in catalog order.
+/// Embedded cited part tables loaded at compile time.
 pub const BUILT_INS: &[BuiltinPart] = &[
     part!("pic12f675", "pic12f675.toml"),
     part!("pic16f628a", "pic16f628a.toml"),
@@ -33,6 +33,14 @@ pub const BUILT_INS: &[BuiltinPart] = &[
     part!("ap2112k-33", "ap2112k-33.toml"),
     part!("attiny85", "attiny85.toml"),
     part!("atmega328p", "atmega328p.toml"),
+    part!("lm741", "lm741.toml"),
+    part!("tl071", "tl071.toml"),
+    part!("lm358", "lm358.toml"),
+    part!("tl072", "tl072.toml"),
+    part!("lm324", "lm324.toml"),
+    part!("tl074", "tl074.toml"),
+    part!("lm393", "lm393.toml"),
+    part!("lm311", "lm311.toml"),
 ];
 
 /// Ids of embedded cited parts, in catalog order.
@@ -47,6 +55,14 @@ pub fn builtin_ids() -> &'static [&'static str] {
         "ap2112k-33",
         "attiny85",
         "atmega328p",
+        "lm741",
+        "tl071",
+        "lm358",
+        "tl072",
+        "lm324",
+        "tl074",
+        "lm393",
+        "lm311",
     ]
 }
 

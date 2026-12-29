@@ -13,7 +13,7 @@
 //! # Do not
 //! - Add a writer id without a row in [`CONTENT_FORMATS`] and a branch in `render_content`.
 //! - Read the wall clock or the file system while building.
-use crate::package::{PackageEntry, package_manifest, package_zip};
+use crate::package::{PACKAGE_CREATION_DATE, PackageEntry, package_manifest, package_zip};
 use pcbcraft_doc::{PackageContent, PackageDef, Project, check_template};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -634,7 +634,7 @@ pub struct PackageOutput {
 /// - Same design, same record, same variant: same bytes.
 ///
 /// # Dependencies
-/// - crates/io/src/package.rs for the archive and manifest.
+/// - crates/io/src/package.rs for the archive manifest
 ///
 /// # Do not
 /// - Write to disk; the engine command does that.
@@ -693,7 +693,7 @@ pub fn build_package_with_previous(
         )
     });
     let gerbers = if needs_gerbers {
-        crate::gerber_files(p)?
+        crate::gerber_files_at(p, PACKAGE_CREATION_DATE)?
     } else {
         BTreeMap::new()
     };

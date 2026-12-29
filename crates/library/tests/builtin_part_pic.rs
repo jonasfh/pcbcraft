@@ -1,6 +1,6 @@
 //! Pin tables and pad layouts of the built-in PIC parts, typed from the datasheets.
 use pcbcraft_library::{
-    FootprintPad, GeneratedBuiltinPart, auto_fill, generate_builtin_part, load_builtin,
+    FootprintPad, GeneratedBuiltinPart, Graphic, auto_fill, generate_builtin_part, load_builtin,
     parse_part_file, validate_pin_pad_map,
 };
 
@@ -106,19 +106,61 @@ fn soic_pads_follow_the_land_pattern() -> Result<(), String> {
 }
 
 #[test]
-fn a_part_file_without_a_datasheet_url_is_refused() {
+fn the_fabrication_outline_follows_the_turned_package_body() -> Result<(), String> {
+    let part = make("pic12f675", "dip8")?;
+    let file = load_builtin("pic12f675")?;
+    let pkg = file
+        .package
+        .iter()
+        .find(|p| p.id == "dip8")
+        .ok_or_else(|| "no dip8 package".to_owned())?;
+    // Pads run along y; the cited body width is between rows and length down the pins.
+    let half_l = pkg.body_width_mm / 2.0;
+    let half_w = pkg.body_length_mm / 2.0;
+    let rect = part
+        .footprint
+        .graphics
+        .iter()
+        .find_map(|g| match g {
+            Graphic::Rectangle {
+                layer, start, end, ..
+            } if layer == "F.Fab" => Some((start, end)),
+            _ => None,
+        })
+        .ok_or_else(|| "no F.Fab rectangle".to_owned())?;
+    let (start, end) = rect;
+    assert!((start.x + half_l).abs() < 0.001 && (end.x - half_l).abs() < 0.001);
+    assert!((start.y + half_w).abs() < 0.001 && (end.y - half_w).abs() < 0.001);
+    Ok(())
+}
+
+#[test]
+fn a_part_file_without_a_datasheet_url_is_refused() -> Result<(), String> {
     let text = include_str!("../data/parts/pic12f675.toml").replace(
         "url = \"https://ww1.microchip.com/downloads/en/devicedoc/41190g.pdf\"",
         "url = \"\"",
     );
-    let said = parse_part_file(&text).err().unwrap_or_default();
-    assert!(said.contains("datasheet url"), "got {said:?}");
+    let Err(said) = parse_part_file(&text) else {
+        return Err("empty datasheet url must be refused".into());
+    };
+    assert!(said.contains("datasheet url"), "message names url");
+    Ok(())
 }
 
-/// Pads 1, 2, 3 and on must turn counterclockwise seen from the top of the
-/// made board. Footprint coordinates are y down, so the signed area is negative.
+/// Pads must turn counterclockwise in fabrication coordinates (+y up), or the
+/// part only fits from underneath.
+fn ccw_twice_area(points: &[pcbcraft_geom::Point]) -> f64 {
+    points
+        .iter()
+        .zip(points.iter().cycle().skip(1))
+        .map(|(a, b)| a.x * b.y - b.x * a.y)
+        .sum()
+}
+
 #[test]
 fn no_footprint_is_mirrored_on_the_board() -> Result<(), String> {
+    const BOARD_HEIGHT: f64 = 100.0;
+    const PLACE: pcbcraft_geom::Point = pcbcraft_geom::Point { x: 40.0, y: 30.0 };
     for id in pcbcraft_library::builtin_ids() {
         let file = load_builtin(id)?;
         for pkg in &file.package {
@@ -127,12 +169,15 @@ fn no_footprint_is_mirrored_on_the_board() -> Result<(), String> {
             if pads.iter().all(|p| p.position.y.abs() < 0.001) {
                 continue;
             }
-            let twice_area: f64 = pads
+            let fab: Vec<_> = pads
                 .iter()
-                .zip(pads.iter().cycle().skip(1))
-                .map(|(a, b)| a.position.x * b.position.y - b.position.x * a.position.y)
-                .sum();
-            assert!(twice_area < 0.0, "{id} {} is mirrored", pkg.id);
+                .map(|pad| {
+                    let board = PLACE.offset(pad.position);
+                    pcbcraft_geom::Point::new(board.x, BOARD_HEIGHT - board.y)
+                })
+                .collect();
+            let twice_area = ccw_twice_area(&fab);
+            assert!(twice_area > 0.0, "{id} {} is mirrored", pkg.id);
         }
     }
     Ok(())

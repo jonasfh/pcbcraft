@@ -581,6 +581,38 @@ fn footprints_named(app: &App, name: &str) -> usize {
 }
 
 #[test]
+fn a_newcomer_places_a_dual_op_amp_from_the_builtin_catalog() -> Result<(), String> {
+    let (ctx, mut app) = builtin_part_open(Tab::Library, "LM358", "button:LM#, Texas Instruments")?;
+    assert!(
+        paints_text(&ctx, &mut app, "Package")?,
+        "the op amp opens its package choices"
+    );
+    let before = app.project.components.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(
+        app.project.components.len(),
+        before + 1,
+        "one part is placed: {}",
+        app.message
+    );
+    let placed = app.project.components.last().ok_or("a part was placed")?;
+    assert_eq!(
+        placed.value, "LM358",
+        "the part carries the maker part number"
+    );
+    assert!(
+        app.project
+            .library
+            .footprints
+            .iter()
+            .any(|f| f.name.contains("LM358")),
+        "its footprint joined the project library"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_places_a_fixed_regulator_from_the_builtin_catalog() -> Result<(), String> {
     let (ctx, mut app) =
         builtin_part_open(Tab::Library, "LM7805", "button:LM#, Texas Instruments")?;
@@ -719,6 +751,55 @@ fn a_newcomer_places_the_other_built_in_parts_from_their_cards() -> Result<(), S
         );
         let placed = app.project.components.last().ok_or("a part was placed")?;
         assert_eq!(placed.value, mpn, "the part carries the maker part number");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_still_finds_a_placed_chip_with_the_integrated_circuit_chip_on() -> Result<(), String>
+{
+    for (mpn, row_id, placed_card) in [
+        (
+            "PIC12F675",
+            "button:PIC#F#, Microchip",
+            "button:PIC#F#_dip#, From this project",
+        ),
+        (
+            "PIC16F628A",
+            "button:PIC#F#A, Microchip",
+            "button:PIC#F#A_dip#, From this project",
+        ),
+        (
+            "TL072",
+            "button:TL#, Texas Instruments",
+            "button:TL#_dip#, From this project",
+        ),
+    ] {
+        let (ctx, mut app) = builtin_part_open(Tab::Library, mpn, row_id)?;
+        tap_id(&ctx, &mut app, "button:Place on schematic")?;
+        settle(&ctx, &mut app);
+        // Hide the built in cards, so only the project's own copy can answer.
+        tap_id(
+            &ctx,
+            &mut app,
+            "button:Show or hide the common parts that ship with the app.",
+        )?;
+        tap_id(
+            &ctx,
+            &mut app,
+            "button:Show only integrated circuits and transistors. Click again t",
+        )?;
+        settle(&ctx, &mut app);
+        let shown = (0..10).any(|_| {
+            controls_tall(&ctx, &mut app)
+                .iter()
+                .any(|c| c == placed_card)
+        });
+        assert!(
+            shown,
+            "{mpn} stays in the project list under the IC chip: {:?}",
+            controls_tall(&ctx, &mut app)
+        );
     }
     Ok(())
 }
