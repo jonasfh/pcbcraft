@@ -9779,6 +9779,24 @@ mod tests {
 
     use super::*;
     #[test]
+    fn examples_have_sound_schematic_wiring() -> Result<(), String> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.extension().is_some_and(|e| e == "pcbcraft") {
+                let project = load(&path)?;
+                let breaks = pcbcraft_doc::schematic_wiring_breaks(&project);
+                assert!(
+                    breaks.is_empty(),
+                    "{} should have no schematic wiring breaks: {breaks:?}",
+                    path.file_name().and_then(|n| n.to_str()).unwrap_or("?")
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn design_block_round_trip_preserves_template_sheet() -> Result<(), String> {
         let mut project = Project::default();
         let sheet = 3;

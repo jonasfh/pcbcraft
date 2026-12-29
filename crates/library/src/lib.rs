@@ -73,6 +73,7 @@ mod validation;
 pub mod wall_clock;
 pub use component_kind::infer_component_kind;
 pub use drop_in_check::{DropInFinding, DropInPart, DropInPin, DropInReport, drop_in_check};
+pub mod builtin_part;
 pub mod connector_catalog;
 pub mod datasheet;
 pub mod datasheet_annotations;
@@ -99,6 +100,11 @@ pub mod service_api;
 pub mod service_client;
 pub mod starter_models;
 pub mod vendor_fields;
+pub use builtin_part::{
+    BuiltinPartListing, GeneratedBuiltinPart, LandBasis, LandPattern, LandStyle, PackagePin,
+    PackageVariant, PartFile, builtin_ids, catalog_listings, generate_builtin_part,
+    library_listings, listing_for, load_builtin, parse_part_file,
+};
 pub use connector_parametric::{
     ConnectorParametricSpec, PARAMETRIC_MODEL_PATH, body_fits_courtyard, housing_length_mm,
 };
@@ -985,6 +991,7 @@ pub mod bridge_pinout;
 pub mod led_tvs_generator;
 pub mod passive_generator;
 pub mod passive_series;
+pub mod polarized_capacitor_generator;
 pub mod resistor_network_generator;
 pub mod resistor_network_pinout;
 #[cfg(feature = "vendor-integrations")]
@@ -1001,6 +1008,10 @@ pub use led_tvs_generator::{
     pins_match_pads,
 };
 pub use passive_generator::{GeneratedPassive, generate_passive};
+pub use polarized_capacitor_generator::{
+    ELECTROLYTIC_PITCHES, GeneratedPolarCap, POLAR_CAP_PINOUTS, PolarCapKind, PolarCapPinout,
+    TANTALUM_CASES, generate_electrolytic, generate_tantalum,
+};
 pub use resistor_network_generator::{
     GeneratedResistorNetwork, NetworkPinoutChoice, NetworkRatings, generate_bussed_network,
     generate_isolated_network, network_value_text,
