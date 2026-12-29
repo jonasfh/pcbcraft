@@ -135,32 +135,40 @@ fn item_path(item: &str) -> String {
     token.split('#').next().unwrap_or("").to_string()
 }
 
+const REPO_PATH_PREFIXES: &[&str] = &["crates/", "apps/"];
+
+fn take_repo_path(slice: &str) -> String {
+    let path: String = slice
+        .chars()
+        .take_while(|c| {
+            matches!(
+                c,
+                'a'..='z' | 'A'..='Z' | '0'..='9' | '/' | '_' | '.' | '-'
+            )
+        })
+        .collect();
+    path.split('#')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(',')
+        .to_string()
+}
+
 /// Every repo-root path named in one `# Implementations` item (comma-separated paths allowed).
 fn repo_paths_in_list_item(item: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut search = item;
-    while let Some(idx) = search.find("crates/") {
-        let slice = &search[idx..];
-        let path: String = slice
-            .chars()
-            .take_while(|c| {
-                matches!(
-                    c,
-                    'a'..='z' | 'A'..='Z' | '0'..='9' | '/' | '_' | '.' | '-'
-                )
-            })
-            .collect();
-        let path = path
-            .split('#')
-            .next()
-            .unwrap_or("")
-            .trim_end_matches(',')
-            .to_string();
-        if path.contains('/') && !path.is_empty() {
-            out.push(path);
+    for prefix in REPO_PATH_PREFIXES {
+        let mut search = item;
+        while let Some(idx) = search.find(prefix) {
+            let path = take_repo_path(&search[idx..]);
+            if path.contains('/') && !path.is_empty() {
+                out.push(path);
+            }
+            search = search.get(idx + prefix.len()..).unwrap_or("");
         }
-        search = search.get(idx + 1..).unwrap_or("");
     }
+    out.sort();
+    out.dedup();
     out
 }
 
@@ -899,6 +907,28 @@ mod tests {
     const IMPL_OK: &str = "
         |/// Contract: crates/a/src/lib.rs
         |impl Source for Fixture {}";
+
+    #[test]
+    fn implementations_list_parses_apps_paths() {
+        let item = "apps/pcbcraft/src/host.rs (keychain), `apps/pcbcraft-web/src/browser_keys.rs`";
+        let paths = repo_paths_in_list_item(item);
+        assert_eq!(
+            paths,
+            vec![
+                "apps/pcbcraft-web/src/browser_keys.rs".to_string(),
+                "apps/pcbcraft/src/host.rs".to_string(),
+            ]
+        );
+        let defs = traits_of(
+            "crates/a/src/lib.rs",
+            "|/// Keys.\n|///\n|/// # Implementations\n|/// - apps/pcbcraft/src/host.rs\n|pub trait ModelKeyStore {}",
+        );
+        let impls = find_impls(
+            "apps/pcbcraft/src/host.rs",
+            &fx("|/// Contract: crates/a/src/lib.rs\n|impl ModelKeyStore for Keychain {}"),
+        );
+        assert!(check_traits(&defs, &impls, &BTreeSet::new()).is_empty());
+    }
 
     #[test]
     fn path_check_flags_every_path_on_a_grouped_implementations_line() {
