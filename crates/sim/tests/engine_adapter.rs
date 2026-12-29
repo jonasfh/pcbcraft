@@ -385,3 +385,89 @@ fn bounds_and_misuse_are_refused_by_name() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Cancel is checked between slices no longer than one run step.
+const CANCEL_LATENCY_STEPS: u64 = 1;
+
+#[test]
+fn a_cancelled_run_stops_and_says_so() -> Result<(), String> {
+    let net = rc()?;
+    let step = 10 * US;
+    let end = 5 * MS;
+    let mut run = Dune.transient(&net, step, end).map_err(text)?;
+    run.advance_to(MS).map_err(text)?;
+    run.request_cancel();
+    match run.advance_to(end) {
+        Err(SimError::Cancelled) => {}
+        other => return Err(format!("wanted SimError::Cancelled, got {other:?}")),
+    }
+    Ok(())
+}
+
+#[test]
+fn a_cancelled_run_is_readable_to_where_it_stopped() -> Result<(), String> {
+    let net = rc()?;
+    let step = 10 * US;
+    let end = 3 * MS;
+    let mut run = Dune.transient(&net, step, end).map_err(text)?;
+    run.advance_to(MS).map_err(text)?;
+    run.request_cancel();
+    let _ = run.advance_to(end);
+    let at = run.time_ps();
+    let mut reference = Dune.transient(&net, step, end).map_err(text)?;
+    reference.advance_to(at).map_err(text)?;
+    near(
+        "node 2 volts",
+        run.node_volts(2).ok_or("no node 2")?,
+        reference.node_volts(2).ok_or("no node 2")?,
+        1e-6,
+    )?;
+    Ok(())
+}
+
+#[test]
+fn cancel_before_first_step() -> Result<(), String> {
+    let net = rc()?;
+    let mut run = Dune.transient(&net, 10 * US, MS).map_err(text)?;
+    run.request_cancel();
+    match run.advance_to(MS) {
+        Err(SimError::Cancelled) => {}
+        other => return Err(format!("wanted SimError::Cancelled, got {other:?}")),
+    }
+    if run.time_ps() != 0 {
+        return Err(format!("time is {} ps, wanted 0", run.time_ps()));
+    }
+    Ok(())
+}
+
+#[test]
+fn cancel_latency_is_bounded_in_steps() -> Result<(), String> {
+    let net = rc()?;
+    let step = 10 * US;
+    let end = 5 * MS;
+    let mut run = Dune.transient(&net, step, end).map_err(text)?;
+    run.advance_to(MS).map_err(text)?;
+    let at = run.time_ps();
+    run.request_cancel();
+    let _ = run.advance_to(end);
+    let moved = run.time_ps().saturating_sub(at);
+    if moved > step.saturating_mul(CANCEL_LATENCY_STEPS) {
+        return Err(format!(
+            "after cancel the run moved {moved} ps, at most {} ps",
+            step.saturating_mul(CANCEL_LATENCY_STEPS)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn advancing_after_a_cancel_is_refused_as_cancelled() -> Result<(), String> {
+    let net = rc()?;
+    let mut run = Dune.transient(&net, 10 * US, MS).map_err(text)?;
+    run.request_cancel();
+    let _ = run.advance_to(MS);
+    match run.advance_to(MS / 2) {
+        Err(SimError::Cancelled) => Ok(()),
+        other => Err(format!("wanted SimError::Cancelled, got {other:?}")),
+    }
+}

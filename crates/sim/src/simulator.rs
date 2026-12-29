@@ -42,6 +42,9 @@ pub enum SimError {
     /// The engine could not solve the circuit.
     #[error("the simulation could not be solved: {0}")]
     Engine(String),
+    /// A cancel request stopped the run before the asked time.
+    #[error("the run was cancelled")]
+    Cancelled,
 }
 
 /// One accepted time point of a transient run.
@@ -85,7 +88,11 @@ pub trait Transient {
     ///
     /// # Rules
     /// - Times closer together than a ten thousandth of the step may be one time point.
+    /// - A cancel request is checked between steps no longer than the run step.
     fn advance_to(&mut self, ps: u64) -> Result<(), SimError>;
+
+    /// Stops the run at the next step boundary during `advance_to`.
+    fn request_cancel(&mut self);
 
     /// Holds the source called `name` at `level` volts or amps from the time reached.
     fn set_source(&mut self, name: &str, level: f64) -> Result<(), SimError>;
