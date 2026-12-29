@@ -1,7 +1,8 @@
 //! Central workbench documents shown as closable dock tabs (`egui_dock`).
 //!
 //! # Rules
-//! - `Doc` mirrors `Tab`; stable `id()` strings match `shell.tab.*` anchors.
+//! - `Doc` mirrors `Tab`, with one document for 2D and 3D Layout; its ids match the `shell.tab.*` anchors.
+//! - `App::tab` decides which document is in front. The dock follows it every frame, never the reverse.
 //! - `App` holds `DockState<Doc>` and lends it to `DockArea` through `std::mem::replace`.
 //! - The tab row is a full-width `tab-nav` top panel via `ui_kit::tab_bar`; the centre paints tab bodies only.
 //!
@@ -16,15 +17,13 @@ use egui_dock::{DockArea, DockState, Style, TabViewer};
 use pcbcraft_text::t;
 use serde::{Deserialize, Serialize};
 
-/// A workbench document open in the central dock; mirrors `Tab` for serde layout.
+/// A workbench document open in the central dock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Doc {
     Files,
     Schematic,
     Pcb,
-    Board3d,
     Analyze,
-    Rules,
     Settings,
     PlotFiles,
     Library,
@@ -35,9 +34,8 @@ pub(crate) fn stable_doc_id(doc: Doc) -> &'static str {
     match doc {
         Doc::Files => "shell.tab.files",
         Doc::Schematic => "shell.tab.schematic",
-        Doc::Pcb | Doc::Board3d => "shell.tab.layout",
+        Doc::Pcb => "shell.tab.layout",
         Doc::Analyze => "shell.tab.analyze",
-        Doc::Rules => "shell.tab.rules",
         Doc::Settings => "shell.tab.settings",
         Doc::PlotFiles => "shell.tab.manufacture",
         Doc::Library => "shell.tab.library",
@@ -51,7 +49,6 @@ impl From<Tab> for Doc {
             Tab::Schematic => Doc::Schematic,
             Tab::Pcb | Tab::Board3d => Doc::Pcb,
             Tab::Analyze => Doc::Analyze,
-            Tab::Rules => Doc::Rules,
             Tab::Settings => Doc::Settings,
             Tab::PlotFiles => Doc::PlotFiles,
             Tab::Library => Doc::Library,
@@ -65,9 +62,7 @@ impl From<Doc> for Tab {
             Doc::Files => Tab::Files,
             Doc::Schematic => Tab::Schematic,
             Doc::Pcb => Tab::Pcb,
-            Doc::Board3d => Tab::Board3d,
             Doc::Analyze => Tab::Analyze,
-            Doc::Rules => Tab::Rules,
             Doc::Settings => Tab::Settings,
             Doc::PlotFiles => Tab::PlotFiles,
             Doc::Library => Tab::Library,
@@ -79,9 +74,8 @@ fn doc_title(doc: Doc) -> String {
     match doc {
         Doc::Files => t!("docks.workbench_tabs.files"),
         Doc::Schematic => t!("docks.workbench_tabs.schematic"),
-        Doc::Pcb | Doc::Board3d => t!("docks.workbench_tabs.layout"),
+        Doc::Pcb => t!("docks.workbench_tabs.layout"),
         Doc::Analyze => t!("docks.workbench_tabs.analyze"),
-        Doc::Rules => t!("menu.view.rules"),
         Doc::Settings => t!("menu.view.board_settings"),
         Doc::PlotFiles => t!("docks.workbench_tabs.manufacture"),
         Doc::Library => t!("docks.workbench_tabs.library"),
@@ -94,13 +88,6 @@ fn doc_tip(doc: Doc) -> String {
         "docks.workbench_tabs.switch_to_the_label_view2",
         label = label
     )
-}
-
-fn doc_is_active(doc: Doc, app_tab: Tab) -> bool {
-    match (doc, app_tab) {
-        (Doc::Pcb, Tab::Pcb | Tab::Board3d) => true,
-        _ => Tab::from(doc) == app_tab,
-    }
 }
 
 /// Builds the initial dock with the six main nav tabs and focuses `tab`.
@@ -117,27 +104,20 @@ pub(crate) fn initial_dock_state(tab: Tab) -> DockState<Doc> {
     dock
 }
 
-pub(crate) fn focus_document(dock: &mut DockState<Doc>, tab: Tab) {
+/// Opens the document of `tab` if it is closed and puts it in front.
+fn focus_document(dock: &mut DockState<Doc>, tab: Tab) {
     let doc = Doc::from(tab);
-    if let Some(path) = dock.find_tab(&doc) {
-        let _ = dock.set_active_tab(path);
-        return;
+    if dock.find_tab(&doc).is_none() {
+        dock.push_to_focused_leaf(doc);
     }
-    dock.push_to_focused_leaf(doc);
     if let Some(path) = dock.find_tab(&doc) {
+        // The path was found in this dock a moment ago, so it is valid.
         let _ = dock.set_active_tab(path);
     }
 }
 
 struct Viewer<'a> {
     app: &'a mut App,
-    paint_page: bool,
-}
-
-fn set_main_tab_bars_hidden(dock: &mut DockState<Doc>, hidden: bool) {
-    for node in dock.main_surface_mut().iter_mut() {
-        node.set_tab_bar_hidden(hidden);
-    }
 }
 
 /// Main workbench documents in tab order, one leaf per surface today.
@@ -163,44 +143,22 @@ impl TabViewer for Viewer<'_> {
     }
 
     fn ui(&mut self, ui: &mut Ui, tab: &mut Self::Tab) {
-        if !self.paint_page {
-            return;
-        }
-        let mut current = Tab::from(*tab);
-        if *tab == Doc::Pcb
-            && self
-                .app
-                .preferences
-                .layouts
-                .get("layout")
-                .is_some_and(|l| l.view_3d)
-        {
-            current = Tab::Board3d;
-        }
-        self.app.document_page(ui, current);
+        let shown = if Doc::from(self.app.tab) == *tab {
+            self.app.tab
+        } else {
+            Tab::from(*tab)
+        };
+        self.app.document_page(ui, shown);
     }
 
-    fn on_tab_button(&mut self, tab: &mut Self::Tab, response: &egui::Response) {
-        let name = doc_title(*tab);
-        let selected = doc_is_active(*tab, self.app.tab);
-        let enabled = response.enabled();
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(
-                egui::WidgetType::RadioButton,
-                enabled,
-                selected,
-                name.clone(),
-            )
-        });
-        response.ctx.accesskit_node_builder(response.id, |node| {
-            node.set_role(egui::accesskit::Role::Tab);
-            node.set_label(name.as_str());
-            if selected {
-                node.set_selected(true);
-            }
-        });
-        response.clone().on_hover_text(doc_tip(*tab));
-        crate::tour::anchor::anchor_response(&response.ctx, stable_doc_id(*tab), response);
+    /// The centre column already paints the page background.
+    fn clear_background(&self, _tab: &Self::Tab) -> bool {
+        false
+    }
+
+    /// Pages scroll themselves.
+    fn scroll_bars(&self, _tab: &Self::Tab) -> [bool; 2] {
+        [false, false]
     }
 }
 
@@ -230,9 +188,12 @@ impl App {
     }
 
     /// Full-width document tab row above the tool bar, per `docs/page-layouts.md`.
+    ///
+    /// # Rules
+    /// - Closing the document in front brings its neighbour forward.
+    /// - The last open document cannot be closed.
     pub(crate) fn show_document_tab_nav(&mut self, ui: &mut Ui) {
-        self.absorb_active_document_tab();
-        let tab_before_paint = self.tab;
+        focus_document(&mut self.documents, self.tab);
         let docs = main_nav_docs(&self.documents);
         let labels: Vec<String> = docs.iter().map(|d| doc_title(*d)).collect();
         let tips: Vec<String> = docs.iter().map(|d| doc_tip(*d)).collect();
@@ -242,11 +203,9 @@ impl App {
             .map(|(label, tip)| TabItem::new(label, tip))
             .collect();
         let anchors: Vec<&str> = docs.iter().map(|d| stable_doc_id(*d)).collect();
-        let mut current = docs
-            .iter()
-            .position(|d| doc_is_active(*d, self.tab))
-            .unwrap_or(0);
-        let was = current;
+        let front = Doc::from(self.tab);
+        let was = docs.iter().position(|d| *d == front).unwrap_or(usize::MAX);
+        let mut current = was;
         let mut close_ix = None;
         let mut close_menu = |i: usize| -> Vec<crate::ui_kit::menu::Entry<usize>> {
             vec![
@@ -269,7 +228,7 @@ impl App {
             .show(ui, |ui| {
                 tab_bar::tab_bar(
                     ui,
-                    "workbench-document-tabs",
+                    "workbench-tabs",
                     &mut current,
                     &items,
                     TabSize::Nav,
@@ -280,136 +239,72 @@ impl App {
                     },
                 );
             });
-        if let Some(i) = close_ix
-            && let Some(doc) = docs.get(i)
-            && let Some(path) = self.documents.find_tab(doc)
-        {
-            self.documents.remove_tab(path);
-            self.absorb_active_document_tab();
+        if let Some(i) = close_ix {
+            self.close_document(&docs, i);
         } else if current != was
             && let Some(doc) = docs.get(current)
         {
-            let mut tab = Tab::from(*doc);
-            if *doc == Doc::Pcb {
-                let remembered_3d = self
-                    .preferences
-                    .layouts
-                    .get("layout")
-                    .is_some_and(|l| l.view_3d);
-                tab = if self.tab == Tab::Board3d || remembered_3d {
-                    Tab::Board3d
-                } else {
-                    Tab::Pcb
-                };
-            }
-            if self.tab != tab {
-                self.change_tab(tab);
-            }
+            self.show_document(*doc);
         }
-        if self.tab != tab_before_paint {
-            focus_document(&mut self.documents, self.tab);
-            return;
-        }
-        self.absorb_active_document_tab();
     }
 
-    /// Paints the focused document page in the centre column (no tab row).
+    /// Closes the document at `i` of `docs`, unless it is the only one open.
+    fn close_document(&mut self, docs: &[Doc], i: usize) {
+        let Some(doc) = docs.get(i) else {
+            return;
+        };
+        let neighbour = docs.get(i + 1).or_else(|| docs.get(i.checked_sub(1)?));
+        let (Some(neighbour), Some(path)) = (neighbour, self.documents.find_tab(doc)) else {
+            return;
+        };
+        self.documents.remove_tab(path);
+        if Doc::from(self.tab) == *doc {
+            self.show_document(*neighbour);
+        }
+    }
+
+    /// Goes to a document. The Layout workspace remembers whether it was in 3D.
+    fn show_document(&mut self, doc: Doc) {
+        let remembered_3d = doc == Doc::Pcb
+            && self
+                .preferences
+                .layouts
+                .get("layout")
+                .is_some_and(|l| l.view_3d);
+        self.change_tab(if remembered_3d {
+            Tab::Board3d
+        } else {
+            Tab::from(doc)
+        });
+    }
+
+    /// Paints the document in front in the centre column, without a tab row.
+    ///
+    /// # Do not
+    /// - Paint the dock in an enabled `Ui`: its hidden tab bar adds two unnamed stops to the
+    ///   Tab key order. The page itself gets a fresh, enabled `Ui` from the dock.
     pub(crate) fn show_document_dock(&mut self, ui: &mut Ui) {
-        self.absorb_active_document_tab();
-        let tab_before_paint = self.tab;
-        set_main_tab_bars_hidden(&mut self.documents, true);
-        self.paint_document_dock(ui, true);
-        set_main_tab_bars_hidden(&mut self.documents, false);
-        if self.tab != tab_before_paint {
-            focus_document(&mut self.documents, self.tab);
-            return;
-        }
-        self.absorb_active_document_tab();
-    }
-
-    fn paint_document_dock(&mut self, ui: &mut Ui, paint_page: bool) {
+        focus_document(&mut self.documents, self.tab);
         let mut dock = std::mem::replace(&mut self.documents, initial_dock_state(self.tab));
-        let style = self.document_dock_style(ui.ctx());
-        let mut viewer = Viewer {
-            app: self,
-            paint_page,
-        };
-        DockArea::new(&mut dock)
-            .id(egui::Id::new("workbench-document-dock"))
-            .style(style)
-            .hidable_tab_bars(paint_page)
-            .show_add_buttons(false)
-            .show_add_popup(false)
-            .show_inside(ui, &mut viewer);
-        self.documents = dock;
-    }
-
-    fn document_dock_style(&self, ctx: &egui::Context) -> Style {
-        let tokens = crate::theme::tokens(ctx);
-        let egui_style = ctx.style_of(ctx.theme());
-        let mut style = Style::from_egui(egui_style.as_ref());
-        style.tab_bar.bg_fill = tokens.ground;
-        style.tab_bar.height = crate::theme::BAR_HEIGHT;
-        style.tab_bar.inner_margin = egui::Margin::symmetric(8, 0);
-        style.tab.active.bg_fill = tokens.ground;
-        style.tab.active.text_color = self.accent();
-        style.tab.inactive.bg_fill = tokens.ground;
-        style.tab.inactive.text_color = self.muted();
+        for node in dock.main_surface_mut().iter_mut() {
+            node.set_tab_bar_hidden(true);
+        }
+        let mut style = Style::from_egui(ui.style().as_ref());
         style.tab.tab_body.inner_margin = egui::Margin::ZERO;
+        style.tab.tab_body.stroke = egui::Stroke::NONE;
         style.tab.tab_body.hidden_tab_bar_drag_height = Some(0.0);
-        style.separator.width = crate::theme::BORDER;
-        style.separator.color_idle = tokens.line;
-        style
-    }
-
-    /// Sets `tab` from the focused dock leaf, including remembered 3D for Layout.
-    pub(crate) fn absorb_active_document_tab(&mut self) {
-        let tab_for = |doc: Doc| -> Tab {
-            let mut tab = Tab::from(doc);
-            if doc == Doc::Pcb {
-                let remembered = self
-                    .preferences
-                    .layouts
-                    .get("layout")
-                    .is_some_and(|l| l.view_3d);
-                tab = if self.tab == Tab::Board3d || remembered {
-                    Tab::Board3d
-                } else {
-                    Tab::Pcb
-                };
-            }
-            tab
-        };
-        let Some((_, active)) = self.documents.find_active_focused() else {
-            let current = Doc::from(self.tab);
-            if self.documents.find_tab(&current).is_none()
-                && let Some(&doc) = main_nav_docs(&self.documents).first()
-            {
-                let tab = tab_for(doc);
-                if self.tab != tab {
-                    self.change_tab(tab);
-                }
-            }
-            return;
-        };
-        let tab = tab_for(*active);
-        let current_open = self.documents.find_tab(&Doc::from(self.tab)).is_some();
-        if !current_open || self.tab != tab {
-            self.change_tab(tab);
-        }
-    }
-
-    /// Opens or focuses `tab` in the dock without repeating side effects when already focused.
-    pub(crate) fn open_document_tab(&mut self, tab: Tab) {
-        let doc = Doc::from(tab);
-        if self
-            .documents
-            .find_active_focused()
-            .is_some_and(|(_, active)| *active == doc)
-        {
-            return;
-        }
-        focus_document(&mut self.documents, tab);
+        style.buttons.show_tab_bar_size = 0.0;
+        style.buttons.show_tab_bar_hover_expand = 0.0;
+        ui.add_enabled_ui(false, |ui| {
+            DockArea::new(&mut dock)
+                .id(Id::new("workbench-document-dock"))
+                .style(style)
+                .hidable_tab_bars(true)
+                .tab_context_menus(false)
+                .draggable_tabs(false)
+                .show_inside(ui, &mut Viewer { app: self });
+        });
+        self.documents = dock;
     }
 }
 
@@ -424,9 +319,7 @@ mod tests {
             (Doc::Files, "shell.tab.files"),
             (Doc::Schematic, "shell.tab.schematic"),
             (Doc::Pcb, "shell.tab.layout"),
-            (Doc::Board3d, "shell.tab.layout"),
             (Doc::Analyze, "shell.tab.analyze"),
-            (Doc::Rules, "shell.tab.rules"),
             (Doc::Settings, "shell.tab.settings"),
             (Doc::PlotFiles, "shell.tab.manufacture"),
             (Doc::Library, "shell.tab.library"),

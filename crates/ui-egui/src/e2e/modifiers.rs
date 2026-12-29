@@ -20,7 +20,7 @@ pub(crate) fn sample(tab: Tab) -> (App, egui::Context) {
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     app.tool_call("sample_design", json!({}));
-    app.change_tab(tab);
+    app.tab = tab;
     let ctx = egui::Context::default();
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], Modifiers::NONE);

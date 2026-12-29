@@ -105,26 +105,26 @@ fn a_newcomer_documents_open_as_dock_tabs() -> Result<(), String> {
     app.change_tab(Tab::Pcb);
     settled(&ctx, &mut app);
     authoring::tests::tap(&ctx, &mut app, "View")?;
-    authoring::tests::tap(&ctx, &mut app, "Rules")?;
+    authoring::tests::tap(&ctx, &mut app, "Board settings")?;
     settled(&ctx, &mut app);
-    for label in ["Schematic", "Layout", "Rules"] {
+    for label in ["Schematic", "Layout", "Board settings"] {
         assert!(
             tab_bar_text(&ctx, &mut app, label)?,
             "the dock shows the {label} document tab"
         );
     }
-    close_tab(&ctx, &mut app, "shell.tab.rules")?;
+    close_tab(&ctx, &mut app, "shell.tab.settings")?;
     settled(&ctx, &mut app);
     assert!(
-        !tab_bar_text(&ctx, &mut app, "Rules")?,
-        "Rules is gone from the dock tab bar after close"
+        !tab_bar_text(&ctx, &mut app, "Board settings")?,
+        "Board settings is gone from the dock tab bar after close"
     );
     authoring::tests::tap(&ctx, &mut app, "View")?;
-    authoring::tests::tap(&ctx, &mut app, "Rules")?;
+    authoring::tests::tap(&ctx, &mut app, "Board settings")?;
     settled(&ctx, &mut app);
     assert!(
-        tab_bar_text(&ctx, &mut app, "Rules")?,
-        "Rules opens again from the View menu"
+        tab_bar_text(&ctx, &mut app, "Board settings")?,
+        "Board settings opens again from the View menu"
     );
     Ok(())
 }
@@ -179,6 +179,39 @@ fn a_newcomer_reopens_a_closed_document_from_the_view_menu() -> Result<(), Strin
             .find_tab(&workbench_dock::Doc::Schematic)
             .is_some(),
         "the Schematic document is in the dock again"
+    );
+    Ok(())
+}
+
+/// Closing every document but one leaves that one open: the workbench is never blank.
+#[test]
+fn a_newcomer_keeps_the_last_open_document() -> Result<(), String> {
+    let mut app = fresh();
+    app.tool_call("sample_design", json!({}));
+    app.refresh();
+    let ctx = egui::Context::default();
+    app.change_tab(Tab::Pcb);
+    settled(&ctx, &mut app);
+    for anchor in [
+        "shell.tab.files",
+        "shell.tab.schematic",
+        "shell.tab.analyze",
+        "shell.tab.manufacture",
+        "shell.tab.library",
+    ] {
+        close_tab(&ctx, &mut app, anchor)?;
+        settled(&ctx, &mut app);
+        assert_eq!(
+            app.tab,
+            Tab::Pcb,
+            "closing {anchor} keeps the open document in front"
+        );
+    }
+    close_tab(&ctx, &mut app, "shell.tab.layout")?;
+    settled(&ctx, &mut app);
+    assert!(
+        tab_bar_text(&ctx, &mut app, "Layout")?,
+        "the last document tab stays open"
     );
     Ok(())
 }

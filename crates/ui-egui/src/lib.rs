@@ -2420,8 +2420,7 @@ impl App {
             Some("pcb" | "layout") => Tab::Pcb,
             Some("files") => Tab::Files,
             Some("library") => Tab::Library,
-            Some("analyze") => Tab::Analyze,
-            Some("rules") => Tab::Rules,
+            Some("analyze" | "rules") => Tab::Analyze,
             Some("settings") => Tab::Settings,
             Some("plots") => Tab::PlotFiles,
             Some("3d") => Tab::Board3d,
@@ -3345,46 +3344,27 @@ impl App {
             self.selected = Some(f.component);
         }
         self.closed_tabs.retain(|t| *t != tab);
-        // Rules, Analyze and Settings are pages, not canvases: going to one or coming
+        // Analyze and Settings are pages, not canvases: going to one or coming
         // back from one keeps the user's zoom and pan.
-        let page = |t: Tab| matches!(t, Tab::Rules | Tab::Analyze | Tab::Settings);
+        let page = |t: Tab| matches!(t, Tab::Analyze | Tab::Settings);
         if !page(tab) && !page(self.tab) {
             self.needs_fit = true;
         }
         self.tour.note_tab_change(pcbcraft_clock::instant_now());
-        if matches!(tab, Tab::Pcb | Tab::Board3d)
-            && let Some(ws) = workspace::workspace_for(tab)
-        {
-            self.preferences
-                .layouts
-                .entry(ws.id().to_owned())
-                .or_insert_with(|| ws.default_layout())
-                .view_3d = tab == Tab::Board3d;
-        }
         self.tab = tab;
         self.tool = Tool::Select;
         self.drag = None;
         self.load_properties();
-        self.open_document_tab(tab);
     }
 
-    /// Paints one central workbench document (workspace page or Rules or Settings).
+    /// Paints one central workbench document: a workspace page or Settings.
     fn document_page(&mut self, ui: &mut egui::Ui, tab: Tab) {
         self.page_left = ui.max_rect().left();
         if let Some(workspace) = workspace::workspace_for(tab) {
             workspace.center(self, ui);
-        } else {
-            match tab {
-                Tab::Rules => {
-                    egui::ScrollArea::vertical()
-                        .show(ui, |ui| Self::margined(ui, |ui| self.rules_tab(ui)));
-                }
-                Tab::Settings => {
-                    egui::ScrollArea::vertical()
-                        .show(ui, |ui| Self::margined(ui, |ui| self.settings_tab(ui)));
-                }
-                _ => {}
-            }
+        } else if tab == Tab::Settings {
+            egui::ScrollArea::vertical()
+                .show(ui, |ui| Self::margined(ui, |ui| self.settings_tab(ui)));
         }
     }
     /// True while the sheet row `row` (`symbols`, `power`, `drawing` or

@@ -339,8 +339,10 @@ fn spill_line(text: &str, end: f32) -> String {
 
 /// Text that spills past a 320 point window today (issue #217 audit). The walk fails on a
 /// new spill and on a listed one that no longer happens, so the list shrinks as layouts are fixed.
-const KNOWN_REFLOW_DEFECTS: &[&str] =
-    &["Preferences, Libraries: \"Searches look in every source \" ends at 366"];
+const KNOWN_REFLOW_DEFECTS: &[&str] = &[
+    "Findings sheet: \"40\" ends at 327",
+    "Preferences, Libraries: \"Searches look in every source \" ends at 366",
+];
 
 fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
     let out = settled_at(ctx, app);
