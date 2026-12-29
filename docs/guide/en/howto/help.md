@@ -9,6 +9,8 @@ since: "0.1"
 
 The {{ui:menu.help}} menu lists shortcuts, glossary tools, tours and command search.
 
+![](shot:start-tabs)
+
 ## Glossary and calculators
 
 Choose {{ui:menu.help.reference}} to open the Help Reference panel. {{ui:menu.help.reference.tip}}

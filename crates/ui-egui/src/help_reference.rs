@@ -153,15 +153,17 @@ impl crate::App {
     }
 
     fn refresh_glossary_hits(&mut self) {
-        let q = self.help_reference.query.trim();
+        let query = self.help_reference.query.clone();
+        let q = query.trim();
         if q.is_empty() {
             self.help_reference.hits.clear();
             self.help_reference.footer.clear();
             self.help_reference.last_query.clear();
-            self.help_reference.rebuild_list(&self.help_reference.query);
+            self.help_reference.rebuild_list(&query);
             return;
         }
-        if q == self.help_reference.last_query {
+        let last = self.help_reference.last_query.clone();
+        if q == last {
             return;
         }
         let out = self.run_and_keep(
@@ -176,7 +178,7 @@ impl crate::App {
         }
         self.help_reference.last_query = q.to_string();
         self.help_reference.index = 0;
-        self.help_reference.rebuild_list(&self.help_reference.query);
+        self.help_reference.rebuild_list(&query);
     }
 
     pub(crate) fn open_term(&mut self, id: &str) {
@@ -299,10 +301,15 @@ fn render_browse(app: &mut crate::App, ui: &mut egui::Ui) {
     }
     let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
     if enter && search.has_focus() {
-        if let Some(row) = app.help_reference.list.get(app.help_reference.index) {
+        let pick = app
+            .help_reference
+            .list
+            .get(app.help_reference.index)
+            .cloned();
+        if let Some(row) = pick {
             match row {
-                ListKind::Term(id) => app.open_term(id),
-                ListKind::Calculator(id) => app.open_calculator(id),
+                ListKind::Term(id) => app.open_term(&id),
+                ListKind::Calculator(id) => app.open_calculator(&id),
             }
         }
     }
@@ -315,41 +322,45 @@ fn render_browse(app: &mut crate::App, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical()
         .max_height(220.0)
         .show(ui, |ui| {
-            let mut by_cat: BTreeMap<String, Vec<&Value>> = BTreeMap::new();
+            let muted = app.muted();
+            let list = app.help_reference.list.clone();
+            let list_index = app.help_reference.index;
+            let scroll = app.help_reference.scroll;
+            let mut by_cat: BTreeMap<String, Vec<(String, String, String)>> = BTreeMap::new();
             for hit in &app.help_reference.hits {
                 if hit["kind"].as_str() != Some("term") {
                     continue;
                 }
                 let cat = hit["category"].as_str().unwrap_or("").to_string();
-                by_cat.entry(cat).or_default().push(hit);
+                let id = hit["id"].as_str().unwrap_or("").to_string();
+                let label = hit["term"].as_str().unwrap_or(&id).to_string();
+                let short = hit["short"].as_str().unwrap_or("").to_string();
+                by_cat.entry(cat).or_default().push((id, label, short));
             }
             if !by_cat.is_empty() {
                 ui.collapsing(t!("help.reference.section.terms"), |ui| {
                     for (cat, rows) in &by_cat {
                         let heading = category_label(cat);
                         if !heading.is_empty() {
-                            ui.label(crate::fonts::caption(heading).color(app.muted()));
+                            ui.label(crate::fonts::caption(heading).color(muted));
                         }
-                        for (row_i, hit) in rows.iter().enumerate() {
-                            let id = hit["id"].as_str().unwrap_or("");
-                            let label = hit["term"].as_str().unwrap_or(id);
-                            let short = hit["short"].as_str().unwrap_or("");
-                            let row_text =
-                                t!("help.reference.term_row", term = label, short = short);
-                            let flat = find_list_index(
-                                &app.help_reference.list,
-                                ListKind::Term(id.to_string()),
+                        for (row_i, (id, label, short)) in rows.iter().enumerate() {
+                            let row_text = t!(
+                                "help.reference.term_row",
+                                term = label.as_str(),
+                                short = short.as_str()
                             );
-                            let on = flat == Some(app.help_reference.index);
+                            let flat = find_list_index(list.as_slice(), ListKind::Term(id.clone()));
+                            let on = flat == Some(list_index);
                             let response = ui
                                 .add(egui::Button::selectable(on, row_text).wrap())
                                 .on_hover_text(t!("help.reference.term_row.tip"));
-                            if app.help_reference.scroll && on {
+                            if scroll && on {
                                 response.scroll_to_me(Some(egui::Align::Center));
                             }
                             if response.clicked() {
                                 app.help_reference.index = flat.unwrap_or(row_i);
-                                app.open_term(id);
+                                app.open_term(id.as_str());
                             }
                             let _ = row_i;
                         }
@@ -492,6 +503,7 @@ fn render_calculator(app: &mut crate::App, ui: &mut egui::Ui, id: &str) {
             .get(&key)
             .cloned()
             .unwrap_or_default();
+        let saved = current.clone();
         let label = if input.unit.is_empty() {
             t!("help.reference.input", name = input.name)
         } else {
@@ -518,8 +530,8 @@ fn render_calculator(app: &mut crate::App, ui: &mut egui::Ui, id: &str) {
                     })
                     .response
                     .on_hover_text(t!("help.reference.input.tip"));
-                if box_changed && draft != current {
-                    app.set_calc_field(id, input.name, draft);
+                if box_changed && draft != saved {
+                    app.set_calc_field(id, input.name, draft.clone());
                 }
             } else {
                 let tip = match (input.min, input.max) {
@@ -543,7 +555,7 @@ fn render_calculator(app: &mut crate::App, ui: &mut egui::Ui, id: &str) {
                     draft = draft.trim().to_string();
                 }
             }
-            if draft != current {
+            if draft != saved {
                 app.set_calc_field(id, input.name, draft);
             }
         });
@@ -571,7 +583,6 @@ fn render_calculator(app: &mut crate::App, ui: &mut egui::Ui, id: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use pcbcraft_calc::search_glossary;
 
     #[test]
