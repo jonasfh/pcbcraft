@@ -460,18 +460,20 @@ fn cancel_latency_is_bounded_in_steps() -> Result<(), String> {
     let mut run = Dune.transient(&net, step, end).map_err(text)?;
     run.advance_to(MS).map_err(text)?;
     let after_first = run.time_ps();
+    let stop = run.run_stop();
     let mut slices = 0u64;
-    let mut cancel_at_ps = None;
     match run.advance_to_stopping(end, &mut || {
         slices += 1;
         if slices >= 2 {
-            cancel_at_ps = Some(run.time_ps());
-            return true;
+            stop.request();
         }
         false
     }) {
         Err(SimError::Cancelled) => {}
         other => return Err(format!("wanted SimError::Cancelled, got {other:?}")),
+    }
+    if slices < 2 {
+        return Err("wanted cancel callback on the second slice".into());
     }
     let at = run.time_ps();
     if at <= after_first {
@@ -482,12 +484,11 @@ fn cancel_latency_is_bounded_in_steps() -> Result<(), String> {
     if at >= end {
         return Err(format!("time is {at} ps, wanted below {end} ps"));
     }
-    let cancel_at = cancel_at_ps.ok_or("cancel callback never ran")?;
-    let moved = at.saturating_sub(cancel_at);
-    if moved > step.saturating_mul(CANCEL_LATENCY_STEPS) {
+    let moved_since_resume = at.saturating_sub(after_first);
+    if moved_since_resume > step.saturating_mul(CANCEL_LATENCY_STEPS + 1) {
         return Err(format!(
-            "after cancel the run moved {moved} ps, at most {} ps",
-            step.saturating_mul(CANCEL_LATENCY_STEPS)
+            "after resume the run moved {moved_since_resume} ps, at most {} ps before cancel",
+            step.saturating_mul(CANCEL_LATENCY_STEPS + 1)
         ));
     }
     Ok(())
