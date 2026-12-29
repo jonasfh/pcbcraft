@@ -346,6 +346,9 @@ pub use solidcraft_format::{
     write_solidcraft_json,
 };
 pub use spice_netlist::{TranCard, spice_number, write_spice_netlist};
+/// SPICE raw plot reader: bounded parse of ASCII Values and little endian Binary payloads.
+/// # Dependencies
+/// - crates/io/src/spice_raw.rs
 pub use spice_raw::{
     MAX_HEADER_LINES, MAX_POINTS, MAX_RAW_BYTES, MAX_VARIABLES, SpiceRawPlot, SpiceRawSample,
     SpiceRawVariable, read_spice_raw,
