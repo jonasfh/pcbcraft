@@ -2873,13 +2873,11 @@ fn paints_text_sized(
 
 #[test]
 fn frame_has_slim_menu_bar() -> Result<(), String> {
-    use super::super::theme;
     let (ctx, _app) = sample_frame_app(true);
     let bar = panel_rect(&ctx, "app-bar")?;
     assert!(
-        approx_eq(bar.height(), theme::MENU_BAR_HEIGHT),
-        "the menu bar should be {} px high, measured {}",
-        theme::MENU_BAR_HEIGHT,
+        approx_eq(bar.height(), 32.0),
+        "the menu bar should be 32 px high, measured {}",
         bar.height()
     );
     assert!(approx_eq(bar.min.y, 0.0), "the menu bar sits at the top");
@@ -2916,7 +2914,7 @@ fn menu_bar_has_correct_items() -> Result<(), String> {
 }
 
 #[test]
-fn tab_nav_has_five_work_areas() -> Result<(), String> {
+fn tab_nav_has_six_work_areas() -> Result<(), String> {
     use super::super::theme;
     use super::super::tour::anchor;
     let (ctx, _app) = sample_frame_app(true);
@@ -3060,7 +3058,7 @@ fn no_left_navigation_rail() -> Result<(), String> {
 }
 
 #[test]
-fn frame_screenshot_matches_approved() -> Result<(), String> {
+fn frame_panels_have_approved_geometry() -> Result<(), String> {
     use super::super::theme;
     for dark in [false, true] {
         let (ctx, _app) = sample_frame_app(dark);
@@ -3073,7 +3071,12 @@ fn frame_screenshot_matches_approved() -> Result<(), String> {
         assert!(approx_eq(status.height(), theme::STATUS_HEIGHT));
         assert!(approx_eq(toolbar.height(), theme::BAR_HEIGHT));
         assert!(approx_eq(tabs.min.y, menu.max.y));
-        assert!(approx_eq(status.max.y, FRAME_SIZE.y));
+        assert!(
+            approx_eq(status.max.y, FRAME_SIZE.y),
+            "the status bar ends at the window edge, not at {}",
+            status.max.y
+        );
+        assert!(approx_eq(status.width(), FRAME_SIZE.x));
         assert!(approx_eq(menu.width(), FRAME_SIZE.x));
     }
     Ok(())

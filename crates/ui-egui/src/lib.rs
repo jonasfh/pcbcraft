@@ -4259,10 +4259,7 @@ impl App {
     }
     /// Shared side or top panel frame for the app bar and dock chrome.
     fn dock_frame(style: &egui::Style) -> egui::Frame {
-        egui::Frame::side_top_panel(style).inner_margin(egui::Margin::symmetric(
-            theme::SPACE[3] as i8,
-            theme::SPACE[1] as i8,
-        ))
+        egui::Frame::side_top_panel(style).inner_margin(egui::Margin::symmetric(16, 12))
     }
     /// The smallest side of any control a pointer must hit (WCAG 2.5.8).
     const MIN_TARGET: f32 = targets::MIN_TARGET;
@@ -4273,7 +4270,8 @@ impl App {
     fn header(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("app-bar")
             .exact_size(Self::APP_BAR_HEIGHT)
-            .frame(Self::dock_frame(ui.style()))
+            // 4 px above and below leaves the 24 px a menu control needs.
+            .frame(Self::dock_frame(ui.style()).inner_margin(egui::Margin::symmetric(16, 4)))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     let label = crate::fonts::strong(t!("app.name")).color(self.ink());
@@ -7556,12 +7554,14 @@ impl App {
         };
         let zoom_pct = (zoom / base * 100.0).round() as i32;
         let tokens = theme::tokens(ui.ctx());
-        egui::Panel::bottom("status")
+        // The items fill the whole height. A frame stroke or a separator line would make the
+        // contents taller than the bar and push it below the window, so the line is painted.
+        let bar = egui::Panel::bottom("status")
             .exact_size(theme::STATUS_HEIGHT)
+            .show_separator_line(false)
             .frame(
                 egui::Frame::NONE
                     .fill(tokens.ground)
-                    .stroke(egui::Stroke::new(theme::BORDER, tokens.line))
                     .inner_margin(egui::Margin::symmetric(8, 0)),
             )
             .show(ui, |ui| {
@@ -7673,6 +7673,12 @@ impl App {
                     });
                 });
             });
+        let edge = bar.response.rect;
+        ui.painter().hline(
+            edge.x_range(),
+            edge.top() + theme::BORDER / 2.0,
+            egui::Stroke::new(theme::BORDER, tokens.line),
+        );
         if self.command_open {
             egui::Panel::bottom("commands")
                 .frame(Self::dock_frame(ui.style()))
@@ -8389,6 +8395,7 @@ impl App {
         self.header(ui);
         self.browser_recovery_banner(ui);
         self.browser_recovery_store_warning_banner(ui);
+        self.footer(ui);
         self.renumber_window(&ctx);
         self.rules_dialog_window(&ctx);
         self.protocol_template_dialog_window(&ctx);
@@ -8397,14 +8404,12 @@ impl App {
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);
         if self.home_open {
-            self.footer(ui);
             self.start_home(ui);
         } else {
             self.workbench_tabs(ui);
             self.toolbar_panel(ui);
             self.browser(ui);
             self.inspector(ui);
-            self.footer(ui);
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE.fill(self.surface()))
                 .show(ui, |ui| {
