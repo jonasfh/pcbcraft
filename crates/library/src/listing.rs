@@ -847,7 +847,7 @@ fn smallest_row_pitch(
             .iter()
             .copied()
             .filter(|pad| (row_coord(pad) - row).abs() <= ROW_COORD_TOLERANCE_MM)
-            .map(|pad| along_coord(pad))
+            .map(&along_coord)
             .collect();
         along.sort_by(|a, b| a.total_cmp(b));
         for window in along.windows(2) {
