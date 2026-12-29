@@ -365,6 +365,8 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
                             if h.radius > 0.0 {
                                 let mut barrel = item.clone();
                                 barrel.layer = layer;
+                                barrel.start = h.start;
+                                barrel.end = h.end;
                                 barrel.radius = h.radius;
                                 barrel.contact_radius = h.radius;
                                 barrel.conservative = false;
@@ -6825,6 +6827,76 @@ mod tests {
                     && f.objects.contains(&track_id)
             }),
             "hole-to-copper should probe the barrel on the inner layer: {findings:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_foreign_net_track_through_a_slotted_removed_inner_pad_barrel_still_fails_drc()
+    -> Result<(), String> {
+        let mut p = six_layer_project();
+        let mut pad_geom = thru_hole_pad_geometry();
+        if let Some(drill) = pad_geom.drill.as_mut() {
+            drill.size = Point::new(1.0, 2.4);
+        }
+        let part_id = 10;
+        if let Some(mut c) =
+            component_template("resistor", part_id, "R1".into(), Point::new(12.0, 10.0))
+        {
+            c.pins.truncate(1);
+            for pin in &mut c.pins {
+                pin.net = Some(1);
+            }
+            c.library_footprint = Some(LibraryFootprint {
+                library: "test".into(),
+                definition: FootprintDefinition {
+                    name: "TH".into(),
+                    pads: vec![pad_geom.clone()],
+                    ..Default::default()
+                },
+            });
+            p.components.push(c);
+        }
+        let fp_id = 12;
+        p.board.footprints.push(Footprint {
+            id: fp_id,
+            component: part_id,
+            position: Point::new(12.0, 10.0),
+            rotation: 0.0,
+            locked: None,
+            side: None,
+            pads: vec![Pad {
+                number: "1".into(),
+                offset: Point::default(),
+                diameter: 1.6,
+                net: Some(1),
+                castellated: None,
+                geometry: Some(pad_geom),
+            }],
+            preserved: Default::default(),
+        });
+        let track_id = 41;
+        let inner = Layer::from_index(2).map_err(|e| e.to_string())?;
+        // Cross the slot 1.0 mm along its long axis from the pad centre, not through the centre.
+        p.board.tracks.push(Track {
+            id: track_id,
+            net: 2,
+            start: Point::new(11.0, 11.0),
+            end: Point::new(13.0, 11.0),
+            width: 0.25,
+            layer: inner,
+            arc: None,
+            preserved: Default::default(),
+        });
+        p.validate()?;
+        let findings = drc(&p);
+        assert!(
+            findings.iter().any(|f| {
+                (f.code == "clearance" || f.code == "copper_short")
+                    && f.objects.contains(&fp_id)
+                    && f.objects.contains(&track_id)
+            }),
+            "clearance should see the slotted barrel on the inner layer: {findings:?}"
         );
         Ok(())
     }
