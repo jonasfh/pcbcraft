@@ -694,7 +694,6 @@ mod tests {
             br#"{"choices":[{"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}"#
                 .to_vec(),
         )));
-        let before = http.calls();
         let (tx, rx) = std::sync::mpsc::channel::<crate::turn::ToolRequest>();
         std::thread::spawn(move || while rx.recv().is_ok() {});
         let ctx = crate::backend::StartContext {
@@ -703,6 +702,11 @@ mod tests {
         };
         use crate::backend::{ChatBackend, Event, PromptPart};
         let mut backend = crate::api::ApiBackend::start(cfg, ctx, http.http())?;
+        crate::wait_tests::wait_until("the model list on startup", || {
+            for _ in backend.poll() {}
+            http.calls() >= 1
+        })?;
+        let before = http.calls();
         backend.prompt(&[PromptPart::Text("hi".into())]);
         loop {
             let mut ended = false;
