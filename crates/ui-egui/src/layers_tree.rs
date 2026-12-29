@@ -2239,7 +2239,8 @@ fn ghost_button(
 ///   scrolls its row into view.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/lib.rs` `App::layers_tree_panel` calls it and applies the actions.
+/// - `crates/ui-egui/src/lib.rs` `App::layers_tree_panel` calls it
+/// - applies the actions.
 /// - `crates/ui-egui/src/a11y.rs` names the controls.
 ///
 /// # Do not
@@ -3223,7 +3224,7 @@ fn row_item(
 ///
 /// # Dependencies
 /// - crates/ui-egui/src/ui_kit/menu.rs (`Menu`, `Item`).
-/// - crates/text/strings/en.json (`tree.menu.*`).
+/// - crates/text/strings/en.json (tree menu labels)
 ///
 /// # Do not
 /// - Call an action from here; return the row and let `run_row_act` do it.
@@ -4102,7 +4103,8 @@ impl crate::App {
     /// user did in it.
     ///
     /// # Dependencies
-    /// - `crates/ui-egui/src/layers_tree.rs` `show` builds and draws the rows.
+    /// - `crates/ui-egui/src/layers_tree.rs` `show` builds
+    /// - draws the rows.
     ///
     /// # Do not
     /// - Edit the project here except through `run` and engine commands.

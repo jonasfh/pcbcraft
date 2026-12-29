@@ -4530,7 +4530,8 @@ pub fn bom_csv_with_dnp(
 /// - No panic paths: all arithmetic is checked or saturating.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - `crates/doc/src/lib.rs` for `Component`
+/// - `Project`.
 ///
 /// # Do not
 /// - Do not reformat references here; `bom_reference_ranges` does that.
@@ -4597,7 +4598,8 @@ pub enum BomDnp {
 /// - `part_count` is the sum of quantities over `lines`.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - `crates/doc/src/lib.rs` for `Component`
+/// - `Project`.
 ///
 /// # Do not
 /// - Do not mutate this after construction; it is immutable by convention.
@@ -4708,8 +4710,10 @@ fn split_reference(r: &str) -> (String, u64) {
 /// - No panic paths: all arithmetic is checked or saturating.
 ///
 /// # Dependencies
-/// - `crates/io/src/bom_sheet.rs` for validation and variant resolution.
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - `crates/io/src/bom_sheet.rs` for validation
+/// - variant resolution.
+/// - `crates/doc/src/lib.rs` for `Component`
+/// - `Project`.
 ///
 /// # Do not
 /// - Do not change the grouping rule; it is part of the API.
@@ -4736,8 +4740,10 @@ pub fn bom_rows(
 /// - When `group` is false, each component becomes its own line with quantity 1.
 ///
 /// # Dependencies
-/// - `crates/io/src/bom_sheet.rs` for validation and variant resolution.
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - `crates/io/src/bom_sheet.rs` for validation
+/// - variant resolution.
+/// - `crates/doc/src/lib.rs` for `Component`
+/// - `Project`.
 ///
 /// # Do not
 /// - Do not change the grouped key rule when `group` is true.
@@ -4891,8 +4897,10 @@ fn split_reference_key(r: &str) -> (String, u64, String) {
 ///
 /// # Dependencies
 ///
-/// - crates/io/src/bom_sheet.rs for bom_rows and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows
+/// - bom_reference_ranges.
+/// - crates/doc/src/lib.rs for Project
+/// - BomDnp.
 ///
 /// # Do not
 ///
@@ -4914,8 +4922,10 @@ pub fn bom_artifact_table(
 /// - Passes `group` through to `bom_rows_grouped`.
 ///
 /// # Dependencies
-/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped
+/// - bom_reference_ranges.
+/// - crates/doc/src/lib.rs for Project
+/// - BomDnp.
 ///
 /// # Do not
 /// - Add formatting or escaping; callers do that per their format.
@@ -4991,8 +5001,10 @@ pub fn bom_artifact_table_grouped(
 ///
 /// # Dependencies
 ///
-/// - crates/io/src/bom_sheet.rs for bom_rows and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows
+/// - bom_reference_ranges.
+/// - crates/doc/src/lib.rs for Project
+/// - BomDnp.
 ///
 /// # Do not
 ///
@@ -5013,8 +5025,10 @@ pub fn bom_artifact_csv(
 /// - Same quoting, DNP section and summary line as `bom_artifact_csv`.
 ///
 /// # Dependencies
-/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped
+/// - bom_reference_ranges.
+/// - crates/doc/src/lib.rs for Project
+/// - BomDnp.
 ///
 /// # Do not
 /// - Add a BOM or change the line ending.
@@ -5060,8 +5074,10 @@ pub fn bom_artifact_csv_grouped(
 ///
 /// # Dependencies
 ///
-/// - crates/io/src/bom_sheet.rs for bom_rows and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows
+/// - bom_reference_ranges.
+/// - crates/doc/src/lib.rs for Project
+/// - BomDnp.
 ///
 /// # Do not
 ///
@@ -5082,8 +5098,10 @@ pub fn bom_xlsx(
 /// - Same sheet limits, inline strings and zip entries as `bom_xlsx`.
 ///
 /// # Dependencies
-/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped
+/// - bom_reference_ranges.
+/// - crates/doc/src/lib.rs for Project
+/// - BomDnp.
 ///
 /// # Do not
 /// - Add compression or change the zip entry order.

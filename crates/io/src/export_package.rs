@@ -634,7 +634,8 @@ pub struct PackageOutput {
 /// - Same design, same record, same variant: same bytes.
 ///
 /// # Dependencies
-/// - crates/io/src/package.rs for the archive and manifest.
+/// - crates/io/src/package.rs for the archive
+/// - manifest.
 ///
 /// # Do not
 /// - Write to disk; the engine command does that.

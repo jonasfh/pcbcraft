@@ -6,7 +6,8 @@
 //! - Rule sets bundled in a plugin still import through the rules library path.
 //!
 //! # Dependencies
-//! - crates/plugin/SCHEMA.md manifest and template fields.
+//! - crates/plugin/SCHEMA.md manifest
+//! - template fields.
 //! - crates/engine/profiles
 //! - crates/library/src/sources.rs for prior art on data packs.
 //!

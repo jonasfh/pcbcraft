@@ -8,7 +8,8 @@
 //! - Every entry carries the frequency its figures were stated at and a source note.
 //!
 //! # Dependencies
-//! - `crates/doc/src/lib.rs` uses it from `LayerRecord::dk` and `LayerRecord::df`.
+//! - `crates/doc/src/lib.rs` uses it from `LayerRecord::dk`
+//! - `LayerRecord::df`.
 //!
 //! # Do not
 //! - Add an entry without a source note.

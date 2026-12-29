@@ -695,7 +695,7 @@ impl App {
     ///   plain sentence and changes nothing.
     ///
     /// # Dependencies
-    /// - crates/engine/src/layout.rs (`layout.place_polish`)
+    /// - crates/engine/src/layout.rs for `layout.place_polish`
     fn arrange_parts(&mut self) {
         let result = self.run_and_keep("layout.place_polish", json!({}));
         if let Some(text) = result.get("message").and_then(Value::as_str) {

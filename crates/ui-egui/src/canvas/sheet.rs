@@ -261,7 +261,8 @@ fn today() -> String {
 ///   area, so a fresh project still shows a frame.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` for `Project::meta` and `Project::sheets`.
+/// - `crates/doc/src/lib.rs` for `Project::meta`
+/// - `Project::sheets`.
 ///
 /// # Do not
 /// - Move or resize anything in the project; the sheet follows the drawing.

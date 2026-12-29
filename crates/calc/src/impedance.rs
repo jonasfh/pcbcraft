@@ -183,7 +183,8 @@ pub struct EmbeddedMicrostripOut {
 /// - Engineering estimate, about 5 %; the metadata accuracy label says
 ///   so and the UI must repeat it.
 /// # Dependencies
-/// - `crates/calc/src/lib.rs` for [`microstrip`]'s helpers `hj` and `crate::num`.
+/// - `crates/calc/src/lib.rs` for [`microstrip`]'s helpers `hj`
+/// - `crate::num`.
 /// # Do not
 /// - Use for cover >= 2 h; a stripline model is better there.
 pub fn embedded_microstrip(a: EmbeddedMicrostrip) -> Result<EmbeddedMicrostripOut, Error> {
@@ -583,8 +584,11 @@ pub struct RlgcOut {
 ///   optimistic for rough copper and approximate above a few GHz.
 ///
 /// # Dependencies
-/// - `crates/calc/src/lib.rs` for `crate::num` and `crate::finite`.
-/// - `crates/calc/src/consts.rs` for `C0`, `RHO_CU` and `OZ_UM`.
+/// - `crates/calc/src/lib.rs` for `crate::num`
+/// - `crate::finite`.
+/// - `crates/calc/src/consts.rs` for `C0`
+/// - `RHO_CU`
+/// - `OZ_UM`.
 ///
 /// # Do not
 /// - Mix millimetres with metres inside this function.

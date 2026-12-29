@@ -43,7 +43,8 @@ impl Project {
     /// - Does nothing when either net is missing or the two are the same.
     ///
     /// # Dependencies
-    /// - crates/engine/src/lib.rs (`merge_net_into` and `net.tie` call it)
+    /// - crates/engine/src/lib.rs for `merge_net_into`
+    /// - `net.tie` call it
     ///
     /// # Do not
     /// - Call it to rename a net; use `net.rename`.

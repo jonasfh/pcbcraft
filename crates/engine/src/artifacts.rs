@@ -9,7 +9,8 @@
 //!
 //! # Dependencies
 //! - `crates/io/src/generate.rs` for (`generate`, `output_hash`, `write_generated`).
-//! - `crates/doc/src/lib.rs` for `Artifact` and `Project`.
+//! - `crates/doc/src/lib.rs` for `Artifact`
+//! - `Project`.
 //!
 //! # Do not
 //! - Touch the UI or add per-kind writers here; those belong in the io crate.

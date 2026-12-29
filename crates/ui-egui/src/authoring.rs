@@ -1510,7 +1510,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/library_workspace/mod.rs (`Page::Edit`)
-    /// - crates/text/strings/en.json (library.library_workspaces string keys)
+    /// - crates/text/strings/en.json for library.library_workspaces string keys
     ///
     /// # Do not
     /// - Draw the editor here; the Edit page owns it.
@@ -1812,7 +1812,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/authoring.rs (library_editor_canvas, footprint_wizard)
-    /// - crates/text/strings/en.json (library.editor string keys)
+    /// - crates/text/strings/en.json for library.editor string keys
     ///
     /// # Do not
     /// - Change the save flow without updating the tool call names.

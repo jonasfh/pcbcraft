@@ -5,7 +5,8 @@
 //!
 //! # Dependencies
 //! - crates/rules/src/compliance/lists.rs parses the three bundled lists.
-//! - `crates/doc/src/compliance.rs` supplies the part data and settings.
+//! - `crates/doc/src/compliance.rs` supplies the part data
+//! - settings.
 use super::lists::{
     CoveredCountriesList, FrameworkList, RadioBandsList, band_allowed, country_covered,
     framework_entry, parse_covered_countries, parse_framework, parse_radio_bands,
