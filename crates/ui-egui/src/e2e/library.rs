@@ -1336,7 +1336,7 @@ fn a_newcomer_lays_out_a_footprint_with_pads_and_a_drawing() -> Result<(), Strin
         app.library.editor.tool == LibraryTool::Pad,
         "Pad arms the pad tool"
     );
-    tap_id(&ctx, &mut app, "button:Pad # · thru_hole")?;
+    tap_id(&ctx, &mut app, "button:Pad # · Plated through-hole")?;
     tap_id(&ctx, &mut app, "button:Line")?;
     tap_id(&ctx, &mut app, "button:Graphic #")?;
     let shapes = match &app.library.editor.draft {
