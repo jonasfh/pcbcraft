@@ -320,43 +320,8 @@ fn spill_line(text: &str, end: f32) -> String {
 
 /// Text that spills past a 320 point window today (issue #217 audit). The walk fails on a
 /// new spill and on a listed one that no longer happens, so the list shrinks as layouts are fixed.
-const KNOWN_REFLOW_DEFECTS: &[&str] = &[
-    "Analyze dock: \"Cursors\" ends at 352",
-    "PlotFiles dock: \"Load a folder of plot files to\" ends at 370",
-    "PlotFiles dock: \"Load\" ends at 340",
-    "PlotFiles dock: \"middle-drag: pan · scroll: zoo\" ends at 436",
-    "Findings sheet: \"40\" ends at 327",
-    "Shortcuts dialog: \"Load the hovered or selected o\" ends at 491",
-    "Shortcuts dialog: \"Move tool: drop the selection \" ends at 423",
-    "Shortcuts dialog: \"Open the command palette\" ends at 336",
-    "Shortcuts dialog: \"Rotate the hovered or selected\" ends at 481",
-    "Shortcuts dialog: \"Route tool: click two pads to \" ends at 415",
-    "Shortcuts dialog: \"Save the design to its file\" ends at 322",
-    "Shortcuts dialog: \"Show or hide this shortcut lis\" ends at 350",
-    "Shortcuts dialog: \"Wire tool: click two pins to c\" ends at 414",
-    "Compare dialog: \"Legend: green tint means added\" ends at 340",
-    "Compare dialog: \"Stop comparing\" ends at 359",
-    "Rules and checks dialog: \"Show\" ends at 346",
-    "Preferences, Appearance: \"Changes apply at once.\" ends at 393",
-    "Preferences, Language and units: \"Changes apply at once.\" ends at 393",
-    "Preferences, Language and units: \"English, Español, Deutsch, Fra\" ends at 424",
-    "Preferences, Keys: \"Changes apply at once.\" ends at 393",
-    "Preferences, Keys: \"View\" ends at 323",
-    "Preferences, Assistant: \"Auto-allow design edits\" ends at 326",
-    "Preferences, Assistant: \"Changes apply at once.\" ends at 378",
-    "Preferences, Libraries: \"Searches look in every source \" ends at 366",
-    "Project settings, Board: \"60.0 × 40.0 mm\" ends at 406",
-    "Project settings, Board: \"Rectangle, 4 corners\" ends at 425",
-    "Project settings, Board: \"Title block\" ends at 367",
-    "Project settings, Design rules: \"0.250\" ends at 327",
-    "Project settings, Design rules: \"0.300\" ends at 327",
-    "Project settings, Design rules: \"0.500\" ends at 327",
-    "Project settings, Design rules: \"mm\" ends at 327",
-    "Project settings, Net classes: \"Make one for power or fast sig\" ends at 418",
-    "Project settings, Electrical rules: \"Each cell is what happens when\" ends at 427",
-    "Project settings, Machines: \"A project keeps its own copy o\" ends at 408",
-    "Project settings, Machines: \"Add one from the library. The \" ends at 325",
-];
+const KNOWN_REFLOW_DEFECTS: &[&str] =
+    &["Preferences, Libraries: \"Searches look in every source \" ends at 366"];
 
 fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
     let out = settled_at(ctx, app);
