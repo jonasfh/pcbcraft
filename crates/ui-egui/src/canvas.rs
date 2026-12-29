@@ -2607,6 +2607,7 @@ impl App {
             );
         }
         self.paint_child_sheet_boxes(painter, rect, camera, p, page, &sc);
+        self.paint_sheet_instance_boxes(painter, rect, camera, p, page, &sc);
         for f in p.no_connects.iter().filter(|f| on_page(p, page, f.id)) {
             if let Some(anchor) = p.pin_position(&f.pin) {
                 let at = camera.screen(anchor, rect);
