@@ -120,26 +120,21 @@ impl App {
                     ROW,
                     &t!("props.sourcing.manufacturer"),
                     None,
-                    Some(&t!("props.sourcing.manufacturer.tip")),
+                    None,
                     |ui| {
                         let shown = if part.manufacturer.is_empty() {
                             t!("libws.not_listed")
                         } else {
                             part.manufacturer.clone()
                         };
-                        ui.label(fonts::text(Role::Body, shown).color(tkn.text));
+                        ui.label(fonts::text(Role::Body, shown).color(tkn.text))
+                            .on_hover_text(t!("props.sourcing.manufacturer.tip"));
                     },
                 );
-                form_row(
-                    ui,
-                    ROW,
-                    &t!("props.sourcing.mpn"),
-                    None,
-                    Some(&t!("props.sourcing.mpn.tip")),
-                    |ui| {
-                        ui.label(fonts::text(Role::Mono, &part.mpn).color(tkn.text));
-                    },
-                );
+                form_row(ui, ROW, &t!("props.sourcing.mpn"), None, None, |ui| {
+                    ui.label(fonts::text(Role::Mono, &part.mpn).color(tkn.text))
+                        .on_hover_text(t!("props.sourcing.mpn.tip"));
+                });
                 if !part.requirements.is_empty() {
                     ui.add_space(4.0);
                     ui.label(fonts::caption(t!("part.record.requirements")).color(tkn.muted))
@@ -156,15 +151,17 @@ impl App {
                         } else {
                             t!("part.record.requirement_page.tip", page = page)
                         };
-                        form_row(ui, ROW, &line, None, None, |ui| {
-                            let page_shown = if page.is_empty() {
-                                t!("part.record.requirement_no_page")
-                            } else {
-                                t!("part.record.requirement_page", page = page)
-                            };
-                            ui.label(fonts::text(Role::Caption, page_shown).color(tkn.muted))
-                                .on_hover_text(tip);
-                        });
+                        // A rule is a sentence, so it wraps at full width above its page.
+                        ui.add(
+                            egui::Label::new(fonts::text(Role::Body, line).color(tkn.text)).wrap(),
+                        );
+                        let page_shown = if page.is_empty() {
+                            t!("part.record.requirement_no_page")
+                        } else {
+                            t!("part.record.requirement_page", page = page)
+                        };
+                        ui.label(fonts::text(Role::Caption, page_shown).color(tkn.muted))
+                            .on_hover_text(tip);
                     }
                 }
                 let messages: Vec<String> = ui
@@ -175,8 +172,10 @@ impl App {
                     ui.label(fonts::caption(t!("part.record.failures")).color(tkn.muted))
                         .on_hover_text(t!("part.record.failures.tip"));
                     for msg in &messages {
-                        ui.label(fonts::text(Role::Body, msg).color(tkn.text))
-                            .on_hover_text(t!("part.record.failure_line.tip"));
+                        ui.add(
+                            egui::Label::new(fonts::text(Role::Body, msg).color(tkn.text)).wrap(),
+                        )
+                        .on_hover_text(t!("part.record.failure_line.tip"));
                     }
                 }
                 if secondary_button(

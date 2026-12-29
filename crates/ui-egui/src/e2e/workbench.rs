@@ -322,7 +322,15 @@ fn a_newcomer_opens_a_part_and_reads_its_datasheet() -> Result<(), String> {
         }
     }
     if !app.datasheet.open {
-        return Err("View datasheet should open the reader".into());
+        let seen: Vec<String> = super::audit::controls(&ctx, &app)
+            .into_iter()
+            .filter(|c| c.id.as_deref() == Some("button:View datasheet"))
+            .map(|c| format!("{:?} on {:?}", c.rect, c.layer))
+            .collect();
+        return Err(format!(
+            "View datasheet should open the reader; status: {}; button at: {seen:?}",
+            app.message
+        ));
     }
     // Now wait for the page indicator.
     for _ in 0..256 {
