@@ -965,7 +965,10 @@ mod tests {
             "Reanude",
             "Reinicie",
         ];
-        const PHRASE_BANNED: [&str; 12] = [
+        // Words that are formal wherever they appear, matched whole so that
+        // "apliques" still passes.
+        const WORD_BANNED: [&str; 3] = ["silencie", "aplique", "ábralo"];
+        const PHRASE_BANNED: [&str; 23] = [
             "el arrastra",
             " o arrastra ahora",
             " o cree ",
@@ -978,10 +981,31 @@ mod tests {
             " que puede colocar",
             " que necesita van",
             " que inicie la",
+            "use exportar",
+            "nombre primero",
+            "puede arrastrar",
+            "pueda nombrar",
+            "esté listo",
+            "dónde está en este",
+            "lo pida.",
+            "donde añade una",
+            "en cuanto pulsa ",
+            "su propia clave",
+            "con su clave",
         ];
         for (key, value) in parse(SPANISH_ES).0 {
             let lower = value.to_lowercase();
+            for word in lower.split(|c: char| !c.is_alphabetic()) {
+                assert!(
+                    !WORD_BANNED.contains(&word),
+                    "es.txt key {key} still uses formal Spanish ({word})"
+                );
+            }
             for token in BANNED {
+                // The shortcut label "Middle-drag" is the noun "arrastre".
+                if token == "Arrastre" && key == "shortcut.keys.middle_drag" {
+                    continue;
+                }
                 let hit = if token == "librer" || token == "palabre" {
                     lower.contains(token)
                 } else if token.chars().next().is_some_and(|c| c.is_uppercase()) {
