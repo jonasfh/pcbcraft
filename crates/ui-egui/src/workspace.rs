@@ -518,7 +518,7 @@ impl App {
     /// # Do not
     /// - Place it at the canvas corner; the rulers draw labels there.
     fn layout_view_toggles(&mut self, ctx: &egui::Context, rect: Rect) {
-        use crate::ui_kit::segmented::{Segment, SegmentedStyle, segmented, segmented_styled};
+        use crate::ui_kit::segmented::{Segment, segmented};
         let view_3d = self.tab == Tab::Board3d;
         let (mut view_idx, mut side_idx) = (
             usize::from(view_3d),
@@ -548,7 +548,6 @@ impl App {
         let inset = crate::canvas::RULER_SIZE + crate::theme::SPACE[2];
         // Card around the preset control. Must differ from the segmented salt so
         // area_rect and group_id never share an id.
-        const ANGLE_AREA: &str = "layout-3d-view-angle-card";
         const ANGLE_TRACK_KEY: &str = "layout-3d-view-angle-track";
         let viewport_3d = view_3d.then(|| {
             let r = self.view3d.rect;
@@ -558,92 +557,9 @@ impl App {
                 rect
             }
         });
-        if view_3d {
-            let group = t!("board.board3d.view_angle");
-            let (iso_label, iso_tip, top_angle_tip, bottom_angle_tip, front_angle_tip) = (
-                t!("board.board3d.view_isometric"),
-                t!("board.board3d.view_isometric.tip"),
-                t!("board.board3d.view_top_angle.tip"),
-                t!("board.board3d.view_bottom_angle.tip"),
-                t!("board.board3d.view_front_angle.tip"),
-            );
-            let (top_label, bottom_label, front_label) = (
-                t!("workspace.side_top"),
-                t!("workspace.side_bottom"),
-                t!("workspace.front"),
-            );
-            const NO_VIEW_PRESET: usize = 4;
-            let mut angle_idx = self.view3d.view_angle_preset().unwrap_or(NO_VIEW_PRESET);
-            let was_angle = angle_idx;
-            let mut angle_preset_changed = false;
-            let viewport = viewport_3d.unwrap_or(rect);
-            egui::Area::new(egui::Id::new(ANGLE_AREA))
-                .pivot(egui::Align2::LEFT_TOP)
-                .fixed_pos(viewport.left_top() + egui::vec2(inset, inset))
-                .constrain_to(viewport)
-                .order(egui::Order::Background)
-                .show(ctx, |ui| {
-                    egui::Frame::NONE
-                        .fill(tokens.panel)
-                        .stroke(Stroke::new(crate::theme::BORDER, tokens.edge))
-                        .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS_CARD))
-                        .inner_margin(egui::Margin::same(4))
-                        .show(ui, |ui| {
-                            // A narrow viewport shows the presets as icons only.
-                            ui.set_max_width((viewport.width() - inset - 10.0).max(0.0));
-                            let r = segmented_styled(
-                                ui,
-                                "layout-3d-view-angle",
-                                &mut angle_idx,
-                                &[
-                                    Segment {
-                                        label: &iso_label,
-                                        tip: &iso_tip,
-                                        icon: Some("view-3d"),
-                                        count: None,
-                                        disabled: None,
-                                    },
-                                    Segment {
-                                        label: &top_label,
-                                        tip: &top_angle_tip,
-                                        icon: Some("view-top"),
-                                        count: None,
-                                        disabled: None,
-                                    },
-                                    Segment {
-                                        label: &bottom_label,
-                                        tip: &bottom_angle_tip,
-                                        icon: Some("view-bottom"),
-                                        count: None,
-                                        disabled: None,
-                                    },
-                                    Segment {
-                                        label: &front_label,
-                                        tip: &front_angle_tip,
-                                        icon: Some("view-front"),
-                                        count: None,
-                                        disabled: None,
-                                    },
-                                ],
-                                SegmentedStyle {
-                                    full_width: false,
-                                    group_name: Some(&group),
-                                    none_selected: Some(NO_VIEW_PRESET),
-                                    reselectable: true,
-                                },
-                            );
-                            angle_preset_changed = r.changed();
-                            ui.ctx().data_mut(|d| {
-                                d.insert_temp(egui::Id::new(ANGLE_TRACK_KEY), r.rect);
-                            });
-                        });
-                });
-            if angle_idx < NO_VIEW_PRESET && (angle_idx != was_angle || angle_preset_changed) {
-                self.view3d.set_view_angle(angle_idx);
-            }
-        }
         let toggles = egui::Id::new("layout-view-toggles");
         let last_size = ctx.memory(|m| m.area_rect(toggles)).map(|r| r.size());
+        const ANGLE_AREA: &str = "layout-3d-view-angle-card";
         let angle_rect = view_3d
             .then(|| {
                 ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::new(ANGLE_TRACK_KEY)))
@@ -817,6 +733,111 @@ impl App {
         }
     }
 
+    /// Isometric, Top, Bottom and Front presets as a floating card on the viewport.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/ui_kit/segmented.rs
+    ///
+    /// # Do not
+    /// - Paint this from the canvas center pass. Register here in the toolbar pass so
+    ///   Tab does not jump from the marking button to this card on the viewport.
+    fn view3d_angle_presets(&mut self, ctx: &egui::Context) {
+        use crate::ui_kit::segmented::{Segment, SegmentedStyle, segmented_styled};
+        const ANGLE_AREA: &str = "layout-3d-view-angle-card";
+        const ANGLE_TRACK_KEY: &str = "layout-3d-view-angle-track";
+        const NO_VIEW_PRESET: usize = 4;
+        let chrome_rect = self.drawing_rect_for_layout_chrome(ctx);
+        let viewport = if self.view3d.rect.is_finite()
+            && self.view3d.rect.width() > 1.0
+            && self.view3d.rect.height() > 1.0
+        {
+            self.view3d.rect
+        } else {
+            chrome_rect
+        };
+        let inset = crate::canvas::RULER_SIZE + crate::theme::SPACE[2];
+        let tokens = crate::theme::tokens(ctx);
+        let group = t!("board.board3d.view_angle");
+        let (iso_label, iso_tip, top_angle_tip, bottom_angle_tip, front_angle_tip) = (
+            t!("board.board3d.view_isometric"),
+            t!("board.board3d.view_isometric.tip"),
+            t!("board.board3d.view_top_angle.tip"),
+            t!("board.board3d.view_bottom_angle.tip"),
+            t!("board.board3d.view_front_angle.tip"),
+        );
+        let (top_label, bottom_label, front_label) = (
+            t!("workspace.side_top"),
+            t!("workspace.side_bottom"),
+            t!("workspace.front"),
+        );
+        let mut angle_idx = self.view3d.view_angle_preset().unwrap_or(NO_VIEW_PRESET);
+        let was_angle = angle_idx;
+        let mut angle_preset_changed = false;
+        egui::Area::new(egui::Id::new(ANGLE_AREA))
+            .pivot(egui::Align2::LEFT_TOP)
+            .fixed_pos(viewport.left_top() + egui::vec2(inset, inset))
+            .constrain_to(viewport)
+            .order(egui::Order::Background)
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(tokens.panel)
+                    .stroke(Stroke::new(crate::theme::BORDER, tokens.edge))
+                    .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS_CARD))
+                    .inner_margin(egui::Margin::same(4))
+                    .show(ui, |ui| {
+                        ui.set_max_width((viewport.width() - inset - 10.0).max(0.0));
+                        let r = segmented_styled(
+                            ui,
+                            "layout-3d-view-angle",
+                            &mut angle_idx,
+                            &[
+                                Segment {
+                                    label: &iso_label,
+                                    tip: &iso_tip,
+                                    icon: Some("view-3d"),
+                                    count: None,
+                                    disabled: None,
+                                },
+                                Segment {
+                                    label: &top_label,
+                                    tip: &top_angle_tip,
+                                    icon: Some("view-top"),
+                                    count: None,
+                                    disabled: None,
+                                },
+                                Segment {
+                                    label: &bottom_label,
+                                    tip: &bottom_angle_tip,
+                                    icon: Some("view-bottom"),
+                                    count: None,
+                                    disabled: None,
+                                },
+                                Segment {
+                                    label: &front_label,
+                                    tip: &front_angle_tip,
+                                    icon: Some("view-front"),
+                                    count: None,
+                                    disabled: None,
+                                },
+                            ],
+                            SegmentedStyle {
+                                full_width: false,
+                                group_name: Some(&group),
+                                none_selected: Some(NO_VIEW_PRESET),
+                                reselectable: true,
+                            },
+                        );
+                        angle_preset_changed = r.changed();
+                        ui.ctx().data_mut(|d| {
+                            d.insert_temp(egui::Id::new(ANGLE_TRACK_KEY), r.rect);
+                        });
+                    });
+            });
+        if angle_idx < NO_VIEW_PRESET && (angle_idx != was_angle || angle_preset_changed) {
+            self.view3d.set_view_angle(angle_idx);
+        }
+    }
+
     /// The 3D controls that replace the Layout toolbar in 3D: one checkbox per
     /// layer and the part marking button. A window too narrow for the row keeps
     /// them in a menu under one button.
@@ -827,6 +848,7 @@ impl App {
     /// - crates/ui-egui/src/icons.rs (`icon_button_named`; icon `text` for part marking)
     fn view3d_controls(&mut self, ui: &mut egui::Ui) {
         use crate::ui_kit::button::{Size, secondary_button};
+        self.view3d_angle_presets(ui.ctx());
         const GAP: f32 = 12.0;
         let title = t!("board.board3d.show_layers");
         let row_width = [
