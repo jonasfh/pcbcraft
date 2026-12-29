@@ -20,7 +20,7 @@
 
 use crate::theme::Tokens;
 use crate::ui_kit::gallery::{GalleryState, Page, tabs};
-use crate::ui_kit::segmented::{Segment, group_id, segmented};
+use crate::ui_kit::segmented::{Segment, TRACK_HEIGHT, group_id, segmented};
 use crate::ui_kit::tab_bar::{TabItem, TabSize, tab_bar, tab_id};
 use crate::ui_kit::testing::{context, frame, key};
 use egui::{Color32, Key};
@@ -45,14 +45,72 @@ fn paints_text(out: &egui::FullOutput, needle: &str) -> bool {
     })
 }
 
-fn rect_fills(out: &egui::FullOutput) -> Vec<Color32> {
+const HEIGHT_EPS: f32 = 0.6;
+
+fn rect_height_near(height: f32, want: f32) -> bool {
+    (height - want).abs() <= HEIGHT_EPS
+}
+
+fn filled_rects(out: &egui::FullOutput, fill: Color32) -> Vec<egui::Rect> {
     out.shapes
         .iter()
-        .filter_map(|s| match &s.shape {
-            egui::Shape::Rect(r) => Some(r.fill),
-            _ => None,
+        .filter_map(|s| {
+            let egui::Shape::Rect(r) = &s.shape else {
+                return None;
+            };
+            if r.fill == fill { Some(r.rect) } else { None }
         })
         .collect()
+}
+
+/// A raised track with a copper segment inside it, matching `segmented::paint`.
+fn has_segmented_track_and_selection(out: &egui::FullOutput, t: &Tokens) -> bool {
+    let segment_height = TRACK_HEIGHT - 4.0;
+    let tracks: Vec<_> = filled_rects(out, t.raised)
+        .into_iter()
+        .filter(|r| rect_height_near(r.height(), TRACK_HEIGHT))
+        .collect();
+    let segments: Vec<_> = filled_rects(out, t.copper)
+        .into_iter()
+        .filter(|r| rect_height_near(r.height(), segment_height))
+        .collect();
+    tracks.iter().any(|track| {
+        segments
+            .iter()
+            .any(|segment| track.contains(segment.center()))
+    })
+}
+
+fn caption_bottom(out: &egui::FullOutput, caption: &str) -> Option<f32> {
+    out.shapes
+        .iter()
+        .filter_map(|s| {
+            let egui::Shape::Text(t) = &s.shape else {
+                return None;
+            };
+            if !t.galley.text().contains(caption) {
+                return None;
+            }
+            Some(t.pos.y + t.galley.size().y)
+        })
+        .max_by(|a, b| a.total_cmp(b))
+}
+
+fn has_panel_header_title_below_caption(
+    out: &egui::FullOutput,
+    caption: &str,
+    title: &str,
+) -> bool {
+    let Some(bottom) = caption_bottom(out, caption) else {
+        return false;
+    };
+    let min_title_y = bottom + 0.5;
+    out.shapes.iter().any(|s| {
+        let egui::Shape::Text(t) = &s.shape else {
+            return false;
+        };
+        t.galley.text().contains(title) && t.pos.y >= min_title_y
+    })
 }
 
 fn has_copper_tab_bar(out: &egui::FullOutput, t: &Tokens) -> bool {
@@ -81,8 +139,8 @@ fn a_newcomer_sees_segmented_control_in_gallery() -> Result<(), String> {
             t.theme
         );
         assert!(
-            has_raised_segment_track(&out, &t),
-            "theme {:?} missing raised track or copper selection",
+            has_segmented_track_and_selection(&out, &t),
+            "theme {:?} missing a raised 28 px track with a copper segment inside it",
             t.theme
         );
     }
@@ -118,13 +176,13 @@ fn a_newcomer_sees_panel_header_in_gallery() -> Result<(), String> {
         let t = Tokens::for_dark(dark);
         let out = renders_tabs_page(dark);
         assert!(
-            paints_text(&out, "Layers"),
-            "theme {:?} missing the panel header title",
+            paints_text(&out, "Panel header (36)"),
+            "theme {:?} missing the panel header caption",
             t.theme
         );
         assert!(
-            paints_text(&out, "Panel header (36)"),
-            "theme {:?} missing the panel header caption",
+            has_panel_header_title_below_caption(&out, "Panel header (36)", "Layers"),
+            "theme {:?} missing the panel header title below its caption (aside tabs also say Layers higher on the page)",
             t.theme
         );
     }
