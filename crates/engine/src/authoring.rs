@@ -4147,6 +4147,7 @@ pub(super) fn run(
             if !a.parameters.is_empty() {
                 validate_placed_part_parameters(&a.parameters)?;
             }
+            let part_value = a.value.as_deref();
             let mut library_symbol_name: Option<String> = None;
             let id = if let Some(kind) = a.kind.as_deref().filter(|_| a.symbol.is_none()) {
                 let template = TEMPLATES
@@ -4222,7 +4223,7 @@ pub(super) fn run(
                     p,
                     &symbol_name,
                     &footprint_name,
-                    a.value.as_deref(),
+                    part_value,
                     &a.parameters,
                 )?;
                 let component = p
@@ -4367,7 +4368,7 @@ fn store_placed_part_parameters(
             existing.value = value.to_owned();
         }
         if !footprint_name.is_empty() {
-            existing.footprint.clone_from(footprint_name);
+            existing.footprint = footprint_name.to_owned();
         }
     } else {
         p.library.part_sidecars.push(sidecar);
