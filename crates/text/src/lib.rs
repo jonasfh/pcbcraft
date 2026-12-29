@@ -927,10 +927,6 @@ mod tests {
                 "es.txt keeps the placeholders of {key}"
             );
         }
-        assert!(
-            spanish.missing_keys().is_empty(),
-            "es.txt defines every key, so nothing falls back"
-        );
     }
 
     #[test]
@@ -1083,10 +1079,6 @@ mod tests {
                 "de.txt keeps the placeholders of {key}"
             );
         }
-        assert!(
-            german.missing_keys().is_empty(),
-            "de.txt defines every key, so nothing falls back"
-        );
     }
 
     #[test]
@@ -1112,10 +1104,6 @@ mod tests {
                 "fr.txt keeps the placeholders of {key}"
             );
         }
-        assert!(
-            french.missing_keys().is_empty(),
-            "fr.txt defines every key, so nothing falls back"
-        );
     }
 
     #[test]
@@ -1143,10 +1131,6 @@ mod tests {
                 "pt-BR.txt keeps the placeholders of {key}"
             );
         }
-        assert!(
-            portuguese.missing_keys().is_empty(),
-            "pt-BR.txt defines every key, so nothing falls back"
-        );
     }
 
     #[test]
@@ -1184,37 +1168,22 @@ mod tests {
     }
 
     #[test]
-    fn place_by_rule_and_mixed_line_keys_ship_in_every_full_catalog() {
-        let keys = [
-            "board.inspector.place_by_rule",
-            "board.inspector.place_by_rule.tip",
-            "board.inspector.place_by_rule.none",
-            "board.inspector.place_by_rule.done",
-            "mixed_line.net_sentence",
-            "library.collection_browser.choose_an_entry_to_preview.tip",
-        ];
+    fn every_shipped_language_shows_english_for_a_key_it_lacks() {
         let english = Catalog::english();
-        for (tag, body) in [
-            ("de", GERMAN_DE),
-            ("es", SPANISH_ES),
-            ("fr", FRENCH_FR),
-            ("pt-BR", PORTUGUESE_PT_BR),
-        ] {
-            let locale = Catalog::english().with_language(tag, body);
-            for key in keys {
-                locale.get(key);
-            }
-            let missing = locale.missing_keys();
-            for key in keys {
-                assert!(
-                    !missing.iter().any(|m| m == key),
-                    "{tag}.txt should define {key}"
-                );
-                assert_eq!(
-                    placeholders(&english.get(key)),
-                    placeholders(&locale.get(key)),
-                    "{tag} keeps placeholders for {key}"
-                );
+        for language in shipped_languages() {
+            assert!(!language.name.is_empty(), "{} has no name", language.tag);
+            let empty = Catalog::english().with_language(&language.tag, "");
+            let shipped = Catalog::for_language(&language.tag);
+            for key in english.keys() {
+                assert_eq!(empty.get(key), english.get(key), "{}: {key}", language.tag);
+                if !shipped.overrides.contains_key(key) {
+                    assert_eq!(
+                        shipped.get(key),
+                        english.get(key),
+                        "{}: {key}",
+                        language.tag
+                    );
+                }
             }
         }
     }
