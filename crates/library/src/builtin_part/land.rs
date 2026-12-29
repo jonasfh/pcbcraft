@@ -9,10 +9,12 @@
 //!
 //! # Dependencies
 //! - crates/library/src/builtin_part/parse.rs
+//! - crates/library/src/footprint_check.rs
 //! - crates/library/src/footprint_generate.rs
 //! - crates/library/src/footprint_generate/leaded.rs
 use crate::builtin_part::parse::{LandStyle, PackageVariant};
 
+use crate::footprint_check::expand_courtyard_to_fit;
 use crate::footprint_generate::{
     LandPatternDensity, base_footprint, bounds_from_pads, smd_roundrect, th_pad,
 };
@@ -63,6 +65,9 @@ pub(crate) fn footprint_for_package(
         half_y,
         name.to_owned(),
     );
+    if pkg.body_offset_y_mm != 0.0 {
+        shift_body(&mut footprint, pkg.body_offset_y_mm, body_w);
+    }
     mark_pin_one(&mut footprint, pkg.land.style, body_l, body_w);
     if let Some(ko) = &pkg.antenna_keepout {
         footprint.graphics.push(Graphic::Rectangle {
@@ -300,6 +305,37 @@ fn explicit_pads(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
         ));
     }
     Ok(pads)
+}
+
+/// Move the body artwork of a module whose body is not centred on its pads.
+///
+/// # Rules
+/// - The outline, its courtyard and the name move by `offset`; pads stay where they are.
+/// - The two silk lines stay outside the moved body.
+/// - The courtyard then grows where needed to enclose the pads and silk.
+fn shift_body(footprint: &mut FootprintDefinition, offset: f64, body_w: f64) {
+    let above = offset - body_w / 2.0 - MARK_GAP;
+    let below = offset + body_w / 2.0 + MARK_GAP;
+    for graphic in &mut footprint.graphics {
+        match graphic {
+            Graphic::Rectangle { start, end, .. } => {
+                start.y += offset;
+                end.y += offset;
+            }
+            Graphic::Text { position, .. } => position.y += offset,
+            Graphic::Line { start, end, .. } => {
+                let y = if start.y < 0.0 {
+                    start.y.min(above)
+                } else {
+                    start.y.max(below)
+                };
+                start.y = y;
+                end.y = y;
+            }
+            _ => {}
+        }
+    }
+    expand_courtyard_to_fit(footprint);
 }
 
 /// Move the silk dot next to pad 1 without covering the body.

@@ -96,6 +96,9 @@ pub struct PackageVariant {
     pub body_length_mm: f64,
     /// Nominal body width for the land pattern calculator.
     pub body_width_mm: f64,
+    /// Body centre y from the pad origin, y down; only for `module_u` and `explicit` lands.
+    #[serde(default)]
+    pub body_offset_y_mm: f64,
     /// Datasheet figure or table and page the pin list was read from.
     pub pinout: String,
     /// Datasheet package drawing and page the dimensions were read from.
@@ -285,6 +288,20 @@ pub fn validate_part_file(file: &PartFile) -> Result<(), String> {
                 pkg.id,
                 pkg.pin.len(),
                 pkg.pin_count
+            )));
+        }
+        if !pkg.body_offset_y_mm.is_finite() {
+            return Err(bad(format!(
+                "package {} needs a finite body_offset_y_mm",
+                pkg.id
+            )));
+        }
+        if pkg.body_offset_y_mm != 0.0
+            && !matches!(pkg.land.style, LandStyle::ModuleU | LandStyle::Explicit)
+        {
+            return Err(bad(format!(
+                "package {} may set body_offset_y_mm only with module_u or explicit pads",
+                pkg.id
             )));
         }
         if matches!(pkg.land.style, LandStyle::Explicit)

@@ -19,6 +19,7 @@ label = "ESP32-S3-MINI-1"
 pin_count = 65
 body_length_mm = 20.5
 body_width_mm = 15.4
+body_offset_y_mm = -2.55
 pinout = "Table 3-1 Pin Definitions, page 11"
 drawing = "Figure 11-1 Recommended PCB Land Pattern, page 45"
 

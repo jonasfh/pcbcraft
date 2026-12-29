@@ -137,6 +137,87 @@ fn esp32_s3_mini_1_footprint_marks_the_antenna_keepout() -> Result<(), String> {
     )
 }
 
+fn rectangles_on(
+    footprint: &pcbcraft_library::FootprintDefinition,
+    on: &str,
+) -> Vec<(Point, Point)> {
+    footprint
+        .graphics
+        .iter()
+        .filter_map(|graphic| match graphic {
+            Graphic::Rectangle {
+                start, end, layer, ..
+            } if layer == on => Some((*start, *end)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The body outline has the given y limits, holds the keep-out and sits inside the courtyard.
+fn assert_module_outline(id: &str, top: f64, bottom: f64) -> Result<(), String> {
+    const EPS: f64 = 1e-6;
+    let part = make(id, "module")?;
+    let fab = rectangles_on(&part.footprint, "F.Fab");
+    let [(body_min, body_max)] = fab.as_slice() else {
+        return Err(format!("{id} needs one body outline, got {fab:?}"));
+    };
+    assert!(
+        (body_min.y - top).abs() < EPS && (body_max.y - bottom).abs() < EPS,
+        "{id} body runs from {} to {}, want {top} to {bottom}",
+        body_min.y,
+        body_max.y
+    );
+    let inside = |inner: (Point, Point), outer: (Point, Point)| {
+        inner.0.x >= outer.0.x - EPS
+            && inner.0.y >= outer.0.y - EPS
+            && inner.1.x <= outer.1.x + EPS
+            && inner.1.y <= outer.1.y + EPS
+    };
+    let body = (*body_min, *body_max);
+    let yards = rectangles_on(&part.footprint, "pcbcraft.courtyard");
+    let [courtyard, keepout] = yards.as_slice() else {
+        return Err(format!(
+            "{id} needs a courtyard and a keep-out, got {yards:?}"
+        ));
+    };
+    assert!(
+        inside(*keepout, body),
+        "{id} keep-out {keepout:?} leaves the body {body:?}"
+    );
+    assert!(
+        inside(body, *courtyard),
+        "{id} body {body:?} leaves the courtyard {courtyard:?}"
+    );
+    let artwork: Vec<_> = check_footprint(&part.footprint)
+        .into_iter()
+        .filter(|finding| {
+            finding.code.starts_with("lib_courtyard") || finding.code.starts_with("lib_silk")
+        })
+        .collect();
+    assert!(artwork.is_empty(), "{id} artwork is wrong: {artwork:?}");
+    Ok(())
+}
+
+#[test]
+fn module_outlines_reach_over_the_antenna_end() -> Result<(), String> {
+    assert_module_outline("esp32-s3-wroom-1", -15.75, 9.75)?;
+    assert_module_outline("esp32-s3-mini-1", -12.8, 7.7)
+}
+
+#[test]
+fn a_body_offset_on_a_centred_package_is_refused() -> Result<(), String> {
+    let text = include_str!("../data/parts/esp32-c3.toml").replacen(
+        "body_width_mm",
+        "body_offset_y_mm = 1.0\nbody_width_mm",
+        1,
+    );
+    let Err(said) = parse_part_file(&text) else {
+        return Err("a quad package must not take a body offset".into());
+    };
+    assert!(said.contains("body_offset_y_mm"), "message was: {said}");
+    Ok(())
+}
+
 #[test]
 fn esp32_s3_wroom_1_module_pads_match_the_land_pattern_figure() -> Result<(), String> {
     let part = make("esp32-s3-wroom-1", "module")?;
