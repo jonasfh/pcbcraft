@@ -70,7 +70,7 @@ app and `--connect` on `pcbcraft-cli mcp`. Bind loopback only.
    one; conflicting nets are refused.
 3. **Sync to PCB** builds footprints for parts that have an assignment.
 4. Press **X**, click two same-net pads. The track is orthogonal pad-to-pad.
-5. Open **Checks**. Save `.pcbcraft`.
+5. Open the **Findings** sheet (View > **Checks**). Save `.pcbcraft`.
 
 Limits you will hit on this path: the router does not avoid obstacles; inspect
 clearance findings. Tracks and vias joined to a pad follow when you move its
@@ -100,7 +100,7 @@ Limits: some findings can be false alarms. When fabrication limits are set on th
 
 ## Layout shapes and cut-outs
 
-A cut-out can be any closed shape: a circle, a preset shape, or straight and arced segments you give point by point. On the Layout tab, pick the Cutout tool, choose a shape and click on the board; a freehand shape closes on its first point or with Enter. Select a cut-out to drag its corners, bend its sides or set its size. A selected drawn shape has a Cut out this shape button. On the board outline, cut-outs and drawn polygons, square markers are corners and round markers bend a side. To bend a straight side, drag the circle slightly off the edge midline. Drag a side to move it or nudge the picked side with the arrow keys; click a corner and press Delete, or right click it, to remove it. `board.cutout.add` makes one, `board.cutout.from_shape` turns drawn board shapes into one, and the other `board.cutout.*` commands move, resize and edit it.
+A cut-out can be any closed shape: a circle, a preset shape, or straight and arced segments you give point by point. On the Layout tab, pick the Cutout tool, choose a shape and click on the board; a freehand shape closes on its first point or with Enter. Select a cut-out to drag its corners, bend its sides or set its size. A selected drawn shape has a Cut out this shape button. On the board outline, cut-outs and drawn polygons, square markers are corners and round markers bend a side. To bend a straight side, drag the circle slightly off the edge midline. Drag a side to move it or nudge the picked side with the arrow keys when the keyboard cursor is off; press K for a keyboard cursor on the Layout tab, then arrow keys move that cursor instead. Type a side offset in Properties for a picked side or its curve marker. Click a corner and press Delete, or right click it, to remove it. `board.cutout.add` makes one, `board.cutout.from_shape` turns drawn board shapes into one, and the other `board.cutout.*` commands move, resize and edit it.
 
 ## The 3D view
 
