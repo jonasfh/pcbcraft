@@ -17,7 +17,7 @@
 //! - Parse plot files from disk here; generation is the single source.
 use super::*;
 use crate::selection::Selection;
-use egui::{Color32, Pos2, Stroke};
+use egui::{Color32, Context, Pos2, Rect, Stroke};
 use pcbcraft_doc::Artifact;
 use pcbcraft_io::{PlotLayer, PlotPackage, parse_gerber_layer};
 use serde_json::{Value, json};
@@ -85,19 +85,65 @@ fn parse_plot_layer(artifact: &Artifact, text: &str) -> Option<PlotLayer> {
     parse_gerber_layer(text, &artifact.path).ok()
 }
 
+fn svg_view_box(svg: &str) -> Option<(f64, f64, f64, f64)> {
+    let marker = "viewBox=\"";
+    let start = svg.find(marker)? + marker.len();
+    let rest = &svg[start..];
+    let end = rest.find('"')?;
+    let nums: Vec<f64> = rest[..end]
+        .split_whitespace()
+        .filter_map(|s| s.parse().ok())
+        .collect();
+    match nums.as_slice() {
+        [x, y, w, h] => Some((*x, *y, *w, *h)),
+        _ => None,
+    }
+}
+
+fn raster_texture(
+    ctx: &Context,
+    key: (u64, Id),
+    svg: &str,
+) -> Option<egui::load::SizedTexture> {
+    let uri = format!("bytes://pcbcraft/artifact-raster/{}/{}.svg", key.0, key.1);
+    let cache_id = egui::Id::new(("artifact-raster-uri", key.0, key.1));
+    let cached_uri: Option<String> = ctx.data_mut(|d| d.get_temp(cache_id));
+    if cached_uri.as_deref() != Some(uri.as_str()) {
+        ctx.include_bytes(
+            uri.clone(),
+            egui::load::Bytes::from_owned(svg.as_bytes().to_vec()),
+        );
+        ctx.data_mut(|d| d.insert_temp(cache_id, uri.clone()));
+        crate::icons::install(ctx);
+    }
+    let size_hint = egui::load::SizeHint::Scale(2.0.into());
+    match ctx.try_load_texture(&uri, egui::TextureOptions::LINEAR, size_hint) {
+        Ok(egui::load::TexturePoll::Ready { texture }) => Some(texture),
+        Ok(egui::load::TexturePoll::Pending { .. }) => {
+            ctx.request_repaint();
+            None
+        }
+        Err(_) => None,
+    }
+}
+
 impl App {
     /// Refreshes cached preview data when the selection or revision changes.
     pub(crate) fn refresh_artifact_preview(&mut self) {
         let Selection::Artifact(rest) = &self.subject else {
             self.artifact_preview_key = None;
+            self.artifact_plot_viewer_key = None;
             self.artifact_preview_layer = None;
             self.artifact_preview_text = None;
+            self.artifact_preview_raster_svg = None;
             return;
         };
         let Some(artifact) = record(self, rest).cloned() else {
             self.artifact_preview_key = None;
+            self.artifact_plot_viewer_key = None;
             self.artifact_preview_layer = None;
             self.artifact_preview_text = None;
+            self.artifact_preview_raster_svg = None;
             return;
         };
         let key = (self.revision, artifact.id);
@@ -105,8 +151,10 @@ impl App {
             return;
         }
         self.artifact_preview_key = Some(key);
+        self.artifact_plot_viewer_key = None;
         self.artifact_preview_layer = None;
         self.artifact_preview_text = None;
+        self.artifact_preview_raster_svg = None;
         let Some(text) = generated_text(self, artifact.id) else {
             return;
         };
@@ -116,14 +164,27 @@ impl App {
         }
         if plot_kind(&artifact.kind) {
             self.artifact_preview_layer = parse_plot_layer(&artifact, &text);
+            return;
+        }
+        if artifact.kind == "raster_image" {
+            self.artifact_preview_raster_svg = Some(text);
         }
     }
 
     /// Fills the plot viewer from the selected plot artifact, when Manufacture is open.
     pub(crate) fn sync_artifact_plot_preview(&mut self) {
         self.refresh_artifact_preview();
-        let Some(layer) = self.artifact_preview_layer.clone() else {
+        let key = match self.artifact_preview_key {
+            Some(k) if self.artifact_preview_layer.is_some() => k,
+            _ => return,
+        };
+        if self.artifact_plot_viewer_key == Some(key) {
             return;
+        }
+        self.artifact_plot_viewer_key = Some(key);
+        let layer = match self.artifact_preview_layer.clone() {
+            Some(layer) => layer,
+            None => return,
         };
         self.plot_viewer.load_package(PlotPackage {
             layers: vec![layer],
@@ -138,7 +199,10 @@ impl App {
         let Selection::Artifact(rest) = &self.subject else {
             return;
         };
-        if record(self, rest).is_none() {
+        let Some(artifact) = record(self, rest).cloned() else {
+            return;
+        };
+        if !text_kind(&artifact.kind) {
             return;
         }
         self.refresh_artifact_preview();
@@ -166,8 +230,9 @@ impl App {
     /// Plot flashes and strokes for the selected plot artifact on the Layout canvas.
     pub(crate) fn paint_artifact_preview_overlay(
         &self,
+        ctx: &Context,
         painter: &egui::Painter,
-        rect: egui::Rect,
+        rect: Rect,
         camera: super::Camera,
     ) {
         if self.tab != Tab::Pcb {
@@ -177,6 +242,27 @@ impl App {
             return;
         };
         if record(self, rest).is_none() {
+            return;
+        }
+        if let (Some(key), Some(svg)) = (self.artifact_preview_key, self.artifact_preview_raster_svg.as_ref())
+            && let Some(texture) = raster_texture(ctx, key, svg)
+            && let Some((vb_x, vb_y, vb_w, vb_h)) = svg_view_box(svg)
+        {
+            let top_left = camera.screen(
+                pcbcraft_geom::Point::new(vb_x, vb_y),
+                rect,
+            );
+            let bottom_right = camera.screen(
+                pcbcraft_geom::Point::new(vb_x + vb_w, vb_y + vb_h),
+                rect,
+            );
+            let image_rect = Rect::from_two_pos(top_left, bottom_right);
+            painter.image(
+                texture.id,
+                image_rect,
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                Color32::from_white_alpha(200),
+            );
             return;
         }
         let Some(layer) = self.artifact_preview_layer.as_ref() else {

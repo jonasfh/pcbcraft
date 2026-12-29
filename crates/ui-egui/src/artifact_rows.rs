@@ -673,7 +673,7 @@ impl App {
                     if regen_all.clicked() {
                         self.generate_fabrication_files();
                     }
-                    ui.add_enabled_ui(!empty, |ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let kind_key = egui::Id::new("artifact-add-kind");
                         let mut kind: String = ui
                             .data(|d| d.get_temp(kind_key))
@@ -881,7 +881,8 @@ fn default_artifact_seed(kind: &str) -> (String, Vec<String>, serde_json::Value)
             serde_json::json!({}),
         ),
         "profile_plot" => ("pcb-Edge.gbr".into(), vec![], serde_json::json!({})),
-        "drill_plated" | "drill_unplated" => ("board.drl".into(), vec![], serde_json::json!({})),
+        "drill_plated" => ("drill-plated.drl".into(), vec![], serde_json::json!({})),
+        "drill_unplated" => ("drill-unplated.drl".into(), vec![], serde_json::json!({})),
         "drill_map" => (
             "board-drill-tools.csv".into(),
             vec![],
@@ -893,6 +894,17 @@ fn default_artifact_seed(kind: &str) -> (String, Vec<String>, serde_json::Value)
             serde_json::json!({ "side": "top" }),
         ),
         "bom" => ("bom.csv".into(), vec![], serde_json::json!({})),
+        "assembly_drawing" => ("assembly/".into(), vec![], serde_json::json!({})),
+        "fab_drawing" => (
+            "board.pdf".into(),
+            vec![],
+            serde_json::json!({"view": "pcb"}),
+        ),
+        "raster_image" => (
+            "board.svg".into(),
+            vec![],
+            serde_json::json!({"view": "pcb"}),
+        ),
         other => (format!("{other}.out"), vec![], serde_json::json!({})),
     }
 }
