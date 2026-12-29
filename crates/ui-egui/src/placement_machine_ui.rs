@@ -890,11 +890,11 @@ impl App {
                         .selectable_label(false, message)
                         .on_hover_text(tip)
                         .named(&format!("CNC toolpath warning {}", i + 1));
-                    if resp.clicked() {
-                        if let Some([x, y]) = place {
-                            self.focus_board_place(x, y);
-                            self.message = message.to_owned();
-                        }
+                    if resp.clicked()
+                        && let Some([x, y]) = place
+                    {
+                        self.focus_board_place(x, y);
+                        self.message = message.to_owned();
                     }
                 }
             },
