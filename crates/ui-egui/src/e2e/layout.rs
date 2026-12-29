@@ -322,7 +322,7 @@ const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Findings sheet: \"40\" ends at 327",
     "Analyze dock: \"Cursors\" ends at 352",
     "Rules and checks dialog: \"Show\" ends at 346",
-    "Preferences, Libraries: \"Searches look in every source \" ends at 370",
+    "Preferences, Libraries: \"Searches look in every source \" ends at 366",
 ];
 
 fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
