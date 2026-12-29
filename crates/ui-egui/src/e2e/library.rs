@@ -8,6 +8,7 @@
 //! # Dependencies
 //! - crates/ui-egui/src/e2e/support.rs
 use super::super::*;
+use super::board::right_click;
 use super::support::*;
 use crate::authoring::Draft;
 use pcbcraft_library::Graphic;
@@ -2077,35 +2078,22 @@ fn wait_online_worker(ctx: &egui::Context, app: &mut App) {
 
 const R_SMALL_CARD: &str = "button:R_Small, Open library \u{b7} CC-BY-SA #.#";
 
-/// Import an open-library card from the hover Import control on the card.
+/// Import an open-library card from its context menu Import row.
 fn import_open_library_card(
     ctx: &egui::Context,
     app: &mut App,
     card_gate_id: &str,
 ) -> Result<(), String> {
-    const LIBRARY_TAB_HEADER_IMPORT_MIN_X: f32 = 520.0;
+    let _tall = TallScope::enter();
     let pos = control_center(ctx, app, card_gate_id)?;
-    for _ in 0..2 {
-        frame(
-            ctx,
-            app,
-            vec![egui::Event::PointerMoved(pos)],
-            egui::Modifiers::NONE,
-        );
-    }
-    frame(
-        ctx,
-        app,
-        vec![egui::Event::PointerMoved(pos)],
-        egui::Modifiers::NONE,
-    );
+    right_click(ctx, app, pos);
     let import_pos = super::audit::controls(ctx, app)
         .into_iter()
-        .rfind(|c| {
-            c.enabled
-                && c.rect.height() >= 1.0
-                && c.rect.center().x < LIBRARY_TAB_HEADER_IMPORT_MIN_X
-                && c.id.as_deref() == Some("button:Import")
+        .filter(|c| c.enabled && c.rect.height() >= 1.0 && c.id.as_deref() == Some("button:Import"))
+        .min_by(|a, b| {
+            let da = (a.rect.center() - pos).length_sq();
+            let db = (b.rect.center() - pos).length_sq();
+            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
         })
         .map(|c| c.rect.center())
         .ok_or("Import on the open-library card is not on screen")?;
