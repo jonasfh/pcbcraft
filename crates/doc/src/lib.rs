@@ -52,6 +52,7 @@ mod net_properties;
 mod outline;
 pub use constraint::{Constraint, ConstraintKind, ConstraintValue, MAX_CONSTRAINTS, driven_target};
 pub use corner::{chamfer_leg_of, chamfered_outline, default_corner_leg};
+mod assumption;
 mod package_def;
 mod panel;
 mod placement_machine;
@@ -60,11 +61,10 @@ mod sourcing;
 mod track_shape;
 mod vendor_handoff;
 mod via_protection;
-mod assumption;
 pub use assumption::{
     AssumptionAuthor, AssumptionField, AssumptionObject, AssumptionRecord, AssumptionState,
-    MAX_ASSUMPTION_NOTE, MAX_ASSUMPTION_SOURCE, MAX_ASSUMPTION_VALUE, MAX_ASSUMPTIONS,
-    field_value, validate_object_field,
+    MAX_ASSUMPTION_NOTE, MAX_ASSUMPTION_SOURCE, MAX_ASSUMPTION_VALUE, MAX_ASSUMPTIONS, field_value,
+    validate_object_field,
 };
 pub use compliance::{
     Compliance, ComplianceFindingMute, ComplianceOrgRole, ComplianceProjectSettings,

@@ -41,7 +41,7 @@ fn bounded_optional(label: &str, value: &str, max: usize) -> Result<(), String> 
 }
 
 /// What the assumption is about.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AssumptionObject {
     Component { id: Id },
@@ -50,7 +50,7 @@ pub enum AssumptionObject {
 }
 
 /// Which field the assumption covers.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AssumptionField {
     Value,
@@ -99,7 +99,11 @@ impl AssumptionRecord {
     pub fn validate(&self, project: &Project) -> Result<(), String> {
         bounded("assumption value", &self.value, MAX_ASSUMPTION_VALUE)?;
         bounded("assumption source", &self.source, MAX_ASSUMPTION_SOURCE)?;
-        bounded_optional("assumption verify note", &self.verify_note, MAX_ASSUMPTION_NOTE)?;
+        bounded_optional(
+            "assumption verify note",
+            &self.verify_note,
+            MAX_ASSUMPTION_NOTE,
+        )?;
         if let Some(page) = self.page
             && page == 0
         {
@@ -154,7 +158,11 @@ impl Project {
         if self.assumptions.is_empty() {
             return;
         }
-        self.assumptions.retain(|r| object_exists(self, &r.object));
+        let assumptions = std::mem::take(&mut self.assumptions);
+        self.assumptions = assumptions
+            .into_iter()
+            .filter(|r| object_exists(self, &r.object))
+            .collect();
     }
 
     /// Clears private source text before a publication bundle is shared.
@@ -173,16 +181,12 @@ impl Project {
 fn object_exists(project: &Project, object: &AssumptionObject) -> bool {
     match object {
         AssumptionObject::Component { id } => project.component(*id).is_some(),
-        AssumptionObject::Symbol { name } => project
-            .library
-            .symbols
-            .iter()
-            .any(|s| s.name == *name),
-        AssumptionObject::Footprint { name } => project
-            .library
-            .footprints
-            .iter()
-            .any(|f| f.name == *name),
+        AssumptionObject::Symbol { name } => {
+            project.library.symbols.iter().any(|s| s.name == *name)
+        }
+        AssumptionObject::Footprint { name } => {
+            project.library.footprints.iter().any(|f| f.name == *name)
+        }
     }
 }
 
@@ -195,23 +199,19 @@ pub fn validate_object_field(
     let ok = match (object, field) {
         (AssumptionObject::Component { id }, AssumptionField::Value)
         | (AssumptionObject::Component { id }, AssumptionField::Footprint)
-        | (AssumptionObject::Component { id }, AssumptionField::Part) => project.component(*id).is_some(),
-        (AssumptionObject::Component { id }, AssumptionField::Named { key }) => {
+        | (AssumptionObject::Component { id }, AssumptionField::Part) => {
             project.component(*id).is_some()
-                && !key.trim().is_empty()
-                && key.len() <= 64
+        }
+        (AssumptionObject::Component { id }, AssumptionField::Named { key }) => {
+            project.component(*id).is_some() && !key.trim().is_empty() && key.len() <= 64
         }
         (AssumptionObject::Symbol { name }, AssumptionField::PinMap)
-        | (AssumptionObject::Symbol { name }, AssumptionField::Part) => project
-            .library
-            .symbols
-            .iter()
-            .any(|s| s.name == *name),
-        (AssumptionObject::Footprint { name }, AssumptionField::PinMap) => project
-            .library
-            .footprints
-            .iter()
-            .any(|f| f.name == *name),
+        | (AssumptionObject::Symbol { name }, AssumptionField::Part) => {
+            project.library.symbols.iter().any(|s| s.name == *name)
+        }
+        (AssumptionObject::Footprint { name }, AssumptionField::PinMap) => {
+            project.library.footprints.iter().any(|f| f.name == *name)
+        }
         _ => false,
     };
     if ok {
@@ -228,12 +228,16 @@ pub fn field_value(
     field: &AssumptionField,
 ) -> Option<String> {
     match (object, field) {
-        (AssumptionObject::Component { id }, AssumptionField::Value) => project
-            .component(*id)
-            .map(|c| c.value.clone()),
-        (AssumptionObject::Component { id }, AssumptionField::Footprint) => project
-            .component(*id)
-            .and_then(|c| c.library_footprint.as_ref().map(|f| f.definition.name.clone())),
+        (AssumptionObject::Component { id }, AssumptionField::Value) => {
+            project.component(*id).map(|c| c.value.clone())
+        }
+        (AssumptionObject::Component { id }, AssumptionField::Footprint) => {
+            project.component(*id).and_then(|c| {
+                c.library_footprint
+                    .as_ref()
+                    .map(|f| f.definition.name.clone())
+            })
+        }
         (AssumptionObject::Component { id }, AssumptionField::Part) => project
             .component(*id)
             .and_then(|c| c.part.map(|p| p.to_string())),

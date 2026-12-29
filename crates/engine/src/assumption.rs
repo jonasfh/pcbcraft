@@ -138,7 +138,9 @@ pub(super) fn run_mutating(
         "assumption.add" => add(p, params, actor),
         "assumption.verify" => verify(p, params, actor),
         "assumption.remove" => remove(p, params, actor),
-        _ => Err(Error::Invalid(format!("unknown assumption command: {command}"))),
+        _ => Err(Error::Invalid(format!(
+            "unknown assumption command: {command}"
+        ))),
     }
 }
 
@@ -193,7 +195,9 @@ fn parse_object(v: &Value) -> Result<AssumptionObject, Error> {
     }
     if let Some(name) = v.get("footprint").and_then(Value::as_str) {
         if name.is_empty() || name.len() > 128 {
-            return Err(Error::Invalid("footprint name must be 1 to 128 bytes".into()));
+            return Err(Error::Invalid(
+                "footprint name must be 1 to 128 bytes".into(),
+            ));
         }
         return Ok(AssumptionObject::Footprint {
             name: name.to_owned(),
@@ -247,12 +251,16 @@ fn require_app_person(actor: SessionActor) -> Result<(), Error> {
 }
 
 fn add(p: &mut Project, params: &Value, actor: SessionActor) -> Result<Value, Error> {
-    let object = parse_object(params.get("object").ok_or_else(|| {
-        Error::Invalid("object is required".into())
-    })?)?;
-    let field = parse_field(params.get("field").ok_or_else(|| {
-        Error::Invalid("field is required".into())
-    })?)?;
+    let object = parse_object(
+        params
+            .get("object")
+            .ok_or_else(|| Error::Invalid("object is required".into()))?,
+    )?;
+    let field = parse_field(
+        params
+            .get("field")
+            .ok_or_else(|| Error::Invalid("field is required".into()))?,
+    )?;
     validate_object_field(p, &object, &field).map_err(Error::Invalid)?;
     let value = params
         .get("value")
@@ -314,12 +322,16 @@ fn add(p: &mut Project, params: &Value, actor: SessionActor) -> Result<Value, Er
 
 fn verify(p: &mut Project, params: &Value, actor: SessionActor) -> Result<Value, Error> {
     require_app_person(actor)?;
-    let object = parse_object(params.get("object").ok_or_else(|| {
-        Error::Invalid("object is required".into())
-    })?)?;
-    let field = parse_field(params.get("field").ok_or_else(|| {
-        Error::Invalid("field is required".into())
-    })?)?;
+    let object = parse_object(
+        params
+            .get("object")
+            .ok_or_else(|| Error::Invalid("object is required".into()))?,
+    )?;
+    let field = parse_field(
+        params
+            .get("field")
+            .ok_or_else(|| Error::Invalid("field is required".into()))?,
+    )?;
     let note = params
         .get("note")
         .and_then(Value::as_str)
@@ -346,12 +358,16 @@ fn verify(p: &mut Project, params: &Value, actor: SessionActor) -> Result<Value,
 
 fn remove(p: &mut Project, params: &Value, actor: SessionActor) -> Result<Value, Error> {
     require_app_person(actor)?;
-    let object = parse_object(params.get("object").ok_or_else(|| {
-        Error::Invalid("object is required".into())
-    })?)?;
-    let field = parse_field(params.get("field").ok_or_else(|| {
-        Error::Invalid("field is required".into())
-    })?)?;
+    let object = parse_object(
+        params
+            .get("object")
+            .ok_or_else(|| Error::Invalid("object is required".into()))?,
+    )?;
+    let field = parse_field(
+        params
+            .get("field")
+            .ok_or_else(|| Error::Invalid("field is required".into()))?,
+    )?;
     let before = p.assumptions.len();
     p.assumptions
         .retain(|r| !(r.object == object && r.field == field));

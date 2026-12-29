@@ -10,8 +10,8 @@
 //! - crates/doc/src/lib.rs
 //! - crates/engine/src/route/mod.rs
 //! - crates/geom/src/lib.rs
-mod assumption;
 mod artifacts;
+mod assumption;
 mod authoring;
 mod backdrill;
 mod bus_entry;
@@ -76,12 +76,12 @@ mod via_protection;
 mod wire_reconnect;
 pub mod wirelength;
 pub use artifacts::artifact_is_stale;
+pub use assumption::SessionActor;
 pub use collab::{
     CollabSnapshot, OrderedRoomApply, ResyncStrategy, RoomOp, apply_peer_snapshot,
     apply_room_command, command_lock_scope, encode_peer_snapshot, replay_ops_after,
     resync_strategy, shareable_room_command, update_collab_seq_in_room,
 };
-pub use assumption::SessionActor;
 pub use dry_run::{ChangeSummary, DryRun};
 pub use legalize::{MAX_PASSES, Plan, plan_moves};
 use pcbcraft_doc::*;

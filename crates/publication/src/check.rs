@@ -1,12 +1,12 @@
 //! Stage 0 rule checks for publication bundles.
 
-use crate::hash::{bundle_root_hash, sha256_hex};
-use crate::manifest::{PublicationManifest, SCHEMA_VERSION};
-use crate::spdx::{lineage_compatible, spdx_allowed};
-use crate::zip_read::{ZipEntry, entries_map, read_stored_zip};
 use crate::ScanOutcome;
 use crate::assumptions::scan_assumption_sources;
+use crate::hash::{bundle_root_hash, sha256_hex};
+use crate::manifest::{PublicationManifest, SCHEMA_VERSION};
 use crate::privacy::PrivacyOptions;
+use crate::spdx::{lineage_compatible, spdx_allowed};
+use crate::zip_read::{ZipEntry, entries_map, read_stored_zip};
 use pcbcraft_doc::Project;
 use pcbcraft_library::{
     FindingSeverity, check_footprint, check_symbol, read_footprint, read_symbols,

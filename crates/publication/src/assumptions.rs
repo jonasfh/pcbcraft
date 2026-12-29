@@ -15,10 +15,7 @@ use crate::{ScanOutcome, privacy::PrivacyOptions, scan_privacy_text};
 use pcbcraft_doc::Project;
 
 /// Scan every assumption source line on the project for privacy violations.
-pub fn scan_assumption_sources(
-    project: &Project,
-    options: &PrivacyOptions,
-) -> Vec<ScanOutcome> {
+pub fn scan_assumption_sources(project: &Project, options: &PrivacyOptions) -> Vec<ScanOutcome> {
     let mut out = Vec::new();
     for (index, record) in project.assumptions.iter().enumerate() {
         if record.source.is_empty() {

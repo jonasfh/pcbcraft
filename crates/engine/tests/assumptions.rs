@@ -15,7 +15,12 @@ fn component_id(session: &Session, reference: &str) -> Result<u64, String> {
         .ok_or_else(|| format!("missing component {reference}"))
 }
 
-fn add_value_assumption(session: &mut Session, reference: &str, value: &str, source: &str) -> Result<(), Error> {
+fn add_value_assumption(
+    session: &mut Session,
+    reference: &str,
+    value: &str,
+    source: &str,
+) -> Result<(), Error> {
     let id = component_id(session, reference).map_err(Error::Invalid)?;
     session.execute(
         "assumption.add",
@@ -37,7 +42,8 @@ fn object_field(id: u64) -> serde_json::Value {
 #[test]
 fn records_survive_save_open_undo_and_redo() -> Result<(), String> {
     let mut session = Session::sample().map_err(|e| e.to_string())?;
-    add_value_assumption(&mut session, "R1", "330 Ω", "schematic review").map_err(|e| e.to_string())?;
+    add_value_assumption(&mut session, "R1", "330 Ω", "schematic review")
+        .map_err(|e| e.to_string())?;
     let saved = serde_json::to_string(&session.project).map_err(|e| e.to_string())?;
     let mut loaded: Project = serde_json::from_str(&saved).map_err(|e| e.to_string())?;
     loaded.validate().map_err(|e| e.to_string())?;
@@ -67,7 +73,8 @@ fn records_survive_save_open_undo_and_redo() -> Result<(), String> {
 #[test]
 fn changing_the_field_unverifies() -> Result<(), String> {
     let mut session = Session::sample().map_err(|e| e.to_string())?;
-    add_value_assumption(&mut session, "D1", "Green LED", "pick list").map_err(|e| e.to_string())?;
+    add_value_assumption(&mut session, "D1", "Green LED", "pick list")
+        .map_err(|e| e.to_string())?;
     let id = component_id(&session, "D1").map_err(|e| e.to_string())?;
     session
         .execute_as(
@@ -100,7 +107,8 @@ fn changing_the_field_unverifies() -> Result<(), String> {
 #[test]
 fn removing_the_object_removes_its_records() -> Result<(), String> {
     let mut session = Session::sample().map_err(|e| e.to_string())?;
-    add_value_assumption(&mut session, "J1", "5V input", "harness doc").map_err(|e| e.to_string())?;
+    add_value_assumption(&mut session, "J1", "5V input", "harness doc")
+        .map_err(|e| e.to_string())?;
     let id = component_id(&session, "J1").map_err(|e| e.to_string())?;
     session
         .execute("object.delete", json!({"id": id}), None)
@@ -167,7 +175,12 @@ fn only_the_app_person_can_verify() -> Result<(), String> {
     let params = object_field(id);
     assert!(
         session
-            .execute_as(SessionActor::Agent, "assumption.verify", params.clone(), None)
+            .execute_as(
+                SessionActor::Agent,
+                "assumption.verify",
+                params.clone(),
+                None
+            )
             .is_err()
     );
     assert!(
@@ -180,7 +193,12 @@ fn only_the_app_person_can_verify() -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     assert!(
         session
-            .execute_as(SessionActor::Agent, "assumption.remove", object_field(id), None)
+            .execute_as(
+                SessionActor::Agent,
+                "assumption.remove",
+                object_field(id),
+                None
+            )
             .is_err()
     );
     Ok(())
@@ -207,9 +225,7 @@ fn agent_authorship_and_publication_strip() -> Result<(), String> {
         session.project.assumptions[0].author,
         AssumptionAuthor::Assistant
     );
-    assert!(
-        scan_assumption_sources(&session.project, &PrivacyOptions::default()).is_empty()
-    );
+    assert!(scan_assumption_sources(&session.project, &PrivacyOptions::default()).is_empty());
     let stripped = strip_assumption_sources(&mut session.project);
     assert_eq!(stripped, 1);
     assert!(session.project.assumptions[0].source.is_empty());
