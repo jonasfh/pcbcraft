@@ -708,6 +708,11 @@ fn reach_toolbar_button(
     {
         return Ok(ToolbarTool::OnRow(control));
     }
+    // Disabled row tools paint but are omitted from the control list; when every tool fits
+    // the row there is no More button.
+    if paints_text_narrow(ctx, app, label)? && control_named(ctx, app, "More").is_err() {
+        return Ok(ToolbarTool::InMoreDisabled);
+    }
     press_narrow(ctx, app, "More")?;
     settled_narrow(ctx, app);
     if let Ok(control) = control_named(ctx, app, label) {
