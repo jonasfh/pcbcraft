@@ -538,7 +538,16 @@ impl Open {
         });
         self.typed.clear();
         match taken {
-            Ok(()) => (topic == Topic::Pins).then_some(Topic::Package),
+            Ok(()) => {
+                // The first thing to compare is the pin table, so turn to it.
+                if topic == Topic::Pins
+                    && let Some(page) = self.draft.pins.iter().find_map(|p| p.page)
+                    && let Some(sheet) = &mut self.sheet
+                {
+                    sheet.page = (page as usize).saturating_sub(1);
+                }
+                (topic == Topic::Pins).then_some(Topic::Package)
+            }
             Err(why) => {
                 self.note = t!("part_draft.read.failed", reason = why);
                 None
@@ -1317,7 +1326,7 @@ impl App {
             self.part_draft_attach();
         }
         match outcome {
-            Outcome::Primary => match finished {
+            Outcome::Primary => match open.finish() {
                 Ok(made) => {
                     let saved = Saved {
                         draft: open.draft,
