@@ -261,7 +261,11 @@ fn browser_app_with_picker() -> (egui::Context, App, Rc<RefCell<MemHost>>) {
     app.browser = true;
     app.datasheet.browser = true;
     app.refresh();
-    (egui::Context::default(), app, host)
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    (ctx, app, host)
 }
 
 fn pick_via_file_open_menu(
@@ -272,8 +276,8 @@ fn pick_via_file_open_menu(
     bytes: Vec<u8>,
 ) -> Result<(), String> {
     host.borrow_mut().open_queue.push((name.to_owned(), bytes));
-    click_label(ctx, app, "File")?;
-    click_label(ctx, app, &t!("menu.file.open"))?;
+    authoring::tests::tap(ctx, app, "File")?;
+    authoring::tests::tap(ctx, app, &t!("menu.file.open"))?;
     for _ in 0..8 {
         frame(ctx, app, vec![], egui::Modifiers::NONE);
     }
