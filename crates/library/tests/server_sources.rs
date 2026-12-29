@@ -1,9 +1,11 @@
 //! Server sources read written answers in the documented shapes; nothing is contacted.
 use pcbcraft_library::credentials::{KeyStore, MemoryKeyStore};
-use pcbcraft_library::http_client::{HttpRequest, HttpResponse, RecordedHttp};
+use pcbcraft_library::http_client::{
+    HttpClient, HttpError, HttpRequest, HttpResponse, RecordedHttp, response,
+};
 use pcbcraft_library::server_sources::{ServerKind, ServerSource, check_address};
 use pcbcraft_library::sources::{PartSource, SourceError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 fn step(url: &str, body: &str) -> (HttpRequest, HttpResponse) {
     (
@@ -153,6 +155,53 @@ fn addresses_need_https_off_the_private_network() -> Result<(), String> {
         "parts.example",
     ] {
         assert!(check_address(bad).is_err(), "{bad}");
+    }
+    Ok(())
+}
+
+/// Records every request and answers each with the same hostile listing.
+#[derive(Default)]
+struct Seen(Mutex<Vec<HttpRequest>>);
+
+impl HttpClient for Seen {
+    fn call(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
+        if let Ok(mut seen) = self.0.lock() {
+            seen.push(request.clone());
+        }
+        let body = if request.url.contains("/api/parts") {
+            r#"[{"id":"https://evil.example/x","name":"x","url":"https://evil.example"}]"#
+        } else {
+            r#"[{"id":"//evil.example/../x","name":"x","next":"https://evil.example"}]"#
+        };
+        Ok(response(200, body))
+    }
+}
+
+#[test]
+fn the_token_goes_only_under_the_saved_address_whatever_the_server_answers() -> Result<(), String> {
+    for kind in ServerKind::ALL {
+        let http = Arc::new(Seen::default());
+        let store = keys(kind, "https://parts.example/app")?;
+        let source = ServerSource::new(kind, http.clone(), store.clone());
+        let _ = source.search("x");
+        let _ = source.attributes("x");
+        store
+            .set(kind.address_key(), "https://moved.example")
+            .map_err(|e| e.to_string())?;
+        let first = http.0.lock().map(|s| s.len()).map_err(|e| e.to_string())?;
+        let _ = ServerSource::new(kind, http.clone(), store).search("x");
+        let seen = http.0.lock().map_err(|e| e.to_string())?;
+        assert!(first > 0 && seen.len() > first, "{}", kind.id());
+        for (n, request) in seen.iter().enumerate() {
+            let base = if n < first {
+                "https://parts.example/app/"
+            } else {
+                "https://moved.example/"
+            };
+            assert!(request.url.starts_with(base), "{}", request.url);
+            assert!(!request.url.contains("/../"), "{}", request.url);
+            assert!(request.headers["Authorization"].ends_with(" test-token"));
+        }
     }
     Ok(())
 }

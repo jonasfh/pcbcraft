@@ -269,4 +269,7 @@ Their parts show in the part list under the distributors' rows.
 A Part-DB or parts database server can name the symbol and footprint of a part.
 The Place a distributor part dialog shows those names and fills the footprint search; it fetches no drawing from the server.
 The parts database search lists up to 40 categories and filters them on this computer.
-The web app cannot reach your own server: its page may only call a fixed list of hosts, and each of these cards says so.
+In the web app the same cards work, with two conditions that each card states.
+The server must allow cross-origin requests from the app's page, including the `Authorization` header.
+The address is `https://`, or `http://` on this computer; browsers block plain `http` elsewhere.
+The token is sent only to requests under the address you saved, and the page follows no redirects.

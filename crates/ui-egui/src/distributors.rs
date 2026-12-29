@@ -58,6 +58,7 @@ use pcbcraft_library::lcsc::LcscSource;
 use pcbcraft_library::mouser::MouserSource;
 use pcbcraft_library::server_sources::{ServerKind, ServerSource, check_address};
 use pcbcraft_library::sources::{PartResult, PartSource, SourceError};
+use pcbcraft_library::web_http::web_can_reach;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
@@ -344,13 +345,9 @@ pub(super) struct Distributors {
 }
 
 /// True when the route can call the vendor. A server the person runs has no host known
-/// ahead, so it needs a route that is not tied to a browser page's host list.
+/// ahead; every route permits its address when it is called.
 fn reachable(vendor: &Vendor, http: &dyn HttpClient) -> bool {
-    if vendor.host.is_empty() {
-        http.blocks()
-    } else {
-        http.reaches(vendor.host)
-    }
+    vendor.host.is_empty() || http.reaches(vendor.host)
 }
 
 /// True when every value of the vendor is stored and not blank.
@@ -508,6 +505,14 @@ impl App {
             .iter()
             .find(|s| s.name() == name)
             .cloned()
+    }
+
+    /// The window's route for part sources.
+    pub(super) fn distributor_route(&self) -> Option<Arc<dyn HttpClient>> {
+        self.distributors
+            .access
+            .as_ref()
+            .map(|(http, _)| http.clone())
     }
 
     /// Keep the saved answers in `dir`, or in memory alone with `None`. Call after `with_distributors`.
@@ -764,6 +769,9 @@ impl App {
                 for (n, step) in setup.steps.iter().enumerate() {
                     ui.label(format!("{}. {step}", n + 1));
                 }
+                if vendor.host.is_empty() && !http.blocks() {
+                    ui.label(t!("library.dock.source.server_cors"));
+                }
                 if !setup.portal_url.is_empty() {
                     ui.hyperlink_to(
                         t!("library.dock.source.portal", name = name),
@@ -827,7 +835,7 @@ impl App {
                 ui.label(crate::fonts::caption(where_kept).color(muted));
             });
         if save {
-            self.source_save(index, store.as_ref());
+            self.source_save(index, store.as_ref(), http.as_ref());
         }
         if test {
             self.source_test(ui.ctx(), index, http.clone(), store.as_ref());
@@ -843,7 +851,7 @@ impl App {
     }
 
     /// Store every typed value, then empty the fields.
-    fn source_save(&mut self, index: usize, store: &dyn KeyStore) {
+    fn source_save(&mut self, index: usize, store: &dyn KeyStore, http: &dyn HttpClient) {
         let (Some(vendor), Some(card)) =
             (VENDORS.get(index), self.distributors.cards.get_mut(index))
         else {
@@ -858,6 +866,14 @@ impl App {
                 && let Err(e) = check_address(value)
             {
                 card.status = KeyStatus::SaveFailed(e.to_string());
+                return;
+            }
+            // The web app's page cannot call plain http beyond this computer.
+            if matches!(field.label, FieldLabel::ServerAddress)
+                && !http.blocks()
+                && !web_can_reach(value)
+            {
+                card.status = KeyStatus::SaveFailed(t!("library.dock.source.server_https"));
                 return;
             }
         }

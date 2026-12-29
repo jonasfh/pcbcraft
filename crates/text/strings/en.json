@@ -5952,6 +5952,8 @@
   "library.services.done_model_failed": "{name} imported. Its 3D model could not be read.",
   "library.dock.source.server_address": "Server address",
   "library.dock.source.server_token": "Access token",
+  "library.dock.source.server_cors": "Your server must allow cross-origin requests from this page, with the Authorization header. Use an https address, or http on this computer.",
+  "library.dock.source.server_https": "the web app reaches a server by https, or by http on this computer only",
   "library.place.server_names": "Your server names symbol {symbol} and footprint {footprint}. Press Find to look for the footprint in installed libraries.",
   "library.drop.title": "Add downloaded file",
   "library.drop.title.tip": "Add a symbol or footprint file you downloaded yourself.",

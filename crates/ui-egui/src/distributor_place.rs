@@ -85,6 +85,8 @@ pub(crate) struct Draft {
     footprint_search: Option<Reply>,
     /// The symbol and footprint names the person's server holds for this part.
     server_names: Option<Reply>,
+    /// Set while the web app's page is still waiting for the server.
+    server_names_waiting: bool,
     note: String,
     error: String,
 }
@@ -176,6 +178,7 @@ impl Draft {
             symbol_search: None,
             footprint_search: None,
             server_names: None,
+            server_names_waiting: false,
             note: String::new(),
             error: String::new(),
         }
@@ -367,13 +370,29 @@ impl App {
             Ok(Value::Array(found))
         }));
         // A server the person runs may name the symbol and footprint of this part.
-        if let Some(source) = self.distributor_source(&draft.part.source) {
-            let mpn = draft.part.mpn.clone();
-            draft.server_names = Some(spawn_read(ctx, move || {
-                serde_json::to_value(source.attributes(&mpn)).map_err(|e| e.to_string())
-            }));
-        }
+        self.distributor_place_read_names(ctx, &mut draft);
         self.distributor_place.draft = Some(draft);
+    }
+
+    /// Ask the part's server for its symbol and footprint names. A null answer means the
+    /// web app's page has sent a request that has no reply yet.
+    fn distributor_place_read_names(&self, ctx: &egui::Context, draft: &mut Draft) {
+        let (Some(source), Some(route)) = (
+            self.distributor_source(&draft.part.source),
+            self.distributor_route(),
+        ) else {
+            return;
+        };
+        let mpn = draft.part.mpn.clone();
+        draft.server_names_waiting = false;
+        draft.server_names = Some(spawn_read(ctx, move || {
+            let before = route.pending_served();
+            let names = source.attributes(&mpn);
+            if route.pending_served() != before {
+                return Ok(Value::Null);
+            }
+            serde_json::to_value(names).map_err(|e| e.to_string())
+        }));
     }
 
     /// Look for an installed footprint by the typed name.
@@ -419,6 +438,11 @@ impl App {
         }
         if let Some(rx) = &draft.server_names {
             match rx.try_recv() {
+                Ok(Ok(Value::Null)) => {
+                    draft.server_names = None;
+                    draft.server_names_waiting = true;
+                    ctx.request_repaint();
+                }
                 Ok(found) => {
                     let names: std::collections::BTreeMap<String, String> = found
                         .ok()
@@ -481,6 +505,13 @@ impl App {
             return;
         };
         Self::distributor_place_poll(ctx, &mut draft);
+        if draft.server_names_waiting {
+            if self.distributor_route().is_some_and(|r| r.waiting() == 0) {
+                self.distributor_place_read_names(ctx, &mut draft);
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+        }
         let title = t!("library.place.title", mpn = draft.part.mpn);
         let cancel = (t!("library.place.cancel"), t!("library.place.cancel.tip"));
         let place = (t!("library.place.place"), t!("library.place.place.tip"));

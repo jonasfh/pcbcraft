@@ -335,12 +335,21 @@ impl ServerSource {
         let categories = self.get("/categories.json", "Token")?;
         let categories = categories.as_array().ok_or_else(unreadable)?;
         let mut parts = Vec::new();
+        let mut pending = None;
         for category in categories.iter().take(MAX_CATEGORIES) {
             let id = text_of(&category["id"]);
             if id.is_empty() {
                 continue;
             }
-            let reply = self.get(&format!("/parts/category/{}.json", encode(&id)), "Token")?;
+            let reply = match self.get(&format!("/parts/category/{}.json", encode(&id)), "Token") {
+                Ok(reply) => reply,
+                // A page's route answers later: send every request before giving up.
+                Err(why) if !self.http.blocks() => {
+                    pending.get_or_insert(why);
+                    continue;
+                }
+                Err(why) => return Err(why),
+            };
             for item in reply.as_array().ok_or_else(unreadable)? {
                 let id = text_of(&item["id"]);
                 if id.is_empty() || parts.len() >= MAX_LISTED {
@@ -354,6 +363,9 @@ impl ServerSource {
                     id,
                 });
             }
+        }
+        if let Some(why) = pending {
+            return Err(why);
         }
         *held = Some((pcbcraft_clock::instant_now(), parts.clone()));
         Ok(parts)
