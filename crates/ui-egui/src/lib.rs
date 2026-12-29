@@ -2398,6 +2398,27 @@ impl App {
         } else {
             tab
         };
+        let tour = {
+            let tours = tour::data::embedded_for_shell();
+            let mut catalog = Vec::new();
+            for t in tours.tour {
+                if let (Some(ws), Some(tr)) = (
+                    tour::state::WorkspaceId::parse(&t.workspace),
+                    tour::state::Trigger::parse(&t.trigger),
+                ) {
+                    catalog.push(tour::state::TourMeta {
+                        id: t.id,
+                        version: t.version,
+                        trigger: tr,
+                        workspace: ws,
+                        step_count: t.steps.len(),
+                    });
+                }
+            }
+            #[cfg(test)]
+            catalog.extend(tour::state::e2e_fixture_catalog());
+            tour::Controller::for_shell_at_app_create(catalog, capture.as_deref())
+        };
         let mut app = Self {
             session,
             assistant: assistant::State::default(),
@@ -2647,27 +2668,7 @@ impl App {
             compare_diff: None,
             compare_tint: std::collections::BTreeMap::new(),
             library,
-            tour: {
-                let tours = tour::data::embedded_for_shell();
-                let mut catalog = Vec::new();
-                for t in tours.tour {
-                    if let (Some(ws), Some(tr)) = (
-                        tour::state::WorkspaceId::parse(&t.workspace),
-                        tour::state::Trigger::parse(&t.trigger),
-                    ) {
-                        catalog.push(tour::state::TourMeta {
-                            id: t.id,
-                            version: t.version,
-                            trigger: tr,
-                            workspace: ws,
-                            step_count: t.steps.len(),
-                        });
-                    }
-                }
-                #[cfg(test)]
-                catalog.extend(tour::state::e2e_fixture_catalog());
-                tour::Controller::for_shell_at_app_create(catalog, capture.as_deref())
-            },
+            tour,
             #[cfg(test)]
             icon_rects: BTreeMap::new(),
             autosave,
