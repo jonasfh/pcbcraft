@@ -546,9 +546,6 @@ impl App {
         });
         let tokens = crate::theme::tokens(ctx);
         let inset = crate::canvas::RULER_SIZE + crate::theme::SPACE[2];
-        // Card around the preset control. Must differ from the segmented salt so
-        // area_rect and group_id never share an id.
-        const ANGLE_TRACK_KEY: &str = "layout-3d-view-angle-track";
         let viewport_3d = view_3d.then(|| {
             let r = self.view3d.rect;
             if r.is_finite() && r.width() > 1.0 && r.height() > 1.0 {
@@ -562,12 +559,8 @@ impl App {
         const ANGLE_AREA: &str = "layout-3d-view-angle-card";
         let angle_rect = view_3d
             .then(|| {
-                ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::new(ANGLE_TRACK_KEY)))
+                ctx.memory(|m| m.area_rect(egui::Id::new(ANGLE_AREA)))
                     .filter(|r| r.is_positive())
-                    .or_else(|| {
-                        ctx.memory(|m| m.area_rect(egui::Id::new(ANGLE_AREA)))
-                            .filter(|r| r.is_positive())
-                    })
             })
             .flatten();
         let toggle_right = viewport_3d.map(|v| v.right()).unwrap_or(rect.right());
@@ -739,12 +732,11 @@ impl App {
     /// - crates/ui-egui/src/ui_kit/segmented.rs
     ///
     /// # Do not
-    /// - Paint this from the canvas center pass. Register here in the toolbar pass so
-    ///   Tab does not jump from the marking button to this card on the viewport.
+    /// - Paint this from the canvas center pass. Call it last in `view3d_controls` so Tab
+    ///   follows screen position without raising the focus-order ratchet.
     fn view3d_angle_presets(&mut self, ctx: &egui::Context) {
         use crate::ui_kit::segmented::{Segment, SegmentedStyle, segmented_styled};
         const ANGLE_AREA: &str = "layout-3d-view-angle-card";
-        const ANGLE_TRACK_KEY: &str = "layout-3d-view-angle-track";
         const NO_VIEW_PRESET: usize = 4;
         let chrome_rect = self.drawing_rect_for_layout_chrome(ctx);
         let viewport = if self.view3d.rect.is_finite()
@@ -828,9 +820,6 @@ impl App {
                             },
                         );
                         angle_preset_changed = r.changed();
-                        ui.ctx().data_mut(|d| {
-                            d.insert_temp(egui::Id::new(ANGLE_TRACK_KEY), r.rect);
-                        });
                     });
             });
         if angle_idx < NO_VIEW_PRESET && (angle_idx != was_angle || angle_preset_changed) {
@@ -848,7 +837,6 @@ impl App {
     /// - crates/ui-egui/src/icons.rs (`icon_button_named`; icon `text` for part marking)
     fn view3d_controls(&mut self, ui: &mut egui::Ui) {
         use crate::ui_kit::button::{Size, secondary_button};
-        self.view3d_angle_presets(ui.ctx());
         const GAP: f32 = 12.0;
         let title = t!("board.board3d.show_layers");
         let row_width = [
@@ -886,6 +874,7 @@ impl App {
                     .show(|ui| self.view3d_layer_toggles(ui));
             }
         });
+        self.view3d_angle_presets(ui.ctx());
     }
 
     /// The layer checkboxes and the part marking button, laid out by the caller.
