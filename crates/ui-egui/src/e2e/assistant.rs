@@ -292,8 +292,7 @@ fn a_newcomer_adds_a_local_model_server_and_tests_it() -> Result<(), String> {
     settle(&ctx, &mut app);
     authoring::tests::tap(&ctx, &mut app, "Add connection")?;
     settle(&ctx, &mut app);
-    // The Knowledge card above the form has a Test button too; this is the form's, the lower one.
-    tap_id(&ctx, &mut app, "button:Test")?;
+    tap_id_below_toolbar(&ctx, &mut app, "button:Test")?;
     for _ in 0..30 {
         settle(&ctx, &mut app);
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -302,7 +301,7 @@ fn a_newcomer_adds_a_local_model_server_and_tests_it() -> Result<(), String> {
         paints_text(&ctx, &mut app, "2 models")?,
         "the test result is shown"
     );
-    authoring::tests::tap(&ctx, &mut app, "Add")?;
+    tap_id_below_toolbar(&ctx, &mut app, "button:Add")?;
     settle(&ctx, &mut app);
     assert_eq!(app.preferences.assistant_connections.len(), 1);
     assert_eq!(
@@ -346,7 +345,7 @@ fn a_key_is_stored_in_the_keychain_and_never_in_the_preferences_file() -> Result
     if let Some(d) = app.assistant.dialog.as_mut() {
         d.set_key("sk-secret-123");
     }
-    authoring::tests::tap(&ctx, &mut app, "Add")?;
+    tap_id_below_toolbar(&ctx, &mut app, "button:Add")?;
     settle(&ctx, &mut app);
     let text = serde_json::to_string(&app.preferences).map_err(|e| e.to_string())?;
     assert!(
