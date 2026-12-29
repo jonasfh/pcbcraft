@@ -107,12 +107,11 @@ fn category_label(category: &str) -> String {
 }
 
 fn accuracy_label(accuracy: &str) -> String {
-    let word_key = match accuracy {
-        "exact" => "help.reference.accuracy.exact",
-        "model" => "help.reference.accuracy.model",
-        _ => "help.reference.accuracy.estimate",
+    let word = match accuracy {
+        "exact" => t!("help.reference.accuracy.exact"),
+        "model" => t!("help.reference.accuracy.model"),
+        _ => t!("help.reference.accuracy.estimate"),
     };
-    let word = t!(word_key);
     t!("help.reference.accuracy.caption", kind = word.as_str())
 }
 
