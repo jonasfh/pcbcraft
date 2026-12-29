@@ -211,25 +211,35 @@ fn item_lists_multiple_paths(item: &str) -> bool {
     false
 }
 
+fn push_path_existence_error(
+    errors: &mut Vec<String>,
+    file: &str,
+    line: usize,
+    path: &str,
+    exists: &dyn Fn(&str) -> bool,
+) {
+    if !path.contains('/') && Path::new(path).extension().is_none() {
+        errors.push(format!(
+            "{file}:{line}: `{path}` is not a repo-root relative path"
+        ));
+    } else if !exists(path) {
+        errors.push(format!("{file}:{line}: path does not exist: {path}"));
+    }
+}
+
 /// Check (a): `Contract:` paths and `# Dependencies` and `# Implementations` items exist.
 fn check_paths(file: &str, blocks: &[Block], exists: &dyn Fn(&str) -> bool) -> Vec<String> {
     let mut errors = Vec::new();
-    let mut test = |line: usize, path: &str| {
-        if !path.contains('/') && Path::new(path).extension().is_none() {
-            errors.push(format!(
-                "{file}:{line}: `{path}` is not a repo-root relative path"
-            ));
-        } else if !exists(path) {
-            errors.push(format!("{file}:{line}: path does not exist: {path}"));
-        }
-    };
     for block in blocks {
         for (offset, text) in block.lines.iter().enumerate() {
             if let Some(rest) = text.trim().strip_prefix("Contract:") {
                 let token = rest.split_whitespace().next().unwrap_or("");
-                test(
+                push_path_existence_error(
+                    &mut errors,
+                    file,
                     block.start + offset,
                     token.trim_matches('`').trim_end_matches(','),
+                    exists,
                 );
             }
         }
@@ -242,7 +252,13 @@ fn check_paths(file: &str, blocks: &[Block], exists: &dyn Fn(&str) -> bool) -> V
                                 "{file}:{line}: use one path per line; split the list item"
                             ));
                         } else {
-                            test(line, &item_path(&item));
+                            push_path_existence_error(
+                                &mut errors,
+                                file,
+                                line,
+                                &item_path(&item),
+                                exists,
+                            );
                         }
                     }
                 }
