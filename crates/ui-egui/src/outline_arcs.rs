@@ -251,7 +251,7 @@ impl App {
                 _ => None,
             })
         });
-        let lit = [hovered, self.outline_ui.side()];
+        let lit = [hovered, self.outline_ui.side(), self.outline_ui.curve()];
         for side in lit.into_iter().flatten() {
             let edge = edge_screen_points(points, arcs, side, camera, rect);
             painter.add(egui::Shape::line(edge, Stroke::new(3.0, accent)));
@@ -271,7 +271,10 @@ impl App {
         for i in 0..n {
             let mid = arc_mid_display(points, arcs, i);
             let at = camera.screen(mid, rect);
-            let size = if self.outline_ui.segment == Some(i) {
+            let size = if self.outline_ui.curve() == Some(i)
+                || self.outline_ui.side() == Some(i)
+                || self.outline_ui.corner() == Some(i)
+            {
                 6.0
             } else {
                 5.0
