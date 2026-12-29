@@ -527,7 +527,9 @@ fn a_newcomer_adds_and_removes_a_net_class() -> Result<(), String> {
         .first()
         .ok_or("the sample should have a net")?
         .id;
-    app.tool_call("netclass.assign", json!({"net": net, "class": class_id}));
+    press(&ctx, &mut app, "Class 1")?;
+    tap_id(&ctx, &mut app, "combobox:Net to add")?;
+    press(&ctx, &mut app, "Add net")?;
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
