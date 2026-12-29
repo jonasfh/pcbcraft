@@ -1810,6 +1810,7 @@
   "library.dock.clear_cache": "Clear online cache",
   "library.dock.clear_cache.tip": "Delete the online parts kept on this computer. They are fetched again when you open them.",
   "library.dock.cache_cleared": "Online cache cleared.",
+  "library.dock.distributor_no_cad": "{source} lists stock and price. It has no symbol or footprint to import.",
   "library.dock.fetch_open_3d": "Fetch 3D models from open library",
   "library.dock.fetch_open_3d.tip": "When you place an open-library part, also download its 3D model into the local cache and record the licence notice on the project.",
   "library.place.body_length": "Body length",
