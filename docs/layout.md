@@ -27,6 +27,20 @@ Output keys:
 
 The wirelength functions live in `crates/engine/src/wirelength.rs` (`hpwl`, `ratsnest_length`, `net_pad_points`) so placers can reuse them.
 
+## layout.rules_for
+
+Input: `{"component": <id>}`. Changes nothing.
+
+Returns the placement rule that applies to a placed part (`decoupling`, `crystal`, `esd` or `edge`), the anchor component id and reference when one exists, and `max_distance_mm` from the project rule settings.
+
+## layout.place_suggest and layout.place_apply
+
+`layout.place_suggest` takes `satellite` (component id to move), optional `anchor`, and optional `rule`. When `rule` is omitted, the rule is inferred from the part kind and its nets. It returns a sorted `candidates` table (`position`, `score`, `distance_mm`) and changes nothing. Scores prefer lower wirelength on the relevant net when that net has two or more pads.
+
+For decoupling, crystal and ESD parts `distance_mm` is measured from the anchor pad to the satellite pad on the same net, and candidates are tried at several distances up to the rule limit. The decoupling anchor is a power input pin on the capacitor's supply net; ground nets do not count. A connector goes to the nearest edge of the board outline with room for it, whatever the outline's shape. A candidate that would add a design rule error is left out, except that the edge rule allows copper on the board edge. When none is left the command says so and changes nothing.
+
+`layout.place_apply` takes `component`, `position`, and optional `revision`. It moves the footprint centre in one undo step. It refuses locked footprints and a stale `revision` when the design changed after the suggestion.
+
 ## layout.place_polish (Arrange)
 
 Input (all optional): `{"scope": {...}, "seed": 0, "moves": 500}`. Without a scope it covers every copper layer, that is the whole board. This command changes the design, so it is one undo step. The Arrange button at the end of the Layout tool bar sends it.
@@ -106,6 +120,10 @@ A bare pad, test point, mounting pad or fiducial is copper or a hole with nothin
 ## Moving parts with routed copper
 
 Tracks and vias joined to a pad follow it when its part is moved, dragged, nudged, rotated, mirrored, flipped, aligned, snapped, docked or moved in a group, in the same undo step. While you drag, every picked part and its tracks are drawn where they will land; Escape puts them back.
+
+Mounting holes, cut-outs, assembly marks, net ties, datums, text, drawn shapes and dimensions are dragged the same way as parts, and each drag is one undo step. Schematic net labels, ports and junctions use the same nudge and drag path. Moving a whole schematic wire or a board track body is still done by its ends or by moving the part the copper follows. A copper pour or a keepout covers an area, so click it first and then drag; a drag on one that is not picked draws a selection box. A part that is a single pad moves once it is selected. A locked item stays and the status line says why. Shapes on user drawn layers that have no object id cannot be picked.
+
+Where items cover each other, click the same spot again to step to the next one down, or hold Alt and click. The right-click menu lists everything under that spot in "Select what is here". Shift+F10 opens the menu without a mouse, at the pointer when it is on the canvas, or else at the centre of the selected item; only items under that point appear in the list. The arrow keys and Enter pick from it. Covered tracks are also listed under their net in the Layers tree.
 
 - Only the run that reaches a moved pad is laid again, with 45 degree bends and around other nets. Copper between parts that moved the same way keeps its shape.
 - A via inside a pad moves with the pad. A surface pad that changes side gets a via beside the pad, never in it, so it can be a rivet, with a short track on each side. When there is no clear spot for the via, the connection is left unrouted.
