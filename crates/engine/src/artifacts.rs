@@ -8,7 +8,7 @@
 //! - Staleness is decided by output hash, so a no-op edit is not stale.
 //!
 //! # Dependencies
-//! - `crates/io/src/generate.rs` for `generate`, `output_hash`, `write_generated`.
+//! - `crates/io/src/generate.rs` for (`generate`, `output_hash`, `write_generated`).
 //! - `crates/doc/src/lib.rs` for `Artifact` and `Project`.
 //!
 //! # Do not
@@ -57,7 +57,7 @@ pub fn command_is_read_only(id: &str) -> bool {
 /// - Regenerating at any revision clears it while the bytes are unchanged.
 ///
 /// # Dependencies
-/// - `crates/io/src/generate.rs` `generate`, `output_hash`.
+/// - `crates/io/src/generate.rs` (`generate`, `output_hash`).
 ///
 /// # Do not
 /// - Compare revisions alone; that flags edits that change nothing.
@@ -192,7 +192,7 @@ pub fn export_artifact_record(
 /// - The stored hash and the live check both come from here, so they always agree.
 ///
 /// # Dependencies
-/// - `crates/io/src/generate.rs` `generate`, `output_hash`.
+/// - `crates/io/src/generate.rs` (`generate`, `output_hash`).
 /// - `crates/io/src/gerber_job.rs` `with_fixed_clock`.
 ///
 /// # Do not

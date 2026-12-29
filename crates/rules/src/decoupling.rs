@@ -155,7 +155,7 @@ struct CapPath<'a> {
 ///   nothing, and the first capacitor pad reached wins.
 ///
 /// # Dependencies
-/// - crates/rules/src/lib.rs `copper`, `touching`, `Grid`, `Copper`.
+/// - crates/rules/src/lib.rs (`copper`, `touching`, `Grid`, `Copper`).
 ///
 /// # Do not
 /// - Fall back to a pad centre to pad centre straight line when nothing touches.
