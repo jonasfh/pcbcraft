@@ -198,20 +198,24 @@ fn stub_machine_profile() -> MachineProfile {
     }
 }
 
-pub(crate) fn tweak_excluded_field(field: &str, project: &mut Project) {
+pub(crate) fn tweak_excluded_field(field: &str, project: &mut Project) -> bool {
     match field {
         "format" => project.format = "other-format".into(),
         "version" => project.version = project.version.saturating_add(1),
-        "layer_naming" => project.layer_naming = project.layer_naming,
         "collab_seq" => project.collab_seq = Some(42),
         "preserved" => {
             project.board.preserved.nodes.push("kept-node".into());
         }
-        other => panic!("unknown excluded field {other}"),
+        _ => return false,
     }
+    true
 }
 
-pub(crate) fn tweak_compared_project_field(field: &str, base: &Project, project: &mut Project) {
+pub(crate) fn tweak_compared_project_field(
+    field: &str,
+    base: &Project,
+    project: &mut Project,
+) -> bool {
     *project = base.clone();
     match field {
         "name" => project.name.push('!'),
@@ -594,11 +598,16 @@ pub(crate) fn tweak_compared_project_field(field: &str, base: &Project, project:
         "library" => project.library.allow_library_footprint_edits = true,
         "auto_sync" => project.auto_sync = !project.auto_sync,
         "board_only" => project.board_only = !project.board_only,
-        other => panic!("unknown compared project field {other}"),
+        _ => return false,
     }
+    true
 }
 
-pub(crate) fn tweak_compared_board_field(field: &str, base: &Project, project: &mut Project) {
+pub(crate) fn tweak_compared_board_field(
+    field: &str,
+    base: &Project,
+    project: &mut Project,
+) -> bool {
     *project = base.clone();
     let board = &mut project.board;
     match field {
@@ -843,8 +852,9 @@ pub(crate) fn tweak_compared_board_field(field: &str, base: &Project, project: &
                 component: None,
             });
         }
-        other => panic!("unknown compared board field {other}"),
+        _ => return false,
     }
+    true
 }
 
 pub(crate) fn run_field_audit(base: &Project) {
@@ -863,7 +873,10 @@ pub(crate) fn run_field_audit(base: &Project) {
         }
         let old = base.clone();
         let mut new = old.clone();
-        tweak_excluded_field(field, &mut new);
+        assert!(
+            tweak_excluded_field(field, &mut new),
+            "unknown excluded field {field}"
+        );
         assert!(
             project_diff(&old, &new).is_empty(),
             "excluded field {field} must not surface in diff ({reason})"
@@ -872,7 +885,10 @@ pub(crate) fn run_field_audit(base: &Project) {
 
     for field in COMPARED_PROJECT_FIELDS {
         let mut new = base.clone();
-        tweak_compared_project_field(field, base, &mut new);
+        assert!(
+            tweak_compared_project_field(field, base, &mut new),
+            "unknown compared project field {field}"
+        );
         assert!(
             !project_diff(base, &new).is_empty(),
             "project field {field} must surface in diff"
@@ -881,7 +897,10 @@ pub(crate) fn run_field_audit(base: &Project) {
 
     for field in COMPARED_BOARD_FIELDS {
         let mut new = base.clone();
-        tweak_compared_board_field(field, base, &mut new);
+        assert!(
+            tweak_compared_board_field(field, base, &mut new),
+            "unknown compared board field {field}"
+        );
         assert!(
             !project_diff(base, &new).is_empty(),
             "board field {field} must surface in diff"
