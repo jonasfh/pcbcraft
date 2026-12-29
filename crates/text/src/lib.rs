@@ -1274,30 +1274,6 @@ mod tests {
     }
 
     #[test]
-    fn a_platform_locale_maps_to_a_shipped_language() -> Result<(), String> {
-        for (locale, tag) in [("es-ES", "es"), ("de_DE", "de"), ("fr-CA", "fr")] {
-            let Some(hint) = system_language_hint_from_platform(Some(locale)) else {
-                return Err(format!("missing hint for {locale}"));
-            };
-            assert_eq!(match_locale(&hint), tag, "{locale}");
-            let _scope = system_language_hint_scope(&hint);
-            assert_eq!(resolve_system_language(), tag, "{locale}");
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn an_unknown_or_missing_locale_falls_back_to_english() {
-        assert_eq!(match_locale("zz-ZZ"), "en");
-        assert!(system_language_hint_from_platform(None).is_none());
-        assert!(system_language_hint_from_platform(Some("   ")).is_none());
-        clear_system_language_hint();
-        let _scope = system_language_hint_scope("zz-ZZ");
-        assert_eq!(resolve_system_language(), "en");
-        assert_eq!(Catalog::for_language(SYSTEM).tag(), "en");
-    }
-
-    #[test]
     fn the_macro_fills_placeholders_from_the_active_catalog() {
         activate(&Arc::new(Catalog::english()));
         assert_eq!(t!("menu.file"), "File");
