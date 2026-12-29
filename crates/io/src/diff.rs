@@ -1258,6 +1258,13 @@ fn diff_board_scalar_fields(changes: &mut Vec<DesignChange>, old: &Project, new:
     );
     push_object0_field(
         changes,
+        "layer_connection",
+        "layer connection",
+        &old.board.layer_connection,
+        &new.board.layer_connection,
+    );
+    push_object0_field(
+        changes,
         "finish",
         "board finish",
         &old.board.finish,

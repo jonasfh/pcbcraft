@@ -122,6 +122,7 @@ design_diff_fields! {
         clearance: compared,
         track_width: compared,
         rules: compared,
+        layer_connection: compared,
         finish: compared,
         er: compared,
         drill_origin: compared,
