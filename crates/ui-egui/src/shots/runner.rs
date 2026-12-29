@@ -133,10 +133,8 @@ pub fn audit_id_for_key(
         };
         if label == painted || audit::fold_label(label) == audit::fold_label(&painted) {
             let screen = ctx.screen_rect();
-            let on_screen = support::interactive_rects(ctx, app)
-                .into_iter()
-                .any(|(name, rect)| name == id && screen.intersects(rect) && rect.width() > 0.0);
-            if !on_screen {
+            let rect = control.rect;
+            if !screen.intersects(rect) || rect.width() <= 0.0 {
                 return Err(format!("{shot_id}: `{key}` is not on screen"));
             }
             return Ok(id.clone());
@@ -216,10 +214,10 @@ fn run_one_step(
     }
     if let Some(toml::Value::String(key)) = step.get("hover_key") {
         let id = audit_id_for_key(ctx, app, &shot.id, key)?;
-        let center = support::interactive_rects(ctx, app)
+        let center = audit::controls(ctx, app)
             .into_iter()
-            .find(|(name, _)| name == &id)
-            .map(|(_, rect)| rect.center())
+            .find(|c| c.id.as_deref() == Some(id.as_str()))
+            .map(|c| c.rect.center())
             .ok_or_else(|| format!("{}: `{key}` is not on screen", shot.id))?;
         support::frame(
             ctx,

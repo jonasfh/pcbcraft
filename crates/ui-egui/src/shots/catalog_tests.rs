@@ -215,7 +215,7 @@ fn yiq_compare_uses_the_issue_thresholds() -> Result<(), String> {
     let mut a: image::RgbaImage = ImageBuffer::from_pixel(4, 4, Rgba([10, 10, 10, 255]));
     let mut b = a.clone();
     b.put_pixel(0, 0, Rgba([12, 10, 10, 255]));
-    if !images_match_yiq(a.clone(), b)? {
+    if !images_match_yiq(a.clone(), b.clone())? {
         return Err("single pixel drift should pass".into());
     }
     for p in a.pixels_mut() {

@@ -26,6 +26,8 @@ mod catalog_tests;
 mod docs;
 #[cfg(test)]
 mod site_catalog;
+#[cfg(test)]
+mod swatch_page;
 
 pub use catalog::{Shot, parse_catalog};
 pub use run::run_cli;

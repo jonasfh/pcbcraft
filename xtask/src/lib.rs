@@ -435,6 +435,7 @@ fn shots_tests() -> Result<(), String> {
             "shots::",
             "shots::tests::",
             "shots::docs::",
+            "shots::swatch_page::",
         ],
         &pinned,
     )
