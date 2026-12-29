@@ -3,7 +3,7 @@
 use pcbcraft_io::{ScopePngOptions, import_capture, render_scope_png, write_scope_csv};
 
 #[test]
-#[ignore = "built in SIM-3-14"]
+#[ignore = "built in SIM-3-14, #537"]
 fn scope_csv_columns() -> Result<(), String> {
     write_scope_csv(
         &["time_s", "ch1_v"],
@@ -13,7 +13,7 @@ fn scope_csv_columns() -> Result<(), String> {
 }
 
 #[test]
-#[ignore = "built in SIM-3-14"]
+#[ignore = "built in SIM-3-14, #537"]
 fn scope_png_is_deterministic() -> Result<(), String> {
     render_scope_png(
         &["time_s", "ch1_v"],
@@ -27,7 +27,7 @@ fn scope_png_is_deterministic() -> Result<(), String> {
 }
 
 #[test]
-#[ignore = "built in SIM-3-15"]
+#[ignore = "built in SIM-3-15, #538"]
 fn import_capture_one_channel() -> Result<(), String> {
     import_capture("time_s,ch1_v\n0,0\n1e-6,1\n2e-6,0\n")?;
     Ok(())

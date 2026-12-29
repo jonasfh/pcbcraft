@@ -4,7 +4,7 @@ use pcbcraft_engine::{Error, Session};
 use serde_json::json;
 
 #[test]
-#[ignore = "built in SIM-3-16"]
+#[ignore = "built in SIM-3-16, #539"]
 fn scope_configure_refuses_bad_scale() -> Result<(), Error> {
     let mut session = Session::default();
     session.execute(
@@ -19,7 +19,7 @@ fn scope_configure_refuses_bad_scale() -> Result<(), Error> {
 }
 
 #[test]
-#[ignore = "built in SIM-3-16"]
+#[ignore = "built in SIM-3-16, #539"]
 fn scope_measure_rc_fixture() -> Result<(), Error> {
     let mut session = Session::default();
     session.execute(
@@ -31,7 +31,7 @@ fn scope_measure_rc_fixture() -> Result<(), Error> {
 }
 
 #[test]
-#[ignore = "built in SIM-3-17"]
+#[ignore = "built in SIM-3-17, #540"]
 fn probe_reads_mid_net() -> Result<(), Error> {
     let mut session = Session::default();
     session.execute("net.create", json!({"name":"MID"}), None)?;
@@ -47,7 +47,7 @@ fn probe_reads_mid_net() -> Result<(), Error> {
 }
 
 #[test]
-#[ignore = "built in SIM-3-17"]
+#[ignore = "built in SIM-3-17, #540"]
 fn probe_roundtrips_in_project() -> Result<(), Error> {
     let mut session = Session::default();
     session.execute("net.create", json!({"name":"MID"}), None)?;
