@@ -61,7 +61,7 @@ fn first_bare_word(args: &[String]) -> Option<String> {
 /// # Do not
 /// - Add a flag that takes a value without adding it here. The first bare
 ///   path after it would be read as a file to open.
-const TAKES_A_VALUE: [&str; 16] = [
+const TAKES_A_VALUE: [&str; 17] = [
     "project",
     "control",
     "size",
@@ -78,6 +78,7 @@ const TAKES_A_VALUE: [&str; 16] = [
     "assistant",
     "sheet",
     "presence-roster",
+    "language",
 ];
 
 /// `--sheet` alone opens the findings bottom sheet. `--sheet PAGE` shows that
