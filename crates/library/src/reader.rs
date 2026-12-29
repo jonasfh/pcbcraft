@@ -79,6 +79,16 @@ fn num(s: &str) -> Result<f64, Error> {
     }
     Ok(n)
 }
+
+fn session_num(s: &str) -> Result<f64, Error> {
+    let n = s
+        .parse::<f64>()
+        .map_err(|_| invalid(format!("invalid number {s:?}")))?;
+    if !n.is_finite() {
+        return Err(invalid("session number is not finite"));
+    }
+    Ok(n)
+}
 fn point(node: &Node, field: &str, flip: bool) -> Result<Point, Error> {
     let p = node
         .child(field)
@@ -785,8 +795,8 @@ fn parse_session_resolution(node: &Node) -> Result<SessionResolution, Error> {
         "um" => "um",
         _ => return Err(invalid("resolution unit must be inch, mil, cm, mm or um")),
     };
-    let value = num(node.value(2))?;
-    if value <= 0.0 || !value.is_finite() || value > 1_000_000_000.0 {
+    let value = session_num(node.value(2))?;
+    if value <= 0.0 || value > 1_000_000_000.0 {
         return Err(invalid("resolution value is out of bounds"));
     }
     Ok(SessionResolution { unit, value })
@@ -844,7 +854,7 @@ fn parse_session_path(
     if path.child("layer").is_some() {
         let layer = path.field("layer");
         check_session_name(layer, MAX_SESSION_LAYER_BYTES, "session layer name")?;
-        let width = num(path.field("width"))?;
+        let width = session_num(path.field("width"))?;
         let mut numbers = Vec::new();
         for child in path.children.iter().skip(1) {
             if child.atom.is_some()
@@ -865,7 +875,7 @@ fn parse_session_path(
     }
     let layer = path.value(1);
     check_session_name(layer, MAX_SESSION_LAYER_BYTES, "session layer name")?;
-    let width = num(path.value(2))?;
+    let width = session_num(path.value(2))?;
     let mut points = Vec::new();
     let mut idx = 3usize;
     while idx + 1 < path.children.len() {
@@ -873,8 +883,8 @@ fn parse_session_path(
             idx += 1;
             continue;
         }
-        let x = num(path.value(idx))?;
-        let y = num(path.value(idx + 1))?;
+        let x = session_num(path.value(idx))?;
+        let y = session_num(path.value(idx + 1))?;
         push_session_path_point(&mut points, x, y, res)?;
         idx += 2;
     }
@@ -933,8 +943,8 @@ fn parse_session_via(
 ) -> Result<SessionRouteVia, Error> {
     let name = via.value(1);
     check_session_name(name, MAX_SESSION_VIA_NAME_BYTES, "session via name")?;
-    let x = num(via.value(2))?;
-    let y = num(via.value(3))?;
+    let x = session_num(via.value(2))?;
+    let y = session_num(via.value(3))?;
     let net = {
         let from_via = via.field("net");
         if from_via.is_empty() {

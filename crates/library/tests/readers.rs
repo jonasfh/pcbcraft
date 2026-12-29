@@ -562,10 +562,7 @@ fn a_broken_session_is_refused() -> Result<(), Box<dyn std::error::Error>> {
         "truncated input is refused"
     );
     assert!(
-        read_session_routes(
-            "(session (routes (resolution um 1000) (parser (string_quote \"))))".as_bytes()
-        )
-        .is_err(),
+        read_session_routes("(session (routes (resolution um 1000)))".as_bytes()).is_err(),
         "a session without network output is refused"
     );
     assert!(
@@ -586,9 +583,12 @@ fn an_oversized_session_is_refused() -> Result<(), Box<dyn std::error::Error>> {
         read_session_routes(session.as_bytes()).is_err(),
         "more than 256 routed nets are refused"
     );
-    let too_large = vec![b' '; 4 * 1024 * 1024 + 1];
+    let pad = " ".repeat(4 * 1024 * 1024);
+    let too_large = format!(
+        "(session {pad} (routes (resolution um 1000) (network_out (net GND (wire (path TOP 250000 0 0 1000000 0))))))"
+    );
     assert!(
-        read_session_routes(&too_large).is_err(),
+        read_session_routes(too_large.as_bytes()).is_err(),
         "files over the size bound are refused"
     );
     Ok(())
