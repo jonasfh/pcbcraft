@@ -60,7 +60,7 @@ pub struct ProbeSite {
     pub kind: &'static str,
 }
 
-/// Nets that appear on the board (pads or vias) and whether each has coverage.
+/// Nets that appear on the board (pads, vias or routed tracks) and whether each has coverage.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CoverageReport {
     pub settings: ProbeSettings,
@@ -110,6 +110,11 @@ fn collect_board_nets(project: &Project) -> BTreeSet<Id> {
     for via in &project.board.vias {
         if via.net != 0 {
             nets.insert(via.net);
+        }
+    }
+    for track in &project.board.tracks {
+        if track.net != 0 {
+            nets.insert(track.net);
         }
     }
     nets

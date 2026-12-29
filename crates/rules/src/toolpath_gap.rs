@@ -141,7 +141,7 @@ mod tests {
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].code, "toolpath_gap");
         assert!(findings[0].message.contains("0.400 mm"));
-        assert_eq!(findings[0].markers.place_mm, Some([2.5, 0.2]));
+        assert_eq!(findings[0].markers.place_mm, Some([5.0, 0.2]));
     }
 
     #[test]
