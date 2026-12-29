@@ -32934,6 +32934,7 @@ mod tests {
             raw_source: String::new(),
             unsupported: vec![],
             box_body: Default::default(),
+            source: None,
             retained: Default::default(),
         };
         s.execute(
@@ -33122,6 +33123,7 @@ mod tests {
             raw_source: String::new(),
             unsupported: vec![],
             box_body: Default::default(),
+            source: None,
             retained: Default::default(),
         };
         s.execute(

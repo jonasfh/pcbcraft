@@ -1440,6 +1440,7 @@ fn mask_paste_project() -> Result<Project, String> {
                 raw_source: String::new(),
                 unsupported: vec![],
                 box_body: Default::default(),
+                source: None,
                 retained: Default::default(),
             },
         }),
