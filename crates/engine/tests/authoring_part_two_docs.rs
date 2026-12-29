@@ -42,7 +42,7 @@ const HELPERS: &[&str] = &[
     "mirror_footprint",
 ];
 
-fn window_before(src: &str, needle: &str) -> Result<&str, String> {
+fn window_before<'a>(src: &'a str, needle: &str) -> Result<&'a str, String> {
     let idx = src
         .find(needle)
         .ok_or_else(|| format!("could not find {needle}"))?;
@@ -78,7 +78,7 @@ fn part_two_parameter_structs_have_rules_in_their_doc_blocks() -> Result<(), Str
 fn part_two_geometry_helpers_document_rules() -> Result<(), String> {
     for name in HELPERS {
         let needle = format!("fn {name}(");
-        let window = window_before(SRC, needle)?;
+        let window = window_before(SRC, &needle)?;
         assert_standard_block(window, name)?;
     }
     Ok(())
