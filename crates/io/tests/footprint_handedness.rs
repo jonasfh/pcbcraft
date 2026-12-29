@@ -199,10 +199,9 @@ fn place_generated(family: &str, params: LandPatternParams) -> Result<Session, S
         .ok_or("no R1")?;
     part.pins = pad_numbers
         .into_iter()
-        .map(|number| {
-            let mut pin = Pin::default();
-            pin.number = number.into();
-            pin
+        .map(|number| Pin {
+            number: number.into(),
+            ..Default::default()
         })
         .collect();
     let component = part.id;
