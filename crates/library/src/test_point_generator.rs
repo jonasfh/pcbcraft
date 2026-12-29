@@ -67,7 +67,7 @@ impl TestPointPinout {
         }
     }
 
-    /// Schematic pin name; passive style uses tilde on pin 1 only.
+    /// Schematic pin name, the same text as the pin number.
     pub fn pin_name(self) -> &'static str {
         match self {
             Self::Pin1 => "1",
@@ -257,6 +257,28 @@ mod tests {
             "test pad must not include paste, layers: {:?}",
             pad.layers
         );
+        Ok(())
+    }
+
+    #[test]
+    fn the_silkscreen_ring_stays_inside_the_courtyard() -> Result<(), String> {
+        for style in [TestPointStyle::RoundSmd, TestPointStyle::RoundThru] {
+            let part = generate_test_point(style, 1.0, TestPointPinout::Pin1)?;
+            let mut ring = None;
+            let mut courtyard = None;
+            for graphic in &part.footprint.graphics {
+                match graphic {
+                    Graphic::Circle { radius, width, .. } => ring = Some(radius + width / 2.0),
+                    Graphic::Rectangle { end, layer, .. } if layer == "pcbcraft.courtyard" => {
+                        courtyard = Some(end.x);
+                    }
+                    _ => {}
+                }
+            }
+            let ring = ring.ok_or("the footprint draws a ring")?;
+            let courtyard = courtyard.ok_or("the footprint has a courtyard")?;
+            assert!(ring <= courtyard + 1e-9, "{style:?}: {ring} {courtyard}");
+        }
         Ok(())
     }
 

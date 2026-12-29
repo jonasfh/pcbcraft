@@ -72,21 +72,24 @@ impl TestPointState {
     }
 }
 
+/// The cards a search shows: every typed word must start one of the card's words.
 pub(crate) fn test_point_cards(query: &str) -> Vec<OpenTestPoint> {
-    let q = query.trim().to_lowercase();
-    let mut out = Vec::new();
-    for (kind, words) in [
-        (OpenTestPoint::RoundSmd, ["round", "pad", "smd", "test"]),
-        (
-            OpenTestPoint::RoundThru,
-            ["through", "hole", "thru", "test"],
-        ),
-    ] {
-        if q.is_empty() || words.iter().any(|w| q.contains(w)) || "test point".contains(&q) {
-            out.push(kind);
-        }
-    }
-    out
+    const SMD: &[&str] = &["round", "smd", "surface", "mount"];
+    const THRU: &[&str] = &["through", "hole", "thru", "plated"];
+    const BOTH: &[&str] = &["test", "point", "testpoint", "pad", "probe"];
+    let q = query.to_lowercase();
+    [
+        (OpenTestPoint::RoundSmd, SMD),
+        (OpenTestPoint::RoundThru, THRU),
+    ]
+    .into_iter()
+    .filter(|(_, own)| {
+        q.split(|c: char| c.is_whitespace() || c == '-')
+            .filter(|typed| !typed.is_empty())
+            .all(|typed| own.iter().chain(BOTH).any(|word| word.starts_with(typed)))
+    })
+    .map(|(kind, _)| kind)
+    .collect()
 }
 
 pub(crate) fn size_label(style: TestPointStyle, size_mm: f64) -> String {
@@ -238,6 +241,20 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_search_shows_the_cards_whose_words_it_starts() {
+        let both = vec![OpenTestPoint::RoundSmd, OpenTestPoint::RoundThru];
+        assert_eq!(test_point_cards(""), both);
+        assert_eq!(test_point_cards("test po"), both);
+        assert_eq!(test_point_cards("rou"), vec![OpenTestPoint::RoundSmd]);
+        assert_eq!(
+            test_point_cards("through-hole"),
+            vec![OpenTestPoint::RoundThru]
+        );
+        assert!(test_point_cards("keypad").is_empty());
+        assert!(test_point_cards("through-hole resistor").is_empty());
+    }
 
     #[test]
     fn a_round_smd_card_opens_on_one_millimetre_pin_one() -> Result<(), String> {

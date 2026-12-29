@@ -477,9 +477,9 @@ fn test_point_smd(
     let pad_number = test_point_pad_number(params)?;
     let mut pad = smd_circle(&pad_number, 0.0, 0.0, diameter);
     pad.layers = vec!["F.Cu".into(), "F.Mask".into()];
-    let half = diameter / 2.0 + density.courtyard_excess();
     let silk_r = diameter / 2.0 + 0.35;
     let stroke = density.silk_stroke();
+    let half = (diameter / 2.0 + density.courtyard_excess()).max(silk_r + stroke / 2.0);
     let graphics = vec![
         Graphic::Rectangle {
             start: Point::new(-half, -half),
@@ -534,8 +534,9 @@ fn test_point_thru(
     let annular = (drill + 0.6).min(drill * 2.0 + 0.2);
     let pad_number = test_point_pad_number(params)?;
     let pad = th_pad(&pad_number, 0.0, 0.0, annular, drill);
-    let half = annular / 2.0 + density.courtyard_excess();
+    let silk_r = annular / 2.0 + 0.2;
     let stroke = density.silk_stroke();
+    let half = (annular / 2.0 + density.courtyard_excess()).max(silk_r + stroke / 2.0);
     let graphics = vec![
         Graphic::Rectangle {
             start: Point::new(-half, -half),
@@ -553,7 +554,7 @@ fn test_point_thru(
         },
         Graphic::Circle {
             center: Point::new(0.0, 0.0),
-            radius: annular / 2.0 + 0.2,
+            radius: silk_r,
             width: stroke,
             fill: String::new(),
             layer: SILK_LAYER.to_owned(),
@@ -777,7 +778,11 @@ fn to_single(
         let x = -span / 2.0 + i as f64 * pitch;
         pads.push(th_pad(&(i + 1).to_string(), x, 0.0, pad, drill));
     }
-    let body_l = span + pitch;
+    let body_l = if params.body_length > 0.0 {
+        require_finite_positive(params.body_length, "body length")?
+    } else {
+        span + pitch
+    };
     let body_w = if params.body_width > 0.0 {
         require_finite_positive(params.body_width, "body width")?
     } else {
