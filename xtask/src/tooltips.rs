@@ -844,14 +844,17 @@ fn fixture_ui() {
         Ok(())
     }
 
-    fn fresh_tooltip_doc_fixture_dir() -> PathBuf {
-        std::env::temp_dir().join(format!("pcbcraft_tooltips_doc_{}", std::process::id()))
+    fn fresh_tooltip_doc_fixture_dir(case: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "pcbcraft_tooltips_doc_{case}_{}",
+            std::process::id()
+        ))
     }
 
     #[test]
     fn tooltip_standard_doc_fixture_rejects_an_example_key_missing_from_catalog()
     -> Result<(), String> {
-        let root = fresh_tooltip_doc_fixture_dir();
+        let root = fresh_tooltip_doc_fixture_dir("missing_catalog");
         let _ = std::fs::remove_dir_all(&root);
         write_tooltip_standard_doc_fixture(&root)?;
         let doc_path = root.join(TOOLTIP_DOC);
@@ -874,7 +877,7 @@ fn fixture_ui() {
 
     #[test]
     fn tooltip_standard_doc_fixture_rejects_a_catalog_key_without_t_in_ui() -> Result<(), String> {
-        let root = fresh_tooltip_doc_fixture_dir();
+        let root = fresh_tooltip_doc_fixture_dir("catalog_without_t");
         let _ = std::fs::remove_dir_all(&root);
         write_tooltip_standard_doc_fixture(&root)?;
         let ui_path = root.join(SOURCE_DIR).join("fixture_ui.rs");
