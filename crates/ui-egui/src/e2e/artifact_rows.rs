@@ -320,6 +320,11 @@ fn stale_outputs_story() -> Result<(), String> {
         "regenerate clears the out of date mark on the copper output: {}",
         app.message
     );
+    assert!(
+        !paints_text(&ctx, &mut app, "Out of date")?,
+        "no output may stay out of date after the copper plot is regenerated: {}",
+        app.message
+    );
     Ok(())
 }
 
