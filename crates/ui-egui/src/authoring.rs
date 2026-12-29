@@ -1368,11 +1368,15 @@ impl App {
             && let Some(origin) = ui.input(|i| i.pointer.press_origin())
         {
             let pos = camera.world(origin, response.rect);
-            let pick = self
-                .library_pick_at(draft, pos, camera.zoom)
-                .or(self.library.editor.pick);
-            self.library_set_canvas_pick(pick, ui.ctx());
-            if let Some(pick) = pick
+            if let Some(pick) = self.library_pick_at(draft, pos, camera.zoom) {
+                self.library_set_canvas_pick(Some(pick), ui.ctx());
+                if Self::library_pick_draggable(pick)
+                    && let Some(anchor) = Self::library_pick_position(draft, pick)
+                {
+                    self.library.editor.drag_anchor =
+                        Some((pick, Point::new(anchor.x - pos.x, anchor.y - pos.y)));
+                }
+            } else if let Some(pick) = self.library.editor.pick
                 && Self::library_pick_draggable(pick)
                 && let Some(anchor) = Self::library_pick_position(draft, pick)
             {
