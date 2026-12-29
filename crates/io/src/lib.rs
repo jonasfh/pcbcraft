@@ -10835,7 +10835,7 @@ mod tests {
         let files = gerber_files(&project)?;
         assert!(files.contains_key("pcb-F.Cu.gbr"));
         assert!(files.contains_key("pcb-B.Cu.gbr"));
-        assert_eq!(files.len() >= 2, "other fabrication layers still export");
+        assert!(files.len() >= 2, "other fabrication layers still export");
         Ok(())
     }
 
