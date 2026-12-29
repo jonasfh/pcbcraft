@@ -1852,13 +1852,11 @@ mod tests {
         const PITCH_PX: f32 = 200.0;
         let mut drafts = Vec::with_capacity((COLS * ROWS) as usize);
         let mut footprint_pads = Vec::with_capacity((COLS * ROWS) as usize);
-        let mut bodies = Vec::with_capacity((COLS * ROWS) as usize);
         for row in 0..ROWS {
             for col in 0..COLS {
                 let id = (row * COLS + col + 1) as u64;
                 let x = 80.0 + col as f32 * PITCH_PX;
                 let y = 80.0 + row as f32 * PITCH_PX;
-                let own_body = Rect::from_center_size(Pos2::new(x, y), Vec2::new(12.0, 10.0));
                 let centre_pad = Rect::from_center_size(Pos2::new(x, y), Vec2::new(8.0, 6.0));
                 drafts.push(PartLabelDraft {
                     footprint_id: id,
@@ -1867,18 +1865,13 @@ mod tests {
                     value: "1".into(),
                     ref_natural: Pos2::new(x, y - gap),
                     val_natural: Pos2::new(x, y + gap),
-                    own_body,
+                    own_body: Rect::NOTHING,
                 });
                 footprint_pads.push((id, SIDE, vec![pad_rect(centre_pad)]));
-                bodies.push(NeighbourBody {
-                    footprint_id: id,
-                    mount_side: SIDE,
-                    rect: own_body,
-                });
             }
         }
         let started = pcbcraft_clock::instant_now();
-        let plans = layout(&ctx, &drafts, &footprint_pads, &bodies, zoom);
+        let plans = layout(&ctx, &drafts, &footprint_pads, &[], zoom);
         let elapsed = started.elapsed();
         assert_eq!(plans.len(), 1_000, "every footprint gets a label plan");
         for (draft, plan) in drafts.iter().zip(&plans) {
