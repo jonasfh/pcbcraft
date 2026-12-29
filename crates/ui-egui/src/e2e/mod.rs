@@ -130,6 +130,7 @@ mod silk_visibility;
 mod sim;
 mod sourcing;
 mod symbol_body;
+mod test_point_cards;
 mod timing_cards;
 mod toolbar;
 mod tours;
