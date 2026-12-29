@@ -24,8 +24,9 @@ use crate::ui_kit::select::select;
 use crate::ui_kit::table::{self, Column};
 use crate::{App, fonts, theme};
 use pcbcraft_assistant::{
-    Connection, HttpFn, KeptIn, Mode, PRESETS, Protocol, ProviderKind, anthropic_model_list,
-    key_safe_for, model_list, new_id, normalize_url, test_anthropic_endpoint,
+    Connection, HttpFn, KeptIn, Mode, PRESETS, Protocol, ProviderKind, RETRIEVAL_KEY_ID,
+    RetrievalConfig, anthropic_model_list, key_safe_for, model_list, new_id, normalize_url,
+    test_anthropic_endpoint, test_retrieval,
 };
 use pcbcraft_text::t;
 use std::sync::{Arc, Mutex};
@@ -471,6 +472,231 @@ fn protocol_name(p: Protocol) -> String {
         Protocol::OpenAi => t!("prefs.assistant.protocol.openai"),
         Protocol::Anthropic => t!("prefs.assistant.protocol.anthropic"),
     }
+}
+
+/// Start a knowledge Test on a thread; the outcome lands in `slot` (`Vec` holds `tool_name`).
+fn start_retrieval_test(http: HttpFn, url: String, key: Option<String>, slot: SharedTest) {
+    *lock(&slot) = TestState::Running;
+    std::thread::spawn(move || {
+        let outcome = test_retrieval(&http, &url, key.as_deref()).map(|(said, tool)| {
+            (
+                said,
+                if tool.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![tool]
+                },
+            )
+        });
+        *lock(&slot) = TestState::Done(outcome);
+    });
+}
+
+fn retrieval_cfg_mut(app: &mut App) -> &mut RetrievalConfig {
+    app.preferences
+        .assistant_retrieval
+        .get_or_insert_with(|| RetrievalConfig {
+            base_url: String::new(),
+            has_key: false,
+            tool_name: String::new(),
+        })
+}
+
+/// The Knowledge card: optional retrieval endpoint URL, key, Test and Remove.
+///
+/// # Rules
+/// - The key is stored under [`RETRIEVAL_KEY_ID`], never in preferences.
+/// - Test must succeed before the tool is offered to the model.
+///
+/// # Do not
+/// - Send HTTP except when the user pressed Test.
+pub(crate) fn knowledge_card(app: &mut App, ui: &mut egui::Ui) {
+    let t = theme::tokens(ui.ctx());
+    let mut remove = false;
+    let mut run_test: Option<String> = None;
+    let mut test_key: Option<String> = None;
+    let mut url_error = String::new();
+    card(
+        ui,
+        &text::knowledge_title(),
+        None,
+        |_| {},
+        |ui| {
+            let before_url = app
+                .preferences
+                .assistant_retrieval
+                .as_ref()
+                .map(|c| c.base_url.clone())
+                .unwrap_or_default();
+            let mut url = before_url.clone();
+            form_row(ui, FormWidth::Page, &text::url(), None, None, |ui| {
+                text_input(
+                    ui,
+                    "prefs-assistant-retrieval-url",
+                    &mut url,
+                    320.0,
+                    &text::url(),
+                    &text::retrieval_url_tip(),
+                    false,
+                );
+            });
+            if url != before_url {
+                if url.trim().is_empty()
+                    && app
+                        .preferences
+                        .assistant_retrieval
+                        .as_ref()
+                        .is_none_or(|c| !c.has_key && c.tool_name.is_empty())
+                {
+                    app.preferences.assistant_retrieval = None;
+                } else {
+                    let cfg = retrieval_cfg_mut(app);
+                    cfg.base_url = url.clone();
+                    cfg.tool_name.clear();
+                }
+                app.assistant_reconnect();
+            }
+            knowledge_key_field(app, ui, &url);
+            ui.add_space(theme::SPACE[1]);
+            let tool_name = app
+                .preferences
+                .assistant_retrieval
+                .as_ref()
+                .map(|c| c.tool_name.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let has_any = !url.trim().is_empty()
+                || app
+                    .preferences
+                    .assistant_retrieval
+                    .as_ref()
+                    .is_some_and(|c| c.has_key);
+            ui.horizontal(|ui| {
+                if button::secondary_button(
+                    ui,
+                    None,
+                    &text::test(),
+                    &text::retrieval_test_tip(),
+                    Size::Normal,
+                    app.assistant.host.http.is_some(),
+                )
+                .clicked()
+                {
+                    match normalize_url(&url) {
+                        Ok(tidy) => {
+                            url_error.clear();
+                            test_key = (!app.assistant.knowledge_key.is_empty()
+                                && key_safe_for(&tidy))
+                            .then(|| app.assistant.knowledge_key.clone());
+                            run_test = Some(tidy);
+                        }
+                        Err(e) => url_error = e,
+                    }
+                }
+                if button::ghost_button(
+                    ui,
+                    None,
+                    &text::remove(),
+                    &text::retrieval_remove_tip(),
+                    Size::Small,
+                    has_any,
+                )
+                .clicked()
+                {
+                    remove = true;
+                }
+            });
+            result_line(ui, &lock(&app.assistant.knowledge_test));
+            if !url_error.is_empty() {
+                ui.label(fonts::text(fonts::Role::Body, url_error.as_str()).color(t.red));
+            }
+            if !tool_name.is_empty() {
+                ui.label(fonts::caption(text::retrieval_ready(&tool_name)).color(t.muted));
+            }
+        },
+    );
+    if let (Some(http), Some(url)) = (app.assistant.host.http.clone(), run_test) {
+        start_retrieval_test(http, url, test_key, app.assistant.knowledge_test.clone());
+    }
+    apply_retrieval_test(app);
+    if remove {
+        remove_knowledge(app);
+    }
+}
+
+fn apply_retrieval_test(app: &mut App) {
+    let TestState::Done(Ok((_, ids))) = lock(&app.assistant.knowledge_test).clone() else {
+        return;
+    };
+    let Some(tool_name) = ids.first() else {
+        return;
+    };
+    let Ok(url) = normalize_url(
+        app.preferences
+            .assistant_retrieval
+            .as_ref()
+            .map(|c| c.base_url.as_str())
+            .unwrap_or_default(),
+    ) else {
+        return;
+    };
+    let cfg = retrieval_cfg_mut(app);
+    if cfg.tool_name == *tool_name && cfg.base_url == url {
+        return;
+    }
+    cfg.base_url = url;
+    cfg.tool_name.clone_from(tool_name);
+    if !app.assistant.knowledge_key.is_empty() && key_safe_for(&cfg.base_url) {
+        if let Some(keys) = &app.assistant.host.keys {
+            let _ = keys.set(RETRIEVAL_KEY_ID, &app.assistant.knowledge_key);
+            cfg.has_key = true;
+            app.assistant.knowledge_key.clear();
+        }
+    }
+    app.assistant_reconnect();
+}
+
+fn knowledge_key_field(app: &mut App, ui: &mut egui::Ui, url: &str) {
+    let t = theme::tokens(ui.ctx());
+    let Some(keys) = app.assistant.host.keys.as_ref() else {
+        ui.label(fonts::caption(text::key_no_store()).color(t.muted));
+        return;
+    };
+    if key_safe_for(url) {
+        let tip = match keys.kept_in() {
+            KeptIn::SystemKeychain => text::key_tip(),
+            KeptIn::BrowserStorage => text::key_tip_browser(),
+            KeptIn::Memory => text::key_tip_memory(),
+        };
+        form_row(ui, FormWidth::Page, &text::key(), None, None, |ui| {
+            text_input(
+                ui,
+                "assistant-retrieval-key",
+                &mut app.assistant.knowledge_key,
+                320.0,
+                &text::key(),
+                &tip,
+                true,
+            );
+        });
+        if keys.kept_in() == KeptIn::BrowserStorage {
+            ui.label(fonts::caption(text::key_warning_browser()).color(t.muted));
+        }
+    } else {
+        app.assistant.knowledge_key.clear();
+        ui.label(fonts::caption(text::key_refused()).color(t.muted));
+    }
+}
+
+/// Forget the retrieval endpoint and its keychain entry.
+pub(crate) fn remove_knowledge(app: &mut App) {
+    if let Some(keys) = &app.assistant.host.keys {
+        let _ = keys.clear(RETRIEVAL_KEY_ID);
+    }
+    app.preferences.assistant_retrieval = None;
+    app.assistant.knowledge_key.clear();
+    *lock(&app.assistant.knowledge_test) = TestState::Idle;
+    app.assistant_reconnect();
 }
 
 /// The Behaviour card: show the tab, what it may do unasked, always-allowed tools, the cap.
