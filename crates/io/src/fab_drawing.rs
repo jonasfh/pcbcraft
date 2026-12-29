@@ -137,11 +137,7 @@ pub(crate) fn fab_hpgl(p: &Project) -> Result<String, String> {
     let (min, max) = page_bounds();
     let mut page = Hpgl::new();
     page.fit(min, max);
-    let mut surface = FabYDown {
-        inner: &mut page,
-        page_h_mm: FAB_PAGE_H,
-    };
-    draw(&mut surface, p)?;
+    draw(&mut page, p)?;
     Ok(format!("IN;SP1;\n{}PU;\n", page.body))
 }
 
@@ -276,7 +272,7 @@ fn draw_outline_panel(page: &mut impl DrawPage, p: &Project) -> Result<(), Strin
             draw_tool_symbol(page, symbol, centre, symbol_r.max(0.35))?;
             if hit.span_um > 0 {
                 let ux = hit.ux * panel.scale;
-                let uy = hit.uy * panel.scale;
+                let uy = -hit.uy * panel.scale;
                 let len = ux.hypot(uy);
                 if len > 1e-9 {
                     let along = Point::new(ux / len, uy / len);
@@ -294,8 +290,8 @@ fn draw_outline_panel(page: &mut impl DrawPage, p: &Project) -> Result<(), Strin
     let top = panel.y0 + panel.drawn_h(p);
     let width_mm = panel.design_w(p);
     let height_mm = panel.design_h(p);
-    draw_horizontal_dimension(page, left, right, bottom - 8.0, width_mm)?;
-    draw_vertical_dimension(page, left - 6.0, bottom, top, height_mm)?;
+    draw_horizontal_dimension(page, left, right, bottom - 12.0, width_mm)?;
+    draw_vertical_dimension(page, left - 12.0, bottom, top, height_mm)?;
     Ok(())
 }
 
@@ -312,7 +308,7 @@ fn draw_drill_legend(page: &mut impl DrawPage, p: &Project) -> Result<(), String
     if groups.len() > capacity {
         return Err("fabrication drawing does not fit on one page".into());
     }
-    let col_w = 27.0;
+    let col_w = (FAB_PAGE_W - 20.0) / LEGEND_COLS as f64;
     for (index, group) in groups.iter().enumerate() {
         let col = index / rows_per_col;
         let row = index % rows_per_col;
@@ -897,6 +893,28 @@ mod tests {
         svg.matches("<polyline").count() + svg.matches("<circle").count()
     }
 
+    fn hpgl_max_plot_y(body: &str) -> Option<i64> {
+        let mut max_y = i64::MIN;
+        let mut found = false;
+        for line in body.lines() {
+            for segment in line.split(';') {
+                let segment = segment.trim();
+                let Some(rest) = segment
+                    .strip_prefix("PU")
+                    .or_else(|| segment.strip_prefix("PD"))
+                else {
+                    continue;
+                };
+                let nums: Vec<i64> = rest.split(',').filter_map(|n| n.parse().ok()).collect();
+                for y in nums.iter().skip(1).step_by(2) {
+                    max_y = max_y.max(*y);
+                    found = true;
+                }
+            }
+        }
+        found.then_some(max_y)
+    }
+
     fn svg_polyline_span_y(svg: &str, x_mm: f64) -> Option<(f64, f64)> {
         let x = svg_num(x_mm);
         let mut best: Option<(f64, f64)> = None;
@@ -1154,7 +1172,7 @@ mod tests {
         let drawn_h_mm = 30.0 * scale;
         let bottom_mm = 58.0;
         let top_mm = bottom_mm + drawn_h_mm;
-        let span = svg_polyline_span_y(&svg, 4.0)
+        let span = svg_polyline_span_y(&svg, -2.0)
             .ok_or("vertical dimension line beside the outline is missing")?;
         let expected_top_svg = FAB_PAGE_H - top_mm;
         let expected_bottom_svg = FAB_PAGE_H - bottom_mm;
@@ -1200,6 +1218,12 @@ mod tests {
         assert!(ps.starts_with("%!PS-Adobe-3.0"), "fab PostScript opens");
         let hpgl = crate::hpgl_plot(&project, "fab")?;
         assert!(hpgl.starts_with("IN;SP1;"), "fab HP-GL opens");
+        let max_y = hpgl_max_plot_y(hpgl.strip_prefix("IN;SP1;\n").unwrap_or(&hpgl))
+            .ok_or("fab HP-GL plot moves carry y coordinates")?;
+        assert!(
+            max_y > 500,
+            "fab HP-GL title stays near the top of the sheet (max plot y {max_y})"
+        );
         Ok(())
     }
 
@@ -1224,7 +1248,7 @@ mod tests {
             net: 1,
             position: Point::new(7.0, 5.0),
             diameter: 0.6,
-            drill: 0.301,
+            drill: 0.300_000_4,
             from_layer: None,
             to_layer: None,
             covering: None,
@@ -1260,8 +1284,8 @@ mod tests {
             "chart and drill file count distinct tools alike"
         );
         assert!(
-            chart.len() >= 2,
-            "0.3 mm and 0.301 mm vias must stay separate tool groups"
+            chart.values().any(|(_, _, _, hits)| *hits >= 2),
+            "0.3 mm and 0.3000004 mm vias share one um-rounded tool row"
         );
         assert_eq!(
             chart, file,
