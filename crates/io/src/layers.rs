@@ -44,10 +44,12 @@ pub enum ShapePolarity {
 /// One drawable fabrication primitive in board millimetres after the fab transform.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
+    /// Closed polygon outline with positive or negative polarity.
     Polygon(Vec<Point>, ShapePolarity),
     /// Outer ring first, then holes; raster export fills with even-odd so a hole
     /// does not clear copper from another pour drawn earlier on the layer.
     EvenOddRegion(Vec<Vec<Point>>),
+    /// Filled circle at a centre point with positive or negative polarity.
     Disk(Point, f64, ShapePolarity),
     Stroke(Vec<Point>, f64, bool, ShapePolarity),
 }

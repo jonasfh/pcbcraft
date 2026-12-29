@@ -433,34 +433,21 @@ fn a_newcomer_group_moves_two_parts_with_the_wire_in_the_selection() -> Result<(
 }
 
 #[test]
-fn a_newcomer_group_moves_two_parts_with_a_wire_in_the_selection_without_a_false_stayed_note()
--> Result<(), String> {
+fn a_newcomer_group_move_counts_only_objects_that_slid() -> Result<(), String> {
     let (mut app, _ctx) = sample(Tab::Schematic);
-    let (a, _) = resistor(&mut app, 0.0, 0.0)?;
-    let (b, _) = resistor(&mut app, 50.0, 18.0)?;
-    let from = app
-        .project
-        .component(a)
-        .and_then(|c| c.pin_position("2"))
-        .ok_or("pin 2 should exist on the first part")?;
-    let to = pin_of(&app, b)?;
-    app.run("net.create", json!({"name": "SIG"}));
+    let (part, pin) = resistor(&mut app, 0.0, 0.0)?;
+    app.run("net.create", json!({"name": "FLOAT"}));
     let net = app
         .project
         .nets
         .last()
         .map(|n| n.id)
         .ok_or("the net should be created")?;
-    let mid = Point::new((from.x + to.x) / 2.0, from.y);
-    let elbow = Point::new(mid.x, to.y);
+    let loose = Point::new(pin.x + 40.0, pin.y + 30.0);
     app.run(
         "wire.place",
         json!({
-            "points": [from, mid, elbow, to],
-            "pins": [
-                {"component": a, "pin": "2"},
-                {"component": b, "pin": "1"}
-            ],
+            "points": [loose, Point::new(loose.x + 10.0, loose.y)],
             "net": net
         }),
     );
@@ -468,13 +455,13 @@ fn a_newcomer_group_moves_two_parts_with_a_wire_in_the_selection_without_a_false
         .project
         .drawn_wires
         .last()
-        .ok_or("the wire should be placed")?
+        .ok_or("the loose wire should be placed")?
         .id;
-    app.set_selection(vec![a, b, wire]);
+    app.set_selection(vec![part, wire]);
     app.move_selection(5.0, 0.0);
     assert!(
-        !app.message.contains("stayed"),
-        "a picked wire follows the parts and is not counted as left behind: {}",
+        app.message.contains("Moved 1 objects together"),
+        "only the part should count as moved when the wire is not attached: {}",
         app.message
     );
     Ok(())

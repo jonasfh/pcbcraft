@@ -326,7 +326,7 @@ pub(crate) fn scrolled_to_exact_at(
     needle: &str,
     x: f32,
 ) -> Result<bool, String> {
-    scroll_panel_until_text(ctx, app, x, |label| label == needle)
+    scroll_panel_until_text(ctx, app, x, None, |label| label == needle)
 }
 
 /// Scroll one panel until `needle` appears as a substring in visible text.
@@ -339,13 +339,27 @@ pub(crate) fn scrolled_to_at(
     needle: &str,
     x: f32,
 ) -> Result<bool, String> {
-    scroll_panel_until_text(ctx, app, x, |label| label.contains(needle))
+    scroll_panel_until_text(ctx, app, x, None, |label| label.contains(needle))
+}
+
+/// Scroll one panel at a fixed window size until `needle` appears in visible text.
+///
+/// Use this when spill or reflow tests must search at 320 points instead of the default desktop size.
+pub(crate) fn scrolled_to_at_size(
+    ctx: &egui::Context,
+    app: &mut App,
+    needle: &str,
+    x: f32,
+    size: egui::Vec2,
+) -> Result<bool, String> {
+    scroll_panel_until_text(ctx, app, x, Some(size), |label| label.contains(needle))
 }
 
 fn scroll_panel_until_text(
     ctx: &egui::Context,
     app: &mut App,
     x: f32,
+    screen: Option<egui::Vec2>,
     matches: impl Fn(&str) -> bool,
 ) -> Result<bool, String> {
     // One fixed pointer can land on a text field, which swallows the
@@ -364,7 +378,7 @@ fn scroll_panel_until_text(
             phase: egui::TouchPhase::Move,
             modifiers: egui::Modifiers::NONE,
         };
-        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        let output = frame_sized(ctx, app, vec![], egui::Modifiers::NONE, screen);
         let clickable = output.shapes.iter().any(|shape| {
             if let egui::Shape::Text(text) = &shape.shape
                 && matches(text.galley.text())
@@ -377,14 +391,28 @@ fn scroll_panel_until_text(
         if clickable {
             return Ok(true);
         }
-        frame(
+        frame_sized(
             ctx,
             app,
             vec![egui::Event::PointerMoved(egui::pos2(lane_x, lane_y)), wheel],
             egui::Modifiers::NONE,
+            screen,
         );
     }
     Ok(false)
+}
+
+fn frame_sized(
+    ctx: &egui::Context,
+    app: &mut App,
+    events: Vec<egui::Event>,
+    modifiers: egui::Modifiers,
+    screen: Option<egui::Vec2>,
+) -> egui::FullOutput {
+    match screen {
+        Some(size) => frame_at(ctx, app, size, events, modifiers),
+        None => frame(ctx, app, events, modifiers),
+    }
 }
 
 pub(crate) fn self_names(app: &App) -> Vec<String> {
@@ -823,6 +851,7 @@ pub(crate) fn tap_strip(ctx: &egui::Context, app: &mut App, id: &str) -> Result<
             "tool-circle" => "Circle",
             "tool-outline" => "Outline",
             "tool-words" => "Text",
+            "tool-draw" => "Draw",
             "tool-draw-shape" => "Draw shape",
             "tool-cutout" => "Cutout",
             "tool-hole" => "Mounting hole",
@@ -850,6 +879,19 @@ pub(crate) fn tap_strip(ctx: &egui::Context, app: &mut App, id: &str) -> Result<
     if in_add_menu && app.tab == Tab::Schematic {
         // The schematic keeps these under the Add menu, opened by its button.
         tap_strip(ctx, app, "icon:tool-add")?;
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+        return authoring::tests::tap(ctx, app, &label);
+    }
+    let in_draw_menu = matches!(
+        id,
+        "icon:tool-line"
+            | "icon:tool-box"
+            | "icon:tool-circle"
+            | "icon:tool-arc"
+            | "icon:tool-outline"
+    );
+    if in_draw_menu && app.tab == Tab::Schematic {
+        tap_strip(ctx, app, "icon:tool-draw")?;
         frame(ctx, app, vec![], egui::Modifiers::NONE);
         return authoring::tests::tap(ctx, app, &label);
     }

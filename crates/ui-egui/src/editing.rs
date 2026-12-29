@@ -544,11 +544,18 @@ impl App {
         if dx == 0.0 && dy == 0.0 {
             return;
         }
-        let following = self
+        let wire_before: Vec<(Id, Vec<Point>)> = self
             .selection()
             .into_iter()
             .filter(|id| self.follows_selection(*id))
-            .count();
+            .filter_map(|id| {
+                self.project
+                    .drawn_wires
+                    .iter()
+                    .find(|w| w.id == id)
+                    .map(|w| (id, w.points.clone()))
+            })
+            .collect();
         let (commands, refused) = self.selection_moves(dx, dy);
         if commands.is_empty() {
             if let Some(reason) = refused {
@@ -557,12 +564,6 @@ impl App {
             return;
         }
         let nudged = commands.len();
-        let movable = self
-            .with_group_members(self.selection())
-            .into_iter()
-            .filter(|id| !self.follows_selection(*id))
-            .count();
-        let moved = nudged + following;
         // One batch holds at most 128 commands; the batches undo as one step.
         let mut steps = 0;
         let all = commands.chunks(128).all(|some| {
@@ -578,11 +579,23 @@ impl App {
         if !all {
             return;
         }
-        if movable > nudged {
+        let following_moved = wire_before
+            .iter()
+            .filter(|(id, before)| {
+                self.project
+                    .drawn_wires
+                    .iter()
+                    .find(|w| w.id == *id)
+                    .is_some_and(|w| w.points != *before)
+            })
+            .count();
+        let moved = nudged + following_moved;
+        let asked = self.with_group_members(self.selection()).len();
+        if asked > moved {
             self.message = t!(
                 "status.move_selection.moved_left_stayed",
                 moved = moved,
-                stayed = movable - nudged,
+                stayed = asked - moved,
                 reason = refused.as_deref().unwrap_or("")
             );
         } else {
@@ -1085,7 +1098,7 @@ impl App {
                     mid + Vec2::new(8.0, -8.0),
                     Align2::LEFT_BOTTOM,
                     format!("{:.2} mm", a.distance(b)),
-                    FontId::monospace(12.0),
+                    crate::fonts::Role::Mono.font(),
                     self.ink(),
                 );
             }

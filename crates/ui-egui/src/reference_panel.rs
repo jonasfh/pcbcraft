@@ -5,6 +5,19 @@ use super::*;
 use crate::a11y::Named;
 use std::collections::BTreeMap;
 
+use pcbcraft_text::{Catalog, plural_format};
+
+/// Status text after tracing outlines, with the right plural for `added`.
+pub fn traced_outline_message(catalog: &Catalog, added: u64, target_label: &str) -> String {
+    let count = added.to_string();
+    plural_format(
+        catalog,
+        "settings.reference_image.traced",
+        added,
+        &[("count", &count), ("target", target_label)],
+    )
+}
+
 const TARGETS: [(&str, &str, &str); 6] = [
     (
         "Front silk",
@@ -69,11 +82,7 @@ impl App {
     pub(crate) fn reference_image_section(&mut self, ui: &mut egui::Ui) {
         let key = egui::Id::new("reference-image-form");
         let mut form: Form = ui.data_mut(|d| d.get_temp(key)).unwrap_or_default();
-        ui.label(
-            egui::RichText::new("REFERENCE IMAGE")
-                .size(10.0)
-                .color(self.muted()),
-        );
+        ui.label(crate::fonts::section_caption("REFERENCE IMAGE").color(self.muted()));
         field_help(
             ui,
             "Show a picture under the board to copy from, such as a logo. It is only for tracing and never goes into any output file.",
@@ -203,11 +212,7 @@ impl App {
         }
         if let Some(reference) = form.reference {
             ui.add_space(8.0);
-            ui.label(
-                egui::RichText::new("TRACE TO LAYER")
-                    .size(10.0)
-                    .color(self.muted()),
-            );
+            ui.label(crate::fonts::section_caption("TRACE TO LAYER").color(self.muted()));
             field_help(
                 ui,
                 "Turns the dark parts of the picture into editable outlines on a board layer.",
@@ -350,14 +355,8 @@ impl App {
                 let result = self.run_and_keep("image.trace", params);
                 self.refresh();
                 if let Some(added) = result.get("added").and_then(Value::as_u64) {
-                    let count = added.to_string();
-                    let suffix =
-                        pcbcraft_text::plural_category(self.catalog.number_tag(), added)
-                            .suffix();
-                    let key = format!("settings.reference_image.traced.{suffix}");
                     self.message =
-                        self.catalog
-                            .format(&key, &[("count", &count), ("target", target.0)]);
+                        traced_outline_message(&self.catalog, added, target.0);
                 }
             }
         }
