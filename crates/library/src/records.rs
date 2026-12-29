@@ -317,10 +317,15 @@ pub struct AttachRecords {
 /// Distributor facts copied onto an orderable when a part is attached from a search.
 #[derive(Clone, Debug, Default)]
 pub struct AttachSourceListing<'a> {
+    /// Short line shown on the part card.
     pub description: &'a str,
+    /// Lifecycle string from the source, parsed into [`Lifecycle`] on the orderable.
     pub lifecycle: &'a str,
+    /// Product page at the distributor.
     pub product_url: &'a str,
+    /// Units in stock when the source was queried.
     pub stock: u64,
+    /// Quantity-priced rows copied into the first stock snapshot.
     pub price_breaks: &'a [PriceBreak],
 }
 
