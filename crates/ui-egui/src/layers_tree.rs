@@ -2310,7 +2310,7 @@ pub(crate) fn show(ui: &mut Ui, env: &Env, view: &mut TreeView) -> Vec<Action> {
         }
     }
     view.editing_drawn = false;
-    keep_cursor(view, &all);
+    keep_cursor(view, &all, view.has_focus);
     if ui.input(|i| i.time) - view.typeahead_at > TYPEAHEAD_SECONDS {
         view.typeahead.clear();
     }
@@ -3135,7 +3135,13 @@ fn paint_row(
     } else {
         None
     };
-    name_tree_row(&resp, &state, selected, r.level, tree_expanded);
+    name_tree_row(
+        &resp,
+        &state,
+        selected,
+        r.depth.saturating_add(1),
+        tree_expanded,
+    );
     let tip = Some(explain(env.tab, r))
         .filter(|t| !t.is_empty())
         .unwrap_or_else(|| match r.kind {
@@ -3996,7 +4002,7 @@ fn activate(view: &mut TreeView, r: &Row, actions: &mut Vec<Action>) {
 }
 
 /// Move the cursor to the first visible row at or above the old key.
-fn keep_cursor(view: &mut TreeView, all: &[Row]) {
+fn keep_cursor(view: &mut TreeView, all: &[Row], tree_had_focus: bool) {
     if all.is_empty() {
         view.cursor = None;
         return;
@@ -4007,20 +4013,25 @@ fn keep_cursor(view: &mut TreeView, all: &[Row]) {
     if all.iter().any(|r| r.key == key) {
         return;
     }
+    let focus = |view: &mut TreeView, key: String| {
+        if tree_had_focus {
+            view.focus_pending = Some(key.clone());
+        }
+        view.scroll_to = Some(key);
+    };
     let mut rest = key.as_str();
     while let Some(split) = rest.rfind('/') {
         rest = &key[..split];
         if all.iter().any(|r| r.key == rest) {
-            view.cursor = Some(rest.to_owned());
-            view.focus_pending = Some(rest.to_owned());
-            view.scroll_to = Some(rest.to_owned());
+            let rest = rest.to_owned();
+            view.cursor = Some(rest.clone());
+            focus(view, rest);
             return;
         }
     }
     let first = all[0].key.clone();
     view.cursor = Some(first.clone());
-    view.focus_pending = Some(first.clone());
-    view.scroll_to = Some(first);
+    focus(view, first);
 }
 
 /// Row index the next type-ahead match starts from.
@@ -4138,19 +4149,23 @@ fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &
                 Visibility::None => {}
             }
         }
-    } else if press(ui, egui::Key::L)
-        && let Some(ctl) = layer_of(all, current)
-        && !ctl.key.is_empty()
-    {
-        if !view.locked.remove(&ctl.key) {
+        moved = true;
+    } else if press(ui, egui::Key::L) {
+        if let Some(ctl) = layer_of(all, current)
+            && !ctl.key.is_empty()
+            && !view.locked.remove(&ctl.key)
+        {
             view.locked.insert(ctl.key);
         }
-    } else if press(ui, egui::Key::F)
-        && let Some(ctl) = layer_of(all, current)
-        && ctl.focusable
-    {
-        let on = env.focus == Some(ctl.key.as_str());
-        actions.push(Action::Focus(if on { None } else { Some(ctl.key) }));
+        moved = true;
+    } else if press(ui, egui::Key::F) {
+        if let Some(ctl) = layer_of(all, current)
+            && ctl.focusable
+        {
+            let on = env.focus == Some(ctl.key.as_str());
+            actions.push(Action::Focus(if on { None } else { Some(ctl.key) }));
+        }
+        moved = true;
     }
     if moved {
         view.typeahead.clear();
@@ -5061,8 +5076,12 @@ mod tests {
             cursor: Some("group/child".into()),
             ..Default::default()
         };
-        keep_cursor(&mut view, &rows);
+        keep_cursor(&mut view, &rows, true);
         assert_eq!(view.cursor.as_deref(), Some("group"));
+        assert_eq!(view.focus_pending.as_deref(), Some("group"));
+        view.focus_pending = None;
+        keep_cursor(&mut view, &rows, false);
+        assert_eq!(view.focus_pending, None);
     }
 
     #[test]
