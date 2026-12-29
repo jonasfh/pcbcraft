@@ -478,7 +478,7 @@ mod tests {
                 .split("\n#[cfg(test)]\nmod tests {")
                 .next()
                 .unwrap_or("");
-            let n: usize = production.lines().map(ad_hoc_calls).sum()
+            let n: usize = production.lines().map(ad_hoc_calls).sum::<usize>()
                 + rich_text_raw_sizes(production)
                 + font_size_assignments(production);
             if n > 0 {
