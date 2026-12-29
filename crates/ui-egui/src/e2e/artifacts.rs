@@ -13,7 +13,8 @@ use super::support::*;
 use crate::plot_viewer::drill_tool_message;
 use std::collections::BTreeMap;
 
-/// One aperture table row from a `%ADD…%` block, matching the plot viewer labels.
+/// Code, shape and size of one aperture table row from a `%ADD…%` block, worded as the plot
+/// viewer words them. The function that ends the row is left out.
 fn aperture_row_from_add_chunk(chunk: &str, inch: bool) -> Option<String> {
     let chunk = chunk.trim().trim_end_matches('*').trim();
     let chunk = chunk.strip_prefix("ADD")?;
@@ -24,7 +25,7 @@ fn aperture_row_from_add_chunk(chunk: &str, inch: bool) -> Option<String> {
     if let Some(r) = rest.strip_prefix('C') {
         let d: f64 = r.trim_start_matches(',').parse().ok()?;
         let d = d * scale;
-        return Some(format!("D{code} · C · {d:.3}×{d:.3} mm · —"));
+        return Some(format!("D{code} · C · {d:.3}×{d:.3} mm"));
     }
     if let Some(r) = rest.strip_prefix('R') {
         if rest.starts_with("R2") {
@@ -34,7 +35,7 @@ fn aperture_row_from_add_chunk(chunk: &str, inch: bool) -> Option<String> {
         if parts.len() >= 2 {
             let w = parts[0].parse::<f64>().ok()? * scale;
             let h = parts[1].parse::<f64>().ok()? * scale;
-            return Some(format!("D{code} · R · {w:.3}×{h:.3} mm · —"));
+            return Some(format!("D{code} · R · {w:.3}×{h:.3} mm"));
         }
     }
     if let Some(r) = rest.strip_prefix('O') {
@@ -42,7 +43,7 @@ fn aperture_row_from_add_chunk(chunk: &str, inch: bool) -> Option<String> {
         if parts.len() >= 2 {
             let w = parts[0].parse::<f64>().ok()? * scale;
             let h = parts[1].parse::<f64>().ok()? * scale;
-            return Some(format!("D{code} · O · {w:.3}×{h:.3} mm · —"));
+            return Some(format!("D{code} · O · {w:.3}×{h:.3} mm"));
         }
     }
     None
@@ -576,6 +577,11 @@ fn plot_tap_world(
     app: &mut App,
     world: pcbcraft_geom::Point,
 ) -> Result<(), String> {
+    // The whole page fits a tall screen, so the canvas is not below the fold.
+    let _tall = TallScope::enter();
+    for _ in 0..2 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
     let rect = app
         .plot_viewer
         .test_canvas_rect()
@@ -590,6 +596,24 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     app.tool_call("sample_design", json!({}));
+    // The practice board's starter pads write no copper flashes or holes, so give it two vias.
+    let net = app
+        .project
+        .nets
+        .first()
+        .map(|n| n.id)
+        .ok_or("the practice design should have a net")?;
+    for x in [20.0, 36.0] {
+        assert!(
+            app.tool_call(
+                "via.place",
+                json!({"net": net, "position": {"x": x, "y": 30.0}, "diameter": 0.7, "drill": 0.3}),
+            ),
+            "a via should land on the practice board: {}",
+            app.message
+        );
+    }
+    app.refresh();
     let directory = std::env::temp_dir().join(format!("pcbcraft-fab-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     app.make_dir = directory.to_string_lossy().into_owned();
@@ -627,32 +651,32 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
     authoring::tests::tap(&ctx, &mut app, "Load")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        paints_text(&ctx, &mut app, "pcb-F.Cu.gbr")?,
+        paints_text_tall(&ctx, &mut app, "pcb-F.Cu.gbr")?,
         "front copper should appear in the layer list: {}",
         app.message
     );
     assert!(
-        paints_text(&ctx, &mut app, "pcb-B.Cu.gbr")?,
+        paints_text_tall(&ctx, &mut app, "pcb-B.Cu.gbr")?,
         "back copper should appear in the layer list: {}",
         app.message
     );
     assert!(
         !expected_apertures.is_empty(),
-        "the sample board front copper should declare apertures to check"
+        "the board's front copper should declare apertures to check"
     );
     for row in &expected_apertures {
         assert!(
-            paints_text(&ctx, &mut app, row)?,
+            paints_text_tall(&ctx, &mut app, row)?,
             "the aperture table should list {row}"
         );
     }
     assert!(
         !expected_drills.is_empty(),
-        "the sample board should declare drill tools to check"
+        "the board should declare drill tools to check"
     );
     for row in &expected_drills {
         assert!(
-            paints_text(&ctx, &mut app, row)?,
+            paints_text_tall(&ctx, &mut app, row)?,
             "the drill table should list {row}"
         );
     }
@@ -667,10 +691,16 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
     );
     let visible_before = app.plot_viewer.visible_layer_count();
     assert!(visible_before >= 2, "at least two layers should show");
-    authoring::tests::tap(&ctx, &mut app, "pcb-F.Cu.gbr")?;
+    // The aperture list repeats the layer name, so press the check box by its role.
+    tap_named_holding(
+        &ctx,
+        &mut app,
+        "CheckBox pcb-F.Cu.gbr",
+        egui::Modifiers::NONE,
+    )?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        paints_text(&ctx, &mut app, "pcb-F.Cu.gbr (hidden)")?,
+        paints_text_tall(&ctx, &mut app, "pcb-F.Cu.gbr (hidden)")?,
         "turning a layer off should mark it hidden in the list"
     );
     assert!(
@@ -697,7 +727,7 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
     plot_tap_world(&ctx, &mut app, pcbcraft_geom::Point::new(10.0, 0.0))?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        paints_text(&ctx, &mut app, "Distance: 10.000 mm")?,
+        paints_text_tall(&ctx, &mut app, "Distance: 10.000 mm")?,
         "two canvas clicks should show the distance in millimetres"
     );
     frame(
@@ -717,7 +747,7 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
         "Esc should leave measure mode"
     );
     assert!(
-        !paints_text(&ctx, &mut app, "Distance: 10.000 mm")?,
+        !paints_text_tall(&ctx, &mut app, "Distance: 10.000 mm")?,
         "Esc should clear the painted distance"
     );
     let _ = std::fs::remove_dir_all(&directory);

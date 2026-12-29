@@ -1591,11 +1591,12 @@ pub(crate) fn plot_canvas_filled_circles(
     app: &mut App,
     rgb: [u8; 3],
 ) -> Result<usize, String> {
+    // Paint first: the canvas rect must belong to the frame whose shapes are counted.
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
     let rect = app
         .plot_viewer
         .test_canvas_rect()
         .ok_or_else(|| "the plot canvas should have a size".to_string())?;
-    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
     fn near(c: egui::Color32, rgb: [u8; 3]) -> bool {
         let [r, g, b, a] = c.to_srgba_unmultiplied();
         let close = |x: u8, y: u8| x.abs_diff(y) <= 3;
