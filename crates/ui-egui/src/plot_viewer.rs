@@ -15,7 +15,7 @@ use crate::a11y::Named;
 use egui::{Color32, Pos2, Rect, Stroke, Vec2};
 use pcbcraft_geom::Point;
 use pcbcraft_io::{PlotPackage, distance_mm, layer_bounds, load_plot_folder};
-use pcbcraft_text::Catalog;
+use pcbcraft_text::{Catalog, t};
 
 /// Camera for the plot canvas: a world centre in millimetres and a zoom.
 ///

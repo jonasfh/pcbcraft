@@ -384,7 +384,9 @@ impl App {
                             .desired_width(360.0),
                     )
                     .on_hover_text(t!("library.collection_browser.search_names.tip"))
-                    .named(&t!("library.collection_browser.search_names_descriptions_keywords"));
+                    .named(&t!(
+                        "library.collection_browser.search_names_descriptions_keywords"
+                    ));
                 if ui
                     .button(t!("library.collection_browser.search"))
                     .on_hover_text(t!("library.collection_browser.search.tip"))
