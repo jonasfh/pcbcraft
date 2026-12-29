@@ -729,4 +729,43 @@ mod tests {
         assert!(merged.find("1.0.0").ok_or("new")? < merged.find("0.1 - old").ok_or("old")?);
         Ok(())
     }
+
+    /// The #1799 library-tab note must not pick up Preferences Libraries tab wording (#1290).
+    const LIBRARY_TAB_CHANGESET: &str = ".changes/library-sources-in-library-tab.md";
+    const LIBRARY_TAB_SUMMARY: &str = "Library sources move to a Sources page in the Library tab; the old Libraries page is removed.";
+
+    #[test]
+    fn library_tab_changeset_keeps_its_original_summary() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = root.join(LIBRARY_TAB_CHANGESET);
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let c = parse("library-sources-in-library-tab", &text)
+            .map_err(|e| format!("parse library tab changeset: {e}"))?;
+        if c.summary != LIBRARY_TAB_SUMMARY {
+            return Err(format!(
+                "expected summary {LIBRARY_TAB_SUMMARY:?}, got {:?}",
+                c.summary
+            ));
+        }
+        if c.issues != [1799] {
+            return Err(format!(
+                "library tab changeset must stay on issue 1799, not {:?}",
+                c.issues
+            ));
+        }
+        for needle in [
+            "Preferences",
+            "regains",
+            "replacing",
+            "shared sources table",
+        ] {
+            if c.summary.contains(needle) {
+                return Err(format!(
+                    "library tab summary must not mention {needle:?} (issue #319 has its own note)"
+                ));
+            }
+        }
+        Ok(())
+    }
 }
