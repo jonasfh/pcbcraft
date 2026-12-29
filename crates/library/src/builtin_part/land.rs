@@ -251,7 +251,8 @@ fn hole_from_cited(hole: &CitedHole) -> FootprintPad {
         shape: "circle".into(),
         position: Point::new(hole.x_mm, hole.y_mm),
         rotation: 0.0,
-        size: Point::new(drill, drill),
+        // A bare hole has no land. A size here would read as a pad the drill has to fit inside.
+        size: Point::default(),
         layers: vec!["*.Mask".into()],
         drill: Some(crate::Drill {
             size: Point::new(drill, drill),

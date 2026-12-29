@@ -164,8 +164,12 @@ fn usb_type_c_has_two_locating_holes_from_the_maker_drawing() -> Result<(), Stri
     // The drawing puts the pegs 5.78 apart and 3.68 behind the front stakes.
     let front = pad_named(&part, "14")?.position;
     for hole in holes {
-        if hole.size != Point::new(0.65, 0.65) {
-            return Err(format!("locating hole size {:?}", hole.size));
+        let drill = hole.drill.as_ref().ok_or("a locating hole needs a drill")?;
+        if drill.size != Point::new(0.65, 0.65) {
+            return Err(format!("locating hole drill {:?}", drill.size));
+        }
+        if hole.size != Point::default() {
+            return Err(format!("a locating hole has no land, got {:?}", hole.size));
         }
         let at = hole.position;
         if (at.x.abs() - 2.89).abs() > 0.001 || (front.y - at.y - 3.68).abs() > 0.001 {
