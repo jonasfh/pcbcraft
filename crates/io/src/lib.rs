@@ -9137,14 +9137,13 @@ pub fn symbols_library_file_text(
     Ok(out)
 }
 
-/// Write project-library symbols or footprints to library text on disk.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn export_library_definitions(
+/// Build project-library symbol or footprint exports as named byte blobs for download.
+pub fn library_export_downloads(
     library: &ProjectLibrary,
     kind: &str,
     path: &Path,
     names: &[String],
-) -> Result<serde_json::Value, String> {
+) -> Result<Vec<(String, Vec<u8>)>, String> {
     library.validate()?;
     if names.is_empty() || names.len() > 64 {
         return Err("export needs 1 to 64 library names".into());
@@ -9178,16 +9177,14 @@ pub fn export_library_definitions(
             } else {
                 symbols_library_file_text(&symbols)?
             };
-            atomic_write(path, text.as_bytes())?;
             let file = path
                 .file_name()
                 .and_then(|n| n.to_str())
                 .map(str::to_string)
                 .ok_or_else(|| "path must name a file".to_string())?;
-            Ok(serde_json::json!({"path": path.to_string_lossy(), "files": [file]}))
+            Ok(vec![(file, text.into_bytes())])
         }
         "footprint" => {
-            let mut files = Vec::new();
             if names.len() == 1 && path.extension().and_then(|e| e.to_str()) == Some("kicad_mod") {
                 let name = &names[0];
                 let item = library
@@ -9196,22 +9193,21 @@ pub fn export_library_definitions(
                     .find(|f| f.name == *name)
                     .ok_or_else(|| format!("unknown project-library footprint: {name}"))?;
                 let text = footprint_library_text(item)?;
-                atomic_write(path, text.as_bytes())?;
                 let file = path
                     .file_name()
                     .and_then(|n| n.to_str())
                     .map(str::to_string)
                     .ok_or_else(|| "path must name a file".to_string())?;
-                files.push(file);
-                return Ok(serde_json::json!({"path": path.to_string_lossy(), "files": files}));
+                return Ok(vec![(file, text.into_bytes())]);
             }
+            #[cfg(not(target_arch = "wasm32"))]
             if path.exists() && !path.is_dir() {
                 return Err(
                     "footprint export needs a folder path unless writing one .kicad_mod file"
                         .into(),
                 );
             }
-            std::fs::create_dir_all(path).map_err(|e| e.to_string())?;
+            let mut files = Vec::with_capacity(names.len());
             for name in names {
                 let item = library
                     .footprints
@@ -9219,39 +9215,62 @@ pub fn export_library_definitions(
                     .find(|f| f.name == *name)
                     .ok_or_else(|| format!("unknown project-library footprint: {name}"))?;
                 let text = footprint_library_text(item)?;
-                let file = format!("{name}.kicad_mod");
-                atomic_write(&path.join(&file), text.as_bytes())?;
-                files.push(file);
+                files.push((format!("{name}.kicad_mod"), text.into_bytes()));
             }
-            Ok(serde_json::json!({"path": path.to_string_lossy(), "files": files}))
+            Ok(files)
         }
         _ => Err("export kind must be symbol or footprint".into()),
     }
 }
 
-/// On wasm32 this shared export path reports that host filesystem writes
-/// are unavailable in the browser, which keeps the engine library.export
-/// command callable everywhere with one bounded, typed error instead of a
-/// second code path.
-///
-/// # Rules
-/// Returns an error naming the browser download plan, never panics, callers
-/// see the same error shape as the desktop variant.
-///
-/// # Dependencies
-/// Mirrors the desktop export_library_definitions above it in
-/// crates/io/src/lib.rs.
-///
-/// # Do not
-/// Do not attempt host file writes from wasm here.
+/// Write project-library symbols or footprints to library text on disk.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn export_library_definitions(
+    library: &ProjectLibrary,
+    kind: &str,
+    path: &Path,
+    names: &[String],
+) -> Result<serde_json::Value, String> {
+    let downloads = library_export_downloads(library, kind, path, names)?;
+    match kind {
+        "symbol" => {
+            let [(file, bytes)] = downloads.as_slice() else {
+                return Err("symbol export produces one file".into());
+            };
+            atomic_write(path, bytes)?;
+            Ok(serde_json::json!({"path": path.to_string_lossy(), "files": [file]}))
+        }
+        "footprint" => {
+            if names.len() == 1 && path.extension().and_then(|e| e.to_str()) == Some("kicad_mod") {
+                let [(file, bytes)] = downloads.as_slice() else {
+                    return Err("footprint export produces one file".into());
+                };
+                atomic_write(path, bytes)?;
+                return Ok(serde_json::json!({"path": path.to_string_lossy(), "files": [file]}));
+            }
+            std::fs::create_dir_all(path).map_err(|e| e.to_string())?;
+            let mut names_out = Vec::with_capacity(downloads.len());
+            for (file, bytes) in downloads {
+                atomic_write(&path.join(&file), &bytes)?;
+                names_out.push(file);
+            }
+            Ok(serde_json::json!({"path": path.to_string_lossy(), "files": names_out}))
+        }
+        _ => Err("export kind must be symbol or footprint".into()),
+    }
+}
+
+/// Same validation as the desktop writer; returns file names only because bytes go to the host.
 #[cfg(target_arch = "wasm32")]
 pub fn export_library_definitions(
-    _library: &ProjectLibrary,
-    _kind: &str,
-    _path: &Path,
-    _names: &[String],
+    library: &ProjectLibrary,
+    kind: &str,
+    path: &Path,
+    names: &[String],
 ) -> Result<serde_json::Value, String> {
-    Err("host filesystem writes are unavailable in the browser; download support is planned".into())
+    let downloads = library_export_downloads(library, kind, path, names)?;
+    let files: Vec<String> = downloads.into_iter().map(|(name, _)| name).collect();
+    Ok(serde_json::json!({"path": path.to_string_lossy(), "files": files}))
 }
 
 /// Render one library footprint as a standalone SVG preview: copper pads

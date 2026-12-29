@@ -21,6 +21,16 @@ pub fn write_tool_files(
             }
             Ok(vec![(file_name(path)?, bytes)])
         }
+        "library.export" => {
+            project.library.validate()?;
+            let kind = string(args, "kind")?;
+            let path = string(args, "path")?;
+            let names = strings(args, "names")?;
+            if names.is_empty() {
+                return Err("export needs at least one library name".into());
+            }
+            pcbcraft_io::library_export_downloads(&project.library, kind, Path::new(path), &names)
+        }
         "library.export_footprint"
         | "library.export_symbol"
         | "library.export_footprint_svg"
@@ -280,6 +290,39 @@ mod tests {
         let files = write_tool_files(&project, "gerber.export", &json!({"path":"/tmp/out"}))?;
         assert!(!files.is_empty());
         assert!(files.iter().all(|(name, _)| !name.is_empty()));
+        Ok(())
+    }
+
+    #[test]
+    fn library_export_collector_writes_a_footprint_file_name() -> Result<(), String> {
+        let mut session = pcbcraft_engine::Session::default();
+        session
+            .execute(
+                "library.footprint.generate",
+                json!({
+                    "family": "chip_2terminal",
+                    "name": "R_export_test",
+                    "pitch": 1.0,
+                    "pin_count": 2,
+                    "body_x": 2.0,
+                    "body_y": 1.25,
+                    "body_z": 0.5
+                }),
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        let files = write_tool_files(
+            &session.project,
+            "library.export",
+            &json!({
+                "kind": "footprint",
+                "path": "R_export_test.kicad_mod",
+                "names": ["R_export_test"]
+            }),
+        )?;
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].0, "R_export_test.kicad_mod");
+        assert!(!files[0].1.is_empty());
         Ok(())
     }
 }

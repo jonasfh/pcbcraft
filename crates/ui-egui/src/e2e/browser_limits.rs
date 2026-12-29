@@ -16,7 +16,25 @@ use super::super::browser_recovery::{
 use super::super::*;
 use super::support::*;
 use eframe::Storage as _;
+use pcbcraft_mcp::{MemHost, ProjectHost};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
+
+#[derive(Clone)]
+struct BytesHost(Rc<RefCell<MemHost>>);
+
+impl ProjectHost for BytesHost {
+    fn takes_bytes(&self) -> bool {
+        true
+    }
+    fn pick_open(&mut self) -> Option<(String, Vec<u8>)> {
+        self.0.borrow_mut().pick_open()
+    }
+    fn save_download(&mut self, filename: &str, bytes: &[u8]) -> Result<(), String> {
+        self.0.borrow_mut().save_download(filename, bytes)
+    }
+}
 
 /// Page storage kept in memory, standing in for the browser's local storage.
 #[derive(Default)]
@@ -120,6 +138,36 @@ fn a_newcomer_in_the_browser_reads_the_status_bar_without_desktop_only_wording()
     assert!(
         !paints_text(&ctx, &mut app, "desktop app")?,
         "the Sources page does not send people to the desktop app"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_in_the_browser_downloads_a_project_library_export() -> Result<(), String> {
+    let inner = Rc::new(RefCell::new(MemHost::new()));
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None)
+        .with_project_host(Box::new(BytesHost(inner.clone())));
+    app.browser = true;
+    app.tool_call("sample_design", json!({}));
+    app.refresh();
+    app.change_tab(Tab::Library);
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    authoring::tests::tap(&ctx, &mut app, "Export")?;
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        !paints_text(&ctx, &mut app, "desktop app")?,
+        "library export must not send people to the desktop app"
+    );
+    let downloads = inner.borrow().downloads.clone();
+    assert!(
+        !downloads.is_empty(),
+        "library export should hand a file to the host for download"
     );
     Ok(())
 }
