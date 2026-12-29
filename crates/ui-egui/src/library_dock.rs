@@ -1900,7 +1900,12 @@ impl App {
         }
         match fp_opt {
             None if sym.footprint.trim().is_empty() => true,
-            None => false,
+            None => self
+                .project
+                .library
+                .footprints
+                .iter()
+                .any(|f| f.name == sym.footprint.trim()),
             Some(fp) => self
                 .project
                 .library

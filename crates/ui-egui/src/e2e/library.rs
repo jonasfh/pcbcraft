@@ -2116,9 +2116,9 @@ fn a_newcomer_finds_a_resistor_online_and_places_it_on_the_layout() -> Result<()
     let none = egui::Modifiers::NONE;
     app.change_tab(Tab::Pcb);
     app.region().left_tab = "library".to_owned();
-    app.dock.view = library_dock::ViewKind::Both;
+    app.dock.hide_project = true;
     frame(&ctx, &mut app, vec![], none);
-    search_open_library(&ctx, &mut app, "resistor")?;
+    search_open_library(&ctx, &mut app, "R_Small")?;
     frame(&ctx, &mut app, vec![], none);
     assert!(
         waits_for_text(&ctx, &mut app, "R_Small")?,
@@ -2229,7 +2229,7 @@ fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> 
         "cached parts still list offline"
     );
     assert!(
-        paints_text(&ctx, &mut app, "Imported")?,
+        waits_for_text(&ctx, &mut app, "Imported")?,
         "the cached card shows Imported after the first import"
     );
     app.change_tab(Tab::Library);
@@ -2414,9 +2414,17 @@ fn a_newcomer_cancels_import_when_a_part_name_is_taken() -> Result<(), String> {
     let library_before = app.project.library.clone();
     search_open_library(&ctx, &mut app, "resistor")?;
     assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
+    assert!(
+        !paints_text(&ctx, &mut app, "Imported")?,
+        "the placeholder is not the same part as the online card"
+    );
     import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
     wait_online_worker(&ctx, &mut app);
-    assert!(app.dock_import_conflict_open());
+    assert!(
+        waits_until(&ctx, &mut app, |app| app.dock_import_conflict_open()),
+        "a taken name opens the choice window: {}",
+        app.message
+    );
     tap_id(&ctx, &mut app, "button:Cancel")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(
