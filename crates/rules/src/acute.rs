@@ -454,12 +454,12 @@ pub(crate) fn acute_angle_findings(project: &Project) -> Vec<Finding> {
 mod tests {
     use super::super::Finding;
     use super::super::drc;
-    use super::{RectPadJoinAccum, format_rect_pad_join_message};
     use super::pad_outline_world;
-    use std::collections::BTreeSet;
+    use super::{RectPadJoinAccum, format_rect_pad_join_message};
     use pcbcraft_doc::{Footprint, Id, Layer, Net, Pad, Project, Track, component_template};
     use pcbcraft_geom::Point;
     use pcbcraft_library::{Drill, FootprintPad};
+    use std::collections::BTreeSet;
 
     fn track(p: &mut Project, id: Id, a: Point, b: Point) {
         track_on_layer(p, id, a, b, Layer::Front);
