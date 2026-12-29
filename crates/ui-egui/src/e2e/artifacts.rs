@@ -48,12 +48,47 @@ fn aperture_row_from_add_chunk(chunk: &str, inch: bool) -> Option<String> {
     None
 }
 
+/// Split exported Gerber into statements the way `plot_read` does for `%ADD` lines.
+fn exported_gerber_statements(text: &str) -> Vec<(bool, String)> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut extended = false;
+    let mut after_comment = false;
+    for ch in text.chars() {
+        if ch == '%' && after_comment {
+            after_comment = false;
+            continue;
+        }
+        after_comment = false;
+        match ch {
+            '%' => {
+                extended = !extended;
+                cur.clear();
+            }
+            '*' => {
+                let t = cur.trim();
+                if !t.is_empty() {
+                    after_comment = !extended && t.starts_with("G04");
+                    out.push((extended, t.to_owned()));
+                }
+                cur.clear();
+            }
+            '\r' | '\n' if extended => {}
+            _ => cur.push(ch),
+        }
+    }
+    out
+}
+
 /// Aperture rows for the tables, read from exported front copper text.
 fn aperture_rows_from_exported_gerber(text: &str) -> Vec<String> {
     let inch = text.contains("MOIN") && !text.contains("MOMM");
     let mut rows = Vec::new();
-    for chunk in text.split('%') {
-        if let Some(row) = aperture_row_from_add_chunk(chunk, inch) {
+    for (extended, stmt) in exported_gerber_statements(text) {
+        if !extended || !stmt.starts_with("ADD") {
+            continue;
+        }
+        if let Some(row) = aperture_row_from_add_chunk(&stmt, inch) {
             rows.push(row);
         }
     }
