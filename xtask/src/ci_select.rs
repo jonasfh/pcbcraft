@@ -580,14 +580,14 @@ mod tests {
     }
 
     #[test]
-    fn analyze_rules_pages_run_rules_pours_and_nets_stories() {
+    fn analyze_rules_pages_run_rules_pours_and_nets_stories() -> Result<(), String> {
         for path in [
             "crates/ui-egui/src/analyze/net_classes.rs",
             "crates/ui-egui/src/analyze/rules.rs",
         ] {
             let p = plan(&[path], true);
             let Stories::Some(modules) = p.stories else {
-                panic!("{path}: expected a partial story set");
+                return Err(format!("{path}: expected a partial story set"));
             };
             for need in ["rules", "pours", "nets"] {
                 assert!(
@@ -596,6 +596,7 @@ mod tests {
                 );
             }
         }
+        Ok(())
     }
 
     #[test]
