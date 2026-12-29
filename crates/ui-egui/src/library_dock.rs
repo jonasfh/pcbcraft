@@ -1,5 +1,5 @@
 //! Searches built-in, project, installed and online parts. Shows a card per part.
-//! Connector series and the part generators are entries of the same list;
+//! Connector series and the resistor, capacitor, inductor and timing part generators are entries of the same list;
 //! choosing one opens its form under the row.
 //!
 //! # Rules
@@ -138,6 +138,8 @@ pub(crate) struct Dock {
     pub(crate) passive: crate::library_dock_passive::PassiveState,
     /// The crystal or oscillator generator being configured, if any.
     pub(crate) timing: crate::library_dock_timing::TimingState,
+    /// The chip inductor generator being configured, if any.
+    pub(crate) inductor: crate::library_dock_inductor::InductorState,
     /// The NPN or PNP generator being configured, if any.
     pub(crate) bipolar: crate::library_dock_bipolar::BipolarState,
     /// The pin header or socket generator being configured, if any.
@@ -255,6 +257,7 @@ impl Default for Dock {
             series: Default::default(),
             passive: Default::default(),
             timing: Default::default(),
+            inductor: Default::default(),
             bipolar: Default::default(),
             header: Default::default(),
             polar_cap: Default::default(),
@@ -346,6 +349,7 @@ enum Entry {
     Series(SeriesRow),
     Generator(DockGenerator),
     TimingGenerator(TimingKind),
+    InductorGenerator,
     HeaderGenerator(HeaderConnectorKind),
     PolarCapGenerator(PolarCapKind),
     BuiltinPart(BuiltinPartRow),
@@ -374,6 +378,7 @@ impl Entry {
             }
             Entry::TimingGenerator(TimingKind::Crystal) => "generator/crystal".into(),
             Entry::TimingGenerator(TimingKind::Oscillator) => "generator/oscillator".into(),
+            Entry::InductorGenerator => "generator/inductor".into(),
             Entry::HeaderGenerator(HeaderConnectorKind::PinHeader) => "generator/pin_header".into(),
             Entry::HeaderGenerator(HeaderConnectorKind::Socket) => "generator/socket".into(),
             Entry::PolarCapGenerator(PolarCapKind::Electrolytic) => "generator/electrolytic".into(),
@@ -392,6 +397,7 @@ impl Entry {
             Entry::Series(_)
             | Entry::Generator(_)
             | Entry::TimingGenerator(_)
+            | Entry::InductorGenerator
             | Entry::HeaderGenerator(_)
             | Entry::PolarCapGenerator(_)
             | Entry::BuiltinPart(_)
@@ -452,6 +458,21 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
                         mpn: &name,
                         manufacturer: "",
                         description: &summary,
+                        package: "",
+                    },
+                    None,
+                )
+            }
+            Entry::InductorGenerator => {
+                let name = t!("library.dock.inductor.row");
+                found_for(
+                    &CardFacts {
+                        source: ListingSource::Generated,
+                        source_id: "generator",
+                        source_ref: &name,
+                        mpn: &name,
+                        manufacturer: "",
+                        description: "",
                         package: "",
                     },
                     None,
@@ -984,6 +1005,7 @@ impl App {
             Entry::Series(row) => self.dock.series.is_open(&row.id),
             Entry::Generator(generator) => generator_is_open(&self.dock, *generator),
             Entry::TimingGenerator(kind) => self.dock.timing.is_open(*kind),
+            Entry::InductorGenerator => self.dock.inductor.is_open(),
             Entry::HeaderGenerator(kind) => self.dock.header.is_open(*kind),
             Entry::PolarCapGenerator(kind) => self.dock.polar_cap.is_open(*kind),
             Entry::BuiltinPart(row) => self.dock.builtin_part.is_open(&row.id),
@@ -1006,6 +1028,7 @@ impl App {
                     self.dock_bipolar_panel(ui, *polarity);
                 }
                 Entry::TimingGenerator(kind) => self.dock_timing_panel(ui, *kind),
+                Entry::InductorGenerator => self.dock_inductor_panel(ui),
                 Entry::HeaderGenerator(kind) => self.dock_header_panel(ui, *kind),
                 Entry::PolarCapGenerator(kind) => self.dock_polar_cap_panel(ui, *kind),
                 Entry::BuiltinPart(row) => self.dock_builtin_part_panel(ui, &row.id),
@@ -1164,6 +1187,9 @@ impl App {
                     .into_iter()
                     .map(|p| Entry::Generator(DockGenerator::Bipolar(p))),
             );
+            if self.dock_inductor_wanted(query) {
+                cards.push(Entry::InductorGenerator);
+            }
             cards.extend(
                 self.dock_timing_wanted(query)
                     .into_iter()
@@ -1633,6 +1659,7 @@ impl App {
                 Entry::Series(_)
                 | Entry::Generator(_)
                 | Entry::TimingGenerator(_)
+                | Entry::InductorGenerator
                 | Entry::HeaderGenerator(_)
                 | Entry::PolarCapGenerator(_)
                 | Entry::BuiltinPart(_)
@@ -1687,6 +1714,16 @@ impl App {
                     self.dock.timing.is_open(*kind),
                 )
             }
+            Entry::InductorGenerator => (
+                t!("library.dock.inductor.row"),
+                t!("library.dock.inductor.row.tip"),
+                t!("library.dock.inductor.row"),
+                t!("library.dock.inductor.summary"),
+                t!("library.dock.note.built_in"),
+                String::new(),
+                "omega",
+                self.dock.inductor.is_open(),
+            ),
             Entry::HeaderGenerator(kind) => {
                 let (name, tip, summary, icon) = crate::library_dock_header::header_words(*kind);
                 (
@@ -1815,6 +1852,7 @@ impl App {
                     self.dock_bipolar_toggle(*polarity);
                 }
                 Entry::TimingGenerator(kind) => self.dock_timing_toggle(*kind),
+                Entry::InductorGenerator => self.dock_inductor_toggle(),
                 Entry::HeaderGenerator(kind) => self.dock_header_toggle(*kind),
                 Entry::PolarCapGenerator(kind) => self.dock_polar_cap_toggle(*kind),
                 Entry::BuiltinPart(row) => self.dock_builtin_part_toggle(&row.id),

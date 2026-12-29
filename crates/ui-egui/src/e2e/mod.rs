@@ -15,6 +15,7 @@ mod assistant_browser;
 mod audit;
 mod board;
 mod board3d;
+mod board_labels;
 mod board_shape;
 mod board_side;
 mod bom_flavours;
