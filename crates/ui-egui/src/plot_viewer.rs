@@ -28,7 +28,7 @@ const CANVAS_MIN_HEIGHT: f32 = 180.0;
 
 /// Width for the path field from the space left on the load row.
 fn path_field_desired_width(available: f32) -> f32 {
-    available.min(PATH_FIELD_MAX).max(80.0)
+    available.clamp(80.0, PATH_FIELD_MAX)
 }
 
 /// Camera for the plot canvas: a world centre in millimetres and a zoom.
