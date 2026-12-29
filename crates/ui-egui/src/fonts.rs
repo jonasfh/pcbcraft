@@ -420,8 +420,8 @@ mod tests {
         let mut rest = code.as_str();
         while let Some(at) = rest.find("font.size") {
             let tail = rest[at + "font.size".len()..].trim_start();
-            if tail.starts_with('=') {
-                let after = tail[1..].trim_start();
+            if let Some(after) = tail.strip_prefix('=') {
+                let after = after.trim_start();
                 if after.chars().next().is_some_and(|c| c.is_ascii_digit()) {
                     count += 1;
                 }
