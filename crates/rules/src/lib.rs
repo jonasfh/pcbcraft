@@ -41,6 +41,7 @@ mod pad_kinds;
 mod pair_properties;
 mod parallel_crosstalk;
 mod peripheral;
+mod polarity_mark;
 mod return_path;
 mod same_net_gap;
 mod si_codes;
@@ -201,6 +202,9 @@ pub const CHECK_CODES: &[(&str, &str)] = &[
     ("acute_angle", "warning"),
     ("track_radius", "error"),
     ("probe_out_of_range", "warning"),
+    ("polarity_mark_missing", "warning"),
+    ("polarity_mark_under_pad", "warning"),
+    ("polarity_mark_under_body", "warning"),
 ];
 
 #[derive(Clone, Debug, Serialize)]
@@ -2718,6 +2722,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
     result.extend(courtyard::courtyard_findings(project));
     result.extend(silk::silk_findings(project));
     result.extend(silk_line::silk_line_findings(project));
+    result.extend(polarity_mark::polarity_mark_findings(project));
     result.extend(pad_kinds::pad_kind_findings(project));
     result.extend(mask_dam::mask_dam_findings(project));
     result.extend(same_net_gap::same_net_gap_findings(project));
