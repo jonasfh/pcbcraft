@@ -172,11 +172,18 @@ pub struct Controller {
 }
 
 impl Controller {
+    /// Shell controller with unprompted tour offers enabled.
     pub fn new(catalog: Vec<TourMeta>) -> Self {
+        Self::for_shell(catalog, false)
+    }
+
+    /// Build the shell tour controller. While `capturing` is true, unprompted
+    /// first-launch and tab offers stay off so screenshot capture is not covered.
+    pub fn for_shell(catalog: Vec<TourMeta>, capturing: bool) -> Self {
         Self {
             catalog,
             session: Session::default(),
-            unprompted_offers: true,
+            unprompted_offers: !capturing,
         }
     }
 
@@ -617,7 +624,7 @@ mod tests {
     }
 
     #[test]
-    fn unprompted_offers_off_blocks_first_launch_card() -> Result<(), String> {
+    fn capture_mode_blocks_unprompted_first_launch_card() -> Result<(), String> {
         let catalog = vec![TourMeta {
             id: "welcome".into(),
             version: 1,
@@ -626,8 +633,6 @@ mod tests {
             step_count: 3,
         }];
         let progress = BTreeMap::new();
-        let mut ctrl = Controller::new(catalog);
-        ctrl.set_unprompted_offers(false);
         let view = ShellView {
             offer_tours: true,
             modal_open: false,
@@ -638,11 +643,12 @@ mod tests {
             first_launch_done: false,
             tab_changed_at: None,
         };
-        ctrl.sync_triggers(view, pcbcraft_clock::instant_now());
-        assert!(ctrl.pending_offer().is_none());
-        ctrl.set_unprompted_offers(true);
-        ctrl.sync_triggers(view, pcbcraft_clock::instant_now());
-        assert!(ctrl.pending_offer().is_some());
+        let mut capturing = Controller::for_shell(catalog.clone(), true);
+        capturing.sync_triggers(view, pcbcraft_clock::instant_now());
+        assert!(capturing.pending_offer().is_none());
+        let mut normal = Controller::for_shell(catalog, false);
+        normal.sync_triggers(view, pcbcraft_clock::instant_now());
+        assert!(normal.pending_offer().is_some());
         Ok(())
     }
 

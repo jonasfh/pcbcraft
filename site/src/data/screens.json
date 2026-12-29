@@ -169,18 +169,18 @@
       "origin": "capture",
       "source": "showcase-schematic-probes",
       "crop": [
-        280,
-        200,
-        960,
-        720
+        360,
+        210,
+        1200,
+        780
       ],
       "mobile": [
-        320,
-        240,
-        900,
-        680
+        400,
+        230,
+        1040,
+        750
       ],
-      "alt": "The Power schematic page with probe badges on the USB supply, battery, 3V3 rail, sensor rail, and related nets, each naming the probe and showing its DC voltage."
+      "alt": "The Power schematic page with probe badges on the USB input, battery, 3.3 V rail and sensor rail, each naming the probe and showing its DC voltage."
     }
   },
   "slots": {

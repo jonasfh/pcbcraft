@@ -2672,10 +2672,8 @@ impl App {
                 }
                 #[cfg(test)]
                 catalog.extend(tour::state::e2e_fixture_catalog());
-                let mut controller = tour::Controller::new(catalog);
-                if suppress_unprompted_tours {
-                    controller.set_unprompted_offers(false);
-                }
+                let mut controller =
+                    tour::Controller::for_shell(catalog, suppress_unprompted_tours);
                 #[cfg(test)]
                 controller.set_unprompted_offers(false);
                 controller

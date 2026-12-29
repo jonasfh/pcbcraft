@@ -57,7 +57,8 @@ pub(crate) fn name_combo(response: &Response, name: &str) {
 /// - Does nothing while no screen reader is attached.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/e2e/shell.rs` gate counts controls left without a name.
+/// - `crates/ui-egui/src/e2e/shell.rs`
+///   Control gate counts fields left without a name.
 ///
 /// # Do not
 /// - Use it on a button; buttons use `name_control`.
