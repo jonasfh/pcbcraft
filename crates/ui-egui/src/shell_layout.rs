@@ -21,7 +21,7 @@ pub(crate) enum AsideSide {
 }
 
 /// `Panel::left` or `Panel::right`, swapping when `rtl` is true.
-pub(crate) fn side_panel<'a>(rtl: bool, id: &'a str, side: AsideSide) -> egui::Panel<'a> {
+pub(crate) fn side_panel(rtl: bool, id: &str, side: AsideSide) -> egui::Panel {
     let side = if rtl {
         match side {
             AsideSide::Start => AsideSide::End,

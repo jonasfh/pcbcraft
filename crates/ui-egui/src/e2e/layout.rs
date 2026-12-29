@@ -1617,12 +1617,12 @@ fn the_board_and_schematic_canvases_keep_their_orientation_in_rtl() -> Result<()
     for _ in 0..4 {
         frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
     }
-    let sch_comp = app
+    let sch_world = app
         .sheet_view()
         .components
         .first()
-        .ok_or("sample schematic should include a part")?;
-    let sch_world = sch_comp.position;
+        .ok_or("sample schematic should include a part")?
+        .position;
     let sch_ltr = {
         let rect = app.canvas_rect;
         let spot = app.schematic.screen(sch_world, rect);

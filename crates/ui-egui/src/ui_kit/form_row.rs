@@ -7,6 +7,7 @@
 //! Local rules: the unit goes inside the control; the divider is `line` at 55 percent.
 //!
 //! # Dependencies
+//! - crates/text/src/lib.rs (`active_direction`)
 //! - crates/ui-egui/src/theme.rs
 //! - crates/ui-egui/src/ui_kit/icons.rs
 //! - crates/ui-egui/src/ui_kit/checkbox.rs
@@ -61,6 +62,7 @@ const PAGE_STACK_BELOW: f32 = 360.0;
 /// - The returned value is whatever `control` returns.
 ///
 /// # Dependencies
+/// - crates/text/src/lib.rs (`active_direction`)
 /// - crates/ui-egui/src/theme.rs
 ///
 /// # Do not
@@ -137,13 +139,11 @@ pub fn form_row<R>(
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.set_min_height(h);
             if rtl {
-                control_block(ui)
+                let result = control_block(ui);
+                label_block(ui);
+                result
             } else {
                 label_block(ui);
-            }
-            if rtl {
-                label_block(ui);
-            } else {
                 control_block(ui)
             }
         })
