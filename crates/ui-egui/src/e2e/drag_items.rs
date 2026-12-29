@@ -106,7 +106,7 @@ fn dragged(
 
 #[test]
 fn a_newcomer_drags_a_single_pad_footprint_by_its_pad() -> Result<(), String> {
-    let net = net_id("SIG")?;
+    let sig = net_id("SIG")?;
     let (mut app, ctx) = bench(
         Tab::Pcb,
         &[
@@ -118,7 +118,7 @@ fn a_newcomer_drags_a_single_pad_footprint_by_its_pad() -> Result<(), String> {
                     "number": "1",
                     "shape": "circle",
                     "width": 2.0,
-                    "net": net,
+                    "net": sig,
                 }),
             ),
         ],
