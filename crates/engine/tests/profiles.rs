@@ -645,6 +645,36 @@ fn removing_a_used_collection_keeps_the_applied_rules() -> Result<(), Error> {
 }
 
 #[test]
+fn adding_a_builtin_collection_is_refused() -> Result<(), Error> {
+    let mut s = Session::default();
+    let text = include_str!("../profiles/usb2.toml");
+    let err = match s.execute("rules.profile_add", json!({"toml": text}), None) {
+        Ok(_) => return Err(Error::Invalid("builtin add should fail".into())),
+        Err(e) => e,
+    };
+    assert!(
+        err.to_string().contains("built in"),
+        "unexpected error: {err}"
+    );
+    Ok(())
+}
+
+#[test]
+fn adding_a_duplicate_collection_is_refused() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.execute("rules.profile_add", json!({"toml": LAB_TEST_PROFILE}), None)?;
+    let err = match s.execute("rules.profile_add", json!({"toml": LAB_TEST_PROFILE}), None) {
+        Ok(_) => return Err(Error::Invalid("duplicate add should fail".into())),
+        Err(e) => e,
+    };
+    assert!(
+        err.to_string().contains("already"),
+        "unexpected error: {err}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_bad_file_changes_nothing() -> Result<(), Error> {
     let mut s = Session::default();
     let before = s.project.library.interface_profiles.clone();
