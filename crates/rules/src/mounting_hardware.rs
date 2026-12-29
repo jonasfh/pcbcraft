@@ -7,12 +7,12 @@
 //! - The circle is centred at the hole centre (the slot midpoint for a slot).
 //! - `FabRules::mounting_hardware_position_tolerance` grows the circle when set.
 //! - Copper closer than the circle radius to its edge counts as under the hardware.
-//! - A placed part counts when any pad centre lies inside the circle.
+//! - A placed part counts when its courtyard meets the hardware circle.
 //! - The drill-shaped copper ring of the hole itself is skipped.
 //!
 //! Dependencies: `crates/rules/src/lib.rs` (`copper`, `point_to_copper`),
 //! `crates/doc/src/lib.rs`, `crates/geom/src/lib.rs`.
-use super::{Copper, Finding, FindingMarkers, copper, point_to_copper};
+use super::{Copper, Finding, FindingMarkers, copper, courtyard, point_to_copper};
 use pcbcraft_doc::{Hole, Id, Project};
 use pcbcraft_geom::{Point, point_segment};
 
@@ -40,26 +40,6 @@ fn is_hole_drill_copper(hole: &Hole, item: &Copper) -> bool {
     let center = hole.center();
     (item.radius - hole.diameter / 2.0).abs() < 1e-9
         && point_segment(center, item.start, item.end) < 1e-6
-}
-
-fn part_inside_circle(project: &Project, footprint_id: Id, center: Point, radius: f64) -> bool {
-    let Some(fp) = project
-        .board
-        .footprints
-        .iter()
-        .find(|f| f.id == footprint_id)
-    else {
-        return false;
-    };
-    for pad in &fp.pads {
-        let Some(pos) = fp.pad_position(&pad.number) else {
-            continue;
-        };
-        if center.distance(pos) < radius + SLACK_MM {
-            return true;
-        }
-    }
-    false
 }
 
 fn footprint_label(project: &Project, id: Id) -> String {
@@ -132,7 +112,8 @@ pub fn mounting_hardware_findings(project: &Project) -> Vec<Finding> {
                 if fp.id == hole.id {
                     continue;
                 }
-                if part_inside_circle(project, fp.id, center, radius) {
+                if courtyard::footprint_meets_hardware_circle(project, fp, center, radius, SLACK_MM)
+                {
                     let reference = footprint_label(project, fp.id);
                     out.push(Finding {
                         code: circle.code,
@@ -156,8 +137,12 @@ pub fn mounting_hardware_findings(project: &Project) -> Vec<Finding> {
 mod tests {
     use super::mounting_hardware_findings;
     use crate::drc;
-    use pcbcraft_doc::{FabRules, Hole, Layer, Net, Project, Track};
+    use pcbcraft_doc::{
+        FabRules, Footprint, Hole, Layer, LibraryFootprint, Net, Pad, Project, Track,
+        component_template,
+    };
     use pcbcraft_geom::Point;
+    use pcbcraft_library::{FootprintDefinition, Graphic};
 
     fn bare_project() -> Project {
         let mut p = Project::default();
@@ -250,5 +235,93 @@ mod tests {
             ..FabRules::default()
         });
         assert_eq!(count_code(&p, "mounting_hole_screw_head"), 1);
+    }
+
+    /// Courtyard overlaps the 10 mm screw circle at the hole; sole pad sits outside it.
+    fn part_with_courtyard(
+        p: &mut Project,
+        component_id: pcbcraft_doc::Id,
+        at: Point,
+        courtyard_half: (f64, f64),
+        pad_offset: Point,
+    ) {
+        if let Some(mut c) =
+            component_template("resistor", component_id, format!("R{component_id}"), at)
+        {
+            let (hx, hy) = courtyard_half;
+            c.library_footprint = Some(LibraryFootprint {
+                library: "test".into(),
+                definition: FootprintDefinition {
+                    name: "T".into(),
+                    description: String::new(),
+                    keywords: String::new(),
+                    pads: vec![],
+                    graphics: vec![Graphic::Rectangle {
+                        start: Point::new(-hx, -hy),
+                        end: Point::new(hx, hy),
+                        width: 0.05,
+                        fill: String::new(),
+                        layer: "F.CrtYd".into(),
+                    }],
+                    model: None,
+                    rules: None,
+                    box_body: None,
+                    raw_source: String::new(),
+                    unsupported: vec![],
+                    retained: vec![],
+                },
+            });
+            p.components.push(c);
+        }
+        p.board.footprints.push(Footprint {
+            preserved: pcbcraft_doc::PreservedSource::default(),
+            id: component_id + 10,
+            component: component_id,
+            position: at,
+            rotation: 0.0,
+            locked: None,
+            side: None,
+            pads: vec![Pad {
+                number: "1".into(),
+                offset: pad_offset,
+                diameter: 1.0,
+                net: None,
+                castellated: None,
+                geometry: None,
+            }],
+        });
+    }
+
+    #[test]
+    fn mounting_hole_warns_when_courtyard_under_screw_with_pad_outside() {
+        let mut p = bare_project();
+        p.board.holes.push(hole_with((Some(10.0), None, None)));
+        part_with_courtyard(
+            &mut p,
+            2,
+            Point::new(25.0, 30.0),
+            (3.0, 2.0),
+            Point::new(6.0, 0.0),
+        );
+        assert_eq!(count_code(&p, "mounting_hole_screw_head"), 1);
+        let msg = drc(&p)
+            .into_iter()
+            .find(|f| f.code == "mounting_hole_screw_head" && f.message.contains("R2"))
+            .map(|f| f.message.clone());
+        assert!(msg.is_some_and(|m| m.contains("sits under")));
+    }
+
+    #[test]
+    fn mounting_hole_no_warning_when_courtyard_and_pads_clear_the_circle() {
+        let mut p = bare_project();
+        p.board.holes.push(hole_with((Some(10.0), None, None)));
+        part_with_courtyard(
+            &mut p,
+            2,
+            Point::new(50.0, 30.0),
+            (2.0, 2.0),
+            Point::new(0.0, 0.0),
+        );
+        assert_eq!(mounting_hardware_findings(&p).len(), 0);
     }
 }
