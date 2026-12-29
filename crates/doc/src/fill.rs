@@ -151,6 +151,32 @@ fn island_anchor_piece(item: &Item) -> Piece {
     }
 }
 
+/// True when a pour piece sits in a same-net host zone's cutout.
+///
+/// The piece does not touch the host's poured outline, but the net is shared
+/// through the surrounding pour frame.
+fn piece_in_same_net_zone_cutout(piece: &Piece, items: &[Item], zone_id: Id, net: Id) -> bool {
+    if net == 0 {
+        return false;
+    }
+    let at = centroid(piece);
+    items.iter().any(|item| {
+        if item.id == zone_id || item.net != net || item.kind != Kind::Zone {
+            return false;
+        }
+        let Some(outer) = item.piece.first() else {
+            return false;
+        };
+        if !pcbcraft_geom::point_in_polygon(at, outer) {
+            return false;
+        }
+        item.piece
+            .iter()
+            .skip(1)
+            .any(|cutout| cutout.len() >= 3 && pcbcraft_geom::point_in_polygon(at, cutout))
+    })
+}
+
 /// Pour one zone from scratch: everything `zone_fill` does after it has looked in the memo.
 fn pour(
     project: &Project,
@@ -317,6 +343,7 @@ fn pour(
     let touches = |piece: &Piece| {
         zone.is_generated()
             || !poly::intersect(std::slice::from_ref(piece), &copper_of_net).is_empty()
+            || piece_in_same_net_zone_cutout(piece, &items, zone.id, zone.net)
     };
     let connected = pieces.iter().filter(|piece| touches(piece)).count();
     let all_detached = connected == 0;
