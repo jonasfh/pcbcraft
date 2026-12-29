@@ -56,7 +56,7 @@ fn part_inside_circle(project: &Project, footprint_id: Id, center: Point, radius
         let Some(pos) = fp.pad_position(&pad.number) else {
             continue;
         };
-        if point_segment(center, pos) - pad.bounding_radius() < radius + SLACK_MM {
+        if center.distance(pos) < radius + SLACK_MM {
             return true;
         }
     }
@@ -117,7 +117,7 @@ pub fn mounting_hardware_findings(project: &Project) -> Vec<Finding> {
                 let net = if item.net == 0 {
                     "no net".to_string()
                 } else {
-                    project.net_name(item.net)
+                    project.net_name(item.net).to_string()
                 };
                 let layer = project.layer_name(item.layer);
                 out.push(Finding {
