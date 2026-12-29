@@ -119,15 +119,17 @@ fn parse_plot(header_text: String, binary: &[u8]) -> Result<SpiceRawPlot, String
     let mut values_block: Option<String> = None;
 
     for line in header_text.split('\n') {
-        header_lines = header_lines.saturating_add(1);
-        if header_lines > MAX_HEADER_LINES {
-            return Err(format!(
-                "the raw header has more than {MAX_HEADER_LINES} lines"
-            ));
-        }
         let line = line.trim_end_matches('\r');
         if line.is_empty() {
             continue;
+        }
+        if matches!(mode, HeaderMode::Preamble | HeaderMode::Variables) {
+            header_lines = header_lines.saturating_add(1);
+            if header_lines > MAX_HEADER_LINES {
+                return Err(format!(
+                    "the raw header has more than {MAX_HEADER_LINES} lines"
+                ));
+            }
         }
         if let Some(rest) = line.strip_prefix("Values:") {
             let mut block = String::new();

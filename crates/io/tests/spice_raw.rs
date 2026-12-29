@@ -111,7 +111,8 @@ fn an_ac_sweep_reads_complex_values() -> Result<(), String> {
         let freq = plot.column("frequency").ok_or("frequency")?;
         let v2 = plot.column("v(2)").ok_or("v(2)")?;
         for (k, (f, re, im)) in want.iter().enumerate() {
-            if (real(freq[k])? - f).abs() > 1e-9 {
+            let (f_re, f_im) = complex(freq[k])?;
+            if (f_re - f).abs() > 1e-9 || f_im.abs() > 1e-9 {
                 return Err(format!("{file} frequency[{k}] mismatch"));
             }
             let (got_re, got_im) = complex(v2[k])?;
@@ -140,6 +141,32 @@ fn a_count_that_disagrees_is_refused() -> Result<(), String> {
     let bad = text.replace("No. Points: 1", "No. Points: 3");
     if read_spice_raw(bad.as_bytes()).is_ok() {
         return Err("a wrong point count was accepted".to_string());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_large_ascii_values_section_reads_back() -> Result<(), String> {
+    let n_points = 4100usize;
+    let mut text = String::from(
+        "Title: generated\nPlotname: Transient Analysis\nFlags: real forward\nNo. Variables: 1\nNo. Points: ",
+    );
+    text.push_str(&n_points.to_string());
+    text.push_str("\nVariables:\n\t0\ttime\ttime\nValues:\n");
+    for point in 0..n_points {
+        text.push_str(&format!("{point}\t{point}.0\n"));
+    }
+    let plot = read_spice_raw(text.as_bytes())?;
+    if plot.point_count() != n_points {
+        return Err(format!(
+            "expected {n_points} points but read {}",
+            plot.point_count()
+        ));
+    }
+    let time = plot.column("time").ok_or("time")?;
+    let last = real(time[n_points - 1])?;
+    if (last - (n_points - 1) as f64).abs() > 1e-12 {
+        return Err("the last time sample does not match".to_string());
     }
     Ok(())
 }
