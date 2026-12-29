@@ -8361,6 +8361,7 @@ impl App {
         cloud::conflict_modal(self, &ctx);
         cloud::save_window(self, &ctx);
         self.share_frame(&ctx);
+        self.tick_sheet_output_run(&ctx);
         self.file_shortcuts(&ctx);
         self.shortcuts(&ctx);
         if self.compare_open {
