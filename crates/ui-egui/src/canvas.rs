@@ -3301,7 +3301,7 @@ impl App {
             }
             let font = crate::fonts::Role::Caption.font();
             let ink = self.muted().linear_multiply(alpha);
-            let galley = painter.layout_no_wrap(&cue, font, ink);
+            let galley = painter.layout_no_wrap(cue, font, ink);
             let pad = 2.0;
             let bg =
                 egui::Rect::from_center_size(at, galley.size() + egui::vec2(pad * 2.0, pad * 2.0));

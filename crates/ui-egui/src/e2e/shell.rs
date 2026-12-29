@@ -2907,17 +2907,18 @@ fn layer_and_net_colours_carry_a_second_cue_on_canvas_and_in_the_tree() -> Resul
         tree_swatch_cue_painted(&ctx, &mut app, &bottom_row, &t!("tree.layer.cue.bottom"))?,
         "the bottom copper row shows B on its swatch"
     );
-    let gnd = app
+    let gnd_id = app
         .project
         .nets
         .iter()
         .find(|n| n.name == "GND")
-        .ok_or("the sample board names a GND net")?;
-    let net_cue = theme::colour_digit_cue(gnd.id);
+        .ok_or("the sample board names a GND net")?
+        .id;
+    let net_cue = theme::colour_digit_cue(gnd_id);
     app.run(
         "track.add",
         json!({
-            "net": gnd.id,
+            "net": gnd_id,
             "start": {"x": 15.0, "y": 25.0},
             "end": {"x": 45.0, "y": 25.0},
             "width": 0.25,
@@ -2945,23 +2946,24 @@ fn layer_and_net_colours_carry_a_second_cue_on_canvas_and_in_the_tree() -> Resul
     let ink = app.colours().ink;
     let mut digit_alpha = None;
     for clipped in &output.shapes {
-        if let egui::Shape::Text(text) = &clipped.shape {
-            if text.galley.text() == net_cue && board.contains(text.pos) {
-                let [r, g, b, a] = text.fallback_color.to_srgba_unmultiplied();
-                let [ir, ig, ib, _] = ink.to_srgba_unmultiplied();
-                assert!(
-                    r.abs_diff(ir) > 3 || g.abs_diff(ig) > 3 || b.abs_diff(ib) > 3,
-                    "the net digit is not painted in silkscreen ink"
-                );
-                digit_alpha = Some(a);
-            }
+        if let egui::Shape::Text(text) = &clipped.shape
+            && text.galley.text() == net_cue
+            && board.contains(text.pos)
+        {
+            let [r, g, b, a] = text.fallback_color.to_srgba_unmultiplied();
+            let [ir, ig, ib, _] = ink.to_srgba_unmultiplied();
+            assert!(
+                r.abs_diff(ir) > 3 || g.abs_diff(ig) > 3 || b.abs_diff(ib) > 3,
+                "the net digit is not painted in silkscreen ink"
+            );
+            digit_alpha = Some(a);
         }
     }
     let _ = digit_alpha.ok_or("the net digit should be painted on the board")?;
     app.run(
         "via.place",
         json!({
-            "net": gnd.id,
+            "net": gnd_id,
             "position": {"x": 30.0, "y": 25.0},
             "diameter": 0.6,
             "drill": 0.3
@@ -2973,15 +2975,17 @@ fn layer_and_net_colours_carry_a_second_cue_on_canvas_and_in_the_tree() -> Resul
     let mut via_idx = None;
     let mut text_idx = None;
     for (i, clipped) in output.shapes.iter().enumerate() {
-        if let egui::Shape::Text(text) = &clipped.shape {
-            if text.galley.text() == net_cue && board.contains(text.pos) {
-                text_idx = Some(i);
-            }
+        if let egui::Shape::Text(text) = &clipped.shape
+            && text.galley.text() == net_cue
+            && board.contains(text.pos)
+        {
+            text_idx = Some(i);
         }
-        if let egui::Shape::Circle(c) = &clipped.shape {
-            if board.contains(c.center) && c.center.distance(via_at) <= 4.0 {
-                via_idx = Some(i);
-            }
+        if let egui::Shape::Circle(c) = &clipped.shape
+            && board.contains(c.center)
+            && c.center.distance(via_at) <= 4.0
+        {
+            via_idx = Some(i);
         }
     }
     let via_idx = via_idx.ok_or("a via circle should be painted on the board")?;
@@ -3004,9 +3008,11 @@ fn layer_and_net_colours_carry_a_second_cue_on_canvas_and_in_the_tree() -> Resul
         .shapes
         .iter()
         .find_map(|clipped| {
-            if let egui::Shape::Text(text) = &clipped.shape {
-                (text.galley.text() == net_cue && board.contains(text.pos))
-                    .then(|| text.fallback_color.to_srgba_unmultiplied()[3])
+            if let egui::Shape::Text(text) = &clipped.shape
+                && text.galley.text() == net_cue
+                && board.contains(text.pos)
+            {
+                Some(text.fallback_color.to_srgba_unmultiplied()[3])
             } else {
                 None
             }
@@ -3021,7 +3027,7 @@ fn layer_and_net_colours_carry_a_second_cue_on_canvas_and_in_the_tree() -> Resul
     app.run(
         "track.add",
         json!({
-            "net": gnd.id,
+            "net": gnd_id,
             "start": {"x": 15.0, "y": 10.0},
             "end": {"x": 45.0, "y": 10.0},
             "width": 0.25,

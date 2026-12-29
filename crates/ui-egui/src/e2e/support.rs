@@ -164,7 +164,7 @@ pub(crate) fn painted_text_at(
 }
 
 /// Board outline in screen points, matching [`board_line_segment_count`].
-fn layout_board_rect(app: &App) -> egui::Rect {
+pub(crate) fn layout_board_rect(app: &App) -> egui::Rect {
     let canvas = app.canvas_rect;
     let corner = |x: f64, y: f64| app.pcb.screen(pcbcraft_geom::Point::new(x, y), canvas);
     egui::Rect::from_two_pos(
