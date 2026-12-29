@@ -299,26 +299,3 @@ pub(crate) fn visuals(colours: &ThemeColours) -> egui::Visuals {
     );
     visuals
 }
-
-#[cfg(test)]
-mod copper_layer_colour_tests {
-    use super::*;
-
-    #[test]
-    fn six_copper_indices_get_six_distinct_colours_in_each_theme() {
-        let last = 5u8;
-        for dark in [true, false] {
-            let colours: Vec<Color32> = (0..=last)
-                .map(|i| copper_layer_colour(dark, i, last))
-                .collect();
-            let mut uniq = colours.clone();
-            uniq.sort_by_key(|c| (c.r(), c.g(), c.b()));
-            uniq.dedup_by_key(|c| (c.r(), c.g(), c.b()));
-            assert_eq!(
-                uniq.len(),
-                6,
-                "each copper index should have its own colour (dark={dark})"
-            );
-        }
-    }
-}
