@@ -589,10 +589,6 @@ impl App {
                 // Stacked, the two share one scroll so the buttons stay reachable in a short
                 // window; side by side, each column scrolls by itself.
                 let column_height = (!narrow).then_some(tallest);
-                // Stacked, cap the format list so the detail column and its actions stay in
-                // reach of the shared body scroll.
-                let stacked_list_height =
-                    narrow.then(|| ((screen.y - 100.0) * 0.4).clamp(72.0, 120.0));
                 note_probe(ui.ctx(), |p| {
                     p.stacked = narrow;
                     p.detail_width = detail_width;
@@ -601,18 +597,9 @@ impl App {
                 let columns = |ui: &mut egui::Ui| {
                     ui.vertical(|ui| {
                         ui.set_width(list_width);
-                        column_scroll(
-                            ui,
-                            "file-dialog-formats",
-                            if narrow {
-                                stacked_list_height
-                            } else {
-                                column_height
-                            },
-                            |ui| {
-                                format_list(ui, &mut d, &project, muted);
-                            },
-                        );
+                        column_scroll(ui, "file-dialog-formats", column_height, |ui| {
+                            format_list(ui, &mut d, &project, muted);
+                        });
                     });
                     if narrow {
                         ui.separator();
@@ -654,23 +641,13 @@ impl App {
                                                     &project, &def, None,
                                                 ) {
                                                     Ok(names) => {
-                                                        let list = |ui: &mut egui::Ui| {
-                                                            for name in names {
-                                                                ui.label(name);
-                                                            }
-                                                        };
-                                                        if narrow {
-                                                            egui::ScrollArea::vertical()
-                                                                .id_salt(
-                                                                    "file-dialog-package-files",
-                                                                )
-                                                                .max_height(
-                                                                    ((screen.y - 100.0) * 0.35)
-                                                                        .clamp(64.0, 100.0),
-                                                                )
-                                                                .show(ui, list);
+                                                        let cap = if narrow {
+                                                            PREVIEW_ROWS
                                                         } else {
-                                                            list(ui);
+                                                            names.len()
+                                                        };
+                                                        for name in names.iter().take(cap) {
+                                                            ui.label(name);
                                                         }
                                                     }
                                                     Err(e) => {
