@@ -42,8 +42,6 @@ Choose {{ui:menu.file}}, then {{ui:library.project_library.export}}.
 3. Click {{ui:menu.file.compare.show_report}} to list every change.
 4. Click {{ui:menu.file.compare.stop}} to clear the marks.
 
-<!-- guide-coverage: {{ui:menu.file.compare.run.tip}} {{ui:menu.file.compare.show_report.tip}} {{ui:menu.file.compare.stop.tip}} -->
-
 Added parts show in green and changed parts in amber. Removed items appear only in the text report.
 
 ## Take results out
@@ -58,7 +56,5 @@ Added parts show in green and changed parts in amber. Removed items appear only 
 
 - {{ui:menu.file.design_block_save}} writes one template schematic page and the library it needs to a portable archive file.
 - {{ui:menu.file.design_block_insert}} loads a design block as a template page and places the first copy on the schematic.
-
-<!-- guide-coverage: {{ui:menu.file.design_block_save.tip}} {{ui:menu.file.design_block_insert.tip}} -->
 
 ![The window with the worked example and its tabs along the top.](shot:start-tabs)

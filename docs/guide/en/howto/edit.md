@@ -24,9 +24,8 @@ The {{ui:menu.edit}} menu changes the design.
 - {{ui:menu.edit.rules_checks}} lists every problem found and sets how strict each check is.
 - {{ui:menu.edit.sync}} copies symbols, wires and nets to the board, then shows the board.
 - {{ui:menu.edit.repeat_layout}} copies footprint placement and instance copper from one page copy to the others.
+- It stays grey until the schematic holds at least two page copies.
 - {{ui:menu.edit.preferences}} opens appearance, language, units and project settings.
-
-<!-- guide-coverage: {{ui:menu.edit.repeat_layout.tip}} {{ui:menu.edit.repeat_layout.none}} -->
 
 ## Tidy the copper
 
