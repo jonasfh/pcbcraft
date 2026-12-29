@@ -57,23 +57,6 @@ impl State {
             .map(|i| i.id)
             .collect();
     }
-
-    #[cfg(test)]
-    pub(crate) fn set_place_copy_for_test(&mut self, name: &str, offset: u64) {
-        self.instance_name = name.to_owned();
-        self.reference_offset = offset;
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_block_path_for_test(&mut self, path: String) {
-        self.block_path = path;
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_block_insert_for_test(&mut self, path: String, import_name: &str) {
-        self.block_path = path;
-        self.block_import_name = import_name.into();
-    }
 }
 
 fn template_sheets(project: &Project) -> Vec<(Id, String)> {

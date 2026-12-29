@@ -3,7 +3,7 @@
 use super::super::*;
 use super::support::*;
 use serde_json::json;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn fresh() -> Result<(egui::Context, App), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -63,9 +63,30 @@ fn channel_template(app: &mut App) -> Result<pcbcraft_doc::Id, String> {
     Ok(sheet)
 }
 
+fn instance_footprint_positions(
+    app: &App,
+    instance: pcbcraft_doc::Id,
+) -> BTreeMap<pcbcraft_doc::Id, (f64, f64)> {
+    let comp_ids: BTreeSet<pcbcraft_doc::Id> = app
+        .project
+        .components
+        .iter()
+        .filter(|c| c.instance == Some(instance))
+        .map(|c| c.id)
+        .collect();
+    app.project
+        .board
+        .footprints
+        .iter()
+        .filter(|f| comp_ids.contains(&f.component))
+        .map(|f| (f.component, (f.position.x, f.position.y)))
+        .collect()
+}
+
 fn place_copy(ctx: &egui::Context, app: &mut App, name: &str, offset: u64) -> Result<(), String> {
-    app.sheet_instances_ui.set_place_copy_for_test(name, offset);
     frame(ctx, app, vec![], egui::Modifiers::NONE);
+    type_into(ctx, app, "textinput:Copy name", name)?;
+    type_into(ctx, app, "spinbutton:Reference offset", &offset.to_string())?;
     authoring::tests::tap(ctx, app, &t!("schematic.instances.place"))?;
     frame(ctx, app, vec![], egui::Modifiers::NONE);
     Ok(())
@@ -151,19 +172,24 @@ fn a_newcomer_repeats_board_layout_across_channel_copies() -> Result<(), String>
             "width": 0.25,
         }),
     );
-    let tracks_before_repeat = app.project.board.tracks.len();
-    authoring::tests::tap(&ctx, &mut app, "Edit")?;
-    authoring::tests::tap(&ctx, &mut app, &t!("menu.edit.repeat_layout"))?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, &t!("schematic.instances.repeat_run"))?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let dst_inst = app
         .project
         .sheet_instances
         .iter()
         .find(|i| i.name == "dst")
         .map(|i| i.id)
-        .ok_or("the target copy is missing")?;
+        .ok_or("the target copy is missing before repeat")?;
+    let fps_before = instance_footprint_positions(&app, dst_inst);
+    assert!(
+        !fps_before.is_empty(),
+        "the target copy has footprints before repeat layout"
+    );
+    let tracks_before_repeat = app.project.board.tracks.len();
+    authoring::tests::tap(&ctx, &mut app, "Edit")?;
+    authoring::tests::tap(&ctx, &mut app, &t!("menu.edit.repeat_layout"))?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, &t!("schematic.instances.repeat_run"))?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let dst_r2 = app
         .project
         .components
@@ -228,6 +254,11 @@ fn a_newcomer_repeats_board_layout_across_channel_copies() -> Result<(), String>
         tracks_before_repeat,
         "one undo removes the copied tracks"
     );
+    assert_eq!(
+        instance_footprint_positions(&app, dst_inst),
+        fps_before,
+        "one undo restores the target footprints"
+    );
     Ok(())
 }
 
@@ -240,8 +271,8 @@ fn a_newcomer_saves_a_block_and_inserts_it_on_another_design() -> Result<(), Str
     channel_template(&mut app)?;
     authoring::tests::tap(&ctx, &mut app, "File")?;
     authoring::tests::tap(&ctx, &mut app, &t!("menu.file.design_block_save"))?;
-    app.sheet_instances_ui
-        .set_block_path_for_test(block_str.clone());
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    type_into(&ctx, &mut app, "textinput:File path", &block_str)?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, &t!("menu.file.design_block_save"))?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -262,8 +293,9 @@ fn a_newcomer_saves_a_block_and_inserts_it_on_another_design() -> Result<(), Str
     );
     authoring::tests::tap(&ctx, &mut app, "File")?;
     authoring::tests::tap(&ctx, &mut app, &t!("menu.file.design_block_insert"))?;
-    app.sheet_instances_ui
-        .set_block_insert_for_test(block_str, "imported");
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    type_into(&ctx, &mut app, "textinput:File path", &block_str)?;
+    type_into(&ctx, &mut app, "textinput:Copy name", "imported")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, &t!("menu.file.design_block_insert"))?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
