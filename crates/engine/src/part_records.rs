@@ -1,8 +1,9 @@
 //! Helpers that connect placed components to three-layer library records.
 use pcbcraft_doc::{Component, PlacedPartLink, Project};
 use pcbcraft_library::records::{
-    self, AttachRecords, OrderablePartRecord, pin_to_pad_from_pin_numbers,
+    self, AttachRecords, AttachSourceListing, OrderablePartRecord, pin_to_pad_from_pin_numbers,
 };
+use pcbcraft_library::sources::PriceBreak;
 use std::collections::BTreeMap;
 
 pub fn now_secs() -> u64 {
@@ -44,14 +45,24 @@ pub fn link_inputs(
     (symbol, footprint, pin_to_pad)
 }
 
+pub struct AttachSourceInput<'a> {
+    pub manufacturer: &'a str,
+    pub mpn: &'a str,
+    pub datasheet: &'a str,
+    pub distributor: &'a str,
+    pub sku: &'a str,
+    pub description: &'a str,
+    pub lifecycle: &'a str,
+    pub product_url: &'a str,
+    pub stock: Option<u64>,
+    pub price_breaks: &'a [PriceBreak],
+    pub retrieved_at: Option<u64>,
+}
+
 pub fn attach_source_records(
     project: &mut Project,
     component_id: pcbcraft_doc::Id,
-    manufacturer: &str,
-    mpn: &str,
-    datasheet: &str,
-    distributor: &str,
-    sku: &str,
+    input: AttachSourceInput<'_>,
 ) -> Result<AttachRecords, String> {
     let (kind, value, symbol, footprint, pin_to_pad) = {
         let component = project
@@ -75,12 +86,19 @@ pub fn attach_source_records(
         pin_to_pad,
         &kind,
         &value,
-        manufacturer,
-        mpn,
-        datasheet,
-        distributor,
-        sku,
-        now_secs(),
+        input.manufacturer,
+        input.mpn,
+        input.datasheet,
+        input.distributor,
+        input.sku,
+        input.retrieved_at.unwrap_or_else(now_secs),
+        AttachSourceListing {
+            description: input.description,
+            lifecycle: input.lifecycle,
+            product_url: input.product_url,
+            stock: input.stock.unwrap_or(0),
+            price_breaks: input.price_breaks,
+        },
     );
     records::upsert_records(
         &mut project.library.part_components,
@@ -210,9 +228,7 @@ mod tests {
         let c = back
             .component(r99)
             .ok_or("component missing after reopen")?;
-        assert_eq!(c.field("Manufacturer"), Some("Example Components"));
-        assert_eq!(c.field("MPN"), Some("EX-R-10K"));
-        assert_eq!(c.field("Sample Shop SKU"), Some("SS-123"));
+        assert!(c.fields.is_empty());
         assert_eq!(c.sourcing.manufacturer, "Example Components");
         assert_eq!(c.sourcing.mpn, "EX-R-10K");
         assert_eq!(c.sourcing.suppliers[0].supplier, "Sample Shop");
