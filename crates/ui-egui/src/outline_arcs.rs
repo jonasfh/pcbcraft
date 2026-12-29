@@ -67,6 +67,16 @@ impl OutlineUi {
         }
     }
 
+    /// Segment for side offset and arrow nudge when a side or curve marker is picked.
+    pub(crate) fn side_move_segment(&self) -> Option<usize> {
+        match self.part {
+            Some(OutlineHit::Segment(i) | OutlineHit::ArcMid(i)) if self.segment.is_some() => {
+                Some(i)
+            }
+            _ => None,
+        }
+    }
+
     pub(crate) fn cancel_drag(&mut self) {
         self.drag = None;
         self.drag_preview = None;
@@ -395,7 +405,7 @@ impl App {
         }
         let curved = arcs.get(seg).and_then(|m| *m).is_some();
         ui.label(crate::fonts::caption(t!("cutout.handles_hint")).color(self.muted()));
-        if self.outline_ui.side().is_some() {
+        if self.outline_ui.side_move_segment().is_some() {
             ui.horizontal(|ui| {
                 ui.label(t!("shape.side.offset"));
                 ui.add(crate::number_entry::localized_active(
@@ -491,8 +501,8 @@ impl App {
                         .add_enabled(n > 3, egui::Button::new(t!("shape.corner.remove")))
                         .on_hover_text(t!("shape.corner.remove.tip"))
                         .clicked()
+                    && self.shape_remove_corner(corner)
                 {
-                    self.shape_remove_corner(corner);
                     self.outline_ui.clear_pick();
                 }
             },
@@ -569,6 +579,24 @@ mod tests {
         let hit = pick_at(&points, &arcs, Point::new(30.7, 16.0), 10.0).ok_or("no hit")?;
         assert_eq!(hit, OutlineHit::ArcMid(1));
         Ok(())
+    }
+
+    #[test]
+    fn side_move_segment_counts_a_curve_marker_like_a_side() {
+        let points = vec![
+            Point::new(10.0, 10.0),
+            Point::new(30.0, 10.0),
+            Point::new(30.0, 22.0),
+            Point::new(10.0, 22.0),
+        ];
+        let arcs = vec![None; 4];
+        let mut ui = OutlineUi::default();
+        ui.pick(OutlineHit::ArcMid(1), &points, &arcs);
+        assert_eq!(ui.side_move_segment(), Some(1));
+        ui.pick(OutlineHit::Segment(0), &points, &arcs);
+        assert_eq!(ui.side_move_segment(), Some(0));
+        ui.pick(OutlineHit::Vertex(2), &points, &arcs);
+        assert_eq!(ui.side_move_segment(), None);
     }
 
     #[test]
