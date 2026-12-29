@@ -36,6 +36,7 @@ mod datasheet;
 mod datasheet_browser;
 #[cfg(not(target_arch = "wasm32"))]
 mod digikey;
+mod distributor_place;
 mod drag_items;
 mod drill_table;
 mod editing;

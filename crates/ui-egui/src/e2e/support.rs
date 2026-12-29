@@ -863,6 +863,8 @@ pub(crate) fn tap_strip(ctx: &egui::Context, app: &mut App, id: &str) -> Result<
             "tool-arc" => "Arc",
             "tool-circle" => "Circle",
             "tool-outline" => "Outline",
+            "tool-dimension" => "Dimension",
+            "tool-part-table" => "Part table",
             "tool-words" => "Text",
             "tool-draw" => "Draw",
             "tool-draw-shape" => "Draw shape",
@@ -888,6 +890,7 @@ pub(crate) fn tap_strip(ctx: &egui::Context, app: &mut App, id: &str) -> Result<
             | "icon:tool-port"
             | "icon:tool-probe"
             | "icon:tool-pad"
+            | "icon:tool-part-table"
     );
     if in_add_menu && app.tab == Tab::Schematic {
         // The schematic keeps these under the Add menu, opened by its button.
@@ -902,6 +905,7 @@ pub(crate) fn tap_strip(ctx: &egui::Context, app: &mut App, id: &str) -> Result<
             | "icon:tool-circle"
             | "icon:tool-arc"
             | "icon:tool-outline"
+            | "icon:tool-dimension"
     );
     if in_draw_menu && app.tab == Tab::Schematic {
         tap_strip(ctx, app, "icon:tool-draw")?;

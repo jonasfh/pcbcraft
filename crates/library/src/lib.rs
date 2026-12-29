@@ -26,6 +26,7 @@ mod connector_series_data;
 mod connector_series_generate;
 pub mod credentials;
 pub mod digikey;
+pub mod distributor_place;
 pub mod element14;
 mod footprint_check;
 mod footprint_generate;
