@@ -2848,6 +2848,7 @@ impl App {
             }
             self.width = self.project.board.width;
             self.height = self.project.board.height;
+            self.track_width = self.project.board.track_width;
             self.load_properties();
             self.load_panel_fields_from_project();
         }
