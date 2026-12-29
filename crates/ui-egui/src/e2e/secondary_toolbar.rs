@@ -244,7 +244,15 @@ fn a_newcomer_generates_all_files_and_keeps_the_picked_output() -> Result<(), St
     let (ctx, mut app, folder, want) = manufacture_app("all")?;
     app.select_subject(want.clone());
     tap_strip(&ctx, &mut app, "button:Generate all")?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    // One frame writes the file; the next would pick up a changed selection.
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        app.sheet.output_run.is_none(),
+        "the run is over once its only file is written: {}",
+        app.message
+    );
     assert!(
         std::fs::read_dir(&folder).is_ok_and(|mut files| files.next().is_some()),
         "Generate all writes into the make folder: {}",
