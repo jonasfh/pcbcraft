@@ -2613,12 +2613,7 @@ impl StepDoc {
         Ok(faces)
     }
 
-    fn build_ring_geom(
-        &mut self,
-        ring: &[Point],
-        z0: f64,
-        z1: f64,
-    ) -> Result<RingGeom, String> {
+    fn build_ring_geom(&mut self, ring: &[Point], z0: f64, z1: f64) -> Result<RingGeom, String> {
         let count = ring.len();
         let mut bottom_pt = Vec::with_capacity(count);
         let mut top_pt = Vec::with_capacity(count);
@@ -11304,7 +11299,10 @@ mod tests {
         );
         let faces = data.matches("ADVANCED_FACE(").count();
         let outer_bounds = data.matches("FACE_OUTER_BOUND(").count();
-        assert_eq!(faces, outer_bounds, "every face has exactly one outer bound");
+        assert_eq!(
+            faces, outer_bounds,
+            "every face has exactly one outer bound"
+        );
         assert!(
             faces >= 18,
             "the outline and both pads close at least six faces each"
@@ -12360,7 +12358,8 @@ mod tests {
         let mut project = Project::default();
         project.board.width = 40.0;
         project.board.height = 30.0;
-        project.board
+        project
+            .board
             .cutouts
             .push(pcbcraft_doc::Cutout::circle(1, Point::new(11.0, 13.0), 4.0));
         let step = step_board(&project)?;

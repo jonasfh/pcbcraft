@@ -684,7 +684,7 @@ fn carve(outline: &[Point], rings: Vec<(Vec<Point>, bool)>) -> Vec<Surface> {
 pub(crate) fn step_board_surfaces_for_solid(
     outline: &[Point],
     cutouts: &[pcbcraft_doc::Cutout],
-) -> Result<Vec<(Vec<Point>, Vec<Vec<Point>>)>, String> {
+) -> Result<Vec<Surface>, String> {
     let outline = clean_ring(outline).ok_or_else(|| "board outline has no area".to_string())?;
     let rings: Vec<(Vec<Point>, bool)> = cutouts
         .iter()
