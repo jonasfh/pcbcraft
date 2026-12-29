@@ -11,8 +11,14 @@ const FAB_PAGE_W: f64 = 297.0;
 const FAB_PAGE_H: f64 = 210.0;
 const PDF_K: f64 = 72.0 / 25.4;
 const PDF_MAX_OPS: usize = 20_000;
-const LEGEND_COLS: usize = 4;
-const LEGEND_ROW_H: f64 = 1.75;
+/// Legend columns across the sheet. Five columns of thirteen rows hold the 64
+/// tools a drill chart allows, and the first two end left of the text sections.
+const LEGEND_COLS: usize = 5;
+/// Text size of a legend row.
+const LEGEND_TEXT: f64 = 2.2;
+/// Row pitch of the legend. A row's text and its symbol are both under 2.3 mm
+/// tall, so this pitch keeps one row clear of the next.
+const LEGEND_ROW_H: f64 = 2.8;
 const MAX_DRILL_MARKS: usize = 50_000;
 /// Left edge of the outline panel. The space beside it holds the height
 /// dimension line and its value, so both stay on the page and off the board.
@@ -332,7 +338,7 @@ fn draw_drill_legend(page: &mut impl DrawPage, p: &Project) -> Result<(), String
             group.span_um as f64 / 1_000.0,
         );
         draw_tool_symbol(page, group.number - 1, Point::new(x0 + 4.0, y), 0.85)?;
-        page.text(Point::new(x0 + 8.0, y - 0.6), 2.2, INK, &label)?;
+        page.text(Point::new(x0 + 8.0, y - 0.6), LEGEND_TEXT, INK, &label)?;
     }
     Ok(())
 }
@@ -1175,6 +1181,26 @@ mod tests {
         assert!(
             svg.contains("T1") && svg.contains("T2"),
             "legend lists each tool"
+        );
+        let mut rows = Vec::new();
+        for group in &groups {
+            let plated = if group.plated { "plated" } else { "unplated" };
+            let label = format!(
+                "T{} {:.3} mm slot {:.3} mm {plated}",
+                group.number,
+                group.d_um as f64 / 1_000.0,
+                group.span_um as f64 / 1_000.0,
+            );
+            rows.push(svg_text_at(&svg, &label).ok_or(format!("no legend row reads {label}"))?);
+        }
+        assert_eq!(rows.len(), 2, "the board has two drill tools");
+        let (first, size) = rows[0];
+        let (second, _) = rows[1];
+        assert!(
+            (first.x - second.x).abs() < 1e-9 && first.y - second.y >= size + 0.5,
+            "the second legend row sits a full text height below the first ({} then {}, text {size})",
+            first.y,
+            second.y
         );
         Ok(())
     }
