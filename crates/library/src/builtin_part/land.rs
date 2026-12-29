@@ -142,9 +142,8 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                 });
             }
             if ep {
-                let ep_number = (signal_count + 1).to_string();
                 pads.push(smd(
-                    &ep_number,
+                    signal_count + 1,
                     0.0,
                     0.0,
                     land.exposed_pad_width_mm,
