@@ -344,14 +344,17 @@ fn verify(p: &mut Project, params: &Value, actor: SessionActor) -> Result<Value,
     let current = field_value(p, &object, &field).ok_or_else(|| {
         Error::Invalid("assumption object or field is missing on the design".into())
     })?;
-    let record = p
+    let idx = p
         .assumptions
-        .iter_mut()
-        .find(|r| r.object == object && r.field == field)
+        .iter()
+        .position(|r| r.object == object && r.field == field)
         .ok_or_else(|| Error::Invalid("no assumption record for that object and field".into()))?;
-    record.verify_note = note.to_owned();
-    record.verified_value = Some(current);
-    record.validate(p).map_err(Error::Invalid)?;
+    {
+        let record = &mut p.assumptions[idx];
+        record.verify_note = note.to_owned();
+        record.verified_value = Some(current);
+    }
+    p.assumptions[idx].validate(p).map_err(Error::Invalid)?;
     p.validate().map_err(Error::Invalid)?;
     Ok(json!({"state":"verified"}))
 }
