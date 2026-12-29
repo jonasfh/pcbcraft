@@ -22,7 +22,7 @@ pub fn write_wave_csv(waves: &WaveSet) -> Result<String, String> {
     if list.is_empty() {
         return Ok("time (s)\n".to_string());
     }
-    let (rows, times) = shared_times(list)?;
+    let (_, times) = shared_times(list)?;
     let mut out = String::from("time (s)");
     for wave in list {
         out.push(',');
@@ -32,8 +32,8 @@ pub fn write_wave_csv(waves: &WaveSet) -> Result<String, String> {
         )));
     }
     out.push('\n');
-    for row in 0..rows {
-        out.push_str(&format_sample(times[row])?);
+    for (row, time) in times.iter().enumerate() {
+        out.push_str(&format_sample(*time)?);
         for wave in list {
             out.push(',');
             out.push_str(&format_sample(wave.values()[row])?);
@@ -134,11 +134,11 @@ fn shared_times(waves: &[Waveform]) -> Result<(usize, Vec<f64>), String> {
         if wave.values().len() != rows {
             return Err("waveforms do not share one time axis".to_string());
         }
-        for i in 0..rows {
+        for (i, expected) in times.iter().enumerate() {
             let got = wave
                 .time(i)
                 .ok_or_else(|| "a waveform has no time for each value".to_string())?;
-            if got != times[i] {
+            if got != *expected {
                 return Err("waveforms do not share one time axis".to_string());
             }
         }
