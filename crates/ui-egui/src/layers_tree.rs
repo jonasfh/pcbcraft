@@ -4706,10 +4706,8 @@ impl crate::App {
                 d.insert_temp(cancel_key, ());
             });
         }
-        if scrub_cancelled || escape {
-            if t_resp.drag_stopped() || m_resp.drag_stopped() {
-                ui.data_mut(|d| d.remove::<()>(cancel_key));
-            }
+        if (scrub_cancelled || escape) && (t_resp.drag_stopped() || m_resp.drag_stopped()) {
+            ui.data_mut(|d| d.remove::<()>(cancel_key));
         }
         let still_cancelled = ui.data(|d| d.get_temp::<()>(cancel_key).is_some());
         let commit = !still_cancelled
