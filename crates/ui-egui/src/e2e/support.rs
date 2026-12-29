@@ -496,6 +496,23 @@ pub(crate) fn frame(
     output
 }
 
+/// Stop the board canvas from auto-fitting so a test can keep a chosen zoom and pan.
+pub(crate) fn pin_board_view(app: &mut App, ctx: &egui::Context) {
+    app.needs_fit = false;
+    let fit_key = egui::Id::new(("auto-fit", true));
+    let rect = app.canvas_rect;
+    ctx.data_mut(|d| {
+        if rect.width() > 40.0 && rect.height() > 40.0 {
+            d.insert_temp(
+                fit_key,
+                (rect.width().round() as i32, rect.height().round() as i32),
+            );
+        } else {
+            d.remove_temp::<(i32, i32)>(fit_key);
+        }
+    });
+}
+
 /// One frame at an explicit window size. [`frame`] keeps 1440 by 940 unless
 /// [`REPLAY_SCREEN`] is set; this helper sets it for one call.
 pub(crate) fn frame_at(
@@ -863,6 +880,8 @@ pub(crate) fn tap_strip(ctx: &egui::Context, app: &mut App, id: &str) -> Result<
             "tool-arc" => "Arc",
             "tool-circle" => "Circle",
             "tool-outline" => "Outline",
+            "tool-dimension" => "Dimension",
+            "tool-part-table" => "Part table",
             "tool-words" => "Text",
             "tool-draw" => "Draw",
             "tool-draw-shape" => "Draw shape",
@@ -888,6 +907,7 @@ pub(crate) fn tap_strip(ctx: &egui::Context, app: &mut App, id: &str) -> Result<
             | "icon:tool-port"
             | "icon:tool-probe"
             | "icon:tool-pad"
+            | "icon:tool-part-table"
     );
     if in_add_menu && app.tab == Tab::Schematic {
         // The schematic keeps these under the Add menu, opened by its button.
@@ -902,6 +922,7 @@ pub(crate) fn tap_strip(ctx: &egui::Context, app: &mut App, id: &str) -> Result<
             | "icon:tool-circle"
             | "icon:tool-arc"
             | "icon:tool-outline"
+            | "icon:tool-dimension"
     );
     if in_draw_menu && app.tab == Tab::Schematic {
         tap_strip(ctx, app, "icon:tool-draw")?;
@@ -1407,36 +1428,7 @@ pub(crate) fn tap_left(ctx: &egui::Context, app: &mut App, label: &str) -> Resul
     Ok(())
 }
 
-/// A settings folder no other test can see: unique per process, tag and call.
-///
-/// Recents, library sources and saved conversations all live below the
-/// folder a session carries, so a story that needs them gets its own and
-/// nothing leaks between tests or into the real configuration folder.
-pub(crate) fn private_config(
-    tag: &str,
-) -> Result<(pcbcraft_engine::user_config::UserConfig, std::path::PathBuf), String> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let folder = std::env::temp_dir().join(format!(
-        "pcbcraft-config-{}-{}-{tag}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    Ok((
-        pcbcraft_engine::user_config::UserConfig::in_folder(&folder),
-        folder,
-    ))
-}
-
-/// An empty session that keeps its settings in `config`.
-pub(crate) fn session_with(
-    config: &pcbcraft_engine::user_config::UserConfig,
-) -> pcbcraft_mcp::SharedSession {
-    let mut session = pcbcraft_engine::Session::default();
-    session.config = config.clone();
-    pcbcraft_mcp::shared(session)
-}
+pub(crate) use crate::e2e_session::{private_config, session_with};
 
 /// Draw frames until the collection browser has finished reading its folders
 /// on its worker thread: the catalog and the source list are both in, nothing

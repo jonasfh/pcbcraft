@@ -21,6 +21,24 @@ use pcbcraft_io::{
 };
 use pcbcraft_text::{Catalog, plural_format, t};
 
+/// Maximum width of the plot folder path field so Load and Clear stay on one row.
+const PATH_FIELD_MAX: f32 = 220.0;
+/// Layer list column width cap in the loaded-package layout.
+const SIDE_LIST_MAX: f32 = 180.0;
+/// Aperture list column width cap in the loaded-package layout.
+const APERTURE_LIST_MAX: f32 = 200.0;
+/// Minimum plot canvas height when a package is loaded.
+const CANVAS_MIN_HEIGHT: f32 = 180.0;
+/// Below this panel width the layer list, canvas and aperture list stack vertically.
+const LOADED_STACK_BELOW: f32 = 520.0;
+/// Maximum canvas width in the side-by-side loaded layout.
+const CANVAS_MAX_WIDTH: f32 = 560.0;
+
+/// Width for the path field from the space left on the load row.
+fn path_field_desired_width(available: f32) -> f32 {
+    available.clamp(80.0, PATH_FIELD_MAX)
+}
+
 /// Camera for the plot canvas: a world centre in millimetres and a zoom.
 ///
 /// # Rules
@@ -245,7 +263,7 @@ pub fn ui(
 
     ui.horizontal_wrapped(|ui| {
         ui.label(crate::fonts::caption(t!("manufacture.plot_viewer.folder")).color(theme.muted));
-        let field_w = ui.available_width().max(80.0);
+        let field_w = path_field_desired_width(ui.available_width());
         let path_response = ui
             .add(
                 crate::targets::text_field(&mut state.folder_path)
@@ -301,7 +319,7 @@ pub fn ui(
     });
 
     if let Some(hint) = &state.hint_banner {
-        ui.label(crate::fonts::caption(hint).color(theme.muted));
+        ui.add(egui::Label::new(crate::fonts::caption(hint).color(theme.muted)).wrap());
     }
 
     ui.horizontal_wrapped(|ui| {
@@ -343,87 +361,144 @@ pub fn ui(
     }
 
     let Some(package) = state.package.clone() else {
-        ui.add(
-            egui::Label::new(
-                crate::fonts::caption(t!("manufacture.plot_viewer.empty")).color(theme.muted),
-            )
-            .wrap(),
-        );
+        ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+            ui.add(
+                egui::Label::new(
+                    crate::fonts::caption(t!("manufacture.plot_viewer.empty")).color(theme.muted),
+                )
+                .wrap(),
+            );
+        });
         return;
     };
 
-    ui.horizontal(|ui| {
+    let panel_w = ui.available_width();
+    let stack = panel_w < LOADED_STACK_BELOW;
+    if stack {
         ui.vertical(|ui| {
-            ui.set_min_width(180.0);
-            ui.label(
-                crate::fonts::caption(t!("manufacture.plot_viewer.layers")).color(theme.muted),
-            )
+            layers_column(ui, state, &package, catalog, theme.muted);
+            ui.separator();
+            canvas_block(ui, state, &package, &theme, panel_w, CANVAS_MIN_HEIGHT);
+            ui.separator();
+            apertures_column(ui, state, &package, catalog, theme.muted);
+        });
+    } else {
+        ui.horizontal_wrapped(|ui| {
+            layers_column(ui, state, &package, catalog, theme.muted);
+            ui.separator();
+            let canvas_w = ui.available_width().clamp(SIDE_LIST_MAX, CANVAS_MAX_WIDTH);
+            canvas_block(ui, state, &package, &theme, canvas_w, CANVAS_MIN_HEIGHT);
+            ui.separator();
+            apertures_column(ui, state, &package, catalog, theme.muted);
+        });
+    }
+}
+
+/// Draw the layer checkbox column for a loaded plot package.
+///
+/// # Rules
+/// - Caps width at [`SIDE_LIST_MAX`] so wrapped layouts keep other columns on screen.
+fn layers_column(
+    ui: &mut egui::Ui,
+    state: &mut State,
+    package: &PlotPackage,
+    catalog: &Catalog,
+    muted: Color32,
+) {
+    ui.vertical(|ui| {
+        ui.set_max_width(SIDE_LIST_MAX);
+        ui.label(crate::fonts::caption(t!("manufacture.plot_viewer.layers")).color(muted))
             .on_hover_text(t!("manufacture.plot_viewer.layers.tip"));
-            for layer in &package.layers {
-                let visible = state.layer_visible(&layer.id);
-                let label = if visible {
-                    layer.id.clone()
-                } else {
-                    catalog.format(
-                        "manufacture.plot_viewer.layer.hidden",
-                        &[("name", &layer.id)],
-                    )
-                };
-                let mut show = visible;
-                if ui
-                    .checkbox(&mut show, &label)
-                    .on_hover_text(t!("manufacture.plot_viewer.layer.tip"))
-                    .changed()
-                {
-                    if show {
-                        state.hidden_layers.retain(|h| h != &layer.id);
-                    } else if !state.hidden_layers.iter().any(|h| h == &layer.id) {
-                        state.hidden_layers.push(layer.id.clone());
-                    }
+        for layer in &package.layers {
+            let visible = state.layer_visible(&layer.id);
+            let label = if visible {
+                layer.id.clone()
+            } else {
+                catalog.format(
+                    "manufacture.plot_viewer.layer.hidden",
+                    &[("name", &layer.id)],
+                )
+            };
+            let mut show = visible;
+            if ui
+                .checkbox(&mut show, &label)
+                .on_hover_text(t!("manufacture.plot_viewer.layer.tip"))
+                .changed()
+            {
+                if show {
+                    state.hidden_layers.retain(|h| h != &layer.id);
+                } else if !state.hidden_layers.iter().any(|h| h == &layer.id) {
+                    state.hidden_layers.push(layer.id.clone());
                 }
             }
-        });
-        ui.separator();
-        let canvas = ui.available_rect_before_wrap();
-        paint_canvas(ui, state, &package, canvas, &theme);
-        ui.separator();
-        ui.vertical(|ui| {
-            ui.set_min_width(200.0);
-            ui.label(
-                crate::fonts::caption(t!("manufacture.plot_viewer.apertures")).color(theme.muted),
-            )
+        }
+    });
+}
+
+/// Draw the aperture scroll list and drill-tool table for a loaded package.
+///
+/// # Rules
+/// - Caps width at [`APERTURE_LIST_MAX`].
+fn apertures_column(
+    ui: &mut egui::Ui,
+    state: &mut State,
+    package: &PlotPackage,
+    catalog: &Catalog,
+    muted: Color32,
+) {
+    ui.vertical(|ui| {
+        ui.set_max_width(APERTURE_LIST_MAX);
+        ui.label(crate::fonts::caption(t!("manufacture.plot_viewer.apertures")).color(muted))
             .on_hover_text(t!("manufacture.plot_viewer.apertures.tip"));
-            egui::ScrollArea::vertical()
-                .max_height(200.0)
-                .show(ui, |ui| {
-                    for layer in &package.layers {
-                        if !state.layer_visible(&layer.id) || layer.apertures.is_empty() {
-                            continue;
-                        }
-                        ui.label(egui::RichText::new(&layer.id).weak());
-                        for ap in &layer.apertures {
-                            let func = ap.function.as_deref().unwrap_or("—");
-                            ui.label(format!(
-                                "D{} · {} · {:.3}×{:.3} mm · {func}",
-                                ap.code, ap.template, ap.width_mm, ap.height_mm
-                            ));
-                        }
+        egui::ScrollArea::vertical()
+            .max_height(200.0)
+            .show(ui, |ui| {
+                for layer in &package.layers {
+                    if !state.layer_visible(&layer.id) || layer.apertures.is_empty() {
+                        continue;
                     }
-                });
-            ui.add_space(8.0);
-            ui.label(
-                crate::fonts::caption(t!("manufacture.plot_viewer.drill_tools")).color(theme.muted),
-            )
+                    ui.label(egui::RichText::new(&layer.id).weak());
+                    for ap in &layer.apertures {
+                        let func = ap.function.as_deref().unwrap_or("—");
+                        ui.label(format!(
+                            "D{} · {} · {:.3}×{:.3} mm · {func}",
+                            ap.code, ap.template, ap.width_mm, ap.height_mm
+                        ));
+                    }
+                }
+            });
+        ui.add_space(8.0);
+        ui.label(crate::fonts::caption(t!("manufacture.plot_viewer.drill_tools")).color(muted))
             .on_hover_text(t!("manufacture.plot_viewer.drill_tools.tip"));
-            for tool in &package.drill_tools {
-                ui.label(drill_tool_message(
-                    catalog,
-                    tool.number,
-                    tool.diameter_mm,
-                    tool.hit_count as u64,
-                ));
-            }
-        });
+        for tool in &package.drill_tools {
+            ui.label(drill_tool_message(
+                catalog,
+                tool.number,
+                tool.diameter_mm,
+                tool.hit_count as u64,
+            ));
+        }
+    });
+}
+
+/// Allocate a fixed-size rect and paint the plot canvas inside it.
+///
+/// # Rules
+/// - Does not use `available_rect_before_wrap`, so side columns are not pushed off screen.
+fn canvas_block(
+    ui: &mut egui::Ui,
+    state: &mut State,
+    package: &PlotPackage,
+    theme: &Theme,
+    width: f32,
+    height: f32,
+) {
+    ui.vertical(|ui| {
+        ui.set_min_height(height);
+        let w = width.max(80.0);
+        let h = height.max(CANVAS_MIN_HEIGHT);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click_and_drag());
+        paint_canvas(ui, state, package, rect, theme);
     });
 }
 
@@ -548,6 +623,19 @@ fn paint_canvas(
     }
 
     ui.allocate_rect(rect, egui::Sense::hover());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::path_field_desired_width;
+
+    #[test]
+    fn the_path_field_width_stays_capped_at_two_hundred_twenty_points() {
+        assert_eq!(path_field_desired_width(600.0), 220.0);
+        assert_eq!(path_field_desired_width(220.0), 220.0);
+        assert_eq!(path_field_desired_width(150.0), 150.0);
+        assert_eq!(path_field_desired_width(40.0), 80.0);
+    }
 }
 
 #[cfg(test)]
