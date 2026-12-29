@@ -1682,10 +1682,10 @@ mod tests {
                 }
             }
         }
-        if let Some(board) = old.get_mut("board") {
-            if let Some(map) = board.as_object_mut() {
-                map.remove("length_groups");
-            }
+        if let Some(board) = old.get_mut("board")
+            && let Some(map) = board.as_object_mut()
+        {
+            map.remove("length_groups");
         }
         if let Some(rows) = old["nets"].as_array_mut() {
             for row in rows.iter_mut() {
