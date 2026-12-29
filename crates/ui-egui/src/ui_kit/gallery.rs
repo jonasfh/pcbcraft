@@ -1139,4 +1139,74 @@ mod tests {
             }
         }
     }
+
+    /// The rows page paints list, tree and finding rows plus form rows, number fields and select.
+    #[test]
+    fn ui_kit_gallery_screenshot() -> Result<(), String> {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut state = GalleryState::new(true);
+        state.page = Page::Rows;
+        theme::apply(&ctx, &state.tokens);
+        crate::fonts::install(&ctx);
+        let t = state.tokens;
+        let mut out = egui::FullOutput::default();
+        for pass in 0..2 {
+            out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(1280.0, 900.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| show(ui, &mut state),
+            );
+            if pass == 1 {
+                break;
+            }
+        }
+        out.textures_delta.clear();
+        let has_text = |needle: &str| {
+            out.shapes.iter().any(|s| {
+                matches!(
+                    &s.shape,
+                    egui::Shape::Text(text) if text.galley.text().contains(needle)
+                )
+            })
+        };
+        for needle in [
+            "Footprint",
+            "44.00",
+            "mm",
+            "Top copper",
+            "VCC is not fully routed",
+            "Show",
+            "J1",
+            "R1",
+            "Track width",
+        ] {
+            if !has_text(needle) {
+                return Err(format!("rows gallery missing text: {needle}"));
+            }
+        }
+        let copper_bar = out.shapes.iter().any(|s| {
+            matches!(
+                &s.shape,
+                egui::Shape::Rect(r)
+                    if r.fill == t.copper && (r.rect.width() - 3.0).abs() < 0.6
+            )
+        });
+        if !copper_bar {
+            return Err("rows gallery missing the 3px copper selection bar".into());
+        }
+        let copper_tint = out
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == t.copper_tint));
+        if !copper_tint {
+            return Err("rows gallery missing copper tint on a selected row".into());
+        }
+        Ok(())
+    }
 }
