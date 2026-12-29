@@ -395,11 +395,23 @@ fn a_cancelled_run_stops_and_says_so() -> Result<(), String> {
     let step = 10 * US;
     let end = 5 * MS;
     let mut run = Dune.transient(&net, step, end).map_err(text)?;
-    run.advance_to(MS).map_err(text)?;
-    run.request_cancel();
-    match run.advance_to(end) {
+    let mut slices = 0u64;
+    match run.advance_to_stopping(end, &mut || {
+        slices += 1;
+        slices >= 3
+    }) {
         Err(SimError::Cancelled) => {}
         other => return Err(format!("wanted SimError::Cancelled, got {other:?}")),
+    }
+    if run.time_ps() == 0 {
+        return Err("wanted movement before cancel".into());
+    }
+    if run.time_ps() >= end {
+        return Err(format!(
+            "time is {} ps, wanted below {}",
+            run.time_ps(),
+            end
+        ));
     }
     Ok(())
 }
@@ -447,10 +459,31 @@ fn cancel_latency_is_bounded_in_steps() -> Result<(), String> {
     let end = 5 * MS;
     let mut run = Dune.transient(&net, step, end).map_err(text)?;
     run.advance_to(MS).map_err(text)?;
+    let after_first = run.time_ps();
+    let mut slices = 0u64;
+    let mut cancel_at_ps = None;
+    match run.advance_to_stopping(end, &mut || {
+        slices += 1;
+        if slices >= 2 {
+            cancel_at_ps = Some(run.time_ps());
+            return true;
+        }
+        false
+    }) {
+        Err(SimError::Cancelled) => {}
+        other => return Err(format!("wanted SimError::Cancelled, got {other:?}")),
+    }
     let at = run.time_ps();
-    run.request_cancel();
-    let _ = run.advance_to(end);
-    let moved = run.time_ps().saturating_sub(at);
+    if at <= after_first {
+        return Err(format!(
+            "after mid cancel time is {at} ps, wanted past {after_first} ps"
+        ));
+    }
+    if at >= end {
+        return Err(format!("time is {at} ps, wanted below {end} ps"));
+    }
+    let cancel_at = cancel_at_ps.ok_or("cancel callback never ran")?;
+    let moved = at.saturating_sub(cancel_at);
     if moved > step.saturating_mul(CANCEL_LATENCY_STEPS) {
         return Err(format!(
             "after cancel the run moved {moved} ps, at most {} ps",

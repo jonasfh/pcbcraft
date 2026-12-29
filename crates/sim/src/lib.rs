@@ -32,7 +32,7 @@ pub use check::check;
 pub use companion::{Companion, stamp_cap_be, stamp_cap_trap, stamp_ind_be, stamp_ind_trap};
 pub use dune::Dune;
 pub use net::{DcRule, Element, MAX_ELEMENTS, MAX_NODES, Netlist};
-pub use simulator::{Point, SimError, Simulator, Transient};
+pub use simulator::{Point, RunStop, SimError, Simulator, Transient};
 pub use solve::{Lu, Solution, SourceCurrent, solve_at, solve_dc};
 pub use source::{MAX_BREAKPOINTS, MAX_PWL_POINTS, Pulse, Pwl, Sine, SourceWave};
 pub use step::{Decision, StepController};

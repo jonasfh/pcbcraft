@@ -12,9 +12,12 @@
 //! # Do not
 //! - Do not let an engine type appear in a public signature.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::check::check;
 use crate::net::{Element, Netlist};
-use crate::simulator::{Point, SimError, Simulator, Transient};
+use crate::simulator::{Point, RunStop, SimError, Simulator, Transient};
 use crate::solve::{Solution, SourceCurrent};
 use crate::source::SourceWave;
 use crate::tran::{MAX_STEPS, plan};
@@ -112,7 +115,7 @@ impl Simulator for Dune {
             points: Vec::new(),
             stored: 0,
             too_long: false,
-            cancel_requested: false,
+            stop: Arc::new(AtomicBool::new(false)),
             cancelled: false,
         }))
     }
@@ -234,7 +237,7 @@ struct Run {
     /// Points accepted over the whole run, taken or not.
     stored: usize,
     too_long: bool,
-    cancel_requested: bool,
+    stop: Arc<AtomicBool>,
     cancelled: bool,
 }
 
@@ -244,7 +247,11 @@ impl Transient for Run {
         (self.session.time() / PICO).round() as u64
     }
 
-    fn advance_to(&mut self, ps: u64) -> Result<(), SimError> {
+    fn advance_to_stopping(
+        &mut self,
+        ps: u64,
+        should_stop: &mut dyn FnMut() -> bool,
+    ) -> Result<(), SimError> {
         if self.cancelled {
             return Err(SimError::Cancelled);
         }
@@ -258,13 +265,13 @@ impl Transient for Run {
                 end: self.end_ps,
             });
         }
-        if self.cancel_requested {
+        if self.stop_requested(should_stop) {
             self.cancelled = true;
             return Err(SimError::Cancelled);
         }
         let slack_ps = (self.session.resolution() / PICO).ceil() as u64;
         while self.time_ps().saturating_add(slack_ps) < ps {
-            if self.cancel_requested {
+            if self.stop_requested(should_stop) {
                 self.cancelled = true;
                 return Err(SimError::Cancelled);
             }
@@ -276,6 +283,10 @@ impl Transient for Run {
             self.advance_segment(next)?;
         }
         if self.time_ps().saturating_add(slack_ps) < ps {
+            if self.stop_requested(should_stop) {
+                self.cancelled = true;
+                return Err(SimError::Cancelled);
+            }
             self.advance_segment(ps)?;
         }
         self.asked_ps = ps;
@@ -283,7 +294,11 @@ impl Transient for Run {
     }
 
     fn request_cancel(&mut self) {
-        self.cancel_requested = true;
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    fn run_stop(&self) -> RunStop {
+        RunStop::from_shared(Arc::clone(&self.stop))
     }
 
     fn set_source(&mut self, name: &str, level: f64) -> Result<(), SimError> {
@@ -312,6 +327,10 @@ impl Transient for Run {
 }
 
 impl Run {
+    fn stop_requested(&self, should_stop: &mut dyn FnMut() -> bool) -> bool {
+        self.stop.load(Ordering::Relaxed) || should_stop()
+    }
+
     /// One slice of `advance_to` up to `ps`.
     fn advance_segment(&mut self, ps: u64) -> Result<(), SimError> {
         self.session.advance_to(ps as f64 * PICO).map_err(failed)?;

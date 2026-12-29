@@ -11,8 +11,29 @@
 //! # Dependencies
 //! - docs/adr-0001-simulation.md section 10
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::net::Netlist;
 use crate::solve::Solution;
+
+/// Shared stop flag for a transient run.
+///
+/// Clone this before a long `advance_to` so another caller can call [`RunStop::request`]
+/// while the advance runs.
+#[derive(Clone, Debug)]
+pub struct RunStop(Arc<AtomicBool>);
+
+impl RunStop {
+    pub(crate) fn from_shared(stop: Arc<AtomicBool>) -> Self {
+        Self(stop)
+    }
+
+    /// Stops the run at the next step boundary during `advance_to`.
+    pub fn request(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
 
 /// Why a simulation was refused or failed.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -89,10 +110,24 @@ pub trait Transient {
     /// # Rules
     /// - Times closer together than a ten thousandth of the step may be one time point.
     /// - A cancel request is checked between steps no longer than the run step.
-    fn advance_to(&mut self, ps: u64) -> Result<(), SimError>;
+    fn advance_to(&mut self, ps: u64) -> Result<(), SimError> {
+        let mut never = || false;
+        self.advance_to_stopping(ps, &mut never)
+    }
+
+    /// Like [`Self::advance_to`], but polls `should_stop` between step slices as well as
+    /// [`Self::run_stop`].
+    fn advance_to_stopping(
+        &mut self,
+        ps: u64,
+        should_stop: &mut dyn FnMut() -> bool,
+    ) -> Result<(), SimError>;
 
     /// Stops the run at the next step boundary during `advance_to`.
     fn request_cancel(&mut self);
+
+    /// Clones the stop flag checked during `advance_to`.
+    fn run_stop(&self) -> RunStop;
 
     /// Holds the source called `name` at `level` volts or amps from the time reached.
     fn set_source(&mut self, name: &str, level: f64) -> Result<(), SimError>;
