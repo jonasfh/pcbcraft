@@ -99,6 +99,7 @@ mod spice_netlist;
 mod step_merge;
 mod step_read;
 pub use part_bodies::part_boxes;
+mod spice_raw;
 mod uv_print;
 mod vrml_read;
 mod wave_csv;
@@ -345,6 +346,10 @@ pub use solidcraft_format::{
     write_solidcraft_json,
 };
 pub use spice_netlist::{TranCard, spice_number, write_spice_netlist};
+pub use spice_raw::{
+    MAX_HEADER_LINES, MAX_POINTS, MAX_RAW_BYTES, MAX_VARIABLES, SpiceRawPlot, SpiceRawSample,
+    SpiceRawVariable, read_spice_raw,
+};
 pub use starter_models::{cache_subdir, materialize, resolve_path};
 pub use stencil::{
     AreaRatioWarning, StencilManifest, StencilOptions, area_ratio_warnings, paste_gerber_files,

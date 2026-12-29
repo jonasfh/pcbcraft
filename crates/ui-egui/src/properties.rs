@@ -187,7 +187,7 @@ impl App {
                                 }
                             })
                             .response
-                            .named("Part unit");
+                            .named(&t!("a11y.part_unit"));
                     });
                     if before != self.selected_unit {
                         self.load_properties();
