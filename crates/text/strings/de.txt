@@ -2417,7 +2417,6 @@ library.dock.led_tvs.pin_map = Pin {pin1} an Pad {pad1}, Pin {pin2} an Pad {pad2
 library.dock.led_tvs.makes = Erzeugt {name}, {value}
 library.dock.led_tvs.notice = Generisches erzeugtes Bauteil {name}; keine Herstellerartikelnummer.
 library.dock.network.preset.adjacent = Paare 1-2, 3-4, 5-6, 7-8
-library.dock.network.preset.opposite = Paare 1-8, 2-7, 3-6, 4-5
 library.dock.network.preset.common_first = Gemeinsam an Pin 1
 library.dock.network.preset.common_last = Gemeinsam an Pin 5
 library.dock.network.pad.name = {terminal} auf Pad {pad}

@@ -1995,7 +1995,6 @@
   "library.dock.led_tvs.makes": "Makes {name}, {value}",
   "library.dock.led_tvs.notice": "Generic generated part {name}; no manufacturer part number.",
   "library.dock.network.preset.adjacent": "1-2, 3-4, 5-6, 7-8 pairs",
-  "library.dock.network.preset.opposite": "1-8, 2-7, 3-6, 4-5 pairs",
   "library.dock.network.preset.common_first": "Common on pin 1",
   "library.dock.network.preset.common_last": "Common on pin 5",
   "library.dock.network.pad.name": "{terminal} on pad {pad}",

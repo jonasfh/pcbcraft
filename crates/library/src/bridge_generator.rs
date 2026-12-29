@@ -131,7 +131,7 @@ fn parameters_map(ratings: &BridgeRatings) -> BTreeMap<String, String> {
 }
 
 fn trim_num(v: f64) -> String {
-    let text = format!("{v:.6}");
+    let text = format!("{v}");
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 

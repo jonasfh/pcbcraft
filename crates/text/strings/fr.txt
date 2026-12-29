@@ -2346,7 +2346,6 @@ library.dock.led_tvs.pin_map = Broche {pin1} sur la pastille {pad1}, broche {pin
 library.dock.led_tvs.makes = Crée {name}, {value}
 library.dock.led_tvs.notice = Composant générique généré {name}; pas de référence fabricant.
 library.dock.network.preset.adjacent = Paires 1-2, 3-4, 5-6, 7-8
-library.dock.network.preset.opposite = Paires 1-8, 2-7, 3-6, 4-5
 library.dock.network.preset.common_first = Commun sur la broche 1
 library.dock.network.preset.common_last = Commun sur la broche 5
 library.dock.network.pad.name = {terminal} sur la pastille {pad}
