@@ -2224,7 +2224,7 @@ mod tests {
     }
 
     fn project_with_companion_model_path(path: &str) -> Result<Project, String> {
-        let mut def = FootprintDefinition {
+        let def = FootprintDefinition {
             name: "pkg".into(),
             pads: vec![pcbcraft_library::FootprintPad {
                 number: "1".into(),
