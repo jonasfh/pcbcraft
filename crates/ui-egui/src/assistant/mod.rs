@@ -92,6 +92,8 @@ pub(crate) struct State {
     pub(crate) knowledge_test: settings::SharedTest,
     /// Normalized URL of the in-flight or finished knowledge Test, until its result is applied once.
     pub(crate) knowledge_test_url: Option<String>,
+    /// API key sent with the in-flight knowledge Test, saved only if that Test succeeds.
+    pub(crate) knowledge_test_key: Option<String>,
     /// Typed key for the knowledge endpoint until it is saved in the keychain.
     pub(crate) knowledge_key: String,
     /// History length right after the last message's changes were merged into one undo step.
@@ -130,6 +132,7 @@ impl Default for State {
             row_test: None,
             knowledge_test: settings::SharedTest::default(),
             knowledge_test_url: None,
+            knowledge_test_key: None,
             knowledge_key: String::new(),
             undo_len: None,
             open_runs: std::collections::HashSet::new(),

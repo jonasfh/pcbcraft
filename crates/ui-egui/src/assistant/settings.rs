@@ -601,8 +601,11 @@ pub(crate) fn knowledge_card(app: &mut App, ui: &mut egui::Ui) {
         },
     );
     if let (Some(http), Some(url)) = (app.assistant.host.http.clone(), run_test) {
+        let slot = SharedTest::default();
+        app.assistant.knowledge_test = slot.clone();
         app.assistant.knowledge_test_url = Some(url.clone());
-        start_retrieval_test(http, url, test_key, app.assistant.knowledge_test.clone());
+        app.assistant.knowledge_test_key = test_key.clone();
+        start_retrieval_test(http, url, test_key, slot);
     }
     apply_retrieval_test(app);
     if remove {
@@ -655,7 +658,8 @@ fn knowledge_url_edited(app: &mut App, url: &str) {
         app.assistant.knowledge_key.clear();
     }
     app.assistant.knowledge_test_url = None;
-    *lock(&app.assistant.knowledge_test) = TestState::Idle;
+    app.assistant.knowledge_test_key = None;
+    app.assistant.knowledge_test = SharedTest::default();
     app.assistant_reconnect();
 }
 
@@ -682,8 +686,12 @@ fn apply_retrieval_test(app: &mut App) {
         return;
     }
     let keys_store = app.assistant.host.keys.clone();
-    let pending_key = (!app.assistant.knowledge_key.is_empty() && key_safe_for(&url))
-        .then(|| std::mem::take(&mut app.assistant.knowledge_key));
+    let pending_key = if key_safe_for(&url) {
+        app.assistant.knowledge_test_key.take()
+    } else {
+        app.assistant.knowledge_test_key = None;
+        None
+    };
     let cfg = retrieval_cfg_mut(app);
     let same_offer = cfg.tool_name == *tool_name && cfg.base_url == url;
     if same_offer && pending_key.is_none() {
@@ -701,6 +709,7 @@ fn apply_retrieval_test(app: &mut App) {
         cfg.tool_name.clone_from(tool_name);
     }
     app.assistant.knowledge_test_url = None;
+    app.assistant.knowledge_test_key = None;
     app.assistant_reconnect();
 }
 
@@ -744,7 +753,8 @@ pub(crate) fn remove_knowledge(app: &mut App) {
     app.preferences.assistant_retrieval = None;
     app.assistant.knowledge_key.clear();
     app.assistant.knowledge_test_url = None;
-    *lock(&app.assistant.knowledge_test) = TestState::Idle;
+    app.assistant.knowledge_test_key = None;
+    app.assistant.knowledge_test = SharedTest::default();
     app.assistant_reconnect();
 }
 
@@ -1352,6 +1362,7 @@ mod knowledge_tests {
         });
         app.assistant.knowledge_key = "new".into();
         app.assistant.knowledge_test_url = Some(TEST_URL.into());
+        app.assistant.knowledge_test_key = Some("new".into());
         *lock(&app.assistant.knowledge_test) = done_tool();
         apply_retrieval_test(&mut app);
         let got = keys
@@ -1387,6 +1398,63 @@ mod knowledge_tests {
         apply_retrieval_test(&mut app);
         if app.assistant.knowledge_test_url.is_some() {
             return Err("apply must clear the pending test url".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_slow_older_test_cannot_mark_a_newer_url_as_tested() -> Result<(), String> {
+        let keys = Arc::new(MemKeys::default());
+        let mut app = test_app(keys);
+        app.preferences.assistant_retrieval = Some(RetrievalConfig {
+            base_url: OTHER_URL.into(),
+            has_key: false,
+            tool_name: String::new(),
+        });
+        let abandoned = SharedTest::default();
+        *lock(&abandoned) = TestState::Running;
+        app.assistant.knowledge_test = abandoned.clone();
+        app.assistant.knowledge_test_url = Some(TEST_URL.into());
+        let current = SharedTest::default();
+        *lock(&current) = TestState::Running;
+        app.assistant.knowledge_test = current;
+        app.assistant.knowledge_test_url = Some(OTHER_URL.into());
+        *lock(&abandoned) = done_tool();
+        apply_retrieval_test(&mut app);
+        let cfg = app
+            .preferences
+            .assistant_retrieval
+            .as_ref()
+            .ok_or("retrieval config missing")?;
+        if !cfg.tool_name.is_empty() {
+            return Err("an abandoned test must not offer the tool".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn apply_saves_the_key_that_was_tested_not_the_current_field() -> Result<(), String> {
+        let keys = Arc::new(MemKeys::default());
+        let mut app = test_app(keys.clone());
+        app.preferences.assistant_retrieval = Some(RetrievalConfig {
+            base_url: TEST_URL.into(),
+            has_key: false,
+            tool_name: String::new(),
+        });
+        app.assistant.knowledge_test_url = Some(TEST_URL.into());
+        app.assistant.knowledge_test_key = Some("tested-key".into());
+        app.assistant.knowledge_key = "typed-while-waiting".into();
+        *lock(&app.assistant.knowledge_test) = done_tool();
+        apply_retrieval_test(&mut app);
+        let got = keys
+            .get(RETRIEVAL_KEY_ID)?
+            .map(|k| k.expose().to_string())
+            .ok_or("tested key missing from keychain")?;
+        if got != "tested-key" {
+            return Err("apply must save the key that was sent on Test".into());
+        }
+        if app.assistant.knowledge_key != "typed-while-waiting" {
+            return Err("apply must not take the key from the typed field".into());
         }
         Ok(())
     }
