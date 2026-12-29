@@ -9204,14 +9204,14 @@ impl App {
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);
         if self.home_open {
-            self.start_home(ui);
             self.footer(ui);
+            self.start_home(ui);
         } else {
             self.workbench_tabs(ui);
             self.toolbar_panel(ui);
-            self.footer(ui);
             self.browser(ui);
             self.inspector(ui);
+            self.footer(ui);
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE.fill(self.surface()))
                 .show(ui, |ui| {
