@@ -1016,7 +1016,7 @@ pub fn generate(
                 Some(("command", v)) => commands.push(v.to_string()),
                 Some(("mcp", v)) => mcp.push(v.to_string()),
                 Some(("test", v)) => wanted.push(v.to_string()),
-                Some(("issue", v)) if ids.is_empty() => ids.extend(all_refs(v)),
+                Some(("issue", v)) if entry.issues.is_empty() => ids.extend(all_refs(v)),
                 _ => {}
             }
         }
@@ -1626,7 +1626,7 @@ fn check_joins(root: &Path, doc: &Value) -> Result<(), String> {
 /// # Rules
 /// - Only explicit `issues:` numbers are checked for presence in the snapshot.
 /// - `claim: available` needs delivery state built or released.
-/// - `maturity: beta` needs every linked issue `owner_tested`.
+/// - `maturity: beta` needs every linked issue built or released with `owner_tested`.
 /// - `maturity: stable` needs feature state `released`.
 /// - A built issue that no feature lists prints one warning line and does not fail.
 pub fn check_feature_rules(features_yaml: &str, doc: &Value) -> Result<Vec<String>, String> {
@@ -1673,7 +1673,10 @@ pub fn check_feature_rules(features_yaml: &str, doc: &Value) -> Result<Vec<Strin
                 let Some(row) = issue_row(*number) else {
                     continue;
                 };
-                if row["owner_tested"].as_bool() != Some(true) {
+                let state = row["state"].as_str().unwrap_or("");
+                let owner_ok = row["owner_tested"].as_bool() == Some(true)
+                    && state_rank(state) >= state_rank("built");
+                if !owner_ok {
                     errors.push(format!(
                         "feature `{id}` is beta but issue #{number} is not owner-tested"
                     ));
