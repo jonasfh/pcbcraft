@@ -132,6 +132,7 @@ pub fn generate_test_point(
         body_width: size_mm,
         row_spacing: 0.0,
         lead_width: 0.0,
+        pad_length: 0.0,
         lead_diameter: if style == TestPointStyle::RoundThru {
             size_mm
         } else {
