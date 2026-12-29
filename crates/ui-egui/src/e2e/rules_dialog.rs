@@ -122,8 +122,11 @@ fn a_newcomer_turns_a_signal_integrity_check_down_to_a_warning() -> Result<(), S
     ctx.enable_accesskit();
     open_from_menu(&ctx, &mut app)?;
     tap_id(&ctx, &mut app, "tab:Rules")?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
     assert!(
-        waits_for_text(&ctx, &mut app, "Signal integrity")?,
+        paints_text(&ctx, &mut app, "SIGNAL INTEGRITY")?,
         "the Rules tab groups signal integrity checks"
     );
     for row in [
