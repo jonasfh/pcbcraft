@@ -448,10 +448,11 @@ mod tests {
                 } else {
                     at + needle.len() - 1
                 };
-                if open_paren < code.len() && code.as_bytes()[open_paren] == b'(' {
-                    if scan_builder_chain(&code, at, open_paren) {
-                        count += 1;
-                    }
+                if open_paren < code.len()
+                    && code.as_bytes()[open_paren] == b'('
+                    && scan_builder_chain(&code, at, open_paren)
+                {
+                    count += 1;
                 }
                 i = at + 1;
             }
