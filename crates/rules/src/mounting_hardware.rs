@@ -15,7 +15,7 @@
 //! `crates/doc/src/lib.rs`, `crates/geom/src/lib.rs`.
 use super::{Copper, Finding, FindingMarkers, copper, courtyard, point_to_copper};
 use pcbcraft_doc::{Hole, Id, Project};
-use pcbcraft_geom::{Point, point_segment};
+use pcbcraft_geom::point_segment;
 
 const SLACK_MM: f64 = 1e-6;
 
