@@ -270,8 +270,7 @@ fn a_newcomer_opens_a_part_datasheet_from_properties() -> Result<(), String> {
 #[test]
 fn a_newcomer_opens_a_part_and_reads_its_datasheet() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let part_id = super::part_record::seed_soic8_part_record(&shared, "TEST-SOIC8", false)?;
-    let mut app = App::create(shared, Preferences::default(), None, None);
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     let path = crate::datasheet_reader::fixture_pdf_path();
     app.datasheet.test_loader = Some(std::sync::Arc::new(move |source| {
         if source.contains("example.com") {
@@ -282,6 +281,9 @@ fn a_newcomer_opens_a_part_and_reads_its_datasheet() -> Result<(), String> {
     }));
     app.refresh();
     app.tool_call("sample_design", json!({}));
+    // Opening the practice design replaces the library, so the record goes in after it.
+    let part_id = super::part_record::seed_soic8_part_record(&shared, "TEST-SOIC8", false)?;
+    app.refresh();
     let resistor = app
         .project
         .components
@@ -300,11 +302,11 @@ fn a_newcomer_opens_a_part_and_reads_its_datasheet() -> Result<(), String> {
     let ctx = egui::Context::default();
     settled(&ctx, &mut app);
     assert!(
-        paints_text(&ctx, &mut app, "TestMfg")?,
+        scrolled_to(&ctx, &mut app, "TestMfg")?,
         "Manufacturer from the part record should show in Properties"
     );
     assert!(
-        paints_text(&ctx, &mut app, "TEST-SOIC8")?,
+        scrolled_to(&ctx, &mut app, "TEST-SOIC8")?,
         "Part number from the part record should show in Properties"
     );
     scrolled_to(&ctx, &mut app, "View datasheet")?;
