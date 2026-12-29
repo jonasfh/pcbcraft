@@ -411,3 +411,42 @@ fn the_question_holds_the_right_pages_and_closes_their_tags() -> Outcome {
     assert_eq!(pick_pages(Topic::Pins, &draft, &[]), [0u32; 0]);
     Ok(())
 }
+
+#[test]
+fn the_3d_body_has_the_datasheet_sizes() -> Outcome {
+    let body = |json: &str| -> Result<serde_json::Value, String> {
+        let draft = read(json)?;
+        let made =
+            accept(&draft, &facts(&draft), &all_ticked(&draft)).map_err(|e| e.to_string())?;
+        serde_json::from_str(&made.body).map_err(|e| e.to_string())
+    };
+    let near = |v: &serde_json::Value, want: &[f64]| {
+        let got: Vec<f64> = v
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_f64)
+            .collect();
+        got.len() == want.len() && got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.06)
+    };
+    let amp = body(INA180)?;
+    assert_eq!(amp["family"], "sot");
+    assert!(near(&amp["size_mm"], &[1.6, 2.9]), "{amp}");
+    assert_eq!(amp["height_mm"], 1.45);
+    let radio = body(WROOM)?;
+    assert_eq!(radio["family"], "module");
+    assert!(near(&radio["size_mm"], &[18.0, 25.5]), "{radio}");
+    // The can leaves the antenna end bare: its top edge is past the 6.19 mm antenna area.
+    let can: Vec<f64> = radio["can_mm"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_f64)
+        .collect();
+    let [_, y, _, height] = can.as_slice() else {
+        return Err(format!("no can in {radio}"));
+    };
+    assert!(y - height / 2.0 + 25.5 / 2.0 >= 6.18, "{radio}");
+    assert!(y + height / 2.0 < 25.5 / 2.0, "{radio}");
+    Ok(())
+}

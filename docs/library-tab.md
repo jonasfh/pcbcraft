@@ -263,6 +263,10 @@ desktop app and in the browser.
 - An answer that was cut off or is not a filled-in form is not used, and the values stay as they were.
 - A connected coding agent cannot be used for this yet; it needs a model connection.
 
+The part also gets a 3D body with the datasheet's body size and largest height, and a lead at every pad. The
+3D view and the exports that draw part bodies use it. A module is drawn as a small circuit board with a metal
+can beside its pads; the outline of that can is worked out from the pads, not read from the datasheet.
+
 Packages covered: SOT with 3 to 8 leads, leads on two or four sides, no-lead packages, two-row through hole
 and modules with edge pads. Ball grids, power tabs and connectors are not covered.
 
