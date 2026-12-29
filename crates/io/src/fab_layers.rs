@@ -116,7 +116,8 @@ pub fn odb_features_key(p: &Project, layer: Layer) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pcbcraft_doc::{Pad, Point};
+    use pcbcraft_doc::Pad;
+    use pcbcraft_geom::Point;
     use pcbcraft_library::FootprintPad;
 
     fn smd_pad_authored_on_top() -> Pad {
