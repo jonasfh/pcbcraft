@@ -80,6 +80,18 @@ pub fn missing_installs(
         .collect()
 }
 
+/// Next stable id for a custom agent row (`agent-1`, `agent-2`, …).
+pub fn next_custom_id(custom: &[CustomAgent]) -> String {
+    let next = custom
+        .iter()
+        .filter_map(|a| a.id.strip_prefix("agent-"))
+        .filter_map(|s| s.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0)
+        .saturating_add(1);
+    format!("agent-{next}")
+}
+
 /// The agent the user picked, or the default from preferences.
 pub fn current<'a>(
     detection: Option<&'a AcpDetection>,
@@ -114,6 +126,16 @@ mod tests {
             missing: Vec::new(),
             took_ms: 1,
         }
+    }
+
+    #[test]
+    fn next_custom_id_reuses_no_slot_after_removal() {
+        let custom = vec![CustomAgent {
+            id: "agent-2".into(),
+            name: "B".into(),
+            command: "b".into(),
+        }];
+        assert_eq!(next_custom_id(&custom), "agent-3");
     }
 
     #[test]

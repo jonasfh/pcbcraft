@@ -266,6 +266,9 @@ impl App {
         {
             self.assistant.agent_detection = Some(found);
             self.assistant.detecting = None;
+            if self.assistant_uses_agent() && self.assistant.backend.is_none() {
+                self.assistant.tried = false;
+            }
         }
     }
 
@@ -297,12 +300,19 @@ impl App {
 
     pub(crate) fn assistant_has_target(&self) -> bool {
         if self.assistant_uses_agent() {
-            agents::current(
-                self.assistant.agent_detection.as_ref(),
-                &self.assistant.agent_prefs,
-                self.assistant.agent_pick.as_deref(),
-            )
-            .is_some()
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                agents::current(
+                    self.assistant.agent_detection.as_ref(),
+                    &self.assistant.agent_prefs,
+                    self.assistant.agent_pick.as_deref(),
+                )
+                .is_some()
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                false
+            }
         } else {
             !self.preferences.assistant_connections.is_empty()
         }
@@ -319,13 +329,22 @@ impl App {
     /// Start the default connection's backend, once per change of settings. Nothing starts
     /// without a saved connection and a way to send requests.
     fn assistant_autoconnect(&mut self) {
-        if self.assistant.backend.is_some() || self.assistant.tried {
+        if self.assistant.backend.is_some() {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
         if self.assistant_uses_agent() {
+            if self.assistant.detecting.is_some() {
+                return;
+            }
+            if self.assistant.tried {
+                return;
+            }
             self.assistant.tried = true;
             self.assistant_try_acp();
+            return;
+        }
+        if self.assistant.tried {
             return;
         }
         if self.assistant.host.http.is_none() && self.assistant.host.transport.is_none() {

@@ -161,6 +161,7 @@ pub(crate) fn agents_card(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
             if let Some(id) = pick {
+                app.assistant.agent_pick = None;
                 app.assistant.agent_prefs.backend = AssistantBackend::Agent { id };
                 app.assistant_save_agent_prefs();
                 app.assistant_reconnect();
@@ -267,7 +268,7 @@ fn agent_add_dialog(app: &mut App, ctx: &egui::Context) {
             app.assistant.agent_dialog = Some(dialog);
             return;
         }
-        let id = format!("agent-{}", app.assistant.agent_prefs.custom.len() + 1);
+        let id = agents::next_custom_id(&app.assistant.agent_prefs.custom);
         let name = if dialog.name.trim().is_empty() {
             command.to_string()
         } else {
@@ -278,6 +279,7 @@ fn agent_add_dialog(app: &mut App, ctx: &egui::Context) {
             name,
             command: command.to_string(),
         });
+        app.assistant.agent_pick = None;
         app.assistant.agent_prefs.backend = AssistantBackend::Agent { id };
         app.assistant_save_agent_prefs();
         app.assistant_reconnect();
