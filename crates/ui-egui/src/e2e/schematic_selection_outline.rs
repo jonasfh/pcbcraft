@@ -23,8 +23,8 @@ fn showcase() -> Result<(egui::Context, App), String> {
     Ok((ctx, app))
 }
 
-/// One part per kind (a handful at most): the one standing farthest from every
-/// other part, so a click on it cannot land on a neighbour. Connectors come first.
+/// One part per showcase kind: the one standing farthest from every other part,
+/// so a click on it cannot land on a neighbour. Connectors come first.
 fn one_of_each_kind(app: &App) -> Vec<(String, Id, Point)> {
     let mut kinds: Vec<String> = app
         .project
@@ -37,7 +37,6 @@ fn one_of_each_kind(app: &App) -> Vec<(String, Id, Point)> {
     kinds.sort_by_key(|k| k != "connector");
     kinds
         .into_iter()
-        .take(5)
         .filter_map(|kind| {
             // Main places each page's parts at their own spot on the one sheet, so the
             // spot to click is where the sheet view puts the part, not the part's own position.
@@ -65,10 +64,14 @@ fn one_of_each_kind(app: &App) -> Vec<(String, Id, Point)> {
 }
 
 #[test]
-fn a_newcomer_sees_the_outline_wrap_each_part_and_show_corner_handles() -> Result<(), String> {
+fn a_newcomer_selects_schematic_parts_and_outlines_cover_them() -> Result<(), String> {
     let (ctx, mut app) = showcase()?;
     let parts = one_of_each_kind(&app);
-    assert!(parts.len() >= 2, "the showcase has several kinds of part");
+    assert!(
+        parts.len() >= 12,
+        "the showcase exposes one part per kind, got {}",
+        parts.len()
+    );
     for (kind, id, at) in parts {
         app.schematic.zoom = 8.0;
         app.schematic.center = at;
@@ -113,6 +116,47 @@ fn a_newcomer_sees_the_outline_wrap_each_part_and_show_corner_handles() -> Resul
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_moves_and_rotates_schematic_parts() -> Result<(), String> {
+    let (ctx, mut app) = showcase()?;
+    let (_, id, at) = one_of_each_kind(&app)
+        .into_iter()
+        .next()
+        .ok_or("the showcase has schematic parts")?;
+    let before = app
+        .project
+        .component(id)
+        .map(|c| c.rotation)
+        .ok_or("the part still exists")?;
+    app.schematic.zoom = 8.0;
+    app.schematic.center = at;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let screen = app.schematic.screen(at, app.canvas_rect);
+    tap_at(&ctx, &mut app, screen)?;
+    assert_eq!(app.selected, Some(id), "a click on the part selects it");
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    authoring::tests::tap_icon(&ctx, &mut app, "handle-move")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        matches!(app.tool, Tool::Move),
+        "the move handle arms the Move tool"
+    );
+    authoring::tests::tap_icon(&ctx, &mut app, "handle-rotate")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let after = app
+        .project
+        .component(id)
+        .map(|c| c.rotation)
+        .ok_or("the part still exists")?;
+    assert!(
+        (after - before).abs() > 1e-6,
+        "the rotate handle turned the part: {before} -> {after}"
+    );
     Ok(())
 }
 
