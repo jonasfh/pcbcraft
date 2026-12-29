@@ -1076,19 +1076,40 @@ mod mark_tests {
     use pcbcraft_doc::Project;
     use pcbcraft_io::{MeshLayers, board_mesh};
     #[cfg(not(target_arch = "wasm32"))]
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
 
-    /// Returns once a second caller has arrived; notes it if none does in time.
+    /// Per-render note of which rayon workers ran a band or row.
     #[cfg(not(target_arch = "wasm32"))]
-    fn meet(arrived: &AtomicUsize, alone: &AtomicBool) {
-        arrived.fetch_add(1, Ordering::SeqCst);
-        let start = pcbcraft_clock::instant_now();
-        while arrived.load(Ordering::SeqCst) < 2 {
-            if start.elapsed().as_secs() >= 20 {
-                alone.store(true, Ordering::SeqCst);
-                return;
+    struct ParallelWitness {
+        wrong_pool: AtomicBool,
+        worker_bits: AtomicUsize,
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    impl ParallelWitness {
+        fn new() -> Self {
+            Self {
+                wrong_pool: AtomicBool::new(false),
+                worker_bits: AtomicUsize::new(0),
             }
-            std::thread::yield_now();
+        }
+
+        fn record(&self, cap: usize) {
+            if rayon::current_num_threads() != cap {
+                self.wrong_pool.store(true, Ordering::Relaxed);
+            }
+            if let Some(i) = rayon::current_thread_index() {
+                if i < usize::BITS as usize {
+                    self.worker_bits.fetch_or(1usize << i, Ordering::Relaxed);
+                }
+            }
+        }
+
+        fn workers(&self) -> u32 {
+            self.worker_bits.load(Ordering::Relaxed).count_ones()
         }
     }
 
@@ -1103,16 +1124,23 @@ mod mark_tests {
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
     fn depth_bands_and_shade_rows_run_at_the_same_time() -> Result<(), String> {
-        let (arrived, alone) = (AtomicUsize::new(0), AtomicBool::new(false));
+        let cap = 4;
+        let depth_wit = Arc::new(ParallelWitness::new());
         let (mut depth, mut ids, mut flags) = (vec![0.0f32; 64], vec![0u32; 64], vec![0u8; 64]);
-        pool(4)?.install(|| {
-            draw_depth_parallel(&[], 8, 4, &mut depth, &mut ids, &mut flags, &|| {
-                meet(&arrived, &alone)
-            });
+        let on_band = {
+            let depth_wit = Arc::clone(&depth_wit);
+            move || depth_wit.record(cap)
+        };
+        pool(cap)?.install(|| {
+            draw_depth_parallel(&[], 8, cap, &mut depth, &mut ids, &mut flags, &on_band);
         });
-        assert!(!alone.load(Ordering::SeqCst), "depth bands ran one by one");
+        assert!(
+            !depth_wit.wrong_pool.load(Ordering::Relaxed),
+            "depth bands did not run on the capped pool"
+        );
+        assert!(depth_wit.workers() >= 2, "depth bands used only one worker");
 
-        arrived.store(0, Ordering::SeqCst);
+        let shade_wit = Arc::new(ParallelWitness::new());
         let shadow = vec![0u8; 64];
         let rig_at = [0.0f32, 0.0, 1.0];
         let rig = Rig {
@@ -1140,8 +1168,16 @@ mod mark_tests {
             lit: &[],
         };
         let mut out = vec![egui::Color32::BLACK; 64];
-        pool(4)?.install(|| shade.parallel(&mut out, &|| meet(&arrived, &alone)));
-        assert!(!alone.load(Ordering::SeqCst), "shade rows ran one by one");
+        let on_row = {
+            let shade_wit = Arc::clone(&shade_wit);
+            move || shade_wit.record(cap)
+        };
+        pool(cap)?.install(|| shade.parallel(&mut out, &on_row));
+        assert!(
+            !shade_wit.wrong_pool.load(Ordering::Relaxed),
+            "shade rows did not run on the capped pool"
+        );
+        assert!(shade_wit.workers() >= 2, "shade rows used only one worker");
         Ok(())
     }
 
