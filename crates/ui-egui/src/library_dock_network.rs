@@ -303,6 +303,7 @@ impl App {
             self.dock.network.resistor.open = false;
         } else {
             self.dock.inductor.close();
+            self.dock.polar_cap.close();
             self.dock.led_tvs.close();
             self.dock.passive.close();
             self.dock.series.close();
@@ -316,6 +317,7 @@ impl App {
             self.dock.network.bridge.open = false;
         } else {
             self.dock.inductor.close();
+            self.dock.polar_cap.close();
             self.dock.led_tvs.close();
             self.dock.passive.close();
             self.dock.series.close();
