@@ -81,7 +81,8 @@ pub fn parse_exchange(text: &str) -> Result<Exchange, String> {
     Ok(Exchange { entities })
 }
 
-/// Split the DATA section body into semicolon-terminated records.
+/// Split the DATA section body into semicolon-terminated records. Line breaks
+/// inside a record are layout only and are not kept in the output.
 fn split_data_records(data: &str) -> Result<Vec<String>, String> {
     let bytes = data.as_bytes();
     let mut records = Vec::new();
@@ -144,7 +145,7 @@ fn split_data_records(data: &str) -> Result<Vec<String>, String> {
             continue;
         }
         if byte == b';' {
-            records.push(data[start..index].to_string());
+            records.push(data_record_without_layout_breaks(&data[start..index]));
             index += 1;
             start = index;
             continue;
@@ -152,6 +153,16 @@ fn split_data_records(data: &str) -> Result<Vec<String>, String> {
         index += 1;
     }
     Ok(records)
+}
+
+fn data_record_without_layout_breaks(record: &str) -> String {
+    let mut out = String::with_capacity(record.len());
+    for ch in record.chars() {
+        if ch != '\n' && ch != '\r' {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 /// Leading whitespace and block comments before the `#id` of one DATA record.
