@@ -361,10 +361,14 @@ fn a_newcomer_group_move_slides_both_wired_parts_when_a_junction_in_the_selectio
         .find(|l| l.id == junction)
         .ok_or("junction")?
         .position;
+    let dx = to.x - elbow.x;
+    assert!(
+        dx > 1.0,
+        "the elbow should sit before the far pin so the junction slide lands on that vertex: elbow={elbow:?} to={to:?}"
+    );
     let Ok(session) = app.session.lock() else {
         return Err("the engine session should be available".into());
     };
-    let dx = 5.0;
     let move_a = pcbcraft_engine::Command {
         command: "component.move".into(),
         params: json!({"id": a, "position": {"x": pos_a.x + dx, "y": pos_a.y}}),
@@ -386,21 +390,22 @@ fn a_newcomer_group_move_slides_both_wired_parts_when_a_junction_in_the_selectio
             .is_ok()
             && session
                 .peek("component.move", move_b.params.clone())
-                .is_ok(),
-        "each part move should pass a lone peek"
+                .is_ok()
+            && session.peek("label.move", move_j.params.clone()).is_ok(),
+        "each move should pass a lone peek before the parts slide"
     );
     assert!(
         session
-            .preview(&[move_j.clone(), move_a.clone(), move_b.clone()])
+            .preview(&[move_a.clone(), move_b.clone(), move_j.clone()])
             .is_err(),
-        "the full batch should refuse before the parts have slid"
+        "the batch should refuse once the parts slide and the junction target is no longer on the wire"
     );
     assert!(
         session.preview(&[move_a, move_b]).is_ok(),
         "both parts should preflight together"
     );
     drop(session);
-    app.set_selection(vec![junction, a, b]);
+    app.set_selection(vec![a, b, junction]);
     let rev = app.revision;
     app.move_selection(dx, 0.0);
     assert_eq!(
