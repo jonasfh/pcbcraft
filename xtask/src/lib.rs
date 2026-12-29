@@ -1446,6 +1446,9 @@ fn extract_english_lines(english_json: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// Compare locale files and `t!("…")` uses in ui-egui against one English catalog
+/// snapshot. `english_json` must be the on-disk `strings/en.json`, not the compile-time
+/// embed, so a cached `pcbcraft-text` build cannot drift from the catalog files.
 fn check_strings_with(
     english_json: &str,
     strings_dir: &Path,
