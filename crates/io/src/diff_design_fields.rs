@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 macro_rules! design_diff_fields {
     (
         struct $struct:ident
-        touch $touch_fn:ident ($param:ident : &$struct:ident)
+        touch $touch_fn:ident ($param:ident)
         compared const $compared_const:ident
         excluded const $excluded_const:ident
         all const $all_const:ident
@@ -120,7 +120,7 @@ macro_rules! design_diff_fields {
 
 design_diff_fields! {
     struct Project
-    touch project_diff_touch_fields(project: &Project)
+    touch project_diff_touch_fields(project)
     compared const COMPARED_PROJECT_FIELDS
     excluded const PROJECT_DIFF_EXCLUDED_FIELDS
     all const ALL_PROJECT_FIELD_NAMES
@@ -194,7 +194,7 @@ design_diff_fields! {
 
 design_diff_fields! {
     struct Board
-    touch board_diff_touch_fields(board: &Board)
+    touch board_diff_touch_fields(board)
     compared const COMPARED_BOARD_FIELDS
     excluded const BOARD_DIFF_EXCLUDED_FIELDS
     all const ALL_BOARD_FIELD_NAMES
