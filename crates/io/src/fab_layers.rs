@@ -23,9 +23,10 @@ pub fn copper_gerber_file_function(p: &Project, layer: Layer) -> String {
     if layer.index() + 1 == count {
         return format!("Copper,L{position},Bot");
     }
+    let name = p.layer_name(layer);
     let role = p
         .copper_layer_records()
-        .nth(layer.index() as usize)
+        .find(|r| r.name == name)
         .and_then(|r| r.copper_role.as_deref())
         .unwrap_or("signal");
     let tag = match role {
@@ -97,9 +98,9 @@ pub fn odb_layer_suffix(p: &Project, layer: Layer) -> &'static str {
 
 /// Relative path under `features/` for one copper layer tree.
 pub fn odb_features_key(p: &Project, layer: Layer) -> String {
-    if layer.index() == 0 {
+    if p.copper_layer_count() <= 2 && layer.index() == 0 {
         "top".into()
-    } else if layer.index() + 1 == p.copper_layer_count() {
+    } else if p.copper_layer_count() <= 2 && layer.index() == 1 {
         "bottom".into()
     } else {
         p.layer_name(layer).replace('.', "_").to_ascii_lowercase()
