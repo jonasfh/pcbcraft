@@ -365,8 +365,8 @@ pub use spice_raw::{
 };
 pub use starter_models::{cache_subdir, materialize, resolve_path};
 pub use stencil::{
-    AreaRatioWarning, StencilManifest, StencilOptions, area_ratio_warnings, paste_gerber_files,
-    stencil_cut_files, stencil_cut_svg, stencil_files, stencil_manifest_text,
+    AreaRatioWarning, StencilCutFile, StencilManifest, StencilOptions, area_ratio_warnings,
+    paste_gerber_files, stencil_cut_files, stencil_cut_svg, stencil_files, stencil_manifest_text,
     stencil_options_from_settings, validate_stencil_options,
 };
 pub use stencil_laser::{LaserBoardCutOptions, laser_board_cut_dxf, laser_board_cut_svg};
@@ -5446,7 +5446,7 @@ pub fn parts_table_csv(
         out.push_str(&csv_cell(&footprint));
         for (key, _) in &columns {
             out.push(',');
-            out.push_str(&csv_cell(c.field(key).unwrap_or("")));
+            out.push_str(&csv_cell(&c.bom_value(key)));
         }
         out.push('\n');
     }
@@ -6857,6 +6857,32 @@ pub fn board_text(p: &Project, t: &pcbcraft_doc::BoardText) -> String {
         let token = format!("${{{}}}", field.key);
         if out.contains(&token) {
             out = out.replace(&token, &field.value);
+        }
+    }
+    for key in [
+        "Manufacturer",
+        "MPN",
+        "Description",
+        "Datasheet",
+        "Lifecycle",
+        "Suppliers",
+        "Moisture level",
+        "RoHS",
+        "REACH",
+        "Halogen free",
+        "Packaging",
+        "Stock",
+    ] {
+        let token = format!("${{{key}}}");
+        if out.contains(&token) {
+            out = out.replace(&token, &c.bom_value(key));
+        }
+    }
+    for sp in &c.sourcing.suppliers {
+        let key = format!("Supplier:{}", sp.supplier);
+        let token = format!("${{{key}}}");
+        if out.contains(&token) {
+            out = out.replace(&token, sp.part_number.as_str());
         }
     }
     out
@@ -10261,6 +10287,31 @@ mod tests {
             board_text(&p, &bound),
             "R5 10k R_0805 Acme",
             "tokens expand from the bound component"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn board_text_resolves_typed_sourcing_tokens_without_properties() -> Result<(), String> {
+        let mut p = Project::default();
+        let mut c = pcbcraft_doc::component_template("resistor", 2, "R5".into(), Point::default())
+            .ok_or("template missing")?;
+        c.sourcing.manufacturer = "Yageo".into();
+        c.sourcing.mpn = "RC0603".into();
+        p.components.push(c);
+        let bound = pcbcraft_doc::BoardText {
+            id: 2,
+            text: "${Manufacturer} ${MPN}".into(),
+            position: Point::default(),
+            rotation: 0.0,
+            size: 1.0,
+            layer: pcbcraft_doc::Layer::Front,
+            component: Some(2),
+        };
+        assert_eq!(
+            board_text(&p, &bound),
+            "Yageo RC0603",
+            "export previews must expand typed sourcing tokens"
         );
         Ok(())
     }
