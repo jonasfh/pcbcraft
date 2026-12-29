@@ -2242,18 +2242,16 @@ mod tests {
             covering_bottom: None,
             backdrill: None,
         });
-        for net in [(1, "A")] {
-            old.nets.push(Net {
-                id: net.0,
-                name: net.1.into(),
-                ..Default::default()
-            });
-            new.nets.push(Net {
-                id: net.0,
-                name: net.1.into(),
-                ..Default::default()
-            });
-        }
+        old.nets.push(Net {
+            id: 1,
+            name: "A".into(),
+            ..Default::default()
+        });
+        new.nets.push(Net {
+            id: 1,
+            name: "A".into(),
+            ..Default::default()
+        });
         let diff = project_diff(&old, &new);
         assert!(
             diff.changes
