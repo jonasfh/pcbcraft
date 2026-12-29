@@ -30,8 +30,8 @@ fn a_newcomer_places_rp2040_from_its_cited_card_on_the_schematic() -> Result<(),
     tap_id(&ctx, &mut app, "button:RP2040, Raspberry Pi")?;
     settle(&ctx, &mut app);
     assert!(
-        paints_text(&ctx, &mut app, "Makes RP2040")?,
-        "the cited card opens its package choice"
+        paints_text(&ctx, &mut app, "RP2040 as QFN-56 7x7mm")?,
+        "the built-in part card opens its package choice"
     );
     let before = app.project.components.len();
     tap_id(&ctx, &mut app, "button:Place on schematic")?;

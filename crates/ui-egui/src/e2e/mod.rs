@@ -34,8 +34,10 @@ mod copper_layers;
 mod cutout_holes;
 mod cutout_shapes;
 mod datasheet;
+mod datasheet_browser;
 #[cfg(not(target_arch = "wasm32"))]
 mod digikey;
+mod drag_items;
 mod drill_table;
 mod editing;
 mod export;
@@ -84,6 +86,7 @@ mod pairs;
 mod part_listing;
 mod parts_table;
 mod passive_cards;
+mod pick_covered;
 mod pin_map;
 mod plugins_panel;
 mod pnp_machine;

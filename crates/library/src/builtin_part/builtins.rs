@@ -16,18 +16,52 @@ macro_rules! part {
 /// One embedded part file.
 #[derive(Clone, Copy)]
 pub struct BuiltinPart {
-    /// Stable id within the file or catalog.
+    /// Stable part id used in the catalog and `load_builtin`.
     pub id: &'static str,
-    /// The embedded part file text.
+    /// Embedded TOML for the part family.
     pub toml: &'static str,
 }
 
-/// Embedded part files in catalog order.
-pub const BUILT_INS: &[BuiltinPart] = &[part!("rp2040", "rp2040.toml")];
+/// Embedded cited part tables loaded at compile time.
+pub const BUILT_INS: &[BuiltinPart] = &[
+    part!("rp2040", "rp2040.toml"),
+    part!("pic12f675", "pic12f675.toml"),
+    part!("pic16f628a", "pic16f628a.toml"),
+    part!("pic18f2550", "pic18f2550.toml"),
+    part!("lm7805", "lm7805.toml"),
+    part!("lm1117-33", "lm1117-33.toml"),
+    part!("lm317", "lm317.toml"),
+    part!("ap2112k-33", "ap2112k-33.toml"),
+    part!("lm741", "lm741.toml"),
+    part!("tl071", "tl071.toml"),
+    part!("lm358", "lm358.toml"),
+    part!("tl072", "tl072.toml"),
+    part!("lm324", "lm324.toml"),
+    part!("tl074", "tl074.toml"),
+    part!("lm393", "lm393.toml"),
+    part!("lm311", "lm311.toml"),
+];
 
 /// Ids of embedded cited parts, in catalog order.
 pub fn builtin_ids() -> &'static [&'static str] {
-    &["rp2040"]
+    &[
+        "rp2040",
+        "pic12f675",
+        "pic16f628a",
+        "pic18f2550",
+        "lm7805",
+        "lm1117-33",
+        "lm317",
+        "ap2112k-33",
+        "lm741",
+        "tl071",
+        "lm358",
+        "tl072",
+        "lm324",
+        "tl074",
+        "lm393",
+        "lm311",
+    ]
 }
 
 /// Load and validate one embedded part file.

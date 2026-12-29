@@ -14,16 +14,16 @@ use serde::Deserialize;
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PartFile {
-    /// File format version, 1.
+    /// File format version; must be 1.
     pub schema: u32,
-    /// Where the tables came from.
+    /// Datasheet citation required on every cited part.
     pub datasheet: DatasheetProvenance,
-    /// Identity of the part.
+    /// Identity and catalog fields for the family.
     pub part: PartMeta,
-    /// Cited electrical limits.
+    /// Optional electrical limits when cited in the datasheet.
     #[serde(default)]
     pub limits: PartLimitsToml,
-    /// One entry per package variant.
+    /// Package variants, each with its own pin list.
     pub package: Vec<PackageVariant>,
 }
 
@@ -31,11 +31,11 @@ pub struct PartFile {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DatasheetProvenance {
-    /// Maker datasheet address.
+    /// Public datasheet URL for the part family.
     pub url: String,
-    /// Document number and revision on the cover.
+    /// Datasheet revision or document id string.
     pub revision: String,
-    /// ISO date the tables were read.
+    /// ISO date when the file was retrieved for citation.
     pub retrieved: String,
 }
 
@@ -43,16 +43,16 @@ pub struct DatasheetProvenance {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PartMeta {
-    /// Stable id within the file or catalog.
+    /// Stable id shared with the catalog and filenames.
     pub id: String,
-    /// Maker of the part.
+    /// Manufacturer name shown in the library.
     pub manufacturer: String,
-    /// Maker part number.
+    /// Manufacturer part number for the family.
     pub mpn: String,
-    /// One line about the part.
+    /// Short description for search.
     #[serde(default)]
     pub description: String,
-    /// Extra search words.
+    /// Extra search keywords from the cited file.
     #[serde(default)]
     pub keywords: String,
     /// Library dock kind filter (`ic_mcu`, `ic_regulator`, and similar).
@@ -68,16 +68,16 @@ fn default_dock_category() -> String {
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PartLimitsToml {
-    /// Lowest supply voltage, empty when not cited.
+    /// Minimum supply voltage when cited.
     #[serde(default)]
     pub vdd_min: String,
-    /// Highest supply voltage, empty when not cited.
+    /// Maximum supply voltage when cited.
     #[serde(default)]
     pub vdd_max: String,
-    /// Lowest high input voltage, empty when not cited.
+    /// Minimum input high level when cited.
     #[serde(default)]
     pub vih_min: String,
-    /// Highest low input voltage, empty when not cited.
+    /// Maximum input low level when cited.
     #[serde(default)]
     pub vil_max: String,
 }
@@ -86,15 +86,15 @@ pub struct PartLimitsToml {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackageVariant {
-    /// Stable id within the file or catalog.
+    /// Stable id for this variant within the part file.
     pub id: String,
-    /// Package name shown to the person.
+    /// Label shown when picking a package.
     pub label: String,
-    /// Number of pins, a tab counted.
+    /// Number of pins on this package.
     pub pin_count: u32,
-    /// Body size along x, the direction a pin row runs.
+    /// Nominal body length for the land pattern calculator.
     pub body_length_mm: f64,
-    /// Body size along y.
+    /// Nominal body width for the land pattern calculator.
     pub body_width_mm: f64,
     /// Datasheet figure or table and page the pin list was read from.
     pub pinout: String,
@@ -102,25 +102,25 @@ pub struct PackageVariant {
     pub drawing: String,
     /// Pad arrangement and sizes.
     pub land: LandPattern,
-    /// Pins of this package only.
+    /// Pin names and kinds for this variant only.
     pub pin: Vec<PackagePin>,
 }
 
-/// Pad arrangement in footprint coordinates (y down, counterclockwise from pin 1 at top left).
+/// Pad arrangement, seen from the top of the made board.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LandStyle {
-    /// Through-hole, two rows along the left and right sides.
+    /// Through-hole, two rows, numbered counterclockwise from top left.
     Dip,
-    /// Surface mount, two rows along the left and right sides.
+    /// Surface mount, two rows, numbered counterclockwise from top left.
     Dual,
     /// Surface mount, four sides, pin 1 at the top of the left side.
     Quad,
     /// Through-hole, one row, numbered left to right.
     Single,
-    /// Three leads below and the tab (pad 4) above.
+    /// Three leads on the left and the tab (pad 4) on the right.
     Sot223,
-    /// Three leads below, two above; pin 4 sits above pin 3.
+    /// Three leads on the left, two on the right; pin 4 sits across from pin 3.
     Sot25,
 }
 
@@ -159,22 +159,22 @@ pub struct LandPattern {
     /// Tab pad size away from the body.
     #[serde(default)]
     pub tab_length_mm: f64,
-    /// Where the pad sizes come from.
-    pub basis: LandBasis,
     /// Central exposed pad width and height for quad packages; zero when none.
     #[serde(default)]
     pub thermal_size_mm: f64,
+    /// Where the pad sizes come from.
+    pub basis: LandBasis,
 }
 
 /// One pin on a package variant.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackagePin {
-    /// Pin and pad number.
+    /// Pad number matching the generated footprint.
     pub number: String,
-    /// Pin name as the datasheet prints it.
+    /// Pin name placed on the symbol.
     pub name: String,
-    /// Electrical type for rule checks.
+    /// Electrical kind used when filling symbol pin types.
     pub kind: PinKind,
 }
 
