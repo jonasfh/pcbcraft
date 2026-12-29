@@ -34,19 +34,37 @@ macro_rules! design_diff_fields {
 
     (@compared const $name:ident, $($field:ident : $kind:ident)*) => {
         pub(crate) const $name: &[&str] = &[
-            $( design_diff_fields! { @if_compared $field, $kind } )*
+            design_diff_fields! { @compared_elems $($field : $kind)* }
         ];
     };
-    (@if_compared $field:ident, compared) => { stringify!($field), };
-    (@if_compared $field:ident, $other:ident) => {};
+    (@compared_elems) => {};
+    (@compared_elems $field:ident : compared $(, $tail:tt)*) => {
+        stringify!($field),
+        design_diff_fields! { @compared_elems $($tail)* }
+    };
+    (@compared_elems $field:ident : excluded $(, $reason:literal)? $(, $tail:tt)*) => {
+        design_diff_fields! { @compared_elems $($tail)* }
+    };
+    (@compared_elems $field:ident : nested $(, $tail:tt)*) => {
+        design_diff_fields! { @compared_elems $($tail)* }
+    };
 
     (@excluded const $name:ident, $($field:ident : $kind:ident $(, $reason:literal)?)*) => {
         pub(crate) const $name: &[(&str, &str)] = &[
-            $( design_diff_fields! { @if_excluded $field, $kind $(, $reason)* } )*
+            design_diff_fields! { @excluded_elems $($field : $kind $(, $reason)*)* }
         ];
     };
-    (@if_excluded $field:ident, excluded, $reason:literal) => { (stringify!($field), $reason), };
-    (@if_excluded $field:ident, $other:ident $(, $reason:literal)?) => {};
+    (@excluded_elems) => {};
+    (@excluded_elems $field:ident : excluded, $reason:literal $(, $tail:tt)*) => {
+        (stringify!($field), $reason),
+        design_diff_fields! { @excluded_elems $($tail)* }
+    };
+    (@excluded_elems $field:ident : compared $(, $tail:tt)*) => {
+        design_diff_fields! { @excluded_elems $($tail)* }
+    };
+    (@excluded_elems $field:ident : nested $(, $tail:tt)*) => {
+        design_diff_fields! { @excluded_elems $($tail)* }
+    };
 
     (@all const $name:ident, $($field:ident)*) => {
         pub(crate) const $name: &[&str] = &[ $( stringify!($field) ),* ];
