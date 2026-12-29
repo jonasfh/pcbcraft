@@ -10,11 +10,13 @@ import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  MATURITY_LABELS,
   NO_RELEASE_NOTICE,
   OWNER_UNTESTED_MARK,
   STATE_LABELS,
 } from '../../data/status-definitions.ts';
 import {
+  badgeLabelsForFeature,
   isStale,
   loadStatusData,
   ownerUntestedMark,
@@ -25,6 +27,7 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const siteRoot = join(here, '..', '..', '..');
 const builtPage = join(siteRoot, 'dist', 'status', 'index.html');
+const builtFeatures = join(siteRoot, 'dist', 'features', 'index.html');
 const fixtureJson = join(here, 'timeline.fixture.json');
 
 function readBuilt(path: string) {
@@ -129,6 +132,29 @@ describe('timeline_table_matches_chart_points', () => {
       }
     } finally {
       rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('badge_matches_status_page', () => {
+  it('shows the same state and maturity as the status table', () => {
+    const statusHtml = readBuilt(builtPage);
+    const featuresHtml = readBuilt(builtFeatures);
+    const data = loadStatusData();
+    for (const feature of data.features) {
+      const { state, maturity } = badgeLabelsForFeature(feature);
+      const row = statusHtml.match(
+        new RegExp(`<tr\\b[^>]*data-feature-id="${feature.id}"[\\s\\S]*?</tr>`),
+      );
+      assert.ok(row, `status table is missing feature ${feature.id}`);
+      assert.ok(row[0].includes(state), `status row for ${feature.id} is missing ${state}`);
+      assert.ok(row[0].includes(maturity), `status row for ${feature.id} is missing ${maturity}`);
+      const badge = featuresHtml.match(
+        new RegExp(`data-feature-id="${feature.id}"[\\s\\S]*?</span>\\s*</span>`),
+      );
+      assert.ok(badge, `features page is missing StatusBadge for ${feature.id}`);
+      assert.ok(badge[0].includes(state), `badge for ${feature.id} is missing ${state}`);
+      assert.ok(badge[0].includes(maturity), `badge for ${feature.id} is missing ${maturity}`);
     }
   });
 });

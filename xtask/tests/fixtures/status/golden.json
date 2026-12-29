@@ -29,7 +29,12 @@
       "proof": "no-test",
       "state": "unlinked",
       "tests": [],
-      "title": "Keyboard map"
+      "title": "Keyboard map",
+      "maturity": "alpha",
+      "platforms": {
+        "desktop": "tier-1",
+        "browser": "tier-3"
+      }
     },
     {
       "area": "access",
@@ -48,7 +53,12 @@
       "proof": "no-test",
       "state": "in-progress",
       "tests": [],
-      "title": "Planned dialog"
+      "title": "Planned dialog",
+      "maturity": "alpha",
+      "platforms": {
+        "desktop": "tier-1",
+        "browser": "tier-3"
+      }
     },
     {
       "area": "layout",
@@ -104,7 +114,12 @@
           "name": "a_newcomer_reads_the_layer_record"
         }
       ],
-      "title": "Layer record"
+      "title": "Layer record",
+      "maturity": "alpha",
+      "platforms": {
+        "desktop": "tier-1",
+        "browser": "tier-2"
+      }
     },
     {
       "area": "layout",
@@ -189,7 +204,12 @@
           "name": "a_newcomer_pours_around_a_span"
         }
       ],
-      "title": "Span-aware pours"
+      "title": "Span-aware pours",
+      "maturity": "alpha",
+      "platforms": {
+        "desktop": "tier-1",
+        "browser": "tier-2"
+      }
     },
     {
       "area": "libraries",
@@ -269,7 +289,12 @@
       "proof": "no-test",
       "state": "built",
       "tests": [],
-      "title": "Online part sources"
+      "title": "Online part sources",
+      "maturity": "alpha",
+      "platforms": {
+        "desktop": "tier-1",
+        "browser": "tier-3"
+      }
     },
     {
       "area": "libraries",
@@ -307,7 +332,12 @@
       "proof": "no-test",
       "state": "built",
       "tests": [],
-      "title": "Part search without a test"
+      "title": "Part search without a test",
+      "maturity": "alpha",
+      "platforms": {
+        "desktop": "tier-1",
+        "browser": "tier-3"
+      }
     }
   ],
   "generated_at": "2026-10-29T23:00:00Z",

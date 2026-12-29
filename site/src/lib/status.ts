@@ -59,6 +59,8 @@ export interface StatusFeature {
   area: string;
   title: string;
   listed_status: string;
+  maturity: string;
+  platforms: Record<string, string>;
   state: string;
   issues: number[];
   proof: string;
