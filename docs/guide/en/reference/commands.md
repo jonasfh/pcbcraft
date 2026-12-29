@@ -10,10 +10,10 @@ The commands the engine accepts. The command line and the assistant server use t
 | Command | What it does | Parameters |
 | --- | --- | --- |
 | `align.distribute` | Align or evenly distribute components or board footprints along an axis, named by id or selected by reference/value/kind filter | `filter` (optional), `ids` (optional), `mode` |
-| `assumption.add` | Record an assumed value or choice on a component field or project-library part with source text and optional document page; replaces any record for the same object and field | `field`, `object`, `page` (optional), `source`, `value` |
+| `assumption.add` | Record an assumed value or choice on a component field or project-library part with source text and optional document page; replaces any record for the same object and field | `object`, `field`, `value`, `source`, `page` (optional) |
 | `assumption.list` | List assumption records with computed verified or unverified state from the live field values |  |
-| `assumption.remove` | Remove one assumption record; refused for the agent actor | `field`, `object` |
-| `assumption.verify` | Mark the current field value as verified by the app person with an optional note; refused for the agent actor | `field`, `note` (optional), `object` |
+| `assumption.remove` | Remove one assumption record; refused for the agent actor | `object`, `field` |
+| `assumption.verify` | Mark the current field value as verified by the app person with an optional note; refused for the agent actor | `object`, `field`, `note` (optional) |
 | `artifact.add` | Record a regenerable fabrication output with a known kind, relative path under the make folder, optional layer list and settings | `job` (optional), `kind`, `layers` (optional), `machine` (optional), `name`, `path`, `settings` (optional) |
 | `artifact.export` | Generate one recorded output and write it under a directory, recording revision and content hash in the same undo step | `directory`, `id` |
 | `artifact.generate` | Generate the bytes for one recorded output without changing the design or revision | `id` |
