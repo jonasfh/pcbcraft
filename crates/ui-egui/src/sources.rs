@@ -391,6 +391,7 @@ impl App {
                 .changed()
             {
                 self.preferences.fetch_open_library_3d = on;
+                self.dock.online_import_params.clear();
                 ui.close();
             }
         }

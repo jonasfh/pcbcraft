@@ -63,7 +63,9 @@ beside the old file when needed so folder-relative companion model paths still r
 With Open library switched on, type a chip number such as STM32F103R8 in the part search and
 click the card, or use Import on a card to copy the symbol, footprint and 3D model into the
 project library with source and licence notices. Imported cards show an Imported badge. When
-another part already holds the same name, choose Replace, Keep both or Cancel.
+another part already holds the same name, choose Replace, Keep both or Cancel. Import rewrites
+the symbol's linked footprint field to the footprint name stored in the project library so
+later placement from the project card can find the footprint.
 
 The part is placed with its pins, the package its symbol names, and these fields
 when the symbol states them: Manufacturer, MPN, Datasheet and Description. A chip number also

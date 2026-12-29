@@ -2506,6 +2506,173 @@ fn a_newcomer_sees_footprint_clash_copy_when_a_footprint_name_is_taken() -> Resu
 }
 
 #[test]
+fn a_newcomer_replaces_a_footprint_when_import_clashes() -> Result<(), String> {
+    let (shared, mut app, ctx) = open_online_library("footprint-clash-replace", false)?;
+    search_open_library(&ctx, &mut app, "resistor")?;
+    assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
+    wait_online_worker(&ctx, &mut app);
+    let fp = app
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name.starts_with("R_"))
+        .ok_or("import should add a resistor footprint")?
+        .clone();
+    let fp_name = fp.name.clone();
+    let mut changed = fp;
+    changed.description = "Different package".into();
+    app.run("library.footprint.upsert", json!({"definition": changed}));
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
+    wait_online_worker(&ctx, &mut app);
+    assert!(app.dock_import_conflict_open());
+    tap_id(&ctx, &mut app, "button:Replace")?;
+    wait_online_worker(&ctx, &mut app);
+    let saved = app
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == fp_name)
+        .ok_or("the footprint name should stay after replace")?;
+    assert_ne!(
+        saved.description, "Different package",
+        "replace overwrites the edited footprint"
+    );
+    let _ = shared;
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_keeps_both_footprints_when_import_clashes() -> Result<(), String> {
+    let (shared, mut app, ctx) = open_online_library("footprint-clash-keep", false)?;
+    search_open_library(&ctx, &mut app, "resistor")?;
+    assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
+    wait_online_worker(&ctx, &mut app);
+    let fp = app
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name.starts_with("R_"))
+        .ok_or("import should add a resistor footprint")?
+        .clone();
+    let fp_name = fp.name.clone();
+    let mut changed = fp;
+    changed.description = "Different package".into();
+    app.run("library.footprint.upsert", json!({"definition": changed}));
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
+    wait_online_worker(&ctx, &mut app);
+    assert!(app.dock_import_conflict_open());
+    tap_id(&ctx, &mut app, "button:Keep both")?;
+    wait_online_worker(&ctx, &mut app);
+    let kept = app
+        .project
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == fp_name)
+        .ok_or("the original footprint name should remain")?;
+    assert_eq!(
+        kept.description, "Different package",
+        "keep both leaves the edited footprint alone"
+    );
+    assert!(
+        app.project.library.footprints.len() >= 2,
+        "keep both should add another footprint"
+    );
+    let sym = app
+        .project
+        .library
+        .symbols
+        .iter()
+        .find(|s| s.name == "R")
+        .ok_or("the R symbol should remain")?;
+    assert!(
+        app.project
+            .library
+            .footprints
+            .iter()
+            .any(|f| f.name == sym.footprint),
+        "the symbol should point at a stored footprint after keep both"
+    );
+    let _ = shared;
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_places_an_imported_part_with_its_footprint() -> Result<(), String> {
+    let (shared, mut app, ctx) = open_online_library("import-then-place", false)?;
+    app.change_tab(Tab::Pcb);
+    search_open_library(&ctx, &mut app, "resistor")?;
+    assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
+    wait_online_worker(&ctx, &mut app);
+    let sym = app
+        .project
+        .library
+        .symbols
+        .iter()
+        .find(|s| s.name == "R")
+        .ok_or("import should add the R symbol")?;
+    let fp_name = sym.footprint.clone();
+    assert!(
+        app.project
+            .library
+            .footprints
+            .iter()
+            .any(|f| f.name == fp_name),
+        "the symbol footprint field must name a stored footprint"
+    );
+    app.part_search.clear();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_id(&ctx, &mut app, "button:R, From this project")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_id(&ctx, &mut app, "button:Place on board")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let session = shared.lock().map_err(|_| "session")?;
+    let c = session
+        .project
+        .components
+        .last()
+        .ok_or("placing from the project card should add a part")?;
+    assert!(
+        c.library_footprint.is_some(),
+        "placing from the project card must attach the library footprint"
+    );
+    assert_eq!(session.project.board.footprints.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_imports_again_after_an_online_update_without_a_clash_window() -> Result<(), String> {
+    let (shared, mut app, ctx) = open_online_library("import-after-update", false)?;
+    search_open_library(&ctx, &mut app, "resistor")?;
+    assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
+    wait_online_worker(&ctx, &mut app);
+    assert!(
+        waits_until(&ctx, &mut app, |app| app.online_update_settled()),
+        "the online update check should finish"
+    );
+    app.online_update_force_available("R", "Device/R");
+    app.start_online_part_update(&ctx, "R", None);
+    wait_online_worker(&ctx, &mut app);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
+    wait_online_worker(&ctx, &mut app);
+    assert!(
+        !app.dock_import_conflict_open(),
+        "a repeat import after an update must not open the clash window: {}",
+        app.message
+    );
+    let _ = shared;
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_cancels_import_when_a_part_name_is_taken() -> Result<(), String> {
     let (shared, mut app, ctx) = open_online_library("cancel-clash", false)?;
     let mut other = authoring::new_symbol();

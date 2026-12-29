@@ -2135,13 +2135,7 @@ impl App {
             return false;
         }
         match fp_opt {
-            None if sym.footprint.trim().is_empty() => true,
-            None => self
-                .project
-                .library
-                .footprints
-                .iter()
-                .any(|f| f.name == sym.footprint.trim()),
+            None => true,
             Some(fp) => self
                 .project
                 .library
@@ -2169,6 +2163,8 @@ impl App {
         let mut b = b.clone();
         a.name.clear();
         b.name.clear();
+        a.footprint.clear();
+        b.footprint.clear();
         a == b
     }
 
@@ -3535,12 +3531,10 @@ impl App {
         };
         let sku = pending.sku;
         let params = pending.params;
-        let mut open = true;
         let mut picked = None::<&'static str>;
         egui::Window::new(t!("library.dock.import_conflict.title"))
             .collapsible(false)
             .resizable(false)
-            .open(&mut open)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 ui.label(body);

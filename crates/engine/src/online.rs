@@ -356,21 +356,6 @@ fn import(
         fp.validate().map_err(|e| Error::Invalid(e.to_string()))?;
     }
 
-    let mut write_symbol = false;
-    match p.library.symbols.iter().find(|s| s.name == symbol.name) {
-        None => write_symbol = true,
-        Some(e) if *e == symbol => {}
-        Some(_) => match on_conflict {
-            Conflict::Refuse => return Err(refusal("symbol", &symbol.name)),
-            Conflict::Replace => write_symbol = true,
-            Conflict::KeepBoth => {
-                symbol.name = free_name(&symbol.name, |n| {
-                    p.library.symbols.iter().any(|s| s.name == n)
-                })?;
-                write_symbol = true;
-            }
-        },
-    }
     let mut write_footprint = false;
     if let Some(fp) = footprint.as_mut() {
         match p.library.footprints.iter().find(|f| f.name == fp.name) {
@@ -387,6 +372,24 @@ fn import(
                 }
             },
         }
+    }
+    if let Some(fp) = &footprint {
+        symbol.footprint = fp.name.clone();
+    }
+    let mut write_symbol = false;
+    match p.library.symbols.iter().find(|s| s.name == symbol.name) {
+        None => write_symbol = true,
+        Some(e) if symbols_same_for_import(e, &symbol) => {}
+        Some(_) => match on_conflict {
+            Conflict::Refuse => return Err(refusal("symbol", &symbol.name)),
+            Conflict::Replace => write_symbol = true,
+            Conflict::KeepBoth => {
+                symbol.name = free_name(&symbol.name, |n| {
+                    p.library.symbols.iter().any(|s| s.name == n)
+                })?;
+                write_symbol = true;
+            }
+        },
     }
     if write_symbol {
         upsert_symbol(p, symbol.clone());
@@ -436,6 +439,27 @@ fn refusal(what: &str, name: &str) -> Error {
         what: what.to_owned(),
         name: name.to_owned(),
     }
+}
+
+/// True when two symbols match for import, including when only the linked
+/// footprint field differs by a library prefix.
+fn symbols_same_for_import(stored: &SymbolDefinition, incoming: &SymbolDefinition) -> bool {
+    if stored == incoming {
+        return true;
+    }
+    let mut a = stored.clone();
+    let mut b = incoming.clone();
+    a.footprint = bare_footprint_field_name(&a.footprint).to_owned();
+    b.footprint = bare_footprint_field_name(&b.footprint).to_owned();
+    a == b
+}
+
+fn bare_footprint_field_name(field: &str) -> &str {
+    let trimmed = field.trim();
+    trimmed
+        .split_once(':')
+        .map(|(_, name)| name.trim())
+        .unwrap_or(trimmed)
 }
 
 /// First `name_2`, `name_3`, ... that is not taken.

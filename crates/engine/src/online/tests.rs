@@ -27,6 +27,14 @@ fn import_params() -> Result<Value, Error> {
     }))
 }
 
+fn import_params_with_prefixed_footprint_link() -> Result<Value, Error> {
+    let mut params = import_params()?;
+    if let Some(sym) = params.get_mut("symbol").and_then(Value::as_object_mut) {
+        sym.insert("footprint".into(), json!("Resistor_SMD:R_0805_2012Metric"));
+    }
+    Ok(params)
+}
+
 fn place_params(target: &str, x: f64, y: f64) -> Result<Value, Error> {
     let mut v = import_params()?;
     v["target"] = json!(target);
@@ -171,6 +179,79 @@ fn import_online_refuses_a_different_part_with_the_same_name() -> Result<(), Err
         "{text}"
     );
     assert_eq!(s.project.library, before);
+    Ok(())
+}
+
+#[test]
+fn import_then_part_place_assigns_the_library_footprint() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.execute(
+        "library.import_online",
+        import_params_with_prefixed_footprint_link()?,
+        None,
+    )?;
+    let stored = s
+        .project
+        .library
+        .symbols
+        .iter()
+        .find(|x| x.name == "R")
+        .ok_or_else(missing)?;
+    assert_eq!(stored.footprint, "R_0805_2012Metric");
+    s.execute(
+        "part.place",
+        json!({"target": "board", "position": {"x": 12.0, "y": 14.0}, "name": "R"}),
+        None,
+    )?;
+    let c = s.project.components.last().ok_or_else(missing)?;
+    assert!(
+        c.library_footprint.is_some(),
+        "part.place must find the footprint through the symbol link"
+    );
+    Ok(())
+}
+
+#[test]
+fn import_keep_both_on_footprint_links_the_symbol_footprint_field() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.execute("library.import_online", import_params()?, None)?;
+    let mut params = import_params()?;
+    let mut other = footprint()?;
+    other.description = "Different package".into();
+    params["footprint"] =
+        serde_json::to_value(&other).map_err(|e| Error::Invalid(e.to_string()))?;
+    params["on_conflict"] = json!("keep_both");
+    let out = s.execute("library.import_online", params, None)?;
+    let fp_name = out["result"]["footprint"].as_str().ok_or_else(missing)?;
+    assert_ne!(fp_name, "R_0805_2012Metric");
+    let sym = s
+        .project
+        .library
+        .symbols
+        .iter()
+        .find(|x| x.name == "R")
+        .ok_or_else(missing)?;
+    assert_eq!(sym.footprint, fp_name);
+    Ok(())
+}
+
+#[test]
+fn reimport_treats_a_prefixed_footprint_field_as_unchanged() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.execute(
+        "library.import_online",
+        import_params_with_prefixed_footprint_link()?,
+        None,
+    )?;
+    if let Some(sym) = s.project.library.symbols.iter_mut().find(|x| x.name == "R") {
+        sym.footprint = "Resistor_SMD:R_0805_2012Metric".into();
+    }
+    let again = s.execute(
+        "library.import_online",
+        import_params_with_prefixed_footprint_link()?,
+        None,
+    )?;
+    assert_eq!(again["result"]["unchanged"], true);
     Ok(())
 }
 
