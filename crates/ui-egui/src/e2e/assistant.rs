@@ -292,7 +292,8 @@ fn a_newcomer_adds_a_local_model_server_and_tests_it() -> Result<(), String> {
     settle(&ctx, &mut app);
     authoring::tests::tap(&ctx, &mut app, "Add connection")?;
     settle(&ctx, &mut app);
-    authoring::tests::tap(&ctx, &mut app, "Test")?;
+    // The Knowledge card above the form has a Test button too; this is the form's, the lower one.
+    tap_id(&ctx, &mut app, "button:Test")?;
     for _ in 0..30 {
         settle(&ctx, &mut app);
         std::thread::sleep(std::time::Duration::from_millis(20));
