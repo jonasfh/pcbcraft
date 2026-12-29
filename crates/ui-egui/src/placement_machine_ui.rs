@@ -859,7 +859,11 @@ impl App {
                         None,
                         Some(&t!("manufacture.cnc_preview.estimate.tip")),
                         |ui| {
-                            ui.label(format!("{sec:.1}"));
+                            ui.label(pcbcraft_text::numbers::fmt_ui(
+                                &pcbcraft_text::active_number_tag(),
+                                sec,
+                                1,
+                            ));
                         },
                     );
                 }
