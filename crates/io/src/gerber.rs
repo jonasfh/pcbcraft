@@ -1103,6 +1103,7 @@ mod tests {
                     model: None,
                     rules,
                     box_body: None,
+                    source: None,
                     raw_source: String::new(),
                     unsupported: vec![],
                     retained: vec![],

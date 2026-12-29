@@ -12,12 +12,13 @@
 //!
 use super::*;
 use crate::a11y::Named;
+use crate::ui_kit::segmented::{Segment, SegmentedStyle, segmented_styled};
 use egui::{Pos2, Sense};
 use pcbcraft_geom::point_segment;
 use pcbcraft_library::{
-    ChamferCorners, Drill, FootprintBoxBody, FootprintDefinition, FootprintPad, Graphic,
-    MAX_PAD_POLYGON_VERTICES, PIN_GRAPHICAL_STYLES, PadChamfer, SymbolDefinition, SymbolPin,
-    UnitGraphic,
+    ChamferCorners, Drill, FootprintBoxBody, FootprintDefinition, FootprintDrawingSource,
+    FootprintDrawingView, FootprintPad, Graphic, MAX_PAD_POLYGON_VERTICES, PIN_GRAPHICAL_STYLES,
+    PadChamfer, SymbolDefinition, SymbolPin, UnitGraphic,
 };
 use std::collections::BTreeSet;
 
@@ -285,6 +286,7 @@ pub(super) fn new_footprint() -> FootprintDefinition {
         model: None,
         rules: None,
         box_body: None,
+        source: None,
         raw_source: String::new(),
         unsupported: vec![],
         retained: vec![],
@@ -553,8 +555,74 @@ fn text_field_tip(label: &str) -> String {
         t!("library.graphic.fill.tip")
     } else if label == t!("library.graphic.text") {
         t!("library.graphic.text.tip")
+    } else if label == t!("library.library_editor.source_document") {
+        t!("library.library_editor.source_document.tip")
     } else {
         t!("library.library_editor.field_default.tip")
+    }
+}
+
+/// Source document, page and drawing view for a footprint draft.
+pub(crate) fn footprint_drawing_source_form(
+    ui: &mut egui::Ui,
+    source: &mut Option<FootprintDrawingSource>,
+) {
+    ui.label(crate::fonts::title(t!(
+        "library.library_editor.drawing_source"
+    )));
+    let slot = source.get_or_insert_with(FootprintDrawingSource::default);
+    text(
+        ui,
+        &t!("library.library_editor.source_document"),
+        &mut slot.document,
+    );
+    let mut page = slot.page.unwrap_or(0) as i32;
+    let page_label = t!("library.library_editor.source_page");
+    ui.horizontal(|ui| {
+        ui.label(&page_label);
+        ui.add(egui::DragValue::new(&mut page).range(0..=10_000).speed(1.0))
+            .named(&page_label)
+            .on_hover_text(t!("library.library_editor.source_page.tip"));
+    });
+    if page <= 0 {
+        slot.page = None;
+    } else {
+        slot.page = Some(page as u32);
+    }
+    let mut idx = match slot.view {
+        FootprintDrawingView::NotConfirmed => 0,
+        FootprintDrawingView::Top => 1,
+        FootprintDrawingView::Bottom => 2,
+    };
+    let view_unconfirmed = t!("library.library_editor.drawing_view_not_confirmed");
+    let view_unconfirmed_tip = t!("library.library_editor.drawing_view_not_confirmed.tip");
+    let view_top = t!("library.library_editor.drawing_view_top");
+    let view_top_tip = t!("library.library_editor.drawing_view_top.tip");
+    let view_bottom = t!("library.library_editor.drawing_view_bottom");
+    let view_bottom_tip = t!("library.library_editor.drawing_view_bottom.tip");
+    let segments = [
+        Segment::text(&view_unconfirmed, &view_unconfirmed_tip),
+        Segment::text(&view_top, &view_top_tip),
+        Segment::text(&view_bottom, &view_bottom_tip),
+    ];
+    let group = t!("library.library_editor.drawing_view");
+    segmented_styled(
+        ui,
+        "fp-drawing-view",
+        &mut idx,
+        &segments,
+        SegmentedStyle {
+            group_name: Some(group.as_str()),
+            ..Default::default()
+        },
+    );
+    slot.view = match idx {
+        1 => FootprintDrawingView::Top,
+        2 => FootprintDrawingView::Bottom,
+        _ => FootprintDrawingView::NotConfirmed,
+    };
+    if slot.is_empty() {
+        *source = None;
     }
 }
 fn number(ui: &mut egui::Ui, label: &str, value: &mut f64) {
@@ -2068,6 +2136,7 @@ impl App {
                 ui.label(crate::fonts::title(t!("library.library_editor.footprint_editor")));
                 text(ui, &t!("library.library_editor.name"), &mut def.name);
                 text(ui, &t!("library.library_editor.description"), &mut def.description);
+                footprint_drawing_source_form(ui, &mut def.source);
                 let mut has_body = def.box_body.is_some();
                 if ui
                     .checkbox(&mut has_body, t!("library.library_editor.box_body"))

@@ -2010,7 +2010,8 @@ pub(super) fn run(
                 ));
             };
             def.validate().map_err(|e| Error::Invalid(e.to_string()))?;
-            let findings = pcbcraft_library::check_footprint(&def);
+            let mut findings = pcbcraft_library::check_footprint(&def);
+            findings.extend(pcbcraft_library::check_footprint_drawing_view(&def));
             Ok(json!({"findings": findings}))
         }
         "library.pinpad.validate" => {

@@ -11,7 +11,9 @@
 //! - crates/ui-egui/src/authoring.rs (library editor draft)
 use super::*;
 use crate::a11y::Named;
-use pcbcraft_library::{FootprintDefinition, LandPatternDensity, LandPatternParams};
+use pcbcraft_library::{
+    FootprintDefinition, FootprintDrawingSource, LandPatternDensity, LandPatternParams,
+};
 
 pub(super) const FAMILIES: [(&str, &str); 18] = [
     ("chip_2terminal", "Chip (two pins)"),
@@ -50,6 +52,7 @@ pub(super) struct Wizard {
     pub grid_rows: u32,
     pub grid_cols: u32,
     pub thermal_size: f64,
+    pub source: Option<FootprintDrawingSource>,
 }
 
 impl Default for Wizard {
@@ -69,6 +72,7 @@ impl Default for Wizard {
             grid_rows: 8,
             grid_cols: 8,
             thermal_size: 0.0,
+            source: None,
         }
     }
 }
@@ -235,6 +239,7 @@ impl App {
                 if w.family == "qfn" {
                     field(ui, "Thermal pad", "Centre pad size; 0 sizes it from the body.", &mut w.thermal_size);
                 }
+                super::authoring::footprint_drawing_source_form(ui, &mut w.source);
                 match &built {
                     Ok(def) => {
                         let thermal = def.pads.iter().any(|p| p.number == "EP");
@@ -268,7 +273,8 @@ impl App {
                     }
                 });
             });
-        if use_it && let Ok(def) = built {
+        if use_it && let Ok(mut def) = built {
+            def.source = self.library.editor.wizard.source.clone();
             self.library.editor.draft = Some(super::authoring::Draft::Footprint(def));
             self.library.editor.notice = None;
             self.library.editor.wizard.open = false;
