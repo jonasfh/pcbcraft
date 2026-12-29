@@ -98,7 +98,11 @@ fn a_transient_reads_back() -> Result<(), String> {
 fn an_ac_sweep_reads_complex_values() -> Result<(), String> {
     let want = [
         (100.0, 1.0, 0.0),
-        (1000.0, 0.7071067811865476, -0.7071067811865476),
+        (
+            1000.0,
+            std::f64::consts::FRAC_1_SQRT_2,
+            -std::f64::consts::FRAC_1_SQRT_2,
+        ),
     ];
     for file in ["ac_values.raw", "ac_binary.raw"] {
         let bytes = load(file)?;
