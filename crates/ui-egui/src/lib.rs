@@ -8427,6 +8427,9 @@ impl App {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE.fill(self.surface()))
                 .show(ui, |ui| {
+                    if self.tab == Tab::Board3d {
+                        self.view3d_viewport_chrome(ui.ctx(), self.view3d.rect);
+                    }
                     self.bottom_sheet(ui);
                     self.page_left = ui.max_rect().left();
                     if let Some(workspace) = workspace::workspace_for(self.tab) {

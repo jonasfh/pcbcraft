@@ -288,17 +288,17 @@ impl Workspace for LayoutWorkspace {
     }
     fn center(&self, app: &mut App, ui: &mut egui::Ui) {
         if app.tab == Tab::Board3d {
-            // Tab order: toolbar and docks, then top floating chrome, the viewport,
-            // then the lower-right fab. Positions use last frame's viewport rect.
+            // Tab order: the lower right buttons come before the bottom sheet
+            // (`App::show`), then the viewport, the angle presets and the view card.
             let ctx = ui.ctx().clone();
             let placed_on = app.view3d.rect;
-            let chrome_rect = app.drawing_rect_for_layout_chrome(&ctx);
-            app.layout_view_toggles(&ctx, chrome_rect);
             app.board3d_tab(ui);
             if app.view3d.rect != placed_on {
                 ctx.request_repaint();
             }
-            app.view3d_viewport_chrome(&ctx, app.view3d.rect);
+            app.view3d_angle_presets(&ctx);
+            let chrome_rect = app.drawing_rect_for_layout_chrome(&ctx);
+            app.layout_view_toggles(&ctx, chrome_rect);
         } else {
             let ctx = ui.ctx().clone();
             app.canvas(ui);
@@ -460,8 +460,8 @@ impl App {
 
     /// Last frame's drawing rect, or the content rect on the first pass.
     ///
-    /// Why: on 3D, top floating chrome is painted before the viewport so Tab
-    /// visits it before the canvas; positions still track the last viewport rect.
+    /// Why: the floating cards are placed on the drawing, which has no size yet on
+    /// the first pass.
     fn drawing_rect_for_layout_chrome(&self, ctx: &egui::Context) -> egui::Rect {
         let stored = if self.tab == Tab::Board3d {
             self.view3d.rect
@@ -732,8 +732,8 @@ impl App {
     /// - crates/ui-egui/src/ui_kit/segmented.rs
     ///
     /// # Do not
-    /// - Paint this from the canvas center pass. Call it last in `view3d_controls` so Tab
-    ///   follows screen position without raising the focus-order ratchet.
+    /// - Call this before the side docks. Tab would jump down to it from the tool bar
+    ///   and back up to the first dock control.
     fn view3d_angle_presets(&mut self, ctx: &egui::Context) {
         use crate::ui_kit::segmented::{Segment, SegmentedStyle, segmented_styled};
         const ANGLE_AREA: &str = "layout-3d-view-angle-card";
@@ -874,7 +874,6 @@ impl App {
                     .show(|ui| self.view3d_layer_toggles(ui));
             }
         });
-        self.view3d_angle_presets(ui.ctx());
     }
 
     /// The layer checkboxes and the part marking button, laid out by the caller.
@@ -924,10 +923,13 @@ impl App {
 
     /// Turn, Fit and zoom at the lower right of the 3D viewport, and the drag hint.
     ///
+    /// Why: this is built before the bottom sheet, on the last viewport rect, so Tab
+    /// goes from the properties down to these buttons and on to the sheet below them.
+    ///
     /// # Dependencies
     /// - crates/ui-egui/src/board3d.rs (`View3d::orbit`, `fit`, `zoom`)
     /// - crates/ui-egui/src/icons.rs
-    fn view3d_viewport_chrome(&mut self, ctx: &egui::Context, rect: Rect) {
+    pub(crate) fn view3d_viewport_chrome(&mut self, ctx: &egui::Context, rect: Rect) {
         use std::f64::consts::FRAC_PI_2;
         if !rect.is_finite() || rect.width() < 1.0 || rect.height() < 1.0 {
             return;
