@@ -24,6 +24,7 @@ mod drawing_frame;
 mod export_trade;
 mod fab;
 mod interface_profile;
+mod layer_connection;
 mod layer_names;
 mod layer_shape;
 mod machine_profile;
@@ -85,6 +86,7 @@ pub use drawing_frame::{
 pub use export_trade::{ExportTradeSettings, MAX_HTS_PREFIX, MAX_TARIFF_ROWS, TariffExposureRow};
 pub use fab::{ClassPairRule, FAB_PRESET_NAMES, FabPreset, FabRules, fab_preset, fab_preset_list};
 pub use interface_profile::*;
+pub use layer_connection::{LayerConnection, LayerConnectionMethod};
 pub use layer_names::LayerNaming;
 pub use layer_shape::{LayerRef, LayerShape, rectangle_outline};
 pub use machine_profile::*;
@@ -3885,6 +3887,7 @@ impl Default for Board {
             clearance: 0.2,
             track_width: board_default_track_width(),
             rules: None,
+            layer_connection: LayerConnection::default(),
             finish: board_finish(),
             er: board_er(),
             drill_origin: board_origin(),
@@ -4049,6 +4052,9 @@ pub struct Board {
     /// Recorded fabrication minimums and preset metadata.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<FabRules>,
+    /// How vias join the two board sides (plated, rivet or soldered wire).
+    #[serde(default, skip_serializing_if = "LayerConnection::is_empty")]
+    pub layer_connection: LayerConnection,
     /// Surface finish applied to exposed copper, for example HASL or ENIG.
     #[serde(default = "board_finish")]
     pub finish: String,
@@ -7005,6 +7011,7 @@ impl Project {
         if self.board.rules.as_ref().is_some_and(|r| !r.valid()) {
             return Err("fabrication rules carry invalid minimums".into());
         }
+        self.board.layer_connection.validate()?;
         if self.board.pair_rules.len() > 64 {
             return Err("a board carries at most 64 net pair clearance rules".into());
         }
