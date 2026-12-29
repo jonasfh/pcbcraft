@@ -172,10 +172,7 @@ fn laser_path_centroid_svg(svg: &str, path: &[Point]) -> Result<Point, String> {
 }
 
 fn laser_board_to_svg(height: f64, origin: Point, board: Point) -> Point {
-    Point::new(
-        board.x - origin.x,
-        height - (board.y - origin.y),
-    )
+    Point::new(board.x - origin.x, height - (board.y - origin.y))
 }
 
 fn laser_page_origin(paths: &[Vec<Point>]) -> Point {
