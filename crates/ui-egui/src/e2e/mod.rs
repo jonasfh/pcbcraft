@@ -44,6 +44,7 @@ mod editing;
 mod export;
 
 mod export_packages;
+mod manufacture_findings;
 
 mod a_newcomer_types_a_rise_time_in_nanoseconds;
 mod bipolar_cards;
