@@ -1,5 +1,9 @@
 //! Behavioural audit: each compared design field must surface in [`super::project_diff`].
 use super::project_diff;
+use super::super::diff_design_fields::{
+    assert_design_diff_field_registries, design_diff_excluded_fields, COMPARED_BOARD_FIELDS,
+    COMPARED_PROJECT_FIELDS,
+};
 use pcbcraft_doc::{
     Artifact, Binding, BoardText, BomField, ClassPairRule, CompanionRule, Constraint,
     ConstraintKind, ConstraintValue, CustomCheck, Cutout, DrawnWire, EmbeddedFile, FabRules,
@@ -10,133 +14,6 @@ use pcbcraft_doc::{
     RuleArea, RuleRegion, Sheet, SheetInstance, Variant, Wire, WorkArea,
 };
 use pcbcraft_geom::Point;
-
-/// Fields omitted from [`project_diff`], with a short reason (used by the field audit test).
-fn design_diff_excluded_fields() -> &'static [(&'static str, &'static str)] {
-    &[
-        (
-            "format",
-            "file format marker, not schematic or board geometry",
-        ),
-        (
-            "version",
-            "file format version number, not editable design content",
-        ),
-        (
-            "layer_naming",
-            "stackup naming marker on save, not a design setting",
-        ),
-        (
-            "collab_seq",
-            "collaboration sequence metadata, not design geometry",
-        ),
-        (
-            "preserved",
-            "verbatim import subtrees kept for export round-trip",
-        ),
-    ]
-}
-
-/// Top-level [`Project`] fields compared by diff, excluding [`design_diff_excluded_fields`]
-/// and the nested `board` (audited via [`COMPARED_BOARD_FIELDS`]).
-pub(crate) const COMPARED_PROJECT_FIELDS: &[&str] = &[
-    "name",
-    "unit",
-    "components",
-    "nets",
-    "net_classes",
-    "class_pairs",
-    "sheets",
-    "root_sheet_name",
-    "page_settings",
-    "ports",
-    "schematic_pages",
-    "sheet_instances",
-    "bom_fields",
-    "manufacturers",
-    "compliance_settings",
-    "compliance_mutes",
-    "export_trade",
-    "drawing_frame",
-    "files",
-    "reference_images",
-    "variants",
-    "graphic_groups",
-    "object_groups",
-    "locked_objects",
-    "output_jobs",
-    "artifacts",
-    "packages",
-    "package_runs",
-    "panel",
-    "custom_checks",
-    "probes",
-    "pin_matrix",
-    "reroute_parts",
-    "meta",
-    "decoupling",
-    "parameters",
-    "bindings",
-    "constraints",
-    "esd_max_distance_mm",
-    "stitch_distance_mm",
-    "crosstalk_gap_widths",
-    "crosstalk_edge_fraction",
-    "rule_severity",
-    "rule_exclusions",
-    "rule_regions",
-    "companion_rules",
-    "part_links",
-    "library_table",
-    "padstacks",
-    "machine_profiles",
-    "wires",
-    "drawn_wires",
-    "graphics",
-    "labels",
-    "no_connects",
-    "library",
-    "auto_sync",
-    "board_only",
-];
-
-/// [`pcbcraft_doc::Board`] fields compared by diff, excluding `preserved`.
-pub(crate) const COMPARED_BOARD_FIELDS: &[&str] = &[
-    "width",
-    "height",
-    "thickness",
-    "clearance",
-    "track_width",
-    "rules",
-    "finish",
-    "er",
-    "drill_origin",
-    "via_covering_default",
-    "layer_records",
-    "copper_layer_roles",
-    "via_spans",
-    "machining",
-    "conformal_coat_keepout",
-    "pair_rules",
-    "diff_pairs",
-    "length_groups",
-    "rule_areas",
-    "outline",
-    "outline_arcs",
-    "layer_shapes",
-    "footprints",
-    "tracks",
-    "vias",
-    "fiducials",
-    "netties",
-    "holes",
-    "datums",
-    "enclosure",
-    "user_layers",
-    "zones",
-    "cutouts",
-    "texts",
-];
 
 fn stub_machine_profile() -> MachineProfile {
     MachineProfile {
@@ -858,17 +735,10 @@ pub(crate) fn tweak_compared_board_field(
 }
 
 pub(crate) fn run_field_audit(base: &Project) {
-    let exclusions = design_diff_excluded_fields();
-    assert_eq!(exclusions.len(), 5);
-    assert_eq!(COMPARED_PROJECT_FIELDS.len(), 58);
-    assert_eq!(COMPARED_BOARD_FIELDS.len(), 34);
+    assert_design_diff_field_registries();
 
-    for (field, reason) in exclusions {
-        if *field == "layer_naming" {
-            assert!(
-                !reason.is_empty(),
-                "layer_naming exclusion needs a documented reason"
-            );
+    for (field, reason) in design_diff_excluded_fields() {
+        if field == "layer_naming" {
             continue;
         }
         let old = base.clone();
