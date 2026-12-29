@@ -21,6 +21,12 @@ fn settle(ctx: &egui::Context, app: &mut App) {
     }
 }
 
+fn press_pin(ctx: &egui::Context, app: &mut App, name: &str) -> Result<(), String> {
+    tap_named_holding(ctx, app, name, egui::Modifiers::NONE)?;
+    settle(ctx, app);
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_makes_a_round_test_pad_and_places_it_on_the_schematic() -> Result<(), String> {
     let (ctx, mut app) = dock();
@@ -117,8 +123,7 @@ fn a_newcomer_picks_pin_a_for_a_round_test_pad_and_places_it_on_the_schematic() 
     let (ctx, mut app) = dock();
     tap_id(&ctx, &mut app, "button:Round test pad")?;
     settle(&ctx, &mut app);
-    tap_id(&ctx, &mut app, "button:Pin A")?;
-    settle(&ctx, &mut app);
+    press_pin(&ctx, &mut app, "Button Pin A")?;
     let made = generate_test_point(TestPointStyle::RoundSmd, 1.0, TestPointPinout::PinA)?;
     assert!(
         paints_text(
@@ -156,8 +161,7 @@ fn a_newcomer_picks_pin_tp_for_a_round_test_pad_and_places_it_on_the_schematic()
     let (ctx, mut app) = dock();
     tap_id(&ctx, &mut app, "button:Round test pad")?;
     settle(&ctx, &mut app);
-    tap_id(&ctx, &mut app, "button:Pin TP")?;
-    settle(&ctx, &mut app);
+    press_pin(&ctx, &mut app, "Button Pin TP")?;
     let made = generate_test_point(TestPointStyle::RoundSmd, 1.0, TestPointPinout::PinTp)?;
     assert!(
         paints_text(
