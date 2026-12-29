@@ -597,155 +597,40 @@ impl App {
                 let mut divider = None;
                 // Stacked with a pick: options and the action sit above the long format list.
                 let detail_first = narrow && (!d.format.is_empty() || !d.package_pick.is_empty());
-                let format_column = |ui: &mut egui::Ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(list_width);
-                        column_scroll(
-                            ui,
-                            "file-dialog-formats",
-                            if narrow { None } else { column_height },
-                            |ui| {
-                                format_list(ui, &mut d, &project, muted);
-                            },
-                        );
-                    });
-                };
-                let detail_column = |ui: &mut egui::Ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(detail_width);
-                        column_scroll(
-                            ui,
-                            "file-dialog-options",
-                            if narrow { None } else { column_height },
-                            |ui| match spec(&d.format) {
-                                None => {
-                                    if !d.package_pick.is_empty() {
-                                        let pkgs = packages(&project);
-                                        let pkg = pkgs.iter().find(|p| p.id == d.package_pick);
-                                        if let Some(p) = pkg {
-                                            ui.label(crate::fonts::title(&p.label));
-                                            ui.add(
-                                                egui::Label::new(
-                                                    egui::RichText::new(&p.tip).color(muted),
-                                                )
-                                                .wrap(),
-                                            );
-                                            if !browser {
-                                                ui.add_space(8.0);
-                                                previous_package_row(ui, &mut d, muted);
-                                            }
-                                            ui.add_space(8.0);
-                                            ui.label(
-                                                crate::fonts::caption(t!("export.package.files"))
-                                                    .color(muted),
-                                            )
-                                            .on_hover_text(t!("export.package.files.tip"));
-                                            if let Some(def) =
-                                                pcbcraft_io::find_package(&project, &p.id)
-                                            {
-                                                match pcbcraft_io::preview_package_files(
-                                                    &project, &def, None,
-                                                ) {
-                                                    Ok(names) => {
-                                                        let cap = if narrow {
-                                                            PREVIEW_ROWS
-                                                        } else {
-                                                            names.len()
-                                                        };
-                                                        for name in names.iter().take(cap) {
-                                                            ui.label(name);
-                                                        }
-                                                    }
-                                                    Err(e) => {
-                                                        ui.label(
-                                                            egui::RichText::new(e)
-                                                                .color(ui.visuals().error_fg_color),
-                                                        );
-                                                    }
-                                                }
-                                                let opt_lines = package_option_lines(&def);
-                                                if !opt_lines.is_empty() {
-                                                    ui.add_space(8.0);
-                                                    ui.label(
-                                                        crate::fonts::caption(t!(
-                                                            "export.package.options"
-                                                        ))
-                                                        .color(muted),
-                                                    )
-                                                    .on_hover_text(t!("export.package.option.tip"));
-                                                    for pair in &opt_lines {
-                                                        ui.label(pair.0.clone())
-                                                            .on_hover_text(pair.1.clone());
-                                                    }
-                                                }
-                                            }
-                                            ui.add_space(8.0);
-                                            ui.horizontal(|ui| {
-                                                let tip = t!("export.package.name.tip");
-                                                ui.label(t!("export.package.name"))
-                                                    .on_hover_text(tip.as_str());
-                                                ui.add(crate::targets::text_field(
-                                                    &mut d.package_name,
-                                                ))
-                                                .on_hover_text(tip.as_str());
-                                                if ui
-                                                    .button(t!("export.package.duplicate"))
-                                                    .on_hover_text(t!(
-                                                        "export.package.duplicate.tip"
-                                                    ))
-                                                    .clicked()
-                                                {
-                                                    let name = d.package_name.trim().to_owned();
-                                                    let slug = name
-                                                        .to_lowercase()
-                                                        .chars()
-                                                        .filter(|c| c.is_alphanumeric())
-                                                        .collect::<String>();
-                                                    let id = if slug.is_empty() {
-                                                        "my_".to_owned()
-                                                    } else {
-                                                        slug
-                                                    };
-                                                    d.duplicate =
-                                                        Some((d.package_pick.clone(), id, name));
-                                                }
-                                            });
-                                            ui.add_space(4.0);
-                                            let primary = ui
-                                                .button(t!("export.package.go"))
-                                                .on_hover_text(t!("export.package.go.tip"));
-                                            note_probe(ui.ctx(), |p| {
-                                                p.primary = Some(primary.rect);
-                                            });
-                                            if primary.clicked() {
-                                                d.package = d.package_pick.clone();
-                                            }
-                                        }
-                                    } else {
-                                        ui.label(
-                                            egui::RichText::new(match d.mode {
-                                                Mode::Import => "Pick what you want to bring in.",
-                                                _ => "Pick a format on the left.",
-                                            })
-                                            .color(muted),
-                                        );
-                                    }
-                                }
-                                Some(f) => detail(
-                                    ui, &mut d, f, &project, &make_dir, muted, browser, narrow,
-                                    &mut go,
-                                ),
-                            },
-                        );
-                    });
-                };
                 let columns = |ui: &mut egui::Ui| {
                     if detail_first {
-                        detail_column(ui);
+                        detail_list_column(
+                            ui,
+                            detail_width,
+                            narrow,
+                            column_height,
+                            &mut d,
+                            &project,
+                            &make_dir,
+                            muted,
+                            browser,
+                            &mut go,
+                        );
                         ui.separator();
-                        format_column(ui);
+                        format_list_column(
+                            ui,
+                            list_width,
+                            narrow,
+                            column_height,
+                            &mut d,
+                            &project,
+                            muted,
+                        );
                     } else {
-                        format_column(ui);
+                        format_list_column(
+                            ui,
+                            list_width,
+                            narrow,
+                            column_height,
+                            &mut d,
+                            &project,
+                            muted,
+                        );
                         if narrow {
                             ui.separator();
                         } else {
@@ -753,7 +638,18 @@ impl App {
                             divider = Some(ui.cursor().left());
                             ui.add_space(13.0);
                         }
-                        detail_column(ui);
+                        detail_list_column(
+                            ui,
+                            detail_width,
+                            narrow,
+                            column_height,
+                            &mut d,
+                            &project,
+                            &make_dir,
+                            muted,
+                            browser,
+                            &mut go,
+                        );
                     }
                 };
                 let row = if narrow {
@@ -1231,6 +1127,151 @@ fn preview_grid(ui: &mut egui::Ui, table: &bom_export::Table, limit: usize, id: 
                     }
                 });
         });
+}
+
+/// The format list column in the file dialog.
+fn format_list_column(
+    ui: &mut egui::Ui,
+    list_width: f32,
+    narrow: bool,
+    column_height: Option<f32>,
+    d: &mut DialogState,
+    project: &Project,
+    muted: egui::Color32,
+) {
+    ui.vertical(|ui| {
+        ui.set_width(list_width);
+        column_scroll(
+            ui,
+            "file-dialog-formats",
+            if narrow { None } else { column_height },
+            |ui| {
+                format_list(ui, d, project, muted);
+            },
+        );
+    });
+}
+
+/// Options, package detail, or the format picker hint in the file dialog.
+#[allow(clippy::too_many_arguments)]
+fn detail_list_column(
+    ui: &mut egui::Ui,
+    detail_width: f32,
+    narrow: bool,
+    column_height: Option<f32>,
+    d: &mut DialogState,
+    project: &Project,
+    make_dir: &str,
+    muted: egui::Color32,
+    browser: bool,
+    go: &mut bool,
+) {
+    ui.vertical(|ui| {
+        ui.set_width(detail_width);
+        column_scroll(
+            ui,
+            "file-dialog-options",
+            if narrow { None } else { column_height },
+            |ui| match spec(&d.format) {
+                None => {
+                    if !d.package_pick.is_empty() {
+                        let pkgs = packages(project);
+                        let pkg = pkgs.iter().find(|p| p.id == d.package_pick);
+                        if let Some(p) = pkg {
+                            ui.label(crate::fonts::title(&p.label));
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(&p.tip).color(muted)).wrap(),
+                            );
+                            if !browser {
+                                ui.add_space(8.0);
+                                previous_package_row(ui, d, muted);
+                            }
+                            ui.add_space(8.0);
+                            ui.label(
+                                crate::fonts::caption(t!("export.package.files")).color(muted),
+                            )
+                            .on_hover_text(t!("export.package.files.tip"));
+                            if let Some(def) = pcbcraft_io::find_package(project, &p.id) {
+                                match pcbcraft_io::preview_package_files(project, &def, None) {
+                                    Ok(names) => {
+                                        let cap = if narrow { PREVIEW_ROWS } else { names.len() };
+                                        for name in names.iter().take(cap) {
+                                            ui.label(name);
+                                        }
+                                    }
+                                    Err(e) => {
+                                        ui.label(
+                                            egui::RichText::new(e)
+                                                .color(ui.visuals().error_fg_color),
+                                        );
+                                    }
+                                }
+                                let opt_lines = package_option_lines(&def);
+                                if !opt_lines.is_empty() {
+                                    ui.add_space(8.0);
+                                    ui.label(
+                                        crate::fonts::caption(t!("export.package.options"))
+                                            .color(muted),
+                                    )
+                                    .on_hover_text(t!("export.package.option.tip"));
+                                    for pair in &opt_lines {
+                                        ui.label(pair.0.clone()).on_hover_text(pair.1.clone());
+                                    }
+                                }
+                            }
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                let tip = t!("export.package.name.tip");
+                                ui.label(t!("export.package.name"))
+                                    .on_hover_text(tip.as_str());
+                                ui.add(crate::targets::text_field(&mut d.package_name))
+                                    .on_hover_text(tip.as_str());
+                                if ui
+                                    .button(t!("export.package.duplicate"))
+                                    .on_hover_text(t!("export.package.duplicate.tip"))
+                                    .clicked()
+                                {
+                                    let name = d.package_name.trim().to_owned();
+                                    let slug = name
+                                        .to_lowercase()
+                                        .chars()
+                                        .filter(|c| c.is_alphanumeric())
+                                        .collect::<String>();
+                                    let id = if slug.is_empty() {
+                                        "my_".to_owned()
+                                    } else {
+                                        slug
+                                    };
+                                    d.duplicate = Some((d.package_pick.clone(), id, name));
+                                }
+                            });
+                            ui.add_space(4.0);
+                            let primary = ui
+                                .button(t!("export.package.go"))
+                                .on_hover_text(t!("export.package.go.tip"));
+                            note_probe(ui.ctx(), |p| {
+                                p.primary = Some(primary.rect);
+                            });
+                            if primary.clicked() {
+                                d.package = d.package_pick.clone();
+                            }
+                        }
+                    } else {
+                        ui.label(
+                            egui::RichText::new(match d.mode {
+                                Mode::Import => "Pick what you want to bring in.",
+                                _ => "Pick a format on the left.",
+                            })
+                            .color(muted),
+                        );
+                    }
+                }
+                Some(f) => {
+                    detail(ui, d, f, project, make_dir, muted, browser, narrow, go);
+                }
+            },
+        );
+    });
 }
 
 /// The left column: formats grouped under headings, then Packages for Export.
