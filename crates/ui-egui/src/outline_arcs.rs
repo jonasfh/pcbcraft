@@ -67,6 +67,14 @@ impl OutlineUi {
         }
     }
 
+    /// The side picked by its curve marker, when that marker was picked.
+    pub(crate) fn curve(&self) -> Option<usize> {
+        match self.part {
+            Some(OutlineHit::ArcMid(i)) if self.segment.is_some() => Some(i),
+            _ => None,
+        }
+    }
+
     pub(crate) fn cancel_drag(&mut self) {
         self.drag = None;
         self.drag_preview = None;
@@ -395,7 +403,7 @@ impl App {
         }
         let curved = arcs.get(seg).and_then(|m| *m).is_some();
         ui.label(crate::fonts::caption(t!("cutout.handles_hint")).color(self.muted()));
-        if self.outline_ui.side().is_some() {
+        if self.outline_ui.side().is_some() || self.outline_ui.curve().is_some() {
             ui.horizontal(|ui| {
                 ui.label(t!("shape.side.offset"));
                 ui.add(crate::number_entry::localized_active(
@@ -492,8 +500,9 @@ impl App {
                         .on_hover_text(t!("shape.corner.remove.tip"))
                         .clicked()
                 {
-                    self.shape_remove_corner(corner);
-                    self.outline_ui.clear_pick();
+                    if self.shape_remove_corner(corner) {
+                        self.outline_ui.clear_pick();
+                    }
                 }
             },
         );
