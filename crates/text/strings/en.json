@@ -1954,6 +1954,8 @@
   "library.dock.close": "Close the library",
   "library.dock.pins": "{count} pins",
   "library.dock.pads": "{count} pads",
+  "library.dock.used": "Used {count}",
+  "library.dock.used.tip": "How many schematic parts in this design carry this symbol.",
   "library.dock.kind.passive": "Passive parts",
   "library.dock.kind.passive.tip": "Show only resistors, capacitors, inductors, diodes and similar parts. Click again to clear.",
   "library.dock.kind.ic": "Chips",
