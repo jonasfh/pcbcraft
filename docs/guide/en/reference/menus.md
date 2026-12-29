@@ -32,6 +32,8 @@ What each menu entry does.
 | {{ui:menu.file.compare.show_report}} | Open a scrollable list of every change, for copying into a review note. |
 | {{ui:menu.file.compare.stop}} | Clear highlights and return to normal editing. |
 | {{ui:menu.file.project_settings}} | Open the rules, stackup, net classes, machines and title block that travel with this design. |
+| {{ui:menu.file.design_block_save}} | Write one template schematic page and the library it needs to a portable archive file. |
+| {{ui:menu.file.design_block_insert}} | Read a design block archive as a new template page and place the first copy on the open schematic page. |
 | {{ui:menu.file.copy_picture}} | Copy a PNG snapshot of the current view so it can be pasted into a document. |
 | {{ui:menu.file.close}} | Close this project and leave a blank one. Asks first if it has unsaved changes. |
 | {{ui:menu.file.share}} | Invite someone to view or edit this cloud design. |
@@ -49,6 +51,7 @@ What each menu entry does.
 | {{ui:menu.edit.round_corners}} | Turn the sharp corners of the selected wires into smooth arcs, or of every wire when none is selected. One undo puts them all back. |
 | {{ui:menu.edit.redo}} | Step forward to the action you undid. Ctrl+Shift+Z or Ctrl+Y does the same. |
 | {{ui:menu.edit.sync}} | Copy every symbol, wire and net onto the board, then show the board. |
+| {{ui:menu.edit.repeat_layout}} | Copy footprint placement and instance copper from one page copy to the others. Sync footprints first. |
 | {{ui:menu.edit.auto_sync}} | When on, every schematic change reaches the board at once. Turn it off to update the board yourself with Update board from schematic. |
 | {{ui:menu.edit.clear_all}} | Start the copper over on the whole board. Parts, connections and copper zones stay. |
 | {{ui:menu.edit.renumber}} | Give the parts fresh reference numbers in placement order. You see a preview first, and Undo puts the old ones back. |

@@ -6,7 +6,7 @@
     allow(dead_code, unused_imports, unused_variables)
 )]
 use crate::board_edge::write_dxf_edge;
-use pcbcraft_doc::{Project, ProjectLibrary};
+use pcbcraft_doc::{Project, ProjectLibrary, Variant};
 use pcbcraft_geom::Point;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -4639,6 +4639,12 @@ pub struct BomLine {
     pub distributor_pns: Vec<String>,
     /// Values for the extra property columns, in the order of the columns.
     pub property_values: Vec<String>,
+    /// Why the build leaves this part off, when the row is in the DNP section.
+    pub omit_reason: String,
+    /// The first value to try, when the row is in the DNP section.
+    pub omit_first_value: String,
+    /// Risk if the wrong choice is fitted, when the row is in the DNP section.
+    pub omit_risk: String,
 }
 
 /// How to treat parts the variant marks as DNP.
@@ -4827,7 +4833,7 @@ pub fn bom_rows(
 /// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
-/// - Do not change the grouped key rule when `group` is true.
+/// - Do not change the grouped key for populated rows when `group` is true.
 pub fn bom_rows_grouped(
     p: &Project,
     fields: &[String],
@@ -4874,7 +4880,21 @@ pub fn bom_rows_grouped(
                     )
             });
         let apart = if group {
-            String::new()
+            if is_dnp {
+                variant
+                    .and_then(|v| v.omitted_parts.get(&c.id))
+                    .map(|rec| {
+                        format!(
+                            "{}\0{}\0{}",
+                            rec.reason.as_deref().unwrap_or(""),
+                            rec.first_value.as_deref().unwrap_or(""),
+                            rec.risk.as_deref().unwrap_or("")
+                        )
+                    })
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            }
         } else {
             format!("{}\0{}", c.reference, c.id)
         };
@@ -4893,7 +4913,8 @@ pub fn bom_rows_grouped(
         entry.references.push(c.reference.clone());
     }
     let lines = build_bom_lines(groups);
-    let dnp_lines = build_bom_lines(dnp_groups);
+    let mut dnp_lines = build_bom_lines(dnp_groups);
+    attach_omitted_part_fields(p, variant, &mut dnp_lines);
     let part_count = lines
         .iter()
         .fold(0usize, |acc, line| acc.saturating_add(line.quantity));
@@ -4929,9 +4950,38 @@ fn build_bom_lines(
             mpn,
             distributor_pns: group.distributor_pns.into_iter().collect(),
             property_values,
+            omit_reason: String::new(),
+            omit_first_value: String::new(),
+            omit_risk: String::new(),
         });
     }
     lines
+}
+
+fn attach_omitted_part_fields(p: &Project, variant: Option<&Variant>, lines: &mut [BomLine]) {
+    let Some(v) = variant else {
+        return;
+    };
+    for line in lines {
+        let Some(reference) = line.references.first() else {
+            continue;
+        };
+        let Some(c) = p.components.iter().find(|c| &c.reference == reference) else {
+            continue;
+        };
+        let Some(rec) = v.omitted_parts.get(&c.id) else {
+            continue;
+        };
+        if let Some(reason) = rec.reason.as_deref() {
+            line.omit_reason = reason.to_string();
+        }
+        if let Some(first) = rec.first_value.as_deref() {
+            line.omit_first_value = first.to_string();
+        }
+        if let Some(risk) = rec.risk.as_deref() {
+            line.omit_risk = risk.to_string();
+        }
+    }
 }
 
 fn natural_key(a: &str, b: &str) -> std::cmp::Ordering {
@@ -4960,6 +5010,20 @@ fn split_reference_key(r: &str) -> (String, u64, String) {
         }
     }
     (prefix, digits, r.to_string())
+}
+
+fn bom_artifact_row(line: &BomLine) -> Vec<String> {
+    let mut row = vec![
+        bom_reference_ranges(&line.references),
+        line.quantity.to_string(),
+        line.value.clone(),
+        line.footprint.clone(),
+        line.manufacturer.clone(),
+        line.mpn.clone(),
+        line.distributor_pns.join("; "),
+    ];
+    row.extend(line.property_values.iter().cloned());
+    row
 }
 
 /// Build the header and body rows shared by the CSV and workbook writers.
@@ -5029,33 +5093,35 @@ pub fn bom_artifact_table_grouped(
     for (_, label) in &columns {
         header.push(label.clone());
     }
+    let include_omit_columns = artifact.dnp_lines.iter().any(|line| {
+        !line.omit_reason.is_empty()
+            || !line.omit_first_value.is_empty()
+            || !line.omit_risk.is_empty()
+    });
+    if include_omit_columns {
+        header.push("Reason".into());
+        header.push("First value to try".into());
+        header.push("Risk".into());
+    }
     let mut rows = Vec::new();
     for line in &artifact.lines {
-        let mut row = vec![
-            bom_reference_ranges(&line.references),
-            line.quantity.to_string(),
-            line.value.clone(),
-            line.footprint.clone(),
-            line.manufacturer.clone(),
-            line.mpn.clone(),
-            line.distributor_pns.join("; "),
-        ];
-        row.extend(line.property_values.iter().cloned());
+        let mut row = bom_artifact_row(line);
+        if include_omit_columns {
+            row.push(String::new());
+            row.push(String::new());
+            row.push(String::new());
+        }
         rows.push(row);
     }
     if dnp == BomDnp::List && !artifact.dnp_lines.is_empty() {
         rows.push(vec!["DNP".to_string()]);
         for line in &artifact.dnp_lines {
-            let mut row = vec![
-                bom_reference_ranges(&line.references),
-                line.quantity.to_string(),
-                line.value.clone(),
-                line.footprint.clone(),
-                line.manufacturer.clone(),
-                line.mpn.clone(),
-                line.distributor_pns.join("; "),
-            ];
-            row.extend(line.property_values.iter().cloned());
+            let mut row = bom_artifact_row(line);
+            if include_omit_columns {
+                row.push(line.omit_reason.clone());
+                row.push(line.omit_first_value.clone());
+                row.push(line.omit_risk.clone());
+            }
             rows.push(row);
         }
     }
@@ -15884,6 +15950,7 @@ mod tests {
             name: "Slim".into(),
             note: None,
             dnp: vec![2],
+            omitted_parts: Default::default(),
             footprints: vec![pcbcraft_doc::FootprintOverride {
                 component: 1,
                 footprint: "R_0603".into(),
@@ -19777,6 +19844,7 @@ mod tests {
             name: "Build A".into(),
             note: None,
             dnp: vec![5],
+            omitted_parts: Default::default(),
             footprints: vec![],
         });
         project.validate()?;
@@ -19888,6 +19956,7 @@ mod tests {
             name: "Build A".into(),
             note: None,
             dnp: vec![5],
+            omitted_parts: Default::default(),
             footprints: vec![],
         });
         project.validate()?;
