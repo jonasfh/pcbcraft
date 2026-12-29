@@ -211,7 +211,12 @@ mod tests {
 
     #[test]
     fn extra_child_issue_numbers_in_assistant_table_are_allowed() -> Result<(), String> {
-        let ok = "| Provider | #213 |\n| Audit | #378 |\n| Child | #1000 |\n";
+        let ok = "| OpenAI chat | Streaming | spec | Yes | `chat_requests_ask_for_streaming_on_both_protocols` |\n\
+                    | Anthropic Messages | `stop_reason` | spec | Yes | `an_anthropic_reply_with_max_tokens_shows_a_note` |\n\
+                    | Follow-up | Tracking | spec | Yes | #1000 |\n\
+                    Audit tracking issue: #378.\n\
+                    6. `parallel_tool_calls` on llama.cpp is skipped, not filed.\n\
+                    | Ollama | Context | spec | Yes | #213 |\n";
         let errs = check_assistant_backends(ok);
         if errs.is_empty() {
             Ok(())
