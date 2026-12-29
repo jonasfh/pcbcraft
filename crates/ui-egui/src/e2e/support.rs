@@ -402,8 +402,6 @@ thread_local! {
     /// When set, `frame` uses this width and height for tour replay (#774).
     pub(crate) static REPLAY_SCREEN: std::cell::Cell<Option<(f32, f32)>> =
         const { std::cell::Cell::new(None) };
-    /// Advances each `frame` call so debounced searches can finish in stories.
-    static FRAME_TIME: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
 }
 pub(crate) fn frame(
     ctx: &egui::Context,
@@ -440,18 +438,12 @@ pub(crate) fn frame(
             940.0
         },
     ));
-    let time = FRAME_TIME.with(|cell| {
-        let next = cell.get() + 1.0 / 60.0;
-        cell.set(next);
-        next
-    });
     let mut output = ctx.run_ui(
         egui::RawInput {
             screen_rect: Some(Rect::from_min_size(
                 egui::Pos2::ZERO,
                 Vec2::new(width, height),
             )),
-            time: Some(time),
             events,
             ..Default::default()
         },
