@@ -453,6 +453,7 @@ impl App {
             return (vec![], None);
         };
         let ids = self.with_group_members(self.selection());
+        let schematic_group = self.tab == Tab::Schematic && ids.len() > 1;
         let mut refused: Option<String> = None;
         let mut candidates = Vec::new();
         for id in ids {
@@ -477,7 +478,6 @@ impl App {
         if session.preview(&candidates).is_ok() {
             return (candidates, refused);
         }
-        let schematic_group = self.tab == Tab::Schematic && ids.len() > 1;
         let (mut commands, tail) = if schematic_group {
             let (components, rest): (Vec<_>, Vec<_>) = candidates
                 .into_iter()
