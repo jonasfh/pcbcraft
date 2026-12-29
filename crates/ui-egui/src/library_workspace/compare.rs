@@ -136,6 +136,16 @@ impl Compare3dSlots {
     pub(crate) fn span_ratio_for(&self, part_key: &str) -> Option<f64> {
         self.span_ratio.get(part_key).copied()
     }
+
+    /// How the companion or model file loaded in the Compare 3D slot, when a test
+    /// drove the preview long enough for the worker to answer.
+    #[cfg(test)]
+    pub(crate) fn model_status_for(&self, part_key: &str) -> Option<pcbcraft_io::ModelStatus> {
+        const PART: u64 = 1;
+        self.views
+            .get(part_key)
+            .and_then(|view| view.model_status(PART))
+    }
 }
 
 /// One row of the compare table.
