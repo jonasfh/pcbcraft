@@ -904,10 +904,15 @@ mod tests {
 
     #[test]
     fn spanish_catalog_uses_informal_address() {
-        const BANNED: [&str; 12] = [
+        const BANNED: [&str; 46] = [
             "usted",
             "Usted",
             "librer",
+            "palabre",
+            "puede pulsar",
+            "use una ",
+            "use el ",
+            "use la ",
             "Desactívelo",
             "Elija",
             "Seleccione",
@@ -917,16 +922,45 @@ mod tests {
             "Pruébelo",
             "póngale",
             "cámbiese",
+            "Pulse",
+            "Escriba",
+            "Siga",
+            "Cambie",
+            "Arrastre",
+            "Quite",
+            "Déjelo",
+            "Marque",
+            "Mueva",
+            "Desmarque",
+            "Guarde",
+            "Vuelva",
+            "Busque",
+            "Copie",
+            "Descargue",
+            "Elimine",
+            "Conecte",
+            "Deslice",
+            "Acote",
+            "Configure",
+            "Termine",
+            "Revise",
+            "Edite",
+            "Pruebe",
+            "Use el",
+            "Use la",
+            "Use Corregir",
+            "Use Editar",
+            "Use Cargar",
         ];
         for (key, value) in parse(SPANISH_ES).0 {
             let lower = value.to_lowercase();
             for token in BANNED {
-                let hit = if token == "librer" {
+                let hit = if token == "librer" || token == "palabre" {
                     lower.contains(token)
                 } else if token.chars().next().is_some_and(|c| c.is_uppercase()) {
                     value.contains(token)
                 } else {
-                    lower.contains(&token.to_lowercase())
+                    lower.contains(token)
                 };
                 assert!(!hit, "es.txt key {key} still uses formal Spanish ({token})");
             }
