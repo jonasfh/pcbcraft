@@ -182,30 +182,15 @@ fn pin_schema() -> Value {
 /// Every command the engine accepts: id, description and JSON input schema.
 ///
 /// # Rules
-/// - A command is a string id plus JSON params; inputs are bounded and an invalid batch leaves state untouched.
-/// - No handler opens a dialog; the UI, the CLI and MCP all call the same ids.
+/// - A command is a string id plus bounded JSON params; an invalid batch leaves state untouched.
+/// - No handler opens a dialog; the UI, the CLI and MCP call the same ids.
 ///
 /// # Implementations
-/// - crates/engine/src/lib.rs (`run_command`, `run_command_part_1` through `run_command_part_23`)
-/// - crates/engine/src/authoring.rs
-/// - crates/engine/src/online.rs
-/// - crates/engine/src/tuning.rs
-/// - crates/engine/src/via_protection.rs
-/// - crates/engine/src/backdrill.rs
-/// - crates/engine/src/part.rs
-/// - crates/engine/src/part_save.rs
-/// - crates/engine/src/calc.rs
-/// - crates/engine/src/teardrop.rs
-/// - crates/engine/src/images.rs
-/// - crates/engine/src/packages.rs
-/// - crates/engine/src/outline.rs
-/// - crates/engine/src/datasheet_annotations.rs
-/// - crates/engine/src/snapmaker.rs
-/// - crates/engine/src/layout.rs
-/// - crates/engine/src/publication.rs
-/// - crates/engine/src/sim.rs
-/// - crates/engine/src/sim_tran.rs
-/// - crates/engine/src/probe.rs
+/// - crates/engine/src/lib.rs (`run_command`, `run_command_part_1` through `run_command_part_23`), crates/engine/src/authoring.rs, crates/engine/src/online.rs, crates/engine/src/tuning.rs
+/// - crates/engine/src/via_protection.rs, crates/engine/src/backdrill.rs, crates/engine/src/part.rs, crates/engine/src/part_save.rs
+/// - crates/engine/src/calc.rs, crates/engine/src/teardrop.rs, crates/engine/src/images.rs, crates/engine/src/packages.rs
+/// - crates/engine/src/outline.rs, crates/engine/src/datasheet_annotations.rs, crates/engine/src/snapmaker.rs, crates/engine/src/layout.rs
+/// - crates/engine/src/publication.rs, crates/engine/src/sim.rs, crates/engine/src/sim_tran.rs, crates/engine/src/probe.rs
 ///
 /// # Do not
 /// - Add an id here without a handler in one of the listed files.
