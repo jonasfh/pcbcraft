@@ -4661,6 +4661,7 @@ webfs.pick_waiting = Elige un archivo de diseño en la ventana que se abrió.
 webfs.opened = Se abrió {name}.
 webfs.open_failed = No se pudo abrir {name}: {reason}
 webfs.missing_parsed_design = falta el diseño analizado
+webfs.open_design_changed_during_load = el diseño cambió mientras se cargaba el archivo
 webfs.unexpected_open_step = paso de apertura inesperado
 webfs.not_a_design = {name} es un archivo de biblioteca o de componente, no un diseño completo, así que no se abrió.
 webfs.save_failed = No se pudo guardar el diseño: {reason}

@@ -5372,6 +5372,7 @@ webfs.pick_waiting = Choisissez un fichier de conception dans la fenêtre qui s'
 webfs.opened = Ouvert {name}.
 webfs.open_failed = Impossible d'ouvrir {name} : {reason}
 webfs.missing_parsed_design = conception analysée manquante
+webfs.open_design_changed_during_load = la conception a changé pendant le chargement du fichier
 webfs.unexpected_open_step = étape d'ouverture inattendue
 webfs.not_a_design = {name} est un fichier de bibliothèque ou de composant, pas une conception complet, il n'a pas été ouvert.
 webfs.save_failed = Impossible d'enregistrer la conception : {reason}

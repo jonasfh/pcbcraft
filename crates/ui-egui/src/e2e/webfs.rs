@@ -55,6 +55,27 @@ fn browser_app(host: &Shared) -> (egui::Context, App) {
     (ctx, app)
 }
 
+/// Loading status lines in the order the Files view shows them while a design opens.
+const DESIGN_OPEN_STATUS_LINES: [&str; 4] = [
+    "Reading the file",
+    "Building the design",
+    "Preparing the board",
+    "Drawing",
+];
+
+/// The status line painted on the loading view this frame, if any.
+fn painted_loading_status(
+    ctx: &egui::Context,
+    app: &mut App,
+) -> Result<Option<&'static str>, String> {
+    for line in DESIGN_OPEN_STATUS_LINES {
+        if paints_text(ctx, app, line)? {
+            return Ok(Some(line));
+        }
+    }
+    Ok(None)
+}
+
 /// The sample board as the bytes of a project file.
 fn sample_bytes() -> Result<Vec<u8>, String> {
     pcbcraft_io::save_bytes(
@@ -102,23 +123,22 @@ fn a_newcomer_sees_the_opening_loading_view_while_a_design_opens_in_the_browser(
         .project;
     authoring::tests::tap(&ctx, &mut app, "File")?;
     authoring::tests::tap(&ctx, &mut app, "Open…")?;
-    let mut saw_loading = false;
+    let mut status_sequence: Vec<&str> = Vec::new();
     for _ in 0..12 {
-        if paints_text(&ctx, &mut app, "Reading the file")?
-            || paints_text(&ctx, &mut app, "Building the design")?
-            || paints_text(&ctx, &mut app, "Preparing the board")?
-            || paints_text(&ctx, &mut app, "Drawing")?
-        {
-            saw_loading = true;
+        if let Some(line) = painted_loading_status(&ctx, &mut app)? {
+            if status_sequence.last() != Some(&line) {
+                status_sequence.push(line);
+            }
         }
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         if app.project == sample {
             break;
         }
     }
-    assert!(
-        saw_loading,
-        "the Files loading view should show while a design opens"
+    assert_eq!(
+        status_sequence,
+        DESIGN_OPEN_STATUS_LINES.as_slice(),
+        "the loading view should step through each status line in order"
     );
     assert_eq!(
         app.project, sample,
@@ -128,6 +148,67 @@ fn a_newcomer_sees_the_opening_loading_view_while_a_design_opens_in_the_browser(
     assert!(
         app.files_home.loading_step.is_none(),
         "the loading view hides once opening finishes"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_is_told_when_a_browser_open_is_dropped_because_the_design_changed_during_loading()
+-> Result<(), String> {
+    let host = Shared::default();
+    host.staged
+        .borrow_mut()
+        .push(("board.pcbcraft".into(), sample_bytes()?));
+    let (ctx, mut app) = browser_app(&host);
+    let sample = pcbcraft_engine::Session::sample()
+        .map_err(|e| e.to_string())?
+        .project;
+    let before = app.project.clone();
+    let r1_id = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "R1")
+        .ok_or("the worked example should include R1")?
+        .id;
+    authoring::tests::tap(&ctx, &mut app, "File")?;
+    authoring::tests::tap(&ctx, &mut app, "Open…")?;
+    let mut edited_during_open = false;
+    for _ in 0..12 {
+        if !edited_during_open
+            && painted_loading_status(&ctx, &mut app)?.is_some_and(|line| line == "Drawing")
+        {
+            app.run("component.value", json!({"id": r1_id, "value": "470"}));
+            edited_during_open = true;
+        }
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        if app.files_home.loading_step.is_none() && edited_during_open {
+            break;
+        }
+    }
+    assert!(
+        edited_during_open,
+        "the story should edit the design while the loading view is still up"
+    );
+    assert_eq!(
+        app.project, before,
+        "the open design should stay when the load is abandoned: {}",
+        app.message
+    );
+    assert_ne!(
+        app.project, sample,
+        "the picked file should not replace the design"
+    );
+    assert!(
+        app.message.contains("Could not open board.pcbcraft"),
+        "the failure names the file: {}",
+        app.message
+    );
+    assert!(
+        app.message
+            .contains("the design changed while the file was loading"),
+        "the failure says why the open stopped: {}",
+        app.message
     );
     Ok(())
 }
