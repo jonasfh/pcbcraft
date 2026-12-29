@@ -10,7 +10,6 @@ import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  MATURITY_LABELS,
   NO_RELEASE_NOTICE,
   OWNER_UNTESTED_MARK,
   STATE_LABELS,
@@ -23,6 +22,7 @@ import {
   releaseNotice,
   timelinePoints,
 } from '../../lib/status-core.js';
+import { featureId, parseFeatures } from '../../lib/features-core.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const siteRoot = join(here, '..', '..', '..');
@@ -141,7 +141,14 @@ describe('badge_matches_status_page', () => {
     const statusHtml = readBuilt(builtPage);
     const featuresHtml = readBuilt(builtFeatures);
     const data = loadStatusData();
-    for (const feature of data.features) {
+    // The committed snapshot can be older than the list: CD refreshes it before a build.
+    // An entry that left the list since then has no card to compare.
+    const listed = new Set(
+      parseFeatures(readFileSync(join(siteRoot, 'src', 'data', 'features.yaml'), 'utf8')).map(featureId),
+    );
+    const shared = data.features.filter((feature) => listed.has(feature.id));
+    assert.ok(shared.length > 0, 'status.json and features.yaml share no feature');
+    for (const feature of shared) {
       const { state, maturity } = badgeLabelsForFeature(feature);
       const row = statusHtml.match(
         new RegExp(`<tr\\b[^>]*data-feature-id="${feature.id}"[\\s\\S]*?</tr>`),

@@ -164,6 +164,7 @@
         "blocked": { "type": "boolean" },
         "blocked_by": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
         "owner_tested": { "type": "boolean" },
+        "migrated_from": { "type": "integer", "minimum": 1 },
         "milestone": { "type": ["string", "null"] },
         "tags": { "type": "array", "items": { "type": "string" } },
         "merges": { "type": "array", "items": { "$ref": "#/$defs/merge" } }

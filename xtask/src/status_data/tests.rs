@@ -986,6 +986,35 @@ fn beta_issue_evidence_must_resolve() {
 }
 
 #[test]
+fn beta_follows_an_old_number_to_the_issue_generate_links() {
+    let yaml = "- area: test\n  id: beta-old\n  name: Beta old\n  summary: x\n  status: browser\n  maturity: beta\n  issues: []\n  evidence: [issue:#798]\n";
+    let want = "feature `beta-old` is beta but issue #642 is not owner-tested";
+    // 798 is only the old number of 642.
+    let doc = make(&snapshot());
+    let found = check_doc(yaml, &doc);
+    assert!(
+        found.as_ref().is_err_and(|err| err == want),
+        "old number: {found:?}"
+    );
+    // 798 is also another current issue; the old number still wins.
+    let mut snap = snapshot();
+    if let Some(list) = snap["issues"].as_array_mut() {
+        list.push(json!({"number": 798, "title": "Another", "url": "https://example.com/798",
+            "state": "open", "tags_line": "**Tags:** `status:open`", "migrated_from": null, "depends_line": ""}));
+    }
+    let doc = make(&snap);
+    assert_eq!(issue(&doc, 798)["number"], 798);
+    let listed = yaml.replace("issues: []", "issues: [798]");
+    for yaml in [yaml, listed.as_str()] {
+        let found = check_doc(yaml, &doc);
+        assert!(
+            found.as_ref().is_err_and(|err| err == want),
+            "shared number: {found:?}"
+        );
+    }
+}
+
+#[test]
 fn stable_needs_a_release() {
     let doc = make(&snapshot());
     let yaml = "- area: layout\n  id: layout-layer-record\n  name: Layer record\n  summary: x\n  status: browser\n  maturity: stable\n  issues: [642]\n  evidence: [command:layer.record]\n";

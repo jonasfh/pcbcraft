@@ -49,6 +49,8 @@ export interface StatusIssue {
   blocked: boolean;
   blocked_by: number[];
   owner_tested: boolean;
+  /** The old tracker number, for references written before the move. */
+  migrated_from?: number;
   milestone: string | null;
   tags: string[];
   merges: unknown[];

@@ -972,13 +972,18 @@ pub fn generate(
         let blocked_by: Vec<u64> = blocked_by.into_iter().filter(|b| *b != number).collect();
         *counts.entry(state.name()).or_default() += 1;
         state_of_issue.insert(number, state);
-        issues_out.push(json!({
+        let mut row = json!({
             "number": number, "title": s(issue, "title"), "url": s(issue, "url"),
             "state": state.name(), "blocked": tags.blocked(), "blocked_by": blocked_by,
             "owner_tested": !tags.owner_untested(),
             "milestone": tags.milestone.clone().map(Value::from).unwrap_or(Value::Null),
             "tags": tags.all, "merges": merges.iter().map(Merge::to_json).collect::<Vec<_>>(),
-        }));
+        });
+        // `check_feature_rules` reads this to resolve references as this function does.
+        if let Some(old) = issue["migrated_from"].as_u64() {
+            row["migrated_from"] = old.into();
+        }
+        issues_out.push(row);
     }
     if !no_tags.is_empty() {
         let shown: Vec<String> = no_tags.iter().take(10).map(|n| format!("#{n}")).collect();
