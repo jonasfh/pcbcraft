@@ -42,10 +42,11 @@ fn toolbar_control_names(ctx: &egui::Context, app: &mut App) -> Result<Vec<Strin
         if !crate::a11y::audit::needs_name(node.role()) {
             continue;
         }
-        let Some(rect) = node.rect() else {
+        let Some(b) = node.bounds() else {
             continue;
         };
-        if rect.center().y < bar.top() || rect.center().y > bar.bottom() {
+        let center_y = ((b.y0 + b.y1) / 2.0) as f32;
+        if center_y < bar.top() || center_y > bar.bottom() {
             continue;
         }
         if let Some(name) = node.label() {
@@ -209,7 +210,7 @@ fn toolbar_buttons_have_accessible_names() -> Result<(), String> {
     for name in &names {
         assert!(!name.is_empty(), "every toolbar control has a name");
     }
-    let unnamed: Vec<_> = {
+    let unnamed: usize = {
         let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         out.platform_output
             .accesskit_update
@@ -220,7 +221,8 @@ fn toolbar_buttons_have_accessible_names() -> Result<(), String> {
                     .filter(|(_, n)| {
                         n.role() == Role::Button
                             && n.label().unwrap_or_default().trim().is_empty()
-                            && n.rect().is_some_and(|r| r.center().y < TOOL_BAR_BOTTOM)
+                            && n.bounds()
+                                .is_some_and(|b| (((b.y0 + b.y1) / 2.0) as f32) < TOOL_BAR_BOTTOM)
                     })
                     .count()
             })
