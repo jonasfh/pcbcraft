@@ -229,8 +229,38 @@ fn field_f64(g: &Golden, key: &str) -> Result<f64, String> {
         .and_then(|v| v.parse().map_err(|_| format!("{}: bad {key}", g.case)))
 }
 
-fn load_circuit(case: &str) -> Result<Circuit, String> {
-    let deck = read_deck(case)?;
+fn tran_stimulus_line(case: &str, line: &str) -> String {
+    let trimmed = line.trim();
+    match case {
+        "diode" if trimmed.eq_ignore_ascii_case("V1 in 0 5") => {
+            "V1 in 0 PULSE(0 5 0 1n 1n 1 2)".to_string()
+        }
+        "bjt" if trimmed.eq_ignore_ascii_case("V1 vcc 0 10") => {
+            "V1 vcc 0 PULSE(0 10 0 1n 1n 1 2)".to_string()
+        }
+        "mos3" | "mos8" | "mos14" if trimmed.eq_ignore_ascii_case("V1 vcc 0 5") => {
+            "V1 vcc 0 PULSE(0 5 0 1n 1n 1 2)".to_string()
+        }
+        "opamp" if trimmed.eq_ignore_ascii_case("VIN in 0 0.1") => {
+            "VIN in 0 PULSE(0 0.1 0 1n 1n 1 2)".to_string()
+        }
+        "regulator" if trimmed.eq_ignore_ascii_case("V1 in 0 9") => {
+            "V1 in 0 PULSE(0 9 0 1n 1n 1 2)".to_string()
+        }
+        _ => line.to_string(),
+    }
+}
+
+fn read_deck_tran(case: &str) -> Result<String, String> {
+    let base = read_deck(case)?;
+    Ok(base
+        .lines()
+        .map(|line| tran_stimulus_line(case, line))
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+fn load_circuit_from_deck(case: &str, deck: &str) -> Result<Circuit, String> {
     let wrapped = format!(
         "fixtures\n{}\n.end\n",
         deck.lines()
@@ -244,6 +274,14 @@ fn load_circuit(case: &str) -> Result<Circuit, String> {
     }
     let (circuit, _) = Circuit::from_netlist(&parsed.netlist).map_err(|e| e.to_string())?;
     Ok(circuit)
+}
+
+fn load_circuit(case: &str) -> Result<Circuit, String> {
+    load_circuit_from_deck(case, &read_deck(case)?)
+}
+
+fn load_circuit_tran(case: &str) -> Result<Circuit, String> {
+    load_circuit_from_deck(case, &read_deck_tran(case)?)
 }
 
 fn op_volt(circuit: &Circuit, opts: &Options, net: &str) -> Result<f64, String> {
@@ -410,7 +448,7 @@ fn golden_decks_match() -> Result<(), String> {
 fn tolerance_covers_reference_spread() -> Result<(), String> {
     for case in CASES {
         let g = load_golden(case)?;
-        if g.kind == "op" {
+        if g.kind == "op" || g.kind == "both" {
             for key in g.fields.keys() {
                 let Some(node) = key.strip_prefix("node.") else {
                     continue;
@@ -420,7 +458,8 @@ fn tolerance_covers_reference_spread() -> Result<(), String> {
                 tolerance_covers_spread(spread, 50e-6, 1e-5, want)?;
                 tolerance_covers_spread(spread, 2e-6, 2e-3, want)?;
             }
-        } else if g.kind == "tran" {
+        }
+        if g.kind == "tran" || g.kind == "both" {
             let swing = field_f64(&g, "tran.swing")?;
             let value = field_f64(&g, "value")?;
             let spread = field_f64(&g, "spread")?;
@@ -500,10 +539,19 @@ op_case!(
     "out",
     "sag"
 );
+op_case!(rc_op_matches_independent_numbers, "rc", "2");
+op_case!(rlc_op_matches_independent_numbers, "rlc", "3");
+op_case!(lc_op_matches_independent_numbers, "lc", "2");
+op_case!(rectifier_op_matches_independent_numbers, "rectifier", "out");
+op_case!(
+    common_emitter_op_matches_independent_numbers,
+    "common_emitter",
+    "c"
+);
 
 fn tran_case(case: &str, adapter: Option<fn() -> Result<Netlist, String>>) -> Result<(), String> {
     let g = load_golden(case)?;
-    if g.kind != "tran" {
+    if g.kind != "tran" && g.kind != "both" {
         return Err(format!("{case}: not a tran golden"));
     }
     let node = g
@@ -520,7 +568,7 @@ fn tran_case(case: &str, adapter: Option<fn() -> Result<Netlist, String>>) -> Re
         .get("tran.curve")
         .map(String::as_str)
         .unwrap_or("linear");
-    let circuit = load_circuit(case)?;
+    let circuit = load_circuit_tran(case)?;
     let got_tight = tran_volt(&circuit, &tight_options(), node, step, end, at)?;
     if curve == "linear" {
         tol_linear_tran_tight(got_tight, want, swing)?;
@@ -569,4 +617,39 @@ fn rectifier_matches_independent_numbers() -> Result<(), String> {
 #[test]
 fn common_emitter_matches_independent_numbers() -> Result<(), String> {
     tran_case("common_emitter", None)
+}
+
+#[test]
+fn diode_tran_matches_independent_numbers() -> Result<(), String> {
+    tran_case("diode", None)
+}
+
+#[test]
+fn bjt_tran_matches_independent_numbers() -> Result<(), String> {
+    tran_case("bjt", None)
+}
+
+#[test]
+fn mos_level_three_tran_matches_independent_numbers() -> Result<(), String> {
+    tran_case("mos3", None)
+}
+
+#[test]
+fn mos_level_eight_tran_matches_independent_numbers() -> Result<(), String> {
+    tran_case("mos8", None)
+}
+
+#[test]
+fn mos_level_fourteen_tran_matches_independent_numbers() -> Result<(), String> {
+    tran_case("mos14", None)
+}
+
+#[test]
+fn op_amp_tran_matches_independent_numbers() -> Result<(), String> {
+    tran_case("opamp", None)
+}
+
+#[test]
+fn regulator_tran_matches_independent_numbers() -> Result<(), String> {
+    tran_case("regulator", None)
 }
