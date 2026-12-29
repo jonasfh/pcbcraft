@@ -77,7 +77,7 @@ pub(crate) fn view_commands() -> [pcbcraft_engine::CommandSpec; 2] {
         spec(VIEW_LIBRARY_PARTS, "Open the parts page of the Library tab"),
         spec(
             VIEW_LIBRARY_SOURCES,
-            "Open the library sources and browse their symbols and footprints",
+            "See where parts come from, browse their symbols and footprints, and add folders.",
         ),
     ]
 }
