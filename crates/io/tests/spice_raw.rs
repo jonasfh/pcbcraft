@@ -2,8 +2,11 @@
 
 use pcbcraft_io::{SpiceRawSample, read_spice_raw};
 
-fn load(name: &str) -> Vec<u8> {
-    include_bytes!(concat!("fixtures/sim/", name)).to_vec()
+fn load(name: &str) -> Result<Vec<u8>, String> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/sim")
+        .join(name);
+    std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn real(sample: SpiceRawSample) -> Result<f64, String> {
@@ -37,7 +40,7 @@ fn assert_plot_matches(bytes: &[u8], plot_name: &str, complex: bool) -> Result<(
 #[test]
 fn an_operating_point_reads_back() -> Result<(), String> {
     for file in ["op_point_values.raw", "op_point_binary.raw"] {
-        let bytes = load(file);
+        let bytes = load(file)?;
         assert_plot_matches(&bytes, "Operating Point", false)?;
         let plot = read_spice_raw(&bytes)?;
         if plot.point_count() != 1 {
@@ -67,8 +70,9 @@ fn a_transient_reads_back() -> Result<(), String> {
         (2e-6, 2.72, 2.28e-3),
     ];
     for file in ["tran_values.raw", "tran_binary.raw"] {
-        let plot = read_spice_raw(&load(file))?;
-        assert_plot_matches(&load(file), "Transient Analysis", false)?;
+        let bytes = load(file)?;
+        let plot = read_spice_raw(&bytes)?;
+        assert_plot_matches(&bytes, "Transient Analysis", false)?;
         if plot.point_count() != want.len() {
             return Err(format!("{file} has {} points", plot.point_count()));
         }
@@ -97,7 +101,7 @@ fn an_ac_sweep_reads_complex_values() -> Result<(), String> {
         (1000.0, 0.7071067811865476, -0.7071067811865476),
     ];
     for file in ["ac_values.raw", "ac_binary.raw"] {
-        let bytes = load(file);
+        let bytes = load(file)?;
         assert_plot_matches(&bytes, "AC Analysis", true)?;
         let plot = read_spice_raw(&bytes)?;
         let freq = plot.column("frequency").ok_or("frequency")?;
@@ -117,7 +121,7 @@ fn an_ac_sweep_reads_complex_values() -> Result<(), String> {
 
 #[test]
 fn a_truncated_file_is_refused() -> Result<(), String> {
-    let mut bytes = load("tran_values.raw");
+    let mut bytes = load("tran_values.raw")?;
     bytes.truncate(bytes.len() / 2);
     if read_spice_raw(&bytes).is_ok() {
         return Err("a truncated file was accepted".to_string());
@@ -127,8 +131,8 @@ fn a_truncated_file_is_refused() -> Result<(), String> {
 
 #[test]
 fn a_count_that_disagrees_is_refused() -> Result<(), String> {
-    let text =
-        std::str::from_utf8(&load("op_point_values.raw")).map_err(|_| "fixture is not utf8")?;
+    let bytes = load("op_point_values.raw")?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| "fixture is not utf8")?;
     let bad = text.replace("No. Points: 1", "No. Points: 3");
     if read_spice_raw(bad.as_bytes()).is_ok() {
         return Err("a wrong point count was accepted".to_string());
@@ -142,7 +146,8 @@ fn an_oversized_header_is_refused() -> Result<(), String> {
     for k in 0..5000 {
         lines.push_str(&format!("Comment{k}: padding\n"));
     }
-    lines.push_str(&std::str::from_utf8(&load("op_point_values.raw")).map_err(|_| "utf8")?);
+    let fixture = load("op_point_values.raw")?;
+    lines.push_str(std::str::from_utf8(&fixture).map_err(|_| "utf8")?);
     if read_spice_raw(lines.as_bytes()).is_ok() {
         return Err("an oversized header was accepted".to_string());
     }
