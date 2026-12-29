@@ -235,6 +235,28 @@ fn parenthetical_path_tokens(item: &str) -> Vec<String> {
     out
 }
 
+/// One whitespace token from a dependency list item, without backticks or trailing punctuation.
+fn list_item_word_token(word: &str) -> String {
+    word.trim_matches('`')
+        .trim_matches(|c: char| c == '(' || c == ')' || c == ',')
+        .split('#')
+        .next()
+        .unwrap_or("")
+        .to_string()
+}
+
+/// File paths in `item` that contain `/` and a file extension, anywhere in the line.
+fn slash_file_path_tokens(item: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for word in item.split_whitespace() {
+        let token = list_item_word_token(word);
+        if token.contains('/') && Path::new(&token).extension().is_some() {
+            out.push(token);
+        }
+    }
+    out
+}
+
 /// True when the item names more than one path on one line.
 fn item_lists_multiple_paths(item: &str) -> bool {
     let mut path_count = 0usize;
@@ -245,6 +267,7 @@ fn item_lists_multiple_paths(item: &str) -> bool {
         }
     }
     path_count += parenthetical_path_tokens(item).len();
+    path_count = path_count.max(slash_file_path_tokens(item).len());
     path_count > 1
 }
 
@@ -1137,6 +1160,19 @@ mod tests {
             bad.iter()
                 .all(|m| m.contains("f.rs:3") && m.contains("one path per line"))
         );
+    }
+
+    #[test]
+    fn a_second_slash_path_in_prose_on_a_dependency_line_is_reported() {
+        let text =
+            fx("|//! # Dependencies\n|//! - crates/a/src/one.rs with crates/a/src/gone.rs\n");
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/a/src/one.rs"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains("one path per line"));
     }
 
     #[test]
