@@ -9260,17 +9260,15 @@ pub fn export_library_definitions(
     }
 }
 
-/// Same validation as the desktop writer; returns file names only because bytes go to the host.
+/// Refuses in the browser; project hosts download through `library_export_downloads` instead.
 #[cfg(target_arch = "wasm32")]
 pub fn export_library_definitions(
-    library: &ProjectLibrary,
-    kind: &str,
-    path: &Path,
-    names: &[String],
+    _library: &ProjectLibrary,
+    _kind: &str,
+    _path: &Path,
+    _names: &[String],
 ) -> Result<serde_json::Value, String> {
-    let downloads = library_export_downloads(library, kind, path, names)?;
-    let files: Vec<String> = downloads.into_iter().map(|(name, _)| name).collect();
-    Ok(serde_json::json!({"path": path.to_string_lossy(), "files": files}))
+    Err("this export cannot be used in the browser yet".into())
 }
 
 /// Render one library footprint as a standalone SVG preview: copper pads
@@ -10109,6 +10107,41 @@ mod tests {
         std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
         assert_eq!(read_bytes(&path)?, bytes);
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[test]
+    fn export_library_definitions_refuses_in_the_browser() -> Result<(), String> {
+        use pcbcraft_engine::{Error, Session};
+        use serde_json::json;
+        let mut session = Session::default();
+        session
+            .execute(
+                "library.footprint.generate",
+                json!({
+                    "family": "chip_2terminal",
+                    "name": "R_browser_export",
+                    "pitch": 1.0,
+                    "pin_count": 2,
+                    "body_x": 2.0,
+                    "body_y": 1.25,
+                    "body_z": 0.5
+                }),
+                None,
+            )
+            .map_err(|e: Error| e.to_string())?;
+        let library = &session.project.library;
+        let refused = export_library_definitions(
+            library,
+            "footprint",
+            Path::new("R_browser_export.kicad_mod"),
+            &[String::from("R_browser_export")],
+        );
+        assert!(
+            refused.is_err(),
+            "must not report success when nothing is handed to the host"
+        );
         Ok(())
     }
 
