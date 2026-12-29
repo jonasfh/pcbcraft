@@ -1186,7 +1186,7 @@ fn detail_list_column(
                                 ui.add_space(8.0);
                                 previous_package_row(ui, d, muted);
                             }
-                            let package_name_and_primary = |ui: &mut egui::Ui| {
+                            let mut package_name_and_primary = |ui: &mut egui::Ui| {
                                 ui.add_space(8.0);
                                 ui.horizontal(|ui| {
                                     let tip = t!("export.package.name.tip");
