@@ -2428,8 +2428,14 @@ impl App {
         let key = card.key();
         let starred = self.preferences.library_favourites.contains(&key);
         let width = ui.available_width();
-        let (rect, response) =
-            ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), egui::Sense::click_and_drag());
+        // The id comes from the part, not from its place in the list: a line that comes or goes
+        // above the cards while a search runs would otherwise close this card's open menu.
+        let id = match card {
+            Card::Online(p, _) => ui.id().with(("library-card", &key, &p.distributor, &p.sku)),
+            _ => ui.id().with(("library-card", &key)),
+        };
+        let (_, rect) = ui.allocate_space(egui::vec2(width, ROW_HEIGHT));
+        let response = ui.interact(rect, id, egui::Sense::click_and_drag());
         let enabled = response.enabled();
         let label = format!("{}, {}", facts.name, facts.source);
         response.widget_info(|| {

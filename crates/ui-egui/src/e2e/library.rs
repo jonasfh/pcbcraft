@@ -2171,6 +2171,9 @@ fn import_open_library_card(
 }
 
 /// Right-click a library card and press the row `row_gate_id` of its menu.
+///
+/// Only a control on the menu's own layer counts: the Library tab has an Import button of its
+/// own, which acts on the part that is open there and not on this card.
 fn pick_from_card_menu(
     ctx: &egui::Context,
     app: &mut App,
@@ -2182,7 +2185,12 @@ fn pick_from_card_menu(
     right_click(ctx, app, pos);
     let row_pos = super::audit::controls(ctx, app)
         .into_iter()
-        .filter(|c| c.enabled && c.rect.height() >= 1.0 && c.id.as_deref() == Some(row_gate_id))
+        .filter(|c| {
+            c.enabled
+                && c.layer.order == egui::Order::Foreground
+                && c.rect.height() >= 1.0
+                && c.id.as_deref() == Some(row_gate_id)
+        })
         .min_by(|a, b| {
             let da = (a.rect.center() - pos).length_sq();
             let db = (b.rect.center() - pos).length_sq();
