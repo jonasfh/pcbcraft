@@ -3720,7 +3720,7 @@ impl App {
         for hole in self.project.board.holes.clone() {
             let edit = self.hole_edit.filter(|(id, _)| *id == hole.id);
             ui.horizontal(|ui| {
-                ui.label(format!("{s} ", s = t!("board.holes_section.text")));
+                ui.label(t!("board.holes_section.text"));
                 if let Some((_, mut diameter)) = edit {
                     ui.add(crate::number_entry::localized_active(
                         egui::DragValue::new(&mut diameter)
@@ -3813,7 +3813,7 @@ impl App {
         for fid in self.project.board.fiducials.clone() {
             let edit = self.fiducial_edit.filter(|(id, _, _)| *id == fid.id);
             ui.horizontal(|ui| {
-                ui.label(format!("{s} ", s = t!("board.fiducials_section.text")));
+                ui.label(t!("board.fiducials_section.text"));
                 if let Some((_, mut diameter, mut front)) = edit {
                     ui.add(crate::number_entry::localized_active(
                         egui::DragValue::new(&mut diameter)
@@ -6913,7 +6913,7 @@ impl App {
                             continue;
                         };
                         ui.horizontal(|ui| {
-                            ui.label(format!("{s} ", s = t!("rules.rules_tab.text")));
+                            ui.label(t!("rules.rules_tab.text"));
                             ui.label(&name);
                             if ui
                                 .tap_button(t!("rules.rules_tab.text2"))
@@ -7640,7 +7640,7 @@ impl App {
                             continue;
                         };
                         ui.horizontal(|ui| {
-                            ui.label(format!("{s} ", s = t!("docks.builds_tab.text")));
+                            ui.label(t!("docks.builds_tab.text"));
                             ui.label(&reference);
                             if ui
                                 .tap_button(t!("docks.builds_tab.text2"))
@@ -7728,7 +7728,7 @@ impl App {
                             continue;
                         };
                         ui.horizontal(|ui| {
-                            ui.label(format!("{s} ", s = t!("docks.builds_tab.text")));
+                            ui.label(t!("docks.builds_tab.text"));
                             ui.label(t!("docks.builds_tab.reference_fits_footprint", reference = reference, footprint = swap.footprint));
                             if ui
                                 .tap_button(t!("docks.builds_tab.text2"))

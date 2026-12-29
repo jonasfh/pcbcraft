@@ -20,7 +20,7 @@ Choose {{ui:menu.edit}}, then {{ui:menu.edit.rules_checks}}, or press Ctrl+Shift
 - {{ui:sheet.run_checks}} checks again.
 - {{ui:analyze.checks.show}} takes you to the item.
 - {{ui:library.browser.hide}} and {{ui:analyze.checks.mute}} put a finding out of the way.
-- The {{ui:menu.view.rules}} tab turns checks off or changes how strict they are.
+- The {{ui:menu.view.checks}} and {{ui:menu.view.rules}} tabs turn checks off or change how strict they are.
 
 ![The Rules tab with one switch and one level for each check.](shot:checks-rules)
 
