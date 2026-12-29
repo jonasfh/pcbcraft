@@ -1127,12 +1127,12 @@ mod tests {
         assert_eq!(portuguese.get("menu.help"), "Ajuda");
         assert_eq!(
             portuguese.format("menu.edit.clear_net", &[("name", "GND")]),
-            "Remover o roteamento de GND",
+            "Apagar roteamento de GND",
             "the name placeholder still fills"
         );
-        assert_eq!(portuguese.plural("cmp.count", 0), "0 componente");
-        assert_eq!(portuguese.plural("cmp.count", 1), "1 componente");
-        assert_eq!(portuguese.plural("cmp.count", 7), "7 componentes");
+        assert_eq!(portuguese.plural("cmp.count", 0), "0 peça");
+        assert_eq!(portuguese.plural("cmp.count", 1), "1 peça");
+        assert_eq!(portuguese.plural("cmp.count", 7), "7 peças");
         assert_eq!(match_locale("pt_BR.UTF-8"), "pt-BR");
         assert_eq!(match_locale("pt.UTF-8"), "pt-BR");
         for (key, value) in parse(PORTUGUESE_PT_BR).0 {
@@ -1150,7 +1150,41 @@ mod tests {
     }
 
     #[test]
-    fn place_by_rule_and_mixed_line_keys_ship_in_de_es_and_fr() {
+    fn the_brazilian_portuguese_catalog_holds_no_spanish_or_literal_mistranslations() {
+        // Whole words: Spanish that a converted catalog leaves behind, then Portuguese words
+        // for the everyday sense of footprint, pin, pad and drilled hole.
+        let wrong = [
+            "el",
+            "los",
+            "las",
+            "hay",
+            "pero",
+            "puede",
+            "aún",
+            "según",
+            "también",
+            "pegada",
+            "pegadas",
+            "alfinete",
+            "alfinetes",
+            "almofada",
+            "almofadas",
+            "buraco",
+            "buracos",
+        ];
+        for (key, value) in parse(PORTUGUESE_PT_BR).0 {
+            // A letter pair after a hyphen is a Portuguese pronoun, as in `conectá-los`.
+            for word in value.split(|c: char| !c.is_alphanumeric() && c != '-') {
+                assert!(
+                    !wrong.contains(&word.to_lowercase().as_str()),
+                    "pt-BR.txt key {key} uses `{word}`"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn place_by_rule_and_mixed_line_keys_ship_in_every_full_catalog() {
         let keys = [
             "board.inspector.place_by_rule",
             "board.inspector.place_by_rule.tip",
