@@ -72,7 +72,12 @@ fn a_newcomer_configures_the_tvs_card_with_its_chips_and_places_it() -> Result<(
         &format!("button:{}", super::audit::fold_label("3.3 V")),
     )?;
     tap_id(&ctx, &mut app, "button:SMA")?;
-    tap_id(&ctx, &mut app, "button:Cathode on pad 1")?;
+    tap_named_holding(
+        &ctx,
+        &mut app,
+        "Button Cathode on pad 1",
+        egui::Modifiers::NONE,
+    )?;
     settle(&ctx, &mut app);
     let made = generate_tvs(3.3, TvsTopology::OneWay, "SMA", "cathode_pad_1")?;
     assert!(
