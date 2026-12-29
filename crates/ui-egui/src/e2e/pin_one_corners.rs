@@ -9,8 +9,8 @@ use pcbcraft_io::{MeshLayers, PartKind, board_mesh};
 use pcbcraft_library::read_footprint;
 use serde_json::json;
 const SKEWED: &str = "(footprint \"Skewed\" (layer \"F.Cu\") \
-    (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")) \
-    (pad \"2\" smd rect (at 2 1) (size 2 2) (layers \"F.Cu\" \"F.Mask\")))";
+    (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Paste\" \"F.Mask\")) \
+    (pad \"2\" smd rect (at 2 1) (size 2 2) (layers \"F.Cu\" \"F.Paste\" \"F.Mask\")))";
 
 fn assign_skewed_to_r1(app: &mut App) -> Result<(), String> {
     let definition = read_footprint(SKEWED).map_err(|e| e.to_string())?;

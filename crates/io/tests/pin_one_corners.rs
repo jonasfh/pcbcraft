@@ -19,8 +19,8 @@ use serde_json::json;
 type T = Result<(), String>;
 
 const SKEWED: &str = "(footprint \"Skewed\" (layer \"F.Cu\") \
-    (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")) \
-    (pad \"2\" smd rect (at 2 1) (size 2 2) (layers \"F.Cu\" \"F.Mask\")))";
+    (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Paste\" \"F.Mask\")) \
+    (pad \"2\" smd rect (at 2 1) (size 2 2) (layers \"F.Cu\" \"F.Paste\" \"F.Mask\")))";
 
 fn run(s: &mut Session, command: &str, params: serde_json::Value) -> T {
     s.execute(command, params, None)
@@ -171,19 +171,43 @@ fn laser_path_centroid_svg(svg: &str, path: &[Point]) -> Result<Point, String> {
     Ok(Point::new(sx / n, height - sy / n))
 }
 
-fn laser_board_to_svg(height: f64, origin: Point, board: Point) -> Point {
-    Point::new(board.x - origin.x, height - (board.y - origin.y))
-}
-
-fn laser_page_origin(paths: &[Vec<Point>]) -> Point {
-    let mut min = Point::new(f64::INFINITY, f64::INFINITY);
-    for path in paths {
-        for p in path {
-            min.x = min.x.min(p.x);
-            min.y = min.y.min(p.y);
+fn laser_page_min_board(project: &pcbcraft_doc::Project, margin_mm: f64) -> Point {
+    const PAGE_GROW_MM: f64 = 5.5;
+    let grow = margin_mm + PAGE_GROW_MM;
+    let mut min = Point::new(project.board.width, project.board.height);
+    let mut max = Point::default();
+    let mut extend = |point: Point| {
+        if point.x.is_finite() && point.y.is_finite() {
+            min.x = min.x.min(point.x);
+            min.y = min.y.min(point.y);
+            max.x = max.x.max(point.x);
+            max.y = max.y.max(point.y);
+        }
+    };
+    for fp in &project.board.footprints {
+        for pad in &fp.pads {
+            if let Some(pos) = fp.pad_position(&pad.number) {
+                extend(pos);
+            }
         }
     }
-    min
+    for t in &project.board.tracks {
+        extend(t.start);
+        extend(t.end);
+    }
+    for fid in &project.board.fiducials {
+        extend(fid.position);
+    }
+    if !min.x.is_finite() {
+        return Point::new(-grow, -grow);
+    }
+    Point::new(min.x.min(0.0) - grow, min.y.min(0.0) - grow)
+}
+
+fn board_point_to_laser_svg(height: f64, page_min: Point, board: Point) -> Point {
+    let px = board.x - page_min.x;
+    let py = board.y - page_min.y;
+    Point::new(px, height - py)
 }
 
 fn path_bbox_area(path: &[Point]) -> f64 {
@@ -263,8 +287,8 @@ fn laser_board_cut_svg_places_an_off_centre_cutout_by_pad_one_in_the_north_west(
         paths.len() >= 2,
         "expected outline and cutout paths, got {paths:?}"
     );
-    let origin = laser_page_origin(&paths);
-    let cutout_target = laser_board_to_svg(height, origin, cutout_center);
+    let page_min = laser_page_min_board(&s.project, 1.0);
+    let cutout_target = board_point_to_laser_svg(height, page_min, cutout_center);
     let mut by_area: Vec<(f64, &Vec<Point>)> =
         paths.iter().map(|p| (path_bbox_area(p), p)).collect();
     by_area.sort_by(|a, b| b.0.total_cmp(&a.0));

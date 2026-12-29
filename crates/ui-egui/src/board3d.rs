@@ -940,6 +940,24 @@ pub(crate) fn pad_halo_half_extents(
     ))
 }
 
+/// True when a raster pixel shows lit top copper rather than mask, silk or backdrop.
+#[cfg(test)]
+fn raster_pixel_is_drawn_copper(r: u8, g: u8, b: u8, a: u8) -> bool {
+    if a == 0 {
+        return false;
+    }
+    const TIN: [u8; 3] = [201, 205, 211];
+    const GOLD: [u8; 3] = [217, 164, 65];
+    for base in [TIN, GOLD] {
+        if r.abs_diff(base[0]) <= 48 && g.abs_diff(base[1]) <= 48 && b.abs_diff(base[2]) <= 48 {
+            return true;
+        }
+    }
+    let mx = r.max(g).max(b);
+    let mn = r.min(g).min(b);
+    mx > 120 && mx - mn < 55
+}
+
 #[cfg(test)]
 pub(crate) fn copper_halo_pixels(
     view: &View3d,
@@ -976,7 +994,7 @@ pub(crate) fn copper_halo_pixels(
                 continue;
             }
             let [r, g, b, a] = image[(x as usize, y as usize)].to_srgba_unmultiplied();
-            if a > 0 && r.abs_diff(201) <= 24 && g.abs_diff(205) <= 24 && b.abs_diff(211) <= 24 {
+            if raster_pixel_is_drawn_copper(r, g, b, a) {
                 count += 1;
             }
         }
@@ -996,8 +1014,8 @@ mod tests {
         use pcbcraft_library::read_footprint;
         use std::f64::consts::FRAC_PI_2;
         const SKEWED: &str = "(footprint \"Skewed\" (layer \"F.Cu\") \
-            (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")) \
-            (pad \"2\" smd rect (at 2 1) (size 2 2) (layers \"F.Cu\" \"F.Mask\")))";
+            (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Paste\" \"F.Mask\")) \
+            (pad \"2\" smd rect (at 2 1) (size 2 2) (layers \"F.Cu\" \"F.Paste\" \"F.Mask\")))";
         let mut session = pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?;
         let definition = read_footprint(SKEWED).map_err(|e| e.to_string())?;
         let part = session

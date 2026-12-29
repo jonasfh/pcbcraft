@@ -3382,8 +3382,8 @@ mod footprint_preview_corner {
     type TwoCopperBlobs = (CopperBlob, CopperBlob);
 
     const SKEWED: &str = "(footprint \"Skewed\" (layer \"F.Cu\") \
-        (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")) \
-        (pad \"2\" smd rect (at 2 1) (size 2 2) (layers \"F.Cu\" \"F.Mask\")))";
+        (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Paste\" \"F.Mask\")) \
+        (pad \"2\" smd rect (at 2 1) (size 2 2) (layers \"F.Cu\" \"F.Paste\" \"F.Mask\")))";
 
     fn near_color(got: Color32, want: Color32) -> bool {
         let [r1, g1, b1, _] = got.to_srgba_unmultiplied();
