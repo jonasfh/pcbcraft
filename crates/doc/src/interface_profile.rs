@@ -989,6 +989,7 @@ mod tests {
                 name: "T".into(),
                 category: "bus".into(),
                 summary: "test".into(),
+                ..Default::default()
             },
             ..Default::default()
         };
