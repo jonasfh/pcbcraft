@@ -166,25 +166,14 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
             let left = land.module_left as usize;
             let bottom = land.module_bottom as usize;
             let right = land.module_right as usize;
-            let top = land.module_top as usize;
-            let corners = land.module_corner as usize;
-            let perimeter = left + bottom + right + top;
+            let perimeter = left + bottom + right;
             let thermal = positive(land.tab_width_mm) && positive(land.tab_length_mm);
-            if perimeter == 0 || count != perimeter + corners + usize::from(thermal) {
+            if perimeter == 0 || count != perimeter + usize::from(thermal) {
                 return wrong_count();
             }
             let off_x = off;
-            let col_half = if positive(land.span_along_mm) {
-                land.span_along_mm / 2.0
-            } else if left > 1 {
-                (left - 1) as f64 * pitch / 2.0
-            } else {
-                0.0
-            };
-            let y_left_start = -col_half;
-            let row_y = if top > 0 {
-                off_x
-            } else if positive(land.module_bottom_row_y_mm) {
+            let y_left_start = -(left.saturating_sub(1) as f64) * pitch / 2.0;
+            let row_y = if positive(land.module_bottom_row_y_mm) {
                 land.module_bottom_row_y_mm
             } else {
                 y_left_start + left as f64 * pitch
@@ -200,65 +189,23 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                 ));
                 number += 1;
             }
-            if top > 0 {
-                for j in 0..bottom {
-                    pads.push(smd(number, -col_half + j as f64 * pitch, row_y, wide, long));
-                    number += 1;
-                }
-                for k in 0..right {
-                    pads.push(smd(number, off_x, col_half - k as f64 * pitch, long, wide));
-                    number += 1;
-                }
-                for j in 0..top {
-                    let slot = top - 1 - j;
-                    pads.push(smd(
-                        number,
-                        -col_half + slot as f64 * pitch,
-                        -row_y,
-                        wide,
-                        long,
-                    ));
-                    number += 1;
-                }
-            } else {
-                for j in 0..bottom {
-                    pads.push(smd(number, at(j, bottom.max(1)), row_y, wide, long));
-                    number += 1;
-                }
-                let y_right_top = y_left_start + (left.saturating_sub(1)) as f64 * pitch;
-                for k in 0..right {
-                    pads.push(smd(
-                        number,
-                        off_x,
-                        y_right_top - k as f64 * pitch,
-                        long,
-                        wide,
-                    ));
-                    number += 1;
-                }
+            for j in 0..bottom {
+                pads.push(smd(number, at(j, bottom), row_y, wide, long));
+                number += 1;
             }
-            if corners > 0 {
-                if thermal {
-                    pads.push(smd(number, 0.0, 0.0, land.tab_width_mm, land.tab_length_mm));
-                    number += 1;
-                }
-                let corner = land.corner_pad_mm;
-                let past_x = off_x;
-                let past_y = row_y;
-                let corner_slots: [(f64, f64); 4] = [
-                    (-past_x, past_y),
-                    (-past_x, -past_y),
-                    (past_x, -past_y),
-                    (past_x, past_y),
-                ];
-                if corners != corner_slots.len() {
-                    return wrong_count();
-                }
-                for (x, y) in corner_slots {
-                    pads.push(smd(number, x, y, corner, corner));
-                    number += 1;
-                }
-            } else if thermal {
+            // The right column starts level with the last pad of the left one.
+            let y_right_start = -y_left_start;
+            for k in 0..right {
+                pads.push(smd(
+                    number,
+                    off_x,
+                    y_right_start - k as f64 * pitch,
+                    long,
+                    wide,
+                ));
+                number += 1;
+            }
+            if thermal {
                 pads.push(smd(number, 0.0, 0.0, land.tab_width_mm, land.tab_length_mm));
             }
         }

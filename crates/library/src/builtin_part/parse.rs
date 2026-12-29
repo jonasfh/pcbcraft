@@ -210,24 +210,12 @@ pub struct LandPattern {
     /// Pads along the bottom edge before the right column.
     #[serde(default)]
     pub module_bottom: u32,
-    /// Pads on the right side before the optional top row.
+    /// Pads on the right side, after the bottom row.
     #[serde(default)]
     pub module_right: u32,
-    /// Pads along the top edge; zero when the package has no top row.
-    #[serde(default)]
-    pub module_top: u32,
-    /// Extra corner pads after the perimeter and before any centre tab.
-    #[serde(default)]
-    pub module_corner: u32,
-    /// Centre-to-centre span along the module length for side rows.
-    #[serde(default)]
-    pub span_along_mm: f64,
-    /// Bottom-row pad centre on `module_u` parts with no top row, when not one pitch below the left column.
+    /// Bottom-row pad centre on `module_u` parts, when not one pitch below the left column.
     #[serde(default)]
     pub module_bottom_row_y_mm: f64,
-    /// Square corner pad edge length when `module_corner` is set.
-    #[serde(default)]
-    pub corner_pad_mm: f64,
     /// Where the pad sizes come from.
     pub basis: LandBasis,
 }
@@ -316,19 +304,11 @@ pub fn validate_part_file(file: &PartFile) -> Result<(), String> {
         }
         if pkg.land.style == LandStyle::ModuleU {
             let land = &pkg.land;
-            let perimeter =
-                land.module_left + land.module_bottom + land.module_right + land.module_top;
+            let perimeter = land.module_left + land.module_bottom + land.module_right;
             let thermal = (land.tab_width_mm > 0.0 && land.tab_length_mm > 0.0) as u32;
-            let extras = land.module_corner + thermal;
-            if perimeter == 0 || perimeter + extras != pkg.pin_count {
+            if perimeter == 0 || perimeter + thermal != pkg.pin_count {
                 return Err(bad(format!(
                     "package {} module_u pad counts do not add up to pin_count",
-                    pkg.id
-                )));
-            }
-            if land.module_corner > 0 && land.corner_pad_mm <= 0.0 {
-                return Err(bad(format!(
-                    "package {} needs corner_pad_mm when module_corner is set",
                     pkg.id
                 )));
             }

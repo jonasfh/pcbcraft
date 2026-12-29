@@ -2,8 +2,7 @@
 mod esp32_pin_consts;
 
 use esp32_pin_consts::{
-    ESP32_C3_QFN32, ESP32_QFN48_5MM, ESP32_QFN48_6MM, ESP32_S3_MINI_1_MODULE, ESP32_S3_QFN56,
-    ESP32_S3_WROOM_1_MODULE,
+    ESP32_C3_QFN32, ESP32_QFN48_5MM, ESP32_QFN48_6MM, ESP32_S3_QFN56, ESP32_S3_WROOM_1_MODULE,
 };
 use pcbcraft_geom::Point;
 use pcbcraft_library::{
@@ -54,11 +53,6 @@ fn esp32_pins_carry_the_datasheet_names() -> Result<(), String> {
 #[test]
 fn esp32_s3_wroom_1_pins_carry_the_datasheet_names() -> Result<(), String> {
     assert_pinout("esp32-s3-wroom-1", "module", ESP32_S3_WROOM_1_MODULE)
-}
-
-#[test]
-fn esp32_s3_mini_1_pins_carry_the_datasheet_names() -> Result<(), String> {
-    assert_pinout("esp32-s3-mini-1", "module", ESP32_S3_MINI_1_MODULE)
 }
 
 const PAD_EPS: f64 = 0.02;
@@ -127,16 +121,6 @@ fn esp32_s3_wroom_1_footprint_marks_the_antenna_keepout() -> Result<(), String> 
     )
 }
 
-#[test]
-fn esp32_s3_mini_1_footprint_marks_the_antenna_keepout() -> Result<(), String> {
-    let part = make("esp32-s3-mini-1", "module")?;
-    antenna_keepout_matches(
-        &part.footprint,
-        Point::new(-7.7, -12.8),
-        Point::new(7.7, -7.7),
-    )
-}
-
 fn rectangles_on(
     footprint: &pcbcraft_library::FootprintDefinition,
     on: &str,
@@ -200,8 +184,7 @@ fn assert_module_outline(id: &str, top: f64, bottom: f64) -> Result<(), String> 
 
 #[test]
 fn module_outlines_reach_over_the_antenna_end() -> Result<(), String> {
-    assert_module_outline("esp32-s3-wroom-1", -15.75, 9.75)?;
-    assert_module_outline("esp32-s3-mini-1", -12.8, 7.7)
+    assert_module_outline("esp32-s3-wroom-1", -15.75, 9.75)
 }
 
 #[test]
@@ -231,20 +214,6 @@ fn esp32_s3_wroom_1_module_pads_match_the_land_pattern_figure() -> Result<(), St
 }
 
 #[test]
-fn esp32_s3_mini_1_module_pads_match_the_land_pattern_figure() -> Result<(), String> {
-    let part = make("esp32-s3-mini-1", "module")?;
-    pad_center_matches(&part.footprint, "1", Point::new(-7.0, -5.95))?;
-    pad_center_matches(&part.footprint, "15", Point::new(-7.0, 5.95))?;
-    pad_center_matches(&part.footprint, "16", Point::new(-5.95, 7.0))?;
-    pad_center_matches(&part.footprint, "30", Point::new(5.95, 7.0))?;
-    pad_center_matches(&part.footprint, "31", Point::new(7.0, 5.95))?;
-    pad_center_matches(&part.footprint, "45", Point::new(7.0, -5.95))?;
-    pad_center_matches(&part.footprint, "46", Point::new(5.95, -7.0))?;
-    pad_center_matches(&part.footprint, "60", Point::new(-5.95, -7.0))?;
-    Ok(())
-}
-
-#[test]
 fn esp32_builtin_packages_do_not_short_adjacent_pads() -> Result<(), String> {
     let packages = [
         ("esp32-c3", "qfn32"),
@@ -252,7 +221,6 @@ fn esp32_builtin_packages_do_not_short_adjacent_pads() -> Result<(), String> {
         ("esp32", "qfn48_5mm"),
         ("esp32", "qfn48_6mm"),
         ("esp32-s3-wroom-1", "module"),
-        ("esp32-s3-mini-1", "module"),
     ];
     for (id, package) in packages {
         let part = make(id, package)?;
