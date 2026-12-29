@@ -336,7 +336,7 @@ fn improve_routed(
         if failed || regressed {
             p.board = saved_board;
             *next = saved_next;
-            routed.copy_from_slice(&saved_routed);
+            routed.clone_from_slice(&saved_routed);
             continue;
         }
 
@@ -347,7 +347,7 @@ fn improve_routed(
         } else {
             p.board = saved_board;
             *next = saved_next;
-            routed.copy_from_slice(&saved_routed);
+            routed.clone_from_slice(&saved_routed);
         }
     }
     kept
@@ -468,7 +468,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
 }
 
 struct RunOutcome {
-    scope: &'static str,
+    scope: String,
     open_count: usize,
     completed: u64,
     failed: Vec<Value>,
@@ -555,7 +555,7 @@ fn auto_route_body(
     }
 
     Ok(RunOutcome {
-        scope: scope_name,
+        scope: scope_name.to_string(),
         open_count,
         completed,
         failed,
@@ -1249,7 +1249,7 @@ mod tests {
 
             s.execute("board.sync", json!({}), None)?;
             for f in s.project.board.footprints.iter_mut() {
-                if f.reference == "R3" {
+                if f.component == r3 {
                     f.position = Point::new(42.0, 20.0);
                     for pad in &mut f.pads {
                         pad.diameter = 3.0;
@@ -1330,22 +1330,32 @@ mod tests {
         )?;
 
         s.execute("board.sync", json!({}), None)?;
+        let r1 = s
+            .project
+            .component_by_reference("R1")
+            .ok_or_else(|| Error::Invalid("R1".into()))?
+            .id;
+        let r2 = s
+            .project
+            .component_by_reference("R2")
+            .ok_or_else(|| Error::Invalid("R2".into()))?
+            .id;
         for f in s.project.board.footprints.iter_mut() {
             f.position = Point::new(0.0, 0.0);
             for pad in &mut f.pads {
-                match f.reference.as_str() {
-                    "R1" if pad.number == "1" => pad.offset = Point::new(8.0, -20.0),
-                    "R1" if pad.number == "2" => pad.offset = Point::new(52.0, -20.0),
-                    "R2" if pad.number == "1" => {
+                match (f.component, pad.number.as_str()) {
+                    (c, "1") if c == r1 => pad.offset = Point::new(8.0, -20.0),
+                    (c, "2") if c == r1 => pad.offset = Point::new(52.0, -20.0),
+                    (c, "1") if c == r2 => {
                         pad.offset = Point::new(30.0, -14.0);
                         pad.diameter = 2.5;
                     }
-                    "R2" if pad.number == "2" => {
+                    (c, "2") if c == r2 => {
                         pad.offset = Point::new(30.0, -26.0);
                         pad.diameter = 2.5;
                     }
-                    "R3" if pad.number == "1" => pad.offset = Point::new(42.0, -20.0),
-                    "R3" if pad.number == "2" => pad.offset = Point::new(48.0, -20.0),
+                    (c, "1") if c == r3 => pad.offset = Point::new(42.0, -20.0),
+                    (c, "2") if c == r3 => pad.offset = Point::new(48.0, -20.0),
                     _ => {}
                 }
             }
