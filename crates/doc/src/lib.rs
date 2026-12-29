@@ -31,8 +31,13 @@ mod material;
 mod net_members;
 mod net_merge;
 mod power_port;
+mod schematic_connections;
+mod schematic_wiring;
 mod wire_follow;
+mod wire_repair;
 pub use net_merge::NetMerge;
+pub use schematic_wiring::{SchematicWiringBreak, schematic_wiring_breaks};
+pub use wire_repair::WiringRepair;
 /// True when `at` sits on a vertex of a drawn wire of `net`, where a junction
 /// dot may be.
 pub fn junction_on_wire_vertex(project: &Project, net: Id, at: Point) -> bool {
