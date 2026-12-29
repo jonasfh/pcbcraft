@@ -84,7 +84,7 @@ pub(crate) fn name_combo(response: &Response, name: &str) {
         .accesskit_node_builder(response.id, |node| node.set_label(name));
 }
 
-/// Give a field a spoken name in one call: `ui.add(field).named(&t!("toolbar.width"))`.
+/// Give a field a spoken name in one call: `ui.add(field).named(&t!(key))`.
 ///
 /// # Rules
 /// - The name is short and says what the field holds, not its value.

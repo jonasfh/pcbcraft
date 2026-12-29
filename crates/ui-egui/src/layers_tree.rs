@@ -4663,20 +4663,12 @@ impl crate::App {
             copper.first().copied()
         };
         let Some(rec) = rec.cloned() else {
-            ui.heading(t!("tree.stack.default"));
-            ui.label(
-                egui::RichText::new(t!("tree.stack.default.help"))
-                    .small()
-                    .color(self.muted()),
-            );
+            ui.label(crate::fonts::title(t!("tree.stack.default")));
+            ui.label(crate::fonts::caption(t!("tree.stack.default.help")).color(self.muted()));
             return;
         };
-        ui.heading(&rec.name);
-        ui.label(
-            egui::RichText::new(t!("tree.stack.help"))
-                .small()
-                .color(self.muted()),
-        );
+        ui.label(crate::fonts::title(&rec.name));
+        ui.label(crate::fonts::caption(t!("tree.stack.help")).color(self.muted()));
         ui.add_space(8.0);
         let key = egui::Id::new(("stack-edit", rec.name.clone()));
         let mut thickness: f64 = ui
