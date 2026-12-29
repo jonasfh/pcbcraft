@@ -9,7 +9,7 @@ fn make(id: &str, package: &str) -> Result<GeneratedBuiltinPart, String> {
     generate_builtin_part(&load_builtin(id)?, package)
 }
 
-fn pad_named(part: &GeneratedBuiltinPart, number: &str) -> Result<&FootprintPad, String> {
+fn pad_named<'a>(part: &'a GeneratedBuiltinPart, number: &str) -> Result<&'a FootprintPad, String> {
     part.footprint
         .pads
         .iter()
