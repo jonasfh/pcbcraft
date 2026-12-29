@@ -1264,6 +1264,31 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn recording_writer_point_and_direction_close_their_entities() -> Result<(), String> {
+        let mut doc = RecordingWriter {
+            lines: Vec::new(),
+            next: 1,
+        };
+        doc.point((1.0, 2.0, 3.0))?;
+        doc.direction((0.0, 0.0, 1.0))?;
+        let point_body = doc
+            .lines
+            .iter()
+            .find(|(id, _)| *id == 1)
+            .map(|(_, body)| body.as_str())
+            .ok_or("point entity missing")?;
+        let dir_body = doc
+            .lines
+            .iter()
+            .find(|(id, _)| *id == 2)
+            .map(|(_, body)| body.as_str())
+            .ok_or("direction entity missing")?;
+        assert_eq!(point_body, "CARTESIAN_POINT('',(1,2,3))");
+        assert_eq!(dir_body, "DIRECTION('',(0,0,1))");
+        Ok(())
+    }
+
     struct RecordingWriter {
         lines: Vec<(u32, String)>,
         next: u32,
