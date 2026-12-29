@@ -73,6 +73,7 @@ mod library_dock_led_tvs;
 mod library_dock_network;
 mod library_dock_part;
 mod library_dock_passive;
+mod library_dock_polar_cap;
 mod library_dock_series;
 mod library_drop;
 mod library_online;
