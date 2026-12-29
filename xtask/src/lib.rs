@@ -1,12 +1,18 @@
 //! CI `cargo xtask` subcommands. Replay any workflow job locally.
+//!
+//! CI filters tests with `package(xtask)`; cargo-nextest builds each selected package with
+//! `--lib` and `--bins`. The dispatcher stays in this file; `main.rs` is the binary entry only.
+//!
 //! # Rules
 //! - One subcommand per CI job, added before the job. Print the command and exit non-zero on failure.
+//!
 //! # Dependencies
 //! - .github/workflows/ci.yml
 //! - docs/ci.md
 //! - xtask/src/ci_contract.rs
 //! - xtask/src/coverage.rs
 //! - xtask/src/doc_check.rs
+//! - xtask/src/guide_check.rs
 //! - xtask/src/tooltips.rs
 //! - xtask/src/status_data.rs
 //! - xtask/src/status_git.rs
@@ -26,9 +32,11 @@ mod ci_select;
 mod commands;
 mod coverage;
 mod doc_check;
+mod doc_cosim_protocol;
 mod doc_hitl_serial_usb;
 mod doc_issue_refs;
 mod e2e;
+mod guide_check;
 mod i18n;
 mod lint;
 mod packaging_id;
@@ -65,6 +73,7 @@ pub(crate) const USAGE: &str = "usage: cargo xtask <command>
   tooltips     [--strict] check tooltip text against docs/tooltips.md
   docs         rustdoc with warnings denied
   docs check   documentation standard: paths, trait implementation lists, AGENTS.md, missing-docs ratchet
+  guide-check  user guide: ui directives, shots, prose, links, coverage ratchet
   deny         cargo-deny licenses, advisories, bans and sources
   msrv         check the workspace with the declared rust-version toolchain
   bless-parity regenerate the reference-project parity goldens
@@ -101,7 +110,7 @@ const CAPTURE_SIZE: &str = "1920x1240";
 
 /// Desktop views captured for review and for the site: (file stem, extra app arguments).
 /// The stems are what `site/scripts/make-screens.mjs` and `site/scripts/make-guide.mjs` read.
-const VIEWS: [(&str, &[&str]); 22] = [
+const VIEWS: [(&str, &[&str]); 24] = [
     ("schematic", &["--sample", "--tab", "schematic"]),
     (
         "schematic-tree",
@@ -202,6 +211,28 @@ const VIEWS: [(&str, &[&str]); 22] = [
             "examples/showcase.pcbcraft",
             "--tab",
             "schematic",
+        ],
+    ),
+    (
+        "showcase-schematic-probes",
+        &[
+            "--project",
+            "examples/showcase.pcbcraft",
+            "--tab",
+            "schematic",
+            "--select",
+            "page:Power",
+        ],
+    ),
+    (
+        "showcase-analyze",
+        &[
+            "--project",
+            "examples/showcase.pcbcraft",
+            "--tab",
+            "analyze",
+            "--select",
+            "analyze:scope",
         ],
     ),
     (
@@ -372,7 +403,32 @@ fn test(without_stories: bool) -> Result<(), String> {
     } else {
         run_env("cargo", &["test", "--workspace", "--locked"], &pinned)?
     }
+    shots_tests()?;
     datasheet_spike()
+}
+
+/// Headless GPU shot harness tests (`pcbcraft-ui-egui` with feature `shots`).
+///
+/// # Rules
+/// - One test thread so `a_render_never_reads_user_state` may probe process `HOME` safely.
+fn shots_tests() -> Result<(), String> {
+    let pinned = [SOURCE_DATE, ("WGPU_BACKEND", "vulkan")];
+    run_env(
+        "cargo",
+        &[
+            "test",
+            "-p",
+            "pcbcraft-ui-egui",
+            "--locked",
+            "--features",
+            "shots",
+            "--",
+            "--test-threads=1",
+            // The module path, so every harness test runs whatever its name starts with.
+            "shots::tests::",
+        ],
+        &pinned,
+    )
 }
 
 /// The plan `cargo xtask ci-select` made for this CI run. Without one, everything runs.
@@ -1211,6 +1267,7 @@ fn lint_stage(args: &[String]) -> Result<(), String> {
         lint::timed("packaging-id", || packaging_id::run(&root)),
         lint::timed("layers", layers),
         lint::timed("docs-check", || doc_check::run(&[])),
+        lint::timed("guide-check", || guide_check::run(&[])),
         lint::timed("strings-check", || strings(Some("check"))),
         lint::timed("tooltips", || tooltips::run(&[String::from("--strict")])),
     ];
@@ -1243,6 +1300,7 @@ pub fn run() -> Result<(), String> {
             wasm(&[])?;
             docs()?;
             doc_check::run(&[])?;
+            guide_check::run(&[])?;
             data_task("registry-check")?;
         }
         "policy" => {
@@ -1273,6 +1331,7 @@ pub fn run() -> Result<(), String> {
             doc_check::run(args.get(2..).unwrap_or(&[]))?;
         }
         "docs" => docs()?,
+        "guide-check" => guide_check::run(args.get(1..).unwrap_or(&[]))?,
         "tooltips" => tooltips::run(args.get(1..).unwrap_or(&[]))?,
         "deny" => deny()?,
         "msrv" => msrv()?,
@@ -1473,6 +1532,35 @@ mod screenshot_args_tests {
             !args.iter().any(|a| a == "ignored"),
             "layout views already name --sheet for the bottom panel"
         );
+    }
+
+    #[test]
+    fn showcase_probe_screenshots_open_analyze_scope_and_the_power_page() {
+        let mut found_analyze = false;
+        let mut found_schematic = false;
+        for &(stem, args) in super::VIEWS.iter() {
+            match stem {
+                "showcase-analyze" => {
+                    found_analyze = true;
+                    let joined = args.join(" ");
+                    assert!(
+                        joined.contains("analyze") && joined.contains("analyze:scope"),
+                        "scope with probes: {joined}"
+                    );
+                }
+                "showcase-schematic-probes" => {
+                    found_schematic = true;
+                    let joined = args.join(" ");
+                    assert!(
+                        joined.contains("schematic") && joined.contains("page:Power"),
+                        "power page with probe badges: {joined}"
+                    );
+                }
+                _ => {}
+            }
+        }
+        assert!(found_analyze, "showcase-analyze view is listed");
+        assert!(found_schematic, "showcase-schematic-probes view is listed");
     }
 }
 

@@ -51,6 +51,9 @@ pub(super) struct EditState {
     pub live: crate::tool_modifiers::ActionSet,
     /// The status hint for the hovered target and held keys.
     pub hint: String,
+    /// Where the last plain canvas click landed and what it selected; a click
+    /// there again goes deeper only while that same object stays selected.
+    pub last_click: Option<(Point, Id)>,
     /// The rename-a-net prompt, open after a double-click on a net label.
     pub rename: Option<crate::canvas::gestures::Rename>,
     /// The net name or power symbol the armed Label or Power tool will place.
@@ -92,6 +95,43 @@ fn reach_of(points: &[Point]) -> f64 {
         .iter()
         .map(|p| (p.x * p.x + p.y * p.y).sqrt())
         .fold(1.0_f64, f64::max)
+}
+
+/// The most of `set` that previews as one batch, and why the rest was left
+/// out. Members that can only move as a group stay together.
+fn accepted_together(
+    session: &pcbcraft_engine::Session,
+    mut set: Vec<pcbcraft_engine::Command>,
+) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
+    let mut dropped = Vec::new();
+    let mut why = None;
+    while let Err(err) = session.preview(&set) {
+        why.get_or_insert_with(|| err.to_string());
+        let fits_without = |k: usize| {
+            let mut trial = set.clone();
+            trial.remove(k);
+            session.preview(&trial).is_ok()
+        };
+        // With several refusing members no single removal is enough, so the one
+        // that ends the first refused prefix goes.
+        let Some(at) = (0..set.len())
+            .find(|&k| fits_without(k))
+            .or_else(|| (0..set.len()).find(|&k| session.preview(&set[..=k]).is_err()))
+        else {
+            break;
+        };
+        dropped.push(set.remove(at));
+    }
+    // A prefix may have ended on a member whose partner had not been added.
+    if dropped.len() > 1 {
+        for command in dropped {
+            set.push(command);
+            if session.preview(&set).is_err() {
+                set.pop();
+            }
+        }
+    }
+    (set, why)
 }
 
 impl App {
@@ -450,29 +490,46 @@ impl App {
             return (vec![], None);
         };
         let ids = self.with_group_members(self.selection());
-        // A part checked alone does not settle schematic wiring, so it may be
-        // refused although it only moves with the rest of the selection.
-        let schematic_group = ids.len() > 1 && self.tab == Tab::Schematic;
-        let mut commands = Vec::new();
+        let schematic_group = self.tab == Tab::Schematic && ids.len() > 1;
         let mut refused: Option<String> = None;
+        let mut candidates = Vec::new();
         for id in ids {
             if self.follows_selection(id) {
                 continue;
             }
-            let (command, params) = self.move_by_delta(id, dx, dy);
-            let locked = self.project.is_lockable(id) && self.project.is_locked(id);
-            if !locked && schematic_group && self.project.component(id).is_some() {
-                commands.push(pcbcraft_engine::Command {
-                    command: command.into(),
-                    params,
-                });
+            if self.project.is_lockable(id) && self.project.is_locked(id) {
+                if refused.is_none() {
+                    refused = Some("the object is locked".into());
+                }
                 continue;
             }
-            match session.peek(command, params.clone()) {
-                Ok(_) => commands.push(pcbcraft_engine::Command {
-                    command: command.into(),
-                    params,
-                }),
+            let (command, params) = self.move_by_delta(id, dx, dy);
+            candidates.push(pcbcraft_engine::Command {
+                command: command.into(),
+                params,
+            });
+        }
+        if candidates.is_empty() {
+            return (vec![], refused);
+        }
+        if session.preview(&candidates).is_ok() {
+            return (candidates, refused);
+        }
+        let (mut commands, tail) = if schematic_group {
+            let (components, rest): (Vec<_>, Vec<_>) = candidates
+                .into_iter()
+                .partition(|c| c.command.as_str() == "component.move");
+            let (commands, err) = accepted_together(&session, components);
+            refused = refused.or(err);
+            (commands, rest)
+        } else {
+            (Vec::new(), candidates)
+        };
+        for candidate in tail {
+            let mut trial = commands.clone();
+            trial.push(candidate.clone());
+            match session.preview(&trial) {
+                Ok(_) => commands.push(candidate),
                 Err(err) if refused.is_none() => refused = Some(err.to_string()),
                 Err(_) => {}
             }
@@ -541,11 +598,18 @@ impl App {
         if dx == 0.0 && dy == 0.0 {
             return;
         }
-        let following = self
+        let wire_before: Vec<(Id, Vec<Point>)> = self
             .selection()
             .into_iter()
             .filter(|id| self.follows_selection(*id))
-            .count();
+            .filter_map(|id| {
+                self.project
+                    .drawn_wires
+                    .iter()
+                    .find(|w| w.id == id)
+                    .map(|w| (id, w.points.clone()))
+            })
+            .collect();
         let (commands, refused) = self.selection_moves(dx, dy);
         if commands.is_empty() {
             if let Some(reason) = refused {
@@ -553,7 +617,7 @@ impl App {
             }
             return;
         }
-        let moved = commands.len() + following;
+        let nudged = commands.len();
         // One batch holds at most 128 commands; the batches undo as one step.
         let mut steps = 0;
         let all = commands.chunks(128).all(|some| {
@@ -569,7 +633,24 @@ impl App {
         if !all {
             return;
         }
-        let asked = self.with_group_members(self.selection()).len();
+        let following_moved = wire_before
+            .iter()
+            .filter(|(id, before)| {
+                self.project
+                    .drawn_wires
+                    .iter()
+                    .find(|w| w.id == *id)
+                    .is_some_and(|w| w.points != *before)
+            })
+            .count();
+        let moved = nudged + following_moved;
+        let expanded = self.with_group_members(self.selection());
+        let non_wires = expanded
+            .iter()
+            .filter(|id| !self.follows_selection(**id))
+            .count();
+        // A selected wire that did not slide is not part of the move report.
+        let asked = non_wires + following_moved;
         if asked > moved {
             self.message = t!(
                 "status.move_selection.moved_left_stayed",
@@ -1077,7 +1158,7 @@ impl App {
                     mid + Vec2::new(8.0, -8.0),
                     Align2::LEFT_BOTTOM,
                     format!("{:.2} mm", a.distance(b)),
-                    FontId::monospace(12.0),
+                    crate::fonts::Role::Mono.font(),
                     self.ink(),
                 );
             }

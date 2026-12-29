@@ -163,18 +163,15 @@ pub(crate) fn painted_text_at(
     Ok(None)
 }
 
-/// Center of the leftmost on-screen text shape whose label is exactly `word`.
-///
-/// Contract: crates/ui-egui/src/e2e/support.rs
-pub(crate) fn leftmost_painted_text_center(
-    ctx: &egui::Context,
-    app: &mut App,
-    word: &str,
-) -> Result<Option<egui::Pos2>, String> {
-    leftmost_painted_text_center_filtered(ctx, app, word, |_| true)
+/// The egui area of an open modal dialog registered with `dialog::show`.
+pub(crate) fn dialog_area_rect(ctx: &egui::Context, id: &str) -> Option<egui::Rect> {
+    ctx.memory(|m| m.area_rect(egui::Id::new(("pcbcraft-dialog", id))))
 }
 
-/// Like [`leftmost_painted_text_center`], but only shapes whose centre passes `keep`.
+/// Center of the leftmost on-screen text shape whose label is exactly `word`
+/// and whose centre passes `keep`.
+///
+/// Contract: crates/ui-egui/src/e2e/support.rs
 pub(crate) fn leftmost_painted_text_center_filtered(
     ctx: &egui::Context,
     app: &mut App,
@@ -200,6 +197,22 @@ pub(crate) fn leftmost_painted_text_center_filtered(
         }
     }
     Ok(best.map(|(_, center)| center))
+}
+
+/// Like [`leftmost_painted_text_center_filtered`], but `keep` requires the
+/// centre to lie inside `dialog_id`.
+pub(crate) fn leftmost_painted_text_center_in_dialog(
+    ctx: &egui::Context,
+    app: &mut App,
+    word: &str,
+    dialog_id: &str,
+) -> Result<Option<egui::Pos2>, String> {
+    for _ in 0..2 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
+    let area = dialog_area_rect(ctx, dialog_id)
+        .ok_or_else(|| format!("the {dialog_id} dialog is not open"))?;
+    leftmost_painted_text_center_filtered(ctx, app, word, |c| area.contains(c))
 }
 
 /// Screen position of the library footprint quality badge when its label is
@@ -326,7 +339,7 @@ pub(crate) fn scrolled_to_exact_at(
     needle: &str,
     x: f32,
 ) -> Result<bool, String> {
-    scroll_panel_until_text(ctx, app, x, |label| label == needle)
+    scroll_panel_until_text(ctx, app, x, None, |label| label == needle)
 }
 
 /// Scroll one panel until `needle` appears as a substring in visible text.
@@ -339,13 +352,27 @@ pub(crate) fn scrolled_to_at(
     needle: &str,
     x: f32,
 ) -> Result<bool, String> {
-    scroll_panel_until_text(ctx, app, x, |label| label.contains(needle))
+    scroll_panel_until_text(ctx, app, x, None, |label| label.contains(needle))
+}
+
+/// Scroll one panel at a fixed window size until `needle` appears in visible text.
+///
+/// Use this when spill or reflow tests must search at 320 points instead of the default desktop size.
+pub(crate) fn scrolled_to_at_size(
+    ctx: &egui::Context,
+    app: &mut App,
+    needle: &str,
+    x: f32,
+    size: egui::Vec2,
+) -> Result<bool, String> {
+    scroll_panel_until_text(ctx, app, x, Some(size), |label| label.contains(needle))
 }
 
 fn scroll_panel_until_text(
     ctx: &egui::Context,
     app: &mut App,
     x: f32,
+    screen: Option<egui::Vec2>,
     matches: impl Fn(&str) -> bool,
 ) -> Result<bool, String> {
     // One fixed pointer can land on a text field, which swallows the
@@ -364,7 +391,7 @@ fn scroll_panel_until_text(
             phase: egui::TouchPhase::Move,
             modifiers: egui::Modifiers::NONE,
         };
-        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        let output = frame_sized(ctx, app, vec![], egui::Modifiers::NONE, screen);
         let clickable = output.shapes.iter().any(|shape| {
             if let egui::Shape::Text(text) = &shape.shape
                 && matches(text.galley.text())
@@ -377,14 +404,28 @@ fn scroll_panel_until_text(
         if clickable {
             return Ok(true);
         }
-        frame(
+        frame_sized(
             ctx,
             app,
             vec![egui::Event::PointerMoved(egui::pos2(lane_x, lane_y)), wheel],
             egui::Modifiers::NONE,
+            screen,
         );
     }
     Ok(false)
+}
+
+fn frame_sized(
+    ctx: &egui::Context,
+    app: &mut App,
+    events: Vec<egui::Event>,
+    modifiers: egui::Modifiers,
+    screen: Option<egui::Vec2>,
+) -> egui::FullOutput {
+    match screen {
+        Some(size) => frame_at(ctx, app, size, events, modifiers),
+        None => frame(ctx, app, events, modifiers),
+    }
 }
 
 pub(crate) fn self_names(app: &App) -> Vec<String> {
@@ -518,6 +559,89 @@ pub(crate) fn replay_frame(
     output
 }
 
+/// Grab and Grabbing cursors from a Space-held canvas drag story.
+pub(crate) struct SpacePanCursors {
+    pub hover: egui::CursorIcon,
+    pub drag: egui::CursorIcon,
+}
+
+/// Drag the primary button from `from` to `to` over the canvas.
+///
+/// With `space` true, also records the cursor while Space is held over the canvas
+/// and while the drag is in progress.
+pub(crate) fn drag_on_canvas(
+    ctx: &egui::Context,
+    app: &mut App,
+    from: egui::Pos2,
+    to: egui::Pos2,
+    space: bool,
+) -> Option<SpacePanCursors> {
+    let key = |pressed: bool| egui::Event::Key {
+        key: egui::Key::Space,
+        physical_key: Some(egui::Key::Space),
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let mut cursors = None;
+    if space {
+        frame(ctx, app, vec![key(true)], egui::Modifiers::NONE);
+        let out = frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(from)],
+            egui::Modifiers::NONE,
+        );
+        cursors = Some(SpacePanCursors {
+            hover: out.platform_output.cursor_icon,
+            drag: egui::CursorIcon::Default,
+        });
+    }
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::PointerMoved(from)],
+        egui::Modifiers::NONE,
+    );
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::PointerMoved(from), button(from, true)],
+        egui::Modifiers::NONE,
+    );
+    for step in 1..=6 {
+        let at = from + (to - from) * (step as f32 / 6.0);
+        let out = frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(at)],
+            egui::Modifiers::NONE,
+        );
+        if let Some(probe) = cursors.as_mut()
+            && step == 3
+        {
+            probe.drag = out.platform_output.cursor_icon;
+        }
+    }
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::PointerMoved(to), button(to, false)],
+        egui::Modifiers::NONE,
+    );
+    if space {
+        frame(ctx, app, vec![key(false)], egui::Modifiers::NONE);
+    }
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    cursors
+}
+
 /// Interactive nodes from the AccessKit tree the frame published.
 ///
 /// Why: name gates read `platform_output.accesskit_update` after
@@ -648,9 +772,15 @@ pub(crate) fn interactive_rects(ctx: &egui::Context, app: &mut App) -> Vec<(Stri
                     | Role::MenuItem
                     | Role::Switch
                     | Role::ColorWell
+                    | Role::TreeItem
             );
             if let (true, Some(b)) = (pressable, node.bounds()) {
-                let name = format!("{:?} {}", node.role(), node.label().unwrap_or(""));
+                // A tree row is pressed like a button, and the stories name it as one.
+                let role = match node.role() {
+                    Role::TreeItem => Role::Button,
+                    other => other,
+                };
+                let name = format!("{role:?} {}", node.label().unwrap_or(""));
                 out.push((
                     name.trim().to_string(),
                     Rect::from_min_max(
@@ -751,6 +881,7 @@ pub(crate) fn tap_strip(ctx: &egui::Context, app: &mut App, id: &str) -> Result<
             "tool-circle" => "Circle",
             "tool-outline" => "Outline",
             "tool-words" => "Text",
+            "tool-draw" => "Draw",
             "tool-draw-shape" => "Draw shape",
             "tool-cutout" => "Cutout",
             "tool-hole" => "Mounting hole",
@@ -778,6 +909,19 @@ pub(crate) fn tap_strip(ctx: &egui::Context, app: &mut App, id: &str) -> Result<
     if in_add_menu && app.tab == Tab::Schematic {
         // The schematic keeps these under the Add menu, opened by its button.
         tap_strip(ctx, app, "icon:tool-add")?;
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+        return authoring::tests::tap(ctx, app, &label);
+    }
+    let in_draw_menu = matches!(
+        id,
+        "icon:tool-line"
+            | "icon:tool-box"
+            | "icon:tool-circle"
+            | "icon:tool-arc"
+            | "icon:tool-outline"
+    );
+    if in_draw_menu && app.tab == Tab::Schematic {
+        tap_strip(ctx, app, "icon:tool-draw")?;
         frame(ctx, app, vec![], egui::Modifiers::NONE);
         return authoring::tests::tap(ctx, app, &label);
     }
@@ -1280,36 +1424,7 @@ pub(crate) fn tap_left(ctx: &egui::Context, app: &mut App, label: &str) -> Resul
     Ok(())
 }
 
-/// A settings folder no other test can see: unique per process, tag and call.
-///
-/// Recents, library sources and saved conversations all live below the
-/// folder a session carries, so a story that needs them gets its own and
-/// nothing leaks between tests or into the real configuration folder.
-pub(crate) fn private_config(
-    tag: &str,
-) -> Result<(pcbcraft_engine::user_config::UserConfig, std::path::PathBuf), String> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let folder = std::env::temp_dir().join(format!(
-        "pcbcraft-config-{}-{}-{tag}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    Ok((
-        pcbcraft_engine::user_config::UserConfig::in_folder(&folder),
-        folder,
-    ))
-}
-
-/// An empty session that keeps its settings in `config`.
-pub(crate) fn session_with(
-    config: &pcbcraft_engine::user_config::UserConfig,
-) -> pcbcraft_mcp::SharedSession {
-    let mut session = pcbcraft_engine::Session::default();
-    session.config = config.clone();
-    pcbcraft_mcp::shared(session)
-}
+pub(crate) use crate::e2e_session::{private_config, session_with};
 
 /// Draw frames until the collection browser has finished reading its folders
 /// on its worker thread: the catalog and the source list are both in, nothing

@@ -257,7 +257,7 @@ impl App {
     }
 
     /// What is under `pos`: pins and pads first, then vias, junctions, labels,
-    /// vertices, track ends, segments and finally whole parts.
+    /// vertices, track ends, whole parts, then track segments and other ids.
     ///
     /// # Rules
     /// - Reach is in screen points, so it feels the same at every zoom.
@@ -290,6 +290,11 @@ impl App {
                 if near(t.end.distance(pos), 6.0) {
                     return Hit::TrackEnd(t.id, true);
                 }
+            }
+            if let Some(id) = self.pick_filtered(pos, zoom)
+                && (self.project.component(id).is_some() || self.project.footprint(id).is_some())
+            {
+                return Hit::Part(id);
             }
             if let Some(id) = self.pick_track(pos, zoom) {
                 return Hit::TrackSegment(id);
@@ -359,6 +364,12 @@ impl App {
         let dragging = self.drag.is_some() || self.edit.press.is_some();
         let bindings = &self.preferences.modifiers;
         self.edit.live = tm::active(bindings, kind, held, Phase::Live);
+        if App::dock_part_dnd_active(ui.ctx()) {
+            let draw = tm::active(bindings, ToolKind::DrawLayer, held, Phase::Live);
+            if draw.contains(ModAction::ConstrainAngle) {
+                self.edit.live.insert(ModAction::ConstrainAngle);
+            }
+        }
         tm::set_snap_suspended(tm::suspends_snap(bindings, kind, held, dragging));
         self.edit.hover = None;
         self.edit.hint.clear();
@@ -556,7 +567,7 @@ impl App {
 
     /// A press started moving on the Select tool: decide by what is under it.
     pub(crate) fn press_start(&mut self, pos: Point, zoom: f32, held: Held) {
-        let hit = self.hit_at(pos, zoom);
+        let hit = self.prefer_selected(self.hit_at(pos, zoom), pos, zoom);
         let action = self.resolved(&hit, held, Gesture::Drag);
         let extend = tm::active(
             &self.preferences.modifiers,
@@ -617,7 +628,11 @@ impl App {
             }
             (ClickAction::MovePart, Hit::Other(hit_id) | Hit::Port(hit_id)) => {
                 if !self.promote_member(*hit_id) {
-                    self.select(Some(*hit_id));
+                    if self.pick_filtered(pos, zoom) == Some(*hit_id) {
+                        self.select_at(pos, zoom);
+                    } else {
+                        self.select(Some(*hit_id));
+                    }
                 }
                 if let Some(id) = self.selected {
                     let original = self.drag_origin(id).unwrap_or(pos);
@@ -1003,25 +1018,46 @@ impl App {
 
     /// Alt+click selects the next object stacked under the pointer.
     fn pick_under(&mut self, pos: Point, zoom: f32) {
-        let reach = 4.0 / zoom as f64;
-        let stack = self.ids_in_rect(
-            Point::new(pos.x - reach, pos.y - reach),
-            Point::new(pos.x + reach, pos.y + reach),
-        );
-        if stack.is_empty() {
+        let here = self.items_under(pos, zoom);
+        if here.is_empty() {
             return;
         }
         let next = self
             .selected
-            .and_then(|cur| stack.iter().position(|id| *id == cur))
-            .map_or(0, |i| (i + 1) % stack.len());
-        let id = stack[next];
-        self.select(Some(id));
-        self.message = t!(
-            "modifier.pick_under.message",
-            number = next + 1,
-            count = stack.len()
-        );
+            .and_then(|cur| here.iter().position(|id| *id == cur))
+            .map_or(0, |i| (i + 1) % here.len());
+        self.pick_item(here[next], &here);
+        self.note_stack_click(pos);
+    }
+
+    /// A drag that starts on the selected item moves it, even where something
+    /// else lies on top of it.
+    fn prefer_selected(&self, hit: Hit, pos: Point, zoom: f32) -> Hit {
+        let (Hit::Part(top) | Hit::Other(top)) = hit else {
+            return hit;
+        };
+        let Some(id) = self.selected else {
+            return hit;
+        };
+        if id == top || self.selection().len() > 1 || !self.items_under(pos, zoom).contains(&id) {
+            return hit;
+        }
+        if self.project.footprint(id).is_some() || self.project.component(id).is_some() {
+            Hit::Part(id)
+        } else if self.project.board.tracks.iter().any(|t| t.id == id) {
+            Hit::TrackSegment(id)
+        } else if self.project.drawn_wires.iter().any(|w| w.id == id) {
+            let sheet = self.sheet_view();
+            let near = |d: f64, px: f64| d * zoom as f64 <= px;
+            let segment = sheet.drawn_wires.iter().find(|w| w.id == id).and_then(|w| {
+                w.points.windows(2).enumerate().find_map(|(i, pair)| {
+                    near(segment_distance(pos, pair[0], pair[1]), 5.0).then_some(i)
+                })
+            });
+            Hit::WireSegment(id, segment.unwrap_or(0))
+        } else {
+            Hit::Other(id)
+        }
     }
 
     /// Wire tool, Ctrl+click on a node or junction.
@@ -1078,7 +1114,8 @@ impl App {
     /// Apply the live angle or axis constraint to a point, from the tool's anchor.
     ///
     /// # Rules
-    /// - Only the Draw layer, Measure and Move tools constrain what they place.
+    /// - Draw layer, Measure, Move and an active library card drag use their
+    ///   anchor; other tools return `pos` unchanged.
     pub(crate) fn constrained(&self, pos: Point) -> Point {
         let live = self.edit.live;
         let anchor = match self.tool {
@@ -1096,6 +1133,7 @@ impl App {
             }),
             _ => None,
         };
+        let anchor = anchor.or(self.dock.dragged_from());
         let Some(a) = anchor else {
             return pos;
         };

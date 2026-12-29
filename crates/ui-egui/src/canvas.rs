@@ -999,9 +999,10 @@ impl App {
                 ui.ctx().request_repaint();
             }
         }
+        let mut space_pan_cursor = None;
         if space_pan && response.contains_pointer() {
             let dragging = ui.input(|i| i.pointer.primary_down());
-            ui.ctx().set_cursor_icon(if dragging {
+            space_pan_cursor = Some(if dragging {
                 egui::CursorIcon::Grabbing
             } else {
                 egui::CursorIcon::Grab
@@ -1023,6 +1024,9 @@ impl App {
         let cursor = response.hover_pos().map(|p| camera.world(p, rect));
         self.cursor = cursor;
         self.gesture_frame(ui, held, response.hovered(), cursor, camera.zoom);
+        if let Some(icon) = space_pan_cursor {
+            ui.ctx().set_cursor_icon(icon);
+        }
         if let Some(released) = response.dnd_release_payload::<Value>() {
             let world = response
                 .hover_pos()
@@ -1128,7 +1132,7 @@ impl App {
                 rect.left_top() + Vec2::new(20.0, 20.0),
                 Align2::LEFT_TOP,
                 text,
-                FontId::monospace(10.0),
+                crate::fonts::Role::Mono.font(),
                 self.muted(),
             );
         }
@@ -1142,7 +1146,7 @@ impl App {
                 rect.left_top() + Vec2::new(20.0, 40.0),
                 Align2::LEFT_TOP,
                 t!("board.canvas.focused_on_label_tap_the", label = label),
-                FontId::monospace(10.0),
+                crate::fonts::Role::Mono.font(),
                 self.accent(),
             );
         }
@@ -1155,7 +1159,7 @@ impl App {
                 rect.left_top() + Vec2::new(20.0, 38.0),
                 Align2::LEFT_TOP,
                 t!("board.canvas.release_to_place_name_where", name = name),
-                FontId::monospace(10.0),
+                crate::fonts::Role::Mono.font(),
                 self.accent(),
             );
         }
@@ -1221,7 +1225,7 @@ impl App {
                                     camera.screen(snapped, rect),
                                     Align2::LEFT_TOP,
                                     &self.art_text,
-                                    FontId::proportional(11.0),
+                                    crate::fonts::Role::Caption.font(),
                                     self.accent(),
                                 );
                             }
@@ -1246,7 +1250,7 @@ impl App {
                                         b + Vec2::new(10.0, -14.0),
                                         Align2::LEFT_BOTTOM,
                                         reading,
-                                        FontId::monospace(11.0),
+                                        crate::fonts::Role::Mono.font(),
                                         self.accent(),
                                     );
                                 }
@@ -1439,6 +1443,7 @@ impl App {
         {
             self.schematic_double_click(pos, camera.zoom, held);
         }
+        self.keyboard_menu(ui, rect, camera, cursor);
         self.rename_prompt(ui.ctx());
         self.wire_place_prompt(ui.ctx());
         self.bus_name_prompt(ui.ctx());
@@ -1503,13 +1508,10 @@ impl App {
                             } else {
                                 11.0
                             };
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "{}%",
-                                    (zoom_now / base * 100.0).round() as i32
-                                ))
-                                .size(12.0),
-                            )
+                            ui.label(crate::fonts::mono(format!(
+                                "{}%",
+                                (zoom_now / base * 100.0).round() as i32
+                            )))
                             .on_hover_text(t!("board.footer.zoom_pct.tip"));
                             if self
                                 .canvas_icon(
@@ -2032,6 +2034,9 @@ impl App {
     /// width; curved wires are checked along their bow too. Wires on a locked
     /// Layers tree row are skipped.
     pub(super) fn pick_track(&self, pos: Point, zoom: f32) -> Option<Id> {
+        // Same reach as `board_items_at` tracks in `canvas/pick.rs`.
+        const REACH: f64 = 8.0;
+        let near = |d: f64| d * (zoom as f64) < REACH;
         let mut best: Option<(f64, Id)> = None;
         for track in &self.project.board.tracks {
             if !self.id_allowed(track.id) || !self.pcb_object_shown(track.id) {
@@ -2043,7 +2048,7 @@ impl App {
                     .min(segment_distance(pos, track.start, mid))
                     .min(segment_distance(pos, mid, track.end));
             }
-            if reach * (zoom as f64) < 6.0 && best.is_none_or(|(known, _)| reach < known) {
+            if near(reach - track.width / 2.0) && best.is_none_or(|(known, _)| reach < known) {
                 best = Some((reach, track.id));
             }
         }
@@ -2155,16 +2160,15 @@ impl App {
         {
             return CanvasMenuKind::Pin(pin);
         }
-        if self.tab == Tab::Pcb {
-            if let Some((id, pad)) = self.pick_pad(pos, zoom) {
-                return CanvasMenuKind::Pad(id, pad);
-            } else if let Some(id) = self.pick_via(pos, zoom) {
-                return CanvasMenuKind::Object(id);
-            } else if let Some(id) = self.pick_track(pos, zoom) {
+        if self.tab == Tab::Pcb
+            && let Some((id, pad)) = self.pick_pad(pos, zoom)
+        {
+            return CanvasMenuKind::Pad(id, pad);
+        }
+        if let Some(id) = self.items_under(pos, zoom).into_iter().next() {
+            if self.project.board.tracks.iter().any(|t| t.id == id) {
                 return CanvasMenuKind::Track(id);
             }
-        }
-        if let Some(id) = self.pick_object(pos, zoom) {
             return CanvasMenuKind::Object(id);
         }
         CanvasMenuKind::Empty
@@ -2214,7 +2218,11 @@ impl App {
     pub(super) fn canvas_click(&mut self, pos: Point, zoom: f32) {
         match self.tool.clone() {
             Tool::Select => {
+                if self.cycle_under(pos, zoom) {
+                    return;
+                }
                 self.select_at(pos, zoom);
+                self.note_stack_click(pos);
                 // A click on a pin or pad starts a wire or a track straight
                 // away; no tool button has to be armed first.
                 if self.tab == Tab::Schematic
@@ -2237,6 +2245,7 @@ impl App {
                         self.track_width = track.width;
                     }
                     self.message = t!("board.canvas_click.wire_picked_change_its_width");
+                    self.note_stack_click(pos);
                 }
             }
             Tool::Measure => self.measure_click(pos, zoom),
@@ -2624,14 +2633,14 @@ impl App {
                 rect.center() - Vec2::new(0.0, 25.0),
                 Align2::CENTER_CENTER,
                 t!("schematic.paint_schematic.start_your_circuit"),
-                FontId::proportional(28.0),
+                crate::fonts::Role::Display.font(),
                 self.ink(),
             );
             painter.text(
                 rect.center() + Vec2::new(0.0, 20.0),
                 Align2::CENTER_CENTER,
                 t!("schematic.paint_schematic.press_a_to_add_a"),
-                FontId::proportional(14.0),
+                crate::fonts::Role::Body.font(),
                 self.muted(),
             );
         }
@@ -2657,6 +2666,8 @@ impl App {
             sc.body
         };
         let text_colour = if ghost { self.ghost_tint() } else { sc.text };
+        let pin_fill = if ghost { self.ghost_tint() } else { sc.sheet };
+        let pin_ring = if ghost { self.ghost_tint() } else { sc.pin };
         let stroke = Stroke::new(2.2, color);
         let is_connector = c.library_symbol.is_none() && c.kind == "connector";
         // Half extent of the body across the pin axis, in millimetres.
@@ -2830,8 +2841,8 @@ impl App {
         let center = camera.screen(c.position, rect);
         for pin in &c.pins {
             let position = at(pin.offset);
-            painter.circle_filled(position, 3.5, sc.sheet);
-            painter.circle_stroke(position, 3.5, Stroke::new(1.6, sc.pin));
+            painter.circle_filled(position, 3.5, pin_fill);
+            painter.circle_stroke(position, 3.5, Stroke::new(1.6, pin_ring));
             let toward = center - position;
             let spot = if toward.x.abs() >= toward.y.abs() {
                 position + Vec2::new(toward.x.signum() * 7.0, -10.0)
@@ -2843,7 +2854,7 @@ impl App {
                 Align2::CENTER_CENTER,
                 &pin.number,
                 role_font(TextRole::PinNumber, camera.zoom),
-                sc.pin,
+                pin_ring,
             );
             if is_connector {
                 // A connector names each pin by the net it carries.
@@ -3420,7 +3431,7 @@ impl App {
                 at,
                 Align2::LEFT_BOTTOM,
                 &t.text,
-                FontId::proportional((t.size as f32 * camera.zoom).max(1.0)),
+                crate::fonts::scaled(false, (t.size as f32 * camera.zoom).max(1.0)),
                 color,
             );
         }

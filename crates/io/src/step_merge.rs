@@ -51,20 +51,14 @@ pub fn parse_exchange(text: &str) -> Result<Exchange, String> {
         .unwrap_or(data.len());
     let data = &data[..end];
     let mut entities = Vec::new();
-    let mut lines = 0usize;
-    for line in data.lines() {
-        lines += 1;
-        if lines > MAX_EXCHANGE_LINES {
-            return Err("the model file has too many lines for a board export".into());
-        }
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with("/*") {
-            continue;
-        }
-        let Some(rest) = trimmed.strip_prefix('#') else {
+    for record in split_data_records(data)? {
+        let Some(rest) = entity_record_text(&record) else {
             continue;
         };
-        let (id_text, body) = rest
+        let Some(id_and_body) = rest.strip_prefix('#') else {
+            continue;
+        };
+        let (id_text, body) = id_and_body
             .split_once('=')
             .ok_or("the model file has a damaged entity record")?;
         let id: u32 = id_text
@@ -90,21 +84,129 @@ pub fn parse_exchange(text: &str) -> Result<Exchange, String> {
     Ok(Exchange { entities })
 }
 
-/// Shift every entity id and in-body `#id` reference by `offset`.
-pub fn renumber(exchange: Exchange, offset: u32) -> Exchange {
-    if offset == 0 {
+/// Split the DATA section body into semicolon-terminated records. Line breaks
+/// inside a record are layout only and are not kept in the output.
+fn split_data_records(data: &str) -> Result<Vec<String>, String> {
+    let bytes = data.as_bytes();
+    let mut records = Vec::new();
+    let mut start = 0usize;
+    let mut index = 0usize;
+    let mut lines = 0usize;
+    let mut in_string = false;
+    let mut in_comment = false;
+
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if in_comment {
+            if byte == b'*' && index + 1 < bytes.len() && bytes[index + 1] == b'/' {
+                in_comment = false;
+                index += 2;
+                continue;
+            }
+            if byte == b'\n' {
+                lines += 1;
+                if lines > MAX_EXCHANGE_LINES {
+                    return Err("the model file has too many lines for a board export".into());
+                }
+            }
+            index += 1;
+            continue;
+        }
+        if in_string {
+            if byte == b'\n' {
+                lines += 1;
+                if lines > MAX_EXCHANGE_LINES {
+                    return Err("the model file has too many lines for a board export".into());
+                }
+            }
+            if byte == b'\'' {
+                if index + 1 < bytes.len() && bytes[index + 1] == b'\'' {
+                    index += 2;
+                    continue;
+                }
+                in_string = false;
+            }
+            index += 1;
+            continue;
+        }
+        if byte == b'\n' {
+            lines += 1;
+            if lines > MAX_EXCHANGE_LINES {
+                return Err("the model file has too many lines for a board export".into());
+            }
+            index += 1;
+            continue;
+        }
+        if byte == b'/' && index + 1 < bytes.len() && bytes[index + 1] == b'*' {
+            in_comment = true;
+            index += 2;
+            continue;
+        }
+        if byte == b'\'' {
+            in_string = true;
+            index += 1;
+            continue;
+        }
+        if byte == b';' {
+            records.push(data_record_without_layout_breaks(&data[start..index]));
+            index += 1;
+            start = index;
+            continue;
+        }
+        index += 1;
+    }
+    Ok(records)
+}
+
+fn data_record_without_layout_breaks(record: &str) -> String {
+    let mut out = String::with_capacity(record.len());
+    for ch in record.chars() {
+        if ch != '\n' && ch != '\r' {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// Leading whitespace and block comments before the `#id` of one DATA record.
+fn entity_record_text(record: &str) -> Option<&str> {
+    let mut rest = record.trim();
+    loop {
+        if rest.is_empty() {
+            return None;
+        }
+        if let Some(tail) = rest.strip_prefix("/*") {
+            let end = tail.find("*/")?;
+            rest = tail[end + 2..].trim_start();
+            continue;
+        }
+        if rest.starts_with('#') {
+            return Some(rest);
+        }
+        return None;
+    }
+}
+
+/// Map vendor entity ids to consecutive ids starting at `start`, rewriting
+/// in-body references so [`StepWriter::push_entity`] can append them.
+pub fn compact_renumber(exchange: Exchange, start: u32) -> Exchange {
+    if exchange.entities.is_empty() {
         return exchange;
     }
-    let map: BTreeMap<u32, u32> = exchange
-        .entities
-        .iter()
-        .map(|(id, _)| (*id, id.saturating_add(offset)))
-        .collect();
+    let mut map = BTreeMap::new();
+    let mut next = start;
+    for (id, _) in &exchange.entities {
+        if map.contains_key(id) {
+            continue;
+        }
+        map.insert(*id, next);
+        next += 1;
+    }
     Exchange {
         entities: exchange
             .entities
             .into_iter()
-            .map(|(id, body)| (id + offset, rewrite_refs(&body, &map)))
+            .map(|(id, body)| (map[&id], rewrite_refs(&body, &map)))
             .collect(),
     }
 }
@@ -292,6 +394,53 @@ fn entity_named<'a>(exchange: &'a Exchange, prefix: &str) -> Option<(u32, &'a st
         .map(|(id, body)| (*id, body.as_str()))
 }
 
+const REPRESENTATION_TYPE_NAMES: &[&str] = &[
+    "ADVANCED_BREP_SHAPE_REPRESENTATION",
+    "FACETED_BREP_SHAPE_REPRESENTATION",
+    "MANIFOLD_SURFACE_SHAPE_REPRESENTATION",
+    "SHAPE_REPRESENTATION",
+];
+
+fn body_starts_with_type(body: &str, type_name: &str) -> bool {
+    if !body.starts_with(type_name) {
+        return false;
+    }
+    let bytes = body.as_bytes();
+    let mut index = type_name.len();
+    index = skip_step_whitespace(bytes, index);
+    index < bytes.len() && bytes[index] == b'('
+}
+
+fn representation_entity(exchange: &Exchange) -> Option<(u32, &str)> {
+    exchange.entities.iter().find_map(|(id, body)| {
+        REPRESENTATION_TYPE_NAMES
+            .iter()
+            .any(|name| body_starts_with_type(body, name))
+            .then_some((*id, body.as_str()))
+    })
+}
+
+/// Returns the id when the linked representation can host placement items.
+fn placeable_linked_shape_representation(
+    exchange: &Exchange,
+    id: u32,
+) -> Result<Option<u32>, String> {
+    let body = exchange
+        .entities
+        .iter()
+        .find(|(entity, _)| *entity == id)
+        .map(|(_, body)| body.as_str())
+        .ok_or("vendor shape representation is missing")?;
+    let recognised = REPRESENTATION_TYPE_NAMES
+        .iter()
+        .any(|name| body_starts_with_type(body, name));
+    if !recognised {
+        return Ok(None);
+    }
+    shape_representation_items_span(body)?;
+    Ok(Some(id))
+}
+
 fn solid_id(exchange: &Exchange) -> Option<u32> {
     entity_named(exchange, "MANIFOLD_SOLID_BREP(")
         .map(|(id, _)| id)
@@ -304,28 +453,22 @@ pub fn append_body(
     exchange: Exchange,
     part_name: &str,
 ) -> Result<VendorLinks, String> {
-    let offset = doc.next_id().saturating_sub(1);
-    let mut renumbered = renumber(exchange, offset);
+    let start = doc.next_id();
+    let mut renumbered = compact_renumber(exchange, start);
     let scale = unit_scale_to_mm(&renumbered);
     scale_cartesian_points(&mut renumbered, scale);
 
     let existing_product = entity_named(&renumbered, "PRODUCT(").map(|(id, _)| id);
     let existing_pd = entity_named(&renumbered, "PRODUCT_DEFINITION(").map(|(id, _)| id);
     let existing_pds = entity_named(&renumbered, "PRODUCT_DEFINITION_SHAPE(").map(|(id, _)| id);
-    let existing_shape = existing_pds
+    let linked_shape = existing_pds
         .and_then(|pds| shape_representation_for_definition(&renumbered, pds))
-        .or_else(|| entity_named(&renumbered, "SHAPE_REPRESENTATION(").map(|(id, _)| id));
+        .or_else(|| representation_entity(&renumbered).map(|(id, _)| id));
+    let existing_shape = match linked_shape {
+        Some(id) => placeable_linked_shape_representation(&renumbered, id)?,
+        None => None,
+    };
     let solid = solid_id(&renumbered);
-
-    if let Some(id) = existing_shape {
-        let body = renumbered
-            .entities
-            .iter()
-            .find(|(entity, _)| *entity == id)
-            .map(|(_, body)| body.as_str())
-            .ok_or("vendor shape representation is missing")?;
-        shape_representation_items_span(body)?;
-    }
 
     for (id, body) in &renumbered.entities {
         doc.push_entity(*id, body)?;
@@ -466,20 +609,19 @@ pub(crate) fn representation_relationship_shape_ids(body: &str) -> Result<(u32, 
 }
 
 fn shape_representation_items_span(body: &str) -> Result<(usize, usize), String> {
-    const HEADS: &[&str] = &[
-        "ADVANCED_BREP_SHAPE_REPRESENTATION(",
-        "FACETED_BREP_SHAPE_REPRESENTATION(",
-        "MANIFOLD_SURFACE_SHAPE_REPRESENTATION(",
-        "SHAPE_REPRESENTATION(",
-    ];
-    let head = HEADS
+    let type_open = REPRESENTATION_TYPE_NAMES
         .iter()
-        .find(|prefix| body.starts_with(**prefix))
+        .find_map(|name| {
+            if !body_starts_with_type(body, name) {
+                return None;
+            }
+            let bytes = body.as_bytes();
+            let mut index = name.len();
+            index = skip_step_whitespace(bytes, index);
+            (index < bytes.len() && bytes[index] == b'(').then_some(index)
+        })
         .ok_or("shape representation items are missing")?;
-    let start = body
-        .find(head)
-        .ok_or("shape representation items are missing")?;
-    let mut index = start + head.len();
+    let mut index = type_open + 1;
     index = skip_step_argument(body, index)?;
     let bytes = body.as_bytes();
     index = skip_step_whitespace(bytes, index);
@@ -622,25 +764,85 @@ mod tests {
         std::fs::read_to_string(path).map_err(|_| format!("fixture {name}"))
     }
 
+    fn collapse_step_whitespace(body: &str) -> String {
+        body.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    fn minimal_exchange(records: &str) -> String {
+        format!("ISO-10303-21;\nDATA;\n{records}\nENDSEC;\n")
+    }
+
+    #[test]
+    fn parse_exchange_joins_records_wrapped_over_three_lines() -> Result<(), String> {
+        let raw = read_fixture("wrapped_vendor.step")?;
+        let wrapped = parse_exchange(&raw)?;
+        let one_line_raw = raw.replace(
+            "#138=MANIFOLD_SOLID_BREP('wrapped_vendor_marker',\n#137\n);",
+            "#138=MANIFOLD_SOLID_BREP('wrapped_vendor_marker',#137);",
+        );
+        let one_line = parse_exchange(&one_line_raw)?;
+        let wrapped_body = wrapped
+            .entities
+            .iter()
+            .find(|(id, _)| *id == 138)
+            .map(|(_, body)| body.as_str())
+            .ok_or("wrapped solid missing")?;
+        let one_line_body = one_line
+            .entities
+            .iter()
+            .find(|(id, _)| *id == 138)
+            .map(|(_, body)| body.as_str())
+            .ok_or("one line solid missing")?;
+        assert_eq!(
+            collapse_step_whitespace(wrapped_body),
+            collapse_step_whitespace(one_line_body),
+            "wrapped and one line solids must match"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn parse_exchange_keeps_a_semicolon_inside_a_quoted_string() -> Result<(), String> {
+        let exchange = parse_exchange(&minimal_exchange(
+            "#1=PRODUCT('semi;colon','semi;colon','',(#2));\n#2=APPLICATION_CONTEXT('core data for mechanical design');",
+        ))?;
+        let body = exchange
+            .entities
+            .iter()
+            .find(|(id, _)| *id == 1)
+            .map(|(_, body)| body.as_str())
+            .ok_or("product missing")?;
+        assert_eq!(body, "PRODUCT('semi;colon','semi;colon','',(#2))");
+        Ok(())
+    }
+
     #[test]
     fn step_merge_renumbers_without_clashing_ids() -> Result<(), String> {
         let exchange = parse_exchange(&read_fixture("box.step")?)?;
-        let high = exchange
+        let compact = compact_renumber(exchange, 1000);
+        let ids: Vec<u32> = compact.entities.iter().map(|(id, _)| *id).collect();
+        assert!(
+            ids.windows(2).all(|pair| pair[1] == pair[0] + 1),
+            "merged ids must be consecutive: {:?}",
+            ids
+        );
+        assert_eq!(*ids.first().ok_or("empty")?, 1000);
+        let shell_id = compact
             .entities
             .iter()
+            .find(|(_, body)| body.starts_with("CLOSED_SHELL("))
             .map(|(id, _)| *id)
-            .max()
-            .unwrap_or(0);
-        let shifted = renumber(exchange, 1000);
-        assert!(shifted.entities.iter().all(|(id, _)| *id > 1000));
-        assert!(shifted.entities.iter().any(|(id, _)| *id == high + 1000));
-        let body = shifted
+            .ok_or("closed shell missing")?;
+        let solid_body = compact
             .entities
             .iter()
-            .find(|(_, b)| b.contains("CLOSED_SHELL"))
-            .map(|(_, b)| b.clone())
-            .ok_or("shell")?;
-        assert!(body.contains("#"), "references stay valid");
+            .find(|(_, body)| body.starts_with("MANIFOLD_SOLID_BREP("))
+            .map(|(_, body)| body.as_str())
+            .ok_or("manifold solid missing")?;
+        assert!(
+            solid_body.contains(&format!("#{shell_id}")),
+            "solid must reference the renumbered shell: {solid_body}"
+        );
         Ok(())
     }
 
@@ -658,6 +860,57 @@ mod tests {
         let huge = "ISO-10303-21;\nDATA;\n".to_string()
             + &"#1=CARTESIAN_POINT('',(0,0,0));\n".repeat(500_000);
         assert!(parse_exchange(&huge).is_err());
+    }
+
+    #[test]
+    fn append_body_handles_a_spaced_advanced_brep_header() -> Result<(), String> {
+        let exchange = parse_exchange(&read_fixture("absr_vendor.step")?)?;
+        let spaced = Exchange {
+            entities: exchange
+                .entities
+                .into_iter()
+                .map(|(id, body)| {
+                    let body = if body.starts_with("ADVANCED_BREP_SHAPE_REPRESENTATION(") {
+                        body.replacen(
+                            "ADVANCED_BREP_SHAPE_REPRESENTATION(",
+                            "ADVANCED_BREP_SHAPE_REPRESENTATION (",
+                            1,
+                        )
+                    } else {
+                        body
+                    };
+                    (id, body)
+                })
+                .collect(),
+        };
+        let mut doc = RecordingWriter {
+            lines: Vec::new(),
+            next: 500,
+        };
+        let links = append_body(&mut doc, spaced, "R3")?;
+        let rep_body = doc
+            .entity_body(links.shape_representation)
+            .ok_or("vendor representation missing")?;
+        assert!(
+            rep_body.starts_with("ADVANCED_BREP_SHAPE_REPRESENTATION")
+                || rep_body.starts_with("ADVANCED_BREP_SHAPE_REPRESENTATION "),
+            "occurrence must target the vendor representation: {rep_body}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn compact_renumber_fills_gaps_in_vendor_ids() -> Result<(), String> {
+        let exchange = parse_exchange(&read_fixture("absr_vendor.step")?)?;
+        let compact = compact_renumber(exchange, 100);
+        let ids: Vec<u32> = compact.entities.iter().map(|(id, _)| *id).collect();
+        assert!(
+            ids.windows(2).all(|pair| pair[1] == pair[0] + 1),
+            "merged ids must be consecutive: {:?}",
+            ids
+        );
+        assert_eq!(*ids.first().ok_or("empty")?, 100);
+        Ok(())
     }
 
     #[test]
@@ -774,6 +1027,41 @@ mod tests {
     }
 
     #[test]
+    fn append_body_keeps_a_wrapped_vendor_solid_intact() -> Result<(), String> {
+        let exchange = parse_exchange(&read_fixture("wrapped_vendor.step")?)?;
+        let solid = exchange
+            .entities
+            .iter()
+            .find(|(id, _)| *id == 138)
+            .map(|(_, body)| body.as_str())
+            .ok_or("wrapped solid missing")?;
+        assert!(
+            solid.contains("wrapped_vendor_marker"),
+            "the wrapped record must keep the solid name: {solid}"
+        );
+        assert!(
+            solid.contains("#137"),
+            "the wrapped record must keep the shell reference: {solid}"
+        );
+        let mut doc = RecordingWriter {
+            lines: Vec::new(),
+            next: 500,
+        };
+        append_body(&mut doc, exchange, "R2")?;
+        let joined = doc
+            .lines
+            .iter()
+            .map(|(_, body)| body.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            joined.contains("MANIFOLD_SOLID_BREP('wrapped_vendor_marker',#"),
+            "board merge must retain the full wrapped solid record: {joined}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn append_body_lists_identity_placement_on_bare_manifold_vendor() -> Result<(), String> {
         let exchange = parse_exchange(&read_fixture("offset_box.step")?)?;
         let mut doc = RecordingWriter {
@@ -825,6 +1113,119 @@ mod tests {
         assert!(
             items.contains(&transform_refs[1]),
             "the bare vendor representation must list its identity placement: {rep_after}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn append_body_creates_shape_representation_for_other_linked_rep_type() -> Result<(), String> {
+        let exchange = Exchange {
+            entities: vec![
+                (1, "PRODUCT('part','part','',(#2))".into()),
+                (2, "PRODUCT_CONTEXT('',#1,'mechanical')".into()),
+                (
+                    3,
+                    "PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE('','',#1,.NOT_KNOWN.)"
+                        .into(),
+                ),
+                (4, "PRODUCT_DEFINITION('design','',#3,#2)".into()),
+                (5, "PRODUCT_DEFINITION_SHAPE('','',#4)".into()),
+                (
+                    6,
+                    "GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION('',(#8),#9)".into(),
+                ),
+                (7, "AXIS2_PLACEMENT_3D('',#9,#10,#11)".into()),
+                (8, "MANIFOLD_SOLID_BREP('surf',#12)".into()),
+                (9, "CARTESIAN_POINT('',(0.,0.,0.))".into()),
+                (10, "DIRECTION('',(0.,0.,1.))".into()),
+                (11, "DIRECTION('',(1.,0.,0.))".into()),
+                (12, "CLOSED_SHELL('',(#13))".into()),
+                (13, "ADVANCED_FACE('',(#14),#15,.T.)".into()),
+                (14, "FACE_OUTER_BOUND('',#16,.T.)".into()),
+                (15, "PLANE('',#17)".into()),
+                (16, "EDGE_LOOP('',(#18))".into()),
+                (17, "AXIS2_PLACEMENT_3D('',#9,#10,#11)".into()),
+                (18, "ORIENTED_EDGE('',*,*,#19,.T.)".into()),
+                (19, "EDGE_CURVE('',#20,#20,#21,.T.)".into()),
+                (20, "VERTEX_POINT('',#9)".into()),
+                (21, "LINE('',#9,#22)".into()),
+                (22, "VECTOR('',#10,1.)".into()),
+                (23, "SHAPE_DEFINITION_REPRESENTATION(#5,#6)".into()),
+            ],
+        };
+        let mut doc = RecordingWriter {
+            lines: Vec::new(),
+            next: 500,
+        };
+        let links = append_body(&mut doc, exchange, "R5")?;
+        let rep_body = doc
+            .entity_body(links.shape_representation)
+            .ok_or("vendor representation missing")?;
+        assert!(
+            rep_body.starts_with("SHAPE_REPRESENTATION("),
+            "placement must use a new shape representation: {rep_body}"
+        );
+        let items = shape_representation_item_ids(&rep_body)?;
+        assert_eq!(
+            items.len(),
+            1,
+            "the new representation must list the vendor solid once"
+        );
+        let solid_body = doc.entity_body(items[0]).ok_or("vendor solid missing")?;
+        assert!(
+            solid_body.starts_with("MANIFOLD_SOLID_BREP("),
+            "the listed item must be the vendor solid: {solid_body}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn append_body_reuses_manifold_surface_shape_representation() -> Result<(), String> {
+        let exchange = Exchange {
+            entities: vec![
+                (1, "PRODUCT('part','part','',(#2))".into()),
+                (2, "PRODUCT_CONTEXT('',#1,'mechanical')".into()),
+                (
+                    3,
+                    "PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE('','',#1,.NOT_KNOWN.)"
+                        .into(),
+                ),
+                (4, "PRODUCT_DEFINITION('design','',#3,#2)".into()),
+                (5, "PRODUCT_DEFINITION_SHAPE('','',#4)".into()),
+                (
+                    6,
+                    "MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#7,#8),#9)".into(),
+                ),
+                (7, "AXIS2_PLACEMENT_3D('',#9,#10,#11)".into()),
+                (8, "MANIFOLD_SOLID_BREP('surf',#12)".into()),
+                (9, "CARTESIAN_POINT('',(0.,0.,0.))".into()),
+                (10, "DIRECTION('',(0.,0.,1.))".into()),
+                (11, "DIRECTION('',(1.,0.,0.))".into()),
+                (12, "CLOSED_SHELL('',(#13))".into()),
+                (13, "ADVANCED_FACE('',(#14),#15,.T.)".into()),
+                (14, "FACE_OUTER_BOUND('',#16,.T.)".into()),
+                (15, "PLANE('',#17)".into()),
+                (16, "EDGE_LOOP('',(#18))".into()),
+                (17, "AXIS2_PLACEMENT_3D('',#9,#10,#11)".into()),
+                (18, "ORIENTED_EDGE('',*,*,#19,.T.)".into()),
+                (19, "EDGE_CURVE('',#20,#20,#21,.T.)".into()),
+                (20, "VERTEX_POINT('',#9)".into()),
+                (21, "LINE('',#9,#22)".into()),
+                (22, "VECTOR('',#10,1.)".into()),
+                (23, "SHAPE_DEFINITION_REPRESENTATION(#5,#6)".into()),
+            ],
+        };
+        let mut doc = RecordingWriter {
+            lines: Vec::new(),
+            next: 500,
+        };
+        let links = append_body(&mut doc, exchange, "R4")?;
+        let rep_body = doc
+            .entity_body(links.shape_representation)
+            .ok_or("vendor representation missing")?;
+        assert!(
+            body_starts_with_type(&rep_body, "MANIFOLD_SURFACE_SHAPE_REPRESENTATION"),
+            "occurrence must target the vendor representation: {rep_body}"
         );
         Ok(())
     }
@@ -929,6 +1330,31 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn recording_writer_point_and_direction_close_their_entities() -> Result<(), String> {
+        let mut doc = RecordingWriter {
+            lines: Vec::new(),
+            next: 1,
+        };
+        doc.point((1.0, 2.0, 3.0))?;
+        doc.direction((0.0, 0.0, 1.0))?;
+        let point_body = doc
+            .lines
+            .iter()
+            .find(|(id, _)| *id == 1)
+            .map(|(_, body)| body.as_str())
+            .ok_or("point entity missing")?;
+        let dir_body = doc
+            .lines
+            .iter()
+            .find(|(id, _)| *id == 2)
+            .map(|(_, body)| body.as_str())
+            .ok_or("direction entity missing")?;
+        assert_eq!(point_body, "CARTESIAN_POINT('',(1,2,3))");
+        assert_eq!(dir_body, "DIRECTION('',(0,0,1))");
+        Ok(())
+    }
+
     struct RecordingWriter {
         lines: Vec<(u32, String)>,
         next: u32,
@@ -968,10 +1394,10 @@ mod tests {
             Ok(())
         }
         fn point(&mut self, c: (f64, f64, f64)) -> Result<u32, String> {
-            self.add(&format!("CARTESIAN_POINT('',({},{},{})", c.0, c.1, c.2))
+            self.add(&format!("CARTESIAN_POINT('',({},{},{}))", c.0, c.1, c.2))
         }
         fn direction(&mut self, d: (f64, f64, f64)) -> Result<u32, String> {
-            self.add(&format!("DIRECTION('',({},{},{})", d.0, d.1, d.2))
+            self.add(&format!("DIRECTION('',({},{},{}))", d.0, d.1, d.2))
         }
     }
 }

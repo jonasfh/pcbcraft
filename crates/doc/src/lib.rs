@@ -31,8 +31,13 @@ mod material;
 mod net_members;
 mod net_merge;
 mod power_port;
+mod schematic_connections;
+mod schematic_wiring;
 mod wire_follow;
+mod wire_repair;
 pub use net_merge::NetMerge;
+pub use schematic_wiring::{SchematicWiringBreak, schematic_wiring_breaks};
+pub use wire_repair::WiringRepair;
 /// True when `at` sits on a vertex of a drawn wire of `net`, where a junction
 /// dot may be.
 pub fn junction_on_wire_vertex(project: &Project, net: Id, at: Point) -> bool {
@@ -2915,8 +2920,8 @@ pub fn legacy_output_kind_to_artifact(job_kind: &str) -> Option<(&'static str, &
         "bom" => ("bom", "bom.csv"),
         "placement" => ("placement", "placement.txt"),
         "drill_chart" => ("drill_map", "board-drill-tools.csv"),
-        "pdf" => ("fab_drawing", "board.pdf"),
-        "svg" => ("raster_image", "board.svg"),
+        "pdf" => ("package", "board.pdf"),
+        "svg" => ("package", "board.svg"),
         "odb" => ("package", "board.odb.zip"),
         "ipc2581" => ("package", "board.xml"),
         "netlist" => ("package", "pcb-netlist.net"),
@@ -3793,6 +3798,9 @@ fn board_finish() -> String {
 fn board_er() -> f64 {
     4.4
 }
+fn board_default_track_width() -> f64 {
+    0.35
+}
 fn board_origin() -> Point {
     Point::default()
 }
@@ -3875,6 +3883,7 @@ impl Default for Board {
             height: 40.0,
             thickness: 1.6,
             clearance: 0.2,
+            track_width: board_default_track_width(),
             rules: None,
             finish: board_finish(),
             er: board_er(),
@@ -4034,6 +4043,9 @@ pub struct Board {
     pub thickness: f64,
     /// Default copper clearance in millimetres.
     pub clearance: f64,
+    /// Default routed track width for nets in no class, in millimetres.
+    #[serde(default = "board_default_track_width")]
+    pub track_width: f64,
     /// Recorded fabrication minimums and preset metadata.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<FabRules>,
@@ -4532,7 +4544,7 @@ pub fn valid_parameter_value(value: f64) -> bool {
 ///
 /// # Dependencies
 /// - crates/rules/src/decoupling.rs (reads the rule)
-/// - crates/engine/src/lib.rs (writes the rule via `rules.decoupling_set`)
+/// - crates/engine/src/lib.rs for writes the rule via `rules.decoupling_set`
 ///
 /// # Do not
 /// - Store per-part overrides here; part rules belong on the component rule record.
@@ -6372,10 +6384,10 @@ impl Project {
             .any(|pair| pair.net_p == net || pair.net_n == net)
     }
     /// Severity a check code should report at: the project override when it
-    /// names one of the two real levels, otherwise the check's own default.
+    /// names a real level, otherwise the check's own default.
     pub fn rule_severity(&self, code: &str, default: &str) -> String {
         match self.rule_severity.get(code).map(String::as_str) {
-            Some("error") | Some("warning") => self.rule_severity[code].clone(),
+            Some("error") | Some("warning") | Some("info") => self.rule_severity[code].clone(),
             _ => default.to_string(),
         }
     }
@@ -7287,7 +7299,7 @@ impl Project {
         for (code, severity) in &self.rule_severity {
             if code.is_empty()
                 || code.len() > 32
-                || !matches!(severity.as_str(), "error" | "warning" | "off")
+                || !matches!(severity.as_str(), "error" | "warning" | "info" | "off")
             {
                 return Err("invalid severity override".into());
             }
@@ -8481,6 +8493,38 @@ mod artifact_tests {
         assert_eq!(project.artifacts[0].job.as_deref(), Some("fab"));
         assert_eq!(project.artifacts[1].kind, "bom");
         assert_eq!(project.artifacts[1].name, "fab bom");
+        project.validate()?;
+        Ok(())
+    }
+
+    #[test]
+    fn migrate_svg_job_kind_uses_package_not_raster_image() -> Result<(), String> {
+        let mut project = Project::default();
+        project.output_jobs.push(OutputJob {
+            name: "look".into(),
+            kinds: vec!["svg".into()],
+        });
+        let mut next = 50_u64;
+        project.migrate_output_jobs_to_artifacts(&mut next)?;
+        assert_eq!(project.artifacts.len(), 1);
+        assert_eq!(project.artifacts[0].kind, "package");
+        assert_eq!(project.artifacts[0].path, "board.svg");
+        project.validate()?;
+        Ok(())
+    }
+
+    #[test]
+    fn migrate_pdf_job_kind_uses_package_not_fab_drawing() -> Result<(), String> {
+        let mut project = Project::default();
+        project.output_jobs.push(OutputJob {
+            name: "look".into(),
+            kinds: vec!["pdf".into()],
+        });
+        let mut next = 50_u64;
+        project.migrate_output_jobs_to_artifacts(&mut next)?;
+        assert_eq!(project.artifacts.len(), 1);
+        assert_eq!(project.artifacts[0].kind, "package");
+        assert_eq!(project.artifacts[0].path, "board.pdf");
         project.validate()?;
         Ok(())
     }
