@@ -549,12 +549,12 @@ mod stencil_tests {
         Ok(())
     }
 
-    fn smd_pad_on_layer(layer: Layer, position: Point) -> Footprint {
-        let layers = if layer == Layer::Front {
-            vec!["F.Cu".into(), "F.Paste".into(), "F.Mask".into()]
-        } else {
-            vec!["B.Cu".into(), "B.Paste".into(), "B.Mask".into()]
-        };
+    fn smd_footprint(
+        footprint_id: u32,
+        component_id: u32,
+        position: Point,
+        side: Option<Layer>,
+    ) -> Footprint {
         let pad = pcbcraft_doc::Pad {
             number: "1".into(),
             diameter: 0.8,
@@ -566,7 +566,7 @@ mod stencil_tests {
                 position: Point::default(),
                 rotation: 0.0,
                 size: Point::new(1.2, 0.8),
-                layers,
+                layers: vec!["F.Cu".into(), "F.Paste".into(), "F.Mask".into()],
                 drill: None,
                 roundrect_ratio: None,
                 chamfer: None,
@@ -577,39 +577,20 @@ mod stencil_tests {
             net: Default::default(),
         };
         Footprint {
-            id: 3,
-            component: 1,
+            id: footprint_id,
+            component: component_id,
             position,
             rotation: 0.0,
             pads: vec![pad],
-            side: if layer == Layer::Back {
-                Some(Layer::Back)
-            } else {
-                None
-            },
+            side,
             ..Default::default()
         }
     }
 
-    fn paste_opening_path_count(svg: &str) -> Result<usize, String> {
-        let openings = svg
-            .split("<g id=\"paste-openings\"")
-            .nth(1)
-            .and_then(|chunk| chunk.split("</g>").next())
-            .ok_or("paste openings group missing")?;
-        Ok(openings.matches("<path ").count())
-    }
-
-    #[test]
-    fn stencil_cut_files_hold_one_side_per_drawing() -> Result<(), String> {
-        let mut p = Project::default();
-        p.board.footprints = vec![
-            smd_pad_on_layer(Layer::Front, Point::new(10.0, 20.0)),
-            smd_pad_on_layer(Layer::Back, Point::new(50.0, 20.0)),
-        ];
-        p.components.push(pcbcraft_doc::Component {
-            id: 1,
-            reference: "U1".into(),
+    fn smd_component(id: u32, reference: &str) -> pcbcraft_doc::Component {
+        pcbcraft_doc::Component {
+            id,
+            reference: reference.into(),
             value: "part".into(),
             kind: "resistor".into(),
             position: Point::default(),
@@ -627,7 +608,28 @@ mod stencil_tests {
             part: None,
             prototype: Default::default(),
             sourcing: Default::default(),
-        });
+        }
+    }
+
+    fn paste_opening_path_count(svg: &str) -> Result<usize, String> {
+        let openings = svg
+            .split("<g id=\"paste-openings\"")
+            .nth(1)
+            .and_then(|chunk| chunk.split("</g>").next())
+            .ok_or("paste openings group missing")?;
+        Ok(openings.matches("<path ").count())
+    }
+
+    #[test]
+    fn stencil_cut_files_hold_one_side_per_drawing() -> Result<(), String> {
+        let mut p = Project::default();
+        // Same x so the bottom mirror differs from the top viewBox (not x=50, which mirrors to match).
+        let at = Point::new(10.0, 20.0);
+        p.board.footprints = vec![
+            smd_footprint(3, 1, at, None),
+            smd_footprint(4, 2, at, Some(Layer::Back)),
+        ];
+        p.components = vec![smd_component(1, "U1"), smd_component(2, "U2")];
         crate::test_support::embed_pad_geometry(&mut p);
         p.validate()?;
         let cuts = stencil_cut_files(&p, &StencilOptions::default())?;
@@ -643,7 +645,7 @@ mod stencil_tests {
             "top drawing keeps top coordinates: {top}"
         );
         assert!(
-            bottom.contains("viewBox=\"9.4 19.6 1.2 0.8\""),
+            bottom.contains("viewBox=\"49.4 19.6 1.2 0.8\""),
             "bottom drawing mirrors the back pad: {bottom}"
         );
         Ok(())
