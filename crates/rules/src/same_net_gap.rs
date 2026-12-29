@@ -10,7 +10,7 @@
 //! - Net ties (`bridge`) are skipped like in clearance checks.
 //! - Arc track samples with the same id on one layer are not compared.
 //! - A pair is skipped when other same-net copper on that layer fills the space
-//!   between the two pieces along the shortest gap.
+//!   between the two pieces along the full facing length of the narrow gap.
 //! - One finding per pair that violates the limit.
 //!
 //! # Dependencies
@@ -19,9 +19,11 @@
 //!
 //! # Do not
 //! - Reuse `min_space` findings for different nets; that check stays separate.
-use super::{Copper, Finding, FindingMarkers, Grid, copper, gap};
+use super::{
+    Copper, Finding, FindingMarkers, Grid, copper, copper_covers_witness_segment, gap,
+};
 use pcbcraft_doc::Project;
-use pcbcraft_geom::{Point, segment_distance, segments_cross};
+use pcbcraft_geom::Point;
 
 /// Same-net gap findings when disjoint copper sits below `min_space`.
 ///
@@ -67,7 +69,16 @@ pub(crate) fn same_net_gap_findings(project: &Project) -> Vec<Finding> {
                 continue;
             }
             if separation + 1e-6 < min
-                && same_net_copper_fills_gap(a, b, &items, candidates, grid.near.get(j), i, j)
+                && same_net_copper_fills_gap(
+                    a,
+                    b,
+                    separation,
+                    &items,
+                    candidates,
+                    grid.near.get(j),
+                    i,
+                    j,
+                )
             {
                 continue;
             }
@@ -102,60 +113,125 @@ fn track_arc_samples(a: &Copper, b: &Copper) -> bool {
 fn same_net_copper_fills_gap(
     a: &Copper,
     b: &Copper,
+    separation: f64,
     items: &[Copper],
     near_a: &[usize],
     near_b: Option<&Vec<usize>>,
     i: usize,
     j: usize,
 ) -> bool {
-    let Some((witness_a, witness_b)) = gap_witness_surface(a, b) else {
+    let witnesses = gap_witness_samples(a, b, separation);
+    if witnesses.is_empty() {
         return false;
-    };
-    for &k in near_a
+    }
+    let filler_indices: Vec<usize> = near_a
         .iter()
         .chain(near_b.into_iter().flat_map(|list| list.iter()))
-    {
-        if k == i || k == j {
-            continue;
-        }
-        let Some(piece) = items.get(k) else {
-            continue;
-        };
-        if piece.net != a.net || piece.layer != a.layer {
-            continue;
-        }
-        if copper_covers_gap(witness_a, witness_b, piece) {
-            return true;
-        }
-    }
-    false
+        .copied()
+        .filter(|k| *k != i && *k != j)
+        .collect();
+    witnesses.iter().all(|(witness_a, witness_b)| {
+        filler_indices.iter().any(|k| {
+            items
+                .get(*k)
+                .is_some_and(|piece| {
+                    piece.net == a.net
+                        && piece.layer == a.layer
+                        && copper_covers_witness_segment(piece, *witness_a, *witness_b)
+                })
+        })
+    })
 }
 
-/// Endpoints of the shortest air line between two capsule tracks (no outlines).
-fn gap_witness_surface(a: &Copper, b: &Copper) -> Option<(Point, Point)> {
-    if a.outline.is_some() || b.outline.is_some() {
+/// Surface witness pairs sampled along the facing length where the gap matches `separation`.
+fn gap_witness_samples(a: &Copper, b: &Copper, separation: f64) -> Vec<(Point, Point)> {
+    if gap_spine(a).is_some() {
+        witness_along_spine(a, b, separation)
+    } else if gap_spine(b).is_some() {
+        witness_along_spine(b, a, separation)
+            .into_iter()
+            .map(|(wa, wb)| (wb, wa))
+            .collect()
+    } else {
+        vec![]
+    }
+}
+
+fn witness_along_spine(carrier: &Copper, other: &Copper, separation: f64) -> Vec<(Point, Point)> {
+    let Some(spine) = gap_spine(carrier) else {
+        return vec![];
+    };
+    let count = facing_sample_count(&spine);
+    let mut result = vec![];
+    for i in 0..=count {
+        let t = i as f64 / count as f64;
+        let pa = lerp(spine[0], spine[1], t);
+        let (qb, _) = closest_on_copper(other, pa);
+        let Some((wa, wb)) = surface_witness(carrier, pa, other, qb) else {
+            continue;
+        };
+        let sample_gap = wa.distance(wb);
+        if sample_gap + 1e-6 >= separation && sample_gap <= separation + 1e-6 {
+            result.push((wa, wb));
+        }
+    }
+    result
+}
+
+fn gap_spine(c: &Copper) -> Option<[Point; 2]> {
+    if c.outline.is_some() || c.start.distance(c.end) < 1e-9 {
         return None;
     }
-    let (center_a, center_b) = closest_points_between_segments(a.start, a.end, b.start, b.end);
-    let dx = center_b.x - center_a.x;
-    let dy = center_b.y - center_a.y;
+    Some([c.start, c.end])
+}
+
+fn facing_sample_count(spine: &[Point; 2]) -> usize {
+    let length = spine[0].distance(spine[1]);
+    let along = (length / 0.5).ceil() as usize;
+    along.max(3).min(24)
+}
+
+fn lerp(a: Point, b: Point, t: f64) -> Point {
+    Point::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y))
+}
+
+fn closest_on_copper(c: &Copper, p: Point) -> (Point, f64) {
+    match &c.outline {
+        Some(points) => {
+            let mut best = f64::INFINITY;
+            let mut closest = p;
+            for edge in points.windows(2) {
+                let q = closest_on_segment(p, edge[0], edge[1]);
+                let dist = p.distance(q);
+                if dist < best {
+                    best = dist;
+                    closest = q;
+                }
+            }
+            (closest, best)
+        }
+        None => {
+            let q = closest_on_segment(p, c.start, c.end);
+            (q, p.distance(q))
+        }
+    }
+}
+
+fn surface_witness(a: &Copper, pa: Point, b: &Copper, qb: Point) -> Option<(Point, Point)> {
+    let dx = qb.x - pa.x;
+    let dy = qb.y - pa.y;
     let length = (dx * dx + dy * dy).sqrt();
     if length < 1e-9 {
         return None;
     }
     let ux = dx / length;
     let uy = dy / length;
+    let a_out = a.outline.as_ref().map(|_| a.outline_error).unwrap_or(a.radius);
+    let b_in = b.outline.as_ref().map(|_| b.outline_error).unwrap_or(b.radius);
     Some((
-        Point::new(center_a.x + ux * a.radius, center_a.y + uy * a.radius),
-        Point::new(center_b.x - ux * b.radius, center_b.y - uy * b.radius),
+        Point::new(pa.x + ux * a_out, pa.y + uy * a_out),
+        Point::new(qb.x - ux * b_in, qb.y - uy * b_in),
     ))
-}
-
-fn copper_covers_gap(witness_a: Point, witness_b: Point, piece: &Copper) -> bool {
-    if piece.outline.is_some() {
-        return false;
-    }
-    segment_distance(piece.start, piece.end, witness_a, witness_b) - piece.radius <= 1e-6
 }
 
 fn closest_on_segment(point: Point, a: Point, b: Point) -> Point {
@@ -167,62 +243,4 @@ fn closest_on_segment(point: Point, a: Point, b: Point) -> Point {
     }
     let t = (((point.x - a.x) * dx + (point.y - a.y) * dy) / length_sq).clamp(0.0, 1.0);
     Point::new(a.x + t * dx, a.y + t * dy)
-}
-
-fn closest_points_between_segments(a0: Point, a1: Point, b0: Point, b1: Point) -> (Point, Point) {
-    if segments_cross(a0, a1, b0, b1) {
-        let ab_c = cross2(a0, a1, b0);
-        let ab_d = cross2(a0, a1, b1);
-        let cd_a = cross2(b0, b1, a0);
-        let cd_b = cross2(b0, b1, a1);
-        if ab_c * ab_d < 0.0 && cd_a * cd_b < 0.0 {
-            let hit = segment_crossing(a0, a1, b0, b1);
-            return (hit, hit);
-        }
-    }
-    let mut best = f64::INFINITY;
-    let mut best_pair = (a0, b0);
-    let consider = |pa: Point, pb: Point, best: &mut f64, pair: &mut (Point, Point)| {
-        let dist = pa.distance(pb);
-        if dist < *best {
-            *best = dist;
-            *pair = (pa, pb);
-        }
-    };
-    consider(
-        closest_on_segment(b0, a0, a1),
-        b0,
-        &mut best,
-        &mut best_pair,
-    );
-    consider(
-        closest_on_segment(b1, a0, a1),
-        b1,
-        &mut best,
-        &mut best_pair,
-    );
-    consider(
-        closest_on_segment(a0, b0, b1),
-        a0,
-        &mut best,
-        &mut best_pair,
-    );
-    consider(
-        closest_on_segment(a1, b0, b1),
-        a1,
-        &mut best,
-        &mut best_pair,
-    );
-    best_pair
-}
-
-fn cross2(a: Point, b: Point, c: Point) -> f64 {
-    (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
-}
-
-fn segment_crossing(a: Point, b: Point, c: Point, d: Point) -> Point {
-    let ab_c = cross2(a, b, c);
-    let ab_d = cross2(a, b, d);
-    let t = ab_c / (ab_c - ab_d);
-    Point::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y))
 }

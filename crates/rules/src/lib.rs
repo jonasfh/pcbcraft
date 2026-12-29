@@ -909,6 +909,24 @@ fn region_point_distance(outline: &[Point], holes: &[Vec<Point>], point: Point) 
     }
     best
 }
+/// True when every sample along the witness segment lies on the copper piece.
+pub(crate) fn copper_covers_witness_segment(piece: &Copper, a: Point, b: Point) -> bool {
+    const STEPS: usize = 4;
+    for step in 0..=STEPS {
+        let t = step as f64 / STEPS as f64;
+        let p = Point::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y));
+        let on_copper = match &piece.outline {
+            Some(outline) => {
+                region_point_distance(outline, &piece.cutouts, p) <= piece.outline_error + 1e-6
+            }
+            None => point_segment(p, piece.start, piece.end) <= piece.radius + 1e-6,
+        };
+        if !on_copper {
+            return false;
+        }
+    }
+    true
+}
 /// Distance from a copper region with knock-out holes to a shaped cut-out.
 ///
 /// # Rules

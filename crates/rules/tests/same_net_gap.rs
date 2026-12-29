@@ -7,8 +7,12 @@
 //! # Do not
 //! - Assert on finding count alone without checking the code and the gap direction.
 
-use pcbcraft_doc::{FabRules, Layer, Net, Project, Track};
+use pcbcraft_doc::{
+    FabRules, Footprint, Layer, LibraryFootprint, Net, Pad, Project, Track,
+    component_template,
+};
 use pcbcraft_geom::Point;
+use pcbcraft_library::{FootprintDefinition, FootprintPad};
 use pcbcraft_rules::{Finding, drc};
 
 const CODE: &str = "same_net_gap";
@@ -155,6 +159,125 @@ fn same_net_gap_skipped_when_middle_segment_fills_the_space() -> Result<(), Stri
     assert!(
         same_net(&drc(&p)).is_empty(),
         "collinear middle copper between end segments must not count as a gap"
+    );
+    Ok(())
+}
+
+#[test]
+fn same_net_u_shaped_parallel_tracks_still_report_the_long_slot() -> Result<(), String> {
+    let mut p = Project::default();
+    p.nets.push(Net {
+        id: 1,
+        name: "SIG".into(),
+        ..Default::default()
+    });
+    p.board.rules = Some(FabRules {
+        min_space: Some(0.15),
+        ..FabRules::default()
+    });
+    let track = |id: u64, start: Point, end: Point| Track {
+        id,
+        net: 1,
+        start,
+        end,
+        width: 0.2,
+        layer: Layer::Front,
+        arc: None,
+        preserved: pcbcraft_doc::PreservedSource::default(),
+    };
+    p.board
+        .tracks
+        .push(track(50, Point::new(0.0, 0.0), Point::new(10.0, 0.0)));
+    p.board
+        .tracks
+        .push(track(51, Point::new(0.0, 0.3), Point::new(10.0, 0.3)));
+    p.board
+        .tracks
+        .push(track(52, Point::new(0.0, 0.0), Point::new(0.0, 0.3)));
+    assert_eq!(
+        same_net(&drc(&p)).len(),
+        1,
+        "a connector at one end must not hide the facing gap along the rest of the run"
+    );
+    Ok(())
+}
+
+#[test]
+fn same_net_gap_skipped_when_track_reaches_rect_pad_through_another_segment() -> Result<(), String> {
+    let mut p = Project::default();
+    p.nets.push(Net {
+        id: 1,
+        name: "SIG".into(),
+        ..Default::default()
+    });
+    p.board.rules = Some(FabRules {
+        min_space: Some(0.15),
+        ..FabRules::default()
+    });
+    let pad_centre = Point::new(11.1, 0.0);
+    let mut component = component_template("resistor", 3, "U1".into(), pad_centre)
+        .ok_or("component template")?;
+    component.pins.truncate(1);
+    component.pins[0].net = Some(1);
+    let geometry = FootprintPad {
+        number: "1".into(),
+        shape: "rect".into(),
+        pad_type: "smd".into(),
+        position: Point::default(),
+        rotation: 0.0,
+        size: Point::new(2.0, 2.0),
+        layers: vec!["F.Cu".into()],
+        drill: None,
+        roundrect_ratio: None,
+        chamfer: None,
+        polygon: vec![],
+        raw_source: String::new(),
+    };
+    component.library_footprint = Some(LibraryFootprint {
+        library: "test".into(),
+        definition: FootprintDefinition {
+            name: "pad".into(),
+            pads: vec![geometry.clone()],
+            ..Default::default()
+        },
+    });
+    p.components.push(component);
+    p.board.footprints.push(Footprint {
+        id: 60,
+        component: 3,
+        position: pad_centre,
+        rotation: 0.0,
+        locked: None,
+        side: None,
+        pads: vec![Pad {
+            number: "1".into(),
+            offset: Point::default(),
+            diameter: geometry.size.x.min(geometry.size.y),
+            net: Some(1),
+            castellated: None,
+            geometry: Some(geometry),
+        }],
+        preserved: pcbcraft_doc::PreservedSource::default(),
+    });
+    let track = |id: u64, start: Point, end: Point| Track {
+        id,
+        net: 1,
+        start,
+        end,
+        width: 0.2,
+        layer: Layer::Front,
+        arc: None,
+        preserved: pcbcraft_doc::PreservedSource::default(),
+    };
+    p.board
+        .tracks
+        .push(track(61, Point::new(0.0, 0.0), Point::new(9.9, 0.0)));
+    p.board
+        .tracks
+        .push(track(62, Point::new(9.9, 0.0), Point::new(10.6, 0.0)));
+    assert!(
+        same_net(&drc(&p)).is_empty(),
+        "a bridge segment into a rectangular pad must join the approaching track"
     );
     Ok(())
 }
