@@ -3,9 +3,6 @@
 //! # Rules
 //! - USB-style legs with `D+` or `D-` also match `DP` and `DM` spellings on the board.
 //!
-//! # Dependencies
-//! - (none)
-//!
 /// Returns whether `net_name` satisfies the profile leg `leg` (exact or USB alias).
 pub fn pair_leg_matches_net(leg: &str, net_name: &str) -> bool {
     if leg == net_name {
