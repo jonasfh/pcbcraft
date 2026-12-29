@@ -861,7 +861,7 @@ pub(crate) fn run_field_audit(base: &Project) {
     let exclusions = design_diff_excluded_fields();
     assert_eq!(exclusions.len(), 5);
     assert_eq!(COMPARED_PROJECT_FIELDS.len(), 58);
-    assert_eq!(COMPARED_BOARD_FIELDS.len(), 32);
+    assert_eq!(COMPARED_BOARD_FIELDS.len(), 34);
 
     for (field, reason) in exclusions {
         if *field == "layer_naming" {
