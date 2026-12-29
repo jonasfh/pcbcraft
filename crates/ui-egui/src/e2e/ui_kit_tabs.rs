@@ -25,13 +25,25 @@ use crate::ui_kit::tab_bar::{TabItem, TabSize, tab_bar, tab_id};
 use crate::ui_kit::testing::{context, frame, key};
 use egui::{Color32, Key};
 
+/// The tabs page after two frames, on a screen that holds all of it: egui paints
+/// nothing for a widget that is off the screen.
 fn renders_tabs_page(dark: bool) -> egui::FullOutput {
     let ctx = context(dark);
     let mut state = GalleryState::new(dark);
     state.page = Page::Tabs;
     let mut out = egui::FullOutput::default();
     for _ in 0..2 {
-        out = frame(&ctx, vec![], |ui| tabs(ui, &mut state));
+        out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 900.0),
+                )),
+                ..Default::default()
+            },
+            |ui| tabs(ui, &mut state),
+        );
+        out.textures_delta.clear();
     }
     out
 }
@@ -113,13 +125,12 @@ fn has_panel_header_title_below_caption(
     })
 }
 
-fn has_copper_tab_bar(out: &egui::FullOutput, t: &Tokens) -> bool {
-    out.shapes.iter().any(|s| {
-        let egui::Shape::Rect(r) = &s.shape else {
-            return false;
-        };
-        r.fill == t.copper && (r.rect.height() - crate::theme::FOCUS_STROKE).abs() <= 0.6
-    })
+/// How many active tabs wear the 2 px copper bar.
+fn copper_tab_bars(out: &egui::FullOutput, t: &Tokens) -> usize {
+    filled_rects(out, t.copper)
+        .into_iter()
+        .filter(|r| rect_height_near(r.height(), crate::theme::FOCUS_STROKE))
+        .count()
 }
 
 /// The tabs gallery page paints the segmented control demos in both themes.
@@ -148,16 +159,17 @@ fn a_newcomer_sees_tab_bar_in_gallery() -> Result<(), String> {
     for dark in [true, false] {
         let t = Tokens::for_dark(dark);
         let out = renders_tabs_page(dark);
-        for label in ["Files", "Schematic", "Findings", "Console"] {
+        for label in ["Files", "Schematic", "Library", "Findings", "Console"] {
             assert!(
                 paints_text(&out, label),
                 "theme {:?} missing tab label {label}",
                 t.theme
             );
         }
-        assert!(
-            has_copper_tab_bar(&out, &t),
-            "theme {:?} missing the copper bar under the active tab",
+        assert_eq!(
+            copper_tab_bars(&out, &t),
+            3,
+            "theme {:?}: each of the three tab bars marks its active tab with a copper bar",
             t.theme
         );
     }
