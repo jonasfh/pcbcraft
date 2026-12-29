@@ -84,7 +84,7 @@ fn a_proposed_change_set_is_one_undo_step() -> Result<(), Error> {
     let plugin = TestImportPlugin;
     let outcome = plugin
         .import("demo", br#"{"mode":"changes"}"#, &Project::default())
-        .map_err(|message| Error::Invalid(message))?;
+        .map_err(Error::Invalid)?;
     let ImportOutcome::Changes(changes) = outcome else {
         return Err(Error::Invalid("expected proposed changes".into()));
     };
@@ -101,7 +101,7 @@ fn one_refused_change_applies_nothing() -> Result<(), Error> {
     let plugin = TestImportPlugin;
     let outcome = plugin
         .import("demo", br#"{"mode":"refuse"}"#, &Project::default())
-        .map_err(|message| Error::Invalid(message))?;
+        .map_err(Error::Invalid)?;
     let ImportOutcome::Changes(changes) = outcome else {
         return Err(Error::Invalid("expected proposed changes".into()));
     };
