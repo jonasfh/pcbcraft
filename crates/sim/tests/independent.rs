@@ -238,8 +238,11 @@ fn tran_stimulus_line(case: &str, line: &str) -> String {
         "bjt" if trimmed.eq_ignore_ascii_case("V1 vcc 0 10") => {
             "V1 vcc 0 PULSE(0 10 0 1n 1n 1 2)".to_string()
         }
-        "mos3" | "mos8" | "mos14" if trimmed.eq_ignore_ascii_case("V1 vcc 0 5") => {
+        "mos3" if trimmed.eq_ignore_ascii_case("V1 vcc 0 5") => {
             "V1 vcc 0 PULSE(0 5 0 1n 1n 1 2)".to_string()
+        }
+        "mos8" | "mos14" if trimmed.eq_ignore_ascii_case("V1 vcc 0 1.8") => {
+            "V1 vcc 0 PULSE(0 1.8 0 1n 1n 1 2)".to_string()
         }
         "opamp" if trimmed.eq_ignore_ascii_case("VIN in 0 0.1") => {
             "VIN in 0 PULSE(0 0.1 0 1n 1n 1 2)".to_string()
@@ -251,13 +254,34 @@ fn tran_stimulus_line(case: &str, line: &str) -> String {
     }
 }
 
+fn tran_stimulus_must_rewrite(case: &str, line: &str) -> bool {
+    let trimmed = line.trim();
+    matches!(
+        (case, trimmed.to_ascii_lowercase().as_str()),
+        ("diode", "v1 in 0 5")
+            | ("bjt", "v1 vcc 0 10")
+            | ("mos3", "v1 vcc 0 5")
+            | ("mos8", "v1 vcc 0 1.8")
+            | ("mos14", "v1 vcc 0 1.8")
+            | ("opamp", "vin in 0 0.1")
+            | ("regulator", "v1 in 0 9")
+    )
+}
+
 fn read_deck_tran(case: &str) -> Result<String, String> {
     let base = read_deck(case)?;
-    Ok(base
-        .lines()
-        .map(|line| tran_stimulus_line(case, line))
-        .collect::<Vec<_>>()
-        .join("\n"))
+    let mut out = Vec::new();
+    for line in base.lines() {
+        let rewritten = tran_stimulus_line(case, line);
+        if tran_stimulus_must_rewrite(case, line) && rewritten == line {
+            return Err(format!(
+                "{case}: transient deck line was not rewritten to a step: {}",
+                line.trim()
+            ));
+        }
+        out.push(rewritten);
+    }
+    Ok(out.join("\n"))
 }
 
 fn load_circuit_from_deck(case: &str, deck: &str) -> Result<Circuit, String> {

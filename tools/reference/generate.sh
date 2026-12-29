@@ -46,13 +46,13 @@ CASES = {
     },
     "mos8": {
         "op": ["d", "off"],
-        "tran": ("vd", "d", "1m", "10u", "2m", 5.0, "nonlinear"),
-        "pulse": [(re.compile(r"^V1\s+vcc\s+0\s+5\s*$", re.I), "V1 vcc 0 PULSE(0 5 0 1n 1n 1 2)")],
+        "tran": ("vd", "d", "1m", "10u", "2m", 1.8, "nonlinear"),
+        "pulse": [(re.compile(r"^V1\s+vcc\s+0\s+1\.8\s*$", re.I), "V1 vcc 0 PULSE(0 1.8 0 1n 1n 1 2)")],
     },
     "mos14": {
         "op": ["d", "off"],
-        "tran": ("vd", "d", "1m", "10u", "2m", 5.0, "nonlinear"),
-        "pulse": [(re.compile(r"^V1\s+vcc\s+0\s+5\s*$", re.I), "V1 vcc 0 PULSE(0 5 0 1n 1n 1 2)")],
+        "tran": ("vd", "d", "1m", "10u", "2m", 1.8, "nonlinear"),
+        "pulse": [(re.compile(r"^V1\s+vcc\s+0\s+1\.8\s*$", re.I), "V1 vcc 0 PULSE(0 1.8 0 1n 1n 1 2)")],
     },
     "opamp": {
         "op": ["out"],
@@ -109,13 +109,19 @@ def raw_body(case: str) -> list[str]:
 
 def body(case: str, pulse: list) -> str:
     out = []
+    matched = [False] * len(pulse)
     for ln in raw_body(case):
         replaced = ln
-        for pat, sub in pulse:
-            if pat.match(ln.strip()):
+        stripped = ln.strip()
+        for i, (pat, sub) in enumerate(pulse):
+            if pat.match(stripped):
                 replaced = sub
+                matched[i] = True
                 break
         out.append(replaced)
+    for i, (pat, _sub) in enumerate(pulse):
+        if not matched[i]:
+            raise RuntimeError(f"{case}: pulse rule did not match any deck line: {pat.pattern}")
     return "\n".join(out) + "\n"
 
 
