@@ -196,6 +196,14 @@ fn a_project_package_is_saved_validated_and_exported() -> Result<(), String> {
         s.execute("package.save", json!({"package": unknown}), None)
             .is_err()
     );
+    let plain_list = json!({"id":"plain_list","name":"Bad","audience":"test","container":"file",
+        "files":[{"kind":"bom","format":"bom_csv","name":"{project}-bom.{ext}",
+            "options":{"flavour":"plain","dnp":"list"}}]});
+    assert!(
+        s.execute("package.save", json!({"package": plain_list}), None)
+            .is_err(),
+        "plain bill with dnp: list is refused when the package is saved"
+    );
     let dir = scratch("mine");
     let r = export(&mut s, "mine", &dir)?;
     assert_eq!(r["written"][0], "LED_indicator-parts.csv");

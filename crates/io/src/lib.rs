@@ -4479,7 +4479,7 @@ pub fn fab_readme_text(
 /// With no request, the columns the project defines print under their labels.
 /// # Rules
 /// - Same columns as the Export dialog default flavour.
-/// - Parts the variant marks DNP are skipped; use [`bom_csv_with_dnp`] to list them.
+/// - Parts the variant marks DNP are skipped; use [`bom_artifact_csv`] to list them.
 /// - Property keys must be 1 to 64 bytes. At most 16 keys.
 /// # Dependencies
 /// - crates/io/src/bom_sheet.rs (rows, columns, reference ranges)
@@ -4493,14 +4493,20 @@ pub fn bom_csv(p: &Project, fields: &[String], variant: Option<&str>) -> Result<
 ///
 /// # Rules
 /// - Same columns and grouping as [`bom_csv`].
-/// - `BomDnp::List` keeps parts the variant marks DNP on the sheet.
-/// - `BomDnp::Exclude` skips them.
+/// - Only [`BomDnp::Exclude`] is supported; [`BomDnp::List`] is refused.
+/// - To list DNP parts in their own section, use [`bom_artifact_csv`].
 pub fn bom_csv_with_dnp(
     p: &Project,
     fields: &[String],
     variant: Option<&str>,
     dnp: BomDnp,
 ) -> Result<String, String> {
+    if dnp == BomDnp::List {
+        return Err(
+            "dnp: list is not supported for the plain bill CSV; use bom_artifact_csv or a grouped package"
+                .into(),
+        );
+    }
     let keys: Vec<String> = if fields.is_empty() {
         p.bom_fields.iter().map(|f| f.key.clone()).collect()
     } else {
@@ -15592,6 +15598,10 @@ mod tests {
         assert!(
             bom_csv(&project, &[], Some("")).is_ok(),
             "a blank variant name prints the plain bill"
+        );
+        assert!(
+            bom_csv_with_dnp(&project, &[], None, BomDnp::List).is_err(),
+            "the plain bill CSV refuses dnp: list"
         );
         Ok(())
     }
