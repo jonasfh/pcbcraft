@@ -500,11 +500,12 @@ thread_local! {
 }
 
 /// Remember the locale the `system` tag should follow. The browser entry point
-/// sets this from the navigator; stories may set it instead of environment
-/// variables. Stored per thread so parallel stories do not share a hint.
+/// sets this from the navigator; the desktop entry point sets it from the
+/// display language on Windows and macOS. Stories may set it instead of
+/// environment variables. Stored per thread so parallel stories do not share a hint.
 ///
 /// # Do not
-/// Call from production code except the browser entry point and tests.
+/// Call from production code except those entry points and tests.
 pub fn set_system_language_hint(locale: impl Into<String>) {
     SYSTEM_LANGUAGE_HINT.with(|slot| {
         *slot.borrow_mut() = Some(locale.into());
@@ -535,6 +536,16 @@ impl Drop for SystemLanguageHintGuard {
             *slot.borrow_mut() = self.previous.take();
         });
     }
+}
+
+/// Turn a platform locale answer into a hint for [`set_system_language_hint`].
+/// Empty and whitespace answers become `None` so callers can keep environment
+/// variables first when no display language is known.
+pub fn system_language_hint_from_platform(locale: Option<&str>) -> Option<String> {
+    locale
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(ToString::to_string)
 }
 
 /// Map a system locale such as `de_DE.UTF-8` or `de-DE` to a shipped tag, or `en`.
@@ -1260,6 +1271,30 @@ mod tests {
         let _hint = system_language_hint_scope("fr-FR");
         assert_eq!(resolve_system_language(), "fr");
         assert_eq!(Catalog::for_language(SYSTEM).get("menu.file"), "Fichier");
+    }
+
+    #[test]
+    fn a_platform_locale_maps_to_a_shipped_language() -> Result<(), String> {
+        for (locale, tag) in [("es-ES", "es"), ("de_DE", "de"), ("fr-CA", "fr")] {
+            let Some(hint) = system_language_hint_from_platform(Some(locale)) else {
+                return Err(format!("missing hint for {locale}"));
+            };
+            assert_eq!(match_locale(&hint), tag, "{locale}");
+            let _scope = system_language_hint_scope(&hint);
+            assert_eq!(resolve_system_language(), tag, "{locale}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_unknown_or_missing_locale_falls_back_to_english() {
+        assert_eq!(match_locale("zz-ZZ"), "en");
+        assert!(system_language_hint_from_platform(None).is_none());
+        assert!(system_language_hint_from_platform(Some("   ")).is_none());
+        clear_system_language_hint();
+        let _scope = system_language_hint_scope("zz-ZZ");
+        assert_eq!(resolve_system_language(), "en");
+        assert_eq!(Catalog::for_language(SYSTEM).tag(), "en");
     }
 
     #[test]
