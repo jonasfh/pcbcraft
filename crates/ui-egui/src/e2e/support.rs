@@ -330,26 +330,6 @@ pub(crate) fn scrolled_to_left(
     scrolled_to_at(ctx, app, needle, left_aside() / 2.0)
 }
 
-/// Like [`scrolled_to_left`], on the tall viewport `tap_id` uses so scroll offset matches the tap.
-pub(crate) fn scrolled_to_left_tall(
-    ctx: &egui::Context,
-    app: &mut App,
-    needle: &str,
-) -> Result<bool, String> {
-    let _tall = TallScope::enter();
-    scrolled_to_left(ctx, app, needle)
-}
-
-/// Like [`scrolled_to_left_tall`], but the visible label must match `needle` exactly.
-pub(crate) fn scrolled_to_left_exact_tall(
-    ctx: &egui::Context,
-    app: &mut App,
-    needle: &str,
-) -> Result<bool, String> {
-    let _tall = TallScope::enter();
-    scrolled_to_exact_at(ctx, app, needle, left_aside() / 2.0)
-}
-
 /// Scroll the library dock until `button_id` can be tapped.
 ///
 /// Painted card titles can appear in the accessibility walk before the row
