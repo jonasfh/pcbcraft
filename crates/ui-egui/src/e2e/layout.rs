@@ -450,6 +450,38 @@ fn a_newcomer_reads_the_shortcuts_dialog_without_spills_at_320_points() -> Resul
 }
 
 #[test]
+fn a_newcomer_reads_project_settings_without_spills_at_320_points() -> Result<(), String> {
+    let (ctx, mut app) = practice();
+    app.open_project_settings(project_settings::TAB_BOARD);
+    let spills = spill_at("Project settings", &ctx, &mut app);
+    assert!(
+        spills.is_empty(),
+        "the project settings footer note and body should fit a 320 point window: {spills:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reads_the_class_pair_picker_without_spills_at_320_points() -> Result<(), String> {
+    let (ctx, mut app) = practice();
+    app.tool_call(
+        "netclass.add",
+        json!({"name": "Signal", "clearance": 0.2, "width": 0.25}),
+    );
+    app.tool_call(
+        "netclass.add",
+        json!({"name": "Power", "clearance": 0.2, "width": 0.25}),
+    );
+    app.open_project_settings(project_settings::TAB_CLASSES);
+    let spills = spill_at("Project settings, Net classes", &ctx, &mut app);
+    assert!(
+        spills.is_empty(),
+        "the class pair picker row should stay inside the dialog body: {spills:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_zooms_to_four_hundred_percent_and_every_dock_still_fits() -> Result<(), String> {
     let mut walked = Vec::new();
     let mut defects = Vec::new();
