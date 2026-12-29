@@ -56,12 +56,7 @@ fn filled_copper_centroid_near(shape: &egui::Shape, copper: Color32, near: Pos2)
         (c.distance(near) < 24.0).then_some(c)
     };
     match shape {
-        egui::Shape::Path(path)
-            if path.closed
-                && matches!(path.fill, egui::epaint::ColorMode::Solid(c) if c == copper) =>
-        {
-            near_point(&path.points)
-        }
+        egui::Shape::Path(path) if path.closed && path.fill == copper => near_point(&path.points),
         egui::Shape::Mesh(mesh) => mesh
             .vertices
             .first()
@@ -84,7 +79,7 @@ fn layout_pad_centroids(
     near_one: Pos2,
     near_two: Pos2,
 ) -> Result<(Pos2, Pos2), String> {
-    let copper = app.pcb.art().top_copper;
+    let copper = app.art().top_copper;
     let mut one = None;
     let mut two = None;
     for clipped in &output.shapes {
