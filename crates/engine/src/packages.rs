@@ -135,7 +135,7 @@ pub(super) fn run(
     mutating: bool,
 ) -> Option<Result<Value, Error>> {
     Some(match command {
-        "package.list" => (|| {
+        "package.list" => {
             let mut out = Vec::new();
             for d in bundled_packages() {
                 out.push(listing(d, "bundled"));
@@ -144,7 +144,7 @@ pub(super) fn run(
                 out.push(listing(d, "project"));
             }
             Ok(json!({"packages": out}))
-        })(),
+        }
         "package.save" => (|| {
             let a: SaveParams = parse(params)?;
             let def = def_from(&a.package)?;

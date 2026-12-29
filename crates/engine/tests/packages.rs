@@ -204,8 +204,8 @@ fn a_project_package_is_saved_validated_and_exported() -> Result<(), String> {
             .is_err(),
         "plain bill with dnp: list is refused when the package is saved"
     );
-    let legacy: pcbcraft_doc::PackageDef = serde_json::from_value(plain_list.clone())
-        .map_err(|e| e.to_string())?;
+    let legacy: pcbcraft_doc::PackageDef =
+        serde_json::from_value(plain_list.clone()).map_err(|e| e.to_string())?;
     s.project.packages.push(legacy);
     let list = s
         .query("package.list", json!({}), None)
@@ -233,7 +233,9 @@ fn a_project_package_is_saved_validated_and_exported() -> Result<(), String> {
         .filter_map(|v| v.as_str())
         .collect::<Vec<_>>();
     assert!(
-        reasons.iter().any(|r| r.contains("plain") && r.contains("list")),
+        reasons
+            .iter()
+            .any(|r| r.contains("plain") && r.contains("list")),
         "the list names the refused pair: {reasons:?}"
     );
     let dir = scratch("mine");
