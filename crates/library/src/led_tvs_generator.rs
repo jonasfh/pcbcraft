@@ -307,63 +307,34 @@ struct TvsLand {
     pad_width: f64,
 }
 
-/// Nominal two-terminal land numbers cited in land tests (millimetres).
-#[derive(Clone, Copy, Debug)]
-pub struct CitedTvsLand {
-    /// Package code such as SOD-123.
-    pub package: &'static str,
-    /// Molded body length on the package drawing.
-    pub body_length: f64,
-    /// Molded body width on the package drawing.
-    pub body_width: f64,
-    /// Centre to centre pad pitch on the land drawing.
-    pub pad_pitch: f64,
-    /// Pad length on the land drawing.
-    pub pad_length: f64,
-    /// Pad width on the land drawing.
-    pub pad_width: f64,
-}
-
-/// TVS land numbers taken from nominal two-terminal land drawings.
-pub const CITED_TVS_LANDS: [CitedTvsLand; 3] = [
-    CitedTvsLand {
-        package: "SOD-323",
-        body_length: 1.7,
-        body_width: 1.25,
-        pad_pitch: 2.1,
-        pad_length: 0.8,
-        pad_width: 0.7,
-    },
-    CitedTvsLand {
-        package: "SOD-123",
-        body_length: 2.7,
-        body_width: 1.6,
-        pad_pitch: 3.2,
-        pad_length: 1.1,
-        pad_width: 0.9,
-    },
-    CitedTvsLand {
-        package: "SMA",
-        body_length: 4.3,
-        body_width: 2.6,
-        pad_pitch: 4.6,
-        pad_length: 2.0,
-        pad_width: 2.2,
-    },
-];
-
 fn tvs_land(package: &str) -> Result<TvsLand, String> {
-    CITED_TVS_LANDS
-        .iter()
-        .find(|c| c.package == package)
-        .map(|c| TvsLand {
-            body_length: c.body_length,
-            body_width: c.body_width,
-            pad_pitch: c.pad_pitch,
-            pad_length: c.pad_length,
-            pad_width: c.pad_width,
-        })
-        .ok_or_else(|| format!("unknown TVS package {package}"))
+    match package {
+        // Pad pitch matches the showcase SOD-323 nominal footprint.
+        "SOD-323" => Ok(TvsLand {
+            body_length: 1.7,
+            body_width: 1.25,
+            pad_pitch: 2.1,
+            pad_length: 0.8,
+            pad_width: 0.7,
+        }),
+        // Nominal SOD-123 outline: 2.7 mm body, 3.2 mm pad pitch.
+        "SOD-123" => Ok(TvsLand {
+            body_length: 2.7,
+            body_width: 1.6,
+            pad_pitch: 3.2,
+            pad_length: 1.1,
+            pad_width: 0.9,
+        }),
+        // SMA molded body length 4.3 mm on the package outline; 4.6 mm pad pitch on the land.
+        "SMA" => Ok(TvsLand {
+            body_length: 4.3,
+            body_width: 2.6,
+            pad_pitch: 4.6,
+            pad_length: 2.0,
+            pad_width: 2.2,
+        }),
+        _ => Err(format!("unknown TVS package {package}")),
+    }
 }
 
 /// Drop the generic pin-1 silk dot; these parts use the cathode bar or no polarity mark.
@@ -631,6 +602,10 @@ mod tests {
     }
 
     fn cathode_silk_bar_x(footprint: &FootprintDefinition) -> Option<f64> {
+        cathode_silk_bar(footprint).map(|(x, _)| x)
+    }
+
+    fn cathode_silk_bar(footprint: &FootprintDefinition) -> Option<(f64, f64)> {
         footprint.graphics.iter().find_map(|g| {
             if let Graphic::Line {
                 start,
@@ -642,11 +617,29 @@ mod tests {
                 && (width - 0.2).abs() < 1e-6
                 && (start.x - end.x).abs() < 1e-6
             {
-                Some(start.x)
+                Some((start.x, *width))
             } else {
                 None
             }
         })
+    }
+
+    fn footprint_fab_half_length(footprint: &FootprintDefinition) -> Result<f64, String> {
+        footprint
+            .graphics
+            .iter()
+            .find_map(|g| {
+                if let Graphic::Rectangle {
+                    start, end, layer, ..
+                } = g
+                    && layer == "F.Fab"
+                {
+                    Some((end.x - start.x).abs() / 2.0)
+                } else {
+                    None
+                }
+            })
+            .ok_or_else(|| "footprint is missing a fab rectangle".into())
     }
 
     fn cathode_pad_marked(footprint: &FootprintDefinition, cathode_pad: &str) -> bool {
@@ -759,22 +752,32 @@ mod tests {
     }
 
     #[test]
-    fn tvs_land_table_matches_cited_drawings() -> Result<(), String> {
-        for cited in CITED_TVS_LANDS {
-            let land = tvs_land(cited.package)?;
-            assert_eq!(land.body_length, cited.body_length, "{}", cited.package);
-            assert_eq!(land.pad_pitch, cited.pad_pitch, "{}", cited.package);
+    fn sma_tvs_fab_outline_uses_cited_body_length_not_lead_span() -> Result<(), String> {
+        // Nominal SMA package drawing: 4.3 mm molded body length (not 5.2 mm lead tip span).
+        const CITED_SMA_BODY_MM: f64 = 4.3;
+        let part = generate_tvs(5.0, TvsTopology::OneWay, "SMA", POLAR_PINOUTS[0].id)?;
+        let half = footprint_fab_half_length(&part.footprint)?;
+        let expected = CITED_SMA_BODY_MM / 2.0;
+        if (half - expected).abs() > 1e-6 {
+            return Err(format!(
+                "SMA fab half length {half} expected {expected} from cited body"
+            ));
         }
         Ok(())
     }
 
     #[test]
     fn each_tvs_package_uses_its_named_land_pattern() -> Result<(), String> {
-        for cited in CITED_TVS_LANDS {
-            let half = cited.pad_pitch / 2.0;
-            let pad_l = cited.pad_length;
-            let pad_w = cited.pad_width;
-            let package = cited.package;
+        // Millimetres: pad centre half-pitch, pad length, pad width.
+        // SOD-323: showcase nominal `SOD-323_N` land (2.1 mm pad pitch).
+        // SOD-123: 2.7 mm body outline with 3.2 mm pad pitch on the land drawing.
+        // SMA: 4.6 mm pad pitch on the nominal tab land drawing.
+        const EXPECTED: [(&str, f64, f64, f64); 3] = [
+            ("SOD-323", 1.05, 0.8, 0.7),
+            ("SOD-123", 1.6, 1.1, 0.9),
+            ("SMA", 2.3, 2.0, 2.2),
+        ];
+        for (package, half, pad_l, pad_w) in EXPECTED {
             let part = generate_tvs(5.0, TvsTopology::OneWay, package, POLAR_PINOUTS[0].id)?;
             for (number, expected_x) in [("1", -half), ("2", half)] {
                 let pad = part
@@ -802,15 +805,30 @@ mod tests {
 
     #[test]
     fn cathode_silk_bar_stays_inside_the_courtyard() -> Result<(), String> {
-        for pinout in offered_pinouts(LedTvsKind::Tvs, TvsTopology::OneWay) {
-            for cited in CITED_TVS_LANDS {
-                let part = generate_tvs(5.0, TvsTopology::OneWay, cited.package, pinout.id)?;
-                let bar = cathode_silk_bar_x(&part.footprint).ok_or("cathode bar missing")?;
+        for pinout in offered_pinouts(LedTvsKind::Led, TvsTopology::OneWay) {
+            for package in LED_PACKAGES {
+                let part = generate_led("Green", "green", package, pinout.id)?;
+                let (bar, width) =
+                    cathode_silk_bar(&part.footprint).ok_or("cathode bar missing")?;
                 let (hx, _) = courtyard_half_extents(&part.footprint).ok_or("courtyard missing")?;
-                if bar.abs() > hx + 1e-6 {
+                if bar.abs() + width / 2.0 > hx + 1e-6 {
                     return Err(format!(
-                        "{} {} cathode bar {bar} outside courtyard {hx}",
-                        cited.package, pinout.id
+                        "LED {package} {} cathode bar {bar} with stroke outside courtyard {hx}",
+                        pinout.id
+                    ));
+                }
+            }
+        }
+        for pinout in offered_pinouts(LedTvsKind::Tvs, TvsTopology::OneWay) {
+            for package in TVS_PACKAGES {
+                let part = generate_tvs(5.0, TvsTopology::OneWay, package, pinout.id)?;
+                let (bar, width) =
+                    cathode_silk_bar(&part.footprint).ok_or("cathode bar missing")?;
+                let (hx, _) = courtyard_half_extents(&part.footprint).ok_or("courtyard missing")?;
+                if bar.abs() + width / 2.0 > hx + 1e-6 {
+                    return Err(format!(
+                        "{package} {} cathode bar {bar} with stroke outside courtyard {hx}",
+                        pinout.id
                     ));
                 }
             }

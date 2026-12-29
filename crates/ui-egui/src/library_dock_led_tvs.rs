@@ -27,7 +27,7 @@ use serde_json::json;
 use std::collections::BTreeMap;
 
 const LED_TVS_SEARCH: [(LedTvsKind, &[&str]); 2] = [
-    (LedTvsKind::Led, &["led", "light", "generator"]),
+    (LedTvsKind::Led, &["led", "light", "diode", "generator"]),
     (
         LedTvsKind::Tvs,
         &[
@@ -45,23 +45,39 @@ const LED_TVS_SEARCH: [(LedTvsKind, &[&str]); 2] = [
 const LED_COLOUR_IDS: [&str; 5] = ["red", "green", "blue", "amber", "white"];
 const TVS_VOLTAGES: [f64; 8] = [3.3, 5.0, 12.0, 15.0, 24.0, 33.0, 48.0, 54.0];
 
-fn query_has_word(query: &str, word: &str) -> bool {
-    if query == word {
+fn token_has_word(token: &str, word: &str) -> bool {
+    if token == word {
         return true;
     }
-    let Some(at) = query.find(word) else {
-        return false;
-    };
-    let before = at == 0 || !query.as_bytes()[at - 1].is_ascii_alphanumeric();
-    let after_at = at + word.len();
-    let after = after_at >= query.len() || !query.as_bytes()[after_at].is_ascii_alphanumeric();
-    before && after
+    if word == "led" && token == "leds" {
+        return true;
+    }
+    let mut start = 0;
+    while let Some(at) = token[start..].find(word) {
+        let at = start + at;
+        let before = at == 0 || !token.as_bytes()[at - 1].is_ascii_alphanumeric();
+        let after_at = at + word.len();
+        let after = after_at >= token.len() || !token.as_bytes()[after_at].is_ascii_alphanumeric();
+        if before && after {
+            return true;
+        }
+        start = at + 1;
+    }
+    false
 }
 
-fn led_query_matches(query: &str) -> bool {
+fn any_token_matches_words(query: &str, words: &[&str]) -> bool {
+    for token in query.split_whitespace() {
+        if words.iter().any(|word| token_has_word(token, word)) {
+            return true;
+        }
+    }
+    words.iter().any(|word| token_has_word(query, word))
+}
+
+fn led_query_matches(query: &str, words: &[&str]) -> bool {
     query.is_empty()
-        || query_has_word(query, "led")
-        || query_has_word(query, "light")
+        || any_token_matches_words(query, words)
         || "generator".contains(query)
         || query.contains("generator")
 }
@@ -76,7 +92,7 @@ pub(crate) fn led_tvs_cards(query: &str) -> Vec<LedTvsKind> {
     let mut out = Vec::new();
     for (kind, words) in LED_TVS_SEARCH {
         let keep = match kind {
-            LedTvsKind::Led => led_query_matches(&q),
+            LedTvsKind::Led => led_query_matches(&q, words),
             LedTvsKind::Tvs => tvs_query_matches(&q, words),
         };
         if keep {
@@ -436,9 +452,14 @@ mod tests {
         assert_eq!(led_tvs_cards("").len(), 2);
         assert_eq!(led_tvs_cards("led"), vec![LedTvsKind::Led]);
         assert_eq!(led_tvs_cards("tvs"), vec![LedTvsKind::Tvs]);
-        assert_eq!(led_tvs_cards("diode"), vec![LedTvsKind::Tvs]);
+        assert_eq!(
+            led_tvs_cards("diode"),
+            vec![LedTvsKind::Led, LedTvsKind::Tvs]
+        );
         assert_eq!(led_tvs_cards("generator").len(), 2);
         assert_eq!(led_tvs_cards("tv"), vec![LedTvsKind::Tvs]);
+        assert_eq!(led_tvs_cards("leds"), vec![LedTvsKind::Led]);
+        assert_eq!(led_tvs_cards("handled led"), vec![LedTvsKind::Led]);
         assert!(led_tvs_cards("handled").is_empty());
         assert!(led_tvs_cards("colored").is_empty());
     }
