@@ -1,4 +1,5 @@
 //! Read-only comparison of two saved designs for review and automation.
+#[path = "diff_design_fields.rs"]
 mod diff_design_fields;
 use diff_design_fields::{board_diff_touch_fields, project_diff_touch_fields};
 use pcbcraft_doc::{Component, Footprint, Id, PreservedSource, Project, Track, Via};

@@ -239,8 +239,7 @@ design_diff_fields! {
 }
 
 /// Fields omitted from `project_diff`, with a short reason (field audit test).
-pub(crate) fn design_diff_excluded_fields(
-) -> impl Iterator<Item = (&'static str, &'static str)> {
+pub(crate) fn design_diff_excluded_fields() -> impl Iterator<Item = (&'static str, &'static str)> {
     PROJECT_DIFF_EXCLUDED_FIELDS
         .iter()
         .copied()

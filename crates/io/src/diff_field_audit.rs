@@ -1,9 +1,9 @@
 //! Behavioural audit: each compared design field must surface in [`super::project_diff`].
-use super::project_diff;
-use super::super::diff_design_fields::{
-    assert_design_diff_field_registries, design_diff_excluded_fields, COMPARED_BOARD_FIELDS,
-    COMPARED_PROJECT_FIELDS,
+use super::diff_design_fields::{
+    COMPARED_BOARD_FIELDS, COMPARED_PROJECT_FIELDS, assert_design_diff_field_registries,
+    design_diff_excluded_fields,
 };
+use super::project_diff;
 use pcbcraft_doc::{
     Artifact, Binding, BoardText, BomField, ClassPairRule, CompanionRule, Constraint,
     ConstraintKind, ConstraintValue, CustomCheck, Cutout, DrawnWire, EmbeddedFile, FabRules,
