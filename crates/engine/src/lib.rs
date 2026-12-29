@@ -45,6 +45,7 @@ mod part_records;
 mod part_save;
 mod pin_map;
 pub mod placement;
+mod plugin_import;
 mod plugins;
 mod power_port;
 mod probe;
@@ -3516,7 +3517,6 @@ impl Session {
         }
         Ok(json!({"revision":self.revision,"results":results}))
     }
-
     /// Like [`Session::execute`] but records assumption authorship from the actor.
     pub fn execute_as(
         &mut self,
@@ -3562,6 +3562,14 @@ impl Session {
         )
     }
 
+    /// Applies default-plugin proposed changes as one undo step.
+    pub fn apply_plugin_proposed_changes(
+        &mut self,
+        changes: &[pcbcraft_plugin_sdk::ProposedChange],
+        expected: Option<u64>,
+    ) -> Result<Value, Error> {
+        plugin_import::apply_proposed_changes(self, changes, expected)
+    }
     /// The design as `commands` would leave it, with wiring and copper
     /// settled, without committing anything: no revision bump, no undo entry.
     /// A drag draws this while the pointer is held.

@@ -122,6 +122,7 @@ mod schematic_wire_reconnect;
 mod selection;
 mod settings;
 mod settings_freeze;
+mod sheet_instances;
 mod sheet_rows;
 mod shell;
 mod showcase;
