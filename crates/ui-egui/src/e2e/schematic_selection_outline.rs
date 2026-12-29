@@ -229,8 +229,8 @@ fn a_newcomer_selects_schematic_parts_and_outlines_cover_them() -> Result<(), St
         let (outline, _) = canvas::LAST_OUTLINE
             .with(|cell| cell.get())
             .ok_or_else(|| format!("the selected {kind} paints an outline"))?;
-        let view = app
-            .sheet_view()
+        let sheet = app.sheet_view();
+        let view = sheet
             .component(id)
             .ok_or_else(|| format!("the showcase still holds the selected {kind}"))?;
         let painted = painted_part_bounds(&output, &app, &view)?;

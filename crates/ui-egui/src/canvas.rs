@@ -1471,8 +1471,8 @@ impl App {
         // A corner handle on a selected symbol resizes its body. This runs
         // before the move press below, so grabbing a corner resizes rather
         // than dragging the whole part somewhere else.
-        self.symbol_resize_drag(response.ctx(), &response, cursor, pressed_at, camera, rect);
-        self.symbol_resize_hint(response.ctx(), &response, camera, rect);
+        self.symbol_resize_drag(response.ctx, &response, cursor, pressed_at, camera, rect);
+        self.symbol_resize_hint(response.ctx, &response, camera, rect);
         if response.drag_started_by(egui::PointerButton::Primary)
             && matches!(self.tool, Tool::Select)
             && !self.route_drag.active()
@@ -2981,9 +2981,10 @@ impl App {
             );
         }
         if selected && !ghost {
-            let (drawn, outline) = symbol_outline(c, camera, rect, &self.project, painter.ctx());
+            let outlined = symbol_outline(c, camera, rect, &self.project, painter.ctx());
+            let outline = outlined.1;
             #[cfg(test)]
-            LAST_OUTLINE.with(|cell| cell.set(Some((outline, drawn))));
+            LAST_OUTLINE.with(|cell| cell.set(Some((outline, outlined.0))));
             sheet::paint_selection(painter, outline, &sc);
         }
     }
