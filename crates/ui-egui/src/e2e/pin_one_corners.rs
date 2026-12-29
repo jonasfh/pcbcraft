@@ -187,46 +187,14 @@ fn a_newcomer_sees_pin_one_in_the_same_corner_in_the_preview_and_on_the_board() 
         top_one.x < top_two.x && top_one.y < top_two.y,
         "pad 1 should be drawn north west of pad 2: {top_one:?} vs {top_two:?}"
     );
-    let max_side = 400usize;
-    let (image_w, image_h) = crate::board3d::raster_probe_pixels(rect, max_side);
-    let (half_one_x, half_one_y) = crate::board3d::pad_halo_half_extents(
-        &app.view3d,
-        rect,
-        image_w,
-        image_h,
-        [one.x, one.y, copper_z],
-        0.5,
-        0.5,
-    )?;
-    let (half_two_x, half_two_y) = crate::board3d::pad_halo_half_extents(
-        &app.view3d,
-        rect,
-        image_w,
-        image_h,
-        [two.x, two.y, copper_z],
-        1.0,
-        1.0,
-    )?;
-    let halo_one = crate::board3d::copper_halo_pixels(
+    crate::board3d::assert_skewed_pad_copper_halos_on_top_view(
         &app.view3d,
         &mesh,
         rect,
-        top_one,
-        half_one_x,
-        half_one_y,
-    );
-    let halo_two = crate::board3d::copper_halo_pixels(
-        &app.view3d,
-        &mesh,
-        rect,
-        top_two,
-        half_two_x,
-        half_two_y,
-    );
-    assert!(
-        halo_one > 0 && halo_two > halo_one * 2,
-        "drawn 3D copper under pad 2 should cover more pixels than pad 1: {halo_one} vs {halo_two}"
-    );
+        one,
+        two,
+        copper_z,
+    )?;
     let def = read_footprint(SKEWED).map_err(|e| e.to_string())?;
     let image =
         crate::library_dock::footprint_image(&def, Color32::WHITE, Color32::GRAY, Color32::BLACK);
