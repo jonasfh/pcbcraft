@@ -38,7 +38,7 @@ fn toolbar_control_names(ctx: &egui::Context, app: &mut App) -> Result<Vec<Strin
         return Err("no accessibility tree for the tool bar".to_string());
     };
     let mut names = Vec::new();
-    for node in update.nodes.values() {
+    for (_, node) in &update.nodes {
         if !crate::a11y::audit::needs_name(node.role()) {
             continue;
         }
@@ -216,8 +216,8 @@ fn toolbar_buttons_have_accessible_names() -> Result<(), String> {
             .as_ref()
             .map(|u| {
                 u.nodes
-                    .values()
-                    .filter(|n| {
+                    .iter()
+                    .filter(|(_, n)| {
                         n.role() == Role::Button
                             && n.label().unwrap_or_default().trim().is_empty()
                             && n.rect().is_some_and(|r| r.center().y < TOOL_BAR_BOTTOM)
