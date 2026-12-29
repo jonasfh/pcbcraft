@@ -17,23 +17,23 @@ macro_rules! design_diff_fields {
             $($field:ident : $kind:ident $(, $reason:literal)?),* $(,)?
         }
     ) => {
-        design_diff_fields! { @touch $struct, $touch_fn, $param, $($field)* }
-        design_diff_fields! { @compared const $compared_const, $( $field : $kind )* }
-        design_diff_fields! { @excluded const $excluded_const, $( $field : $kind $(, $reason)? )* }
-        design_diff_fields! { @all const $all_const, $($field)* }
-        design_diff_fields! { @partition_check $partition_fn, $partition_label, $all_const, $compared_const, $excluded_const, $( $field : $kind )* }
+        design_diff_fields! { @touch $struct, $touch_fn, $param, $($field),* }
+        design_diff_fields! { @compared const $compared_const, $( $field : $kind ),* }
+        design_diff_fields! { @excluded const $excluded_const, $( $field : $kind $(, $reason)? ),* }
+        design_diff_fields! { @all const $all_const, $($field),* }
+        design_diff_fields! { @partition_check $partition_fn, $partition_label, $all_const, $compared_const, $excluded_const, $( $field : $kind ),* }
     };
 
-    (@touch $struct:ident, $touch_fn:ident, $param:ident, $($field:ident)*) => {
+    (@touch $struct:ident, $touch_fn:ident, $param:ident, $($field:ident),* $(,)?) => {
         pub(crate) fn $touch_fn($param: &$struct) {
             let $struct { $($field,)* } = $param;
             let _ = ($($field,)*);
         }
     };
 
-    (@compared const $name:ident, $($field:ident : $kind:ident)*) => {
+    (@compared const $name:ident, $( $field:ident : $kind:ident ),* $(,)?) => {
         pub(crate) const $name: &[&str] = &[
-            design_diff_fields! { @compared_elems $( $field : $kind )* }
+            design_diff_fields! { @compared_elems $( $field : $kind ),* }
         ];
     };
     (@compared_elems) => {};
@@ -48,9 +48,9 @@ macro_rules! design_diff_fields {
         design_diff_fields! { @compared_elems $($tail)* }
     };
 
-    (@excluded const $name:ident, $($field:ident : $kind:ident $(, $reason:literal)?)*) => {
+    (@excluded const $name:ident, $( $field:ident : $kind:ident $(, $reason:literal)? ),* $(,)?) => {
         pub(crate) const $name: &[(&str, &str)] = &[
-            design_diff_fields! { @excluded_elems $( $field : $kind $(, $reason)? )* }
+            design_diff_fields! { @excluded_elems $( $field : $kind $(, $reason)? ),* }
         ];
     };
     (@excluded_elems) => {};
@@ -65,11 +65,11 @@ macro_rules! design_diff_fields {
         design_diff_fields! { @excluded_elems $($tail)* }
     };
 
-    (@all const $name:ident, $($field:ident)*) => {
+    (@all const $name:ident, $($field:ident),* $(,)?) => {
         pub(crate) const $name: &[&str] = &[ $( stringify!($field) ),* ];
     };
 
-    (@partition_check $partition_fn:ident, $partition_label:literal, $all:ident, $compared:ident, $excluded:ident, $($field:ident : $kind:ident)*) => {
+    (@partition_check $partition_fn:ident, $partition_label:literal, $all:ident, $compared:ident, $excluded:ident, $( $field:ident : $kind:ident ),* $(,)?) => {
         pub(crate) fn $partition_fn() {
             let stringify_struct = $partition_label;
             let all: BTreeSet<&str> = $all.iter().copied().collect();
@@ -104,7 +104,7 @@ macro_rules! design_diff_fields {
                     "{stringify_struct}: excluded field {name} listed twice"
                 );
             }
-            let nested: BTreeSet<&str> = design_diff_fields! { @nested_names $($field : $kind)* };
+            let nested: BTreeSet<&str> = design_diff_fields! { @nested_names $( $field : $kind ),* };
             for name in &nested {
                 assert!(
                     all.contains(name),
@@ -122,7 +122,7 @@ macro_rules! design_diff_fields {
             }
         }
     };
-    (@nested_names $( $field:ident : $kind:ident )*) => {
+    (@nested_names $( $field:ident : $kind:ident ),* $(,)?) => {
         {
             let mut set = BTreeSet::new();
             $( design_diff_fields! { @insert_nested set, $field, $kind } )*
