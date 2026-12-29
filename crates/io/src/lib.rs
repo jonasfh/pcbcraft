@@ -11112,6 +11112,21 @@ mod tests {
         (lo, hi)
     }
 
+    /// Count board and part manifold solids, not per-pad prisms.
+    fn step_board_and_part_solid_count(step: &str) -> usize {
+        step.lines()
+            .filter(|line| {
+                let Some(rest) = line.strip_prefix("MANIFOLD_SOLID_BREP('") else {
+                    return false;
+                };
+                let Some((name, _)) = rest.split_once('\'') else {
+                    return false;
+                };
+                name == "BOARD" || !name.starts_with("PAD_")
+            })
+            .count()
+    }
+
     fn fixture_bytes(name: &str) -> Vec<u8> {
         std::fs::read(
             Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -11655,6 +11670,25 @@ mod tests {
         );
         let (origin, z_axis, x_axis) = step_occurrence_local_placement(&export.text, "R2")?;
         let want_origin = apply_matrix(&matrix, [0.0, 0.0, 0.0]);
+        let mut zero_offset = model.clone();
+        zero_offset.offset = [0.0; 3];
+        let matrix_without_offset = model_matrix(
+            &zero_offset,
+            footprint.position,
+            footprint.rotation,
+            false,
+            project.board.thickness,
+        );
+        let origin_without_offset = apply_matrix(&matrix_without_offset, [0.0, 0.0, 0.0]);
+        let shift = [
+            origin[0] - origin_without_offset[0],
+            origin[1] - origin_without_offset[1],
+            origin[2] - origin_without_offset[2],
+        ];
+        let shift_len = (shift[0] * shift[0] + shift[1] * shift[1] + shift[2] * shift[2]).sqrt();
+        if shift_len < 1e-3 {
+            return Err("the model offset must move the occurrence origin".into());
+        }
         assert_close3("occurrence origin", origin, want_origin)?;
         let want_z = normalize3([
             apply_matrix(&matrix, [0.0, 0.0, 1.0])[0] - want_origin[0],
@@ -11853,6 +11887,11 @@ mod tests {
     fn step_board_places_a_box_for_a_part_without_a_model() -> Result<(), String> {
         let project = two_part_project(false, 0.0)?;
         let step = step_board(&project)?;
+        assert_eq!(
+            step_board_and_part_solid_count(&step),
+            3,
+            "one board solid and one box solid per placed part"
+        );
         assert_eq!(
             step.matches("MANIFOLD_SOLID_BREP(").count(),
             7,
