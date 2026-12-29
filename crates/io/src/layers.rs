@@ -10,12 +10,10 @@
 //! - Vias are included on the layers they connect through.
 //!
 //! # Dependencies
-//! - crates/doc/src/lib.rs ArtShape, BoardText, CopperZone, Fiducial, Footprint, Id, Layer, Project, Track, Via
+//! - crates/doc/src/lib.rs ArtShape, BoardText, Fiducial, Footprint, Id, Layer, Project, Track, Via
 //! - crates/geom/src/lib.rs Point
 //! - crates/library/src/lib.rs Graphic
-use pcbcraft_doc::{
-    ArtShape, BoardText, CopperZone, Fiducial, Footprint, Id, Layer, Project, Track, Via,
-};
+use pcbcraft_doc::{ArtShape, BoardText, Fiducial, Footprint, Id, Layer, Project, Track, Via};
 use pcbcraft_geom::Point;
 use pcbcraft_library::Graphic;
 
@@ -799,7 +797,7 @@ mod tests {
             name: "GND".into(),
             ..Default::default()
         });
-        project.board.zones.push(CopperZone {
+        project.board.zones.push(pcbcraft_doc::CopperZone {
             id: 5,
             net: 8,
             layer: Layer::Front,
