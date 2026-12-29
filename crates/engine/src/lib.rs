@@ -4757,13 +4757,12 @@ struct BoardClearanceParams {
 struct BoardTrackWidthParams {
     track_width: f64,
 }
-/// Move one object by (dx, dy) millimetres: a part, footprint, track, via,
-/// zone, cutout, mounting hole, assembly mark, net tie, rule area, datum, board
-/// text, drawn graphic, schematic label or port. Shared by `object.nudge`
-/// and `object.group_translate` so both honour the same lock and range rules.
+/// Move by (dx, dy) mm: part, footprint, track, via, zone, cutout, mounting hole,
+/// assembly mark, net tie, rule area, datum, board text, graphic, label or port.
+/// `object.nudge` and `object.group_translate` share these lock and range rules.
 ///
 /// # Rules
-/// - A locked object (`Project::is_locked`) is refused, never skipped.
+/// - A locked object (`Project::is_locked`) is refused.
 /// - A result outside the valid coordinate range is refused.
 /// - A junction label must land on a vertex of a drawn wire of its net.
 /// - A board cut-out must still pass `Cutout::check` after the move.
@@ -27508,24 +27507,21 @@ mod tests {
         Ok(())
     }
 
-    /// Build the copper chain the inner-layer tests measure: a via pad, a
-    /// front-layer track, optionally a through via at the bend, an inner-layer
-    /// track and a second via pad. The two outer vias stand in for pads because
-    /// a through via conducts on every copper layer of its span, which is what
-    /// makes the front and inner copper one island.
+    /// Build the inner-layer test chain: a via pad, a front-layer track, an
+    /// optional through via at the bend, an inner-layer track, a second via pad.
+    /// The outer vias act as pads: a through via conducts on every layer it spans.
     ///
     /// # Rules
-    /// A through via must sit at the end of the front-layer track to carry the
-    /// net onto the inner layer; without it the inner track is stranded and an
-    /// airwire remains.
+    /// - The bend needs a through via to carry the net onto the inner layer.
+    /// - Without that via the inner track is stranded and one airwire remains.
     ///
     /// # Dependencies
-    /// crates/engine/src/lib.rs
-    /// crates/rules/src/lib.rs
+    /// - crates/engine/src/lib.rs
+    /// - crates/rules/src/lib.rs
     ///
     /// # Do not
-    /// Use this pattern for power distribution, and do not assume a via conducts
-    /// on a layer outside its span.
+    /// - Use this pattern for power distribution.
+    /// - Assume a via conducts on a layer outside its span.
     fn layer_chain(
         session: &mut Session,
         net: pcbcraft_doc::Id,
