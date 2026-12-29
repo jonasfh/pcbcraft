@@ -181,7 +181,7 @@ impl Controller {
     }
 
     /// Allow or stop offers the controller makes on its own (test harness only).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "shots"))]
     pub fn set_unprompted_offers(&mut self, on: bool) {
         self.unprompted_offers = on;
     }

@@ -7,7 +7,7 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/lib.rs (`App::show`)
-//! - crates/ui-egui/src/e2e/support.rs (`private_config`, `session_with`)
+//! - crates/ui-egui/src/e2e_session.rs (`private_config`, `session_with`)
 //!
 //! # Do not
 //! - Read the user's real settings folder or library paths; callers use `shot_app`.
@@ -61,8 +61,8 @@ fn record_renderer_from_fresh_state() -> Result<egui_kittest::wgpu::WgpuTestRend
 
 /// Build the app with an isolated settings folder and stable defaults for shot scripts.
 pub fn shot_app() -> Result<(App, std::path::PathBuf), String> {
-    let (config, folder) = crate::e2e::support::private_config("shot")?;
-    let shared = crate::e2e::support::session_with(&config);
+    let (config, folder) = crate::e2e_session::private_config("shot")?;
+    let shared = crate::e2e_session::session_with(&config);
     let mut app =
         App::create_with_recovery(shared, crate::Preferences::default(), None, None, None);
     app.recent_designs.clear();
@@ -201,7 +201,9 @@ mod tests {
 
         let after = std::fs::metadata(&probe_file).map_err(|e| e.to_string())?;
         let _ = std::fs::remove_dir_all(&probe_home);
-        if before.modified() != after.modified() || before.len() != after.len() {
+        let before_mtime = before.modified().map_err(|e| e.to_string())?;
+        let after_mtime = after.modified().map_err(|e| e.to_string())?;
+        if before_mtime != after_mtime || before.len() != after.len() {
             return Err("render read or wrote the real user configuration folder".into());
         }
         run

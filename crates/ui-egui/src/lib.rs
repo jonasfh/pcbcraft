@@ -11548,8 +11548,10 @@ mod tests {
     }
 }
 
-#[cfg(any(test, feature = "shots"))]
+#[cfg(test)]
 mod e2e;
+#[cfg(any(test, feature = "shots"))]
+pub(crate) mod e2e_session;
 
 #[cfg(test)]
 mod vendor_integrations_tests {
