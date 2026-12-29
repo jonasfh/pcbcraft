@@ -124,10 +124,18 @@ fn user_preferences_mask_bytes_from_reg_stdout(text: &str) -> Result<Vec<u8>, ()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or(())?;
-    let bytes: Vec<u8> = hex
-        .split_whitespace()
-        .filter_map(|pair| u8::from_str_radix(pair, 16).ok())
-        .collect();
+    let compact: String = hex.chars().filter(|c| !c.is_whitespace()).collect();
+    if !compact.len().is_multiple_of(2) {
+        return Err(());
+    }
+    let bytes: Vec<u8> = compact
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|pair| {
+            let s = std::str::from_utf8(pair).map_err(|_| ())?;
+            u8::from_str_radix(s, 16).map_err(|_| ())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     if bytes.is_empty() {
         return Err(());
     }
@@ -249,10 +257,20 @@ mod tests {
             !user_preferences_mask_suggests_reduced_motion(&menu_off_client_on),
             "client area animation on must not ask for reduced motion"
         );
-        let sample = "    UserPreferencesMask    REG_BINARY    9E 3E 07 80 12 00 00 00\n";
-        let bytes = user_preferences_mask_bytes_from_reg_stdout(sample)
-            .map_err(|()| "reg output should parse".to_string())?;
-        let _ = user_preferences_mask_suggests_reduced_motion(&bytes);
+        let client_off = "    UserPreferencesMask    REG_BINARY    9E3E078000000000\n";
+        let bytes = user_preferences_mask_bytes_from_reg_stdout(client_off)
+            .map_err(|()| "contiguous reg hex should parse".to_string())?;
+        assert!(
+            user_preferences_mask_suggests_reduced_motion(&bytes),
+            "byte four without client-area animation should ask for reduced motion"
+        );
+        let client_on = "    UserPreferencesMask    REG_BINARY    9E3E078012000000\n";
+        let bytes = user_preferences_mask_bytes_from_reg_stdout(client_on)
+            .map_err(|()| "contiguous reg hex should parse".to_string())?;
+        assert!(
+            !user_preferences_mask_suggests_reduced_motion(&bytes),
+            "byte four with client-area animation must not ask for reduced motion"
+        );
         Ok(())
     }
 
