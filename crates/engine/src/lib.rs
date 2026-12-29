@@ -44,6 +44,7 @@ mod part_records;
 mod part_save;
 mod pin_map;
 pub mod placement;
+mod plugin_import;
 mod plugins;
 mod power_port;
 mod probe;
@@ -1442,6 +1443,19 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
+            "board.hole_set_hardware",
+            "Record screw head, washer or standoff diameters on a mounting hole in millimetres",
+            schema(
+                json!({
+                    "id": id_schema(),
+                    "screw_head_diameter": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
+                    "washer_diameter": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
+                    "standoff_diameter": {"type": "number", "exclusiveMinimum": 0, "maximum": 100}
+                }),
+                &["id"],
+            ),
+        ),
+        (
             "hole.slot",
             "Route an unplated slot: a capsule drill from one centre to another at the given width, at least 0.01 mm and at most 50 mm between the centres",
             schema(
@@ -1711,6 +1725,7 @@ pub fn commands() -> Vec<CommandSpec> {
                     "hole_to_copper_via":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "hole_to_copper_pth":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "hole_to_copper_npth":{"type":"number","exclusiveMinimum":0,"maximum":100},
+                    "mounting_hardware_position_tolerance":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "edge_routed":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "edge_vscore":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "silk_line":{"type":"number","exclusiveMinimum":0,"maximum":100},
@@ -1743,6 +1758,7 @@ pub fn commands() -> Vec<CommandSpec> {
                     "hole_to_copper_via":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "hole_to_copper_pth":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "hole_to_copper_npth":{"type":"number","exclusiveMinimum":0,"maximum":100},
+                    "mounting_hardware_position_tolerance":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "edge_routed":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "edge_vscore":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "silk_line":{"type":"number","exclusiveMinimum":0,"maximum":100},
@@ -1958,6 +1974,20 @@ pub fn commands() -> Vec<CommandSpec> {
             schema(
                 json!({"covering":{"type":"string","enum":["open","tented","tented_covered","plugged","plugged_covered","filled","filled_covered","filled_capped"]}}),
                 &["covering"],
+            ),
+        ),
+        (
+            "board.layer_connection.set",
+            "Set how the two board sides connect at vias: plated holes, hollow rivets or soldered wire",
+            schema(
+                json!({
+                    "method":{"type":"string","enum":["plated","rivet","soldered_wire"]},
+                    "via_rivet":{"type":["string","null"]},
+                    "rivet_clearance_mm":{"type":["number","null"]},
+                    "rivet_flare_mm":{"type":["number","null"]},
+                    "rivet":{"type":"array"}
+                }),
+                &[],
             ),
         ),
         (
@@ -2540,7 +2570,7 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "rules.profile_list",
-            "List built-in interface rule profiles with id, name, category and summary",
+            "List built-in, user and project interface rule profiles with origin, metadata and content counts",
             schema(json!({}), &[]),
         ),
         (
@@ -2577,6 +2607,25 @@ pub fn commands() -> Vec<CommandSpec> {
                         }}
                 }),
                 &[],
+            ),
+        ),
+        (
+            "rules.profile_add",
+            "Add one interface rule profile to the project library from TOML text",
+            schema(
+                json!({"toml":{"type":"string","minLength":1,"maxLength":1048576}}),
+                &["toml"],
+            ),
+        ),
+        (
+            "rules.profile_remove",
+            "Remove one interface rule profile from the project library by id",
+            schema(
+                json!({
+                    "id":{"type":"string","minLength":1,"maxLength":64},
+                    "confirm":{"type":"boolean","default":false,"description":"required when the design still uses the profile"}
+                }),
+                &["id"],
             ),
         ),
         (
@@ -3002,6 +3051,14 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
+            "variant.set_omitted_part",
+            "Record why a build leaves one unpopulated part off, the first value to try and any risk; clears the record when every field is blank",
+            schema(
+                json!({"name":{"type":"string","minLength":1,"maxLength":64},"component":id_schema(),"reason":{"type":["string","null"],"maxLength":256},"first_value":{"type":["string","null"],"maxLength":128},"risk":{"type":["string","null"],"maxLength":256}}),
+                &["name", "component"],
+            ),
+        ),
+        (
             "variant.remove",
             "Delete an assembly variant by name",
             schema(
@@ -3139,8 +3196,13 @@ pub fn commands() -> Vec<CommandSpec> {
             schema(json!({"id":{"type":"integer","minimum":1}}), &[]),
         ),
         (
+            "bring_up.preview",
+            "Bring-up probe coverage findings for nets without a qualifying pad; changes nothing in the project",
+            schema(json!({}), &[]),
+        ),
+        (
             "cam.isolation",
-            "Generate isolation milling G-code for one copper side without editing the project; returns named file bodies and a time estimate",
+            "Generate isolation milling G-code for one copper side without editing the project; returns named file bodies, a time estimate and toolpath gap findings",
             schema(
                 json!({
                     "side":{"type":"string","enum":["top","bottom"]},
@@ -3155,7 +3217,7 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "cam.isolation_paths",
-            "Preview isolation toolpaths for one copper side without editing the project; returns linearised paths in board space and the same time estimate as cam.isolation",
+            "Preview isolation toolpaths for one copper side without editing the project; returns linearised paths in board space, the same time estimate as cam.isolation and toolpath gap findings",
             schema(
                 json!({
                     "side":{"type":"string","enum":["top","bottom"]},
@@ -3487,6 +3549,14 @@ impl Session {
             self.next_id = next;
         }
         Ok(json!({"revision":self.revision,"results":results}))
+    }
+    /// Applies default-plugin proposed changes as one undo step.
+    pub fn apply_plugin_proposed_changes(
+        &mut self,
+        changes: &[pcbcraft_plugin_sdk::ProposedChange],
+        expected: Option<u64>,
+    ) -> Result<Value, Error> {
+        plugin_import::apply_proposed_changes(self, changes, expected)
     }
     /// The design as `commands` would leave it, with wiring and copper
     /// settled, without committing anything: no revision bump, no undo entry.
@@ -6704,6 +6774,24 @@ struct HoleSizeParams {
     id: Id,
     diameter: f64,
 }
+/// Parameters of `board.hole_set_hardware`: set mounting hardware diameters on one hole.
+///
+/// # Rules
+/// - Hole must exist; each diameter is 0.001 to 100 mm when set; at least one field is sent.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HoleHardwareParams {
+    id: Id,
+    #[serde(default)]
+    screw_head_diameter: Option<f64>,
+    #[serde(default)]
+    washer_diameter: Option<f64>,
+    #[serde(default)]
+    standoff_diameter: Option<f64>,
+}
 /// Parameters of `hole.slot`: place a slotted unplated hole from two centres.
 ///
 /// # Rules
@@ -8039,6 +8127,27 @@ struct VariantDnpParams {
     ids: Vec<Id>,
     #[serde(default)]
     dnp: Option<bool>,
+}
+/// Parameters of `variant.set_omitted_part`: record or clear metadata for one DNP part.
+///
+/// # Rules
+/// - The component must already be unpopulated on the variant.
+/// - Blank or null fields clear that slice of the record.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
+/// - crates/library/src/omitted_part.rs
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VariantOmittedPartParams {
+    name: String,
+    component: Id,
+    #[serde(default)]
+    reason: Option<String>,
+    #[serde(default)]
+    first_value: Option<String>,
+    #[serde(default)]
+    risk: Option<String>,
 }
 /// Parameters of `variant.set_footprint` and `variant.clear_footprint`: swap or restore one component footprint on a variant.
 ///
@@ -9863,6 +9972,8 @@ struct FabLimitsSetParams {
     #[serde(default)]
     hole_to_copper_npth: Option<f64>,
     #[serde(default)]
+    mounting_hardware_position_tolerance: Option<f64>,
+    #[serde(default)]
     edge_routed: Option<f64>,
     #[serde(default)]
     edge_vscore: Option<f64>,
@@ -9901,6 +10012,7 @@ impl FabLimitsSetParams {
             || self.hole_to_copper_via.is_some()
             || self.hole_to_copper_pth.is_some()
             || self.hole_to_copper_npth.is_some()
+            || self.mounting_hardware_position_tolerance.is_some()
             || self.edge_routed.is_some()
             || self.edge_vscore.is_some()
             || self.silk_line.is_some()
@@ -9928,6 +10040,10 @@ fn apply_fab_limits(rules: &mut FabRules, a: &FabLimitsSetParams) -> Result<(), 
     merge_fab_mm(&mut rules.hole_to_copper_via, a.hole_to_copper_via)?;
     merge_fab_mm(&mut rules.hole_to_copper_pth, a.hole_to_copper_pth)?;
     merge_fab_mm(&mut rules.hole_to_copper_npth, a.hole_to_copper_npth)?;
+    merge_fab_mm(
+        &mut rules.mounting_hardware_position_tolerance,
+        a.mounting_hardware_position_tolerance,
+    )?;
     merge_fab_mm(&mut rules.edge_routed, a.edge_routed)?;
     merge_fab_mm(&mut rules.edge_vscore, a.edge_vscore)?;
     merge_fab_mm(&mut rules.silk_line, a.silk_line)?;
@@ -12111,8 +12227,15 @@ pub(crate) fn cam_isolation_command(command: &str) -> bool {
     command == "cam.isolation" || command == "cam.isolation_paths"
 }
 
+fn bring_up_preview(p: &Project) -> Result<Value, String> {
+    p.validate()?;
+    let findings = pcbcraft_rules::testpoint::coverage_findings(p);
+    Ok(json!({"findings": findings}))
+}
+
 fn run_read_only(p: &Project, command: &str, params: &Value) -> Result<Value, Error> {
     match command {
+        "bring_up.preview" => bring_up_preview(p).map_err(Error::Invalid),
         "cam.isolation" => cam_isolation(p, params).map_err(Error::Invalid),
         "cam.isolation_paths" => cam_isolation_paths(p, params).map_err(Error::Invalid),
         "sim.dc" => sim::run_read(p, params),
@@ -12270,6 +12393,7 @@ fn cam_isolation(p: &Project, params: &Value) -> Result<Value, String> {
         mirror_axis,
         alignment_holes,
     };
+    let findings = toolpath_gap_findings(p, &opts)?;
     let out = pcbcraft_io::isolation_gcode(p, &opts, &pcbcraft_io::CncProfile::default())?;
     let files: Vec<Value> = out
         .files
@@ -12280,6 +12404,7 @@ fn cam_isolation(p: &Project, params: &Value) -> Result<Value, String> {
         "files":files,
         "estimate_s":out.estimate_s,
         "alignment":out.alignment,
+        "findings": findings,
     }))
 }
 
@@ -12372,6 +12497,7 @@ fn run_command(
         || layout::handles(command)
         || command == "sim.dc"
         || command == "sim.tran"
+        || command == "bring_up.preview"
         || probe::handles_read(command)
         || scope_cmd::handles_read(command)
         || publication::handles(command)
@@ -12644,6 +12770,7 @@ fn run_command(
         | "pattern.repeat"
         | "board.notch"
         | "board.hole_set_size"
+        | "board.hole_set_hardware"
         | "board.datum_add"
         | "board.datum_move" => {
             run_command_part_12(config, p, next, command, params, record_revision, mutating)
@@ -12728,6 +12855,8 @@ fn run_command(
         | "rules.profile_list"
         | "rules.profile_read"
         | "rules.profile_apply"
+        | "rules.profile_add"
+        | "rules.profile_remove"
         | "plugins.list"
         | "plugins.approve"
         | "plugins.export"
@@ -12799,6 +12928,7 @@ fn run_command(
         | "variant.create"
         | "variant.set_note"
         | "variant.set_dnp"
+        | "variant.set_omitted_part"
         | "variant.set_footprint"
         | "variant.clear_footprint"
         | "variant.remove"
@@ -12852,6 +12982,7 @@ fn run_command(
         | "track.set_end"
         | "track.drag"
         | "board.set_via_covering_default"
+        | "board.layer_connection.set"
         | "via.set_size"
         | "text.place"
         | "text.move"
@@ -19551,12 +19682,9 @@ fn run_command_part_12(
                 ));
             }
             let id = allocate(next)?;
-            p.board.holes.push(pcbcraft_doc::Hole {
-                id,
-                position: a.position,
-                diameter: a.diameter,
-                end: None,
-            });
+            p.board
+                .holes
+                .push(pcbcraft_doc::Hole::round(id, a.position, a.diameter));
             Ok(json!({"id":id}))
         }
         "board.hole_move" => {
@@ -19624,6 +19752,9 @@ fn run_command_part_12(
                 position: a.start,
                 diameter: a.width,
                 end: Some(a.end),
+                screw_head_diameter: None,
+                washer_diameter: None,
+                standoff_diameter: None,
             });
             Ok(json!({"id":id,"span":span,"length":span + a.width}))
         }
@@ -19872,6 +20003,44 @@ fn run_command_part_12(
             }
             hole.diameter = a.diameter;
             Ok(json!({"id":a.id,"diameter":a.diameter}))
+        }
+        "board.hole_set_hardware" => {
+            let a: HoleHardwareParams = parse(params)?;
+            if a.screw_head_diameter.is_none()
+                && a.washer_diameter.is_none()
+                && a.standoff_diameter.is_none()
+            {
+                return Err(Error::Invalid("set at least one hardware diameter".into()));
+            }
+            let hole = p
+                .board
+                .holes
+                .iter_mut()
+                .find(|h| h.id == a.id)
+                .ok_or_else(missing)?;
+            let check = |v: Option<f64>, name: &str| -> Result<(), Error> {
+                if let Some(d) = v
+                    && !(0.001..=100.0).contains(&d)
+                {
+                    return Err(Error::Invalid(format!(
+                        "{name} must be within 0.001 to 100 mm"
+                    )));
+                }
+                Ok(())
+            };
+            check(a.screw_head_diameter, "screw head diameter")?;
+            check(a.washer_diameter, "washer diameter")?;
+            check(a.standoff_diameter, "standoff diameter")?;
+            if let Some(d) = a.screw_head_diameter {
+                hole.screw_head_diameter = Some(d);
+            }
+            if let Some(d) = a.washer_diameter {
+                hole.washer_diameter = Some(d);
+            }
+            if let Some(d) = a.standoff_diameter {
+                hole.standoff_diameter = Some(d);
+            }
+            Ok(json!({"id": a.id}))
         }
         "board.datum_add" => {
             let a: DatumAddParams = parse(params)?;
@@ -22590,13 +22759,15 @@ fn run_command_part_17(
             }
             Ok(json!({"id": a.id}))
         }
-        // rules.profile_list: lists built-in interface rule profiles.
-        "rules.profile_list" => Ok(profiles::profile_list()),
+        // rules.profile_list: lists built-in, user and project interface rule profiles.
+        "rules.profile_list" => Ok(profiles::profile_list(p, config)),
         "rules.profile_read" => profiles::profile_read(p, config, params).map_err(Error::Invalid),
         // rules.profile_apply: applies one interface rule profile by id or path.
         "rules.profile_apply" => {
             profiles::profile_apply(p, next, config, params).map_err(Error::Invalid)
         }
+        "rules.profile_add" => profiles::profile_add(p, params).map_err(Error::Invalid),
+        "rules.profile_remove" => profiles::profile_remove(p, params).map_err(Error::Invalid),
         "plugins.list" => plugins::plugins_list(params).map_err(Error::Invalid),
         "plugins.approve" => plugins::plugins_approve(params).map_err(Error::Invalid),
         "plugins.export" => plugins::plugins_export(p, params).map_err(Error::Invalid),
@@ -24014,6 +24185,7 @@ fn run_command_part_20(
                 name: name.clone(),
                 note: a.note,
                 dnp,
+                omitted_parts: Default::default(),
                 footprints: vec![],
             });
             p.variants.sort_by(|x, y| x.name.cmp(&y.name));
@@ -24052,6 +24224,7 @@ fn run_command_part_20(
             };
             if fitting && a.ids.is_empty() {
                 v.dnp.clear();
+                v.omitted_parts.clear();
             } else if fitting {
                 for id in a.ids {
                     if !v.dnp.contains(&id) {
@@ -24060,9 +24233,58 @@ fn run_command_part_20(
                 }
                 v.dnp.sort();
             } else {
+                for id in &a.ids {
+                    v.omitted_parts.remove(id);
+                }
                 v.dnp.retain(|x| !a.ids.contains(x));
             }
             Ok(json!({"name": name, "dnp": v.dnp.len()}))
+        }
+        "variant.set_omitted_part" => {
+            let a: VariantOmittedPartParams = parse(params)?;
+            let name = a.name.trim();
+            if !p.components.iter().any(|c| c.id == a.component) {
+                return Err(Error::Invalid(format!(
+                    "no component has id {}",
+                    a.component
+                )));
+            }
+            let Some(v) = p.variants.iter_mut().find(|v| v.name == name) else {
+                return Err(Error::Invalid(format!("no variant named {name}")));
+            };
+            if !v.dnp.contains(&a.component) {
+                return Err(Error::Invalid(
+                    "the part must be left off this build before you record a reason".into(),
+                ));
+            }
+            let reason = a
+                .reason
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().to_string());
+            let first_value = a
+                .first_value
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().to_string());
+            let risk = a
+                .risk
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().to_string());
+            let record = pcbcraft_library::OmittedPartRecord {
+                reason,
+                first_value,
+                risk,
+            };
+            if !record.valid() {
+                return Err(Error::Invalid(
+                    "reason and risk hold at most 256 bytes; first value holds at most 128".into(),
+                ));
+            }
+            if record.is_empty() {
+                v.omitted_parts.remove(&a.component);
+            } else {
+                v.omitted_parts.insert(a.component, record);
+            }
+            Ok(json!({"name": name, "component": a.component}))
         }
         "variant.set_footprint" => {
             let a: VariantFootprintParams = parse(params)?;
@@ -25810,6 +26032,13 @@ fn run_command_part_23(
             let a: ViaCoveringDefaultParams = parse(params)?;
             p.board.via_covering_default = a.covering;
             Ok(json!({"covering":p.board.via_covering_default}))
+        }
+        "board.layer_connection.set" => {
+            let next: pcbcraft_doc::LayerConnection = parse(params)?;
+            next.validate().map_err(Error::Invalid)?;
+            p.board.layer_connection = next;
+            Ok(serde_json::to_value(&p.board.layer_connection)
+                .map_err(|e| Error::Invalid(e.to_string()))?)
         }
         "via.set_size" => {
             let a: ViaSizeParams = parse(params)?;
@@ -34430,6 +34659,59 @@ mod tests {
             s.execute("bom.export", json!({"variant":"Ghost"}), None)
                 .is_err(),
             "a bill for an unknown variant is refused"
+        );
+        Ok(())
+    }
+    #[test]
+    fn variant_omitted_part_notes_reach_the_grouped_bill() -> Result<(), Error> {
+        let mut s = Session::default();
+        let r1 = s
+            .execute(
+                "component.add",
+                json!({"kind":"resistor","reference":"R1","value":"10k","position":{"x":10.0,"y":10.0}}),
+                None,
+            )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute("variant.create", json!({"name":"NoLed"}), None)?;
+        s.execute("variant.set_dnp", json!({"name":"NoLed","ids":[r1]}), None)?;
+        assert!(
+            s.execute(
+                "variant.set_omitted_part",
+                json!({"name":"NoLed","component":r1,"reason":"panel LED option"}),
+                None,
+            )
+            .is_ok(),
+            "a DNP part can carry a reason"
+        );
+        s.execute(
+            "variant.set_omitted_part",
+            json!({"name":"NoLed","component":r1,"reason":"panel LED option","first_value":"DNP","risk":"wrong colour"}),
+            None,
+        )?;
+        let csv = pcbcraft_io::bom_artifact_csv(
+            &s.project,
+            &[],
+            Some("NoLed"),
+            pcbcraft_io::BomDnp::List,
+        )
+        .map_err(Error::Invalid)?;
+        assert!(
+            csv.contains("panel LED option"),
+            "the grouped bill prints the reason"
+        );
+        assert!(
+            csv.contains("wrong colour"),
+            "the grouped bill prints the risk"
+        );
+        s.execute(
+            "variant.set_dnp",
+            json!({"name":"NoLed","ids":[r1],"dnp":false}),
+            None,
+        )?;
+        assert!(
+            s.project.variants[0].omitted_parts.is_empty(),
+            "removing DNP clears the note"
         );
         Ok(())
     }
@@ -44143,6 +44425,39 @@ mod tests {
     }
 
     #[test]
+    fn bring_up_preview_lists_coverage_findings() -> Result<(), Error> {
+        let mut s = Session::default();
+        s.project.parameters.insert(
+            "probe_min_pad_mm".into(),
+            pcbcraft_doc::Parameter {
+                value: 0.8,
+                note: String::new(),
+            },
+        );
+        s.project.nets.push(pcbcraft_doc::Net {
+            id: 2,
+            name: "SIG".into(),
+            ..Default::default()
+        });
+        s.execute(
+            "track.add",
+            json!({"net":2,"start":[1.0,1.0],"end":[5.0,1.0],"width":0.3,"layer":"F.Cu"}),
+            None,
+        )?;
+        let out = s.execute("bring_up.preview", json!({}), None)?;
+        let findings = out["result"]["findings"]
+            .as_array()
+            .ok_or_else(|| Error::Invalid("expected findings".into()))?;
+        assert!(
+            findings
+                .iter()
+                .any(|f| { f.get("code").and_then(Value::as_str) == Some("testpoint_coverage") }),
+            "{findings:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn uv_print_artifact_refuses_oversize_board() -> Result<(), Error> {
         let mut s = Session::sample()?;
         s.project.board.width = 400.0;
@@ -49026,9 +49341,45 @@ mod tests {
     }
 
     #[test]
-    fn a_rivet_laser_on_the_design_sizes_new_vias() -> Result<(), Error> {
+    fn board_rivet_rules_accept_the_first_size_before_it_is_picked() -> Result<(), Error> {
         let mut s = Session::sample()?;
-        s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
+        s.execute(
+            "board.layer_connection.set",
+            json!({"method": "rivet"}),
+            None,
+        )?;
+        s.execute(
+            "board.layer_connection.set",
+            json!({
+                "method": "rivet",
+                "rivet": [{
+                    "name": "rivet 1",
+                    "barrel_mm": 1.0,
+                    "length_mm": 3.0
+                }]
+            }),
+            None,
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn board_rivet_rules_size_new_vias_without_a_laser_profile() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute(
+            "board.layer_connection.set",
+            json!({
+                "method": "rivet",
+                "via_rivet": "M0.9x2.5",
+                "rivet": [{
+                    "name": "M0.9x2.5",
+                    "barrel_mm": 0.9,
+                    "length_mm": 2.5,
+                    "pad_mm": 1.8
+                }]
+            }),
+            None,
+        )?;
         let net = s.project.nets.first().map(|n| n.id).ok_or_else(missing)?;
         s.execute(
             "via.place",
@@ -49037,6 +49388,58 @@ mod tests {
         )?;
         let via = s.project.board.vias.last().ok_or_else(missing)?;
         assert_eq!((via.diameter, via.drill), (1.8, 0.95));
+        Ok(())
+    }
+
+    #[test]
+    fn adding_a_laser_profile_does_not_resize_new_vias() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute(
+            "board.layer_connection.set",
+            json!({
+                "method": "rivet",
+                "via_rivet": "M0.9x2.5",
+                "rivet": [{
+                    "name": "M0.9x2.5",
+                    "barrel_mm": 0.9,
+                    "length_mm": 2.5,
+                    "pad_mm": 1.8
+                }]
+            }),
+            None,
+        )?;
+        s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
+        let net = s.project.nets.first().map(|n| n.id).ok_or_else(missing)?;
+        s.execute(
+            "via.place",
+            json!({"net": net, "position": {"x": 6.0, "y": 6.0}}),
+            None,
+        )?;
+        let via = s.project.board.vias.last().ok_or_else(missing)?;
+        assert_eq!((via.diameter, via.drill), (1.8, 0.95));
+        Ok(())
+    }
+
+    #[test]
+    fn laser_rivets_on_an_old_file_move_to_board_rules_on_load() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        let mut profile =
+            pcbcraft_io::builtin_machine_profile("commarker-b6-mopa").map_err(Error::Invalid)?;
+        profile.laser.via_rivet = Some("M0.9x2.5".into());
+        profile.laser.rivet = vec![pcbcraft_doc::ViaRivet {
+            name: "M0.9x2.5".into(),
+            barrel_mm: 0.9,
+            length_mm: 2.5,
+            head_mm: None,
+            pad_mm: Some(1.8),
+        }];
+        s.project.machine_profiles.push(profile);
+        let text = serde_json::to_string(&s.project).map_err(|e| Error::Invalid(e.to_string()))?;
+        let mut back: pcbcraft_doc::Project =
+            serde_json::from_str(&text).map_err(|e| Error::Invalid(e.to_string()))?;
+        pcbcraft_io::migrate_loaded_project(&mut back).map_err(Error::Invalid)?;
+        assert_eq!(back.rivet_via_size(), Some((1.8, 0.95)));
+        assert!(back.machine_profiles[0].laser.via_rivet.is_none());
         Ok(())
     }
 
@@ -50319,6 +50722,10 @@ mod tests {
             out["result"]["estimate_s"]
                 .as_f64()
                 .is_some_and(|v| v > 0.0)
+        );
+        assert!(
+            out["result"]["findings"].is_array(),
+            "isolation returns toolpath gap findings"
         );
         Ok(())
     }

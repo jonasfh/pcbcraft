@@ -236,6 +236,7 @@ pub(crate) fn tweak_compared_project_field(
                 name: "V".into(),
                 note: None,
                 dnp: vec![],
+                omitted_parts: Default::default(),
                 footprints: vec![],
             });
         }
@@ -497,6 +498,9 @@ pub(crate) fn tweak_compared_board_field(
                 ..Default::default()
             });
         }
+        "layer_connection" => {
+            board.layer_connection.method = pcbcraft_doc::LayerConnectionMethod::Rivet;
+        }
         "finish" => board.finish = "ENIG".into(),
         "er" => board.er += 0.1,
         "drill_origin" => board.drill_origin = Point::new(1.0, 0.0),
@@ -655,6 +659,9 @@ pub(crate) fn tweak_compared_board_field(
                 position: Point::new(3.0, 3.0),
                 diameter: 1.0,
                 end: None,
+                screw_head_diameter: None,
+                washer_diameter: None,
+                standoff_diameter: None,
             });
         }
         "datums" => {
