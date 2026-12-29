@@ -11514,8 +11514,7 @@ mod tests {
             egui::Key::IntlBackslash,
         ];
         for key in egui::Key::ALL {
-            let covered =
-                is_character_shortcut_key(*key) || NON_CHARACTER.contains(key);
+            let covered = is_character_shortcut_key(*key) || NON_CHARACTER.contains(key);
             assert!(
                 covered,
                 "key {} must be in is_character_shortcut_key or NON_CHARACTER",

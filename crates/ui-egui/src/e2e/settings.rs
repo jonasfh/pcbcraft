@@ -704,7 +704,8 @@ fn a_newcomer_opens_the_design_setup_wizard_from_settings() -> Result<(), String
 }
 
 #[test]
-fn a_newcomer_turns_single_keys_off_and_a_question_mark_binding_stays_quiet() -> Result<(), String> {
+fn a_newcomer_turns_single_keys_off_and_a_question_mark_binding_stays_quiet() -> Result<(), String>
+{
     let mut app = fresh();
     let ctx = egui::Context::default();
     let chord = crate::keymap::KeyChord {
