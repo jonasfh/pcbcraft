@@ -6,6 +6,7 @@
 use super::super::*;
 use super::modifiers::{click, screen_of};
 use super::support::*;
+use std::collections::BTreeSet;
 
 /// The sample design in an app of the given kind, with a file of its own to save to.
 fn app_with_sample(browser: bool, name: &str) -> (App, egui::Context, String) {
@@ -167,6 +168,65 @@ fn a_newcomer_sees_plain_words_in_the_footer() -> Result<(), String> {
 #[test]
 fn a_newcomer_sees_plain_words_in_the_footer_of_the_browser_build() -> Result<(), String> {
     plain_words_story(true)?;
+    Ok(())
+}
+
+/// Painted status-strip text and the footer message must not read like debug output.
+fn status_strip_strings(ctx: &egui::Context, app: &mut App) -> Result<Vec<String>, String> {
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let floor = 900.0_f32;
+    let mut lines = BTreeSet::new();
+    for shape in &output.shapes {
+        if let egui::Shape::Text(text) = &shape.shape {
+            let center = text.pos + text.galley.size() / 2.0;
+            if center.y >= floor {
+                let line = text.galley.text().trim();
+                if !line.is_empty() {
+                    lines.insert(line.to_owned());
+                }
+            }
+        }
+    }
+    if !app.message.trim().is_empty() {
+        lines.insert(app.message.clone());
+    }
+    Ok(lines.into_iter().collect())
+}
+
+#[test]
+fn a_newcomer_sees_no_developer_text_in_the_status_strip() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let ctx = egui::Context::default();
+    for tab in [Tab::Schematic, Tab::Pcb] {
+        app.tab = tab;
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        if tab == Tab::Pcb {
+            tap_strip(&ctx, &mut app, "icon:tool-wire")?;
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        }
+        let strings = status_strip_strings(&ctx, &mut app)?;
+        let mut bad = Vec::new();
+        for text in strings {
+            if let Some(why) = crate::ui_kit::gates::developer_wording(&text) {
+                bad.push(format!("{text} ({why})"));
+            }
+        }
+        assert!(
+            bad.is_empty(),
+            "the {:?} status strip stays plain: {}",
+            tab,
+            bad.join("; ")
+        );
+    }
+    for needle in ["Tool:", "rev ", "Keys:"] {
+        assert!(
+            !paints_text(&ctx, &mut app, needle)?,
+            "the status strip should not show {needle}"
+        );
+    }
     Ok(())
 }
 
