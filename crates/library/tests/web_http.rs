@@ -147,7 +147,10 @@ fn the_page_policy_lets_every_web_host_be_called() {
         .find(|part| part.starts_with("connect-src "))
         .unwrap_or_default();
     let allowed: Vec<&str> = connect.split_whitespace().collect();
-    for host in WEB_HOSTS.iter().chain(["gitlab.com"].iter()) {
+    for host in WEB_HOSTS
+        .iter()
+        .chain(["gitlab.com", "api.github.com", "raw.githubusercontent.com"].iter())
+    {
         let origin = format!("https://{host}");
         assert!(allowed.contains(&origin.as_str()), "{origin} in {connect}");
     }

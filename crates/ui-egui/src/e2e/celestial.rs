@@ -1,0 +1,109 @@
+//! Stories for the Celestial library: off until switched on, then searched with the open
+//! library, and placed with the footprint of the same name. The repository is written here;
+//! its files are the licensed test files of the library crate, not files of that library.
+use super::super::*;
+use super::support::*;
+use pcbcraft_library::open_library::{FetchError, Fetcher};
+use std::sync::{Arc, Mutex};
+
+const API: &str = "https://api.github.com/repos/issus/altium-library/git";
+const COMMIT: &str = "1111111111111111111111111111111111111111";
+const SYMBOL: &[u8] =
+    include_bytes!("../../../library/tests/fixtures/binary_library/IC_16PIN.SchLib");
+const FOOTPRINT: &[u8] =
+    include_bytes!("../../../library/tests/fixtures/binary_library/MULTIPIN_SOIC.PcbLib");
+
+struct Repo(Arc<Mutex<Vec<String>>>);
+
+/// Contract: crates/library/src/open_library.rs
+impl Fetcher for Repo {
+    fn get(&self, url: &str) -> Result<Vec<u8>, FetchError> {
+        if let Ok(mut asked) = self.0.lock() {
+            asked.push(url.to_owned());
+        }
+        let text = |t: &str| Ok(t.as_bytes().to_vec());
+        match url.strip_prefix(API) {
+            Some("/ref/heads/master") => text(&format!(r#"{{"object":{{"sha":"{COMMIT}"}}}}"#)),
+            Some("/trees/1111111111111111111111111111111111111111") => text(
+                r#"{"tree":[{"path":"symbols","type":"tree","sha":"2222222222222222222222222222222222222222"},
+                {"path":"footprints","type":"tree","sha":"3333333333333333333333333333333333333333"}]}"#,
+            ),
+            Some("/trees/2222222222222222222222222222222222222222?recursive=1") => text(
+                r#"{"tree":[{"path":"Logic/SCH - LOGIC - MAKER IC-16.SchLib","type":"blob",
+                "sha":"a79ec49155766f9e2fb0ac5bca5224c016150773"}]}"#,
+            ),
+            Some("/trees/3333333333333333333333333333333333333333?recursive=1") => text(
+                r#"{"tree":[{"path":"Leaded/PCB - LEADED - MAKER IC-16.PcbLib","type":"blob",
+                "sha":"7163dfc432a782bbdeea66d84528c57229f21389"}]}"#,
+            ),
+            _ if url.ends_with("MAKER%20IC-16.SchLib") => Ok(SYMBOL.to_vec()),
+            _ if url.ends_with("MAKER%20IC-16.PcbLib") => Ok(FOOTPRINT.to_vec()),
+            _ => Err(FetchError::Failed(format!("not recorded: {url}"))),
+        }
+    }
+}
+
+#[test]
+fn a_newcomer_switches_the_celestial_library_on_and_places_a_part() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    app.region().left_tab = "library".to_owned();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.change_tab(Tab::Schematic);
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    app.use_open_source(Box::new(Repo(asked.clone())), None);
+    let asked_celestial = || {
+        asked
+            .lock()
+            .map(|a| a.iter().any(|u: &String| u.starts_with(API)))
+            .unwrap_or(true)
+    };
+    app.part_search = "ic16".into();
+    waits_until(&ctx, &mut app, |app| app.online_settled());
+    assert!(!asked_celestial(), "off means nothing is asked");
+
+    tap_id(&ctx, &mut app, "button:Also search the Celestial library")?;
+    assert!(app.celestial_on());
+    assert!(
+        waits_for_text(&ctx, &mut app, "MAKER IC-16")?,
+        "{} / {}",
+        app.message,
+        app.part_sources_state()
+    );
+    assert!(asked_celestial());
+
+    let source = app.part_sources.source_for_test("Celestial library");
+    let part = source.ok_or("the library is not on")?;
+    app.place_online_for_test(&ctx, &part, "board", Point::new(30.0, 30.0));
+    let placed = waits_until(&ctx, &mut app, |app| {
+        !app.project.board.footprints.is_empty()
+    });
+    assert!(placed, "{}", app.message);
+    let footprint = &app.project.board.footprints[0];
+    assert_eq!(footprint.pads.len(), 16);
+    let notices = app.project.library.notices.join(" ");
+    assert!(notices.contains("Celestial library"), "{notices}");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_finds_the_celestial_switch_on_the_sources_page() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.open_library_sources();
+    let switch = "checkbox:Celestial library on";
+    tap_id(&ctx, &mut app, switch)?;
+    assert!(app.celestial_on());
+    // The choice outlives the frame that copies the other switches to the preferences.
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.store_library_source_prefs();
+    assert!(app.celestial_on());
+    tap_id(&ctx, &mut app, switch)?;
+    assert!(!app.celestial_on());
+    Ok(())
+}

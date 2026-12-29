@@ -625,7 +625,7 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
                 None,
             ),
             Entry::Part(Card::Online(p, _)) => {
-                let open = p.source == pcbcraft_library::open_library::SOURCE_NAME;
+                let open = sources::is_library_card(p);
                 // A distributor answer may carry no stock number, so its maker and part
                 // number tell its cards apart.
                 let source_ref = if open {
@@ -2062,16 +2062,16 @@ impl App {
                 }
             }
             Card::Online(p, credit) => {
-                let from_open = p.source == pcbcraft_library::open_library::SOURCE_NAME;
+                let from_open = sources::is_library_card(p);
                 if from_open
                     && !self.dock.online.contains_key(&p.sku)
                     && self.dock.online_request.is_none()
-                    && let Some(source) = self.part_sources.open()
+                    && let Some(source) = self.part_sources.library_of(p)
                 {
                     let sku = p.sku.clone();
                     let reply = spawn_read(ui.ctx(), {
                         let sku = sku.clone();
-                        move || library_online::peek_open(&source, &sku)
+                        move || library_online::peek_open(source.as_ref(), &sku)
                     });
                     self.dock.online_request = Some((sku, reply));
                 }
@@ -2090,7 +2090,11 @@ impl App {
                 let alone = p
                     .sku
                     .strip_prefix(pcbcraft_library::open_library::FOOTPRINT_SKU_PREFIX);
-                let mut meta = if from_open
+                let celestial = p.source == pcbcraft_library::celestial::SOURCE_NAME;
+                let mut meta = if celestial {
+                    let place = alone.unwrap_or(&p.sku);
+                    place.split('/').next().unwrap_or_default().to_owned()
+                } else if from_open
                     && !self.has_distributor_key()
                     && p.distributor.is_empty()
                     && p.price_breaks.is_empty()
@@ -2110,7 +2114,12 @@ impl App {
                     );
                 } else if let Some((d, _)) = def {
                     let extra = if d.footprint.trim().is_empty() {
-                        t!("library.dock.pins", count = d.pins.len())
+                        let pins = t!("library.dock.pins", count = d.pins.len());
+                        if celestial {
+                            format!("{pins} \u{b7} {}", t!("library.dock.no_footprint"))
+                        } else {
+                            pins
+                        }
                     } else {
                         d.footprint.trim().to_owned()
                     };
@@ -2554,7 +2563,7 @@ impl App {
         }
         // Only an open library part has a drawing to read; a shop's answer is complete.
         if let Card::Online(p, _) = card
-            && p.source == pcbcraft_library::open_library::SOURCE_NAME
+            && sources::is_library_card(p)
             && !self.dock.online.contains_key(&p.sku)
         {
             let spot = Rect::from_center_size(
@@ -3297,18 +3306,18 @@ impl App {
         at: Point,
         sheet: Option<Id>,
     ) {
-        if part.source != pcbcraft_library::open_library::SOURCE_NAME {
+        if !sources::is_library_card(part) {
             self.distributor_place_open(ctx, part.clone(), target, at, sheet);
             return;
         }
-        let Some(source) = self.part_sources.open() else {
+        let Some(source) = self.part_sources.library_of(part) else {
             self.message = t!("library.dock.online_off");
             return;
         };
         let sku = part.sku.clone();
         let fetch_3d = self.preferences.fetch_open_library_3d;
         let reply = spawn_read(ctx, move || {
-            library_online::import_open(&source, &sku, fetch_3d)
+            library_online::import_open(source.as_ref(), &sku, fetch_3d)
         });
         self.dock.pending = Some(Pending {
             intent: Intent::Online {
