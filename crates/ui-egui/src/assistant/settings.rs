@@ -650,14 +650,21 @@ fn apply_retrieval_test(app: &mut App) {
     }
     let pending_key = (!app.assistant.knowledge_key.is_empty() && key_safe_for(&url))
         .then(|| std::mem::take(&mut app.assistant.knowledge_key));
+    let stored_key = if let Some(key) = pending_key {
+        if let Some(keys) = &app.assistant.host.keys {
+            let _ = keys.set(RETRIEVAL_KEY_ID, &key);
+            true
+        } else {
+            false
+        }
+    } else {
+        false
+    };
     let cfg = retrieval_cfg_mut(app);
     cfg.base_url = url;
     cfg.tool_name.clone_from(tool_name);
-    if let Some(key) = pending_key {
-        if let Some(keys) = &app.assistant.host.keys {
-            let _ = keys.set(RETRIEVAL_KEY_ID, &key);
-            cfg.has_key = true;
-        }
+    if stored_key {
+        cfg.has_key = true;
     }
     app.assistant_reconnect();
 }
