@@ -4,6 +4,7 @@
 //! - Desktop uses `with_online_fetcher`. The browser uses `with_web_transport`. `CacheOnly` stays offline. Tests use `App::use_open_source`.
 //! - A browser search repeats each frame until the transport is idle. A cross-origin refusal shows its explanation.
 //! - The Online results line says what is kept locally. It says how old the oldest saved list is. Offline mode shows saved parts only.
+//! - Open-library cards call `join_distributor_into_cards` when a distributor key is stored.
 //!
 //! # Dependencies
 //! - crates/library/src/open_library.rs
@@ -266,7 +267,16 @@ impl App {
                     note(ui, &format!("{name} has nothing for \"{q}\"."));
                     Vec::new()
                 }
-                Some((_, Ok(parts))) => parts.iter().map(|p| (p.clone(), credit.clone())).collect(),
+                Some((_, Ok(parts))) => {
+                    let parts = match self.join_distributor_into_open_cards(parts.clone()) {
+                        Ok(joined) => joined,
+                        Err(e) => {
+                            note(ui, &e.to_string());
+                            parts.clone()
+                        }
+                    };
+                    parts.iter().map(|p| (p.clone(), credit.clone())).collect()
+                }
             }
         }
     }
@@ -323,6 +333,18 @@ impl App {
     #[cfg(test)]
     pub(super) fn part_sources_offline_for_test(&mut self, flag: Arc<AtomicBool>) {
         self.part_sources.offline = Some(flag);
+    }
+    /// Seed the open-library search answer for a story (recorded CAD cards, no fetch).
+    #[cfg(test)]
+    pub(super) fn set_open_library_cards_for_test(
+        &mut self,
+        query: &str,
+        scope: CardScope,
+        parts: Vec<PartResult>,
+    ) {
+        self.part_sources.answer = Some((query.to_owned(), Ok(parts)));
+        self.part_sources.answer_scope = Some(scope);
+        self.part_sources.search = None;
     }
     /// Where the part search stands, in words, for a failing story to print.
     #[cfg(test)]

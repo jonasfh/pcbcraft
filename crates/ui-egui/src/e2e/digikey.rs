@@ -7,6 +7,8 @@ use super::support::*;
 use crate::library_workspace::Page;
 use pcbcraft_library::credentials::{KeyStore, MemoryKeyStore, keys};
 use pcbcraft_library::http_client::{HttpClient, HttpError, HttpRequest, HttpResponse};
+use pcbcraft_library::open_library::CardScope;
+use pcbcraft_library::sources::{DISTRIBUTOR_KEY_HINT, PartResult};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,6 +29,7 @@ fn recorded(name: &str) -> Result<Vec<u8>, String> {
 struct Recorded {
     token: Vec<u8>,
     search: Vec<u8>,
+    details: Vec<u8>,
     token_status: u16,
     search_status: u16,
     retry_after: Option<String>,
@@ -39,6 +42,7 @@ impl Recorded {
         Ok(Self {
             token: recorded("digikey_token.json")?,
             search: recorded("digikey_search.json")?,
+            details: recorded("digikey_details_rc0603.json")?,
             token_status: 200,
             search_status: 200,
             retry_after: None,
@@ -59,6 +63,8 @@ impl HttpClient for Recorded {
                 v.push(String::from_utf8_lossy(&request.body).into_owned());
             }
             (self.search_status, self.search.clone())
+        } else if request.url.contains("/products/v4/product/") {
+            (200, self.details.clone())
         } else {
             return Err(HttpError::Failed(format!("not recorded: {}", request.url)));
         };
@@ -729,6 +735,78 @@ fn a_newcomer_turns_on_an_optional_part_source_from_its_setup_card() -> Result<(
         paints_text_tall(&ctx, &mut app, "The dock now searches element14.")?,
         "the source is on: {}",
         app.distributors_state()
+    );
+    Ok(())
+}
+
+const JOIN_PART: &str = "RC0603FR-0710KL";
+
+fn open_library_cad_card() -> PartResult {
+    PartResult {
+        source: pcbcraft_library::open_library::SOURCE_NAME.into(),
+        mpn: JOIN_PART.into(),
+        manufacturer: String::new(),
+        description: String::new(),
+        kind: String::new(),
+        distributor: String::new(),
+        sku: format!("Device/{JOIN_PART}"),
+        stock: 0,
+        price_breaks: vec![],
+        lifecycle: String::new(),
+        datasheet_url: String::new(),
+        product_url: "https://example.invalid/cad".into(),
+        retrieved_at: 1,
+    }
+}
+
+#[test]
+fn a_newcomer_sees_stock_next_to_an_open_library_part() -> Result<(), String> {
+    let (ctx, mut app) = dock(Arc::new(Recorded::good()?), keyed_store()?);
+    use_recorded_library(&mut app, "distributor-join")?;
+    app.set_open_library_cards_for_test(
+        JOIN_PART,
+        CardScope::Symbols,
+        vec![open_library_cad_card()],
+    );
+    search_for(&ctx, &mut app, JOIN_PART)?;
+    assert!(
+        waits_until(&ctx, &mut app, |app| {
+            paints_text(&ctx, app, "CC-BY-SA 4.0").unwrap_or(false)
+                && paints_text(&ctx, app, "450000 in stock").unwrap_or(false)
+        }),
+        "one open-library card shows licence and stock: {}",
+        app.part_sources_state()
+    );
+    Ok(())
+}
+
+#[test]
+fn with_no_key_the_open_library_card_shows_a_stock_hint() -> Result<(), String> {
+    let (ctx, mut app) = dock(
+        Arc::new(Recorded::good()?),
+        Arc::new(MemoryKeyStore::default()),
+    );
+    use_recorded_library(&mut app, "distributor-join-no-key")?;
+    app.set_open_library_cards_for_test(
+        JOIN_PART,
+        CardScope::Symbols,
+        vec![open_library_cad_card()],
+    );
+    app.part_search = JOIN_PART.into();
+    assert!(
+        waits_until(&ctx, &mut app, |app| {
+            paints_text(&ctx, app, DISTRIBUTOR_KEY_HINT).unwrap_or(false)
+        }),
+        "the card names the missing key: {}",
+        app.part_sources_state()
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Open library \u{b7} CC-BY-SA 4.0")?,
+        "the CAD side still names the open library licence"
+    );
+    assert!(
+        !paints_text(&ctx, &mut app, "450000 in stock")?,
+        "no distributor stock without a key"
     );
     Ok(())
 }

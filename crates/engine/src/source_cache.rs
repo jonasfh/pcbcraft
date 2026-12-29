@@ -617,6 +617,30 @@ impl PartSourceCache {
             age: AnswerAge::Fresh,
         })
     }
+
+    /// Overlay distributor stock onto open-library cards through the memory cache.
+    ///
+    /// # Rules
+    /// - Forwards to `join_distributor_into_cards` in the library crate.
+    /// - With `key_set` false, returns `cards` unchanged.
+    ///
+    /// # Dependencies
+    /// - crates/library/src/sources.rs `join_distributor_into_cards`
+    pub fn join_distributor_into_cards(
+        &mut self,
+        cards: Vec<PartResult>,
+        distributor: Option<&dyn PartSource>,
+        now: u64,
+        key_set: bool,
+    ) -> Result<Vec<PartResult>, SourceError> {
+        pcbcraft_library::sources::join_distributor_into_cards(
+            cards,
+            distributor,
+            &mut self.memory,
+            now,
+            key_set,
+        )
+    }
 }
 
 /// Default folder for part source responses: the online cache root.

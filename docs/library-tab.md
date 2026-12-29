@@ -194,11 +194,16 @@ library first. The CLI and MCP reach the same edits through `library.pin_pad_ass
 and `only` to keep other pins' pads) and `library.pin_pad_role` (name, pad, role). A refused call,
 for an unknown part, pin, pad or role, changes nothing.
 
+## Open library and distributor stock
+
+When a distributor key is stored, each open-library card in the dock also asks the dated
+distributor cache for the same manufacturer part number and paints stock and price on that card.
+With no key the CAD side and licence stay, and a muted line says to add a key to see stock.
+
 ## Not built yet
 
 - Symbol and footprint canvases side by side on the Edit page; today one editor shows one at a time.
 - Auto-align of the model to the pads, and snapping.
-- Joining the open library part to a distributor listing for stock and price by part number.
 
 ## Machines
 
