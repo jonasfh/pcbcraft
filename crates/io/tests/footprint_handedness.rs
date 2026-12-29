@@ -176,6 +176,34 @@ fn rotation_is_counter_clockwise_in_copper_and_placement_on_both_sides() -> T {
     Ok(())
 }
 
+/// Land pattern inputs for generated families, with every optional field set like
+/// `nominal_params` in `crates/library/tests/footprint_generate.rs`.
+fn family_land_params(
+    name: String,
+    pitch: f64,
+    pin_count: u32,
+    body_length: f64,
+    body_width: f64,
+    row_spacing: f64,
+) -> LandPatternParams {
+    LandPatternParams {
+        name,
+        description: String::new(),
+        keywords: String::new(),
+        pitch,
+        pin_count,
+        body_length,
+        body_width,
+        row_spacing,
+        lead_width: 0.0,
+        pad_length: 0.0,
+        lead_diameter: 0.0,
+        grid_rows: 0,
+        grid_cols: 0,
+        thermal_size: 0.0,
+    }
+}
+
 fn place_generated(family: &str, params: LandPatternParams) -> Result<Session, String> {
     let name = params.name.clone();
     let def = generate_footprint(family, LandPatternDensity::Nominal, &params)?;
@@ -277,15 +305,14 @@ fn a_generated_footprint_is_not_mirrored_on_the_board() -> T {
     ];
     for (family, pitch, pin_count, body_length, body_width, row_spacing) in families {
         let label = format!("{family}-{pin_count}");
-        let params = LandPatternParams {
-            name: label.clone(),
+        let params = family_land_params(
+            label.clone(),
             pitch,
             pin_count,
             body_length,
             body_width,
             row_spacing,
-            ..LandPatternParams::default()
-        };
+        );
         let s = place_generated(family, params).map_err(|e| format!("{label}: {e}"))?;
         assert_pins_count_counter_clockwise(&s, &label, pin_count)
             .map_err(|e| format!("{label}: {e}"))?;
