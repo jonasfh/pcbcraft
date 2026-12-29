@@ -52,8 +52,8 @@ The commands the engine accepts. The command line and the assistant server use t
 | `board.fiducial_set` | Resize a fiducial mark, move it to the other copper layer, or both at once; the mark keeps its identity and its place in the pick-and-place file, so a panel tune or a back-side build adjusts the existing mark instead of replacing it | `diameter` (optional), `id`, `layer` (optional) |
 | `board.hole_move` | Move a drilled unplated hole to a new position; its diameter is kept | `id`, `position` |
 | `board.hole_place` | Drill an unplated through hole at a position: mounting or clearance drills carry no copper and belong to no net | `diameter`, `position` |
-| `board.hole_set_size` | Resize the drill of an unplated hole in millimetres; for a slot this is its width | `diameter`, `id` |
 | `board.hole_set_hardware` | Record screw head, washer or standoff diameters on a mounting hole in millimetres | `id`, `screw_head_diameter` (optional), `standoff_diameter` (optional), `washer_diameter` (optional) |
+| `board.hole_set_size` | Resize the drill of an unplated hole in millimetres; for a slot this is its width | `diameter`, `id` |
 | `board.layer_add` | Add a layer the designer draws for their own machines: a named cut line, perforation, silk screen, solder mask or reference layer that a laser, mill or UV printer follows beside the copper | `dot_pitch` (optional), `dot_size` (optional), `kind` (optional), `name` |
 | `board.layer_circle_add` | Draw a circle outline on a drawn layer | `layer`, `radius`, `x`, `y` |
 | `board.layer_connection.set` | Set how the two board sides connect at vias: plated holes, hollow rivets or soldered wire | `method` (optional), `rivet` (optional), `rivet_clearance_mm` (optional), `rivet_flare_mm` (optional), `via_rivet` (optional) |
@@ -480,8 +480,8 @@ The commands the engine accepts. The command line and the assistant server use t
 | `rules.profile_add` | Add one interface rule profile to the project library from TOML text | `toml` |
 | `rules.profile_apply` | Apply a built-in profile by id or a profile TOML file from disk; optional dry run returns the plan without changing the design | `dry_run` (optional), `id` (optional), `limits` (optional), `nets_override` (optional), `path` (optional), `text` (optional) |
 | `rules.profile_list` | List built-in, user and project interface rule profiles with origin, metadata and content counts |  |
-| `rules.profile_remove` | Remove one interface rule profile from the project library by id | `confirm` (optional), `id` |
 | `rules.profile_read` | Read one interface rule profile by built-in id or file path: the nets it catches, its pairs, every value with its source, its bus template name and unsupported fields | `id` (optional), `nets_override` (optional), `path` (optional), `text` (optional) |
+| `rules.profile_remove` | Remove one interface rule profile from the project library by id | `confirm` (optional), `id` |
 | `rules.severity` | Change how one check code reports: error, warning, info, or off to silence it; null or omitting severity restores its default | `code`, `severity` (optional) |
 | `rules.stitch_distance_mm` | Set how close in millimetres a ground stitching via must sit to a layer change on a fast net for the return_path check; the default is 2 | `distance_mm` |
 | `schematic.cleanup` | Tidy the schematic in one undoable step: merge junctions that repeat the same net at the same point, drop vertices where a wire repeats itself or runs straight through, and leave any vertex a junction still depends on exactly where it is |  |
