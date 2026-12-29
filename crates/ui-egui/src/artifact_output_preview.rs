@@ -1,11 +1,12 @@
-//! In-app preview of a selected artifact: plot geometry on the Layout canvas and
-//! text outputs in Manufacture.
+//! In-app preview of a selected artifact: Gerber plots and board pictures on the
+//! Layout canvas, text outputs in Manufacture, and plot geometry in the plot viewer.
 //!
-//! Context: issue #65. Read-only `artifact.generate` feeds `plot_read` or a text pane.
+//! Context: issue #65. Read-only `artifact.generate` feeds `plot_read`, an SVG
+//! texture, or a text pane.
 //!
 //! # Rules
 //! - Preview never writes files; regeneration stays on the Outputs row buttons.
-//! - Plot preview is skipped when generation fails or the kind is not textual or Gerber.
+//! - Preview is skipped when generation fails or the kind has no supported preview.
 //!
 //! # Dependencies
 //! - crates/engine/src/lib.rs for `artifact.generate`
@@ -100,11 +101,7 @@ fn svg_view_box(svg: &str) -> Option<(f64, f64, f64, f64)> {
     }
 }
 
-fn raster_texture(
-    ctx: &Context,
-    key: (u64, Id),
-    svg: &str,
-) -> Option<egui::load::SizedTexture> {
+fn raster_texture(ctx: &Context, key: (u64, Id), svg: &str) -> Option<egui::load::SizedTexture> {
     let uri = format!("bytes://pcbcraft/artifact-raster/{}/{}.svg", key.0, key.1);
     let cache_id = egui::Id::new(("artifact-raster-uri", key.0, key.1));
     let cached_uri: Option<String> = ctx.data_mut(|d| d.get_temp(cache_id));
@@ -241,18 +238,15 @@ impl App {
         if record(self, rest).is_none() {
             return;
         }
-        if let (Some(key), Some(svg)) = (self.artifact_preview_key, self.artifact_preview_raster_svg.as_ref())
-            && let Some(texture) = raster_texture(ctx, key, svg)
+        if let (Some(key), Some(svg)) = (
+            self.artifact_preview_key,
+            self.artifact_preview_raster_svg.as_ref(),
+        ) && let Some(texture) = raster_texture(ctx, key, svg)
             && let Some((vb_x, vb_y, vb_w, vb_h)) = svg_view_box(svg)
         {
-            let top_left = camera.screen(
-                pcbcraft_geom::Point::new(vb_x, vb_y),
-                rect,
-            );
-            let bottom_right = camera.screen(
-                pcbcraft_geom::Point::new(vb_x + vb_w, vb_y + vb_h),
-                rect,
-            );
+            let top_left = camera.screen(pcbcraft_geom::Point::new(vb_x, vb_y), rect);
+            let bottom_right =
+                camera.screen(pcbcraft_geom::Point::new(vb_x + vb_w, vb_y + vb_h), rect);
             let image_rect = Rect::from_two_pos(top_left, bottom_right);
             painter.image(
                 texture.id,

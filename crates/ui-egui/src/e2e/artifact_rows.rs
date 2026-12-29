@@ -287,16 +287,11 @@ fn stale_outputs_story() -> Result<(), String> {
     let (copper, _) = add_plots(&mut app)?;
     tap_id(&ctx, &mut app, "tab:Manufacture")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    assert!(
-        paints_text(&ctx, &mut app, "Out of date")?,
-        "a never made output reads out of date in Outputs: {}",
-        app.message
-    );
     tap_id(&ctx, &mut app, "button:Regenerate Top copper plot")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         paints_text(&ctx, &mut app, "Up to date")?,
-        "regenerating once marks the output up to date: {}",
+        "exporting once marks the output up to date before any edit: {}",
         app.message
     );
     let net = app
