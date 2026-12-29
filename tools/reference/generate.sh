@@ -3,7 +3,8 @@
 # reference circuit simulator (release 47). Never run from CI or from the app.
 set -euo pipefail
 
-root="$(cd "$(dirname "$0")/../.." && pwd)"
+# Pass the checkout path when this runs from a copy outside the repository.
+root="$(cd "${1:-$(dirname "$0")/../..}" && pwd)"
 fixtures="$root/crates/sim/tests/fixtures/independent"
 models="$root/crates/sim/tests/fixtures/models"
 

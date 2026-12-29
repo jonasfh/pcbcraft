@@ -265,32 +265,30 @@ fn tran_stimulus_line(case: &str, line: &str) -> String {
     }
 }
 
-fn tran_stimulus_must_rewrite(case: &str, line: &str) -> bool {
-    let trimmed = line.trim();
+/// Cases whose deck holds a DC supply that the transient run turns into a step.
+fn tran_needs_step(case: &str) -> bool {
     matches!(
-        (case, trimmed.to_ascii_lowercase().as_str()),
-        ("diode", "v1 in 0 5")
-            | ("bjt", "v1 vcc 0 10")
-            | ("mos3", "v1 vcc 0 5")
-            | ("mos8", "v1 vcc 0 1.8")
-            | ("mos14", "v1 vcc 0 1.8")
-            | ("opamp", "vin in 0 0.1")
-            | ("regulator", "v1 in 0 9")
+        case,
+        "diode" | "bjt" | "mos3" | "mos8" | "mos14" | "opamp" | "regulator"
     )
 }
 
 fn read_deck_tran(case: &str) -> Result<String, String> {
     let base = read_deck(case)?;
+    let mut steps = 0;
     let mut out = Vec::new();
     for line in base.lines() {
         let rewritten = tran_stimulus_line(case, line);
-        if tran_stimulus_must_rewrite(case, line) && rewritten == line {
-            return Err(format!(
-                "{case}: transient deck line was not rewritten to a step: {}",
-                line.trim()
-            ));
+        if rewritten != line {
+            steps += 1;
         }
         out.push(rewritten);
+    }
+    let wanted = usize::from(tran_needs_step(case));
+    if steps != wanted {
+        return Err(format!(
+            "{case}: {steps} deck lines became a step, expected {wanted}"
+        ));
     }
     Ok(out.join("\n"))
 }
