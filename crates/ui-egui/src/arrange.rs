@@ -126,7 +126,7 @@ impl App {
     pub(super) fn align_selection(&mut self, mode: &str) {
         let ids = self.selection();
         if ids.len() < 2 {
-            self.message = t!("layout.arrange.select_two_objects_first").into();
+            self.message = t!("layout.arrange.select_two_objects_first");
             return;
         }
         self.run("align.distribute", json!({"ids": ids, "mode": mode}));
@@ -135,7 +135,7 @@ impl App {
     /// Open the array dialog with a pitch just wider than the part.
     pub(super) fn open_array_dialog(&mut self) {
         let Some(source) = self.array_source() else {
-            self.message = t!("layout.arrange.select_part_on_board_first").into();
+            self.message = t!("layout.arrange.select_part_on_board_first");
             return;
         };
         if let Some((lo, hi)) = self.bounds_of(source) {
@@ -154,7 +154,7 @@ impl App {
     /// `footprint.array`, `components.reannotate` in ../../engine/src/lib.rs.
     pub(super) fn run_array(&mut self) {
         let Some(source) = self.array_source() else {
-            self.message = t!("layout.arrange.select_part_on_board_first").into();
+            self.message = t!("layout.arrange.select_part_on_board_first");
             return;
         };
         let a = &self.edit.arrange;

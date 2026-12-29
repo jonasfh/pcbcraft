@@ -90,7 +90,7 @@ impl Wizard {
         let density = LandPatternDensity::parse(&self.density.to_string())
             .ok_or_else(|| t!("library.footprint_wizard.err_pick_density"))?;
         if !self.pitch.is_finite() || !(0.1..=25.4).contains(&self.pitch) {
-            return Err(t!("library.footprint_wizard.err_pitch_range").into());
+            return Err(t!("library.footprint_wizard.err_pitch_range"));
         }
         let params = LandPatternParams {
             name: self.name.trim().to_string(),
