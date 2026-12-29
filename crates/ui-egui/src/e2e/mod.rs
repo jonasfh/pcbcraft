@@ -141,6 +141,7 @@ mod track_follow;
 mod track_round_corners;
 mod tree_rows;
 mod type_scale_audit;
+mod ui_kit_buttons;
 mod ui_kit_rows;
 mod ui_kit_tabs;
 mod via_backdrill;
