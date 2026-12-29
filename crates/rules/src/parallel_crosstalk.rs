@@ -416,9 +416,8 @@ mod tests {
     #[test]
     fn parallel_run_finding_carries_parallel_mm_markers() -> Result<(), String> {
         let p = clock_pair(0.2)?;
-        let finding = parallel_findings(&p)
-            .first()
-            .ok_or("one parallel finding")?;
+        let findings = parallel_findings(&p);
+        let finding = findings.first().ok_or("one parallel finding")?;
         let seg = finding
             .markers
             .parallel_mm
