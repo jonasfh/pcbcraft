@@ -1186,6 +1186,47 @@ fn detail_list_column(
                                 ui.add_space(8.0);
                                 previous_package_row(ui, d, muted);
                             }
+                            let package_name_and_primary = |ui: &mut egui::Ui| {
+                                ui.add_space(8.0);
+                                ui.horizontal(|ui| {
+                                    let tip = t!("export.package.name.tip");
+                                    ui.label(t!("export.package.name"))
+                                        .on_hover_text(tip.as_str());
+                                    ui.add(crate::targets::text_field(&mut d.package_name))
+                                        .on_hover_text(tip.as_str());
+                                    if ui
+                                        .button(t!("export.package.duplicate"))
+                                        .on_hover_text(t!("export.package.duplicate.tip"))
+                                        .clicked()
+                                    {
+                                        let name = d.package_name.trim().to_owned();
+                                        let slug = name
+                                            .to_lowercase()
+                                            .chars()
+                                            .filter(|c| c.is_alphanumeric())
+                                            .collect::<String>();
+                                        let id = if slug.is_empty() {
+                                            "my_".to_owned()
+                                        } else {
+                                            slug
+                                        };
+                                        d.duplicate = Some((d.package_pick.clone(), id, name));
+                                    }
+                                });
+                                ui.add_space(4.0);
+                                let primary = ui
+                                    .button(t!("export.package.go"))
+                                    .on_hover_text(t!("export.package.go.tip"));
+                                note_probe(ui.ctx(), |p| {
+                                    p.primary = Some(primary.rect);
+                                });
+                                if primary.clicked() {
+                                    d.package = d.package_pick.clone();
+                                }
+                            };
+                            if narrow {
+                                package_name_and_primary(ui);
+                            }
                             ui.add_space(8.0);
                             ui.label(
                                 crate::fonts::caption(t!("export.package.files")).color(muted),
@@ -1194,7 +1235,7 @@ fn detail_list_column(
                             if let Some(def) = pcbcraft_io::find_package(project, &p.id) {
                                 match pcbcraft_io::preview_package_files(project, &def, None) {
                                     Ok(names) => {
-                                        let cap = if narrow { PREVIEW_ROWS } else { names.len() };
+                                        let cap = if narrow { 2 } else { names.len() };
                                         for name in names.iter().take(cap) {
                                             ui.label(name);
                                         }
@@ -1219,41 +1260,8 @@ fn detail_list_column(
                                     }
                                 }
                             }
-                            ui.add_space(8.0);
-                            ui.horizontal(|ui| {
-                                let tip = t!("export.package.name.tip");
-                                ui.label(t!("export.package.name"))
-                                    .on_hover_text(tip.as_str());
-                                ui.add(crate::targets::text_field(&mut d.package_name))
-                                    .on_hover_text(tip.as_str());
-                                if ui
-                                    .button(t!("export.package.duplicate"))
-                                    .on_hover_text(t!("export.package.duplicate.tip"))
-                                    .clicked()
-                                {
-                                    let name = d.package_name.trim().to_owned();
-                                    let slug = name
-                                        .to_lowercase()
-                                        .chars()
-                                        .filter(|c| c.is_alphanumeric())
-                                        .collect::<String>();
-                                    let id = if slug.is_empty() {
-                                        "my_".to_owned()
-                                    } else {
-                                        slug
-                                    };
-                                    d.duplicate = Some((d.package_pick.clone(), id, name));
-                                }
-                            });
-                            ui.add_space(4.0);
-                            let primary = ui
-                                .button(t!("export.package.go"))
-                                .on_hover_text(t!("export.package.go.tip"));
-                            note_probe(ui.ctx(), |p| {
-                                p.primary = Some(primary.rect);
-                            });
-                            if primary.clicked() {
-                                d.package = d.package_pick.clone();
+                            if !narrow {
+                                package_name_and_primary(ui);
                             }
                         }
                     } else {
@@ -1395,6 +1403,30 @@ fn previous_package_row(ui: &mut egui::Ui, d: &mut DialogState, muted: egui::Col
     });
 }
 
+/// Primary action for the format detail column; records layout probe data for stories.
+fn file_dialog_primary_button(
+    ui: &mut egui::Ui,
+    d: &DialogState,
+    bom_in_browser: bool,
+    go: &mut bool,
+) {
+    ui.add_space(10.0);
+    let (label, tip) = match d.mode {
+        Mode::Export if bom_in_browser => ("Download", "Download the bill of materials as a file."),
+        Mode::Export => ("Export", "Write this file now."),
+        Mode::Import => (
+            "Import",
+            "Bring the file into this design. One undo takes it out.",
+        ),
+        Mode::SaveAs => ("Save", "Write the whole project to this file."),
+    };
+    let primary = ui.button(label).on_hover_text(tip);
+    note_probe(ui.ctx(), |p| p.primary = Some(primary.rect));
+    if primary.clicked() {
+        *go = true;
+    }
+}
+
 /// The right column: tip, options, destination, preview and the action button.
 #[allow(clippy::too_many_arguments)]
 fn detail(
@@ -1434,6 +1466,10 @@ fn detail(
         }
         Mode::Import => file_row(ui, d, f, project, muted, browser),
     }
+    let bom_in_browser = f.id == "bom" && browser;
+    if narrow && d.mode == Mode::Export {
+        file_dialog_primary_button(ui, d, bom_in_browser, go);
+    }
     if f.id == "bom" && d.mode == Mode::Export {
         ui.add_space(8.0);
         let o = bom_export::Options::from_values(project, &d.values, &d.only);
@@ -1452,22 +1488,8 @@ fn detail(
         ui.add_space(8.0);
         gerber_preview(ui, d, f, project);
     }
-    ui.add_space(10.0);
-    let (label, tip) = match d.mode {
-        Mode::Export if f.id == "bom" && browser => {
-            ("Download", "Download the bill of materials as a file.")
-        }
-        Mode::Export => ("Export", "Write this file now."),
-        Mode::Import => (
-            "Import",
-            "Bring the file into this design. One undo takes it out.",
-        ),
-        Mode::SaveAs => ("Save", "Write the whole project to this file."),
-    };
-    let primary = ui.button(label).on_hover_text(tip);
-    note_probe(ui.ctx(), |p| p.primary = Some(primary.rect));
-    if primary.clicked() {
-        *go = true;
+    if !(narrow && d.mode == Mode::Export) {
+        file_dialog_primary_button(ui, d, bom_in_browser, go);
     }
     if d.mode == Mode::Import && !d.error.is_empty() {
         ui.add_space(6.0);
