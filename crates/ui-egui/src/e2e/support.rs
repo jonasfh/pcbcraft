@@ -1309,12 +1309,7 @@ pub(crate) fn tap_id_below_toolbar(
                 && c.rect.center().y >= TOOL_BAR_BOTTOM
                 && c.id.as_deref() == Some(id)
         })
-        .max_by(|a, b| {
-            a.rect
-                .center()
-                .y
-                .total_cmp(&b.rect.center().y)
-        })
+        .max_by(|a, b| a.rect.center().y.total_cmp(&b.rect.center().y))
         .map(|c| c.rect.center())
         .ok_or_else(|| format!("{id} is not on screen below the tool bar, or is switched off"))?;
     tap_at(ctx, app, pos)
