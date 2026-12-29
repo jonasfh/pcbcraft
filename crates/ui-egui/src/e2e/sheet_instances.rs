@@ -7,7 +7,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 fn fresh() -> Result<(egui::Context, App), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let mut app = App::create(shared, Preferences::default(), None, None);
+    // A new design opens the setup window on the first run; this person has been through it.
+    let preferences = Preferences {
+        setup_wizard_seen: true,
+        ..Preferences::default()
+    };
+    let mut app = App::create(shared, preferences, None, None);
     app.refresh();
     app.home_open = false;
     let ctx = egui::Context::default();
