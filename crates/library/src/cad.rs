@@ -490,8 +490,29 @@ fn want(cad_ref: &CadRef, kind: CadKind) -> Result<(), SourceError> {
     Ok(())
 }
 
+/// Names one library the fetch step should exercise when a full scan is not practical.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CadSourceContractProbe {
+    /// Kind of file to list and fetch.
+    pub kind: CadKind,
+    /// Library folder name as returned by [`CadSource::list_libraries`].
+    pub library: String,
+}
+
 /// Runs licence, attribution and fetch checks every [`CadSource`] must pass.
 pub fn check_cad_source_contract(source: &dyn CadSource) -> Result<(), SourceError> {
+    check_cad_source_contract_with_probe(source, None)
+}
+
+/// Same checks as [`check_cad_source_contract`], but the fetch step uses `probe` when set.
+///
+/// Use a probe when the transport lists more libraries than its offline fixture
+/// can answer, so scanning every library in sort order would fail before a known
+/// good one is reached.
+pub fn check_cad_source_contract_with_probe(
+    source: &dyn CadSource,
+    probe: Option<&CadSourceContractProbe>,
+) -> Result<(), SourceError> {
     if source.id().is_empty() {
         return Err(SourceError::Invalid("source id must not be empty".into()));
     }
@@ -510,27 +531,20 @@ pub fn check_cad_source_contract(source: &dyn CadSource) -> Result<(), SourceErr
             "attribution text must not be empty".into(),
         ));
     }
+    if let Some(probe) = probe {
+        if probe.library.trim().is_empty() {
+            return Err(SourceError::Invalid(
+                "contract probe library must not be empty".into(),
+            ));
+        }
+        return verify_fetched_entry(source, probe.kind, &probe.library);
+    }
     for kind in [CadKind::Symbol, CadKind::Footprint, CadKind::Model] {
         let libraries = source.list_libraries(kind)?;
         for library in libraries {
             let entries = source.list_entries(kind, &library)?;
             if let Some(entry) = entries.first() {
-                let file = source.fetch(entry)?;
-                if file.bytes.is_empty() {
-                    return Err(SourceError::Invalid(
-                        "a listed entry must return non-empty bytes".into(),
-                    ));
-                }
-                if file.provenance.attribution.trim().is_empty() {
-                    return Err(SourceError::Invalid(
-                        "fetched file provenance must carry attribution".into(),
-                    ));
-                }
-                if file.provenance.license_name.trim().is_empty() {
-                    return Err(SourceError::Invalid(
-                        "fetched file provenance must carry a licence name".into(),
-                    ));
-                }
+                verify_fetched_file(source, entry)?;
                 return Ok(());
             }
         }
@@ -538,4 +552,36 @@ pub fn check_cad_source_contract(source: &dyn CadSource) -> Result<(), SourceErr
     Err(SourceError::Invalid(
         "source must list at least one fetchable entry".into(),
     ))
+}
+
+fn verify_fetched_entry(
+    source: &dyn CadSource,
+    kind: CadKind,
+    library: &str,
+) -> Result<(), SourceError> {
+    let entries = source.list_entries(kind, library)?;
+    let entry = entries
+        .first()
+        .ok_or_else(|| SourceError::Invalid("library must list at least one entry".into()))?;
+    verify_fetched_file(source, entry)
+}
+
+fn verify_fetched_file(source: &dyn CadSource, entry: &CadRef) -> Result<(), SourceError> {
+    let file = source.fetch(entry)?;
+    if file.bytes.is_empty() {
+        return Err(SourceError::Invalid(
+            "a listed entry must return non-empty bytes".into(),
+        ));
+    }
+    if file.provenance.attribution.trim().is_empty() {
+        return Err(SourceError::Invalid(
+            "fetched file provenance must carry attribution".into(),
+        ));
+    }
+    if file.provenance.license_name.trim().is_empty() {
+        return Err(SourceError::Invalid(
+            "fetched file provenance must carry a licence name".into(),
+        ));
+    }
+    Ok(())
 }

@@ -2,7 +2,10 @@
 mod common;
 
 use common::Boxed;
-use pcbcraft_library::cad::check_cad_source_contract;
+use pcbcraft_library::cad::{
+    CadKind, CadSourceContractProbe, check_cad_source_contract,
+    check_cad_source_contract_with_probe,
+};
 use pcbcraft_library::cad_cache::CadCache;
 use pcbcraft_library::common::common_symbols_source;
 use pcbcraft_library::open_library::OpenLibrarySource;
@@ -17,6 +20,11 @@ fn a_listed_cad_entry_can_be_fetched_and_is_credited() -> Result<(), Boxed> {
     check_cad_source_contract(&common_symbols_source()).map_err(|error| error.to_string())?;
     let rec = common::Recorded::new()?;
     let source = open_library_source(&rec);
-    check_cad_source_contract(&source).map_err(|error| error.to_string())?;
+    let probe = CadSourceContractProbe {
+        kind: CadKind::Symbol,
+        library: "Device".into(),
+    };
+    check_cad_source_contract_with_probe(&source, Some(&probe))
+        .map_err(|error| error.to_string())?;
     Ok(())
 }
