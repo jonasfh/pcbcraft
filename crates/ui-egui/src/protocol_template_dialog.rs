@@ -8,6 +8,7 @@
 //! - crates/engine/src/profiles.rs (`BUILT_INS`, `profile_apply` via `App::run`)
 //! - crates/ui-egui/src/ui_kit/dialog.rs
 //! - crates/rules/src/companion.rs (`companion_findings`)
+//! - crates/rules/src/net_pair_leg.rs (`pair_leg_matches_net`)
 //!
 //! # Do not
 //! - Open from programmatic command paths.
@@ -20,6 +21,7 @@ use crate::ui_kit::select::select;
 use crate::{App, fonts, number_entry, theme};
 use pcbcraft_engine::profiles::BUILT_INS;
 use pcbcraft_io::interface_profile_from_toml;
+use pcbcraft_rules::pair_leg_matches_net;
 use pcbcraft_text::t;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -198,28 +200,13 @@ fn finding_for_role(role: &str) -> Option<&'static str> {
     }
 }
 
-fn pair_leg_matches(leg: &str, net_name: &str) -> bool {
-    if leg == net_name {
-        return true;
-    }
-    let leg_u = leg.to_ascii_uppercase();
-    let net_u = net_name.to_ascii_uppercase();
-    if leg_u.contains("D+") {
-        return net_u == leg_u.replace("D+", "DP");
-    }
-    if leg_u.contains("D-") {
-        return net_u == leg_u.replace("D-", "DM");
-    }
-    false
-}
-
 fn resolve_pair_leg_on_board(leg: &str, pool: &[&str]) -> Result<Option<String>, String> {
     let mut exact = None;
     let mut aliases = Vec::new();
     for name in pool {
         if *name == leg {
             exact = Some((*name).to_owned());
-        } else if pair_leg_matches(leg, name) {
+        } else if pair_leg_matches_net(leg, name) {
             aliases.push((*name).to_owned());
         }
     }
@@ -239,7 +226,7 @@ fn resolve_pair_leg_on_board(leg: &str, pool: &[&str]) -> Result<Option<String>,
 fn net_in_scope_or_alias(scope: &[String], spec_name: &str) -> bool {
     scope
         .iter()
-        .any(|n| n == spec_name || pair_leg_matches(spec_name, n))
+        .any(|n| n == spec_name || pair_leg_matches_net(spec_name, n))
 }
 
 fn termination_pair_targets(scope: &[String]) -> Vec<String> {
@@ -416,7 +403,7 @@ fn nets_with_pair_partners(
     for pair in &doc.pair {
         let touches = anchor
             .iter()
-            .any(|n| pair_leg_matches(&pair.net_p, n) || pair_leg_matches(&pair.net_n, n));
+            .any(|n| pair_leg_matches_net(&pair.net_p, n) || pair_leg_matches_net(&pair.net_n, n));
         if !touches {
             continue;
         }
@@ -686,6 +673,8 @@ impl App {
         let mut added = 0u32;
         let mut x = 30.0;
         let nets = self.protocol_template.nets.clone();
+        let mut batch_commands: Vec<Value> = Vec::new();
+        let mut batch_keys: Vec<String> = Vec::new();
         for row in &companions {
             let role = row.get("role").and_then(Value::as_str).unwrap_or_default();
             let targets = companion_target_nets(role, &doc, &nets);
@@ -726,16 +715,21 @@ impl App {
                 {
                     continue;
                 }
-                self.run(
-                    "component.add",
-                    json!({"kind": kind, "value": value, "position": {"x": x, "y": 30.0}}),
-                );
-                if self.canvas_refusal.is_some() {
-                    break;
-                }
-                self.protocol_template.placed_companion_keys.insert(key);
-                added += 1;
+                batch_commands.push(json!({
+                    "command": "component.add",
+                    "params": {"kind": kind, "value": value, "position": {"x": x, "y": 30.0}},
+                }));
+                batch_keys.push(key);
                 x += 15.0;
+            }
+        }
+        if !batch_commands.is_empty() {
+            self.run("batch", json!({"commands": batch_commands}));
+            if self.canvas_refusal.is_none() {
+                added = batch_keys.len() as u32;
+                for key in batch_keys {
+                    self.protocol_template.placed_companion_keys.insert(key);
+                }
             }
         }
         self.protocol_template.add_note =

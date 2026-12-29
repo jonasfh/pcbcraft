@@ -5,8 +5,8 @@ use super::super::*;
 use super::board::right_click;
 use super::support::*;
 
-fn usb_connections(ctx: &egui::Context, app: &mut App) {
-    for name in ["USB_D+", "USB_D-"] {
+fn named_connections(ctx: &egui::Context, app: &mut App, names: &[&str]) {
+    for name in names {
         app.tool_call("net.create", json!({"name": name}));
     }
     app.refresh();
@@ -16,12 +16,17 @@ fn usb_connections(ctx: &egui::Context, app: &mut App) {
     frame(ctx, app, vec![], egui::Modifiers::NONE);
 }
 
+fn usb_connections(ctx: &egui::Context, app: &mut App) {
+    named_connections(ctx, app, &["USB_D+", "USB_D-"]);
+}
+
 fn open_dialog(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
-    assert!(
-        scrolled_to(ctx, app, "USB_D+")?,
-        "the tree lists the USB nets"
-    );
-    let row = text_at(ctx, app, "USB_D+").ok_or("USB_D+ row position")?;
+    open_dialog_on_net(ctx, app, "USB_D+")
+}
+
+fn open_dialog_on_net(ctx: &egui::Context, app: &mut App, net: &str) -> Result<(), String> {
+    assert!(scrolled_to(ctx, app, net)?, "the tree lists the net row");
+    let row = text_at(ctx, app, net).ok_or_else(|| format!("{net} row position"))?;
     right_click(ctx, app, row);
     authoring::tests::tap(ctx, app, "Apply protocol template")?;
     for _ in 0..3 {
@@ -113,6 +118,18 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
         paints_text(&ctx, &mut app, "Placed")?,
         "ESD shows placed after add missing parts"
     );
+    let count_after_add = app.project.components.len();
+    app.tool_call("undo", json!({}));
+    assert_eq!(
+        app.project.components.len(),
+        parts_before,
+        "one undo after add missing parts removes every placed companion"
+    );
+    assert_eq!(
+        count_after_add,
+        parts_before + 1,
+        "add missing parts placed one companion in this USB setup"
+    );
     authoring::tests::tap(&ctx, &mut app, "USB 2.0 FS")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
@@ -190,6 +207,87 @@ fn a_newcomer_picks_usb_2_0_and_gets_the_net_class_and_required_parts() -> Resul
             .iter()
             .any(|e| e.id == "usb2"),
         "one undo drops the embedded usb2 profile copy"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_applies_the_spi_template_to_spi_named_nets() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    named_connections(
+        &ctx,
+        &mut app,
+        &["SPI_SCLK", "SPI_MOSI", "SPI_MISO", "SPI_CS"],
+    );
+    open_dialog_on_net(&ctx, &mut app, "SPI_SCLK")?;
+    authoring::tests::tap(&ctx, &mut app, "SPI")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Apply template")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let spi = app
+        .project
+        .net_classes
+        .iter()
+        .find(|c| c.name == "SPI")
+        .ok_or("SPI net class after apply")?;
+    assert!(!spi.nets.is_empty(), "SPI class includes the scoped nets");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_applies_the_i2c_template_to_prefixed_sda_and_scl() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    named_connections(&ctx, &mut app, &["I2C_SDA", "I2C_SCL"]);
+    open_dialog_on_net(&ctx, &mut app, "I2C_SDA")?;
+    authoring::tests::tap(&ctx, &mut app, "I2C")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "Pull up resistor")?,
+        "I2C template lists pull up companions on prefixed nets"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Apply template")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let i2c = app
+        .project
+        .net_classes
+        .iter()
+        .find(|c| c.name == "I2C")
+        .ok_or("I2C net class after apply")?;
+    assert_eq!(i2c.nets.len(), 2, "both prefixed I2C nets joined the class");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_applies_the_can_template_with_bus_termination_hints() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    named_connections(&ctx, &mut app, &["CAN_H", "CAN_L"]);
+    open_dialog_on_net(&ctx, &mut app, "CAN_H")?;
+    authoring::tests::tap(&ctx, &mut app, "CAN")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "Bus termination")?,
+        "CAN template lists bus termination on the pair"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Apply template")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.project.board.diff_pairs.len(),
+        1,
+        "CAN apply adds one differential pair"
+    );
+    assert_eq!(
+        app.project.board.diff_pairs[0].target_impedance,
+        Some(120.0),
+        "CAN pair uses the profile impedance target"
     );
     Ok(())
 }
