@@ -3227,25 +3227,32 @@ mod footprint_preview_corner {
         copper: Color32,
     ) -> Result<TwoCopperBlobs, String> {
         let w = image.width();
-        let mut pixels = Vec::new();
+        let mid = w / 2;
+        let mut left = Vec::new();
+        let mut right = Vec::new();
         for row in 0..image.height() {
             for col in 0..w {
                 if near_color(image[(col, row)], copper) {
-                    pixels.push(Point::new(col as f64, row as f64));
+                    let p = Point::new(col as f64, row as f64);
+                    if col < mid {
+                        left.push(p);
+                    } else {
+                        right.push(p);
+                    }
                 }
             }
         }
-        if pixels.len() < 8 {
+        if left.len() < 4 || right.len() < 4 {
             return Err(format!(
-                "expected two copper pads in the preview, saw {}",
-                pixels.len()
+                "expected two copper pads in the preview, saw {} and {} pixels",
+                left.len(),
+                right.len()
             ));
         }
-        pixels.sort_by(|a, b| a.x.total_cmp(&b.x));
-        let split = pixels.partition_point(|p| p.x <= pixels[pixels.len() / 2].x);
-        let (left, right) = pixels.split_at(split.max(1).min(pixels.len() - 1));
-        let (mut pad_one, mut pad_two) =
-            ((centroid(left), left.len()), (centroid(right), right.len()));
+        let (mut pad_one, mut pad_two) = (
+            (centroid(&left), left.len()),
+            (centroid(&right), right.len()),
+        );
         if pad_one.0.x > pad_two.0.x {
             std::mem::swap(&mut pad_one, &mut pad_two);
         }
