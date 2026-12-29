@@ -88,6 +88,7 @@ mod library_quality;
 mod library_rank;
 mod library_workspace;
 mod manufacture_coverage;
+mod manufacture_toolbar;
 mod mcu_pin_table;
 mod minimap;
 mod mixed_line;
@@ -2908,7 +2909,7 @@ impl App {
             "separation": self.panel_separation,
         })
     }
-    fn export_panel_files(&mut self) {
+    pub(crate) fn export_panel_files(&mut self) {
         let directory = self.make_directory();
         if std::fs::create_dir_all(std::path::Path::new(&directory)).is_err() {
             self.message = t!("status.write_job_file.that_folder_could_not_be");
