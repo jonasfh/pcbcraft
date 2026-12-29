@@ -3070,16 +3070,17 @@ pub fn step_board_with_models(
         p.components.iter().map(|c| (c.id, c)).collect();
     let mut items = vec![base];
     let surfaces = board_mesh::step_board_surfaces_for_solid(&outline, &p.board.cutouts)?;
-    let mut outline_faces = Vec::new();
+    // A cutout can split the board. Each piece is its own closed shell, so it is its own solid.
     for (piece_outer, piece_holes) in surfaces {
-        if piece_holes.is_empty() {
-            outline_faces.extend(doc.prism(&piece_outer, depth, false)?);
+        let faces = if piece_holes.is_empty() {
+            doc.prism(&piece_outer, depth, false)?
         } else {
-            outline_faces.extend(doc.prism_with_holes(&piece_outer, &piece_holes, 0.0, depth)?);
+            doc.prism_with_holes(&piece_outer, &piece_holes, 0.0, depth)?
+        };
+        if faces.is_empty() {
+            continue;
         }
-    }
-    if !outline_faces.is_empty() {
-        let listed: Vec<String> = outline_faces.iter().map(|f| format!("#{f}")).collect();
+        let listed: Vec<String> = faces.iter().map(|f| format!("#{f}")).collect();
         let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
         items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('BOARD',#{shell})"))?);
     }
@@ -12560,6 +12561,58 @@ mod tests {
         );
         assert_step_shell_edges_balanced(&step)?;
         Ok(())
+    }
+
+    #[test]
+    fn step_board_notches_the_solid_where_a_cutout_crosses_the_edge() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        project
+            .board
+            .cutouts
+            .push(pcbcraft_doc::Cutout::circle(1, Point::new(0.0, 13.0), 4.0));
+        let step = step_board(&project)?;
+        assert_eq!(step.matches("MANIFOLD_SOLID_BREP('BOARD',").count(), 1);
+        assert_eq!(
+            step.matches("FACE_INNER_BOUND(").count(),
+            0,
+            "a cutout open to the edge is part of the outline, not a hole"
+        );
+        assert!(
+            !step_board_top_cap_covers_point(&step, 1.1, 13.2)?,
+            "the notch must be open"
+        );
+        assert!(
+            step_board_top_cap_covers_point(&step, 21.3, 7.7)?,
+            "the rest of the board must stay"
+        );
+        assert_step_shell_edges_balanced(&step)
+    }
+
+    #[test]
+    fn step_board_writes_one_solid_for_each_piece_a_slot_leaves() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        let slot = vec![
+            Point::new(17.0, -2.0),
+            Point::new(19.0, -2.0),
+            Point::new(19.0, 32.0),
+            Point::new(17.0, 32.0),
+        ];
+        project
+            .board
+            .cutouts
+            .push(pcbcraft_doc::Cutout::path(1, slot, Vec::new()));
+        let step = step_board(&project)?;
+        assert_eq!(
+            step.matches("MANIFOLD_SOLID_BREP('BOARD',").count(),
+            2,
+            "each separate piece of the board is its own solid"
+        );
+        assert_eq!(step.matches("CLOSED_SHELL(").count(), 2);
+        assert_step_shell_edges_balanced(&step)
     }
 
     fn step_board_top_cap_covers_point(step: &str, x: f64, y: f64) -> Result<bool, String> {
