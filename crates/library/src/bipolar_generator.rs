@@ -205,7 +205,24 @@ pub fn generate_bipolar(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Graphic;
     use crate::bjt_pinout::{bjt_pinouts_for_package, validate_bjt_geometry};
+
+    fn fab_body_half_extents(footprint: &FootprintDefinition) -> Result<(f64, f64), String> {
+        footprint
+            .graphics
+            .iter()
+            .find_map(|g| match g {
+                Graphic::Rectangle {
+                    layer, start, end, ..
+                } if layer == "F.Fab" => Some((
+                    ((end.x - start.x).abs()) / 2.0,
+                    ((end.y - start.y).abs()) / 2.0,
+                )),
+                _ => None,
+            })
+            .ok_or_else(|| "F.Fab body rectangle missing".into())
+    }
 
     #[test]
     fn a_bad_voltage_is_refused() -> Result<(), String> {
@@ -314,6 +331,29 @@ mod tests {
             return Err(format!(
                 "custom names must encode pad numbers; got {} and {}",
                 first.catalog_name, second.catalog_name
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn to92_footprint_body_matches_the_nominal_package_width() -> Result<(), String> {
+        // Three leads on 2.54 mm pitch; 10.0 mm body width matches the land pattern table entry.
+        let ratings = BipolarRatings {
+            vceo_v: 40.0,
+            ic_a: 0.2,
+            gain: 100.0,
+        };
+        let part = generate_bipolar(
+            BipolarPolarity::Npn,
+            BipolarPackage::To92,
+            bjt_pinouts_for_package(BipolarPackage::To92)[0],
+            &ratings,
+        )?;
+        let (_half_l, half_w) = fab_body_half_extents(&part.footprint)?;
+        if (half_w - 5.0).abs() > 0.05 {
+            return Err(format!(
+                "TO-92 F.Fab half width should be 5.0 mm for a 10.0 mm body, got {half_w}"
             ));
         }
         Ok(())
