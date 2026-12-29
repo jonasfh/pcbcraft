@@ -2,7 +2,8 @@
 use super::super::*;
 use super::support::*;
 use pcbcraft_library::{
-    BipolarPackage, BipolarPolarity, BipolarRatings, bjt_pinouts_for_package, generate_bipolar,
+    BipolarPackage, BipolarPolarity, BipolarRatings, GeneratedBipolar, bipolar_value_text,
+    bjt_pinouts_for_package, generate_bipolar,
 };
 
 const IC_CHIP: &str = "Show only integrated circuits and transistors. Click again to clear.";
@@ -32,6 +33,13 @@ fn open_bipolar_card(
 ) -> Result<(), String> {
     let chip = format!("button:{}", super::audit::fold_label(IC_CHIP));
     tap_id(ctx, app, &chip)?;
+    let steady = waits_until(ctx, app, |app| {
+        app.dock.requests_sent > 0 && app.dock.applied == app.dock.requests_sent
+    });
+    assert!(
+        steady,
+        "the dock finished reading parts for the integrated circuit filter"
+    );
     settle(ctx, app);
     let row = match polarity {
         BipolarPolarity::Npn => "NPN transistor generator",
@@ -40,6 +48,14 @@ fn open_bipolar_card(
     tap_id(ctx, app, &format!("button:{row}"))?;
     settle(ctx, app);
     Ok(())
+}
+
+fn preview_line(made: &GeneratedBipolar) -> String {
+    format!(
+        "Makes {}, {}",
+        made.catalog_name,
+        bipolar_value_text(made.polarity, &made.ratings)
+    )
 }
 
 #[test]
@@ -60,7 +76,7 @@ fn a_newcomer_makes_an_npn_transistor_from_its_card_and_places_it_on_the_schemat
         &ratings,
     )?;
     assert!(
-        paints_text(&ctx, &mut app, &format!("Makes {},", made.catalog_name))?,
+        paints_text_tall(&ctx, &mut app, &preview_line(&made))?,
         "the form shows the generic name it makes"
     );
     let before = app.project.components.len();
@@ -98,7 +114,7 @@ fn a_newcomer_makes_a_pnp_transistor_from_its_card_and_places_it_on_the_schemati
         &ratings,
     )?;
     assert!(
-        paints_text(&ctx, &mut app, &format!("Makes {},", made.catalog_name))?,
+        paints_text_tall(&ctx, &mut app, &preview_line(&made))?,
         "the form shows the generic name it makes"
     );
     let before = app.project.components.len();
