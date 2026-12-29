@@ -34,6 +34,11 @@ use pcbcraft_rules::is_signal_integrity;
 /// Widest width `impedance.apply_width` will assign, matching the engine command.
 const APPLY_WIDTH_MAX_MM: f64 = 100.0;
 
+/// Stable part of a finding message, before optional board coordinates.
+fn si_finding_message_stem(message: &str) -> &str {
+    message.split(" near (").next().unwrap_or(message)
+}
+
 /// Which findings the Findings tab lists by check family.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) enum FindingsGroup {
@@ -70,10 +75,15 @@ impl App {
         };
         let key = focus.code.clone();
         let objects = focus.objects.clone();
+        let stem = si_finding_message_stem(&focus.message).to_owned();
         let live = self
             .findings()
             .visible(SeverityFilter::All)
-            .find(|r| r.code == key && r.objects == objects)
+            .find(|r| {
+                r.code == key
+                    && r.objects == objects
+                    && si_finding_message_stem(&r.message) == stem
+            })
             .cloned();
         match live {
             Some(row) => {
@@ -501,6 +511,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pcbcraft_rules::FindingMarkers;
 
     fn row(objects: Vec<Id>) -> Row {
         Row {
@@ -574,7 +585,7 @@ mod tests {
             "drc": [{
                 "code": "return_path",
                 "severity": "warning",
-                "message": "live finding text",
+                "message": "live finding text near (12.0, 20.0) mm",
                 "objects": [20],
                 "markers": {"gap_mm": [12.0, 20.0]}
             }]
@@ -584,7 +595,7 @@ mod tests {
             net: 2,
             object: 20,
             objects: vec![20],
-            message: "stale".into(),
+            message: "live finding text near (0.0, 0.0) mm".into(),
             markers: Default::default(),
         });
         app.sync_si_focus_from_findings();
@@ -592,8 +603,56 @@ mod tests {
             .si_focus
             .as_ref()
             .ok_or("the finding still exists in checks")?;
-        assert_eq!(f.message, "live finding text");
+        assert_eq!(f.message, "live finding text near (12.0, 20.0) mm");
         assert_eq!(f.markers.gap_mm, Some([12.0, 20.0]));
+        Ok(())
+    }
+
+    #[test]
+    fn sync_keeps_the_focused_return_path_when_two_share_one_track() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.checks = json!({
+            "drc": [
+                {
+                    "code": "return_path",
+                    "severity": "warning",
+                    "message": "GND: track 20 crosses a gap in the reference plane near (1.0, 2.0) mm",
+                    "objects": [20],
+                    "markers": {"gap_mm": [1.0, 2.0]}
+                },
+                {
+                    "code": "return_path",
+                    "severity": "warning",
+                    "message": "GND: track 20 changes the ground net of its reference plane near (8.0, 9.0) mm",
+                    "objects": [20],
+                    "markers": {"gap_mm": [8.0, 9.0]}
+                }
+            ]
+        });
+        app.si_focus = Some(SiFocus {
+            code: "return_path".into(),
+            net: 2,
+            object: 20,
+            objects: vec![20],
+            message: "GND: track 20 changes the ground net of its reference plane near (8.0, 9.0) mm"
+                .into(),
+            markers: FindingMarkers {
+                gap_mm: Some([8.0, 9.0]),
+                ..FindingMarkers::default()
+            },
+        });
+        app.sync_si_focus_from_findings();
+        let f = app
+            .si_focus
+            .as_ref()
+            .ok_or("the focused row still exists")?;
+        assert!(
+            f.message.contains("changes the ground net"),
+            "the gap finding did not replace the plane finding: {}",
+            f.message
+        );
+        assert_eq!(f.markers.gap_mm, Some([8.0, 9.0]));
         Ok(())
     }
 
@@ -626,6 +685,13 @@ mod tests {
             "midpoint at ({:.3}, {:.3})",
             spots[0].x,
             spots[0].y
+        );
+        app.mute_area(&row);
+        app.refresh();
+        assert!(
+            app.project
+                .rule_region_excluded("net_electrically_long", &[net]),
+            "the mute rectangle must cover the net's tracks"
         );
         Ok(())
     }
