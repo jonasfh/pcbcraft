@@ -112,82 +112,86 @@ fn turn_footprints(project: &mut Project) {
 fn mirror_board(project: &mut Project) {
     let height = project.board.height;
     let flip = |p: &mut Point| p.y = height - p.y;
-    let board = &mut project.board;
-    flip(&mut board.drill_origin);
-    board.outline.iter_mut().flatten().for_each(flip);
-    board.outline_arcs.iter_mut().flatten().for_each(flip);
-    for shape in board.layer_shapes.values_mut() {
-        shape.outline.iter_mut().for_each(flip);
-        shape.arcs.iter_mut().flatten().for_each(flip);
-    }
-    board
-        .footprints
-        .iter_mut()
-        .for_each(|f| flip(&mut f.position));
-    for t in &mut board.tracks {
-        flip(&mut t.start);
-        flip(&mut t.end);
-        t.arc.iter_mut().for_each(flip);
-    }
-    board.vias.iter_mut().for_each(|v| flip(&mut v.position));
-    board
-        .fiducials
-        .iter_mut()
-        .for_each(|f| flip(&mut f.position));
-    for tie in &mut board.netties {
-        flip(&mut tie.position);
-        tie.rotation = normal(-tie.rotation);
-    }
-    for hole in &mut board.holes {
-        flip(&mut hole.position);
-        hole.end.iter_mut().for_each(flip);
-    }
-    board.datums.iter_mut().for_each(|d| flip(&mut d.position));
-    for zone in &mut board.zones {
-        zone.outline.iter_mut().for_each(flip);
-        zone.cutouts.iter_mut().flatten().for_each(flip);
-    }
-    for cutout in &mut board.cutouts {
-        match &mut cutout.shape {
-            CutoutShape::Circle { center, .. } => flip(center),
-            CutoutShape::Path { points, arcs } => {
-                points.iter_mut().for_each(flip);
-                arcs.iter_mut().flatten().for_each(flip);
+    {
+        let board = &mut project.board;
+        flip(&mut board.drill_origin);
+        board.outline.iter_mut().flatten().for_each(flip);
+        board.outline_arcs.iter_mut().flatten().for_each(flip);
+        for shape in board.layer_shapes.values_mut() {
+            shape.outline.iter_mut().for_each(flip);
+            shape.arcs.iter_mut().flatten().for_each(flip);
+        }
+        board
+            .footprints
+            .iter_mut()
+            .for_each(|f| flip(&mut f.position));
+        for t in &mut board.tracks {
+            flip(&mut t.start);
+            flip(&mut t.end);
+            t.arc.iter_mut().for_each(flip);
+        }
+        board.vias.iter_mut().for_each(|v| flip(&mut v.position));
+        board
+            .fiducials
+            .iter_mut()
+            .for_each(|f| flip(&mut f.position));
+        for tie in &mut board.netties {
+            flip(&mut tie.position);
+            tie.rotation = normal(-tie.rotation);
+        }
+        for hole in &mut board.holes {
+            flip(&mut hole.position);
+            hole.end.iter_mut().for_each(flip);
+        }
+        board.datums.iter_mut().for_each(|d| flip(&mut d.position));
+        for zone in &mut board.zones {
+            zone.outline.iter_mut().for_each(flip);
+            zone.cutouts.iter_mut().flatten().for_each(flip);
+        }
+        for cutout in &mut board.cutouts {
+            match &mut cutout.shape {
+                CutoutShape::Circle { center, .. } => flip(center),
+                CutoutShape::Path { points, arcs } => {
+                    points.iter_mut().for_each(flip);
+                    arcs.iter_mut().flatten().for_each(flip);
+                }
+            }
+        }
+        for text in &mut board.texts {
+            flip(&mut text.position);
+            text.rotation = normal(-text.rotation);
+        }
+        for area in &mut board.rule_areas {
+            if area.footprint_ref.is_none() {
+                area.region.y = height - area.region.y - area.region.height;
+            }
+        }
+        for shape in board.user_layers.iter_mut().flat_map(|l| &mut l.shapes) {
+            match shape {
+                ArtShape::Line { start, end } => {
+                    flip(start);
+                    flip(end);
+                }
+                ArtShape::Rect {
+                    y,
+                    height: tall,
+                    rotate,
+                    ..
+                } => {
+                    *y = height - *y - *tall;
+                    *rotate = -*rotate;
+                }
+                ArtShape::Circle { center, .. } => flip(center),
+                ArtShape::Poly { points } => points.iter_mut().for_each(flip),
+                ArtShape::Text { at, .. } => flip(at),
             }
         }
     }
-    for text in &mut board.texts {
-        flip(&mut text.position);
-        text.rotation = normal(-text.rotation);
-    }
-    for area in &mut board.rule_areas {
-        if area.footprint_ref.is_none() {
-            area.region.y = height - area.region.y - area.region.height;
-        }
-    }
-    for shape in board.user_layers.iter_mut().flat_map(|l| &mut l.shapes) {
-        match shape {
-            ArtShape::Line { start, end } => {
-                flip(start);
-                flip(end);
-            }
-            ArtShape::Rect {
-                y,
-                height: tall,
-                rotate,
-                ..
-            } => {
-                *y = height - *y - *tall;
-                *rotate = -*rotate;
-            }
-            ArtShape::Circle { center, .. } => flip(center),
-            ArtShape::Poly { points } => points.iter_mut().for_each(flip),
-            ArtShape::Text { at, .. } => flip(at),
-        }
-    }
-    if let Some(enc) = project.board.enclosure.as_mut() {
+    let mut enc_slot = project.board.enclosure.take();
+    if let Some(ref mut enc) = enc_slot {
         mirror_enclosure(project, enc, height);
     }
+    project.board.enclosure = enc_slot;
 }
 
 fn user_rotation_scale(rotate: [f64; 3], scale: [f64; 3]) -> [f64; 16] {
@@ -227,11 +231,7 @@ fn mirror_enclosure(project: &Project, enc: &mut BoardEnclosure, height: f64) {
     let offset = enc.offset;
     let rotate = enc.rotate;
     let scale = enc.scale;
-    enc.rotate = [
-        normal(-rotate[0]),
-        normal(rotate[1]),
-        normal(-rotate[2]),
-    ];
+    enc.rotate = [normal(-rotate[0]), normal(rotate[1]), normal(-rotate[2])];
     let Ok(bytes) = enclosure_bytes(project, enc) else {
         enc.offset[1] = height - offset[1];
         return;

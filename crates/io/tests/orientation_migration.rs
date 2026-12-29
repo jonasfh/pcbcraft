@@ -236,17 +236,10 @@ fn user_enclosure(offset: [f64; 3], rotate: [f64; 3]) -> BoardEnclosure {
 }
 
 fn enclosure_vertices(project: &Project) -> Result<Vec<[f64; 3]>, String> {
-    let enc = project
-        .board
-        .enclosure
-        .as_ref()
-        .ok_or("no enclosure")?;
+    let enc = project.board.enclosure.as_ref().ok_or("no enclosure")?;
     let mut parts: Vec<MeshPart> = Vec::new();
     append_enclosure_parts(&mut parts, project, enc)?;
-    Ok(parts
-        .into_iter()
-        .flat_map(|p| p.positions)
-        .collect())
+    Ok(parts.into_iter().flat_map(|p| p.positions).collect())
 }
 
 #[test]
