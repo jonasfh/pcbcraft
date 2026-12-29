@@ -256,18 +256,51 @@ pub fn add_fallback(ctx: &egui::Context, name: &str, bytes: Vec<u8>) {
     });
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+thread_local! {
+    static TEST_FONTS_DIRS: std::cell::RefCell<Vec<std::path::PathBuf>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Prepends `dir` to the native font search list until this guard is dropped.
+///
+/// Why: unit tests run without a `fonts/` folder beside the test binary; stories that
+/// open the Language tab need the same files the repository ships under `assets/fonts/`.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) struct TestFontsDirGuard;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+impl Drop for TestFontsDirGuard {
+    fn drop(&mut self) {
+        TEST_FONTS_DIRS.with(|dirs| {
+            dirs.borrow_mut().pop();
+        });
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn push_test_fonts_dir(dir: std::path::PathBuf) -> TestFontsDirGuard {
+    TEST_FONTS_DIRS.with(|dirs| dirs.borrow_mut().push(dir));
+    TestFontsDirGuard
+}
+
 /// The folders holding font files, in search order: `fonts/` next to the
 /// running program (portable archives and app bundles), then the
 /// `../share/pcbcraft/fonts` folder system packages install to.
 #[cfg(not(target_arch = "wasm32"))]
 fn fonts_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    #[cfg(test)]
+    TEST_FONTS_DIRS.with(|extra| dirs.extend(extra.borrow().iter().cloned()));
     let Some(exe) = std::env::current_exe().ok() else {
-        return Vec::new();
+        return dirs;
     };
     let Some(dir) = exe.parent() else {
-        return Vec::new();
+        return dirs;
     };
-    vec![dir.join("fonts"), dir.join("../share/pcbcraft/fonts")]
+    dirs.push(dir.join("fonts"));
+    dirs.push(dir.join("../share/pcbcraft/fonts"));
+    dirs
 }
 
 /// Load the fallback font for language `tag` from the `fonts_dirs` search paths.

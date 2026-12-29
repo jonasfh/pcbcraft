@@ -248,21 +248,46 @@ fn i18n_every_character_of_every_locale_has_a_glyph() -> Result<(), String> {
         add_fallback_for_tag(&ctx, &tag)?;
         missing.extend(missing_glyphs_in_values(&ctx, &name, &values));
     }
-    let picker_ctx = egui::Context::default();
-    crate::fonts::install(&picker_ctx);
-    for language in pcbcraft_text::shipped_languages() {
-        add_fallback_for_tag(&picker_ctx, &language.tag)?;
-    }
-    for language in pcbcraft_text::shipped_languages() {
-        missing.extend(missing_glyphs_in_values(
-            &picker_ctx,
-            &format!("picker:{}", language.tag),
-            std::slice::from_ref(&language.name),
-        ));
-    }
     assert!(
         missing.is_empty(),
         "characters no loaded font can draw (add a fallback font in fonts.rs):\n{}",
+        missing.join("\n")
+    );
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_newcomer_sees_shipped_language_names_drawn_in_the_picker_while_english_is_active(
+) -> Result<(), String> {
+    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts");
+    let _guard = crate::fonts::push_test_fonts_dir(fonts);
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.catalog = Arc::new(pcbcraft_text::Catalog::for_language("en"));
+    pcbcraft_text::activate(&app.catalog);
+    app.preferences.language = "en".to_owned();
+    let ctx = egui::Context::default();
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    app.open_preferences(crate::preferences::TAB_LANGUAGE);
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let mut missing = Vec::new();
+    for language in pcbcraft_text::shipped_languages() {
+        if language.name.chars().any(|c| !c.is_ascii()) {
+            missing.extend(missing_glyphs_in_values(
+                &ctx,
+                &format!("picker:{}", language.tag),
+                std::slice::from_ref(&language.name),
+            ));
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "the Language tab loads shipped name fonts before drawing the list:\n{}",
         missing.join("\n")
     );
     Ok(())
