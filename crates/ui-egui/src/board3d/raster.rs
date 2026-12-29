@@ -1141,7 +1141,10 @@ mod mark_tests {
         assert!(depth_wit.workers() >= 2, "depth bands used only one worker");
 
         let shade_wit = Arc::new(ParallelWitness::new());
-        let shadow = vec![0u8; 64];
+        // Enough rows that a four-thread pool spreads shade work; 8 rows can finish on one worker.
+        let (sw, sh) = (16usize, 128usize);
+        let pixels = sw * sh;
+        let shadow = vec![0u8; pixels];
         let rig_at = [0.0f32, 0.0, 1.0];
         let rig = Rig {
             key: rig_at,
@@ -1151,12 +1154,14 @@ mod mark_tests {
             up: rig_at,
             eye: rig_at,
         };
+        let ids = vec![0u32; pixels];
+        let flags = vec![0u8; pixels];
         let shade = Shade {
-            w: 8,
-            h: 8,
+            w: sw,
+            h: sh,
             ss: 1,
-            sw: 8,
-            sh: 8,
+            sw,
+            sh,
             right: rig_at,
             up: rig_at,
             fwd: rig_at,
@@ -1167,7 +1172,7 @@ mod mark_tests {
             slot: &[],
             lit: &[],
         };
-        let mut out = vec![egui::Color32::BLACK; 64];
+        let mut out = vec![egui::Color32::BLACK; pixels];
         let on_row = {
             let shade_wit = Arc::clone(&shade_wit);
             move || shade_wit.record(cap)
