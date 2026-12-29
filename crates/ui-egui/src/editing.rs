@@ -556,7 +556,13 @@ impl App {
             }
             return;
         }
-        let moved = commands.len() + following;
+        let nudged = commands.len();
+        let movable = self
+            .with_group_members(self.selection())
+            .into_iter()
+            .filter(|id| !self.follows_selection(*id))
+            .count();
+        let moved = nudged + following;
         // One batch holds at most 128 commands; the batches undo as one step.
         let mut steps = 0;
         let all = commands.chunks(128).all(|some| {
@@ -572,12 +578,11 @@ impl App {
         if !all {
             return;
         }
-        let asked = self.with_group_members(self.selection()).len();
-        if asked > moved {
+        if movable > nudged {
             self.message = t!(
                 "status.move_selection.moved_left_stayed",
                 moved = moved,
-                stayed = asked - moved,
+                stayed = movable - nudged,
                 reason = refused.as_deref().unwrap_or("")
             );
         } else {
