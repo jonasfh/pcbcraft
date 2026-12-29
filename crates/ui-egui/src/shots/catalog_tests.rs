@@ -133,10 +133,13 @@ fn a_second_render_that_differs_fails() -> Result<(), String> {
     Ok(())
 }
 
+/// The same open menu row resolves on a tall screen and fails on a short one, so the
+/// failure comes from where the row sits and not from its name.
 #[test]
 fn an_offscreen_target_fails_the_shot() -> Result<(), String> {
-    support::REPLAY_SCREEN.with(|cell| cell.set(Some((500.0, 120.0))));
-    let result = (|| {
+    const ROW: &str = "menu.edit.preferences";
+    let on_screen = |height: f32| -> Result<String, String> {
+        support::REPLAY_SCREEN.with(|cell| cell.set(Some((1440.0, height))));
         let (mut app, _folder) = shot_app()?;
         let ctx = egui::Context::default();
         for _ in 0..45 {
@@ -144,22 +147,33 @@ fn an_offscreen_target_fails_the_shot() -> Result<(), String> {
         }
         let edit_id = audit_id_for_key(&ctx, &mut app, "t", "menu.edit")?;
         support::tap_id(&ctx, &mut app, &edit_id)?;
-        support::frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        audit_id_for_key(&ctx, &mut app, "t", "menu.edit.preferences")
-    })();
+        for _ in 0..3 {
+            support::frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        }
+        audit_id_for_key(&ctx, &mut app, "t", ROW)
+    };
+    let (tall, short) = (on_screen(940.0), on_screen(120.0));
     support::REPLAY_SCREEN.with(|cell| cell.set(None));
-    let err = result;
-    if err.is_ok() {
-        return Err("expected off-screen menu key failure".into());
+    tall.map_err(|e| format!("the menu row should resolve on a tall screen: {e}"))?;
+    match short {
+        Err(e) if e == format!("t: `{ROW}` is not on screen") => Ok(()),
+        other => Err(format!("expected the off-screen error, got {other:?}")),
     }
-    if !err
-        .as_ref()
-        .err()
-        .is_some_and(|e| e.contains("is not on screen"))
-    {
-        return Err(format!("expected off-screen error, got {err:?}"));
+}
+
+/// A key that names no control on the screen fails with the shot id and the key.
+#[test]
+fn a_target_that_is_not_shown_fails_the_shot() -> Result<(), String> {
+    let (mut app, _folder) = shot_app()?;
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        support::frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    Ok(())
+    // The menu is closed, so its rows are not there.
+    match audit_id_for_key(&ctx, &mut app, "t", "menu.edit.preferences") {
+        Err(e) if e == "t: no control named by `menu.edit.preferences` is shown" => Ok(()),
+        other => Err(format!("expected the not-shown error, got {other:?}")),
+    }
 }
 
 #[test]

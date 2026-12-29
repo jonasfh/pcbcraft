@@ -267,6 +267,7 @@ mod track_follow;
 mod track_round_corners;
 #[cfg(test)]
 mod tree_rows;
+#[cfg(test)]
 mod type_scale_audit;
 #[cfg(test)]
 mod ui_kit_rows;

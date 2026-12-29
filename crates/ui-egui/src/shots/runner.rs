@@ -14,6 +14,7 @@
 use super::catalog::Shot;
 use super::{RendererId, last_renderer_id, render_shot};
 use crate::Tab;
+use crate::analyze::Entry;
 use crate::e2e::audit;
 use crate::e2e::support::{self, scrolled_to, tap_icon, tap_id, type_into};
 use egui::Vec2;
@@ -114,6 +115,9 @@ fn apply_setup_steps(mut app: crate::App, shot: &Shot) -> crate::App {
 }
 
 /// Map a catalog key to the audit control id used by `tap_id`.
+///
+/// A control the app does not show and one it shows past the edge of the screen are told
+/// apart in the error, so a renamed key does not read like a layout problem.
 pub fn audit_id_for_key(
     ctx: &egui::Context,
     app: &mut crate::App,
@@ -140,7 +144,7 @@ pub fn audit_id_for_key(
             return Ok(id.clone());
         }
     }
-    Err(format!("{shot_id}: `{key}` is not on screen"))
+    Err(format!("{shot_id}: no control named by `{key}` is shown"))
 }
 
 /// Run every interactive step; fails with the shot id and key when a target is missing.
@@ -161,7 +165,11 @@ fn run_one_step(
     step: &BTreeMap<String, toml::Value>,
 ) -> Result<(), String> {
     if let Some(toml::Value::String(name)) = step.get("tab") {
-        app.change_tab(parse_tab(name)?);
+        let (tab, entry) = parse_tab(name)?;
+        if let Some(entry) = entry {
+            app.analyze.entry = entry;
+        }
+        app.change_tab(tab);
         support::frame(ctx, app, vec![], egui::Modifiers::NONE);
         return Ok(());
     }
@@ -288,19 +296,21 @@ fn toml_to_json(value: toml::Value) -> Result<Value, String> {
     })
 }
 
-fn parse_tab(name: &str) -> Result<Tab, String> {
-    match name {
-        "files" => Ok(Tab::Files),
-        "schematic" => Ok(Tab::Schematic),
-        "pcb" | "layout" => Ok(Tab::Pcb),
-        "analyze" => Ok(Tab::Analyze),
-        "rules" => Ok(Tab::Rules),
-        "library" | "libraries" | "symbol-editor" | "footprint-editor" => Ok(Tab::Library),
-        "plots" => Ok(Tab::PlotFiles),
-        "3d" => Ok(Tab::Board3d),
-        "settings" => Ok(Tab::Settings),
-        other => Err(format!("unknown tab {other}")),
-    }
+/// The main tab a step names, and the Analyze entry to open on it when the name is one.
+fn parse_tab(name: &str) -> Result<(Tab, Option<Entry>), String> {
+    let tab = match name {
+        "files" => Tab::Files,
+        "schematic" => Tab::Schematic,
+        "pcb" | "layout" => Tab::Pcb,
+        "analyze" => Tab::Analyze,
+        "rules" => return Ok((Tab::Analyze, Some(Entry::RuleSets))),
+        "library" | "libraries" | "symbol-editor" | "footprint-editor" => Tab::Library,
+        "plots" => Tab::PlotFiles,
+        "3d" => Tab::Board3d,
+        "settings" => Tab::Settings,
+        other => return Err(format!("unknown tab {other}")),
+    };
+    Ok((tab, None))
 }
 
 /// Fails when two settled images are not byte-identical.
