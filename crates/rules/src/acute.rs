@@ -124,13 +124,7 @@ fn in_or_on_pad(point: Point, outline: &[Point]) -> bool {
     inside(point, outline) || on_outline_boundary(point, outline, PAD_EDGE_TOUCH_MM)
 }
 
-fn segment_cross_t(
-    a: Point,
-    b: Point,
-    c: Point,
-    d: Point,
-    pad_end_on_edge: bool,
-) -> Option<f64> {
+fn segment_cross_t(a: Point, b: Point, c: Point, d: Point, pad_end_on_edge: bool) -> Option<f64> {
     let rx = b.x - a.x;
     let ry = b.y - a.y;
     let sx = d.x - c.x;
@@ -174,8 +168,7 @@ fn entry_on_rect_pad(
     for i in 0..outline.len().saturating_sub(1) {
         let c = outline[i];
         let d = outline[i + 1];
-        let Some(t) = segment_cross_t(from_outside, pad_end, c, d, pad_end_on_edge)
-        else {
+        let Some(t) = segment_cross_t(from_outside, pad_end, c, d, pad_end_on_edge) else {
             continue;
         };
         if t <= NODE_MERGE_MM {
