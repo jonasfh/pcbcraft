@@ -1231,7 +1231,7 @@ fn a_newcomer_lets_the_app_place_a_decoupling_capacitor_next_to_its_pin() -> Res
     Ok(())
 }
 
-fn shorten_routes_session() -> Result<(pcbcraft_engine::Session, u64), String> {
+fn shorten_routes_session() -> Result<(pcbcraft_engine::Session, u64, u64), String> {
     let mut s = pcbcraft_engine::Session::default();
     s.project.auto_sync = false;
     s.execute("board.resize", json!({"width":60,"height":40}), None)
@@ -1323,12 +1323,12 @@ fn shorten_routes_session() -> Result<(pcbcraft_engine::Session, u64), String> {
         .find(|t| t.net == n_long)
         .map(|t| t.id)
         .ok_or_else(|| "expected a track on the long net".to_owned())?;
-    Ok((s, long_net_track))
+    Ok((s, long_net_track, n_long))
 }
 
 #[test]
 fn a_newcomer_shortens_selected_tracks() -> Result<(), String> {
-    let (session, track) = shorten_routes_session()?;
+    let (session, track, n_long) = shorten_routes_session()?;
     let before_len: f64 = session
         .project
         .board
@@ -1352,8 +1352,22 @@ fn a_newcomer_shortens_selected_tracks() -> Result<(), String> {
         app.message
     );
     assert!(
+        pcbcraft_rules::airwires(&app.project)
+            .iter()
+            .all(|w| w.net != n_long),
+        "the long net must stay connected after shorten: {}",
+        app.message
+    );
+    assert!(
         app.tool_call("undo", json!({})),
         "one undo is available: {}",
+        app.message
+    );
+    app.refresh();
+    let undone_len: f64 = app.project.board.tracks.iter().map(|t| t.length()).sum();
+    assert!(
+        (undone_len - before_len).abs() < 0.01,
+        "undo should restore the previous route length: {undone_len} vs {before_len}: {}",
         app.message
     );
     Ok(())

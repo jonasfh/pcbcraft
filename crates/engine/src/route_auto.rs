@@ -205,6 +205,83 @@ fn routed_track_length(p: &Project, routed: &[RoutedConnection]) -> f64 {
         .sum()
 }
 
+fn net_copper_cost(p: &Project, nets: &BTreeSet<Id>) -> f64 {
+    let tracks: BTreeSet<Id> = p
+        .board
+        .tracks
+        .iter()
+        .filter(|t| nets.contains(&t.net))
+        .map(|t| t.id)
+        .collect();
+    let vias: BTreeSet<Id> = p
+        .board
+        .vias
+        .iter()
+        .filter(|v| nets.contains(&v.net))
+        .map(|v| v.id)
+        .collect();
+    copper_cost(p, &tracks, &vias)
+}
+
+fn tracks_share_endpoint(a: &Track, b: &Track) -> bool {
+    const TOL: f64 = 1e-6;
+    [a.start, a.end]
+        .iter()
+        .any(|p| [b.start, b.end].iter().any(|q| p.distance(*q) <= TOL))
+}
+
+/// Expand the selection to every track on the same net that touches it, so
+/// partial selection does not leave stubs beside a new path.
+fn connected_tracks_to_rip_up(p: &Project, selected: &BTreeSet<Id>) -> BTreeSet<Id> {
+    let mut nets = BTreeSet::new();
+    for id in selected {
+        if let Some(t) = p.board.tracks.iter().find(|t| t.id == *id) {
+            nets.insert(t.net);
+        }
+    }
+    let mut rip = BTreeSet::new();
+    for net in nets {
+        let on_net: Vec<&Track> = p.board.tracks.iter().filter(|t| t.net == net).collect();
+        let mut component = BTreeSet::new();
+        for id in selected {
+            if on_net.iter().any(|t| t.id == *id) {
+                component.insert(*id);
+            }
+        }
+        loop {
+            let before = component.len();
+            for t in &on_net {
+                if component.contains(&t.id) {
+                    continue;
+                }
+                if on_net
+                    .iter()
+                    .any(|u| component.contains(&u.id) && tracks_share_endpoint(t, u))
+                {
+                    component.insert(t.id);
+                }
+            }
+            if component.len() == before {
+                break;
+            }
+        }
+        rip.extend(component);
+    }
+    rip
+}
+
+fn routing_layer_for_tracks(p: &Project, track_ids: &BTreeSet<Id>) -> Layer {
+    let layers: BTreeSet<Layer> = track_ids
+        .iter()
+        .filter_map(|id| p.board.tracks.iter().find(|t| t.id == *id).map(|t| t.layer))
+        .collect();
+    if layers.len() == 1 {
+        layers.into_iter().next().unwrap_or(Layer::Front)
+    } else {
+        p.copper_layers().into_iter().next().unwrap_or(Layer::Front)
+    }
+}
+
 fn remove_copper(
     p: &mut Project,
     tracks: &BTreeSet<Id>,
@@ -259,8 +336,22 @@ fn route_connection(
     }
 
     let (mut tracks, mut vias) = diff_new_ids(&before_tracks, &before_vias, p);
-    tracks.retain(|id| !protected_tracks.contains(id));
-    vias.retain(|id| !protected_vias.contains(id));
+    tracks.retain(|id| {
+        p.board
+            .tracks
+            .iter()
+            .find(|t| t.id == *id)
+            .is_some_and(|t| t.net == conn.net)
+            && !protected_tracks.contains(id)
+    });
+    vias.retain(|id| {
+        p.board
+            .vias
+            .iter()
+            .find(|v| v.id == *id)
+            .is_some_and(|v| v.net == conn.net)
+            && !protected_vias.contains(id)
+    });
 
     Ok(RoutedConnection {
         conn: conn.clone(),
@@ -351,6 +442,15 @@ fn improve_routed(
             ) {
                 Ok(updated) => routed[pos] = updated,
                 Err(_) => {
+                    failed = true;
+                    break;
+                }
+            }
+        }
+
+        if !failed {
+            for step in routed.iter() {
+                if connection_still_open(p, &step.conn) {
                     failed = true;
                     break;
                 }
@@ -726,8 +826,9 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
         )));
     }
 
+    let selected: BTreeSet<Id> = a.tracks.iter().copied().collect();
     let mut nets = BTreeSet::new();
-    for id in &a.tracks {
+    for id in &selected {
         let Some(track) = p.board.tracks.iter().find(|t| t.id == *id) else {
             return Err(Error::Invalid(format!(
                 "route.improve: unknown track id {id}"
@@ -736,17 +837,21 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
         nets.insert(track.net);
     }
 
-    let before = crate::route::errors(p);
-    let remove_tracks: BTreeSet<Id> = a.tracks.iter().copied().collect();
-
-    p.board.tracks.retain(|t| !remove_tracks.contains(&t.id));
-
+    let saved_board = p.board.clone();
+    let saved_next = *next;
+    let before_errors = crate::route::errors(p);
+    let before_cost = net_copper_cost(p, &nets);
+    let rip_tracks = connected_tracks_to_rip_up(p, &selected);
+    let layer = routing_layer_for_tracks(p, &rip_tracks);
     let mode = a.mode.unwrap_or(Mode::Octilinear);
-    let layer = p.copper_layers().into_iter().next().unwrap_or(Layer::Front);
-
     let net_list: Vec<Id> = nets.iter().copied().collect();
+
+    p.board.tracks.retain(|t| !rip_tracks.contains(&t.id));
+
     let connections = open_connections(p, "net", &net_list);
     if connections.is_empty() {
+        p.board = saved_board;
+        *next = saved_next;
         return Err(Error::Invalid(
             "route.improve: removing those tracks left no open connections to re-route".into(),
         ));
@@ -764,17 +869,52 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
         max_improvement_attempts: a.max_improvement_attempts,
     };
 
-    let out = auto_route_body(p, next, &auto, Some(layer), mode, "net", &connections)?;
+    let out = match auto_route_body(p, next, &auto, Some(layer), mode, "net", &connections) {
+        Err(e) => {
+            p.board = saved_board;
+            *next = saved_next;
+            return Err(e);
+        }
+        Ok(o) => o,
+    };
 
-    let after = crate::route::errors(p);
-    if let Some(code) = first_new_error(&before, &after) {
+    let mut restore = || {
+        p.board = saved_board;
+        *next = saved_next;
+    };
+
+    if !out.failed.is_empty() {
+        restore();
+        return Err(Error::Invalid(
+            "route.improve: re-route failed; nothing was changed".into(),
+        ));
+    }
+
+    if !open_connections(p, "net", &net_list).is_empty() {
+        restore();
+        return Err(Error::Invalid(
+            "route.improve: a net is still unrouted; nothing was changed".into(),
+        ));
+    }
+
+    let after_errors = crate::route::errors(p);
+    if let Some(code) = first_new_error(&before_errors, &after_errors) {
+        restore();
         return Err(Error::Invalid(format!(
             "route.improve would break the {code} check; nothing was changed",
         )));
     }
 
+    let after_cost = net_copper_cost(p, &nets);
+    if after_cost + 1e-6 >= before_cost {
+        restore();
+        return Err(Error::Invalid(
+            "route.improve: total route cost did not fall; nothing was changed".into(),
+        ));
+    }
+
     let mut result = run_outcome_json(&out);
-    result["removed_tracks"] = json!(remove_tracks.len());
+    result["removed_tracks"] = json!(rip_tracks.len());
     result["nets"] = json!(net_list);
     Ok(result)
 }
@@ -806,6 +946,7 @@ mod tests {
 
     use super::*;
     use crate::{Error, Session};
+    use pcbcraft_rules::airwires;
 
     #[test]
     fn route_auto_validates_parameters_and_returns_shell_result() -> Result<(), Error> {
@@ -1613,6 +1754,183 @@ mod tests {
         let after = serde_json::to_string(&s.project).map_err(|e| Error::Invalid(e.to_string()))?;
         assert_eq!(before, after, "project must not change on refusal");
 
+        Ok(())
+    }
+
+    #[test]
+    fn route_improve_restores_the_board_when_cost_does_not_fall() -> Result<(), Error> {
+        let (mut s, net) = two_resistors_on_one_net()?;
+        s.execute(
+            "route.auto",
+            json!({"scope":"net","nets":[net],"improve":false}),
+            None,
+        )?;
+        let track = s
+            .project
+            .board
+            .tracks
+            .iter()
+            .find(|t| t.net == net)
+            .map(|t| t.id)
+            .ok_or_else(|| Error::Invalid("expected a track".into()))?;
+        let before = board_tracks_json(&s)?;
+        let r = s.execute("route.improve", json!({"tracks":[track]}), None);
+        assert!(
+            r.is_err(),
+            "ripping and re-laying a minimal route should refuse when length does not fall"
+        );
+        assert_eq!(
+            board_tracks_json(&s)?,
+            before,
+            "the board must match the snapshot"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn route_improve_rips_every_touching_segment_not_just_the_selection() -> Result<(), Error> {
+        let mut s = detour_auto_route_fixture()?;
+        let n_long = s
+            .project
+            .nets
+            .iter()
+            .find(|n| n.name == "N_LONG")
+            .map(|n| n.id)
+            .ok_or_else(|| Error::Invalid("N_LONG".into()))?;
+        s.execute(
+            "route.auto",
+            json!({"scope":"board","improve":false,"mode":"octilinear","seed":1}),
+            None,
+        )?;
+        let on_net: Vec<Id> = s
+            .project
+            .board
+            .tracks
+            .iter()
+            .filter(|t| t.net == n_long)
+            .map(|t| t.id)
+            .collect();
+        assert!(
+            on_net.len() >= 2,
+            "the detour leaves multiple segments on the long net: {}",
+            on_net.len()
+        );
+        let pick = on_net[0];
+        s.execute("route.improve", json!({"tracks":[pick],"seed":1}), None)?;
+        assert!(
+            airwires(&s.project).iter().all(|w| w.net != n_long),
+            "the long net must stay fully routed after improve"
+        );
+        Ok(())
+    }
+
+    /// Net B owns a fixed multi-segment path; shove may move it when net A routes.
+    /// The improvement pass must not rip that foreign copper out of another net.
+    #[test]
+    fn route_auto_improve_in_shove_mode_keeps_a_blocking_net_connected() -> Result<(), Error> {
+        let mut s = Session::default();
+        s.execute("board.resize", json!({"width":40,"height":30}), None)?;
+        let mut net_id = |name: &str| -> Result<u64, Error> {
+            let r = s.execute("net.create", json!({"name":name}), None)?;
+            r["result"]["id"]
+                .as_u64()
+                .ok_or_else(|| Error::Invalid("net id".into()))
+        };
+        let n_a = net_id("NA")?;
+        let n_b = net_id("NB")?;
+        let connect_pin =
+            |s: &mut Session, reference: &str, net: u64, pin: &str| -> Result<(), Error> {
+                let r = s.execute(
+                    "component.add",
+                    json!({"kind":"resistor","reference":reference,"position":{"x":10,"y":10}}),
+                    None,
+                )?;
+                let id = r["result"]["id"]
+                    .as_u64()
+                    .ok_or_else(|| Error::Invalid("part".into()))?;
+                s.execute(
+                    "net.connect",
+                    json!({"net":net,"pins":[{"component":id,"pin":pin}]}),
+                    None,
+                )?;
+                Ok(())
+            };
+        connect_pin(&mut s, "RA1", n_a, "1")?;
+        connect_pin(&mut s, "RA2", n_a, "1")?;
+        connect_pin(&mut s, "RB1", n_b, "1")?;
+        connect_pin(&mut s, "RB2", n_b, "1")?;
+        s.execute("board.sync", json!({}), None)?;
+        let place_pad = |s: &mut Session, reference: &str, pin: &str, x: f64, y: f64| {
+            let component = s
+                .project
+                .components
+                .iter()
+                .find(|c| c.reference == reference)
+                .map(|c| c.id);
+            if let Some(component) = component {
+                for f in s.project.board.footprints.iter_mut() {
+                    if f.component == component {
+                        f.position = Point::new(0.0, 0.0);
+                        for p in &mut f.pads {
+                            if p.number == pin {
+                                p.offset = Point::new(x, -y);
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        place_pad(&mut s, "RA1", "1", 5.0, 15.0);
+        place_pad(&mut s, "RA2", "1", 35.0, 15.0);
+        place_pad(&mut s, "RB1", "1", 12.0, 17.2);
+        place_pad(&mut s, "RB2", "1", 28.0, 17.2);
+        s.execute(
+            "track.add",
+            json!({"net":n_b,"start":{"x":12,"y":17.2},"end":{"x":14.1,"y":15.1},"width":0.25}),
+            None,
+        )?;
+        s.execute(
+            "track.add",
+            json!({"net":n_b,"start":{"x":14.1,"y":15.1},"end":{"x":25.9,"y":15.1},"width":0.25}),
+            None,
+        )?;
+        s.execute(
+            "track.add",
+            json!({"net":n_b,"start":{"x":25.9,"y":15.1},"end":{"x":28,"y":17.2},"width":0.25}),
+            None,
+        )?;
+        let b_tracks_before = s
+            .project
+            .board
+            .tracks
+            .iter()
+            .filter(|t| t.net == n_b)
+            .count();
+        s.execute(
+            "route.auto",
+            json!({
+                "scope":"board",
+                "mode":"octilinear_shove",
+                "seed":3,
+                "max_improvement_attempts":32
+            }),
+            None,
+        )?;
+        assert!(
+            airwires(&s.project).iter().all(|w| w.net != n_b),
+            "net B must stay routed after auto with shove and improve"
+        );
+        let b_tracks_after = s
+            .project
+            .board
+            .tracks
+            .iter()
+            .filter(|t| t.net == n_b)
+            .count();
+        assert!(
+            b_tracks_after >= b_tracks_before.saturating_sub(1),
+            "improve must not delete net B's path wholesale: {b_tracks_before} vs {b_tracks_after}"
+        );
         Ok(())
     }
 
