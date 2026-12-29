@@ -2283,6 +2283,7 @@ pub(crate) fn show(ui: &mut Ui, env: &Env, view: &mut TreeView) -> Vec<Action> {
         }
     }
     let tree_had_focus = view.has_focus;
+    let presses = take_row_presses(ui, view, &all);
     let mut has_focus = false;
     let spacing = ui.spacing().item_spacing.y;
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -2311,7 +2312,7 @@ pub(crate) fn show(ui: &mut Ui, env: &Env, view: &mut TreeView) -> Vec<Action> {
     }
     view.editing_drawn = false;
     keep_cursor(view, &all, tree_had_focus);
-    keyboard(ui, env, view, &all, &mut actions);
+    keyboard(ui, env, view, &all, presses, &mut actions);
     if ui.input(|i| i.time) - view.typeahead_at > TYPEAHEAD_SECONDS {
         view.typeahead.clear();
     }
@@ -4087,7 +4088,54 @@ fn take_typeahead(ui: &mut Ui) -> String {
     })
 }
 
-fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &mut Vec<Action>) {
+/// Enter and Space pressed on a focused row.
+#[derive(Clone, Copy, Default)]
+struct RowPresses {
+    enter: bool,
+    space: bool,
+}
+
+/// Take Enter and Space from the focused row before the rows are painted.
+///
+/// # Rules
+/// - egui reports a click on the focused widget for both keys. A key left in the
+///   input would pick the row once while painting and again in [`keyboard`].
+/// - The cursor follows the row that holds focus, so the key acts on that row.
+fn take_row_presses(ui: &mut Ui, view: &mut TreeView, all: &[Row]) -> RowPresses {
+    if view.rename.is_some()
+        || ui.input(|i| {
+            i.modifiers.any() && i.modifiers != Modifiers::SHIFT && i.modifiers != Modifiers::NONE
+        })
+    {
+        return RowPresses::default();
+    }
+    let Some(focused) = ui.memory(|m| m.focused()) else {
+        return RowPresses::default();
+    };
+    let Some(row) = all
+        .iter()
+        .find(|r| egui::Id::new(("layers-tree-row", &r.key)) == focused)
+    else {
+        return RowPresses::default();
+    };
+    let presses = ui.input_mut(|i| RowPresses {
+        enter: i.consume_key(Modifiers::NONE, egui::Key::Enter),
+        space: i.consume_key(Modifiers::NONE, egui::Key::Space),
+    });
+    if presses.enter || presses.space {
+        view.cursor = Some(row.key.clone());
+    }
+    presses
+}
+
+fn keyboard(
+    ui: &mut Ui,
+    env: &Env,
+    view: &mut TreeView,
+    all: &[Row],
+    presses: RowPresses,
+    actions: &mut Vec<Action>,
+) {
     if !view.has_focus || all.is_empty() || view.rename.is_some() {
         return;
     }
@@ -4143,9 +4191,9 @@ fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &
         if let Some(rename) = rename_for(env, row) {
             view.rename = Some(rename);
         }
-    } else if press(ui, egui::Key::Enter) {
+    } else if presses.enter {
         activate(view, row, actions);
-    } else if !typing && press(ui, egui::Key::Space) {
+    } else if !typing && presses.space {
         if let Some(ctl) = layer_of(all, current)
             && ctl.visibility != Visibility::None
         {
@@ -4211,12 +4259,21 @@ fn layer_of(all: &[Row], index: usize) -> Option<LayerControls> {
     if let Some(own) = &all[index].controls {
         return Some(own.clone());
     }
-    all[..=index]
-        .iter()
-        .rev()
-        .take_while(|r| r.kind != RowKind::Section)
-        .find(|r| r.kind == RowKind::Layer && r.controls.is_some())
-        .and_then(|r| r.controls.clone())
+    // Only a parent lends its controls. A layer listed earlier beside this row does not.
+    let mut depth = all[index].depth;
+    for r in all[..index].iter().rev() {
+        if r.depth >= depth {
+            continue;
+        }
+        depth = r.depth;
+        if r.kind == RowKind::Section {
+            break;
+        }
+        if r.kind == RowKind::Layer && r.controls.is_some() {
+            return r.controls.clone();
+        }
+    }
+    None
 }
 
 /// Collect net names for Apply protocol template: context-menu row nets, the canvas net subject, and canvas selection nets.

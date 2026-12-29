@@ -243,6 +243,59 @@ fn a_newcomer_toggles_a_layer_with_the_keyboard() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_presses_enter_on_a_row_and_it_acts_once() {
+    let (ctx, mut app) = pcb_app();
+    focus_tree_row(&ctx, &mut app, "side:top");
+    key(&ctx, &mut app, egui::Key::Enter);
+    assert_eq!(
+        app.layer_lit.as_deref(),
+        Some("side:top"),
+        "Enter lights the layer: {}",
+        app.message
+    );
+    key(&ctx, &mut app, egui::Key::Enter);
+    assert_eq!(
+        app.layer_lit, None,
+        "Enter again puts the lights back: {}",
+        app.message
+    );
+    app.tree.expanded.remove("nets");
+    focus_tree_row(&ctx, &mut app, "nets");
+    key(&ctx, &mut app, egui::Key::Enter);
+    assert!(
+        app.tree.expanded.contains("nets"),
+        "Enter opens a closed group: {}",
+        app.message
+    );
+    key(&ctx, &mut app, egui::Key::Enter);
+    assert!(
+        !app.tree.expanded.contains("nets"),
+        "Enter closes it again: {}",
+        app.message
+    );
+}
+
+#[test]
+fn a_newcomer_presses_space_and_nothing_is_picked_or_opened() {
+    let (ctx, mut app) = pcb_app();
+    for row in ["side:top", "nets"] {
+        focus_tree_row(&ctx, &mut app, row);
+        let before = (
+            app.tree.selected_key.clone(),
+            app.tree.expanded.clone(),
+            app.layer_lit.clone(),
+        );
+        key(&ctx, &mut app, egui::Key::Space);
+        let after = (
+            app.tree.selected_key.clone(),
+            app.tree.expanded.clone(),
+            app.layer_lit.clone(),
+        );
+        assert_eq!(after, before, "Space on {row}: {}", app.message);
+    }
+}
+
+#[test]
 fn layer_shortcuts_ignore_the_matching_text_event() -> Result<(), String> {
     let (ctx, mut app) = pcb_app();
     focus_tree_row(&ctx, &mut app, "side:top");
