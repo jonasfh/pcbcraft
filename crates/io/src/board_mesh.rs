@@ -2396,7 +2396,7 @@ mod tests {
         let mesh = board_mesh(&p, copper_only())?;
         let copper = part(&mesh, PartKind::CopperTop)?;
         assert!(
-            !covered(copper, Point::new(10.7, 10.0)),
+            !covered(copper, Point::new(10.7, 10.13)),
             "copper must clear inside the neighbour's drill but outside the host via's drill"
         );
         assert!(mesh.warnings.is_empty(), "{:?}", mesh.warnings);
