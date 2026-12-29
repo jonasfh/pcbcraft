@@ -1752,6 +1752,8 @@ pub struct App {
     browser_recovery_banner: bool,
     /// Remove `recovery` from page storage on the next `save` call.
     browser_recovery_forget: bool,
+    /// After Discard, do not write recovery again until the session revision changes.
+    browser_recovery_skip_store_at_revision: Option<u64>,
     /// Stored position for the sheet text tool while waiting for text input.
     sheet_text_position: Option<Point>,
     /// The text the user is typing for the sheet text tool.
@@ -2694,6 +2696,7 @@ impl App {
             cloud_open_url: None,
             browser_recovery_banner: false,
             browser_recovery_forget: false,
+            browser_recovery_skip_store_at_revision: None,
             sheet_text_position: None,
             sheet_text_input: String::new(),
         };
@@ -3121,6 +3124,9 @@ impl App {
             let opened = self.path.clone();
             self.files_note_opened(&opened);
             self.saved_revision = Some(self.revision);
+        }
+        if success && (name == "open" || name == "sample_design") {
+            self.browser_recovery_skip_store_at_revision = None;
         }
         if success && (name == "open" || name == "new_design" || name == "sample_design") {
             self.cloud_document_replaced();
@@ -9262,11 +9268,32 @@ impl eframe::App for App {
             self.browser_recovery_forget = false;
         }
         if self.browser {
-            let outcome = self
-                .session
-                .lock()
-                .ok()
-                .map(|session| browser_recovery::store_recovery(storage, &session.project));
+            let skip_rev = self.browser_recovery_skip_store_at_revision;
+            let (outcome, clear_skip) = {
+                let Ok(session) = self.session.lock() else {
+                    return;
+                };
+                let mut store = true;
+                let clear_skip = if let Some(skip_rev) = skip_rev {
+                    if session.revision == skip_rev {
+                        store = false;
+                        false
+                    } else {
+                        true
+                    }
+                } else {
+                    false
+                };
+                let outcome = if store {
+                    Some(browser_recovery::store_recovery(storage, &session.project))
+                } else {
+                    None
+                };
+                (outcome, clear_skip)
+            };
+            if clear_skip {
+                self.browser_recovery_skip_store_at_revision = None;
+            }
             if let Some(outcome) = outcome {
                 browser_recovery::note_recovery_store_outcome(self, outcome);
             }
