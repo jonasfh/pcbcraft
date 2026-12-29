@@ -139,6 +139,7 @@ impl App {
     ///
     /// # Rules
     /// - Runs on the first layout pass only: a frame that is laid out again still writes one file.
+    /// - Leaves the selection as it was, also when a file cannot be written.
     pub(crate) fn tick_sheet_output_run(&mut self, ctx: &egui::Context) {
         if ctx.current_pass_index() > 0 {
             return;
@@ -166,10 +167,13 @@ impl App {
         let directory = run.directory.clone();
         let total = run.total;
         let revision = self.revision;
+        // The command reports the record id, which `run` takes for a picked object.
+        let kept = (self.selected, self.selected_unit);
         self.run(
             "artifact.export",
             serde_json::json!({"id": id, "directory": &directory}),
         );
+        (self.selected, self.selected_unit) = kept;
         if self.revision == revision {
             self.sheet.output_run = None;
             return;
