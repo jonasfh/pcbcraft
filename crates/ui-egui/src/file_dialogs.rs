@@ -595,7 +595,9 @@ impl App {
                     p.detail_width = detail_width;
                 });
                 let mut divider = None;
-                let columns = |ui: &mut egui::Ui| {
+                // Stacked with a pick: options and the action sit above the long format list.
+                let detail_first = narrow && (!d.format.is_empty() || !d.package_pick.is_empty());
+                let format_column = |ui: &mut egui::Ui| {
                     ui.vertical(|ui| {
                         ui.set_width(list_width);
                         column_scroll(
@@ -607,13 +609,8 @@ impl App {
                             },
                         );
                     });
-                    if narrow {
-                        ui.separator();
-                    } else {
-                        ui.add_space(12.0);
-                        divider = Some(ui.cursor().left());
-                        ui.add_space(13.0);
-                    }
+                };
+                let detail_column = |ui: &mut egui::Ui| {
                     ui.vertical(|ui| {
                         ui.set_width(detail_width);
                         column_scroll(
@@ -735,11 +732,29 @@ impl App {
                                     }
                                 }
                                 Some(f) => detail(
-                                    ui, &mut d, f, &project, &make_dir, muted, browser, &mut go,
+                                    ui, &mut d, f, &project, &make_dir, muted, browser, narrow,
+                                    &mut go,
                                 ),
                             },
                         );
                     });
+                };
+                let columns = |ui: &mut egui::Ui| {
+                    if detail_first {
+                        detail_column(ui);
+                        ui.separator();
+                        format_column(ui);
+                    } else {
+                        format_column(ui);
+                        if narrow {
+                            ui.separator();
+                        } else {
+                            ui.add_space(12.0);
+                            divider = Some(ui.cursor().left());
+                            ui.add_space(13.0);
+                        }
+                        detail_column(ui);
+                    }
                 };
                 let row = if narrow {
                     egui::ScrollArea::vertical()
@@ -1349,6 +1364,7 @@ fn detail(
     make_dir: &str,
     muted: egui::Color32,
     browser: bool,
+    narrow: bool,
     go: &mut bool,
 ) {
     ui.label(crate::fonts::title(f.label));
@@ -1383,7 +1399,8 @@ fn detail(
         match bom_export::table(project, &o) {
             Ok(table) => {
                 bom_needs_ui(ui, &table, &o);
-                preview_grid_limited(ui, &table);
+                let rows = if narrow { 3 } else { PREVIEW_ROWS };
+                preview_grid_limited(ui, &table, rows);
             }
             Err(e) => {
                 ui.colored_label(ui.visuals().error_fg_color, e);
@@ -1516,11 +1533,11 @@ fn bom_needs_ui(ui: &mut egui::Ui, table: &bom_export::Table, o: &bom_export::Op
     }
 }
 
-fn preview_grid_limited(ui: &mut egui::Ui, table: &bom_export::Table) {
+fn preview_grid_limited(ui: &mut egui::Ui, table: &bom_export::Table, row_cap: usize) {
     ui.label(egui::RichText::new("Preview").strong());
     let shown = bom_export::Table {
         headers: table.headers.clone(),
-        rows: table.rows.iter().take(PREVIEW_ROWS).cloned().collect(),
+        rows: table.rows.iter().take(row_cap).cloned().collect(),
         header: table.header,
         missing: vec![],
     };
