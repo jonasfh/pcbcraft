@@ -113,7 +113,7 @@ fn painted_track_samples(ctx: &egui::Context, app: &mut App) -> Vec<egui::Pos2> 
                     && path.points.iter().any(|p| board.contains(*p)) =>
             {
                 let a = path.points[0];
-                let b = *path.points.last().expect("path length checked");
+                let b = path.points[path.points.len() - 1];
                 out.push(egui::pos2((a.x + b.x) * 0.5, (a.y + b.y) * 0.5));
             }
             _ => {}
