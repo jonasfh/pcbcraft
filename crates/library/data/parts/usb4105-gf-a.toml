@@ -1,0 +1,191 @@
+schema = 1
+
+[datasheet]
+url = "https://gct.co/files/drawings/usb4105.pdf"
+revision = "USB4105-B4"
+retrieved = "2026-12-29"
+
+[part]
+id = "usb4105-gf-a"
+manufacturer = "GCT"
+mpn = "USB4105-GF-A"
+description = "USB Type-C receptacle, USB 2.0, surface mount"
+keywords = "USB Type-C receptacle connector"
+dock_category = "connector"
+
+[[package]]
+id = "smt_top"
+label = "SMT top mount"
+pin_count = 12
+body_length_mm = 8.94
+body_width_mm = 7.35
+pinout = "Pin signal table, sheet 3"
+drawing = "Recommended PCB layout, sheet 3"
+
+[package.land]
+style = "cited"
+basis = "maker"
+
+[[package.land.pad]]
+number = "1"
+pad_type = "smd"
+x_mm = -3.5
+y_mm = 0.0
+width_mm = 0.6
+height_mm = 1.6
+
+[[package.land.pad]]
+number = "2"
+pad_type = "smd"
+x_mm = -2.5
+y_mm = 0.0
+width_mm = 0.6
+height_mm = 1.6
+
+[[package.land.pad]]
+number = "3"
+pad_type = "smd"
+x_mm = -1.5
+y_mm = 0.0
+width_mm = 0.6
+height_mm = 1.6
+
+[[package.land.pad]]
+number = "4"
+pad_type = "smd"
+x_mm = -0.5
+y_mm = 0.0
+width_mm = 0.6
+height_mm = 1.6
+
+[[package.land.pad]]
+number = "5"
+pad_type = "smd"
+x_mm = 0.5
+y_mm = 0.0
+width_mm = 0.6
+height_mm = 1.6
+
+[[package.land.pad]]
+number = "6"
+pad_type = "smd"
+x_mm = 1.5
+y_mm = 0.0
+width_mm = 0.6
+height_mm = 1.6
+
+[[package.land.pad]]
+number = "7"
+pad_type = "smd"
+x_mm = 2.5
+y_mm = 0.0
+width_mm = 0.6
+height_mm = 1.6
+
+[[package.land.pad]]
+number = "8"
+pad_type = "smd"
+x_mm = 3.5
+y_mm = 0.0
+width_mm = 0.6
+height_mm = 1.6
+
+[[package.land.pad]]
+number = "9"
+pad_type = "tht"
+shape = "oval"
+x_mm = -5.0
+y_mm = -1.6
+width_mm = 1.0
+height_mm = 2.0
+drill_mm = 0.6
+
+[[package.land.pad]]
+number = "10"
+pad_type = "tht"
+shape = "oval"
+x_mm = 5.0
+y_mm = -1.6
+width_mm = 1.0
+height_mm = 2.0
+drill_mm = 0.6
+
+[[package.land.pad]]
+number = "11"
+pad_type = "tht"
+shape = "oval"
+x_mm = -5.0
+y_mm = -5.6
+width_mm = 1.0
+height_mm = 1.6
+drill_mm = 0.6
+
+[[package.land.pad]]
+number = "12"
+pad_type = "tht"
+shape = "oval"
+x_mm = 5.0
+y_mm = -5.6
+width_mm = 1.0
+height_mm = 1.6
+drill_mm = 0.6
+
+[[package.pin]]
+number = "1"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "2"
+name = "VBUS"
+kind = "power_in"
+
+[[package.pin]]
+number = "3"
+name = "CC1"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "4"
+name = "D+"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "5"
+name = "D-"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "6"
+name = "CC2"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "7"
+name = "VBUS"
+kind = "power_in"
+
+[[package.pin]]
+number = "8"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "9"
+name = "SHIELD"
+kind = "mechanical"
+
+[[package.pin]]
+number = "10"
+name = "SHIELD"
+kind = "mechanical"
+
+[[package.pin]]
+number = "11"
+name = "SHIELD"
+kind = "mechanical"
+
+[[package.pin]]
+number = "12"
+name = "SHIELD"
+kind = "mechanical"

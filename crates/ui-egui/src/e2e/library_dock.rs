@@ -581,6 +581,38 @@ fn footprints_named(app: &App, name: &str) -> usize {
 }
 
 #[test]
+fn a_newcomer_places_a_usb_type_c_connector_from_the_builtin_catalog() -> Result<(), String> {
+    let (ctx, mut app) = builtin_part_open(Tab::Library, "USB4105", "button:USB4105-GF-A, GCT")?;
+    assert!(
+        paints_text(&ctx, &mut app, "Package")?,
+        "the connector opens its package choices"
+    );
+    let before = app.project.components.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(
+        app.project.components.len(),
+        before + 1,
+        "one connector is placed: {}",
+        app.message
+    );
+    let placed = app.project.components.last().ok_or("a part was placed")?;
+    assert_eq!(
+        placed.value, "USB4105-GF-A",
+        "the part carries the maker part number"
+    );
+    assert!(
+        app.project
+            .library
+            .footprints
+            .iter()
+            .any(|f| f.name.contains("USB4105")),
+        "its footprint joined the project library"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_places_a_dual_op_amp_from_the_builtin_catalog() -> Result<(), String> {
     let (ctx, mut app) = builtin_part_open(Tab::Library, "LM358", "button:LM#, Texas Instruments")?;
     assert!(

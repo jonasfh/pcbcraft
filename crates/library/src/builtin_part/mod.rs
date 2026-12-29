@@ -14,8 +14,8 @@ mod parse;
 pub use builtins::{builtin_ids, load_builtin};
 pub use generate::{GeneratedBuiltinPart, generate_builtin_part};
 pub use parse::{
-    LandBasis, LandPattern, LandStyle, PackagePin, PackageVariant, PartFile, parse_part_file,
-    validate_part_file,
+    CitedPad, LandBasis, LandPattern, LandStyle, PackagePin, PackageVariant, PartFile,
+    parse_part_file, validate_part_file,
 };
 
 use crate::listing::{Category, Lifecycle, ListingSource, PartListing};
@@ -75,6 +75,8 @@ fn part_listing(row: BuiltinPartListing) -> PartListing {
     let (category, source_category) = match row.dock_category.as_str() {
         "ic_regulator" => (Category::IcRegulator, "regulator"),
         "ic_analog" => (Category::IcAnalog, "analog"),
+        "ic_logic" => (Category::IcLogic, "logic"),
+        "connector" => (Category::Connector, "connector"),
         _ => (Category::IcMcu, "microcontroller"),
     };
     PartListing {
