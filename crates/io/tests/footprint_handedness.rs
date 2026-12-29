@@ -227,8 +227,8 @@ fn assert_pins_count_counter_clockwise(s: &Session) -> T {
     let one = at[0];
     assert!(
         one.x < f.position.x && one.y > f.position.y,
-        "pin 1 is top left of the part: {one:?} at {}",
-        f.position
+        "pin 1 is top left of the part: {one:?} at {pos:?}",
+        pos = f.position
     );
     let area: f64 = at
         .iter()
