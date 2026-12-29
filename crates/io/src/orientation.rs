@@ -7,7 +7,7 @@
 //!
 //! # Rules
 //! - An imported board is mirrored as a whole about its height, so every part,
-//!   track and zone keeps its place relative to the others.
+//!   track, zone and user placed enclosure keeps its place relative to the others.
 //! - In any other design board geometry stays, and each footprint takes the
 //!   rotation that keeps its copper. A part with no such rotation is listed in
 //!   `reroute_parts`.
@@ -15,7 +15,7 @@
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`place_local`)
 //! - crates/io/src/migrate.rs (calls this once)
-use pcbcraft_doc::{ArtShape, CutoutShape, Footprint, Id, Project};
+use pcbcraft_doc::{ArtShape, BoardEnclosure, CutoutShape, Footprint, Id, Project};
 use pcbcraft_geom::Point;
 
 const TOLERANCE: f64 = 1e-6;
@@ -182,5 +182,19 @@ fn mirror_board(project: &mut Project) {
             ArtShape::Poly { points } => points.iter_mut().for_each(flip),
             ArtShape::Text { at, .. } => flip(at),
         }
+    }
+    if let Some(enc) = project.board.enclosure.as_mut() {
+        mirror_enclosure(enc, height);
+    }
+}
+
+/// User-placed enclosure offset and rotation follow the same y mirror as board geometry.
+fn mirror_enclosure(enc: &mut BoardEnclosure, height: f64) {
+    if enc.auto_aligned {
+        return;
+    }
+    enc.offset[1] = height - enc.offset[1];
+    for angle in &mut enc.rotate {
+        *angle = normal(-*angle);
     }
 }

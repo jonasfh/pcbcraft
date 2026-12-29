@@ -3,12 +3,15 @@
 //!
 //! # Dependencies
 //! - `crates/io/src/orientation.rs`
-use pcbcraft_doc::{Footprint, LibraryFootprint, Project};
+use pcbcraft_doc::{
+    BoardEnclosure, ENCLOSURE_ATTACHMENT_NAME, Footprint, LibraryFootprint, Project,
+};
 use pcbcraft_engine::Session;
 use pcbcraft_geom::Point;
 use pcbcraft_io::{
-    OpenKind, archive_zip, load_text_for_open, open_document, read_board_interchange, read_project,
-    save_bytes,
+    OpenKind, SolidcraftAppearances, SolidcraftComponent, SolidcraftDesign, SolidcraftOccurrence,
+    archive_zip, attach_enclosure_file, load_text_for_open, open_document, read_board_interchange,
+    read_project, save_bytes, write_solidcraft_json,
 };
 use pcbcraft_library::read_footprint;
 use serde_json::json;
@@ -149,5 +152,124 @@ fn an_imported_board_saved_in_format_2_opens_as_its_file_draws_it() -> T {
     }
     let one = new_pads(&opened)?.first().copied().ok_or("no pad")?;
     assert!(near(one, Point::new(9.0, 18.0)), "{one:?}");
+    Ok(())
+}
+
+fn flip_board_y_to_format_2(p: &mut Project) {
+    let height = p.board.height;
+    let flip = |pt: &mut Point| pt.y = height - pt.y;
+    p.board
+        .footprints
+        .iter_mut()
+        .for_each(|f| flip(&mut f.position));
+    for t in &mut p.board.tracks {
+        flip(&mut t.start);
+        flip(&mut t.end);
+    }
+}
+
+fn tiny_enclosure_bytes() -> Result<Vec<u8>, String> {
+    let design = SolidcraftDesign {
+        format: "solidcraft/22".into(),
+        name: "box".into(),
+        units: "mm".into(),
+        metadata: Default::default(),
+        params: vec![],
+        features: vec![serde_json::json!({
+            "id": 1,
+            "name": "Body1",
+            "type": "mesh_import",
+            "file": "test",
+            "meshes": [{
+                "name": "Body1",
+                "positions": [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                "triangles": [0, 1, 2]
+            }]
+        })],
+        next_id: 1,
+        components: vec![SolidcraftComponent {
+            id: 0,
+            name: "Root".into(),
+            parent: 0,
+            extra: Default::default(),
+        }],
+        occurrences: vec![SolidcraftOccurrence {
+            id: 1,
+            component: 0,
+            parent: 0,
+            name: "Root".into(),
+            transform: None,
+            grounded: false,
+            extra: Default::default(),
+        }],
+        user_materials: vec![],
+        materials: Default::default(),
+        appearances: SolidcraftAppearances {
+            bodies: Default::default(),
+            extra: Default::default(),
+        },
+        extra: Default::default(),
+    };
+    Ok(write_solidcraft_json(&design)?.into_bytes())
+}
+
+fn user_enclosure(offset: [f64; 3], rotate: [f64; 3]) -> BoardEnclosure {
+    BoardEnclosure {
+        file: ENCLOSURE_ATTACHMENT_NAME.into(),
+        source_path: String::new(),
+        auto_aligned: false,
+        offset,
+        scale: [1.0, 1.0, 1.0],
+        rotate,
+        visible: true,
+        opacity: 0.45,
+        transform: [
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ],
+        source_format: None,
+        bounds: None,
+        mesh_path: None,
+        linked_datums: Vec::new(),
+        notice: None,
+    }
+}
+
+fn norm_deg(degrees: f64) -> f64 {
+    degrees.rem_euclid(360.0)
+}
+
+#[test]
+fn an_imported_board_with_a_placed_enclosure_keeps_its_enclosure_transform() -> T {
+    let stored_offset = [4.0, 9.0, 2.0];
+    let stored_rotate = [12.0, 25.0, 40.0];
+    let bytes = tiny_enclosure_bytes()?;
+    let mut old = read_board_interchange(BOARD)?;
+    attach_enclosure_file(&mut old, &bytes)?;
+    old.board.enclosure = Some(user_enclosure(stored_offset, stored_rotate));
+    let height = old.board.height;
+    flip_board_y_to_format_2(&mut old);
+    let opened = read_project(&as_format_2(old)?)?;
+    let enc = opened
+        .board
+        .enclosure
+        .as_ref()
+        .ok_or("enclosure missing after upgrade")?;
+    let want_offset = [
+        stored_offset[0],
+        height - stored_offset[1],
+        stored_offset[2],
+    ];
+    let want_rotate = [
+        norm_deg(-stored_rotate[0]),
+        norm_deg(-stored_rotate[1]),
+        norm_deg(-stored_rotate[2]),
+    ];
+    assert_eq!(enc.offset, want_offset);
+    assert_eq!(enc.rotate, want_rotate);
+
+    let mut correct = read_board_interchange(BOARD)?;
+    attach_enclosure_file(&mut correct, &bytes)?;
+    correct.board.enclosure = Some(user_enclosure(want_offset, want_rotate));
+    assert_eq!(opened.board.enclosure, correct.board.enclosure);
     Ok(())
 }
