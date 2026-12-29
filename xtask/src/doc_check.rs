@@ -135,6 +135,35 @@ fn item_path(item: &str) -> String {
     token.split('#').next().unwrap_or("").to_string()
 }
 
+/// Every repo-root path named in one `# Implementations` item (comma-separated paths allowed).
+fn repo_paths_in_list_item(item: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut search = item;
+    while let Some(idx) = search.find("crates/") {
+        let slice = &search[idx..];
+        let path: String = slice
+            .chars()
+            .take_while(|c| {
+                matches!(
+                    c,
+                    'a'..='z' | 'A'..='Z' | '0'..='9' | '/' | '_' | '.' | '-'
+                )
+            })
+            .collect();
+        let path = path
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .trim_end_matches(',')
+            .to_string();
+        if path.contains('/') && !path.is_empty() {
+            out.push(path);
+        }
+        search = search.get(idx + 1..).unwrap_or("");
+    }
+    out
+}
+
 /// Check (a): `Contract:` paths and `# Dependencies` and `# Implementations` items exist.
 fn check_paths(file: &str, blocks: &[Block], exists: &dyn Fn(&str) -> bool) -> Vec<String> {
     let mut errors = Vec::new();
@@ -161,7 +190,14 @@ fn check_paths(file: &str, blocks: &[Block], exists: &dyn Fn(&str) -> bool) -> V
             if section.name == "Dependencies" || section.name == "Implementations" {
                 for (line, item) in section.items {
                     if item != "none yet" {
-                        test(line, &item_path(&item));
+                        let paths = if section.name == "Implementations" {
+                            repo_paths_in_list_item(&item)
+                        } else {
+                            vec![item_path(&item)]
+                        };
+                        for path in paths {
+                            test(line, &path);
+                        }
                     }
                 }
             }
@@ -284,7 +320,7 @@ fn check_traits(defs: &[TraitDef], impls: &[ImplSite], pending: &BTreeSet<String
             .items
             .iter()
             .filter(|(_, t)| t != "none yet")
-            .map(|(_, t)| item_path(t))
+            .flat_map(|(_, t)| repo_paths_in_list_item(t))
             .filter(|p| !is_test_path(p))
             .collect();
         let actual: BTreeSet<String> = impls
@@ -678,7 +714,7 @@ fn trait_listed_impl_paths(text: &str, file: &str, trait_name: &str) -> Vec<Stri
         .items
         .iter()
         .filter(|(_, t)| t.as_str() != "none yet")
-        .map(|(_, t)| item_path(t))
+        .flat_map(|(_, t)| repo_paths_in_list_item(t))
         .filter(|p| !p.is_empty() && !is_test_path(p))
         .collect()
 }
@@ -863,6 +899,29 @@ mod tests {
     const IMPL_OK: &str = "
         |/// Contract: crates/a/src/lib.rs
         |impl Source for Fixture {}";
+
+    #[test]
+    fn path_check_flags_every_path_on_a_grouped_implementations_line() {
+        let text = fx(
+            "|/// Head.\n|///\n|/// # Implementations\n|/// - crates/a/src/one.rs (`x`), crates/a/src/two.rs\n|pub fn f() {}",
+        );
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/a/src/one.rs"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(
+            bad.iter()
+                .all(|m| m.contains("crates/a/src/two.rs") && m.contains("does not exist"))
+        );
+        let ok = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/a/src/one.rs", "crates/a/src/two.rs"]),
+        );
+        assert!(ok.is_empty());
+    }
 
     #[test]
     fn path_check_flags_missing_contract_path() {
