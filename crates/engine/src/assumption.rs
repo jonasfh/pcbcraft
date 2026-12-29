@@ -1,7 +1,7 @@
 //! Assumption register commands.
 //!
 //! # Rules
-//! - `assumption.verify` and `assumption.remove` require [`SessionActor::AppPerson`].
+//! - `assumption.verify` and `assumption.remove` are refused for [`SessionActor::Agent`].
 //! - `assumption.add` sets author assistant when the actor is agent, otherwise person.
 //! - `assumption.list` is read-only and never changes the design.
 //!
@@ -91,7 +91,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "assumption.remove",
-            description: "Remove one assumption record; only the app person may call this",
+            description: "Remove one assumption record; refused for the agent actor",
             input_schema: json!({
                 "type":"object",
                 "properties":{
@@ -243,13 +243,13 @@ fn author_for(actor: SessionActor) -> AssumptionAuthor {
     }
 }
 
-fn require_app_person(actor: SessionActor) -> Result<(), Error> {
-    if actor == SessionActor::AppPerson {
-        Ok(())
-    } else {
+fn refuse_agent_actor(actor: SessionActor) -> Result<(), Error> {
+    if actor == SessionActor::Agent {
         Err(Error::Invalid(
-            "only the app person can verify or remove an assumption".into(),
+            "the assistant cannot verify or remove an assumption".into(),
         ))
+    } else {
+        Ok(())
     }
 }
 
@@ -324,7 +324,7 @@ fn add(p: &mut Project, params: &Value, actor: SessionActor) -> Result<Value, Er
 }
 
 fn verify(p: &mut Project, params: &Value, actor: SessionActor) -> Result<Value, Error> {
-    require_app_person(actor)?;
+    refuse_agent_actor(actor)?;
     let object = parse_object(
         params
             .get("object")
@@ -363,7 +363,7 @@ fn verify(p: &mut Project, params: &Value, actor: SessionActor) -> Result<Value,
 }
 
 fn remove(p: &mut Project, params: &Value, actor: SessionActor) -> Result<Value, Error> {
-    require_app_person(actor)?;
+    refuse_agent_actor(actor)?;
     let object = parse_object(
         params
             .get("object")

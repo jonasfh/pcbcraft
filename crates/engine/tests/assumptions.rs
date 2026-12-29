@@ -171,7 +171,7 @@ fn oversized_and_unknown_input_is_rejected() -> Result<(), String> {
 }
 
 #[test]
-fn only_the_app_person_can_verify() -> Result<(), String> {
+fn the_assistant_cannot_verify_or_remove() -> Result<(), String> {
     let mut session = Session::sample().map_err(|e| e.to_string())?;
     add_value_assumption(&mut session, "R1", "330 Ω", "note").map_err(|e| e.to_string())?;
     let id = component_id(&session, "R1").map_err(|e| e.to_string())?;
@@ -186,13 +186,8 @@ fn only_the_app_person_can_verify() -> Result<(), String> {
             )
             .is_err()
     );
-    assert!(
-        session
-            .execute("assumption.verify", params.clone(), None)
-            .is_err()
-    );
     session
-        .execute_as(SessionActor::AppPerson, "assumption.verify", params, None)
+        .execute("assumption.verify", params.clone(), None)
         .map_err(|e| e.to_string())?;
     assert!(
         session
@@ -204,6 +199,9 @@ fn only_the_app_person_can_verify() -> Result<(), String> {
             )
             .is_err()
     );
+    session
+        .execute("assumption.remove", object_field(id), None)
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
