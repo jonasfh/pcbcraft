@@ -96,7 +96,7 @@ pub fn courtyard_layer_is_back(layer: &str) -> Option<bool> {
 ///
 /// # Rules
 /// - Returns a vector of findings; empty vector means all checks pass
-/// - Checks run in a fixed order: pad, pin, courtyard, silk, fab, origin, drill, layers
+/// - Checks run in a fixed order: pad, pin, pin order, courtyard, silk, fab, origin, drill, layers
 ///
 /// # Dependencies
 /// - crates/library/src/lib.rs `FootprintDefinition`
@@ -111,6 +111,7 @@ pub fn check_footprint(def: &FootprintDefinition) -> Vec<FootprintFinding> {
     check_pad_number_sequence(def, &mut findings);
     check_pin1(def, &mut findings);
     check_pin1_quadrant(def, &mut findings);
+    check_pin_order(def, &mut findings);
     check_courtyard(def, &mut findings);
     check_courtyard_grid(def, &mut findings);
     check_silk_over_pad(def, &mut findings);
@@ -273,6 +274,87 @@ fn check_pin1_quadrant(def: &FootprintDefinition, findings: &mut Vec<FootprintFi
         FindingSeverity::Warning,
         "Pad 1 is not in the top-left quadrant of the footprint origin",
         "Move pad 1 toward the top-left corner or rotate the footprint to match zero orientation",
+    );
+}
+
+/// Warn when decimal pad numbers wind clockwise around the body centre.
+///
+/// # Rules
+/// - Footprint coordinates are y down; clockwise seen from above means
+///   `atan2(y, x)` about the pad centroid rises with pad number.
+/// - Uses the first pad per decimal number, drops unplated pads and pads
+///   near the centroid (typical exposed thermal pads).
+/// - Fires only when every step in number order turns clockwise and the
+///   steps add to one full turn, so zigzag headers, ball grids and short
+///   rows are skipped.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs `FootprintDefinition`, `FootprintPad`
+///
+/// # Do not
+/// - Treat a non monotonic sequence as clockwise; partial turns stay silent.
+fn check_pin_order(def: &FootprintDefinition, findings: &mut Vec<FootprintFinding>) {
+    const TURN_SLACK: f64 = 0.35;
+    let mut numbered: Vec<(u32, Point)> = Vec::new();
+    let mut seen = BTreeSet::new();
+    for pad in &def.pads {
+        if pad.pad_type == "unplated" {
+            continue;
+        }
+        let Ok(value) = pad.number.parse::<u32>() else {
+            continue;
+        };
+        if value == 0 || !seen.insert(value) {
+            continue;
+        }
+        numbered.push((value, pad.position));
+    }
+    numbered.sort_by_key(|(n, _)| *n);
+    if numbered.len() < 3 {
+        return;
+    }
+    let count = numbered.len() as f64;
+    let centroid = Point::new(
+        numbered.iter().map(|(_, p)| p.x).sum::<f64>() / count,
+        numbered.iter().map(|(_, p)| p.y).sum::<f64>() / count,
+    );
+    let max_r = numbered
+        .iter()
+        .map(|(_, p)| p.distance(centroid))
+        .fold(0.0_f64, f64::max);
+    if max_r <= 1e-6 {
+        return;
+    }
+    let near = max_r * 0.2;
+    numbered.retain(|(_, p)| p.distance(centroid) > near);
+    if numbered.len() < 3 {
+        return;
+    }
+    let angles: Vec<f64> = numbered
+        .iter()
+        .map(|(_, p)| (p.y - centroid.y).atan2(p.x - centroid.x))
+        .collect();
+    let tau = std::f64::consts::TAU;
+    let mut total = 0.0;
+    for i in 0..angles.len() {
+        let mut step = angles[(i + 1) % angles.len()] - angles[i];
+        if step <= 0.0 {
+            step += tau;
+        }
+        if step <= 1e-9 {
+            return;
+        }
+        total += step;
+    }
+    if (total - tau).abs() > TURN_SLACK {
+        return;
+    }
+    push(
+        findings,
+        "lib_pin_order_clockwise",
+        FindingSeverity::Warning,
+        "Pins run clockwise seen from above; the drawing may show the bottom of the package",
+        "Renumber pads counterclockwise from pin 1 seen from the top, or mirror the footprint if the drawing is from below",
     );
 }
 
