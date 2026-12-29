@@ -109,10 +109,7 @@ fn raster_texture(
     let cache_id = egui::Id::new(("artifact-raster-uri", key.0, key.1));
     let cached_uri: Option<String> = ctx.data_mut(|d| d.get_temp(cache_id));
     if cached_uri.as_deref() != Some(uri.as_str()) {
-        ctx.include_bytes(
-            uri.clone(),
-            egui::load::Bytes::from_owned(svg.as_bytes().to_vec()),
-        );
+        ctx.include_bytes(uri.clone(), svg.as_bytes().to_vec());
         ctx.data_mut(|d| d.insert_temp(cache_id, uri.clone()));
         crate::icons::install(ctx);
     }
