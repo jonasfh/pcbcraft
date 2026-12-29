@@ -1088,6 +1088,7 @@ mod mark_tests {
         worker_bits: AtomicUsize,
         in_flight: AtomicUsize,
         peak_in_flight: AtomicUsize,
+        starts: AtomicUsize,
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1098,10 +1099,12 @@ mod mark_tests {
                 worker_bits: AtomicUsize::new(0),
                 in_flight: AtomicUsize::new(0),
                 peak_in_flight: AtomicUsize::new(0),
+                starts: AtomicUsize::new(0),
             }
         }
 
         fn record(&self, cap: usize) {
+            self.starts.fetch_add(1, Ordering::Relaxed);
             if rayon::current_num_threads() != cap {
                 self.wrong_pool.store(true, Ordering::Relaxed);
             }
@@ -1134,6 +1137,10 @@ mod mark_tests {
         fn peak_concurrent(&self) -> u32 {
             self.peak_in_flight.load(Ordering::Relaxed) as u32
         }
+
+        fn starts(&self) -> u32 {
+            self.starts.load(Ordering::Relaxed) as u32
+        }
     }
 
     /// One front-facing triangle covering the frame so each depth band has pixels to rasterise.
@@ -1141,18 +1148,23 @@ mod mark_tests {
     fn full_frame_depth_tri(sw: usize, sh: usize) -> DepthTri {
         let last_x = sw.saturating_sub(1);
         let last_y = sh.saturating_sub(1);
+        let corners = [
+            (0.5, 0.5, 1.0),
+            (last_x as f64 + 0.5, 0.5, 1.0),
+            (0.5, last_y as f64 + 0.5, 1.0),
+        ];
+        let [a, b, c] = corners;
+        let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+        let dx = ((b.2 - a.2) * (c.1 - a.1) - (c.2 - a.2) * (b.1 - a.1)) / area;
+        let dy = ((c.2 - a.2) * (b.0 - a.0) - (b.2 - a.2) * (c.0 - a.0)) / area;
         DepthTri {
             id: 1,
             is_mask: false,
             is_copper: false,
             is_silk: false,
-            corners: [
-                (0.5, 0.5, 1.0),
-                (last_x as f64 + 0.5, 0.5, 1.0),
-                (0.5, last_y as f64 + 0.5, 1.0),
-            ],
-            dx: 0.0,
-            dy: 0.0,
+            corners,
+            dx,
+            dy,
             x0: 0,
             x1: last_x,
             y0: 0,
@@ -1173,12 +1185,13 @@ mod mark_tests {
     fn depth_bands_and_shade_rows_run_at_the_same_time() -> Result<(), String> {
         let cap = 4;
         let depth_wit = Arc::new(ParallelWitness::new());
-        // Enough rows that a four-thread pool spreads depth bands; 8 rows can finish on one worker.
-        let (sw, sh) = (8usize, 64usize);
+        // Enough rows that a four-thread pool spreads depth bands; empty or tiny frames can finish on one worker.
+        let (sw, sh) = (16usize, 128usize);
         let pixels = sw * sh;
         let (mut depth, mut ids, mut flags) =
             (vec![0.0f32; pixels], vec![0u32; pixels], vec![0u8; pixels]);
         let tris = [full_frame_depth_tri(sw, sh)];
+        let bands = sh.div_ceil(band_rows(sh, cap));
         let on_band = {
             let depth_wit = Arc::clone(&depth_wit);
             move || depth_wit.record(cap)
@@ -1189,6 +1202,11 @@ mod mark_tests {
         assert!(
             !depth_wit.wrong_pool.load(Ordering::Relaxed),
             "depth bands did not run on the capped pool"
+        );
+        assert_eq!(
+            depth_wit.starts(),
+            bands,
+            "each depth band should start once"
         );
         assert!(depth_wit.workers() >= 2, "depth bands used only one worker");
         assert!(
