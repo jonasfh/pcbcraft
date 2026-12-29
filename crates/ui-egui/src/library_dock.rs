@@ -1947,6 +1947,12 @@ impl App {
             Card::Project(d) => symbol_use_count(&self.project, &d.name),
             Card::Installed(i) => symbol_use_count(&self.project, &i.name),
             Card::Online(p, _) => symbol_use_count(&self.project, &p.mpn),
+            Card::Record(id) => self
+                .project
+                .components
+                .iter()
+                .filter(|c| c.part == Some(*id))
+                .count(),
         }
     }
 

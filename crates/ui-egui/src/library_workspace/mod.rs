@@ -30,7 +30,7 @@ mod edit;
 pub(crate) mod facts;
 pub(crate) mod machines;
 mod machines_view;
-mod model;
+pub(crate) mod model;
 mod overview;
 mod pad_map;
 mod part3d;
