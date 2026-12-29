@@ -41,6 +41,7 @@ mod pair_properties;
 mod parallel_crosstalk;
 mod peripheral;
 mod return_path;
+mod same_net_gap;
 mod si_codes;
 mod silk;
 mod silk_line;
@@ -156,6 +157,7 @@ pub const CHECK_CODES: &[(&str, &str)] = &[
     ("stacked_microvia", "info"),
     ("min_track", "error"),
     ("min_space", "error"),
+    ("same_net_gap", "warning"),
     ("min_drill", "error"),
     ("annular_ring", "error"),
     ("copper_to_edge", "error"),
@@ -2707,6 +2709,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
     result.extend(silk_line::silk_line_findings(project));
     result.extend(pad_kinds::pad_kind_findings(project));
     result.extend(mask_dam::mask_dam_findings(project));
+    result.extend(same_net_gap::same_net_gap_findings(project));
     result.extend(drill::drill_findings(project));
     result.extend(drill::drill_spacing_findings(project));
     result.extend(hole_copper::hole_to_copper_findings(project));
