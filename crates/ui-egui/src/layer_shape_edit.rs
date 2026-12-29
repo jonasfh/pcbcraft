@@ -336,7 +336,8 @@ impl App {
     }
 
     /// Remove corner `corner`. Its neighbours join with a straight side.
-    /// True when the corner was removed.
+    ///
+    /// Returns true when the corner was removed.
     pub(crate) fn shape_remove_corner(&mut self, corner: usize) -> bool {
         let (points, arcs) = self.editing_shape();
         match pcbcraft_doc::remove_corner(&points, &arcs, corner) {

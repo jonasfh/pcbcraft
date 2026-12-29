@@ -388,7 +388,7 @@ impl App {
         matches!(part, Some(CutoutHandle::Corner(_)))
     }
 
-    /// Arrow keys move the picked side and Escape drops a drag.
+    /// Arrow keys move the picked side when the keyboard cursor is off; Escape drops a drag.
     pub(crate) fn shape_keys(&mut self, ctx: &egui::Context) {
         if self.command_open || self.prefs_ui.open {
             return;

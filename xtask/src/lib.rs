@@ -27,6 +27,7 @@ mod ci_select;
 mod commands;
 mod coverage;
 mod doc_check;
+mod doc_cosim_protocol;
 mod doc_hitl_serial_usb;
 mod doc_issue_refs;
 mod e2e;

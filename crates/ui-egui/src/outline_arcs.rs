@@ -67,6 +67,14 @@ impl OutlineUi {
         }
     }
 
+    /// The side picked by its curve marker, when that marker was picked.
+    pub(crate) fn curve(&self) -> Option<usize> {
+        match self.part {
+            Some(OutlineHit::ArcMid(i)) if self.segment.is_some() => Some(i),
+            _ => None,
+        }
+    }
+
     /// Segment for side offset and arrow nudge when a side or curve marker is picked.
     pub(crate) fn side_move_segment(&self) -> Option<usize> {
         match self.part {
