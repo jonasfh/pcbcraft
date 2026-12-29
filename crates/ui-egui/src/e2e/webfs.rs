@@ -64,7 +64,7 @@ const DESIGN_OPEN_STATUS_LINES: [&str; 4] = [
 ];
 
 /// The loading status line painted in these shapes, if any.
-fn loading_status_in_shapes(shapes: &[egui::ClippedShape]) -> Option<&'static str> {
+fn loading_status_in_shapes(shapes: &[egui::epaint::ClippedShape]) -> Option<&'static str> {
     for shape in shapes {
         if let egui::Shape::Text(text) = &shape.shape {
             let painted = text.galley.text();
