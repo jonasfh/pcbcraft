@@ -161,6 +161,7 @@ impl AssumptionRecord {
         }
     }
 
+    /// Stable pair used to enforce one record per object and field.
     pub(crate) fn key(&self) -> (AssumptionObject, AssumptionField) {
         (self.object.clone(), self.field.clone())
     }
