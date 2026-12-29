@@ -2069,15 +2069,57 @@ mod tests {
     }
 
     #[test]
+    fn an_outline_arc_only_edit_is_reported() {
+        let mut old = minimal_project();
+        old.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(50.0, 0.0),
+            Point::new(50.0, 30.0),
+        ]);
+        old.board.outline_arcs = vec![None, None, None];
+        let mut new = old.clone();
+        new.board.outline_arcs[1] = Some(Point::new(55.0, 15.0));
+        let diff = project_diff(&old, &new);
+        assert_eq!(diff.changes.len(), 1, "{:?}", diff.changes);
+        assert_eq!(diff.changes[0].field.as_deref(), Some("outline_arcs"));
+    }
+
+    #[test]
+    fn a_wire_end_only_edit_is_reported() {
+        use pcbcraft_doc::{PinRef, Wire};
+        let pin = |number: &str| PinRef {
+            component: 10,
+            pin: number.into(),
+            unit: None,
+        };
+        let mut old = minimal_project();
+        old.wires.push(Wire {
+            id: 121,
+            net: 1,
+            from: pin("1"),
+            to: pin("1"),
+        });
+        let mut new = old.clone();
+        new.wires[0].to = pin("2");
+        let diff = project_diff(&old, &new);
+        assert_eq!(diff.changes.len(), 1, "{:?}", diff.changes);
+        assert_eq!(
+            (diff.changes[0].kind.as_str(), diff.changes[0].object),
+            ("changed", 121)
+        );
+    }
+
+    #[test]
     fn short_debug_truncates_on_char_boundaries_for_non_ascii_names() {
         let old = minimal_project();
         let mut new = minimal_project();
-        new.name = format!("a{}", "\u{03a9}".repeat(40));
+        new.name = format!("a{}", "\u{03a9}".repeat(100));
         let diff = project_diff(&old, &new);
+        let expected = format!("\"a{}...", "\u{03a9}".repeat(59));
         assert!(
             diff.changes
                 .iter()
-                .any(|c| c.field.as_deref() == Some("name"))
+                .any(|c| c.after.as_deref() == Some(expected.as_str()))
         );
     }
 

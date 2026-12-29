@@ -1,8 +1,5 @@
 //! Behavioural audit: each compared design field must surface in [`super::project_diff`].
-use super::diff_design_fields::{
-    COMPARED_BOARD_FIELDS, COMPARED_PROJECT_FIELDS, assert_design_diff_field_registries,
-    design_diff_excluded_fields,
-};
+use super::diff_design_fields::{BOARD_FIELDS, FieldClass, PROJECT_FIELDS};
 use super::project_diff;
 use pcbcraft_doc::{
     Artifact, Binding, BoardText, BomField, ClassPairRule, CompanionRule, Constraint,
@@ -80,6 +77,7 @@ pub(crate) fn tweak_excluded_field(field: &str, project: &mut Project) -> bool {
         "format" => project.format = "other-format".into(),
         "version" => project.version = project.version.saturating_add(1),
         "collab_seq" => project.collab_seq = Some(42),
+        "layer_naming" => project.layer_naming = pcbcraft_doc::LayerNaming,
         "preserved" => {
             project.board.preserved.nodes.push("kept-node".into());
         }
@@ -735,45 +733,43 @@ pub(crate) fn tweak_compared_board_field(
 }
 
 pub(crate) fn run_field_audit(base: &Project) {
-    assert_design_diff_field_registries();
+    let project = PROJECT_FIELDS.iter().map(|entry| {
+        (
+            entry,
+            tweak_compared_project_field as fn(&str, &Project, &mut Project) -> bool,
+        )
+    });
+    let board = BOARD_FIELDS.iter().map(|entry| {
+        (
+            entry,
+            tweak_compared_board_field as fn(&str, &Project, &mut Project) -> bool,
+        )
+    });
 
-    for (field, reason) in design_diff_excluded_fields() {
-        if field == "layer_naming" {
-            continue;
+    for ((&(field, class), tweak)) in project.chain(board) {
+        let mut new = base.clone();
+        match class {
+            FieldClass::Compared => {
+                assert!(tweak(field, base, &mut new), "no audit tweak for {field}");
+                assert!(
+                    !project_diff(base, &new).is_empty(),
+                    "{field} must surface in diff"
+                );
+            }
+            FieldClass::Excluded(reason) => {
+                assert!(!reason.is_empty(), "{field} needs a reason");
+                assert!(
+                    tweak_excluded_field(field, &mut new),
+                    "no audit tweak for {field}"
+                );
+                assert!(
+                    project_diff(base, &new).is_empty(),
+                    "excluded field {field} must not surface ({reason})"
+                );
+            }
+            FieldClass::Nested => {
+                assert_eq!(field, "board", "unaudited nested field {field}");
+            }
         }
-        let old = base.clone();
-        let mut new = old.clone();
-        assert!(
-            tweak_excluded_field(field, &mut new),
-            "unknown excluded field {field}"
-        );
-        assert!(
-            project_diff(&old, &new).is_empty(),
-            "excluded field {field} must not surface in diff ({reason})"
-        );
-    }
-
-    for field in COMPARED_PROJECT_FIELDS {
-        let mut new = base.clone();
-        assert!(
-            tweak_compared_project_field(field, base, &mut new),
-            "unknown compared project field {field}"
-        );
-        assert!(
-            !project_diff(base, &new).is_empty(),
-            "project field {field} must surface in diff"
-        );
-    }
-
-    for field in COMPARED_BOARD_FIELDS {
-        let mut new = base.clone();
-        assert!(
-            tweak_compared_board_field(field, base, &mut new),
-            "unknown compared board field {field}"
-        );
-        assert!(
-            !project_diff(base, &new).is_empty(),
-            "board field {field} must surface in diff"
-        );
     }
 }
