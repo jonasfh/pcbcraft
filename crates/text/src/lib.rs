@@ -441,7 +441,7 @@ pub fn plural_category(tag: &str, count: u64) -> Category {
 /// `.one` or `.other` in the test.
 ///
 /// # Dependencies
-/// - `strings/en.json` for `{base}.one` and `{base}.other`.
+/// - `crates/text/strings/en.json` supplies the one and other plural suffix keys.
 pub fn plural_format(catalog: &Catalog, base: &str, count: u64, args: &[(&str, &str)]) -> String {
     let suffix = plural_category(catalog.number_tag(), count).suffix();
     let key = format!("{base}.{suffix}");
@@ -1591,7 +1591,7 @@ mod area_tests {
     }
 
     #[test]
-    fn converted_ui_plurals_show_one_and_two_items_in_english() {
+    fn converted_ui_plurals_show_one_and_two_items_in_english() -> Result<(), String> {
         let english = Catalog::english();
         assert_eq!(english.plural("library.browser.set_len.parts", 1), "1 part");
         assert_eq!(
@@ -1653,19 +1653,21 @@ mod area_tests {
             "Traced 2 outlines to Front silk"
         );
         let ui_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui-egui/src");
-        let plot = std::fs::read_to_string(ui_src.join("plot_viewer.rs")).expect("plot_viewer");
+        let plot =
+            std::fs::read_to_string(ui_src.join("plot_viewer.rs")).map_err(|e| e.to_string())?;
         for hook in ["loaded_layers_message(", "drill_tool_message("] {
             assert!(
                 plot.contains(hook),
                 "plot_viewer.rs must call {hook} for plural messages"
             );
         }
-        let reference =
-            std::fs::read_to_string(ui_src.join("reference_panel.rs")).expect("reference_panel");
+        let reference = std::fs::read_to_string(ui_src.join("reference_panel.rs"))
+            .map_err(|e| e.to_string())?;
         assert!(
             reference.contains("traced_outline_message("),
             "reference_panel.rs must call traced_outline_message for plural messages"
         );
+        Ok(())
     }
 
     #[test]
