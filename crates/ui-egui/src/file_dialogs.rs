@@ -592,7 +592,7 @@ impl App {
                 let body_height = (screen.y - 100.0).max(96.0);
                 let stacked_list_height = narrow.then(|| (body_height * 0.4).clamp(72.0, 120.0));
                 let stacked_detail_height =
-                    narrow.and(stacked_list_height).map(|list| (body_height - list - 16.0).max(72.0));
+                    stacked_list_height.map(|list| (body_height - list - 16.0).max(72.0));
                 note_probe(ui.ctx(), |p| {
                     p.stacked = narrow;
                     p.detail_width = detail_width;
@@ -631,8 +631,7 @@ impl App {
                             } else {
                                 column_height
                             },
-                            |ui| {
-                            match spec(&d.format) {
+                            |ui| match spec(&d.format) {
                                 None => {
                                     if !d.package_pick.is_empty() {
                                         let pkgs = packages(&project);
@@ -749,8 +748,8 @@ impl App {
                                 Some(f) => detail(
                                     ui, &mut d, f, &project, &make_dir, muted, browser, &mut go,
                                 ),
-                            }
-                        });
+                            },
+                        );
                     });
                 };
                 let row = if narrow {
