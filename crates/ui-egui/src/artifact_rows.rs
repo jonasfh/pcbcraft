@@ -905,6 +905,7 @@ fn default_artifact_seed(kind: &str) -> (String, Vec<String>, serde_json::Value)
             vec![],
             serde_json::json!({"view": "pcb"}),
         ),
+        "package" => ("gerber/".into(), vec![], serde_json::json!({})),
         other => (format!("{other}.out"), vec![], serde_json::json!({})),
     }
 }

@@ -288,10 +288,11 @@ fn stale_outputs_story() -> Result<(), String> {
     tap_id(&ctx, &mut app, "tab:Manufacture")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_id(&ctx, &mut app, "button:Regenerate Top copper plot")?;
+    tap_id(&ctx, &mut app, "button:Regenerate Bottom placement")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        paints_text(&ctx, &mut app, "Up to date")?,
-        "exporting once marks the output up to date before any edit: {}",
+        !paints_text(&ctx, &mut app, "Out of date")?,
+        "both outputs must be current before the edit: {}",
         app.message
     );
     let net = app
@@ -308,15 +309,15 @@ fn stale_outputs_story() -> Result<(), String> {
     app.select_subject(Selection::Artifact(format!("copper_plot:{copper}")));
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        paints_text(&ctx, &mut app, "Out of date")?,
-        "an edit on the plotted layer keeps the output out of date: {}",
+        scrolled_to(&ctx, &mut app, "Out of date")?,
+        "an edit on the plotted layer keeps the copper output out of date: {}",
         app.message
     );
     tap_id(&ctx, &mut app, "button:Regenerate Top copper plot")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        paints_text(&ctx, &mut app, "Up to date")?,
-        "regenerate clears the out of date mark: {}",
+        scrolled_to(&ctx, &mut app, "Up to date")?,
+        "regenerate clears the out of date mark on the copper output: {}",
         app.message
     );
     Ok(())
