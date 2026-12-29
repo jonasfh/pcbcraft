@@ -2199,8 +2199,8 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
 /// shape representation. Coordinates are millimetres on the board plane; Z
 /// spans the board thickness. Written by hand, no dependency.
 const STEP_MAX_ENTITIES: u32 = 60_000;
-/// Polygon rings are thinned to at most this many corners so rounded pads
-/// stay affordable in one file. The board outline is never thinned.
+/// Polygon rings are thinned to at most this many corners so rounded pads and
+/// very dense board outlines stay within [`STEP_MAX_ENTITIES`].
 const STEP_MAX_RING: usize = 32;
 
 type Coords = (f64, f64, f64);
@@ -2694,10 +2694,13 @@ pub fn step_board_with_models(
     let mut for_validate = p.clone();
     if let Some(outline) = for_validate.board.outline.as_mut() {
         *outline = prepare_ring(outline);
+        if outline.len() > STEP_MAX_RING {
+            *outline = thin_ring(outline);
+        }
     }
     for_validate.validate()?;
     let depth = p.board.thickness;
-    let outline: Vec<Point> = match &p.board.outline {
+    let mut outline: Vec<Point> = match &p.board.outline {
         Some(o) if o.len() >= 3 => prepare_ring(o),
         _ => vec![
             Point::new(0.0, 0.0),
@@ -2706,6 +2709,9 @@ pub fn step_board_with_models(
             Point::new(0.0, p.board.height),
         ],
     };
+    if outline.len() > STEP_MAX_RING {
+        outline = thin_ring(&outline);
+    }
     let mut doc = StepDoc::new();
     doc.add("PRODUCT('BOARD','pcbcraft board','',('Mechanical Design'))")?;
     doc.add("PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE('','',#1,.NOT_KNOWN.)")?;
@@ -11615,6 +11621,75 @@ mod tests {
         assert_close3("vendor identity origin", vendor_origin_pt, [0.0, 0.0, 0.0])?;
         assert_close3("vendor identity z axis", vendor_z, [0.0, 0.0, 1.0])?;
         assert_close3("vendor identity x axis", vendor_x, [1.0, 0.0, 0.0])?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_places_an_advanced_brep_vendor_model() -> Result<(), String> {
+        let mut project = two_part_project(false, 0.0)?;
+        if let Some(lib) = project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_mut())
+            && let Some(model) = lib.definition.model.as_mut()
+        {
+            model.path = "absr_vendor.step".into();
+        }
+        let bytes = fixture_bytes("absr_vendor.step");
+        let export = step_board_with_models(&project, &|path| {
+            if path.ends_with("absr_vendor.step") {
+                Some(bytes.clone())
+            } else {
+                None
+            }
+        })?;
+        assert!(
+            export.text.contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE('R2'"),
+            "R2 is placed as an assembly occurrence"
+        );
+        assert!(
+            export.text.contains("ADVANCED_BREP_SHAPE_REPRESENTATION("),
+            "the vendor advanced brep representation stays in the export"
+        );
+        assert_eq!(
+            export.text.matches("MANIFOLD_SOLID_BREP('box',").count(),
+            1,
+            "the vendor brep solid must be embedded from the fixture"
+        );
+        assert!(
+            !export.notes.iter().any(|n| n.starts_with("R2:")),
+            "a loaded advanced brep vendor model must not fall back to a box: {:?}",
+            export.notes
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_exports_a_dense_outline_within_the_entity_limit() -> Result<(), String> {
+        let mut project = real_library_project()?;
+        let n = 4096usize;
+        let mut outline = Vec::with_capacity(n);
+        for i in 0..n {
+            let t = 2.0 * std::f64::consts::PI * (i as f64) / (n as f64);
+            outline.push(Point::new(50.0 + 40.0 * t.cos(), 50.0 + 40.0 * t.sin()));
+        }
+        project.board.width = 100.0;
+        project.board.height = 100.0;
+        project.board.outline = Some(outline);
+        let step = step_board(&project)?;
+        let entities = step_data_section(&step)?
+            .lines()
+            .filter(|line| line.starts_with('#'))
+            .count();
+        assert!(
+            entities as u32 <= STEP_MAX_ENTITIES,
+            "dense outline export used {entities} entities"
+        );
+        assert!(
+            step.contains("MANIFOLD_SOLID_BREP('BOARD',"),
+            "the thinned outline still closes a board solid"
+        );
         Ok(())
     }
 

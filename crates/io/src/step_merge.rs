@@ -187,6 +187,30 @@ fn entity_record_text(record: &str) -> Option<&str> {
     }
 }
 
+/// Map vendor entity ids to consecutive ids starting at `start`, rewriting
+/// in-body references so [`StepWriter::push_entity`] can append them.
+pub fn compact_renumber(exchange: Exchange, start: u32) -> Exchange {
+    if exchange.entities.is_empty() {
+        return exchange;
+    }
+    let mut map = BTreeMap::new();
+    let mut next = start;
+    for (id, _) in &exchange.entities {
+        if map.contains_key(id) {
+            continue;
+        }
+        map.insert(*id, next);
+        next += 1;
+    }
+    Exchange {
+        entities: exchange
+            .entities
+            .into_iter()
+            .map(|(id, body)| (map[&id], rewrite_refs(&body, &map)))
+            .collect(),
+    }
+}
+
 /// Shift every entity id and in-body `#id` reference by `offset`.
 pub fn renumber(exchange: Exchange, offset: u32) -> Exchange {
     if offset == 0 {
@@ -389,6 +413,32 @@ fn entity_named<'a>(exchange: &'a Exchange, prefix: &str) -> Option<(u32, &'a st
         .map(|(id, body)| (*id, body.as_str()))
 }
 
+const REPRESENTATION_TYPE_NAMES: &[&str] = &[
+    "ADVANCED_BREP_SHAPE_REPRESENTATION",
+    "FACETED_BREP_SHAPE_REPRESENTATION",
+    "MANIFOLD_SURFACE_SHAPE_REPRESENTATION",
+    "SHAPE_REPRESENTATION",
+];
+
+fn body_starts_with_type(body: &str, type_name: &str) -> bool {
+    if !body.starts_with(type_name) {
+        return false;
+    }
+    let bytes = body.as_bytes();
+    let mut index = type_name.len();
+    index = skip_step_whitespace(bytes, index);
+    index < bytes.len() && bytes[index] == b'('
+}
+
+fn representation_entity<'a>(exchange: &'a Exchange) -> Option<(u32, &'a str)> {
+    exchange.entities.iter().find_map(|(id, body)| {
+        REPRESENTATION_TYPE_NAMES
+            .iter()
+            .any(|name| body_starts_with_type(body, name))
+            .then_some((*id, body.as_str()))
+    })
+}
+
 fn solid_id(exchange: &Exchange) -> Option<u32> {
     entity_named(exchange, "MANIFOLD_SOLID_BREP(")
         .map(|(id, _)| id)
@@ -401,8 +451,8 @@ pub fn append_body(
     exchange: Exchange,
     part_name: &str,
 ) -> Result<VendorLinks, String> {
-    let offset = doc.next_id().saturating_sub(1);
-    let mut renumbered = renumber(exchange, offset);
+    let start = doc.next_id();
+    let mut renumbered = compact_renumber(exchange, start);
     let scale = unit_scale_to_mm(&renumbered);
     scale_cartesian_points(&mut renumbered, scale);
 
@@ -411,7 +461,7 @@ pub fn append_body(
     let existing_pds = entity_named(&renumbered, "PRODUCT_DEFINITION_SHAPE(").map(|(id, _)| id);
     let existing_shape = existing_pds
         .and_then(|pds| shape_representation_for_definition(&renumbered, pds))
-        .or_else(|| entity_named(&renumbered, "SHAPE_REPRESENTATION(").map(|(id, _)| id));
+        .or_else(|| representation_entity(&renumbered).map(|(id, _)| id));
     let solid = solid_id(&renumbered);
 
     if let Some(id) = existing_shape {
@@ -563,20 +613,19 @@ pub(crate) fn representation_relationship_shape_ids(body: &str) -> Result<(u32, 
 }
 
 fn shape_representation_items_span(body: &str) -> Result<(usize, usize), String> {
-    const HEADS: &[&str] = &[
-        "ADVANCED_BREP_SHAPE_REPRESENTATION(",
-        "FACETED_BREP_SHAPE_REPRESENTATION(",
-        "MANIFOLD_SURFACE_SHAPE_REPRESENTATION(",
-        "SHAPE_REPRESENTATION(",
-    ];
-    let head = HEADS
+    let type_open = REPRESENTATION_TYPE_NAMES
         .iter()
-        .find(|prefix| body.starts_with(**prefix))
+        .find_map(|name| {
+            if !body_starts_with_type(body, name) {
+                return None;
+            }
+            let bytes = body.as_bytes();
+            let mut index = name.len();
+            index = skip_step_whitespace(bytes, index);
+            (index < bytes.len() && bytes[index] == b'(').then_some(index)
+        })
         .ok_or("shape representation items are missing")?;
-    let start = body
-        .find(head)
-        .ok_or("shape representation items are missing")?;
-    let mut index = start + head.len();
+    let mut index = type_open + 1;
     index = skip_step_argument(body, index)?;
     let bytes = body.as_bytes();
     index = skip_step_whitespace(bytes, index);
@@ -810,6 +859,57 @@ mod tests {
     }
 
     #[test]
+    fn append_body_handles_a_spaced_advanced_brep_header() -> Result<(), String> {
+        let exchange = parse_exchange(&read_fixture("absr_vendor.step")?)?;
+        let spaced = Exchange {
+            entities: exchange
+                .entities
+                .into_iter()
+                .map(|(id, body)| {
+                    let body = if body.starts_with("ADVANCED_BREP_SHAPE_REPRESENTATION(") {
+                        body.replacen(
+                            "ADVANCED_BREP_SHAPE_REPRESENTATION(",
+                            "ADVANCED_BREP_SHAPE_REPRESENTATION (",
+                            1,
+                        )
+                    } else {
+                        body
+                    };
+                    (id, body)
+                })
+                .collect(),
+        };
+        let mut doc = RecordingWriter {
+            lines: Vec::new(),
+            next: 500,
+        };
+        let links = append_body(&mut doc, spaced, "R3")?;
+        let rep_body = doc
+            .entity_body(links.shape_representation)
+            .ok_or("vendor representation missing")?;
+        assert!(
+            rep_body.starts_with("ADVANCED_BREP_SHAPE_REPRESENTATION")
+                || rep_body.starts_with("ADVANCED_BREP_SHAPE_REPRESENTATION "),
+            "occurrence must target the vendor representation: {rep_body}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn compact_renumber_fills_gaps_in_vendor_ids() -> Result<(), String> {
+        let exchange = parse_exchange(&read_fixture("absr_vendor.step")?)?;
+        let compact = compact_renumber(exchange, 100);
+        let ids: Vec<u32> = compact.entities.iter().map(|(id, _)| *id).collect();
+        assert!(
+            ids.windows(2).all(|pair| pair[1] == pair[0] + 1),
+            "merged ids must be consecutive: {:?}",
+            ids
+        );
+        assert_eq!(*ids.first().ok_or("empty")?, 100);
+        Ok(())
+    }
+
+    #[test]
     fn append_shape_representation_item_handles_spaced_item_list() -> Result<(), String> {
         let body = "SHAPE_REPRESENTATION('part', (#42), #7)";
         let out = append_shape_representation_item(body, 99)?;
@@ -1014,6 +1114,57 @@ mod tests {
     }
 
     #[test]
+    fn append_body_reuses_manifold_surface_shape_representation() -> Result<(), String> {
+        let exchange = Exchange {
+            entities: vec![
+                (1, "PRODUCT('part','part','',(#2))".into()),
+                (2, "PRODUCT_CONTEXT('',#1,'mechanical')".into()),
+                (
+                    3,
+                    "PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE('','',#1,.NOT_KNOWN.)"
+                        .into(),
+                ),
+                (4, "PRODUCT_DEFINITION('design','',#3,#2)".into()),
+                (5, "PRODUCT_DEFINITION_SHAPE('','',#4)".into()),
+                (
+                    6,
+                    "MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#7,#8),#9)".into(),
+                ),
+                (7, "AXIS2_PLACEMENT_3D('',#9,#10,#11)".into()),
+                (8, "MANIFOLD_SOLID_BREP('surf',#12)".into()),
+                (9, "CARTESIAN_POINT('',(0.,0.,0.))".into()),
+                (10, "DIRECTION('',(0.,0.,1.))".into()),
+                (11, "DIRECTION('',(1.,0.,0.))".into()),
+                (12, "CLOSED_SHELL('',(#13))".into()),
+                (13, "ADVANCED_FACE('',(#14),#15,.T.)".into()),
+                (14, "FACE_OUTER_BOUND('',#16,.T.)".into()),
+                (15, "PLANE('',#17)".into()),
+                (16, "EDGE_LOOP('',(#18))".into()),
+                (17, "AXIS2_PLACEMENT_3D('',#9,#10,#11)".into()),
+                (18, "ORIENTED_EDGE('',*,*,#19,.T.)".into()),
+                (19, "EDGE_CURVE('',#20,#20,#21,.T.)".into()),
+                (20, "VERTEX_POINT('',#9)".into()),
+                (21, "LINE('',#9,#22)".into()),
+                (22, "VECTOR('',#10,1.)".into()),
+                (23, "SHAPE_DEFINITION_REPRESENTATION(#5,#6)".into()),
+            ],
+        };
+        let mut doc = RecordingWriter {
+            lines: Vec::new(),
+            next: 500,
+        };
+        let links = append_body(&mut doc, exchange, "R4")?;
+        let rep_body = doc
+            .entity_body(links.shape_representation)
+            .ok_or("vendor representation missing")?;
+        assert!(
+            body_starts_with_type(&rep_body, "MANIFOLD_SURFACE_SHAPE_REPRESENTATION"),
+            "occurrence must target the vendor representation: {rep_body}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn append_body_reuses_faceted_brep_shape_representation() -> Result<(), String> {
         let exchange = parse_exchange(&read_fixture("faceted_vendor.step")?)?;
         let mut doc = RecordingWriter {
@@ -1152,10 +1303,10 @@ mod tests {
             Ok(())
         }
         fn point(&mut self, c: (f64, f64, f64)) -> Result<u32, String> {
-            self.add(&format!("CARTESIAN_POINT('',({},{},{})", c.0, c.1, c.2))
+            self.add(&format!("CARTESIAN_POINT('',({},{},{}))", c.0, c.1, c.2))
         }
         fn direction(&mut self, d: (f64, f64, f64)) -> Result<u32, String> {
-            self.add(&format!("DIRECTION('',({},{},{})", d.0, d.1, d.2))
+            self.add(&format!("DIRECTION('',({},{},{}))", d.0, d.1, d.2))
         }
     }
 }
