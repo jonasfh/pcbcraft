@@ -132,32 +132,51 @@ fn a_newcomer_gets_the_dragged_height_back_after_folding_the_sheet() -> Result<(
     Ok(())
 }
 
-fn two_artifact_ids(app: &mut App) -> Result<(Id, Id), String> {
-    let folder = std::env::temp_dir().join(format!("pcbcraft-sheet-{}", std::process::id()));
+fn prefs_round_trip(app: &App) -> Result<Preferences, String> {
+    let text = serde_json::to_string(&app.preferences).map_err(|e| e.to_string())?;
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+fn frame_paints(output: &egui::FullOutput, needle: &str) -> bool {
+    output.shapes.iter().any(|shape| {
+        if let egui::Shape::Text(text) = &shape.shape {
+            text.galley.text().contains(needle)
+        } else {
+            false
+        }
+    })
+}
+
+/// Six stale artifacts and a folder unique to `tag` for parallel sheet output stories.
+fn sheet_output_run_fixtures(app: &mut App, tag: &str) -> Result<(Vec<Id>, String), String> {
+    let folder = std::env::temp_dir().join(format!("pcbcraft-sheet-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     app.make_dir = folder.to_string_lossy().into_owned();
-    app.run(
-        "artifact.add",
-        json!({"name": "Top copper plot", "kind": "copper_plot", "path": "pcb-F.Cu.gbr", "layers": ["F.Cu"]}),
-    );
+    for (i, path) in ["a.gbr", "b.gbr", "c.gbr", "d.gbr", "e.gbr"]
+        .iter()
+        .enumerate()
+    {
+        app.run(
+            "artifact.add",
+            json!({
+                "name": format!("Copper plot {i}"),
+                "kind": "copper_plot",
+                "path": path,
+                "layers": ["F.Cu"]
+            }),
+        );
+    }
     app.run(
         "artifact.add",
         json!({"name": "Bottom placement", "kind": "placement", "path": "placement.txt", "settings": {"side": "bottom"}}),
     );
     app.refresh();
-    let first = app
-        .project
-        .artifacts
-        .first()
-        .map(|a| a.id)
-        .ok_or("expected a first artifact")?;
-    let second = app
-        .project
-        .artifacts
-        .get(1)
-        .map(|a| a.id)
-        .ok_or("expected a second artifact")?;
-    Ok((first, second))
+    let ids: Vec<Id> = app.project.artifacts.iter().map(|a| a.id).collect();
+    if ids.len() != 6 {
+        return Err(format!("expected six artifacts, got {}", ids.len()));
+    }
+    let dir = app.make_directory();
+    Ok((ids, dir))
 }
 
 #[test]
@@ -166,35 +185,58 @@ fn a_newcomer_keeps_the_bottom_sheet_collapsed_after_reopening_the_app() -> Resu
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     app.refresh();
     app.tool_call("sample_design", json!({}));
+    let ctx = egui::Context::default();
     app.change_tab(Tab::Pcb);
-    app.region().bottom_open = false;
-    app.region().bottom_tab = "findings".to_owned();
-    let saved = app.preferences.clone();
-    let mut reopened = App::create(shared, saved, None, None);
+    settle(&ctx, &mut app);
+    tap_id(&ctx, &mut app, "button:Expand")?;
+    tap_id(&ctx, &mut app, "tab:Console")?;
+    settle(&ctx, &mut app);
+    let saved = prefs_round_trip(&app)?;
+    let mut reopened = App::create(shared.clone(), saved, None, None);
     reopened.refresh();
     reopened.change_tab(Tab::Pcb);
+    settle(&ctx, &mut reopened);
     assert!(
-        !reopened.region().bottom_open,
+        reopened.region().bottom_open,
+        "an expanded sheet should survive preferences save and reload"
+    );
+    assert_eq!(
+        reopened.region().bottom_tab,
+        "console",
+        "the active tab should survive too"
+    );
+    tap_id(&ctx, &mut reopened, "button:Collapse")?;
+    settle(&ctx, &mut reopened);
+    let saved_collapsed = prefs_round_trip(&reopened)?;
+    let mut again = App::create(shared, saved_collapsed, None, None);
+    again.refresh();
+    again.change_tab(Tab::Pcb);
+    settle(&ctx, &mut again);
+    assert!(
+        !again.region().bottom_open,
         "collapse choice in layout prefs should survive a new session"
     );
-    assert_eq!(reopened.region().bottom_tab, "findings");
+    assert_eq!(
+        again.region().bottom_tab,
+        "console",
+        "the tab choice should stay when the sheet is folded"
+    );
     Ok(())
 }
 
 #[test]
 fn a_newcomer_sees_output_progress_while_fabrication_files_are_written() -> Result<(), String> {
     let (ctx, mut app) = pcb_app();
-    let (a, b) = two_artifact_ids(&mut app)?;
-    let dir = app.make_directory();
-    app.begin_sheet_output_run(vec![a, b], dir);
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let (ids, dir) = sheet_output_run_fixtures(&mut app, "progress")?;
+    app.begin_sheet_output_run(ids, dir);
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        paints_text(&ctx, &mut app, "Writing fabrication files")?,
-        "the Output tab names the job"
+        frame_paints(&output, "Writing fabrication files"),
+        "the Output tab names the job on the frame right after the run starts"
     );
     assert!(
-        paints_text(&ctx, &mut app, "1 of 2")?,
-        "the sheet counts files as they land"
+        frame_paints(&output, "1 of 6"),
+        "the sheet counts files on that same frame"
     );
     Ok(())
 }
@@ -202,10 +244,8 @@ fn a_newcomer_sees_output_progress_while_fabrication_files_are_written() -> Resu
 #[test]
 fn a_newcomer_cancels_fabrication_output_from_the_sheet() -> Result<(), String> {
     let (ctx, mut app) = pcb_app();
-    let (a, b) = two_artifact_ids(&mut app)?;
-    let dir = app.make_directory();
-    app.begin_sheet_output_run(vec![a, b], dir.clone());
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let (ids, dir) = sheet_output_run_fixtures(&mut app, "cancel")?;
+    app.begin_sheet_output_run(ids, dir.clone());
     authoring::tests::tap(&ctx, &mut app, "Cancel")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
