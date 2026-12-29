@@ -19,7 +19,7 @@
 //! - Mutate the project.
 use super::Error;
 use crate::wirelength;
-use pcbcraft_doc::{Component, Footprint, Id, Project};
+use pcbcraft_doc::{Component, Footprint, Id, Project, is_ic_like_kind, kind_matches};
 use pcbcraft_geom::Point;
 use pcbcraft_rules::{is_ground_name, is_tvs};
 use serde_json::{Value, json};
@@ -186,6 +186,15 @@ fn supply_pin<'a>(
         .find(|pin| pin.electrical_type == "power_in" && pin.net.is_some_and(|n| nets.contains(&n)))
 }
 
+/// Integrated circuit anchor for decoupling: same definition as missing-decoupling checks,
+/// without power connectors.
+fn is_decoupling_ic_anchor(c: &Component) -> bool {
+    if kind_matches(&c.kind, "connector") || kind_matches(&c.kind, "connector_power") {
+        return false;
+    }
+    is_ic_like_kind(&c.kind) || c.reference.starts_with('U')
+}
+
 fn decoupling_anchor(p: &Project, satellite: Id, anchor: Option<Id>) -> Result<AnchorPin, Error> {
     let sat = p
         .component(satellite)
@@ -198,9 +207,7 @@ fn decoupling_anchor(p: &Project, satellite: Id, anchor: Option<Id>) -> Result<A
             .components
             .iter()
             .find(|c| {
-                c.id != satellite
-                    && matches!(c.kind.as_str(), "ic" | "mcu")
-                    && supply_pin(p, sat, c).is_some()
+                c.id != satellite && is_decoupling_ic_anchor(c) && supply_pin(p, sat, c).is_some()
             })
             .ok_or_else(|| {
                 Error::Invalid(format!(

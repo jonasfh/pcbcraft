@@ -1091,6 +1091,28 @@ fn decoupling_auto_anchor_uses_the_integrated_circuit_not_a_connector() -> Resul
             }
         }
     }
+    s.project
+        .components
+        .sort_by_key(|c| match c.reference.as_str() {
+            "J1" => 0,
+            "U1" => 1,
+            _ => 2,
+        });
+    let r = s.execute("layout.rules_for", json!({"component": c1}), None)?["result"].clone();
+    assert_eq!(r["anchor"], json!(u1));
+    Ok(())
+}
+
+#[test]
+fn decoupling_auto_anchor_uses_an_ldo_not_a_connector() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, c1, 20.0, 10.0)?;
+    for c in &mut s.project.components {
+        if c.id == u1 {
+            c.kind = "ldo".into();
+        }
+    }
     let r = s.execute("layout.rules_for", json!({"component": c1}), None)?["result"].clone();
     assert_eq!(r["anchor"], json!(u1));
     Ok(())
