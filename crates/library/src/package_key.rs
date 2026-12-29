@@ -1,9 +1,9 @@
 //! Package identity: family classification, pad-pattern inference and
 //! package-name grammar (millimetres). Keys decide which parametric 3D
 //! body a footprint gets and when two parts share one package.
-//! Local rules: name grammar wins over pad inference, every dimension is
-//! clamped to a finite positive range, and no panic, unwrap or unsafe
-//! appears anywhere in this file.
+//! Local rules: `from_footprint_name` uses name grammar; `from_footprint`
+//! measures pads. Every dimension is clamped to a finite positive range, and
+//! no panic, unwrap or unsafe appears anywhere in this file.
 use crate::{FootprintDefinition, Graphic};
 use serde::{Deserialize, Serialize};
 
@@ -58,9 +58,6 @@ impl PackageKey {
     }
 
     pub fn from_footprint(fp: &FootprintDefinition) -> Result<Self, String> {
-        if let Ok(key) = Self::from_footprint_name(&fp.name) {
-            return Ok(key);
-        }
         if fp.pads.is_empty() {
             return Err("footprint has no pads".into());
         }
@@ -191,39 +188,47 @@ fn infer_soic_sop_body_width_mm(row_centres_mm: f64) -> Option<f64> {
     }
 }
 
-fn parse_w_by_l_mm_compact(tail: &str) -> Option<(f64, f64)> {
-    let cleaned: String = tail
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '.')
-        .map(|c| c.to_ascii_uppercase())
-        .collect();
-    let x_at = cleaned.find('X')?;
-    let w: f64 = cleaned[..x_at].parse().ok()?;
-    let after_x = &cleaned[x_at + 1..];
-    let mm_at = after_x.find("MM").unwrap_or(after_x.len());
-    let l: f64 = after_x[..mm_at].parse().ok()?;
+fn footprint_name_tokens(name: &str) -> Vec<String> {
+    name.to_lowercase()
+        .split(|c: char| c.is_whitespace() || matches!(c, '-' | '_' | ',' | '(' | ')' | '/' | ';'))
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn parse_w_by_l_mm_token(token: &str) -> Option<(f64, f64)> {
+    let lower = token.strip_suffix("mm")?;
+    let (w, l) = lower.split_once('x')?;
+    let w: f64 = w.parse().ok()?;
+    let l: f64 = l.parse().ok()?;
     if w.is_finite() && l.is_finite() && w > 0.0 && l > 0.0 {
-        Some((w.min(l), w.max(l)))
+        Some((w, l))
     } else {
         None
     }
 }
 
-fn parse_mil_width_suffix_compact(tail: &str) -> Option<f64> {
-    let upper: String = tail.chars().map(|c| c.to_ascii_uppercase()).collect();
-    let digits: String = upper
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || *c == '.')
-        .collect();
-    if digits.is_empty() {
-        return None;
+/// Body width and length from a footprint name token such as `3.9x4.9mm`.
+fn parse_w_by_l_from_name(name: &str) -> Option<(f64, f64)> {
+    for token in footprint_name_tokens(name) {
+        if let Some((w, l)) = parse_w_by_l_mm_token(&token) {
+            return Some((w.min(l), w.max(l)));
+        }
     }
-    let mils: f64 = digits.parse().ok()?;
-    if upper[digits.len()..].starts_with("MIL") && mils.is_finite() && mils > 0.0 {
-        Some(mils * 0.0254)
-    } else {
-        None
+    None
+}
+
+fn mil_width_from_name(name: &str) -> Option<f64> {
+    for token in footprint_name_tokens(name) {
+        if let Some(mils) = token.strip_suffix("mil")
+            && let Ok(n) = mils.parse::<f64>()
+            && n.is_finite()
+            && n > 0.0
+        {
+            return Some(n * 0.0254);
+        }
     }
+    None
 }
 
 fn estimate_pitch(pads: &[&crate::FootprintPad]) -> Result<f64, String> {
@@ -482,11 +487,10 @@ fn parse_package_name(name: &str) -> Result<PackageShape, String> {
     if let Some(prefix) = starts_with_any(&work, &["MSOP", "SSOP", "TSSOP", "SOIC", "SOP", "SO"]) {
         let after_prefix = prefix.len();
         let (pin_count, pitch, width, span, length, height) =
-            if let Some((pins, pin_digits)) = first_digits(&work, after_prefix) {
+            if let Some((pins, _pin_digits)) = first_digits(&work, after_prefix) {
                 if pins % 2 != 0 || !(2..=56).contains(&pins) {
                     return Err("invalid pin count for SOIC/SOP/SO/MSOP/SSOP/TSSOP".to_string());
                 }
-                let tail = &work[after_prefix + pin_digits..];
                 let (mut width, mut length, span, pitch, height) = match prefix {
                     "SOIC" | "SOP" | "SO" => {
                         let length = ((pins / 2) as f64 - 1.0) * 1.27 + 2.4;
@@ -509,10 +513,10 @@ fn parse_package_name(name: &str) -> Result<PackageShape, String> {
                         (3.9, length, 6.0, 1.27, 1.5)
                     }
                 };
-                if let Some((body_w, body_l)) = parse_w_by_l_mm_compact(tail) {
+                if let Some((body_w, body_l)) = parse_w_by_l_from_name(name) {
                     width = body_w;
                     length = body_l;
-                } else if let Some(w_mm) = parse_mil_width_suffix_compact(tail) {
+                } else if let Some(w_mm) = mil_width_from_name(name) {
                     width = w_mm;
                 }
                 (pins, pitch, width, span, length, height)

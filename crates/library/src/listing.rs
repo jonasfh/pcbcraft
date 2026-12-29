@@ -1280,7 +1280,7 @@ impl PartFilter {
     }
 }
 
-fn package_matches(wanted: &str, listing: &PartListing) -> bool {
+pub(crate) fn package_matches(wanted: &str, listing: &PartListing) -> bool {
     let wanted = package_key(wanted);
     if !wanted.key.is_empty() {
         let (_base, filter_width) = split_listing_width_suffix(&wanted.key);
