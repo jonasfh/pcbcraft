@@ -8,6 +8,7 @@
 //! # Dependencies
 //! - crates/io/src/plot_read.rs
 //! - crates/geom/src/lib.rs
+//! - crates/text/src/lib.rs
 //! - crates/ui-egui/src/a11y.rs
 //! - crates/ui-egui/src/workspace.rs
 
@@ -15,7 +16,7 @@ use crate::a11y::Named;
 use egui::{Color32, Pos2, Rect, Stroke, Vec2};
 use pcbcraft_geom::Point;
 use pcbcraft_io::{PlotPackage, distance_mm, layer_bounds, load_plot_folder};
-use pcbcraft_text::{Catalog, t};
+use pcbcraft_text::{Catalog, plural_format, t};
 
 /// Camera for the plot canvas: a world centre in millimetres and a zoom.
 ///
@@ -138,6 +139,35 @@ pub struct Theme {
     pub accent: Color32,
 }
 
+/// Status text after a folder load, with the right plural for `layer_count`.
+pub fn loaded_layers_message(catalog: &Catalog, layer_count: u64, folder: &str) -> String {
+    let count = layer_count.to_string();
+    plural_format(
+        catalog,
+        "manufacture.plot_viewer.loaded",
+        layer_count,
+        &[("count", &count), ("folder", folder)],
+    )
+}
+
+/// One drill-tool row in the aperture list for `hit_count` hits.
+pub fn drill_tool_message(
+    catalog: &Catalog,
+    tool_number: u32,
+    diameter_mm: f64,
+    hit_count: u64,
+) -> String {
+    let count = hit_count.to_string();
+    let diameter = format!("{diameter_mm:.3}");
+    let tool = tool_number.to_string();
+    plural_format(
+        catalog,
+        "manufacture.plot_viewer.drill_tool",
+        hit_count,
+        &[("tool", &tool), ("diameter", &diameter), ("count", &count)],
+    )
+}
+
 /// Build the plot viewer UI: load button, layer list and canvas.
 ///
 /// # Rules
@@ -165,7 +195,7 @@ pub fn ui(
 
     ui.horizontal_wrapped(|ui| {
         ui.label(
-            egui::RichText::new("Plot folder")
+            egui::RichText::new(t!("manufacture.plot_viewer.folder"))
                 .small()
                 .color(theme.muted),
         );
@@ -174,18 +204,16 @@ pub fn ui(
             .add(
                 crate::targets::text_field(&mut state.folder_path)
                     .desired_width(field_w)
-                    .hint_text("Path to copper and drill files"),
+                    .hint_text(t!("a11y.path_to_copper_and_drill_files")),
             )
             .named(&t!("a11y.path_to_copper_and_drill_files"))
-            .on_hover_text(
-                "Type the folder where copper and drill files were written, then load them here.",
-            );
+            .on_hover_text(t!("manufacture.plot_viewer.folder.tip"));
         if path_response.changed() && state.folder_path.trim().is_empty() && !make_dir.is_empty() {
             state.folder_path = make_dir.to_owned();
         }
         if ui
-            .button("Load")
-            .on_hover_text("Read every plot and drill file in this folder.")
+            .button(t!("manufacture.plot_viewer.load"))
+            .on_hover_text(t!("manufacture.plot_viewer.load.tip"))
             .clicked()
         {
             let path = std::path::Path::new(state.folder_path.trim());
@@ -201,32 +229,28 @@ pub fn ui(
                                 .find_map(|l| l.hints.first().map(|h| h.message.clone()))
                         });
                     let count = pkg.layers.len() as u64;
-                    let count_s = count.to_string();
-                    let suffix =
-                        pcbcraft_text::plural_category(catalog.number_tag(), count).suffix();
-                    let key = format!("manufacture.plot_viewer.loaded.{suffix}");
-                    *message = catalog.format(
-                        &key,
-                        &[("count", &count_s), ("folder", state.folder_path.trim())],
-                    );
+                    *message = loaded_layers_message(catalog, count, state.folder_path.trim());
                     state.package = Some(pkg);
                 }
                 Err(e) => {
                     state.package = None;
-                    *message = format!("Could not load plot folder: {e}");
+                    *message = catalog.format(
+                        "manufacture.plot_viewer.load_failed",
+                        &[("reason", &e.to_string())],
+                    );
                 }
             }
         }
         if ui
-            .button("Clear")
-            .on_hover_text("Unload the current plot set and reset the viewer.")
+            .button(t!("manufacture.plot_viewer.clear"))
+            .on_hover_text(t!("manufacture.plot_viewer.clear.tip"))
             .clicked()
         {
             state.package = None;
             state.hidden_layers.clear();
             state.measure_pts.clear();
             state.hint_banner = None;
-            *message = "Plot viewer cleared".into();
+            *message = t!("manufacture.plot_viewer.cleared");
         }
     });
 
@@ -342,19 +366,11 @@ pub fn ui(
             )
             .on_hover_text("Excellon tool table: diameter and hit counts.");
             for tool in &package.drill_tools {
-                let count = tool.hit_count as u64;
-                let count_s = count.to_string();
-                let diameter = format!("{:.3}", tool.diameter_mm);
-                let tool_s = tool.number.to_string();
-                let suffix = pcbcraft_text::plural_category(catalog.number_tag(), count).suffix();
-                let key = format!("manufacture.plot_viewer.drill_tool.{suffix}");
-                ui.label(catalog.format(
-                    &key,
-                    &[
-                        ("tool", &tool_s),
-                        ("diameter", &diameter),
-                        ("count", &count_s),
-                    ],
+                ui.label(drill_tool_message(
+                    catalog,
+                    tool.number,
+                    tool.diameter_mm,
+                    tool.hit_count as u64,
                 ));
             }
         });
@@ -478,4 +494,44 @@ fn paint_canvas(
     }
 
     ui.allocate_rect(rect, egui::Sense::hover());
+}
+
+#[cfg(test)]
+mod plural_tests {
+    use super::*;
+    use pcbcraft_text::Catalog;
+
+    #[test]
+    fn converted_ui_plurals_show_one_and_two_items_in_english() {
+        let english = Catalog::english();
+        assert_eq!(english.plural("library.browser.set_len.parts", 1), "1 part");
+        assert_eq!(
+            english.plural("library.browser.set_len.parts", 2),
+            "2 parts"
+        );
+        assert_eq!(
+            loaded_layers_message(&english, 1, "tmp"),
+            "Loaded 1 layer file from tmp"
+        );
+        assert_eq!(
+            loaded_layers_message(&english, 2, "tmp"),
+            "Loaded 2 layer files from tmp"
+        );
+        assert_eq!(
+            drill_tool_message(&english, 1, 0.5, 1),
+            "T1 · 0.500 mm · 1 hit"
+        );
+        assert_eq!(
+            drill_tool_message(&english, 1, 0.5, 2),
+            "T1 · 0.500 mm · 2 hits"
+        );
+        assert_eq!(
+            crate::reference_panel::traced_outline_message(&english, 1, "Front silk"),
+            "Traced 1 outline to Front silk"
+        );
+        assert_eq!(
+            crate::reference_panel::traced_outline_message(&english, 2, "Front silk"),
+            "Traced 2 outlines to Front silk"
+        );
+    }
 }
