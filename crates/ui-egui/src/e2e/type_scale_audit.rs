@@ -4,7 +4,7 @@
 
 use super::super::*;
 use super::audit::{analyze_entry, listed_walk_controls, walk_ctx};
-use super::support::frame;
+use super::support::{TallScope, frame};
 use std::collections::HashSet;
 
 const ALLOWED: [f32; 5] = [11.0, 12.0, 13.0, 16.0, 22.0];
@@ -57,6 +57,7 @@ fn screenshot_audit_uses_only_the_five_sizes() -> Result<(), String> {
         }
         listed_walk_controls(&ctx, &mut app, name);
         let canvas = app.canvas_rect;
+        let _tall = TallScope::enter();
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         for bits in point_sizes(&output, canvas) {
             let size = f32::from_bits(bits);

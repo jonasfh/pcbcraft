@@ -355,10 +355,80 @@ mod tests {
         ] {
             n += code.matches(needle).count();
         }
-        if code.contains("RichText") && code.contains(".size(") {
-            n += 1;
-        }
         n
+    }
+
+    /// Source with `//` line comments removed.
+    fn without_line_comments(production: &str) -> String {
+        production
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or(line))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// `.size(` on a `RichText` builder, including when rustfmt splits the chain.
+    fn rich_text_raw_sizes(production: &str) -> usize {
+        let code = without_line_comments(production);
+        let bytes = code.as_bytes();
+        let mut count = 0;
+        let mut i = 0;
+        while let Some(rel) = code[i..].find("RichText::new") {
+            let at = i + rel;
+            let mut j = at + "RichText::new".len();
+            let mut depth = 0i32;
+            let mut in_str = false;
+            let mut str_q = b'"';
+            while j < bytes.len() {
+                let c = bytes[j];
+                if in_str {
+                    if c == b'\\' && j + 1 < bytes.len() {
+                        j += 2;
+                        continue;
+                    }
+                    if c == str_q {
+                        in_str = false;
+                    }
+                    j += 1;
+                    continue;
+                }
+                match c {
+                    b'"' | b'\'' => {
+                        in_str = true;
+                        str_q = c;
+                    }
+                    b'(' => depth += 1,
+                    b')' => depth = depth.saturating_sub(1),
+                    b';' if depth == 0 => break,
+                    _ => {}
+                }
+                j += 1;
+            }
+            let end = j.min(code.len());
+            if code[at..end].contains(".size(") {
+                count += 1;
+            }
+            i = at + 1;
+        }
+        count
+    }
+
+    /// Direct `font.size = N` assignment instead of a role font.
+    fn font_size_assignments(production: &str) -> usize {
+        let code = without_line_comments(production);
+        let mut count = 0;
+        let mut rest = code.as_str();
+        while let Some(at) = rest.find("font.size") {
+            let tail = rest[at + "font.size".len()..].trim_start();
+            if tail.starts_with('=') {
+                let after = tail[1..].trim_start();
+                if after.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                    count += 1;
+                }
+            }
+            rest = &rest[at + 1..];
+        }
+        count
     }
 
     /// The migration list: `path = count` of call sites left to move to the roles.
@@ -408,7 +478,9 @@ mod tests {
                 .split("\n#[cfg(test)]\nmod tests {")
                 .next()
                 .unwrap_or("");
-            let n: usize = production.lines().map(ad_hoc_calls).sum();
+            let n: usize = production.lines().map(ad_hoc_calls).sum()
+                + rich_text_raw_sizes(production)
+                + font_size_assignments(production);
             if n > 0 {
                 out.push((rel, n));
             }
@@ -446,8 +518,15 @@ mod tests {
         assert_eq!(ad_hoc_calls("let a = x.small();"), 1);
         assert_eq!(ad_hoc_calls("ui.heading(\"x\");"), 1);
         assert_eq!(ad_hoc_calls("FontId::proportional(14.0)"), 1);
-        assert_eq!(ad_hoc_calls("RichText::new(label).size(20.0)"), 1);
         assert_eq!(ad_hoc_calls("// ui.heading(\"x\")"), 0);
+        assert_eq!(rich_text_raw_sizes("RichText::new(label).size(20.0)"), 1);
+        let multi =
+            "ui.label(\n    RichText::new(\"x\")\n        .size(10.0)\n        .color(c),\n);";
+        assert_eq!(rich_text_raw_sizes(multi), 1);
+        assert_eq!(
+            font_size_assignments("let mut font = base;\nfont.size = 16.0;"),
+            1
+        );
     }
 
     /// The five sizes are the only sizes the roles use.
