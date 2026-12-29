@@ -25,7 +25,6 @@ macro_rules! design_diff_fields {
     };
 
     (@touch $struct:ident, $touch_fn:ident, $param:ident, $($field:ident)*) => {
-        #[allow(dead_code)]
         pub(crate) fn $touch_fn($param: &$struct) {
             let $struct { $($field,)* } = $param;
             let _ = ($($field,)*);
