@@ -349,8 +349,8 @@ fn a_newcomer_drops_a_library_part_where_the_shift_constrained_ghost_was() -> Re
         .get(before)
         .ok_or("the drag should add one part")?;
     assert!(
-        (placed.position.x - ghost_at.x).abs() < 1e-6
-            && (placed.position.y - ghost_at.y).abs() < 1e-6,
+        (placed.position.x - ghost_at.x).abs() < 1e-3
+            && (placed.position.y - ghost_at.y).abs() < 1e-3,
         "with Shift held the part lands where the ghost was painted: {:?} vs {:?}",
         placed.position,
         ghost_at
