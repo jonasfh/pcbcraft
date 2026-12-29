@@ -311,6 +311,7 @@ pub(crate) fn run(
     width: f64,
     layer: Layer,
     mode: Mode,
+    protected_tracks: &BTreeSet<Id>,
 ) -> Result<Value, Error> {
     let before = errors(p);
     let lo = p.board.clearance + width / 2.0;
@@ -357,7 +358,7 @@ pub(crate) fn run(
     let mut pushed = vec![];
     let mut touched = vec![];
     for (k, line) in lines.lines.iter().enumerate() {
-        let used = shove::apply(p, next, line, layer)?;
+        let used = shove::apply(p, next, line, layer, protected_tracks)?;
         touched.extend(used.iter().copied());
         if k == 0 {
             ids = used;

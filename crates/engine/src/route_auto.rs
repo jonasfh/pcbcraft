@@ -240,15 +240,23 @@ fn connected_tracks_to_rip_up(p: &Project, selected: &BTreeSet<Id>) -> BTreeSet<
         .collect()
 }
 
-/// Track count per net that the current auto pass did not route.
-fn foreign_net_track_floor(p: &Project, routed_nets: &BTreeSet<Id>) -> BTreeMap<Id, usize> {
+/// Track count per foreign net from existing copper at the start of routing.
+fn foreign_net_track_floor_protected(
+    p: &Project,
+    protected_tracks: &BTreeSet<Id>,
+    routing_nets: &BTreeSet<Id>,
+) -> BTreeMap<Id, usize> {
     let mut floor = BTreeMap::new();
     for t in &p.board.tracks {
-        if !routed_nets.contains(&t.net) {
+        if protected_tracks.contains(&t.id) && !routing_nets.contains(&t.net) {
             *floor.entry(t.net).or_insert(0) += 1;
         }
     }
     floor
+}
+
+fn scoped_nets_still_routed(p: &Project, nets: &BTreeSet<Id>) -> bool {
+    !airwires(p).into_iter().any(|w| nets.contains(&w.net))
 }
 
 /// True when nets outside the pass still match their pre-improve connectivity.
@@ -323,7 +331,17 @@ fn route_connection(
     let from = layer_anchor(p, conn.from, conn.net, layer).unwrap_or(conn.from);
     let to = layer_anchor(p, conn.to, conn.net, layer).unwrap_or(conn.to);
 
-    if let Err(e) = crate::route::run(p, next, from, to, conn.net, width, layer, mode) {
+    if let Err(e) = crate::route::run(
+        p,
+        next,
+        from,
+        to,
+        conn.net,
+        width,
+        layer,
+        mode,
+        protected_tracks,
+    ) {
         p.board.tracks = saved_tracks;
         p.board.vias = saved_vias;
         *next = saved_next;
@@ -376,6 +394,7 @@ fn route_connection(
 struct ImproveRoutedOpts<'a> {
     protected_tracks: &'a BTreeSet<Id>,
     protected_vias: &'a BTreeSet<Id>,
+    foreign_track_floor: &'a BTreeMap<Id, usize>,
     before_errors: &'a BTreeSet<(&'static str, Vec<Id>)>,
     layer: Layer,
     mode: Mode,
@@ -409,7 +428,6 @@ fn improve_routed(
     let mut best_track_length = routed_track_length(p, routed);
     let max_tries = opts.max_attempts.min(candidates.len() as u32 * 16);
     let routed_nets: BTreeSet<Id> = routed.iter().map(|r| r.conn.net).collect();
-    let foreign_tracks = foreign_net_track_floor(p, &routed_nets);
     let trial_mode = match opts.mode {
         Mode::OctilinearShove => Mode::Octilinear,
         m => m,
@@ -422,15 +440,31 @@ fn improve_routed(
         let saved_next = *next;
         let saved_routed = routed.to_vec();
 
+        let mut rip_tracks = BTreeSet::new();
+        let mut rip_vias = BTreeSet::new();
+        let mut trial_nets = BTreeSet::new();
         for step in &routed[start..start + span] {
-            remove_copper(
-                p,
-                &step.tracks,
-                &step.vias,
-                opts.protected_tracks,
-                opts.protected_vias,
-            );
+            trial_nets.insert(step.conn.net);
+            rip_tracks.extend(step.tracks.iter().copied());
+            rip_vias.extend(step.vias.iter().copied());
         }
+        for t in &p.board.tracks {
+            if trial_nets.contains(&t.net) && !opts.protected_tracks.contains(&t.id) {
+                rip_tracks.insert(t.id);
+            }
+        }
+        for v in &p.board.vias {
+            if trial_nets.contains(&v.net) && !opts.protected_vias.contains(&v.id) {
+                rip_vias.insert(v.id);
+            }
+        }
+        remove_copper(
+            p,
+            &rip_tracks,
+            &rip_vias,
+            opts.protected_tracks,
+            opts.protected_vias,
+        );
 
         let order: Vec<usize> = if span == 2 {
             vec![start + 1, start]
@@ -465,7 +499,10 @@ fn improve_routed(
                 }
             }
         }
-        if !failed && !foreign_copper_intact(p, &routed_nets, &foreign_tracks) {
+        if !failed && !scoped_nets_still_routed(p, &routed_nets) {
+            failed = true;
+        }
+        if !failed && !foreign_copper_intact(p, &routed_nets, opts.foreign_track_floor) {
             failed = true;
         }
 
@@ -642,6 +679,9 @@ fn auto_route_body(
     let mut routed: Vec<RoutedConnection> = vec![];
 
     let on = layer.unwrap_or_else(|| p.copper_layers().into_iter().next().unwrap_or(Layer::Front));
+    let routing_nets: BTreeSet<Id> = connections.iter().map(|c| c.net).collect();
+    let foreign_track_floor =
+        foreign_net_track_floor_protected(p, &protected_tracks, &routing_nets);
 
     for conn in connections {
         attempts += 1;
@@ -668,6 +708,11 @@ fn auto_route_body(
             "route.auto would break the {code} check; nothing was changed",
         )));
     }
+    if failed.is_empty() && !scoped_nets_still_routed(p, &routing_nets) {
+        return Err(Error::Invalid(
+            "route.auto left a scoped net unrouted; nothing was changed".into(),
+        ));
+    }
 
     let improve_cap = a.max_improvement_attempts.min(MAX_IMPROVEMENT_ATTEMPTS);
     let improve_applied = if a.improve && !routed.is_empty() {
@@ -678,6 +723,7 @@ fn auto_route_body(
             &ImproveRoutedOpts {
                 protected_tracks: &protected_tracks,
                 protected_vias: &protected_vias,
+                foreign_track_floor: &foreign_track_floor,
                 before_errors: &before,
                 layer: on,
                 mode,
