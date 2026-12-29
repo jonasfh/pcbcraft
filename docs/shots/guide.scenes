@@ -202,6 +202,7 @@ scene compare
 open sample
 click File
 click Compare with another design…
+click Show text report
 
 scene board-settings
 open sample

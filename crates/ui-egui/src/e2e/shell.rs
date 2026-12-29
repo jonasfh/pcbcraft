@@ -2788,6 +2788,14 @@ fn a_newcomer_sees_inspector_lengths_in_mils() -> Result<(), String> {
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     app.tool_call("sample_design", json!({}));
+    assert!(
+        app.tool_call(
+            "track.route",
+            json!({"from":{"footprint":10,"pad":"1"},"to":{"footprint":11,"pad":"1"},"layer":"F.Cu"}),
+        ),
+        "route a track to inspect: {}",
+        app.message
+    );
     app.change_tab(Tab::Files);
     let ctx = egui::Context::default();
     for _ in 0..4 {
@@ -2801,7 +2809,12 @@ fn a_newcomer_sees_inspector_lengths_in_mils() -> Result<(), String> {
         .tracks
         .first()
         .map(|t| (t.id, t.width))
-        .ok_or("the practice board should have a track to inspect")?;
+        .ok_or_else(|| {
+            format!(
+                "the practice board should have a track to inspect: {}",
+                app.message
+            )
+        })?;
     app.select(Some(track));
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
