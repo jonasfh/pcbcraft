@@ -3,6 +3,27 @@
 use super::super::*;
 use super::support::*;
 
+/// Click the last on-screen label that contains `needle`, like [`authoring::tests::tap`]
+/// but for rows that paint a full sentence.
+fn tap_painted_containing(ctx: &egui::Context, app: &mut App, needle: &str) -> Result<(), String> {
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let mut pos = None;
+    for shape in &output.shapes {
+        if let egui::Shape::Text(text) = &shape.shape
+            && text.galley.text().contains(needle)
+        {
+            let center = text.pos + text.galley.size() / 2.0;
+            if shape.clip_rect.contains(center) {
+                pos = Some(center);
+            }
+        }
+    }
+    let pos = pos.ok_or_else(|| format!("{needle} never appeared on screen"))?;
+    tap_at(ctx, app, pos)
+}
+
 fn board_with_narrow_isolation_gap(shared: &pcbcraft_mcp::SharedSession) -> Result<(), String> {
     let mut s = shared.lock().map_err(|e| e.to_string())?;
     s.execute(
@@ -16,7 +37,7 @@ fn board_with_narrow_isolation_gap(shared: &pcbcraft_mcp::SharedSession) -> Resu
         .map_err(|e| e.to_string())?["result"]["id"]
         .as_u64()
         .ok_or("net id")?;
-    let y = 5.0 + 0.3 + 0.6;
+    let y = 5.0 + 0.3 + 0.3;
     s.execute(
         "track.add",
         json!({"net":net,"start":[5.0,5.0],"end":[15.0,5.0],"width":0.3,"layer":"F.Cu"}),
@@ -60,7 +81,7 @@ fn a_newcomer_reads_a_toolpath_gap_warning_in_the_cnc_preview() -> Result<(), St
         "the CNC preview lists the gap: {}",
         app.message
     );
-    authoring::tests::tap(&ctx, &mut app, warning)?;
+    tap_painted_containing(&ctx, &mut app, warning)?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(
         app.tab,
@@ -98,9 +119,8 @@ fn a_newcomer_sees_an_uncovered_net_in_the_bring_up_export_view() -> Result<(), 
         s.revision += 1;
     }
     let mut app = App::create(shared, Preferences::default(), None, None);
-    app.refresh();
-    app.tool_call("sample_design", json!({}));
     app.make_dir = dir.path().to_string_lossy().into_owned();
+    app.refresh();
     let ctx = egui::Context::default();
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
