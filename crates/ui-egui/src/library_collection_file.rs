@@ -86,6 +86,7 @@ impl App {
                 self.edit.dialog.previous_package = pick.path;
             }
             Purpose::RuleProfile => self.preview_profile(json!({"path": pick.path})),
+            Purpose::LibraryPart => self.import_library_path(&pick.path),
         }
     }
 

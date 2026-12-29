@@ -125,15 +125,10 @@ fn a_newcomer_finds_the_sources_page_in_the_library_tab() -> Result<(), String> 
         Some("online"),
         "picking a row shows it in Properties"
     );
-    tap_id(&ctx, &mut app, "tab:Collections")?;
-    assert_eq!(
-        app.libws.page,
-        Page::Collections,
-        "Collections is the third page"
+    assert!(
+        !on_screen(&ctx, &mut app, "tab:Collections"),
+        "there is one page for sources and their parts"
     );
-    tap_id(&ctx, &mut app, "tab:Sources")?;
-    let back = waits_until(&ctx, &mut app, |app| app.libws.page == Page::Sources);
-    assert!(back, "Sources comes back after Collections");
     let _ = std::fs::remove_dir_all(folder);
     Ok(())
 }
@@ -147,6 +142,8 @@ fn a_newcomer_switches_a_source_off_and_its_parts_leave_the_list() -> Result<(),
     app.refresh();
     app.part_search = "zebra".into();
     app.preferences.left_tab = 1;
+    // Another source, so the project's definitions are not on the page as well as in the list.
+    tap_id(&ctx, &mut app, "button:Built in parts")?;
     assert!(
         paints_text_tall(&ctx, &mut app, "Zebra part")?,
         "the project part is listed while This project is on"
@@ -247,17 +244,35 @@ fn a_newcomer_adds_a_folder_sees_its_counts_switches_it_and_removes_it() -> Resu
 }
 
 #[test]
-fn a_newcomer_opens_library_sources_from_the_view_menu() -> Result<(), String> {
-    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let mut app = App::create(shared, Preferences::default(), None, None);
-    app.refresh();
-    let ctx = egui::Context::default();
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    crate::authoring::tests::open_page(&ctx, &mut app, "Library sources")?;
+fn a_newcomer_chooses_a_source_and_sees_its_parts() -> Result<(), String> {
+    let (folder, _config, mut app, ctx) = sources_open("choose")?;
+    let shelf = shelf()?;
     assert!(
-        app.tab == Tab::Library && app.libws.page == Page::Sources,
-        "View > Library sources opens Library > Sources"
+        paints_text_tall(&ctx, &mut app, "Symbols and footprints: This project")?,
+        "the project's own parts show first"
     );
+    add_shelf(&ctx, &mut app, &shelf)?;
+    tap_id(&ctx, &mut app, "button:fixtures")?;
+    waits_for_library_read(&ctx, &mut app)?;
+    assert!(
+        paints_text_tall(&ctx, &mut app, "Symbols and footprints: fixtures")?,
+        "choosing the folder names it above its parts"
+    );
+    assert!(
+        app.library.path.starts_with(&shelf),
+        "its libraries are the ones browsed: {}",
+        app.library.path
+    );
+    tap_id(&ctx, &mut app, "button:Open library")?;
+    assert!(
+        paints_text_tall(
+            &ctx,
+            &mut app,
+            "Search this source from the Parts list on the left."
+        )?,
+        "a source with no folder says where to search it"
+    );
+    let _ = std::fs::remove_dir_all(folder);
     Ok(())
 }
 
