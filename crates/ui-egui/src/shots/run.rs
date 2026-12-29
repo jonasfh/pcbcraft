@@ -32,14 +32,24 @@ pub fn run_catalog(repo: &Path, out: &Path) -> Result<(), String> {
     let mut manifest = Vec::new();
     let mut warnings = Vec::new();
     for shot in &shots {
+        if shot.group == "guide" {
+            continue;
+        }
         println!(
             "shot {}: {} by {} at {} scale",
             shot.id, shot.size[0], shot.size[1], shot.scale
         );
         let (image, renderer) = runner::run_shot(shot, repo)?;
         let png = out.join(format!("{}.png", shot.id));
-        let prior = hashes.get(&shot.id);
-        match write_png(&shot.id, &png, &image, &renderer, &mut hashes, prior)? {
+        let prior = hashes.get(&shot.id).cloned();
+        match write_png(
+            &shot.id,
+            &png,
+            &image,
+            &renderer,
+            &mut hashes,
+            prior.as_ref(),
+        )? {
             WriteDecision::Unchanged => println!("shot {}: unchanged", shot.id),
             WriteDecision::Wrote(path) => println!("shot {}: wrote {}", shot.id, path.display()),
             WriteDecision::SkippedCompare { warning, .. } => {

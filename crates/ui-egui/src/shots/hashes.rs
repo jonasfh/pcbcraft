@@ -164,6 +164,9 @@ pub fn write_png(
             });
         }
         if old.sha256 == sha256 {
+            if !png_path.is_file() {
+                write_png_bytes(png_path, image)?;
+            }
             hashes.insert(shot_id.to_owned(), record);
             return Ok(WriteDecision::Unchanged);
         }
@@ -211,7 +214,10 @@ fn try_oxipng(png: &[u8], path: &Path) -> Result<(), String> {
     let tmp_out =
         std::env::temp_dir().join(format!("pcbcraft-shot-{}.out.png", std::process::id()));
     std::fs::write(&tmp_in, png).map_err(|e| e.to_string())?;
-    let status = std::process::Command::new(which_oxipng().as_ref().map(String::as_str).unwrap())
+    let Some(oxipng) = which_oxipng() else {
+        return Err("oxipng was not found after probe".into());
+    };
+    let status = std::process::Command::new(&oxipng)
         .args([
             "-o",
             "4",
@@ -271,7 +277,7 @@ fn yiq_distance(a: [u8; 4], b: [u8; 4]) -> f32 {
     let dy = ya[0] - yb[0];
     let di = ya[1] - yb[1];
     let dq = ya[2] - yb[2];
-    0.5053 * dy * dy + 0.299 * di * di + 0.1957 * dq * dq
+    (0.5053 * dy * dy + 0.299 * di * di + 0.1957 * dq * dq).sqrt()
 }
 
 fn rgb_to_yiq(rgb: [u8; 4]) -> [f32; 3] {

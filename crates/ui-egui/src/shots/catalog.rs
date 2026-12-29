@@ -43,6 +43,24 @@ pub struct Shot {
     pub orphan: bool,
     #[serde(default)]
     pub after: Option<String>,
+    /// Capture-only: part reference to select (`--select`).
+    #[serde(default)]
+    pub select: Option<String>,
+    /// Capture-only: staged dialog scene (`--show`).
+    #[serde(default)]
+    pub show: Option<String>,
+    /// Capture-only: drawing target (`--target`).
+    #[serde(default)]
+    pub target: Option<String>,
+    /// Capture-only: open the canvas context menu on the selection.
+    #[serde(default)]
+    pub context_menu: bool,
+    /// Capture-only: right-click menu tag (`--menu`).
+    #[serde(default)]
+    pub menu: Option<String>,
+    /// Capture-only: initial 3D view angle (`--view3d`).
+    #[serde(default)]
+    pub view3d: Option<String>,
 }
 
 fn default_theme() -> String {

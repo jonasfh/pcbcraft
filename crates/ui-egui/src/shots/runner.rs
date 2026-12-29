@@ -14,9 +14,8 @@
 use super::catalog::Shot;
 use super::{RendererId, last_renderer_id, render_shot};
 use crate::Tab;
-use crate::authoring::tests as authoring_tests;
 use crate::e2e::audit;
-use crate::e2e::support::{self, scrolled_to, tap_id, type_into};
+use crate::e2e::support::{self, scrolled_to, tap_icon, tap_id, type_into};
 use egui::Vec2;
 use image::RgbaImage;
 use serde_json::Value;
@@ -55,43 +54,63 @@ pub fn app_for_shot(shot: &Shot, repo: &Path) -> Result<crate::App, String> {
     );
     app.recent_designs.clear();
     app.tour.set_unprompted_offers(false);
-    apply_setup_steps(&mut app, shot);
+    app = apply_capture_options(app, shot);
+    app = apply_setup_steps(app, shot);
     app.refresh();
     Ok(app)
 }
 
 fn tab_name(tab: &str) -> Option<&str> {
-    match tab {
-        "files" => Some("files"),
-        "schematic" => Some("schematic"),
-        "pcb" | "layout" => Some("pcb"),
-        "analyze" => Some("analyze"),
-        "rules" => Some("rules"),
-        "library" | "libraries" => Some("libraries"),
-        other => Some(other),
+    if tab.trim().is_empty() {
+        None
+    } else {
+        Some(tab)
     }
 }
 
-fn apply_setup_steps(app: &mut crate::App, shot: &Shot) {
+fn apply_capture_options(mut app: crate::App, shot: &Shot) -> crate::App {
+    if let Some(reference) = shot.select.clone() {
+        app = app.with_capture_select(Some(reference));
+    }
+    if shot.context_menu {
+        app = app.with_capture_view(true);
+    }
+    if let Some(tag) = shot.menu.clone() {
+        app = app.with_capture_menu(Some(tag));
+    }
+    if let Some(scene) = shot.show.clone() {
+        app = app.with_capture_show(Some(scene));
+    }
+    if let Some(name) = shot.target.clone() {
+        app = app.with_capture_target(Some(name));
+    }
+    if let Some(angle) = shot.view3d.clone() {
+        app = app.with_capture_view3d(Some(angle));
+    }
+    app
+}
+
+fn apply_setup_steps(mut app: crate::App, shot: &Shot) -> crate::App {
     for step in &shot.steps {
         if let Some(toml::Value::String(which)) = step.get("left") {
-            let _ = app.with_left_tab(Some(which.clone()));
+            app = app.with_left_tab(Some(which.clone()));
         }
         if let Some(toml::Value::String(query)) = step.get("search") {
-            let _ = app.with_capture_search(Some(query.clone()));
+            app = app.with_capture_search(Some(query.clone()));
         }
         if let Some(value) = step.get("sheet") {
             match value {
                 toml::Value::Boolean(open) => {
-                    let _ = app.with_capture_sheet(*open);
+                    app = app.with_capture_sheet(*open);
                 }
                 toml::Value::String(page) => {
-                    let _ = app.with_capture_schematic_page(Some(page.clone()));
+                    app = app.with_capture_schematic_page(Some(page.clone()));
                 }
                 _ => {}
             }
         }
     }
+    app
 }
 
 /// Map a catalog key to the audit control id used by `tap_id`.
@@ -113,6 +132,13 @@ pub fn audit_id_for_key(
             continue;
         };
         if label == painted || audit::fold_label(label) == audit::fold_label(&painted) {
+            let screen = ctx.screen_rect();
+            let on_screen = support::interactive_rects(ctx, app)
+                .into_iter()
+                .any(|(name, rect)| name == id && screen.intersects(rect) && rect.width() > 0.0);
+            if !on_screen {
+                return Err(format!("{shot_id}: `{key}` is not on screen"));
+            }
             return Ok(id.clone());
         }
     }
@@ -147,7 +173,7 @@ fn run_one_step(
         return Ok(());
     }
     if let Some(toml::Value::String(icon)) = step.get("tap_icon") {
-        authoring_tests::tap_icon(ctx, app, icon)?;
+        tap_icon(ctx, app, icon)?;
         return Ok(());
     }
     if let Some(toml::Value::String(key)) = step.get("type_key") {
@@ -221,7 +247,10 @@ fn run_one_step(
             .get("name")
             .and_then(toml::Value::as_str)
             .ok_or_else(|| format!("{}: tool_call needs name", shot.id))?;
-        let json = call.get("json").cloned().unwrap_or(Value::Null);
+        let json = match call.get("json") {
+            None => Value::Null,
+            Some(value) => toml_to_json(value.clone())?,
+        };
         if !app.tool_call(name, json) {
             return Err(format!("{}: tool_call {name} failed", shot.id));
         }
@@ -236,6 +265,31 @@ fn run_one_step(
     Err(format!("{}: empty or unknown step", shot.id))
 }
 
+fn toml_to_json(value: toml::Value) -> Result<Value, String> {
+    Ok(match value {
+        toml::Value::String(s) => Value::String(s),
+        toml::Value::Integer(i) => Value::Number(i.into()),
+        toml::Value::Float(f) => serde_json::Number::from_f64(f)
+            .map(Value::Number)
+            .ok_or_else(|| format!("json number out of range: {f}"))?,
+        toml::Value::Boolean(b) => Value::Bool(b),
+        toml::Value::Array(items) => Value::Array(
+            items
+                .into_iter()
+                .map(toml_to_json)
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+        toml::Value::Table(map) => {
+            let mut object = serde_json::Map::new();
+            for (key, item) in map {
+                object.insert(key, toml_to_json(item)?);
+            }
+            Value::Object(object)
+        }
+        toml::Value::Datetime(_) => Value::Null,
+    })
+}
+
 fn parse_tab(name: &str) -> Result<Tab, String> {
     match name {
         "files" => Ok(Tab::Files),
@@ -243,7 +297,10 @@ fn parse_tab(name: &str) -> Result<Tab, String> {
         "pcb" | "layout" => Ok(Tab::Pcb),
         "analyze" => Ok(Tab::Analyze),
         "rules" => Ok(Tab::Rules),
-        "library" | "libraries" => Ok(Tab::Library),
+        "library" | "libraries" | "symbol-editor" | "footprint-editor" => Ok(Tab::Library),
+        "plots" => Ok(Tab::PlotFiles),
+        "3d" => Ok(Tab::Board3d),
+        "settings" => Ok(Tab::Settings),
         other => Err(format!("unknown tab {other}")),
     }
 }

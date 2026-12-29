@@ -21,7 +21,7 @@ mod aside_widths;
 mod assistant;
 #[cfg(test)]
 mod assistant_browser;
-mod audit;
+pub(crate) mod audit;
 #[cfg(test)]
 mod board;
 #[cfg(test)]

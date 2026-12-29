@@ -432,6 +432,8 @@ fn shots_tests() -> Result<(), String> {
             "--",
             "--test-threads=1",
             "shots::",
+            "shots::tests::",
+            "shots::docs::",
         ],
         &pinned,
     )
@@ -1563,31 +1565,16 @@ mod screenshot_args_tests {
 
     #[test]
     fn showcase_probe_screenshots_open_analyze_scope_and_the_power_page() {
-        let mut found_analyze = false;
-        let mut found_schematic = false;
-        for &(stem, args) in super::VIEWS.iter() {
-            match stem {
-                "showcase-analyze" => {
-                    found_analyze = true;
-                    let joined = args.join(" ");
-                    assert!(
-                        joined.contains("analyze") && joined.contains("analyze:scope"),
-                        "scope with probes: {joined}"
-                    );
-                }
-                "showcase-schematic-probes" => {
-                    found_schematic = true;
-                    let joined = args.join(" ");
-                    assert!(
-                        joined.contains("schematic") && joined.contains("page:Power"),
-                        "power page with probe badges: {joined}"
-                    );
-                }
-                _ => {}
-            }
-        }
-        assert!(found_analyze, "showcase-analyze view is listed");
-        assert!(found_schematic, "showcase-schematic-probes view is listed");
+        let catalog = std::fs::read_to_string(
+            super::root()
+                .expect("repo root")
+                .join("docs/shots/catalog.toml"),
+        )
+        .expect("catalog");
+        assert!(catalog.contains("id = \"showcase-analyze\""));
+        assert!(catalog.contains("analyze:scope"));
+        assert!(catalog.contains("id = \"showcase-schematic-probes\""));
+        assert!(catalog.contains("page:Power"));
     }
 }
 

@@ -22,6 +22,8 @@ mod runner;
 
 #[cfg(test)]
 mod catalog_tests;
+#[cfg(test)]
+mod docs;
 
 pub use catalog::{Shot, parse_catalog};
 pub use run::run_cli;

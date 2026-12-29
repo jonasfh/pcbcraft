@@ -135,10 +135,19 @@ fn a_second_render_that_differs_fails() -> Result<(), String> {
 fn an_offscreen_target_fails_the_shot() -> Result<(), String> {
     let (mut app, _folder) = super::shot_app()?;
     let ctx = egui::Context::default();
-    support::frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let err = audit_id_for_key(&ctx, &mut app, "t", "this.key.does.not.exist");
+    for _ in 0..45 {
+        support::frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let err = audit_id_for_key(&ctx, &mut app, "t", "menu.edit.preferences");
     if err.is_ok() {
-        return Err("expected missing key failure".into());
+        return Err("expected off-screen menu key failure".into());
+    }
+    if !err
+        .as_ref()
+        .map(|e| e.contains("is not on screen"))
+        .unwrap_or(false)
+    {
+        return Err(format!("expected off-screen error, got {err:?}"));
     }
     Ok(())
 }

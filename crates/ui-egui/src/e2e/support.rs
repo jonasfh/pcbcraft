@@ -330,6 +330,52 @@ pub(crate) fn scrolled_to_left(
     scrolled_to_at(ctx, app, needle, left_aside() / 2.0)
 }
 
+/// Scroll the library dock until `button_id` can be tapped.
+///
+/// Painted card titles can appear in the accessibility walk before the row
+/// button is on screen, so this scrolls on the gate id, not on visible text.
+pub(crate) fn tap_id_in_left_dock(
+    ctx: &egui::Context,
+    app: &mut App,
+    button_id: &str,
+    scroll_label: &str,
+) -> Result<(), String> {
+    let _tall = TallScope::enter();
+    if scroll_left_dock_until_on_screen(ctx, app, button_id)? {
+        return tap_id(ctx, app, button_id);
+    }
+    Err(format!("{scroll_label} never scrolled into view"))
+}
+
+fn scroll_left_dock_until_on_screen(
+    ctx: &egui::Context,
+    app: &mut App,
+    button_id: &str,
+) -> Result<bool, String> {
+    let x = left_aside() / 2.0;
+    let lanes = [(x, 500.0), (x, 300.0), (x, 700.0), (x, 880.0)];
+    for step in 0..300 {
+        if on_screen(ctx, app, button_id) {
+            return Ok(true);
+        }
+        let (lane_x, lane_y) = lanes[step % lanes.len()];
+        let direction = if step < 150 { -60.0 } else { 60.0 };
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, direction),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(egui::pos2(lane_x, lane_y)), wheel],
+            egui::Modifiers::NONE,
+        );
+    }
+    Ok(on_screen(ctx, app, button_id))
+}
+
 /// Scroll one panel until `needle` matches a visible label exactly.
 ///
 /// Contract: crates/ui-egui/src/e2e/support.rs
@@ -850,6 +896,118 @@ fn control_center_within(
         .ok_or_else(|| format!("{id} is not on screen, or is switched off"))
 }
 
+/// Find the button whose label reads exactly `label`, scrolling the page
+/// down and then up if needed, and click it like a person would.
+pub(crate) fn tap(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(), String> {
+    frame(ctx, app, vec![]);
+    frame(ctx, app, vec![]);
+    let lanes = [
+        egui::pos2(720.0, 750.0),
+        egui::pos2(720.0, 400.0),
+        egui::pos2(300.0, 500.0),
+        egui::pos2(150.0, 500.0),
+        egui::pos2(1180.0, 400.0),
+    ];
+    let find = |output: &egui::FullOutput| -> Option<egui::Pos2> {
+        let mut found = None;
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape
+                && text.galley.text() == label
+            {
+                let center = text.pos + text.galley.size() / 2.0;
+                if shape.clip_rect.contains(center) {
+                    found = Some(center);
+                }
+            }
+        }
+        found
+    };
+    let witness = |output: &egui::FullOutput| -> Vec<(i32, i32)> {
+        let mut marks: Vec<(i32, i32)> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => {
+                    Some((text.pos.x.round() as i32, text.pos.y.round() as i32))
+                }
+                _ => None,
+            })
+            .collect();
+        marks.sort_unstable();
+        marks.truncate(40);
+        marks
+    };
+    for lane in lanes {
+        for direction in [-60.0, 90.0] {
+            let mut stills = 0;
+            while stills < 2 {
+                let output = frame(ctx, app, vec![]);
+                if let Some(seen) = find(&output) {
+                    let pos = find(&frame(ctx, app, vec![])).unwrap_or(seen);
+                    for pressed in [true, false] {
+                        frame(
+                            ctx,
+                            app,
+                            vec![
+                                egui::Event::PointerMoved(pos),
+                                egui::Event::PointerButton {
+                                    pos,
+                                    button: egui::PointerButton::Primary,
+                                    pressed,
+                                    modifiers: egui::Modifiers::NONE,
+                                },
+                            ],
+                        );
+                    }
+                    return Ok(());
+                }
+                let before = witness(&output);
+                let wheel = egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, direction),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                let after = frame(ctx, app, vec![egui::Event::PointerMoved(lane), wheel]);
+                if witness(&after) == before {
+                    stills += 1;
+                } else {
+                    stills = 0;
+                }
+                frame(ctx, app, vec![]);
+            }
+        }
+    }
+    Err(format!("{label} never appeared on screen"))
+}
+
+/// Click a tool-strip icon registered under `id` on the last painted frame.
+pub(crate) fn tap_icon(ctx: &egui::Context, app: &mut App, id: &str) -> Result<(), String> {
+    frame(ctx, app, vec![]);
+    frame(ctx, app, vec![]);
+    let pos = app
+        .icon_rects()
+        .get(id)
+        .map(|rect| rect.center())
+        .ok_or_else(|| format!("icon {id} was not published"))?;
+    for pressed in [true, false] {
+        frame(
+            ctx,
+            app,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    Ok(())
+}
+
 /// Screen row below which nothing belongs to the tool bar.
 pub(crate) const TOOL_BAR_BOTTOM: f32 = 120.0;
 
@@ -913,7 +1071,7 @@ pub(crate) fn tap_strip(ctx: &egui::Context, app: &mut App, id: &str) -> Result<
         // The schematic keeps these under the Add menu, opened by its button.
         tap_strip(ctx, app, "icon:tool-add")?;
         frame(ctx, app, vec![], egui::Modifiers::NONE);
-        return authoring::tests::tap(ctx, app, &label);
+        return tap(ctx, app, &label);
     }
     let in_draw_menu = matches!(
         id,
@@ -927,11 +1085,11 @@ pub(crate) fn tap_strip(ctx: &egui::Context, app: &mut App, id: &str) -> Result<
     if in_draw_menu && app.tab == Tab::Schematic {
         tap_strip(ctx, app, "icon:tool-draw")?;
         frame(ctx, app, vec![], egui::Modifiers::NONE);
-        return authoring::tests::tap(ctx, app, &label);
+        return tap(ctx, app, &label);
     }
-    authoring::tests::tap(ctx, app, "More")?;
+    tap(ctx, app, "More")?;
     frame(ctx, app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(ctx, app, &label)
+    tap(ctx, app, &label)
 }
 
 /// Click a control in the Properties column on the right of the window,
