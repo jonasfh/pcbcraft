@@ -4147,7 +4147,8 @@ pub(super) fn run(
             if !a.parameters.is_empty() {
                 validate_placed_part_parameters(&a.parameters)?;
             }
-            let part_value = a.value.as_deref();
+            let part_value_owned = a.value.clone();
+            let part_value = part_value_owned.as_deref();
             let mut library_symbol_name: Option<String> = None;
             let id = if let Some(kind) = a.kind.as_deref().filter(|_| a.symbol.is_none()) {
                 let template = TEMPLATES
@@ -4345,7 +4346,7 @@ fn store_placed_part_parameters(
             value: value.clone(),
         })
         .collect();
-    let mut sidecar = PartSidecar {
+    let sidecar = PartSidecar {
         format: PART_SIDECAR_FORMAT.into(),
         version: PART_SIDECAR_VERSION,
         symbol: symbol_name.to_owned(),
