@@ -425,8 +425,10 @@ fn shots_tests() -> Result<(), String> {
             "shots",
             "--",
             "--test-threads=1",
-            // The module path, so every harness test runs whatever its name starts with.
+            // The module paths, so every harness test runs whatever its name starts with.
             "shots::tests::",
+            // The user guide against the app (docs/shots/guide.scenes).
+            "shots::docs::",
         ],
         &pinned,
     )
