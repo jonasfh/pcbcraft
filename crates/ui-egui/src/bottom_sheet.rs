@@ -1019,7 +1019,7 @@ fn open_folder_in_file_manager(directory: &str) -> Result<(), String> {
     #[cfg(target_arch = "wasm32")]
     {
         let _ = path;
-        return Err(t!("sheet.open_folder.browser"));
+        Err(t!("sheet.open_folder.browser"))
     }
     #[cfg(all(not(target_arch = "wasm32"), target_os = "linux"))]
     let ok = std::process::Command::new("xdg-open")
