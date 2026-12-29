@@ -348,8 +348,8 @@ pub use spice_netlist::{TranCard, spice_number, write_spice_netlist};
 pub use starter_models::{cache_subdir, materialize, resolve_path};
 pub use stencil::{
     AreaRatioWarning, StencilManifest, StencilOptions, area_ratio_warnings, paste_gerber_files,
-    stencil_cut_svg, stencil_files, stencil_manifest_text, stencil_options_from_settings,
-    validate_stencil_options,
+    stencil_cut_files, stencil_cut_svg, stencil_files, stencil_manifest_text,
+    stencil_options_from_settings, validate_stencil_options,
 };
 pub use stencil_laser::{LaserBoardCutOptions, laser_board_cut_dxf, laser_board_cut_svg};
 pub use step_read::STEP_TOLERANCE_MM;
