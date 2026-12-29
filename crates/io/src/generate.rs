@@ -1940,8 +1940,8 @@ mod generate_tests {
     #[test]
     fn snapmaker_outline_artifact_refuses_board_larger_than_work_area() -> Result<(), String> {
         let mut project = Project::default();
-        project.board.width = 400.0;
-        project.board.height = 400.0;
+        project.board.width = 100.0;
+        project.board.height = 340.0;
         project.board.thickness = 1.6;
         let artifact = Artifact {
             id: 1,
