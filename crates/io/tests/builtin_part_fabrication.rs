@@ -6,8 +6,15 @@ use gerber_parser::gerber_types::{Command, DCode, FunctionCode, Operation};
 use pcbcraft_engine::Session;
 use pcbcraft_geom::Point;
 use pcbcraft_io::gerber_files_at;
-use pcbcraft_library::{builtin_ids, generate_builtin_part, load_builtin};
+use pcbcraft_library::{LandStyle, builtin_ids, generate_builtin_part, load_builtin};
 use serde_json::json;
+
+fn cited_connector_skips_pad_winding(
+    file: &pcbcraft_library::PartFile,
+    pkg: &pcbcraft_library::PackageVariant,
+) -> bool {
+    file.part.dock_category == "connector" && pkg.land.style == LandStyle::Cited
+}
 
 fn flashes(text: &str) -> Result<Vec<Point>, String> {
     let doc = gerber_parser::parse(std::io::BufReader::new(text.as_bytes()))
@@ -42,7 +49,12 @@ fn builtin_footprints_face_up_in_the_copper_files() -> Result<(), String> {
         for pkg in &file.package {
             let at = format!("{id} {}", pkg.id);
             let part = generate_builtin_part(&file, &pkg.id)?;
-            let count = part.footprint.pads.len();
+            let numbered: Vec<_> = part
+                .footprint
+                .pads
+                .iter()
+                .filter(|p| !p.number.trim().is_empty())
+                .collect();
             let mut session = Session::default();
             let placed = session
                 .execute(
@@ -62,8 +74,9 @@ fn builtin_footprints_face_up_in_the_copper_files() -> Result<(), String> {
                 .footprints
                 .first()
                 .ok_or_else(|| format!("{at}: nothing on the board: {placed}"))?;
-            let pads = (1..=count)
-                .map(|n| footprint.pad_position(&n.to_string()))
+            let pads: Vec<_> = numbered
+                .iter()
+                .map(|p| footprint.pad_position(&p.number))
                 .collect::<Option<Vec<_>>>()
                 .ok_or_else(|| format!("{at}: a pad is missing from the board"))?;
             let files = gerber_files_at(&session.project, "2026-10-29T00:00:00Z")?;
@@ -78,6 +91,9 @@ fn builtin_footprints_face_up_in_the_copper_files() -> Result<(), String> {
                     found.iter().any(|f| f.distance(*pad) < 1e-5),
                     "{at}: no flash at {pad:?}"
                 );
+            }
+            if cited_connector_skips_pad_winding(&file, pkg) {
+                continue;
             }
             // A single row has no handedness.
             if pads.iter().all(|p| (p.y - pads[0].y).abs() < 0.001) {

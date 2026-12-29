@@ -29,96 +29,96 @@ basis = "maker"
 [[package.land.pad]]
 number = "1"
 pad_type = "smd"
-x_mm = -3.20
-y_mm = 3.68
+x_mm = 3.20
+y_mm = -3.68
 width_mm = 0.60
 height_mm = 1.15
 
 [[package.land.pad]]
 number = "2"
 pad_type = "smd"
-x_mm = -2.40
-y_mm = 3.68
+x_mm = 2.40
+y_mm = -3.68
 width_mm = 0.60
 height_mm = 1.15
 
 [[package.land.pad]]
 number = "3"
 pad_type = "smd"
-x_mm = -1.75
-y_mm = 3.68
+x_mm = 1.75
+y_mm = -3.68
 width_mm = 0.30
 height_mm = 1.15
 
 [[package.land.pad]]
 number = "4"
 pad_type = "smd"
-x_mm = -1.25
-y_mm = 3.68
+x_mm = 1.25
+y_mm = -3.68
 width_mm = 0.30
 height_mm = 1.15
 
 [[package.land.pad]]
 number = "5"
 pad_type = "smd"
-x_mm = -0.75
-y_mm = 3.68
+x_mm = 0.75
+y_mm = -3.68
 width_mm = 0.30
 height_mm = 1.15
 
 [[package.land.pad]]
 number = "6"
 pad_type = "smd"
-x_mm = -0.25
-y_mm = 3.68
+x_mm = 0.25
+y_mm = -3.68
 width_mm = 0.30
 height_mm = 1.15
 
 [[package.land.pad]]
 number = "7"
 pad_type = "smd"
-x_mm = 0.25
-y_mm = 3.68
+x_mm = -0.25
+y_mm = -3.68
 width_mm = 0.30
 height_mm = 1.15
 
 [[package.land.pad]]
 number = "8"
 pad_type = "smd"
-x_mm = 0.75
-y_mm = 3.68
+x_mm = -0.75
+y_mm = -3.68
 width_mm = 0.30
 height_mm = 1.15
 
 [[package.land.pad]]
 number = "9"
 pad_type = "smd"
-x_mm = 1.25
-y_mm = 3.68
+x_mm = -1.25
+y_mm = -3.68
 width_mm = 0.30
 height_mm = 1.15
 
 [[package.land.pad]]
 number = "10"
 pad_type = "smd"
-x_mm = 1.75
-y_mm = 3.68
+x_mm = -1.75
+y_mm = -3.68
 width_mm = 0.30
 height_mm = 1.15
 
 [[package.land.pad]]
 number = "11"
 pad_type = "smd"
-x_mm = 2.40
-y_mm = 3.68
+x_mm = -2.40
+y_mm = -3.68
 width_mm = 0.60
 height_mm = 1.15
 
 [[package.land.pad]]
 number = "12"
 pad_type = "smd"
-x_mm = 3.20
-y_mm = 3.68
+x_mm = -3.20
+y_mm = -3.68
 width_mm = 0.60
 height_mm = 1.15
 
@@ -126,41 +126,55 @@ height_mm = 1.15
 number = "13"
 pad_type = "tht"
 shape = "oval"
-x_mm = 4.32
-y_mm = 3.105
+x_mm = -4.32
+y_mm = -3.105
 width_mm = 1.00
 height_mm = 2.10
 drill_mm = 0.60
+drill_height_mm = 1.70
 
 [[package.land.pad]]
 number = "14"
 pad_type = "tht"
 shape = "oval"
-x_mm = 4.32
-y_mm = -1.075
+x_mm = -4.32
+y_mm = 1.075
 width_mm = 1.00
 height_mm = 1.80
 drill_mm = 0.60
+drill_height_mm = 1.40
 
 [[package.land.pad]]
 number = "15"
 pad_type = "tht"
 shape = "oval"
-x_mm = -4.32
-y_mm = -1.075
+x_mm = 4.32
+y_mm = 1.075
 width_mm = 1.00
 height_mm = 1.80
 drill_mm = 0.60
+drill_height_mm = 1.40
 
 [[package.land.pad]]
 number = "16"
 pad_type = "tht"
 shape = "oval"
-x_mm = -4.32
-y_mm = 3.105
+x_mm = 4.32
+y_mm = -3.105
 width_mm = 1.00
 height_mm = 2.10
 drill_mm = 0.60
+drill_height_mm = 1.70
+
+[[package.land.hole]]
+x_mm = 2.89
+y_mm = -3.68
+drill_mm = 0.65
+
+[[package.land.hole]]
+x_mm = -2.89
+y_mm = -3.68
+drill_mm = 0.65
 
 [[package.pin]]
 number = "1"

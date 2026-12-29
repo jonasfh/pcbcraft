@@ -11,9 +11,9 @@
 //! - crates/library/src/builtin_part/parse.rs
 //! - crates/library/src/footprint_generate.rs
 //! - crates/library/src/footprint_generate/leaded.rs
-use crate::builtin_part::parse::{CitedPad, LandStyle, PackageVariant};
+use crate::builtin_part::parse::{CitedHole, CitedPad, LandStyle, PackageVariant};
 use crate::footprint_generate::{
-    LandPatternDensity, base_footprint, bounds_from_pads, smd_roundrect, th_pad,
+    LandPatternDensity, base_footprint, bounds_from_pads, smd_roundrect, th_pad, th_pad_sized,
 };
 use crate::{FootprintDefinition, FootprintPad, Graphic};
 use pcbcraft_geom::Point;
@@ -93,6 +93,9 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
         LandStyle::Cited => {
             for cited in &land.pad {
                 pads.push(pad_from_cited(cited)?);
+            }
+            for hole in &land.hole {
+                pads.push(hole_from_cited(hole));
             }
         }
         LandStyle::Single => {
@@ -193,7 +196,7 @@ fn pad_from_cited(cited: &CitedPad) -> Result<FootprintPad, String> {
             CORNER,
         ),
         "tht" | "npth" => {
-            let drill = if cited.drill_mm.is_finite() && cited.drill_mm > 0.0 {
+            let drill_w = if cited.drill_mm.is_finite() && cited.drill_mm > 0.0 {
                 cited.drill_mm
             } else {
                 return Err(format!(
@@ -201,16 +204,23 @@ fn pad_from_cited(cited: &CitedPad) -> Result<FootprintPad, String> {
                     cited.number
                 ));
             };
-            let mut pad = th_pad(
+            let drill_h = if cited.drill_height_mm.is_finite() && cited.drill_height_mm > 0.0 {
+                cited.drill_height_mm
+            } else {
+                drill_w
+            };
+            let mut pad = th_pad_sized(
                 &cited.number,
                 cited.x_mm,
                 cited.y_mm,
-                cited.width_mm.max(drill),
-                drill,
+                cited.width_mm,
+                height,
+                drill_w,
+                drill_h,
             );
             if kind == "npth" {
-                pad.pad_type = "npth".into();
-                pad.layers = vec!["*.Cu".into(), "*.Mask".into()];
+                pad.pad_type = "unplated".into();
+                pad.layers = vec!["*.Mask".into()];
             }
             pad
         }
@@ -231,6 +241,27 @@ fn pad_from_cited(cited: &CitedPad) -> Result<FootprintPad, String> {
         pad.roundrect_ratio = None;
     }
     Ok(pad)
+}
+
+fn hole_from_cited(hole: &CitedHole) -> FootprintPad {
+    let drill = hole.drill_mm;
+    FootprintPad {
+        number: String::new(),
+        pad_type: "unplated".into(),
+        shape: "circle".into(),
+        position: Point::new(hole.x_mm, hole.y_mm),
+        rotation: 0.0,
+        size: Point::new(drill, drill),
+        layers: vec!["*.Mask".into()],
+        drill: Some(crate::Drill {
+            size: Point::new(drill, drill),
+            offset: Point::default(),
+        }),
+        roundrect_ratio: None,
+        chamfer: None,
+        polygon: vec![],
+        raw_source: String::new(),
+    }
 }
 
 /// Move the silk dot next to pad 1 without covering the body.

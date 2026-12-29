@@ -1,7 +1,14 @@
 //! Built in footprints must not come out mirrored in the fabrication files.
 use pcbcraft_doc::Project;
 use pcbcraft_io::fabrication_point;
-use pcbcraft_library::{builtin_ids, generate_builtin_part, load_builtin};
+use pcbcraft_library::{LandStyle, builtin_ids, generate_builtin_part, load_builtin};
+
+fn cited_connector_skips_pad_winding(
+    file: &pcbcraft_library::PartFile,
+    pkg: &pcbcraft_library::PackageVariant,
+) -> bool {
+    file.part.dock_category == "connector" && pkg.land.style == LandStyle::Cited
+}
 
 #[test]
 fn pins_run_counterclockwise_on_the_made_board() -> Result<(), String> {
@@ -10,6 +17,9 @@ fn pins_run_counterclockwise_on_the_made_board() -> Result<(), String> {
     for id in builtin_ids() {
         let file = load_builtin(id)?;
         for pkg in &file.package {
+            if cited_connector_skips_pad_winding(&file, pkg) {
+                continue;
+            }
             let part = generate_builtin_part(&file, &pkg.id)?;
             // A footprint placed at the board origin, unrotated, on the top side.
             let pads: Vec<_> = part

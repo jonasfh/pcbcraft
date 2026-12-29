@@ -174,6 +174,21 @@ pub struct LandPattern {
     /// Maker land pattern pad list when `style` is `cited`.
     #[serde(default)]
     pub pad: Vec<CitedPad>,
+    /// Unnumbered mounting holes when `style` is `cited`.
+    #[serde(default)]
+    pub hole: Vec<CitedHole>,
+}
+
+/// A non-plated mounting hole on a cited land pattern, in footprint millimetres (y down).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CitedHole {
+    /// Hole centre x from the package origin.
+    pub x_mm: f64,
+    /// Hole centre y from the package origin.
+    pub y_mm: f64,
+    /// Round hole diameter.
+    pub drill_mm: f64,
 }
 
 /// One pad on a maker land pattern, in footprint millimetres (y down).
@@ -199,6 +214,9 @@ pub struct CitedPad {
     /// Drill diameter for plated through-hole pads.
     #[serde(default)]
     pub drill_mm: f64,
+    /// Slot length for oval drills; equals `drill_mm` when omitted.
+    #[serde(default)]
+    pub drill_height_mm: f64,
 }
 
 fn default_rect_shape() -> String {
@@ -321,6 +339,20 @@ fn validate_land_pattern(pkg: &PackageVariant) -> Result<(), String> {
                 return Err(bad(format!(
                     "package {} pin {} has no cited pad",
                     pkg.id, pin.number
+                )));
+            }
+        }
+        for hole in &land.hole {
+            if !hole.drill_mm.is_finite() || hole.drill_mm <= 0.0 {
+                return Err(bad(format!(
+                    "package {} has a cited hole with no drill diameter",
+                    pkg.id
+                )));
+            }
+            if !hole.x_mm.is_finite() || !hole.y_mm.is_finite() {
+                return Err(bad(format!(
+                    "package {} has a cited hole with non-finite coordinates",
+                    pkg.id
                 )));
             }
         }

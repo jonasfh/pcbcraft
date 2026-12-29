@@ -14,7 +14,7 @@ mod parse;
 pub use builtins::{builtin_ids, load_builtin};
 pub use generate::{GeneratedBuiltinPart, generate_builtin_part};
 pub use parse::{
-    CitedPad, LandBasis, LandPattern, LandStyle, PackagePin, PackageVariant, PartFile,
+    CitedHole, CitedPad, LandBasis, LandPattern, LandStyle, PackagePin, PackageVariant, PartFile,
     parse_part_file, validate_part_file,
 };
 
