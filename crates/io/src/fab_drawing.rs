@@ -43,6 +43,7 @@ impl<P: DrawPage + ?Sized> FabYDown<'_, P> {
     }
 }
 
+/// Contract: crates/io/src/lib.rs
 impl<P: DrawPage + ?Sized> DrawPage for FabYDown<'_, P> {
     fn path(&mut self, points: &[Point], rgb: [f64; 3], w: f64, fill: bool) -> Result<(), String> {
         let mapped: Vec<Point> = points.iter().map(|pt| self.map(*pt)).collect();
@@ -1149,7 +1150,7 @@ mod tests {
             svg.contains("30.000 mm"),
             "vertical dimension value is drawn"
         );
-        let scale = (95.0 / 80.0).min(95.0 / 30.0);
+        let scale = f64::min(95.0 / 80.0, 95.0 / 30.0);
         let drawn_h_mm = 30.0 * scale;
         let bottom_mm = 58.0;
         let top_mm = bottom_mm + drawn_h_mm;
