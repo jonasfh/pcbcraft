@@ -5,8 +5,6 @@ use super::*;
 use crate::a11y::Named;
 use pcbcraft_doc::Layer;
 
-const VIA_START_LAYER_TIP: &str = "The upper copper layer this via touches. Through spans both outer layers; blind stops on an outer layer; buried stays inside; micro is a shallow laser-drilled blind. Only allowed layers are listed.";
-
 /// Read-only facts about a via's span, for the properties rows.
 pub(crate) fn via_span_rows(project: &Project, via: &pcbcraft_doc::Via) -> Vec<(String, String)> {
     let (upper, lower) = project.via_span(via);
@@ -87,7 +85,9 @@ impl App {
                 })
                 .response
                 .named(&t!("a11y.start_layer"))
-                .on_hover_text(VIA_START_LAYER_TIP);
+                .on_hover_text(
+                    "The upper copper layer this via touches. Through spans both outer layers; blind stops on an outer layer; buried stays inside; micro is a shallow laser-drilled blind. Only allowed layers are listed.",
+                );
         });
         ui.horizontal(|ui| {
             ui.label("End layer");
@@ -223,14 +223,32 @@ impl App {
 
 #[cfg(test)]
 mod tooltip_copy_tests {
-    use super::VIA_START_LAYER_TIP;
+    const SOURCE: &str = include_str!("via_span.rs");
+
+    fn via_start_layer_hover_text() -> Result<String, String> {
+        let after = SOURCE
+            .split(".named(&t!(\"a11y.start_layer\"))")
+            .nth(1)
+            .ok_or("via start-layer named() call missing".to_string())?;
+        let after_call = after
+            .split(".on_hover_text(")
+            .nth(1)
+            .ok_or("via start-layer on_hover_text missing".to_string())?;
+        let literal = after_call.trim_start();
+        let body = literal
+            .strip_prefix('"')
+            .and_then(|rest| rest.find('"').map(|end| &rest[..end]))
+            .ok_or("via start-layer tip should be a string literal".to_string())?;
+        Ok(body.to_string())
+    }
 
     #[test]
     fn via_start_layer_tip_names_copper_and_drilled_micro_vias() -> Result<(), String> {
-        if !VIA_START_LAYER_TIP.contains("upper copper layer") {
+        let tip = via_start_layer_hover_text()?;
+        if !tip.contains("upper copper layer") {
             return Err("via start-layer tip should name copper".to_string());
         }
-        if !VIA_START_LAYER_TIP.contains("laser-drilled") {
+        if !tip.contains("laser-drilled") {
             return Err("via start-layer tip should name laser-drilled micro vias".to_string());
         }
         Ok(())
