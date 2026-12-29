@@ -968,7 +968,7 @@ fn standards_story_http() -> pcbcraft_assistant::HttpFn {
         }
         let n = chat_turn.fetch_add(1, Ordering::SeqCst);
         if n == 0 {
-            Ok(HttpResponse::ok(
+            return Ok(HttpResponse::ok(
                 json!({
                     "choices": [{
                         "message": {
@@ -988,7 +988,7 @@ fn standards_story_http() -> pcbcraft_assistant::HttpFn {
                 })
                 .to_string()
                 .into_bytes(),
-            ))
+            ));
         }
         Ok(HttpResponse::ok(
             json!({

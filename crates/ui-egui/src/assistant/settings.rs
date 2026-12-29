@@ -640,17 +640,23 @@ fn apply_retrieval_test(app: &mut App) {
     ) else {
         return;
     };
-    let cfg = retrieval_cfg_mut(app);
-    if cfg.tool_name == *tool_name && cfg.base_url == url {
+    if app
+        .preferences
+        .assistant_retrieval
+        .as_ref()
+        .is_some_and(|c| c.tool_name == *tool_name && c.base_url == url)
+    {
         return;
     }
+    let pending_key = (!app.assistant.knowledge_key.is_empty() && key_safe_for(&url))
+        .then(|| std::mem::take(&mut app.assistant.knowledge_key));
+    let cfg = retrieval_cfg_mut(app);
     cfg.base_url = url;
     cfg.tool_name.clone_from(tool_name);
-    if !app.assistant.knowledge_key.is_empty() && key_safe_for(&cfg.base_url) {
+    if let Some(key) = pending_key {
         if let Some(keys) = &app.assistant.host.keys {
-            let _ = keys.set(RETRIEVAL_KEY_ID, &app.assistant.knowledge_key);
+            let _ = keys.set(RETRIEVAL_KEY_ID, &key);
             cfg.has_key = true;
-            app.assistant.knowledge_key.clear();
         }
     }
     app.assistant_reconnect();

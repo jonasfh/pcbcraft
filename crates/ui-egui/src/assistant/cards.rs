@@ -120,8 +120,9 @@ pub(super) fn item(ui: &mut egui::Ui, item: &Item, view: &View) -> Option<Presse
                         egui::Button::new(crate::fonts::text(crate::fonts::Role::Body, &label))
                             .frame(false),
                     );
+                    let clicked = response.clicked();
                     response.named(&label).on_hover_text(&link.source);
-                    if response.clicked() {
+                    if clicked {
                         ui.ctx()
                             .open_url(egui::OpenUrl::new_tab(link.source.clone()));
                     }
