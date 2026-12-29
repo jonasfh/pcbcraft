@@ -10,16 +10,16 @@ The commands the engine accepts. The command line and the assistant server use t
 | Command | What it does | Parameters |
 | --- | --- | --- |
 | `align.distribute` | Align or evenly distribute components or board footprints along an axis, named by id or selected by reference/value/kind filter | `filter` (optional), `ids` (optional), `mode` |
-| `assumption.add` | Record an assumed value or choice on a component field or project-library part with source text and optional document page; replaces any record for the same object and field | `field`, `object`, `page` (optional), `source`, `value` |
-| `assumption.list` | List assumption records with computed verified or unverified state from the live field values |  |
-| `assumption.remove` | Remove one assumption record; refused for the agent actor | `field`, `object` |
-| `assumption.verify` | Mark the current field value as verified by the app person with an optional note; refused for the agent actor | `field`, `note` (optional), `object` |
 | `artifact.add` | Record a regenerable fabrication output with a known kind, relative path under the make folder, optional layer list and settings | `job` (optional), `kind`, `layers` (optional), `machine` (optional), `name`, `path`, `settings` (optional) |
 | `artifact.export` | Generate one recorded output and write it under a directory, recording revision and content hash in the same undo step | `directory`, `id` |
 | `artifact.generate` | Generate the bytes for one recorded output without changing the design or revision | `id` |
 | `artifact.remove` | Remove a recorded output by id | `id` |
 | `artifact.set` | Replace fields on a recorded output; unknown kinds and settings over 4 KiB are refused | `id`, `job` (optional), `kind` (optional), `layers` (optional), `machine` (optional), `name` (optional), `path` (optional), `settings` (optional) |
 | `artifact.stale` | List output ids whose stored hash no longer matches a fresh generation | `ids` (optional) |
+| `assumption.add` | Record an assumed value or choice on a component field or project-library part with source text and optional document page; replaces any record for the same object and field | `field`, `object`, `page` (optional), `source`, `value` |
+| `assumption.list` | List assumption records with computed verified or unverified state from the live field values |  |
+| `assumption.remove` | Remove one assumption record; refused for the agent actor | `field`, `object` |
+| `assumption.verify` | Mark the current field value as verified by the app person with an optional note; refused for the agent actor | `field`, `note` (optional), `object` |
 | `barcode.place` | Draw a Code 39 barcode of up to 48 characters as bar graphics at a position, with optional height in millimetres, module width in millimetres and layer | `height` (optional), `layer` (optional), `module` (optional), `position`, `text` |
 | `board.bounds` | Report the bounding box in millimetres of the board outline and of placed objects, overall and per copper side, from object anchors, pad and via extents and zone outlines |  |
 | `board.clear_conformal_coat_keepout` | Stop exporting a conformal coating keep-out plot from the board |  |
@@ -183,8 +183,6 @@ The commands the engine accepts. The command line and the assistant server use t
 | `file.attach` | Attach a text file to the project (licence note, datasheet excerpt); attaching an existing name replaces its contents, at most 32 files of 256 KiB each | `data`, `name` |
 | `file.attach_binary` | Attach a PNG picture to the project as base64 text, given either as data or as the path of a file on disk; attaching an existing name replaces it. PNG only, at most 4096 pixels per side, about 2 MiB, no animation and no 16-bit depth; at most 8 binary files | `data` (optional), `name`, `path` (optional) |
 | `file.remove` | Detach an attached text file by name | `name` |
-| `firmware.config.compare` | Compare an existing flight-controller config.h pin map with the firmware design attached to the project; read-only | `config` |
-| `firmware.target.export` | Write flight-controller board config.h and manifest from the firmware design; changes nothing in the project |  |
 | `footprint.array` | Step-and-repeat: clone a placed footprint and its component into a rectangular grid of copies at fixed column and row spacing; every copy gets fresh IDs and a numbered reference, the clones must stay within the project object limit, and one undo removes the whole array | `columns`, `dx`, `dy`, `footprint`, `rows` |
 | `footprint.assign` | Assign a top-side SMD or plated through-hole footprint with matching physical pins | `id`, `path` |
 | `footprint.assign_custom` | Assign a project-library footprint whose pad numbers match the component pins | `id`, `name` |
@@ -549,10 +547,6 @@ The commands the engine accepts. The command line and the assistant server use t
 | `variant.set_footprint` | Record that an assembly variant populates one component with a different footprint, replacing any earlier swap for that component; a variant bill of materials prints these swaps | `component`, `footprint`, `name` |
 | `variant.set_note` | Replace the note describing what an assembly variant changes, or clear it when the note is null or omitted | `name`, `note` (optional) |
 | `variant.set_omitted_part` | Record why a build leaves one unpopulated part off, the first value to try and any risk; clears the record when every field is blank | `component`, `first_value` (optional), `name`, `reason` (optional), `risk` (optional) |
-| `vendor_handoff.adapters.list` | List built-in vendor adapter descriptors when vendor quotes are enabled on this instance; otherwise returns an empty list | `settings` (optional) |
-| `vendor_handoff.capabilities` | Return the instance capability fragment for the optional vendor quote handoff module; every flag is false when the module is off or was not compiled in | `settings` (optional) |
-| `vendor_handoff.quote.validate` | Validate a vendor quote handoff manifest (file list, hashes and adapter metadata) before the user approves sending manufacturing outputs | `manifest` |
-| `vendor_handoff.settings.validate` | Validate vendor handoff module settings without changing the design | `settings` |
 | `via.allow_span` | Allow or forbid one extra via span on this board, such as a buried span the fabricator offers; forbidding is refused while a via uses the span | `allow`, `from_layer`, `to_layer` |
 | `via.move` | Move a placed via to a new position; geometry and net are kept | `id`, `position` |
 | `via.place` | Place a plated via on an existing net, or on no net when net is left out or 0 (the checks report it until it is assigned). It joins front and back copper unless from_layer and to_layer limit it to a blind or buried span the board allows; size defaults from the net class when omitted | `diameter` (optional), `drill` (optional), `from_layer` (optional), `net` (optional), `position`, `to_layer` (optional) |
