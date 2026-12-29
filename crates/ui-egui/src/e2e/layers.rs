@@ -1319,13 +1319,14 @@ fn track_stroke_colour(
     app: &mut App,
     track: &pcbcraft_doc::Track,
 ) -> Result<egui::Color32, String> {
+    // Paint first: the frame may fit the view again, and the ends are looked up in that view.
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
     let at = |p: pcbcraft_geom::Point| app.pcb.screen(p, app.canvas_rect);
     let (from, to) = (at(track.start), at(track.end));
     let near = |a: egui::Pos2, b: egui::Pos2| a.distance(b) < 1.0;
     let matches = |a: egui::Pos2, b: egui::Pos2| {
         (near(a, from) && near(b, to)) || (near(a, to) && near(b, from))
     };
-    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
     let mut found = None;
     fn walk(
         shape: &egui::Shape,
@@ -1447,6 +1448,8 @@ fn each_copper_layer_track_is_painted_in_the_colour_the_canvas_uses() -> Result<
     let mut painted = Vec::new();
     for i in 0..count {
         let layer = pcbcraft_doc::Layer::from_index(i)?;
+        // The stackup name: a bare layer 1 is written as B.Cu, which is the bottom here.
+        let layer_key = app.project.layer_key(layer);
         let y = 10.0 + f64::from(i) * 5.0;
         app.run(
             "track.add",
@@ -1455,10 +1458,12 @@ fn each_copper_layer_track_is_painted_in_the_colour_the_canvas_uses() -> Result<
                 "start": {"x": 10.0, "y": y},
                 "end": {"x": 50.0, "y": y},
                 "width": 0.4,
-                "layer": layer
+                "layer": layer_key
             }),
         );
         app.refresh();
+        // A new track is selected and painted in the accent colour; let it go.
+        app.select(None);
         let track = app
             .project
             .board
@@ -1466,6 +1471,11 @@ fn each_copper_layer_track_is_painted_in_the_colour_the_canvas_uses() -> Result<
             .last()
             .cloned()
             .ok_or("track.add should leave a track")?;
+        assert_eq!(
+            track.layer, layer,
+            "the track lands on the copper layer it was drawn on: {}",
+            app.message
+        );
         let stroke = track_stroke_colour(&ctx, &mut app, &track)?;
         let strength = app.stack.copper_alpha(layer) * app.lit_alpha(layer);
         // Read from the theme and the palette table, not from the lookup under test.
