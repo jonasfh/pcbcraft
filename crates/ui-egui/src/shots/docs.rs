@@ -395,11 +395,12 @@ fn shortcut_problems(page: &str) -> Vec<String> {
     let mut problems = Vec::new();
     let mut listed = Vec::new();
     for row in page.lines().filter(|l| l.starts_with("| ")) {
-        let mut cells = row.trim_matches('|').split('|').map(str::trim);
-        let (Some(chord), Some(what)) = (cells.next(), cells.next()) else {
+        let cells: Vec<_> = row.trim_matches('|').split('|').map(str::trim).collect();
+        if cells.len() != 3 {
             continue;
-        };
-        if chord == "Key" || chord == "---" {
+        }
+        let (chord, what, _) = (&cells[0], &cells[1], &cells[2]);
+        if *chord == "Key" || *chord == "---" {
             continue;
         }
         let action = rebindable_actions().find(|a| action_label(*a) == what);

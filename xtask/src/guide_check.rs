@@ -480,6 +480,16 @@ pub fn problems(input: &CheckInput<'_>) -> Vec<String> {
     errors
 }
 
+/// Page problems plus stale generated reference pages, same set `run` reports.
+pub fn all_problems(input: &CheckInput<'_>, reference: &BTreeMap<String, String>) -> Vec<String> {
+    let mut errors = problems(input);
+    errors.extend(crate::guide_reference::staleness_errors(
+        reference,
+        input.read_text,
+    ));
+    errors
+}
+
 fn parse_coverage_limit(text: &str) -> Result<u64, String> {
     let mut section = String::new();
     for (i, line) in text.lines().enumerate() {
@@ -630,14 +640,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         exists: &exists,
         read_text: &read_text,
     };
-    let mut errors = problems(&input);
-    errors.extend(crate::guide_reference::staleness_errors(&reference, &|p| {
-        if exists(p) {
-            std::fs::read_to_string(root.join(p)).ok()
-        } else {
-            None
-        }
-    }));
+    let mut errors = all_problems(&input, &reference);
     let count = unmentioned_coverage_count(&pages, &catalog_keys);
     if count < coverage_limit && !args.iter().any(|a| a == "--write-ratchet") {
         println!(
@@ -924,24 +927,26 @@ mod tests {
         .collect::<Vec<_>>();
         let disk = crate::guide_reference::generate(&pairs, &[]);
         let read = |p: &str| disk.get(p).cloned();
-        let fresh = disk;
-        assert!(crate::guide_reference::staleness_errors(&fresh, &read).is_empty());
+        let catalog = keys(&["menu.file", "check.clearance"]);
+        let input = CheckInput {
+            pages: &[],
+            catalog_keys: &catalog,
+            shot_ids: None,
+            coverage_limit: None,
+            exists: &|_| true,
+            read_text: &read,
+        };
+        assert!(all_problems(&input, &disk).is_empty());
         let commands = [crate::guide_reference::CommandRow {
             id: "new.command".into(),
             description: "A new one".into(),
             params: vec![],
         }];
         let fresh = crate::guide_reference::generate(&pairs, &commands);
-        let stale = crate::guide_reference::staleness_errors(&fresh, &read);
+        let stale = all_problems(&input, &fresh);
         assert_eq!(stale.len(), 1);
         assert!(stale.iter().any(|e| e.contains("commands.md")));
         assert!(fresh.values().any(|t| t.contains("new.command")));
-    }
-
-    #[test]
-    fn guide_check_run_reports_stale_reference_pages() {
-        let src = include_str!("guide_check.rs");
-        assert!(src.contains("staleness_errors"));
     }
 
     #[test]
