@@ -2080,8 +2080,11 @@ impl App {
         ));
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                ui.set_min_width(340.0);
-                ui.set_max_width(400.0);
+                // One fixed width: a row that opens when its shape is picked must not
+                // push the canvas sideways under the pointer.
+                let form_width = ui.available_width().clamp(340.0, 400.0);
+                ui.set_min_width(form_width);
+                ui.set_max_width(form_width);
                 match &mut draft {
             Draft::Symbol(def) => {
                 ui.label(crate::fonts::title(t!("library.library_editor.symbol_editor")));
@@ -2221,7 +2224,7 @@ impl App {
                                     }
                                 }).response.named(&t!("a11y.pin_type"));
                             ui.separator();
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 ui.label(t!("library.library_editor.pin_graphical_style"))
                                     .on_hover_text(t!("library.library_editor.pin_graphical_style.tip"));
                                 for s in PIN_GRAPHICAL_STYLES {
