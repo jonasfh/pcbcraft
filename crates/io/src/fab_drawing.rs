@@ -9,7 +9,10 @@ use crate::{DrawPage, Hpgl, PdfPage, drill_chart_csv, pdf_bytes_from_ops, stacku
 
 const FAB_PAGE_W: f64 = 297.0;
 const FAB_PAGE_H: f64 = 210.0;
+const PDF_K: f64 = 72.0 / 25.4;
 const PDF_MAX_OPS: usize = 20_000;
+const LEGEND_COLS: usize = 4;
+const LEGEND_ROW_H: f64 = 1.75;
 const MAX_DRILL_MARKS: usize = 50_000;
 const INK: [f64; 3] = [0.05, 0.05, 0.05];
 const MUTED: [f64; 3] = [0.35, 0.35, 0.35];
@@ -17,6 +20,50 @@ const MUTED: [f64; 3] = [0.35, 0.35, 0.35];
 /// Landscape A4 sheet bounds in millimetres for fitting vector exports.
 pub(crate) fn page_bounds() -> (Point, Point) {
     (Point::new(0.0, 0.0), Point::new(FAB_PAGE_W, FAB_PAGE_H))
+}
+
+fn configure_fab_pdf(page: &mut PdfPage, page_w_pt: f64, page_h_pt: f64) {
+    let scale_w = page_w_pt / (FAB_PAGE_W * PDF_K);
+    let scale_h = page_h_pt / (FAB_PAGE_H * PDF_K);
+    page.scale = scale_w.min(scale_h).clamp(0.02, 4.0);
+    page.origin_x = 0.0;
+    page.origin_y = page_h_pt;
+}
+
+/// Maps sheet coordinates (y up from the foot of the page) into the y-down
+/// space [`PdfPage`] and [`Hpgl`] expect.
+struct FabYDown<'a, P: DrawPage + ?Sized> {
+    inner: &'a mut P,
+    page_h_mm: f64,
+}
+
+impl<P: DrawPage + ?Sized> FabYDown<'_, P> {
+    fn map(&self, p: Point) -> Point {
+        Point::new(p.x, self.page_h_mm - p.y)
+    }
+}
+
+impl<P: DrawPage + ?Sized> DrawPage for FabYDown<'_, P> {
+    fn path(&mut self, points: &[Point], rgb: [f64; 3], w: f64, fill: bool) -> Result<(), String> {
+        let mapped: Vec<Point> = points.iter().map(|pt| self.map(*pt)).collect();
+        self.inner.path(&mapped, rgb, w, fill)
+    }
+
+    fn circle(
+        &mut self,
+        center: Point,
+        radius: f64,
+        rgb: [f64; 3],
+        w: f64,
+        fill: bool,
+    ) -> Result<(), String> {
+        self.inner
+            .circle(self.map(center), radius, rgb, w, fill)
+    }
+
+    fn text(&mut self, at: Point, size: f64, rgb: [f64; 3], value: &str) -> Result<(), String> {
+        self.inner.text(self.map(at), size, rgb, value)
+    }
 }
 
 /// Draws the fabrication sheet into any vector surface.
@@ -45,11 +92,14 @@ pub(crate) fn draw(page: &mut impl DrawPage, p: &Project) -> Result<(), String> 
 /// One-page fabrication drawing with extractable text for stackup, drills and revision.
 pub fn fab_drawing_pdf(p: &Project) -> Result<Vec<u8>, String> {
     p.validate()?;
-    let (min, max) = page_bounds();
     let mut page = PdfPage::new();
     page.op("1 1 1 rg 0 0 842 595 re f")?;
-    page.fit_to(842.0, 595.0, 8.0, min, max);
-    draw(&mut page, p)?;
+    configure_fab_pdf(&mut page, 842.0, 595.0);
+    let mut surface = FabYDown {
+        inner: &mut page,
+        page_h_mm: FAB_PAGE_H,
+    };
+    draw(&mut surface, p)?;
     pdf_bytes_from_ops(page.ops, 842.0, 595.0)
 }
 
@@ -64,13 +114,16 @@ pub fn fab_drawing_svg(p: &Project) -> Result<String, String> {
 /// PostScript wrapper for the fabrication drawing view.
 pub(crate) fn fab_postscript(p: &Project) -> Result<String, String> {
     p.validate()?;
-    let (min, max) = page_bounds();
     let mut page = PdfPage::new();
     page.pdf_font = false;
-    page.fit_to(792.0, 612.0, 8.0, min, max);
+    configure_fab_pdf(&mut page, 792.0, 612.0);
     page.color([1.0, 1.0, 1.0], false)?;
     page.op("0 0 792 612 re f")?;
-    draw(&mut page, p)?;
+    let mut surface = FabYDown {
+        inner: &mut page,
+        page_h_mm: FAB_PAGE_H,
+    };
+    draw(&mut surface, p)?;
     let title = project_title(p);
     Ok(format!(
         "%!PS-Adobe-3.0\n%%Title: PCBCraft fab view of {title}\n%%BoundingBox: 0 0 792 612\n%%Pages: 1\n%%EndComments\n%%Page: 1 1\n{}showpage\n%%EOF\n",
@@ -84,7 +137,11 @@ pub(crate) fn fab_hpgl(p: &Project) -> Result<String, String> {
     let (min, max) = page_bounds();
     let mut page = Hpgl::new();
     page.fit(min, max);
-    draw(&mut page, p)?;
+    let mut surface = FabYDown {
+        inner: &mut page,
+        page_h_mm: FAB_PAGE_H,
+    };
+    draw(&mut surface, p)?;
     Ok(format!("IN;SP1;\n{}PU;\n", page.body))
 }
 
@@ -95,6 +152,7 @@ struct OutlinePanel {
     h: f64,
     min_x: f64,
     min_y: f64,
+    max_y: f64,
     scale: f64,
 }
 
@@ -131,6 +189,7 @@ impl OutlinePanel {
             h,
             min_x,
             min_y,
+            max_y,
             scale,
         }
     }
@@ -138,8 +197,16 @@ impl OutlinePanel {
     fn map(&self, pt: Point) -> Point {
         Point::new(
             self.x0 + (pt.x - self.min_x) * self.scale,
-            self.y0 + (pt.y - self.min_y) * self.scale,
+            self.y0 + (self.max_y - pt.y) * self.scale,
         )
+    }
+
+    fn drawn_w(&self, p: &Project) -> f64 {
+        self.design_w(p) * self.scale
+    }
+
+    fn drawn_h(&self, p: &Project) -> f64 {
+        self.design_h(p) * self.scale
     }
 
     fn design_w(&self, p: &Project) -> f64 {
@@ -226,12 +293,12 @@ fn draw_outline_panel(page: &mut impl DrawPage, p: &Project) -> Result<(), Strin
         }
     }
     let left = panel.x0;
-    let right = panel.x0 + panel.w;
+    let right = panel.x0 + panel.drawn_w(p);
     let bottom = panel.y0;
-    let top = panel.y0 + panel.h;
+    let top = panel.y0 + panel.drawn_h(p);
     let width_mm = panel.design_w(p);
     let height_mm = panel.design_h(p);
-    draw_horizontal_dimension(page, left, right, bottom - 6.0, width_mm)?;
+    draw_horizontal_dimension(page, left, right, bottom - 8.0, width_mm)?;
     draw_vertical_dimension(page, left - 6.0, bottom, top, height_mm)?;
     Ok(())
 }
@@ -241,9 +308,21 @@ fn draw_drill_legend(page: &mut impl DrawPage, p: &Project) -> Result<(), String
     if groups.is_empty() {
         return Ok(());
     }
-    page.text(Point::new(10.0, 52.0), 3.0, INK, "Drill symbols")?;
-    let mut y = 48.0;
-    for group in &groups {
+    let legend_top = 54.0;
+    let legend_foot = 12.0;
+    page.text(Point::new(10.0, legend_top), 3.0, INK, "Drill symbols")?;
+    let rows_per_col =
+        ((legend_top - 4.0 - legend_foot) / LEGEND_ROW_H).floor() as usize;
+    let capacity = rows_per_col.saturating_mul(LEGEND_COLS);
+    if groups.len() > capacity {
+        return Err("fabrication drawing does not fit on one page".into());
+    }
+    let col_w = 27.0;
+    for (index, group) in groups.iter().enumerate() {
+        let col = index / rows_per_col;
+        let row = index % rows_per_col;
+        let x0 = 10.0 + col as f64 * col_w;
+        let y = legend_top - 4.0 - row as f64 * LEGEND_ROW_H;
         let plated = if group.plated { "plated" } else { "unplated" };
         let label = format!(
             "T{} {:.3} mm slot {:.3} mm {plated}",
@@ -251,12 +330,8 @@ fn draw_drill_legend(page: &mut impl DrawPage, p: &Project) -> Result<(), String
             group.d_um as f64 / 1_000.0,
             group.span_um as f64 / 1_000.0,
         );
-        draw_tool_symbol(page, group.number - 1, Point::new(14.0, y), 1.0)?;
-        page.text(Point::new(18.0, y - 0.8), 2.4, INK, &label)?;
-        y -= 4.0;
-        if y < 12.0 {
-            return Err("fabrication drawing does not fit on one page".into());
-        }
+        draw_tool_symbol(page, group.number - 1, Point::new(x0 + 4.0, y), 0.85)?;
+        page.text(Point::new(x0 + 8.0, y - 0.6), 2.2, INK, &label)?;
     }
     Ok(())
 }
@@ -269,7 +344,7 @@ fn draw_tool_symbol(
 ) -> Result<(), String> {
     let r = radius.max(0.3);
     match index % 6 {
-        0 => page.circle(centre, r, INK, 0.2, false),
+        0 => page.circle(centre, r, INK, 0.2, false)?,
         1 => {
             let h = r * 1.2;
             page.path(
@@ -283,7 +358,7 @@ fn draw_tool_symbol(
                 INK,
                 0.2,
                 false,
-            )
+            )?;
         }
         2 => {
             let h = r * 1.3;
@@ -297,7 +372,7 @@ fn draw_tool_symbol(
                 INK,
                 0.2,
                 false,
-            )
+            )?;
         }
         3 => {
             page.path(
@@ -317,27 +392,40 @@ fn draw_tool_symbol(
                 INK,
                 0.25,
                 false,
-            )
+            )?;
         }
-        4 => page.path(
-            &[
-                Point::new(centre.x - r, centre.y - r),
-                Point::new(centre.x + r, centre.y + r),
-            ],
-            INK,
-            0.25,
-            false,
-        ),
-        _ => page.path(
-            &[
-                Point::new(centre.x - r, centre.y + r),
-                Point::new(centre.x + r, centre.y - r),
-            ],
-            INK,
-            0.25,
-            false,
-        ),
+        4 => {
+            page.path(
+                &[
+                    Point::new(centre.x - r, centre.y - r),
+                    Point::new(centre.x + r, centre.y + r),
+                ],
+                INK,
+                0.25,
+                false,
+            )?;
+        }
+        _ => {
+            page.path(
+                &[
+                    Point::new(centre.x - r, centre.y + r),
+                    Point::new(centre.x + r, centre.y - r),
+                ],
+                INK,
+                0.25,
+                false,
+            )?;
+        }
     }
+    if index >= 6 {
+        let angle = (index as f64) * 0.85;
+        let mark = Point::new(
+            centre.x + r * 0.42 * angle.cos(),
+            centre.y + r * 0.42 * angle.sin(),
+        );
+        page.circle(mark, r * 0.18, INK, 0.15, true)?;
+    }
+    Ok(())
 }
 
 fn draw_horizontal_dimension(
@@ -408,7 +496,7 @@ fn draw_vertical_dimension(
         )?;
     }
     let label = format!("{value_mm:.3} mm");
-    page.text(Point::new(x - 10.0, (y1 + y2) / 2.0), 2.4, MUTED, &label)
+    page.text(Point::new(x + 2.5, (y1 + y2) / 2.0), 2.4, MUTED, &label)
 }
 
 struct FabSvgPage {
@@ -810,6 +898,40 @@ mod tests {
         out
     }
 
+    fn svg_shape_count(svg: &str) -> usize {
+        svg.matches("<polyline").count() + svg.matches("<circle").count()
+    }
+
+    fn svg_polyline_span_y(svg: &str, x_mm: f64) -> Option<(f64, f64)> {
+        let x = svg_num(x_mm);
+        let mut best: Option<(f64, f64)> = None;
+        for chunk in svg.split("<polyline") {
+            let Some(rest) = chunk.split_once("points=\"") else {
+                continue;
+            };
+            let points = rest.1.split('"').next()?;
+            let mut ys = Vec::new();
+            for pair in points.split_whitespace() {
+                let mut parts = pair.split(',');
+                let px = parts.next()?;
+                let py = parts.next()?;
+                if px == x {
+                    if let Ok(y) = py.parse::<f64>() {
+                        ys.push(y);
+                    }
+                }
+            }
+            if ys.len() >= 2 {
+                let min = ys.iter().copied().fold(f64::INFINITY, f64::min);
+                let max = ys.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                if max - min > 1.0 {
+                    best = Some((min, max));
+                }
+            }
+        }
+        best
+    }
+
     fn drill_groups_from_tools(
         tools: &[crate::cam_drill::DrillTool],
     ) -> BTreeMap<usize, (f64, f64, bool, usize)> {
@@ -994,11 +1116,18 @@ mod tests {
         project.board.vias[0].net = 4;
         project.board.vias[1].net = 4;
         project.validate()?;
+        let mut bare = project.clone();
+        bare.board.vias.clear();
+        bare.board.holes.clear();
+        bare.validate()?;
+        let baseline = svg_shape_count(&fab_drawing_svg(&bare)?);
         let svg = fab_drawing_svg(&project)?;
-        let symbols = svg.matches("<polyline").count() + svg.matches("<circle").count();
+        let with_drills = svg_shape_count(&svg);
+        let groups = crate::fab_export::drill_tool_groups(&project)?;
+        let mark_shapes: usize = groups.iter().map(|g| g.hits.len()).sum();
         assert!(
-            symbols >= 4,
-            "three drill hits and the outline need mark geometry, got {symbols}"
+            with_drills >= baseline + mark_shapes,
+            "each drill hit adds mark geometry (baseline {baseline}, with drills {with_drills}, hits {mark_shapes})"
         );
         assert!(
             svg.contains("Drill symbols"),
@@ -1026,10 +1155,21 @@ mod tests {
             svg.contains("30.000 mm"),
             "vertical dimension value is drawn"
         );
-        let arrow_lines = svg.matches("<polyline").count();
+        let scale = (95.0 / 80.0).min(95.0 / 30.0);
+        let drawn_h_mm = 30.0 * scale;
+        let bottom_mm = 58.0;
+        let top_mm = bottom_mm + drawn_h_mm;
+        let span = svg_polyline_span_y(&svg, 4.0).ok_or(
+            "vertical dimension line beside the outline is missing",
+        )?;
+        let expected_top_svg = FAB_PAGE_H - top_mm;
+        let expected_bottom_svg = FAB_PAGE_H - bottom_mm;
         assert!(
-            arrow_lines >= 6,
-            "dimension arrow segments appear beside the outline"
+            (span.0 - expected_bottom_svg).abs() < 0.2
+                && (span.1 - expected_top_svg).abs() < 0.2
+                || (span.1 - expected_bottom_svg).abs() < 0.2
+                    && (span.0 - expected_top_svg).abs() < 0.2,
+            "vertical dimension spans the drawn outline height, not the 95 mm panel ({span:?} vs {expected_bottom_svg}..{expected_top_svg})"
         );
         Ok(())
     }
@@ -1091,7 +1231,7 @@ mod tests {
             net: 1,
             position: Point::new(7.0, 5.0),
             diameter: 0.6,
-            drill: 0.3,
+            drill: 0.301,
             from_layer: None,
             to_layer: None,
             covering: None,
@@ -1121,6 +1261,15 @@ mod tests {
         project.validate()?;
         let chart = drill_groups_from_csv(&drill_chart_csv(&project)?);
         let file = drill_groups_from_tools(&crate::cam_drill::drill_tools(&project)?);
+        assert_eq!(
+            chart.len(),
+            file.len(),
+            "chart and drill file count distinct tools alike"
+        );
+        assert!(
+            chart.len() >= 2,
+            "0.3 mm and 0.301 mm vias must stay separate tool groups"
+        );
         assert_eq!(
             chart, file,
             "chart and drill file list the same tool groups"
