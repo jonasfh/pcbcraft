@@ -502,8 +502,9 @@ pub fn locale_may_omit_plural_key(tag: &str, key: &str, english: &[(String, Stri
 /// A translator adds exactly the categories the language needs.
 ///
 /// # Dependencies
-/// - [`plural_categories`]
-/// - [`ENGLISH`] via [`parse_json`]
+/// - crates/text/src/lib.rs#plural_categories
+/// - crates/text/src/lib.rs#ENGLISH
+/// - crates/text/src/lib.rs#parse_json
 ///
 /// # Do not
 /// Demand `.few` from every language.
