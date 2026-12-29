@@ -586,9 +586,13 @@ impl App {
                 } else {
                     (screen.x - 300.0).clamp(240.0, 520.0)
                 };
-                // Stacked, the two share one scroll so the buttons stay reachable in a short
-                // window; side by side, each column scrolls by itself.
+                // Side by side, each column scrolls by itself. Stacked, the list and detail
+                // scroll as siblings so the wheel is not trapped inside one of them.
                 let column_height = (!narrow).then_some(tallest);
+                let body_height = (screen.y - 100.0).max(96.0);
+                let stacked_list_height = narrow.then(|| (body_height * 0.4).clamp(72.0, 120.0));
+                let stacked_detail_height =
+                    narrow.and(stacked_list_height).map(|list| (body_height - list - 16.0).max(72.0));
                 note_probe(ui.ctx(), |p| {
                     p.stacked = narrow;
                     p.detail_width = detail_width;
@@ -597,9 +601,18 @@ impl App {
                 let columns = |ui: &mut egui::Ui| {
                     ui.vertical(|ui| {
                         ui.set_width(list_width);
-                        column_scroll(ui, "file-dialog-formats", column_height, |ui| {
-                            format_list(ui, &mut d, &project, muted);
-                        });
+                        column_scroll(
+                            ui,
+                            "file-dialog-formats",
+                            if narrow {
+                                stacked_list_height
+                            } else {
+                                column_height
+                            },
+                            |ui| {
+                                format_list(ui, &mut d, &project, muted);
+                            },
+                        );
                     });
                     if narrow {
                         ui.separator();
@@ -610,7 +623,15 @@ impl App {
                     }
                     ui.vertical(|ui| {
                         ui.set_width(detail_width);
-                        column_scroll(ui, "file-dialog-options", column_height, |ui| {
+                        column_scroll(
+                            ui,
+                            "file-dialog-options",
+                            if narrow {
+                                stacked_detail_height
+                            } else {
+                                column_height
+                            },
+                            |ui| {
                             match spec(&d.format) {
                                 None => {
                                     if !d.package_pick.is_empty() {
@@ -733,11 +754,7 @@ impl App {
                     });
                 };
                 let row = if narrow {
-                    egui::ScrollArea::vertical()
-                        .id_salt("file-dialog-stacked-body")
-                        .max_height((screen.y - 100.0).max(96.0))
-                        .show(ui, |ui| ui.vertical(columns).response.rect)
-                        .inner
+                    ui.vertical(columns).response.rect
                 } else {
                     ui.horizontal_top(columns).response.rect
                 };

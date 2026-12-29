@@ -262,6 +262,14 @@ const REFLOW_SIZE: Vec2 = Vec2::new(320.0, 640.0);
 const WIDE_REFLOW_SIZE: Vec2 = Vec2::new(1600.0, 640.0);
 const SHORT_REFLOW_SIZE: Vec2 = Vec2::new(320.0, 256.0);
 
+/// Wheel lanes over the stacked detail pane, not the capped format list.
+fn short_stacked_export_wheel_lanes(screen_height: f32) -> [(f32, f32); 3] {
+    let body = (screen_height - 100.0).max(96.0);
+    let list = (body * 0.4).clamp(72.0, 120.0);
+    let y = (list + body * 0.55).min(screen_height - 20.0);
+    [(160.0, y), (160.0, y + 20.0), (160.0, y + 40.0)]
+}
+
 fn practice_at(size: Vec2) -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
@@ -553,8 +561,7 @@ fn a_newcomer_reaches_export_in_a_short_three_hundred_twenty_point_window() -> R
         "the format list stacks above the detail at 320 points wide"
     );
     let mut reached = false;
-    // Step the wheel down a few y positions so a text field does not swallow it.
-    let lanes = [(160.0, 80.0), (160.0, 120.0), (160.0, 144.0)];
+    let lanes = short_stacked_export_wheel_lanes(screen.height());
     for step in 0..240 {
         let probe: FileDialogLayoutProbe = ctx
             .data(|d| d.get_temp(file_dialog_probe_key()))
@@ -583,7 +590,7 @@ fn a_newcomer_reaches_export_in_a_short_three_hundred_twenty_point_window() -> R
     }
     assert!(
         reached,
-        "scroll the stacked body until Export sits inside the window"
+        "scroll the detail pane until Export sits inside the window"
     );
     Ok(())
 }
@@ -598,8 +605,7 @@ fn a_newcomer_reaches_package_export_in_a_short_three_hundred_twenty_point_windo
     settled_at_size(&ctx, &mut app, SHORT_REFLOW_SIZE);
     let screen = ctx.content_rect();
     let mut reached = false;
-    // Step the wheel down a few x positions so a text field does not swallow it.
-    let lanes = [(160.0, 80.0), (160.0, 120.0), (160.0, 144.0)];
+    let lanes = short_stacked_export_wheel_lanes(screen.height());
     for step in 0..240 {
         let probe: FileDialogLayoutProbe = ctx
             .data(|d| d.get_temp(file_dialog_probe_key()))
@@ -628,7 +634,7 @@ fn a_newcomer_reaches_package_export_in_a_short_three_hundred_twenty_point_windo
     }
     assert!(
         reached,
-        "scroll the stacked body until the package export button sits inside the window"
+        "scroll the detail pane until the package export button sits inside the window"
     );
     Ok(())
 }
