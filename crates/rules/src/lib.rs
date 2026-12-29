@@ -1703,6 +1703,21 @@ fn board_edge_distance(board: &Board, a: Point, b: Point) -> f64 {
     }
 }
 
+/// Human-readable board-edge copper finding: past the edge, touching, or too
+/// close inside with the required clearance.
+fn copper_edge_finding_message(edge_name: &str, clearance: f64, required: f64) -> String {
+    if clearance < -1e-6 {
+        format!("Copper reaches {:.3} mm past the {edge_name}", -clearance)
+    } else if clearance <= 1e-6 {
+        format!("Copper touches the {edge_name}")
+    } else {
+        format!(
+            "Copper is {:.3} mm from the {edge_name}; {:.3} mm is required",
+            clearance, required
+        )
+    }
+}
+
 /// How far outside the board a drawn figure may sit before it counts as off
 /// the board. A figure drawn on the edge is the normal card outline; only a
 /// real overshoot is a finding.
@@ -2023,7 +2038,7 @@ fn copper_findings(
             result.push(Finding {
                 code: "board_edge",
                 severity: project.rule_severity("board_edge", "error"),
-                message: format!("Copper is {:.3} mm from the board edge", edge),
+                message: copper_edge_finding_message("board edge", edge, board.clearance),
                 objects: vec![a.id],
                 hint: None,
                 markers: FindingMarkers::default(),
@@ -3094,7 +3109,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                 result.push(Finding {
                     code: "copper_to_edge",
                     severity: project.rule_severity("copper_to_edge", "error"),
-                    message: format!("Copper is {:.3} mm from the routed edge", edge_dist),
+                    message: copper_edge_finding_message("routed edge", edge_dist, edge),
                     objects: vec![a.id],
                     hint: None,
                     markers: FindingMarkers::default(),
@@ -6205,6 +6220,107 @@ mod tests {
         );
         Ok(())
     }
+
+    fn rect_outline_board(clearance: f64) -> Project {
+        let mut p = Project::default();
+        p.board.clearance = clearance;
+        p.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(60.0, 0.0),
+            Point::new(60.0, 40.0),
+            Point::new(0.0, 40.0),
+        ]);
+        p.nets.push(Net {
+            id: 1,
+            name: "gnd".into(),
+            ..Default::default()
+        });
+        p
+    }
+
+    fn edge_track(p: &mut Project, start: Point, end: Point) {
+        p.board.tracks.push(Track {
+            id: 2,
+            net: 1,
+            start,
+            end,
+            width: 0.2,
+            layer: Layer::Front,
+            arc: None,
+            preserved: pcbcraft_doc::PreservedSource::default(),
+        });
+    }
+
+    #[test]
+    fn board_edge_finding_quotes_overshoot_when_copper_is_past_the_edge() -> Result<(), String> {
+        let mut p = rect_outline_board(0.2);
+        edge_track(&mut p, Point::new(58.0, 20.0), Point::new(62.0, 20.0));
+        p.validate()?;
+        let hit = drc(&p)
+            .into_iter()
+            .find(|f| f.code == "board_edge")
+            .ok_or("track past the edge should fail board_edge")?;
+        assert!(
+            hit.message.contains("past the board edge"),
+            "message names the overshoot: {}",
+            hit.message
+        );
+        assert!(
+            !hit.message.contains("Copper is -"),
+            "no negative distance in the finding: {}",
+            hit.message
+        );
+        assert!(
+            hit.message
+                .split_whitespace()
+                .any(|w| w.parse::<f64>().map(|n| n > 0.0).unwrap_or(false)),
+            "overshoot is a positive length: {}",
+            hit.message
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn board_edge_finding_says_touching_instead_of_negative_zero() -> Result<(), String> {
+        let mut p = rect_outline_board(0.2);
+        edge_track(&mut p, Point::new(59.8, 20.0), Point::new(59.9, 20.0));
+        p.validate()?;
+        let hit = drc(&p)
+            .into_iter()
+            .find(|f| f.code == "board_edge")
+            .ok_or("copper flush to the edge should fail board_edge")?;
+        assert_eq!(hit.message, "Copper touches the board edge");
+        Ok(())
+    }
+
+    #[test]
+    fn board_edge_finding_states_required_clearance_when_copper_is_inside() -> Result<(), String> {
+        let clearance = 0.2;
+        let mut p = rect_outline_board(clearance);
+        edge_track(&mut p, Point::new(59.7, 20.0), Point::new(59.8, 20.0));
+        p.validate()?;
+        let hit = drc(&p)
+            .into_iter()
+            .find(|f| f.code == "board_edge")
+            .ok_or("copper inside but too close should fail board_edge")?;
+        assert!(
+            hit.message.contains("is required"),
+            "message quotes the clearance rule: {}",
+            hit.message
+        );
+        assert!(
+            !hit.message.starts_with("Copper is -"),
+            "inside clearance stays non-negative: {}",
+            hit.message
+        );
+        assert!(
+            hit.message.contains(&format!("{clearance:.3}")),
+            "required clearance appears in the message: {}",
+            hit.message
+        );
+        Ok(())
+    }
+
     #[test]
     fn cut_on_the_traced_board_edge_is_not_off_board() {
         let mut p = drawn_layer(
@@ -7427,7 +7543,7 @@ mod pour_tests {
         let without_hint = finding(
             "board_edge",
             "error".into(),
-            "Copper is 0.1 mm from the board edge".into(),
+            "Copper is 0.100 mm from the board edge; 0.200 mm is required".into(),
             vec![2],
         );
         let with_json = to_value(&with_hint).map_err(|e| e.to_string())?;
