@@ -2927,7 +2927,8 @@ impl App {
                 self.muted(),
                 text_width,
             );
-            job.wrap.max_rows = 2;
+            // The Imported badge may need a line of its own, so its card keeps one for it.
+            job.wrap.max_rows = if imported { 1 } else { 2 };
             job.wrap.break_anywhere = false;
             job.wrap.overflow_character = Some('\u{2026}');
             let galley = painter.layout_job(job);
@@ -2941,7 +2942,7 @@ impl App {
             accent,
             text_width,
         );
-        let h = source_galley.size().y;
+        let mut line_height = source_galley.size().y;
         let source_width = source_galley.size().x;
         painter.galley(egui::pos2(text_left, y), source_galley, Color32::WHITE);
         let pill_text = if imported {
@@ -2967,8 +2968,16 @@ impl App {
         };
         if let Some((label, ink, stroke)) = pill_text {
             let badge = painter.layout_no_wrap(label, crate::fonts::Role::Caption.font(), ink);
-            let left = text_left + source_width + 6.0;
-            if left + badge.size().x + 8.0 < rect.right() - 6.0 {
+            let beside = text_left + source_width + 6.0;
+            let fits = beside + badge.size().x + 8.0 < rect.right() - 6.0;
+            let left = if fits { beside } else { text_left };
+            // An open library card names its source and licence, which fills the line at the
+            // default dock width. The Imported badge then goes under it instead of vanishing.
+            if !fits && imported {
+                y += line_height + 2.0;
+                line_height = badge.size().y + 1.0;
+            }
+            if fits || imported {
                 let pill = Rect::from_min_size(
                     egui::pos2(left, y - 1.0),
                     badge.size() + egui::vec2(8.0, 2.0),
@@ -2982,7 +2991,7 @@ impl App {
                 painter.galley(pill.min + egui::vec2(4.0, 1.0), badge, Color32::WHITE);
             }
         }
-        y += h + 1.0;
+        y += line_height + 1.0;
         let caption = crate::fonts::Role::Caption.font();
         let muted = self.muted();
         let used_on_meta = used_count.filter(|s| !s.is_empty());

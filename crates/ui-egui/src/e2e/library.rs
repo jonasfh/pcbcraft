@@ -2167,20 +2167,70 @@ fn import_open_library_card(
     app: &mut App,
     card_gate_id: &str,
 ) -> Result<(), String> {
+    pick_from_card_menu(ctx, app, card_gate_id, "button:Import")
+}
+
+/// Right-click a library card and press the row `row_gate_id` of its menu.
+fn pick_from_card_menu(
+    ctx: &egui::Context,
+    app: &mut App,
+    card_gate_id: &str,
+    row_gate_id: &str,
+) -> Result<(), String> {
     let _tall = TallScope::enter();
     let pos = control_center(ctx, app, card_gate_id)?;
     right_click(ctx, app, pos);
-    let import_pos = super::audit::controls(ctx, app)
+    let row_pos = super::audit::controls(ctx, app)
         .into_iter()
-        .filter(|c| c.enabled && c.rect.height() >= 1.0 && c.id.as_deref() == Some("button:Import"))
+        .filter(|c| c.enabled && c.rect.height() >= 1.0 && c.id.as_deref() == Some(row_gate_id))
         .min_by(|a, b| {
             let da = (a.rect.center() - pos).length_sq();
             let db = (b.rect.center() - pos).length_sq();
             da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
         })
         .map(|c| c.rect.center())
-        .ok_or("Import on the open-library card is not on screen")?;
-    tap_at(ctx, app, import_pos)
+        .ok_or_else(|| format!("{row_gate_id} is not in the menu of {card_gate_id}"))?;
+    tap_at(ctx, app, row_pos)
+}
+
+/// True when the card itself carries the Imported badge. Licence notices under the list also
+/// start with that word, so only the exact badge text on the card's own row counts.
+fn card_shows_imported(
+    ctx: &egui::Context,
+    app: &mut App,
+    card_gate_id: &str,
+) -> Result<bool, String> {
+    const HALF_ROW: f32 = 48.0;
+    let _tall = TallScope::enter();
+    let card = control_center(ctx, app, card_gate_id)?;
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    Ok(output.shapes.iter().any(|shape| {
+        if let egui::Shape::Text(text) = &shape.shape {
+            let badge = egui::Rect::from_min_size(text.pos, text.galley.size());
+            text.galley.text() == "Imported"
+                && shape.clip_rect.contains_rect(badge)
+                && (badge.center().y - card.y).abs() < HALF_ROW
+        } else {
+            false
+        }
+    }))
+}
+
+/// Open the R_Small card in the Library tab and press Import in its tool bar or header.
+///
+/// Searches by the exact name: that tab lists footprints too, and "resistor" finds so many
+/// of them that this card falls below the visible part of the list.
+fn import_r_small_from_library_tab(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
+    app.change_tab(Tab::Library);
+    app.region().left_tab = "library".to_owned();
+    search_open_library(ctx, app, "R_Small")?;
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let pos = control_center(ctx, app, R_SMALL_CARD)?;
+    double_click_at(ctx, app, pos)?;
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    tap_library_workspace_import(ctx, app)?;
+    wait_online_worker(ctx, app);
+    Ok(())
 }
 
 fn search_open_library(ctx: &egui::Context, app: &mut App, query: &str) -> Result<(), String> {
@@ -2287,9 +2337,8 @@ fn a_newcomer_imports_a_part_and_sees_where_its_licence_is_recorded() -> Result<
         "the open library search should finish: {}",
         app.part_sources_state()
     );
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        paints_text(&ctx, &mut app, "Imported")?,
+        card_shows_imported(&ctx, &mut app, R_SMALL_CARD)?,
         "the card then shows Imported"
     );
     let _ = shared;
@@ -2303,6 +2352,18 @@ fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> 
     assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
     import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
     wait_online_worker(&ctx, &mut app);
+    // Save the chip's folder listing while online, but not its file: asking the source
+    // directly draws no card, and a drawn card would fetch the file for its picture.
+    let source = app
+        .part_sources
+        .open()
+        .ok_or("the open library should be on")?;
+    let chips = pcbcraft_library::sources::PartSource::search(source.as_ref(), "STM32F103R8")
+        .map_err(|e| e.to_string())?;
+    assert!(
+        chips.iter().any(|p| p.mpn == "STM32F103R8Tx"),
+        "the open library knows the chip while online"
+    );
     let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let dir = std::env::temp_dir().join(format!(
         "pcbcraft-open-{}-offline-import",
@@ -2313,27 +2374,14 @@ fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> 
     app.part_search = "resistor".into();
     waits_until(&ctx, &mut app, |app| app.online_settled());
     assert!(
-        paints_text(&ctx, &mut app, "R_Small")?,
+        on_screen(&ctx, &mut app, R_SMALL_CARD),
         "cached parts still list offline"
     );
     assert!(
-        waits_for_text(&ctx, &mut app, "Imported")?,
+        card_shows_imported(&ctx, &mut app, R_SMALL_CARD)?,
         "the cached card shows Imported after the first import"
     );
-    app.change_tab(Tab::Library);
-    app.region().left_tab = "library".to_owned();
-    app.part_search = "resistor".into();
-    assert!(
-        waits_until(&ctx, &mut app, |app| app.online_settled()),
-        "the dock search should finish: {}",
-        app.part_sources_state()
-    );
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let pos = control_center(&ctx, &mut app, R_SMALL_CARD)?;
-    double_click_at(&ctx, &mut app, pos)?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    super::support::tap_library_workspace_import(&ctx, &mut app)?;
-    wait_online_worker(&ctx, &mut app);
+    import_r_small_from_library_tab(&ctx, &mut app)?;
     assert_eq!(
         app.message, "This part is already in the project library.",
         "re-importing from the Library tab says it is already in the library"
@@ -2368,7 +2416,7 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
     search_open_library(&ctx, &mut app, "resistor")?;
     assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
     assert!(
-        !paints_text(&ctx, &mut app, "Imported")?,
+        !card_shows_imported(&ctx, &mut app, R_SMALL_CARD)?,
         "a different part with the same symbol name is not treated as imported"
     );
     import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
@@ -2396,20 +2444,7 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
         "keep both adds the part under a new name: {names:?}"
     );
     let count = app.project.library.symbols.len();
-    app.change_tab(Tab::Library);
-    app.region().left_tab = "library".to_owned();
-    app.part_search = "resistor".into();
-    assert!(
-        waits_until(&ctx, &mut app, |app| app.online_settled()),
-        "the dock search should finish: {}",
-        app.part_sources_state()
-    );
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let pos = control_center(&ctx, &mut app, R_SMALL_CARD)?;
-    double_click_at(&ctx, &mut app, pos)?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    super::support::tap_library_workspace_import(&ctx, &mut app)?;
-    wait_online_worker(&ctx, &mut app);
+    import_r_small_from_library_tab(&ctx, &mut app)?;
     assert_eq!(
         app.message, "This part is already in the project library.",
         "a second import from the Library tab toolbar is idempotent"
@@ -2419,10 +2454,8 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
         count,
         "re-import does not add another symbol"
     );
-    app.part_search = "resistor".into();
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        paints_text(&ctx, &mut app, "Imported")?,
+        card_shows_imported(&ctx, &mut app, R_SMALL_CARD)?,
         "after keep both the online card shows Imported, not Not in project"
     );
     let _ = shared;
@@ -2605,7 +2638,6 @@ fn a_newcomer_keeps_both_footprints_when_import_clashes() -> Result<(), String> 
 #[test]
 fn a_newcomer_places_an_imported_part_with_its_footprint() -> Result<(), String> {
     let (shared, mut app, ctx) = open_online_library("import-then-place", false)?;
-    app.change_tab(Tab::Pcb);
     search_open_library(&ctx, &mut app, "resistor")?;
     assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
     import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
@@ -2626,11 +2658,17 @@ fn a_newcomer_places_an_imported_part_with_its_footprint() -> Result<(), String>
             .any(|f| f.name == fp_name),
         "the symbol footprint field must name a stored footprint"
     );
+    // Place on board is in a card's menu on the Layout tab only.
+    app.change_tab(Tab::Pcb);
+    app.region().left_tab = "library".to_owned();
     app.part_search.clear();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    tap_id(&ctx, &mut app, "button:R, From this project")?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    tap_id(&ctx, &mut app, "button:Place on board")?;
+    pick_from_card_menu(
+        &ctx,
+        &mut app,
+        "button:R, From this project",
+        "button:Place on board",
+    )?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let session = shared.lock().map_err(|_| "session")?;
     let c = session
@@ -2657,16 +2695,25 @@ fn a_newcomer_imports_again_after_an_online_update_without_a_clash_window() -> R
         waits_until(&ctx, &mut app, |app| app.online_update_settled()),
         "the online update check should finish"
     );
-    app.online_update_force_available("R", "Device/R");
-    app.start_online_part_update(&ctx, "R", None);
+    // The notice names the upstream file, R_Small, which is what the update check goes by.
+    app.online_update_force_available("R_Small", "Device/R_Small");
+    app.start_online_part_update(&ctx, "R_Small", None);
+    assert!(
+        app.dock_worker_busy(),
+        "the update should fetch the part again: {}",
+        app.message
+    );
     wait_online_worker(&ctx, &mut app);
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
-    wait_online_worker(&ctx, &mut app);
+    // An imported card has no Import row, so the repeat import goes through the Library tab.
+    import_r_small_from_library_tab(&ctx, &mut app)?;
     assert!(
         !app.dock_import_conflict_open(),
         "a repeat import after an update must not open the clash window: {}",
         app.message
+    );
+    assert_eq!(
+        app.message, "This part is already in the project library.",
+        "the repeat import finds the updated part in the library"
     );
     let _ = shared;
     Ok(())
@@ -2684,7 +2731,7 @@ fn a_newcomer_cancels_import_when_a_part_name_is_taken() -> Result<(), String> {
     search_open_library(&ctx, &mut app, "resistor")?;
     assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
     assert!(
-        !paints_text(&ctx, &mut app, "Imported")?,
+        !card_shows_imported(&ctx, &mut app, R_SMALL_CARD)?,
         "the placeholder is not the same part as the online card"
     );
     import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
