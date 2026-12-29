@@ -11926,8 +11926,9 @@ mod tests {
         face_id: u32,
     ) -> Result<[f64; 3], String> {
         let face = map.get(&face_id).ok_or("face missing")?;
+        // The plane follows every bound of the face, and a face with holes has more than one.
         let plane = step_entity_refs(face)
-            .get(1)
+            .last()
             .copied()
             .ok_or("face plane missing")?;
         let plane_body = map.get(&plane).ok_or("plane missing")?;
@@ -12568,10 +12569,19 @@ mod tests {
         let mut project = Project::default();
         project.board.width = 40.0;
         project.board.height = 30.0;
+        // The upper right quarter of the board is missing.
+        project.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(40.0, 0.0),
+            Point::new(40.0, 20.0),
+            Point::new(20.0, 20.0),
+            Point::new(20.0, 30.0),
+            Point::new(0.0, 30.0),
+        ]);
         project
             .board
             .cutouts
-            .push(pcbcraft_doc::Cutout::circle(1, Point::new(0.0, 13.0), 4.0));
+            .push(pcbcraft_doc::Cutout::circle(1, Point::new(20.0, 25.0), 3.0));
         let step = step_board(&project)?;
         assert_eq!(step.matches("MANIFOLD_SOLID_BREP('BOARD',").count(), 1);
         assert_eq!(
@@ -12580,11 +12590,11 @@ mod tests {
             "a cutout open to the edge is part of the outline, not a hole"
         );
         assert!(
-            !step_board_top_cap_covers_point(&step, 1.1, 13.2)?,
+            !step_board_top_cap_covers_point(&step, 18.1, 25.2)?,
             "the notch must be open"
         );
         assert!(
-            step_board_top_cap_covers_point(&step, 21.3, 7.7)?,
+            step_board_top_cap_covers_point(&step, 5.1, 25.2)?,
             "the rest of the board must stay"
         );
         assert_step_shell_edges_balanced(&step)
@@ -12595,11 +12605,26 @@ mod tests {
         let mut project = Project::default();
         project.board.width = 40.0;
         project.board.height = 30.0;
+        // Two plates joined by a bridge, and a slot across the whole bridge.
+        project.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(15.0, 0.0),
+            Point::new(15.0, 10.0),
+            Point::new(25.0, 10.0),
+            Point::new(25.0, 0.0),
+            Point::new(40.0, 0.0),
+            Point::new(40.0, 30.0),
+            Point::new(25.0, 30.0),
+            Point::new(25.0, 20.0),
+            Point::new(15.0, 20.0),
+            Point::new(15.0, 30.0),
+            Point::new(0.0, 30.0),
+        ]);
         let slot = vec![
-            Point::new(17.0, -2.0),
-            Point::new(19.0, -2.0),
-            Point::new(19.0, 32.0),
-            Point::new(17.0, 32.0),
+            Point::new(19.0, 8.0),
+            Point::new(21.0, 8.0),
+            Point::new(21.0, 22.0),
+            Point::new(19.0, 22.0),
         ];
         project
             .board
