@@ -11,7 +11,11 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/shape_preview.rs (`view_of`, `extent_size`)
-//! - crates/ui-egui/src/ui_kit/section.rs, form_row.rs, number_field.rs, segmented.rs, dialog.rs
+//! - crates/ui-egui/src/ui_kit/section.rs
+//! - crates/ui-egui/src/ui_kit/form_row.rs
+//! - crates/ui-egui/src/ui_kit/number_field.rs
+//! - crates/ui-egui/src/ui_kit/segmented.rs
+//! - crates/ui-egui/src/ui_kit/dialog.rs
 //! - crates/ui-egui/src/project_settings/mod.rs (`text_field`)
 //!
 //! # Do not
@@ -132,7 +136,9 @@ impl App {
     /// - Layers shows the copper layer count; the stackup is edited in Project settings.
     ///
     /// # Dependencies
-    /// - crates/ui-egui/src/ui_kit/section.rs, form_row.rs, segmented.rs
+    /// - crates/ui-egui/src/ui_kit/section.rs
+    /// - crates/ui-egui/src/ui_kit/form_row.rs
+    /// - crates/ui-egui/src/ui_kit/segmented.rs
     ///
     /// # Do not
     /// - Edit the board as Width and Height.

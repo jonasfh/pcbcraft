@@ -678,7 +678,7 @@ pub struct FootprintDefinition {
 ///
 /// # Dependencies
 /// - crates/engine/src/authoring.rs stores this on a project-library footprint.
-/// - `crates/io` reads it when building meshes and STEP bodies.
+/// - crates/io/src/part_bodies.rs reads it when building meshes beside STEP bodies
 ///
 /// # Do not
 /// - Use this for 2D courtyard or fab outlines; those stay in footprint graphics.

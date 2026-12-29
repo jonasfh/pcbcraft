@@ -31,8 +31,13 @@ mod material;
 mod net_members;
 mod net_merge;
 mod power_port;
+mod schematic_connections;
+mod schematic_wiring;
 mod wire_follow;
+mod wire_repair;
 pub use net_merge::NetMerge;
+pub use schematic_wiring::{SchematicWiringBreak, schematic_wiring_breaks};
+pub use wire_repair::WiringRepair;
 /// True when `at` sits on a vertex of a drawn wire of `net`, where a junction
 /// dot may be.
 pub fn junction_on_wire_vertex(project: &Project, net: Id, at: Point) -> bool {
@@ -4539,7 +4544,7 @@ pub fn valid_parameter_value(value: f64) -> bool {
 ///
 /// # Dependencies
 /// - crates/rules/src/decoupling.rs (reads the rule)
-/// - crates/engine/src/lib.rs (writes the rule via `rules.decoupling_set`)
+/// - crates/engine/src/lib.rs for writes the rule via `rules.decoupling_set`
 ///
 /// # Do not
 /// - Store per-part overrides here; part rules belong on the component rule record.
