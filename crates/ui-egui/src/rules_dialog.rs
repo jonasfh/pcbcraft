@@ -178,6 +178,7 @@ impl App {
         let note = t!("rules.dialog.note");
         let done = (t!("rules.dialog.done"), t!("rules.dialog.done.tip"));
         let width = (ctx.content_rect().width() - DIALOG_SIDE_INSET).clamp(DIALOG_MIN_WIDTH, 980.0);
+        let stack_finding_actions = width < STACK_FINDING_ACTIONS_BELOW;
         let spec = Dialog {
             id: "rules-and-checks",
             title: &title,
@@ -195,7 +196,7 @@ impl App {
                 ui.label(fonts::text(fonts::Role::Body, error).color(red));
             }
             match shown {
-                TAB_RESULTS => self.rules_results(ui),
+                TAB_RESULTS => self.rules_results(ui, stack_finding_actions),
                 _ => self.rules_rules(ui),
             }
         });
@@ -213,7 +214,7 @@ impl App {
     }
 
     /// The Results tab: summary cards, the areas, and the findings of the area in view.
-    fn rules_results(&mut self, ui: &mut egui::Ui) {
+    fn rules_results(&mut self, ui: &mut egui::Ui, stack_finding_actions: bool) {
         let set = self.findings();
         let rows: Vec<Row> = set.visible(SeverityFilter::All).cloned().collect();
         ui.horizontal(|ui| {
@@ -303,7 +304,7 @@ impl App {
                     chip,
                     selected: false,
                     compact: true,
-                    stack_actions: ui.available_width() < STACK_FINDING_ACTIONS_BELOW,
+                    stack_actions: stack_finding_actions,
                 },
             );
             if answer.show {
