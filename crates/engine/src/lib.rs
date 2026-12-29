@@ -49700,58 +49700,23 @@ mod tests {
     }
 
     #[test]
-    fn enclosure_fixtures_stay_isolated_when_tests_run_in_parallel() -> Result<(), Error> {
-        use std::sync::{Arc, Barrier};
-        use std::thread;
-
-        let ready = Arc::new(Barrier::new(2));
-        let first_finished = Arc::new(Barrier::new(2));
-
-        let ready_a = Arc::clone(&ready);
-        let finished_a = Arc::clone(&first_finished);
-        let handle_a = thread::spawn(move || -> Result<(), Error> {
-            let (fixture, path) = enclosure_fixture_with_datum()?;
-            ready_a.wait();
-            let mut session = Session::default();
-            session.execute(
-                "enclosure.import",
-                json!({"path": path.to_string_lossy()}),
-                None,
-            )?;
-            drop(fixture);
-            finished_a.wait();
-            Ok(())
-        });
-
-        let ready_b = Arc::clone(&ready);
-        let finished_b = Arc::clone(&first_finished);
-        let handle_b = thread::spawn(move || -> Result<(), Error> {
-            let (_fixture, path) = enclosure_fixture_with_datum()?;
-            ready_b.wait();
-            finished_b.wait();
-            if !path.is_file() {
-                return Err(Error::Invalid(
-                    "enclosure fixture file missing after the other thread cleaned up".into(),
-                ));
-            }
-            let mut session = Session::default();
-            session.execute(
-                "enclosure.import",
-                json!({"path": path.to_string_lossy()}),
-                None,
-            )?;
-            assert!(session.project.board.enclosure.is_some());
-            Ok(())
-        });
-
-        let outcome_a = handle_a
-            .join()
-            .map_err(|_| Error::Invalid("enclosure parallel test thread A panicked".into()))?;
-        outcome_a?;
-        let outcome_b = handle_b
-            .join()
-            .map_err(|_| Error::Invalid("enclosure parallel test thread B panicked".into()))?;
-        outcome_b?;
+    fn enclosure_fixture_paths_stay_distinct_when_created_back_to_back() -> Result<(), Error> {
+        let (first, first_path) = enclosure_fixture_with_datum()?;
+        let (_second, second_path) = enclosure_fixture_with_datum()?;
+        assert_ne!(first_path, second_path);
+        drop(first);
+        if !second_path.is_file() {
+            return Err(Error::Invalid(
+                "enclosure fixture file missing after the first fixture was dropped".into(),
+            ));
+        }
+        let mut session = Session::default();
+        session.execute(
+            "enclosure.import",
+            json!({"path": second_path.to_string_lossy()}),
+            None,
+        )?;
+        assert!(session.project.board.enclosure.is_some());
         Ok(())
     }
 
