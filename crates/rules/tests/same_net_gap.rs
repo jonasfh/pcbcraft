@@ -50,7 +50,8 @@ fn same_net(findings: &[Finding]) -> Vec<&Finding> {
 #[test]
 fn same_net_gap_below_limit_reports_finding() -> Result<(), String> {
     let p = board_with_y_offset(0.2);
-    let hits = same_net(&drc(&p));
+    let findings = drc(&p);
+    let hits = same_net(&findings);
     assert_eq!(hits.len(), 1, "expected one same_net_gap finding: {hits:?}");
     assert!(
         hits[0].objects.contains(&10) && hits[0].objects.contains(&11),
