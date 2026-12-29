@@ -61,4 +61,4 @@ Added parts show in green and changed parts in amber. Removed items appear only 
 
 <!-- guide-coverage: {{ui:menu.file.design_block_save.tip}} {{ui:menu.file.design_block_insert.tip}} -->
 
-![](shot:start-tabs)
+![The window with the worked example and its tabs along the top.](shot:start-tabs)

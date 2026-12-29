@@ -36,4 +36,4 @@ These tools sit on the tool strip of the {{ui:docks.workbench_tabs.layout}} tab.
 - {{ui:menu.edit.round_corners}} turns sharp wire corners into arcs. With nothing selected, it rounds every wire.
 - {{ui:menu.edit.clear_all}} removes the copper wiring on the whole board. Parts, connections and zones stay.
 
-![](shot:start-tabs)
+![The window with the worked example and its tabs along the top.](shot:start-tabs)

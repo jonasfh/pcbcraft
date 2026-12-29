@@ -51,12 +51,20 @@ impl State {
         }
         let src = instances.first().map(|i| i.id).unwrap_or(0);
         self.repeat_source = src;
-        self.repeat_targets = instances
-            .iter()
-            .filter(|i| i.id != src)
-            .map(|i| i.id)
-            .collect();
+        self.repeat_targets = repeat_candidates(instances, src);
     }
+}
+
+/// Copies that can take the layout of `source`: same template, same parent page.
+fn repeat_candidates(instances: &[pcbcraft_doc::SheetInstance], source: Id) -> Vec<Id> {
+    let Some(from) = instances.iter().find(|i| i.id == source) else {
+        return Vec::new();
+    };
+    instances
+        .iter()
+        .filter(|i| i.id != source && i.sheet == from.sheet && i.parent == from.parent)
+        .map(|i| i.id)
+        .collect()
 }
 
 fn template_sheets(project: &Project) -> Vec<(Id, String)> {
@@ -73,13 +81,33 @@ fn template_sheets(project: &Project) -> Vec<(Id, String)> {
         .collect()
 }
 
-fn next_entry(project: &Project, parent: Id, template: Id) -> Point {
-    let n = project
+/// The first free spot in the top row of `parent`, clear of page copies and child page boxes.
+fn next_entry(project: &Project, parent: Id) -> Point {
+    let taken: Vec<Point> = project
         .sheet_instances
         .iter()
-        .filter(|i| i.parent == parent && i.sheet == template)
-        .count() as f64;
-    Point::new(10.0 + n * (CHILD_BOX_W + 10.0), 10.0)
+        .filter(|i| i.parent == parent)
+        .map(|i| i.entry)
+        .chain(
+            project
+                .sheets
+                .iter()
+                .filter(|s| s.parent == Some(parent))
+                .filter_map(|s| s.entry),
+        )
+        .collect();
+    let mut at = Point::new(10.0, 10.0);
+    // One box covers at most two spots, so this many steps always reach a free one.
+    for _ in 0..=taken.len() * 2 {
+        let clear = taken
+            .iter()
+            .all(|e| (e.x - at.x).abs() >= CHILD_BOX_W || (e.y - at.y).abs() >= CHILD_BOX_H);
+        if clear {
+            break;
+        }
+        at.x += CHILD_BOX_W + 10.0;
+    }
+    at
 }
 
 /// The instance whose box contains `pos` on parent page `parent`.
@@ -131,7 +159,7 @@ impl App {
                 egui::StrokeKind::Inside,
             );
             let sheet_name = page_label(p, inst.sheet);
-            let label = format!("{} ({}{})", inst.name, sheet_name, inst.reference_offset);
+            let label = format!("{} ({} +{})", inst.name, sheet_name, inst.reference_offset);
             painter.text(
                 frame.left_top() + egui::vec2(4.0, 2.0),
                 Align2::LEFT_TOP,
@@ -151,7 +179,9 @@ impl App {
             return;
         }
         let parent = self.schematic_page();
-        let templates = template_sheets(&self.project);
+        let mut templates = template_sheets(&self.project);
+        // A page cannot hold a copy of itself.
+        templates.retain(|(id, _)| *id != parent);
         if templates.is_empty() {
             return;
         }
@@ -240,7 +270,7 @@ impl App {
                     if name.is_empty() {
                         self.message = t!("schematic.instances.name_missing");
                     } else {
-                        let entry = next_entry(&self.project, parent, st.template_sheet);
+                        let entry = next_entry(&self.project, parent);
                         self.tool_call(
                             "schematic.instance_add",
                             json!({
@@ -326,6 +356,7 @@ impl App {
                         );
                     },
                 );
+                let source_changed = st.repeat_source != instances[source_pick].id;
                 st.repeat_source = instances[source_pick].id;
                 form_row(
                     ui,
@@ -340,12 +371,15 @@ impl App {
                     },
                 );
                 ui.label(fonts::caption(t!("schematic.instances.repeat_targets")));
-                st.repeat_targets
-                    .retain(|id| *id != st.repeat_source && instances.iter().any(|i| i.id == *id));
-                for inst in &instances {
-                    if inst.id == st.repeat_source {
-                        continue;
-                    }
+                let candidates = repeat_candidates(&instances, st.repeat_source);
+                if source_changed {
+                    st.repeat_targets = candidates.clone();
+                }
+                st.repeat_targets.retain(|id| candidates.contains(id));
+                if candidates.is_empty() {
+                    ui.label(t!("schematic.instances.repeat_need_two"));
+                }
+                for inst in instances.iter().filter(|i| candidates.contains(&i.id)) {
                     let mut on = st.repeat_targets.contains(&inst.id);
                     let label =
                         format!("{} ({})", inst.name, page_label(&self.project, inst.sheet));
@@ -383,7 +417,7 @@ impl App {
                 }
                 self.sheet_instances_ui = st;
             });
-        self.sheet_instances_ui.repeat_open = open;
+        self.sheet_instances_ui.repeat_open &= open;
     }
 
     pub(crate) fn design_block_windows(&mut self, ctx: &egui::Context) {
@@ -460,7 +494,7 @@ impl App {
                     }
                     self.sheet_instances_ui = st;
                 });
-            self.sheet_instances_ui.block_save_open = open;
+            self.sheet_instances_ui.block_save_open &= open;
         }
         if self.sheet_instances_ui.block_insert_open {
             let mut open = true;
@@ -531,7 +565,7 @@ impl App {
                     {
                         let path = st.block_path.trim().to_string();
                         let name = st.block_import_name.trim();
-                        let entry = next_entry(&self.project, parent, 0);
+                        let entry = next_entry(&self.project, parent);
                         let mut params = json!({
                             "path": path,
                             "parent": parent,
@@ -546,7 +580,7 @@ impl App {
                     }
                     self.sheet_instances_ui = st;
                 });
-            self.sheet_instances_ui.block_insert_open = open;
+            self.sheet_instances_ui.block_insert_open &= open;
         }
     }
 }

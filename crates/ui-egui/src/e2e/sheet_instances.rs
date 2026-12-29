@@ -119,6 +119,13 @@ fn a_newcomer_places_three_identical_channel_blocks() -> Result<(), String> {
     assert!(refs.contains("R1") && refs.contains("R101") && refs.contains("R201"));
     assert!(refs.contains("R2") && refs.contains("R102") && refs.contains("R202"));
     assert_eq!(refs.len(), 6, "six distinct references: {refs:?}");
+    let spots: BTreeSet<String> = app
+        .project
+        .sheet_instances
+        .iter()
+        .map(|i| format!("{} {}", i.entry.x, i.entry.y))
+        .collect();
+    assert_eq!(spots.len(), 3, "each copy gets its own spot: {spots:?}");
     Ok(())
 }
 
@@ -190,6 +197,16 @@ fn a_newcomer_repeats_board_layout_across_channel_copies() -> Result<(), String>
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, &t!("schematic.instances.repeat_run"))?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        !app.sheet_instances_ui.repeat_open,
+        "the repeat layout window closes after it runs"
+    );
+    assert_ne!(
+        instance_footprint_positions(&app, dst_inst),
+        fps_before,
+        "repeat layout moved the target footprints: {}",
+        app.message
+    );
     let dst_r2 = app
         .project
         .components
@@ -277,6 +294,10 @@ fn a_newcomer_saves_a_block_and_inserts_it_on_another_design() -> Result<(), Str
     authoring::tests::tap(&ctx, &mut app, &t!("menu.file.design_block_save"))?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(block.is_file(), "the block file was written");
+    assert!(
+        !app.sheet_instances_ui.block_save_open,
+        "the save window closes after the file is written"
+    );
     let refs_saved: BTreeSet<_> = app
         .project
         .components
@@ -310,5 +331,16 @@ fn a_newcomer_saves_a_block_and_inserts_it_on_another_design() -> Result<(), Str
         "the inserted block brought parts: {refs:?}"
     );
     assert!(!app.project.nets.is_empty(), "nets arrived with the block");
+    assert!(
+        app.project
+            .sheet_instances
+            .iter()
+            .any(|i| i.name == "imported"),
+        "the first copy carries the typed name"
+    );
+    assert!(
+        !app.sheet_instances_ui.block_insert_open,
+        "the insert window closes after the block arrives"
+    );
     Ok(())
 }
