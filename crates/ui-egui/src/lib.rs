@@ -920,6 +920,13 @@ fn is_character_shortcut_key(key: egui::Key) -> bool {
             | egui::Key::Plus
             | egui::Key::Equals
             | egui::Key::Backslash
+            | egui::Key::IntlBackslash
+            | egui::Key::Questionmark
+            | egui::Key::Colon
+            | egui::Key::Pipe
+            | egui::Key::Exclamationmark
+            | egui::Key::OpenCurlyBracket
+            | egui::Key::CloseCurlyBracket
     )
 }
 
@@ -11067,6 +11074,303 @@ mod tests {
             s1.x,
             s1.y
         );
+    }
+
+    #[test]
+    fn keyboard_cursor_steps_by_the_grid() {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.key_cursor = Some(Point::new(0.0, 0.0));
+        app.keyboard_cursor_move(1, 0);
+        assert_eq!(app.key_cursor, Some(Point::new(0.5, 0.0)));
+        app.keyboard_cursor_move(0, 2);
+        assert_eq!(app.key_cursor, Some(Point::new(0.5, 1.0)));
+    }
+
+    #[test]
+    fn escape_cancels_a_half_route() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.tab = Tab::Pcb;
+        let from = app
+            .project
+            .footprint(10)
+            .and_then(|f| f.pad_position("1"))
+            .ok_or("missing pad")?;
+        let to = app
+            .project
+            .footprint(11)
+            .and_then(|f| f.pad_position("1"))
+            .ok_or("missing second pad")?;
+        let before = app.project.board.tracks.len();
+        app.key_cursor = Some(from);
+        let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(
+            matches!(app.tool, Tool::Route(Some(_))),
+            "Enter on the first pad should start a route"
+        );
+        app.key_cursor = Some(to);
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(matches!(app.tool, Tool::Select));
+        assert!(
+            !app.route_drag.active(),
+            "Escape should clear the half-made route drag state"
+        );
+        assert_eq!(app.project.board.tracks.len(), before);
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert_eq!(
+            app.project.board.tracks.len(),
+            before,
+            "Enter after Escape must not finish the cancelled route"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn keys_do_nothing_while_the_command_palette_is_open() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tab = Tab::Pcb;
+        app.command_open = true;
+        app.command_focus = true;
+        let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::K,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(
+            app.key_cursor.is_none(),
+            "K must not arm the keyboard cursor while the command palette is open"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn arrow_keys_do_not_nudge_while_the_layers_tree_has_focus() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.change_tab(Tab::Pcb);
+        app.select(Some(10));
+        let before = app
+            .project
+            .footprint(10)
+            .map(|f| f.position)
+            .ok_or("footprint 10 should exist")?;
+        app.region().left_tab = "layers".to_owned();
+        let ctx = egui::Context::default();
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let row_key = "side:top";
+        let row_id = egui::Id::new(("layers-tree-row", row_key));
+        for _ in 0..12 {
+            app.tree.focus_row(row_key);
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+            if app.tree.keyboard_focused() || ctx.memory(|m| m.has_focus(row_id)) {
+                break;
+            }
+        }
+        assert!(
+            app.tree.keyboard_focused() || ctx.memory(|m| m.has_focus(row_id)),
+            "the Layers tree should hold keyboard focus before arrows are tested"
+        );
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::ArrowRight,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        let after = app
+            .project
+            .footprint(10)
+            .map(|f| f.position)
+            .ok_or("footprint 10 should still exist")?;
+        assert_eq!(
+            after, before,
+            "arrows must not nudge a part while the Layers tree has focus"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn every_printable_key_is_covered_by_the_single_key_switch() {
+        const NON_CHARACTER: &[egui::Key] = &[
+            egui::Key::ArrowDown,
+            egui::Key::ArrowLeft,
+            egui::Key::ArrowRight,
+            egui::Key::ArrowUp,
+            egui::Key::Escape,
+            egui::Key::Tab,
+            egui::Key::Backspace,
+            egui::Key::Enter,
+            egui::Key::Insert,
+            egui::Key::Delete,
+            egui::Key::Home,
+            egui::Key::End,
+            egui::Key::PageUp,
+            egui::Key::PageDown,
+            egui::Key::Copy,
+            egui::Key::Cut,
+            egui::Key::Paste,
+            egui::Key::Space,
+            egui::Key::F1,
+            egui::Key::F2,
+            egui::Key::F3,
+            egui::Key::F4,
+            egui::Key::F5,
+            egui::Key::F6,
+            egui::Key::F7,
+            egui::Key::F8,
+            egui::Key::F9,
+            egui::Key::F10,
+            egui::Key::F11,
+            egui::Key::F12,
+            egui::Key::F13,
+            egui::Key::F14,
+            egui::Key::F15,
+            egui::Key::F16,
+            egui::Key::F17,
+            egui::Key::F18,
+            egui::Key::F19,
+            egui::Key::F20,
+            egui::Key::F21,
+            egui::Key::F22,
+            egui::Key::F23,
+            egui::Key::F24,
+            egui::Key::F25,
+            egui::Key::F26,
+            egui::Key::F27,
+            egui::Key::F28,
+            egui::Key::F29,
+            egui::Key::F30,
+            egui::Key::F31,
+            egui::Key::F32,
+            egui::Key::F33,
+            egui::Key::F34,
+            egui::Key::F35,
+            egui::Key::BrowserBack,
+            egui::Key::ShiftLeft,
+            egui::Key::ShiftRight,
+            egui::Key::ControlLeft,
+            egui::Key::ControlRight,
+            egui::Key::AltLeft,
+            egui::Key::AltRight,
+            egui::Key::SuperLeft,
+            egui::Key::SuperRight,
+        ];
+        for key in egui::Key::ALL {
+            let covered = is_character_shortcut_key(*key) || NON_CHARACTER.contains(key);
+            assert!(
+                covered,
+                "key {} must be in is_character_shortcut_key or NON_CHARACTER",
+                key.name()
+            );
+        }
+    }
+
+    #[test]
+    fn k_and_l_follow_the_single_key_shortcuts_preference() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tab = Tab::Pcb;
+        app.preferences.single_key_shortcuts = false;
+        let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::K,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(
+            app.key_cursor.is_none(),
+            "K must not toggle the keyboard cursor when single-key shortcuts are off"
+        );
+        let press = |app: &mut App, key: egui::Key| {
+            frame(
+                &ctx,
+                app,
+                vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                egui::Modifiers::NONE,
+            );
+        };
+        let layer = app.route_layer;
+        press(&mut app, egui::Key::L);
+        assert_eq!(app.route_layer, layer, "L is a single-key shortcut too");
+        app.preferences.single_key_shortcuts = true;
+        press(&mut app, egui::Key::L);
+        assert_ne!(app.route_layer, layer, "L changes the route layer");
+        press(&mut app, egui::Key::K);
+        assert!(app.key_cursor.is_some(), "K arms the keyboard cursor");
+        app.change_tab(Tab::Schematic);
+        assert!(
+            app.key_cursor.is_none(),
+            "the cursor stays on the Layout tab"
+        );
+        Ok(())
     }
 
     #[test]

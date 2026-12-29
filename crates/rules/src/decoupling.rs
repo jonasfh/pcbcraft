@@ -18,7 +18,7 @@ use pcbcraft_doc::{Component, Id, Pin, Project};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// True for a net name that is a return path rather than a supply.
-fn is_ground_name(name: &str) -> bool {
+pub fn is_ground_name(name: &str) -> bool {
     let n = name.to_ascii_uppercase();
     ["GND", "VSS", "GROUND", "EARTH"]
         .iter()
