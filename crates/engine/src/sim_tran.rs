@@ -45,6 +45,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
 }
 
 /// The checked parameters of one call.
+#[derive(Debug)]
 struct TranParams {
     t_end: f64,
     step: f64,
