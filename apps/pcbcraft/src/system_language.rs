@@ -9,6 +9,7 @@
 //! - Set a hint on Linux from here.
 
 /// Stores the display language in the text crate when the platform returns a locale.
+#[cfg(any(test, not(target_os = "linux")))]
 pub fn apply_display_language_hint_from_platform_answer(locale: Option<&str>) {
     if let Some(hint) = pcbcraft_text::system_language_hint_from_platform(locale) {
         pcbcraft_text::set_system_language_hint(hint);
