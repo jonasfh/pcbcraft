@@ -1743,6 +1743,8 @@ pub struct App {
     browser_recovery_banner: bool,
     /// Remove `recovery` from page storage on the next `save` call.
     browser_recovery_forget: bool,
+    /// After Discard, do not write recovery again until the session revision changes.
+    browser_recovery_skip_store_at_revision: Option<u64>,
     /// Stored position for the sheet text tool while waiting for text input.
     sheet_text_position: Option<Point>,
     /// The text the user is typing for the sheet text tool.
@@ -2679,6 +2681,7 @@ impl App {
             cloud_open_url: None,
             browser_recovery_banner: false,
             browser_recovery_forget: false,
+            browser_recovery_skip_store_at_revision: None,
             sheet_text_position: None,
             sheet_text_input: String::new(),
         };
@@ -3104,6 +3107,9 @@ impl App {
             self.files_note_opened(&opened);
             self.saved_revision = Some(self.revision);
         }
+        if success && (name == "open" || name == "sample_design") {
+            self.browser_recovery_skip_store_at_revision = None;
+        }
         if success && (name == "open" || name == "new_design" || name == "sample_design") {
             self.cloud_document_replaced();
             self.assistant_design_opened(name);
@@ -3454,7 +3460,7 @@ impl App {
                             })
                             .response
                             .on_hover_text(t!("board.stackup_section.pick_what_this_layer_is.tip"))
-                            .named("Layer kind");
+                            .named(&t!("a11y.layer_kind"));
                         ui.add(crate::number_entry::localized_active(
                             egui::DragValue::new(thickness)
                                 .speed(0.01)
@@ -3463,7 +3469,7 @@ impl App {
                             2,
                         ))
                         .on_hover_text(t!("unit.mm.tip"))
-                        .named("Layer thickness");
+                        .named(&t!("a11y.layer_thickness"));
                     });
                     let apply = ui
                         .button(t!("board.stackup_section.apply"))
@@ -3530,7 +3536,7 @@ impl App {
                 })
                 .response
                 .on_hover_text(t!("board.stackup_section.pick_what_this_layer_is.tip"))
-                .named("New layer kind");
+                .named(&t!("a11y.new_layer_kind"));
             ui.add(crate::number_entry::localized_active(
                 egui::DragValue::new(&mut self.stack_thickness)
                     .speed(0.01)
@@ -3539,7 +3545,7 @@ impl App {
                 2,
             ))
             .on_hover_text(t!("unit.mm.tip"))
-            .named("New layer thickness");
+            .named(&t!("a11y.new_layer_thickness"));
             if ui
                 .add_enabled(
                     !self.stack_name.trim().is_empty(),
@@ -3589,7 +3595,7 @@ impl App {
                 .on_hover_text(t!(
                     "board.stackup_section.the_coating_on_exposed_copper.tip"
                 ))
-                .named("Surface finish");
+                .named(&t!("settings.project.finish.surface"));
         });
         self.via_covering_default_controls(ui);
         ui.horizontal(|ui| {
@@ -3602,11 +3608,11 @@ impl App {
                 2,
             ))
             .on_hover_text(t!("unit.mm2.tip"))
-            .named("Thickness");
+            .named(&t!("board.stackup_section.thickness"));
             if ui
                 .button(t!("board.stackup_section.set_thickness"))
                 .on_hover_text(t!("board.stackup_section.set_thickness.tip"))
-                .named("Apply thickness")
+                .named(&t!("a11y.apply_thickness"))
                 .clicked()
             {
                 let thickness = self.notes_thick;
@@ -3624,11 +3630,11 @@ impl App {
             .on_hover_text(t!(
                 "board.stackup_section.how_the_material_between_layers.tip"
             ))
-            .named("Substrate dielectric constant");
+            .named(&t!("a11y.substrate_dielectric_constant"));
             if ui
                 .button(t!("board.stackup_section.set_substrate"))
                 .on_hover_text(t!("board.stackup_section.set_substrate.tip"))
-                .named("Apply substrate")
+                .named(&t!("a11y.apply_substrate"))
                 .clicked()
             {
                 let er = self.notes_er;
@@ -3680,7 +3686,7 @@ impl App {
                             .suffix(format!(" {}", t!("unit.mm"))),
                         3,
                     ))
-                    .named("Hole size")
+                    .named(&t!("a11y.hole_size"))
                     .on_hover_text(t!("unit.mm3.tip"));
                     if ui
                         .button(t!("board.holes_section.apply"))
@@ -3774,7 +3780,7 @@ impl App {
                         3,
                     ))
                     .on_hover_text(t!("unit.mm4.tip"))
-                    .named("Assembly mark size");
+                    .named(&t!("board.draw_tool_options.assembly_mark_size"));
                     if ui
                         .selectable_label(front, t!("board.fiducials_section.top"))
                         .on_hover_text(t!("board.fiducials_section.top.tip"))
@@ -4474,7 +4480,7 @@ impl App {
                                                             inner_w - 80.0
                                                         }),
                                                 )
-                                                .named("design file path")
+                                                .named(&t!("dialogs.start_home.design_file_path"))
                                                 .on_hover_text(t!(
                                                     "dialogs.start_home.design_file_path.tip"
                                                 ));
@@ -5254,7 +5260,7 @@ impl App {
                             }
                         })
                         .response
-                        .named("Renumber prefix")
+                        .named(&t!("a11y.renumber_prefix"))
                         .on_hover_text(t!("library.browser.renumber_one_kind_of_part.tip"));
                     if ui
                         .button(t!("library.browser.preview"))
@@ -5562,7 +5568,7 @@ impl App {
                                 }
                             })
                             .response
-                            .named("Pin to connect")
+                            .named(&t!("a11y.pin_to_connect"))
                             .on_hover_text(t!("schematic.nets_tab.pick_a_pin_to_add.tip"));
                         if ui
                             .add_enabled(
@@ -5842,7 +5848,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Board width")
+            .named(&t!("a11y.board_width"))
             .on_hover_text(t!("settings.settings_tab.how_wide_the_board_is.tip"));
         });
         ui.horizontal(|ui| {
@@ -5853,7 +5859,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Board height")
+            .named(&t!("a11y.board_height"))
             .on_hover_text(t!("settings.settings_tab.how_tall_the_board_is.tip"));
         });
         if ui
@@ -5885,7 +5891,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Cutout X")
+            .named(&t!("a11y.cutout_x"))
             .on_hover_text(t!("settings.settings_tab.cutout_x.tip"));
             ui.label(t!("settings.settings_tab.y"));
             ui.add(crate::number_entry::localized_active(
@@ -5894,7 +5900,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Cutout Y")
+            .named(&t!("a11y.cutout_y"))
             .on_hover_text(t!("settings.settings_tab.where_the_centre_of_the.tip"));
         });
         ui.horizontal(|ui| {
@@ -5906,7 +5912,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Cutout radius")
+            .named(&t!("settings.settings_tab.cutout_radius"))
             .on_hover_text(t!("settings.settings_tab.how_big_the_round_hole.tip"));
         });
         if ui
@@ -5942,7 +5948,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Pour X")
+            .named(&t!("a11y.pour_x"))
             .on_hover_text(t!("settings.settings_tab.pour_x.tip"));
             ui.label(t!("settings.settings_tab.y"));
             ui.add(crate::number_entry::localized_active(
@@ -5951,7 +5957,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Pour Y")
+            .named(&t!("a11y.pour_y"))
             .on_hover_text(t!("settings.settings_tab.where_the_bottom_side_of.tip"));
         });
         ui.horizontal(|ui| {
@@ -5963,7 +5969,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Pour width")
+            .named(&t!("a11y.pour_width"))
             .on_hover_text(t!("settings.settings_tab.pour_width.tip"));
             ui.label(t!("settings.settings_tab.h"));
             ui.add(crate::number_entry::localized_active(
@@ -5973,7 +5979,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Pour height")
+            .named(&t!("a11y.pour_height"))
             .on_hover_text(t!(
                 "settings.settings_tab.how_tall_the_copper_rectangle.tip"
             ));
@@ -5997,7 +6003,7 @@ impl App {
                 }
             })
             .response
-            .named("Pour connection")
+            .named(&t!("a11y.pour_connection"))
             .on_hover_text(t!(
                 "settings.settings_tab.choose_which_connection_the_poured.tip"
             ));
@@ -6045,7 +6051,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Text X")
+            .named(&t!("a11y.text_x"))
             .on_hover_text(t!("settings.settings_tab.where_the_words_start_across.tip"));
             ui.add(crate::number_entry::localized_active(
                 egui::DragValue::new(&mut self.label_y)
@@ -6053,7 +6059,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Text Y")
+            .named(&t!("a11y.text_y"))
             .on_hover_text(t!("settings.settings_tab.where_the_words_sit_up.tip"));
             ui.add(crate::number_entry::localized_active(
                 egui::DragValue::new(&mut self.label_size)
@@ -6063,7 +6069,7 @@ impl App {
                 3,
             ))
             .on_hover_text(t!("unit.mm15.tip"))
-            .named("Text size");
+            .named(&t!("library.graphic.text_size"));
         });
         ui.horizontal(|ui| {
             ui.label(t!("settings.settings_tab.side"));
@@ -6148,34 +6154,50 @@ impl App {
                 self.run("board.clear_outline", json!({}));
             }
         }
-        ui.horizontal(|ui| {
-            ui.add(
-                crate::targets::text_field(&mut self.svg_path)
-                    .hint_text(t!("settings.settings_tab.drawing_file_path_svg"))
-                    .desired_width(150.0),
-            )
-            .named("drawing file path (.svg)")
-            .on_hover_text(t!("settings.settings_tab.drawing_file_path_svg.tip"));
-        });
-        if ui
-            .button(t!("settings.settings_tab.import_drawing"))
-            .on_hover_text(t!("settings.settings_tab.import_drawing.tip"))
-            .clicked()
-        {
-            self.run(
-                "svg.import",
-                json!({"path": self.svg_path.clone(), "use_outline": false}),
-            );
-        }
-        if ui
-            .button(t!("settings.settings_tab.import_as_board_edge"))
-            .on_hover_text(t!("settings.settings_tab.import_as_board_edge.tip"))
-            .clicked()
-        {
-            self.run(
-                "svg.import",
-                json!({"path": self.svg_path.clone(), "use_outline": true}),
-            );
+        // A browser has no paths to type: the Import window picks the drawing.
+        if self.host.takes_bytes() {
+            if ui
+                .button(t!("settings.settings_tab.choose_drawing"))
+                .on_hover_text(t!("settings.settings_tab.choose_drawing.tip"))
+                .clicked()
+            {
+                self.open_dialog(
+                    file_dialogs::Mode::Import,
+                    Some("svg_drawing"),
+                    None,
+                    vec![],
+                );
+            }
+        } else {
+            ui.horizontal(|ui| {
+                ui.add(
+                    crate::targets::text_field(&mut self.svg_path)
+                        .hint_text(t!("settings.settings_tab.drawing_file_path_svg"))
+                        .desired_width(150.0),
+                )
+                .named(&t!("settings.settings_tab.drawing_file_path_svg"))
+                .on_hover_text(t!("settings.settings_tab.drawing_file_path_svg.tip"));
+            });
+            if ui
+                .button(t!("settings.settings_tab.import_drawing"))
+                .on_hover_text(t!("settings.settings_tab.import_drawing.tip"))
+                .clicked()
+            {
+                self.run(
+                    "svg.import",
+                    json!({"path": self.svg_path.clone(), "use_outline": false}),
+                );
+            }
+            if ui
+                .button(t!("settings.settings_tab.import_as_board_edge"))
+                .on_hover_text(t!("settings.settings_tab.import_as_board_edge.tip"))
+                .clicked()
+            {
+                self.run(
+                    "svg.import",
+                    json!({"path": self.svg_path.clone(), "use_outline": true}),
+                );
+            }
         }
         ui.horizontal(|ui| {
             ui.label(t!("settings.settings_tab.cutout_radius"));
@@ -6185,7 +6207,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Cutout tool radius")
+            .named(&t!("a11y.cutout_tool_radius"))
             .on_hover_text(t!("settings.settings_tab.the_radius_of_the_circle.tip"));
         });
         field_help(ui, FIELD_HELP_CUTOUT, self.muted());
@@ -6371,7 +6393,7 @@ impl App {
             t!("settings.settings_tab.panel_enabled"),
         )
         .on_hover_text(t!("settings.settings_tab.panel_enabled.tip"))
-        .named("Panel enabled for manufacturing");
+        .named(&t!("a11y.panel_enabled_for_manufacturing"));
         ui.horizontal(|ui| {
             ui.label(t!("settings.settings_tab.panel_separation"));
             let separation_label = if self.panel_separation == "v_score" {
@@ -6407,7 +6429,7 @@ impl App {
                 })
                 .response
                 .on_hover_text(t!("settings.settings_tab.panel_separation.tip"))
-                .named("Panel separation method");
+                .named(&t!("a11y.panel_separation_method"));
         });
         ui.horizontal(|ui| {
             ui.add(
@@ -6417,7 +6439,7 @@ impl App {
                     .speed(1.0),
             )
             .on_hover_text(t!("settings.settings_tab.across.tip"))
-            .named("Copies across");
+            .named(&t!("a11y.copies_across"));
             ui.add(
                 egui::DragValue::new(&mut self.panel_rows)
                     .range(1..=32)
@@ -6425,7 +6447,7 @@ impl App {
                     .speed(1.0),
             )
             .on_hover_text(t!("settings.settings_tab.down.tip"))
-            .named("Copies down");
+            .named(&t!("a11y.copies_down"));
         });
         ui.horizontal(|ui| {
             ui.add(crate::number_entry::localized_active(
@@ -6436,7 +6458,7 @@ impl App {
                 3,
             ))
             .on_hover_text(t!("settings.settings_tab.mm_gap.tip"))
-            .named("Gap between copies");
+            .named(&t!("a11y.gap_between_copies"));
             ui.add(crate::number_entry::localized_active(
                 egui::DragValue::new(&mut self.panel_rail)
                     .range(0.0..=25.0)
@@ -6445,7 +6467,7 @@ impl App {
                 3,
             ))
             .on_hover_text(t!("settings.settings_tab.mm_rail.tip"))
-            .named("Rail width");
+            .named(&t!("a11y.rail_width"));
         });
         if self.panel_separation == "tab" {
             ui.horizontal(|ui| {
@@ -6460,7 +6482,7 @@ impl App {
                     3,
                 ))
                 .on_hover_text(t!("settings.settings_tab.panel_tab_channel.tip"))
-                .named("Tab channel width");
+                .named(&t!("a11y.tab_channel_width"));
             });
         }
         if ui
@@ -6627,7 +6649,7 @@ impl App {
                                 .suffix(format!(" {}", t!("unit.mm"))),
                             2,
                         ))
-                        .named("Gap")
+                        .named(&t!("rules.rules_tab.gap"))
                         .on_hover_text(t!("unit.mm10.tip"));
                     });
                     ui.horizontal(|ui| {
@@ -6639,7 +6661,7 @@ impl App {
                                 .suffix(format!(" {}", t!("unit.mm"))),
                             2,
                         ))
-                        .named("Wire width")
+                        .named(&t!("rules.rules_tab.wire_width"))
                         .on_hover_text(t!("unit.mm11.tip"));
                     });
                     ui.horizontal(|ui| {
@@ -6710,7 +6732,7 @@ impl App {
                                 }
                             })
                             .response
-                            .named("Rule set for connection")
+                            .named(&t!("a11y.rule_set_for_connection"))
                             .on_hover_text(t!("rules.rules_tab.pick_a_connection_then_assign.tip"));
                         if ui
                             .add_enabled(
@@ -6786,7 +6808,7 @@ impl App {
                     .suffix(format!(" {}", t!("rules.rules_tab.mm_deep"))),
                 3,
             ))
-            .named("Teardrop depth")
+            .named(&t!("a11y.teardrop_depth"))
             .on_hover_text(t!("rules.rules_tab.mm_deep.tip"));
             if ui
                 .button(t!("rules.rules_tab.harden_junctions"))
@@ -6864,7 +6886,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("Custom check measure")
+                    .named(&t!("a11y.custom_check_measure"))
                     .on_hover_text(t!("rules.rules_tab.the_one_thing_this_check.tip"));
                 let unit = if CUSTOM_MEASURES[self.custom_measure.min(4)]
                     .1
@@ -6881,7 +6903,7 @@ impl App {
                         .suffix(unit),
                     3,
                 ))
-                .named("Custom check limit")
+                .named(&t!("a11y.custom_check_limit"))
                 .on_hover_text(t!("rules.rules_tab.the_limit_millimetres_for_wire.tip"));
                 if ui
                     .selectable_label(self.custom_loud, t!("rules.rules_tab.must_fix"))
@@ -7013,7 +7035,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("First net of the pair")
+                    .named(&t!("a11y.first_net_of_the_pair"))
                     .on_hover_text(t!("rules.rules_tab.pair_first_net.tip"));
                 ui.label(t!("rules.rules_tab.away_from"));
                 egui::ComboBox::from_id_salt("pair_b")
@@ -7025,7 +7047,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("Second net of the pair")
+                    .named(&t!("a11y.second_net_of_the_pair"))
                     .on_hover_text(t!("rules.rules_tab.choose_the_second_connection_of.tip"));
             });
             ui.horizontal(|ui| {
@@ -7038,7 +7060,7 @@ impl App {
                     3,
                 ))
                 .on_hover_text(t!("unit.mm12.tip"))
-                .named("Keep apart by");
+                .named(&t!("rules.rules_tab.keep_apart_by"));
             });
             if ui
                 .button(t!("rules.rules_tab.set_spacing"))
@@ -7114,7 +7136,7 @@ impl App {
                         .hint_text(t!("rules.rules_tab.usb"))
                         .desired_width(90.0),
                 )
-                .named("USB")
+                .named(&t!("rules.rules_tab.usb"))
                 .on_hover_text(t!("rules.rules_tab.usb.tip"));
             });
             ui.horizontal(|ui| {
@@ -7127,7 +7149,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("Positive net")
+                    .named(&t!("a11y.positive_net"))
                     .on_hover_text(t!("rules.rules_tab.pair_positive_net.tip"));
                 ui.label(t!("rules.rules_tab.text3"));
                 egui::ComboBox::from_id_salt("dp_n")
@@ -7141,7 +7163,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("Negative net")
+                    .named(&t!("a11y.negative_net"))
                     .on_hover_text(t!("rules.rules_tab.choose_the_connection_that_carries.tip"));
             });
             ui.horizontal(|ui| {
@@ -7153,7 +7175,7 @@ impl App {
                         .suffix(format!(" {}", t!("unit.mm"))),
                     3,
                 ))
-                .named("Run together gap")
+                .named(&t!("a11y.run_together_gap"))
                 .on_hover_text(t!("unit.mm13.tip"));
             });
             if ui
@@ -7214,7 +7236,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Area corner X")
+            .named(&t!("a11y.area_corner_x"))
             .on_hover_text(t!("rules.rules_tab.where_the_left_edge_of.tip"));
             ui.add(crate::number_entry::localized_active(
                 egui::DragValue::new(&mut self.area_y)
@@ -7222,7 +7244,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Area corner Y")
+            .named(&t!("a11y.area_corner_y"))
             .on_hover_text(t!("rules.rules_tab.area_corner_y.tip"));
             ui.label(t!("rules.rules_tab.size"));
             ui.add(crate::number_entry::localized_active(
@@ -7232,7 +7254,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Area width")
+            .named(&t!("a11y.area_width"))
             .on_hover_text(t!("rules.rules_tab.how_wide_the_stricter_area.tip"));
             ui.add(crate::number_entry::localized_active(
                 egui::DragValue::new(&mut self.area_h)
@@ -7241,7 +7263,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Area height")
+            .named(&t!("a11y.area_height"))
             .on_hover_text(t!("rules.rules_tab.how_tall_the_stricter_area.tip"));
         });
         let keepout = self.keepout_checkbox(ui);
@@ -7256,7 +7278,7 @@ impl App {
                     3,
                 ))
                 .on_hover_text(t!("unit.mm14.tip"))
-                .named("Copper stays apart by");
+                .named(&t!("a11y.copper_stays_apart_by"));
             });
             ui.horizontal(|ui| {
                 ui.checkbox(
@@ -7272,7 +7294,7 @@ impl App {
                             .suffix(format!(" {}", t!("unit.mm"))),
                         3,
                     ))
-                    .named("Tallest part allowed");
+                    .named(&t!("a11y.tallest_part_allowed"));
                 }
             });
         }
@@ -7523,7 +7545,7 @@ impl App {
                                     }
                                 }
                             })
-                            .response.named("Part to populate")
+                            .response.named(&t!("a11y.part_to_populate"))
                             .on_hover_text(
                                 t!("docks.builds_tab.pick_a_part_then_leave.tip"),
                             );
@@ -7605,7 +7627,7 @@ impl App {
                                     }
                                 }
                             })
-                            .response.named("Part to swap")
+                            .response.named(&t!("a11y.part_to_swap"))
                             .on_hover_text(
                                 t!("docks.builds_tab.pick_a_part_name_its.tip"),
                             );
@@ -7994,7 +8016,7 @@ impl App {
                                                 .suffix(format!(" {}", t!("unit.mm"))),
                                             3,
                                         ))
-                                        .named("Wire width")
+                                        .named(&t!("rules.rules_tab.wire_width"))
                                         .on_hover_text(t!("unit.mm7.tip"));
                                         if ui
                                             .button(t!("board.inspector.set_width"))
@@ -8044,7 +8066,7 @@ impl App {
                                                     3,
                                                 ),
                                             )
-                                            .named("Corner size")
+                                            .named(&t!("pad.corner"))
                                             .on_hover_text(t!("unit.mm8.tip"));
                                             if ui
                                             .add_enabled(
@@ -8118,7 +8140,7 @@ impl App {
                                                 .suffix(format!(" {}", t!("unit.mm"))),
                                             3,
                                         ))
-                                        .named("Stitch spacing")
+                                        .named(&t!("a11y.stitch_spacing"))
                                         .on_hover_text(t!("unit.mm9.tip"));
                                         if ui
                                             .button(t!("board.inspector.fill_with_vias"))
@@ -8199,7 +8221,10 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(8, 0)),
             )
             .show(ui, |ui| {
-                use ui_kit::{icons as kit_icons, status_item::status_item};
+                use ui_kit::{
+                    icons as kit_icons,
+                    status_item::{status_item, status_item_named},
+                };
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     self.footer_project(ui);
@@ -8242,7 +8267,15 @@ impl App {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let zoom_text = t!("board.footer.zoom_pct", zoom_pct = zoom_pct);
-                        status_item(ui, None, &zoom_text, &t!("board.footer.zoom_pct.tip"), true);
+                        let zoom_level = t!("board.footer.zoom_level");
+                        status_item_named(
+                            ui,
+                            None,
+                            &zoom_text,
+                            &t!("board.footer.zoom_pct.tip"),
+                            true,
+                            &zoom_level,
+                        );
                         if let Some(p) = self.cursor {
                             let text = t!(
                                 "board.footer.x_y_mm",
@@ -8312,97 +8345,118 @@ impl App {
                                 || fuzzy_match(&query, spec.description)
                         })
                         .collect();
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(t!("board.footer.search"))
-                                .small()
-                                .color(self.accent()),
-                        );
-                        let search = ui
-                            .add(
-                                crate::targets::text_field(&mut self.command_query)
-                                    .hint_text(t!(
-                                        "board.footer.filter_command_names_and_descriptions"
-                                    ))
-                                    .desired_width(300.0),
-                            )
-                            .named("filter command names and descriptions");
-                        if self.command_focus {
-                            search.request_focus();
-                            self.command_focus = false;
-                        }
-                        ui.label(
-                            egui::RichText::new(t!("board.footer.parameters"))
-                                .small()
-                                .color(self.accent()),
-                        );
-                        let fields = ui
-                            .add(
-                                egui::TextEdit::multiline(&mut self.params)
-                                    .hint_text(t!("board.footer.parameters_as_json_one_line"))
-                                    .desired_width(380.0)
-                                    .desired_rows(3)
-                                    .interactive(true),
-                            )
-                            .named(&t!("board.footer.parameters_as_json_one_line"))
-                            .on_hover_text(t!("board.footer.parameters_as_json_one_line.tip"));
-                        if ui
-                            .button(t!("board.footer.execute"))
-                            .on_hover_text(t!("board.footer.execute.tip"))
-                            .clicked()
-                        {
-                            self.execute_palette_params();
-                        }
-                        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        if query != self.command_query {
-                            self.command_index = 0;
-                        }
-                        let stepped = ui.input(|i| {
-                            i.key_pressed(egui::Key::ArrowDown) as isize
-                                - i.key_pressed(egui::Key::ArrowUp) as isize
-                        });
-                        if stepped != 0 {
-                            self.command_index =
-                                step_index(self.command_index, matches.len(), stepped);
-                            self.command_scroll = true;
-                            if !search.has_focus() {
-                                search.request_focus();
-                            }
-                        }
-                        if enter
-                            && search.lost_focus()
-                            && let Some(spec) =
-                                matches.get(step_index(self.command_index, matches.len(), 0))
-                        {
-                            self.command = spec.id.into();
-                            self.params = params_template(spec);
-                            fields.request_focus();
-                        } else if enter
-                            && ((tool_modifiers::held_now(ui.ctx()).primary && fields.has_focus())
-                                || fields.lost_focus())
-                        {
-                            self.execute_palette_params();
-                        }
-                    });
+                    ui.set_width(ui.available_width());
+                    let row_w = ui.available_width();
                     ui.label(
-                        egui::RichText::new(t!(
-                            "board.footer.len_of_len2_commands_match",
-                            len = matches.len(),
-                            len2 = pcbcraft_engine::commands().len()
-                        ))
-                        .small()
-                        .color(self.muted()),
+                        egui::RichText::new(t!("board.footer.search"))
+                            .small()
+                            .color(self.accent()),
+                    );
+                    let search = ui
+                        .add(
+                            crate::targets::text_field(&mut self.command_query)
+                                .hint_text(t!("board.footer.filter_command_names_and_descriptions"))
+                                .desired_width(row_w),
+                        )
+                        .named(&t!("board.footer.filter_command_names_and_descriptions"));
+                    if self.command_focus {
+                        search.request_focus();
+                        self.command_focus = false;
+                    }
+                    ui.label(
+                        egui::RichText::new(t!("board.footer.parameters"))
+                            .small()
+                            .color(self.accent()),
+                    );
+                    let fields = ui
+                        .add(
+                            egui::TextEdit::multiline(&mut self.params)
+                                .hint_text(t!("board.footer.parameters_as_json_one_line"))
+                                .desired_width(row_w)
+                                .desired_rows(3)
+                                .interactive(true),
+                        )
+                        .named(&t!("board.footer.parameters_as_json_one_line"))
+                        .on_hover_text(t!("board.footer.parameters_as_json_one_line.tip"));
+                    if ui
+                        .button(t!("board.footer.execute"))
+                        .on_hover_text(t!("board.footer.execute.tip"))
+                        .clicked()
+                    {
+                        self.execute_palette_params();
+                    }
+                    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if query != self.command_query {
+                        self.command_index = 0;
+                    }
+                    let stepped = ui.input(|i| {
+                        i.key_pressed(egui::Key::ArrowDown) as isize
+                            - i.key_pressed(egui::Key::ArrowUp) as isize
+                    });
+                    if stepped != 0 {
+                        self.command_index = step_index(self.command_index, matches.len(), stepped);
+                        self.command_scroll = true;
+                        if !search.has_focus() {
+                            search.request_focus();
+                        }
+                    }
+                    if enter
+                        && search.lost_focus()
+                        && let Some(spec) =
+                            matches.get(step_index(self.command_index, matches.len(), 0))
+                    {
+                        self.command = spec.id.into();
+                        self.params = params_template(spec);
+                        fields.request_focus();
+                    } else if enter
+                        && ((tool_modifiers::held_now(ui.ctx()).primary && fields.has_focus())
+                            || fields.lost_focus())
+                    {
+                        self.execute_palette_params();
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(t!(
+                                "board.footer.len_of_len2_commands_match",
+                                len = matches.len(),
+                                len2 = pcbcraft_engine::commands().len()
+                            ))
+                            .small()
+                            .color(self.muted()),
+                        )
+                        .wrap(),
                     );
                     egui::ScrollArea::vertical()
                         .max_height(180.0)
                         .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
                             if let Some(spec) = pcbcraft_engine::commands()
                                 .into_iter()
                                 .find(|spec| spec.id == self.command)
                             {
                                 for line in param_help(&spec) {
-                                    ui.label(egui::RichText::new(line).small().color(self.muted()));
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(line).small().color(self.muted()),
+                                        )
+                                        .wrap(),
+                                    );
                                 }
+                            }
+                            if self.tab == Tab::Pcb {
+                                ui.add_space(8.0);
+                                ui.label(
+                                    egui::RichText::new(t!(
+                                        "board.footer.keyboard_on_board_heading"
+                                    ))
+                                    .strong(),
+                                )
+                                .on_hover_text(t!("board.footer.keyboard_on_board_heading.tip"));
+                                ui.label(
+                                    egui::RichText::new(t!("board.footer.keyboard_on_board_line"))
+                                        .small()
+                                        .color(self.muted()),
+                                );
                             }
                             for (cmd, list_key) in self.tour.command_entries() {
                                 let label = pcbcraft_text::lookup(&list_key, &[]);
@@ -8414,7 +8468,7 @@ impl App {
                                 }
                                 let row_text = t!("tour.command.row", label = label);
                                 if ui
-                                    .selectable_label(false, row_text)
+                                    .add(egui::Button::selectable(false, row_text).wrap())
                                     .on_hover_text(t!("tour.command.row.tip"))
                                     .clicked()
                                 {
@@ -8435,7 +8489,7 @@ impl App {
                                 let on_row = self.command == spec.id
                                     || row == step_index(self.command_index, matches.len(), 0);
                                 let response = ui
-                                    .selectable_label(on_row, row_text)
+                                    .add(egui::Button::selectable(on_row, row_text).wrap())
                                     .on_hover_text(t!("board.footer.id_description.tip"));
                                 if row == self.command_index && self.command_scroll {
                                     response.scroll_to_me(Some(egui::Align::Center));
@@ -8887,7 +8941,7 @@ impl App {
                         .hint_text(t!("board.draw_tool_options.words_to_print"))
                         .desired_width(f32::INFINITY),
                 )
-                .named("words to print")
+                .named(&t!("board.draw_tool_options.words_to_print"))
                 .on_hover_text(t!("board.draw_tool_options.words_to_print.tip"));
             }
             ui.separator();
@@ -8905,7 +8959,7 @@ impl App {
                 3,
             ))
             .on_hover_text(t!("unit.mm5.tip"))
-            .named("Mounting hole size");
+            .named(&t!("board.draw_tool_options.mounting_hole_size"));
             ui.separator();
         }
         if matches!(self.tool, Tool::Fiducial) {
@@ -8918,7 +8972,7 @@ impl App {
                 3,
             ))
             .on_hover_text(t!("unit.mm6.tip"))
-            .named("Assembly mark size");
+            .named(&t!("board.draw_tool_options.assembly_mark_size"));
             ui.separator();
         }
     }
@@ -9065,11 +9119,32 @@ impl eframe::App for App {
             self.browser_recovery_forget = false;
         }
         if self.browser {
-            let outcome = self
-                .session
-                .lock()
-                .ok()
-                .map(|session| browser_recovery::store_recovery(storage, &session.project));
+            let skip_rev = self.browser_recovery_skip_store_at_revision;
+            let (outcome, clear_skip) = {
+                let Ok(session) = self.session.lock() else {
+                    return;
+                };
+                let mut store = true;
+                let clear_skip = if let Some(skip_rev) = skip_rev {
+                    if session.revision == skip_rev {
+                        store = false;
+                        false
+                    } else {
+                        true
+                    }
+                } else {
+                    false
+                };
+                let outcome = if store {
+                    Some(browser_recovery::store_recovery(storage, &session.project))
+                } else {
+                    None
+                };
+                (outcome, clear_skip)
+            };
+            if clear_skip {
+                self.browser_recovery_skip_store_at_revision = None;
+            }
             if let Some(outcome) = outcome {
                 browser_recovery::note_recovery_store_outcome(self, outcome);
             }
