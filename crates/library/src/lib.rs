@@ -20,6 +20,7 @@ pub use connector_partnumber::{
     SeriesLimits, SeriesSpec, first_slice_specs, load_embedded_series,
 };
 pub mod cc0_component;
+pub mod common;
 mod connector_parametric;
 mod connector_series_data;
 mod connector_series_generate;
@@ -72,6 +73,7 @@ mod validation;
 pub mod wall_clock;
 pub use component_kind::infer_component_kind;
 pub use drop_in_check::{DropInFinding, DropInPart, DropInPin, DropInReport, drop_in_check};
+pub mod builtin_part;
 pub mod connector_catalog;
 pub mod datasheet;
 pub mod datasheet_annotations;
@@ -98,6 +100,11 @@ pub mod service_api;
 pub mod service_client;
 pub mod starter_models;
 pub mod vendor_fields;
+pub use builtin_part::{
+    BuiltinPartListing, GeneratedBuiltinPart, LandBasis, LandPattern, LandStyle, PackagePin,
+    PackageVariant, PartFile, builtin_ids, catalog_listings, generate_builtin_part,
+    library_listings, listing_for, load_builtin, parse_part_file,
+};
 pub use connector_parametric::{
     ConnectorParametricSpec, PARAMETRIC_MODEL_PATH, body_fits_courtyard, housing_length_mm,
 };
@@ -677,7 +684,7 @@ pub struct FootprintDefinition {
 ///
 /// # Dependencies
 /// - crates/engine/src/authoring.rs stores this on a project-library footprint.
-/// - `crates/io` reads it when building meshes and STEP bodies.
+/// - crates/io/src/part_bodies.rs reads it when building meshes beside STEP bodies
 ///
 /// # Do not
 /// - Use this for 2D courtyard or fab outlines; those stay in footprint graphics.
