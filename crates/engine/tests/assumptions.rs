@@ -45,7 +45,7 @@ fn records_survive_save_open_undo_and_redo() -> Result<(), String> {
     add_value_assumption(&mut session, "R1", "330 Ω", "schematic review")
         .map_err(|e| e.to_string())?;
     let saved = serde_json::to_string(&session.project).map_err(|e| e.to_string())?;
-    let mut loaded: Project = serde_json::from_str(&saved).map_err(|e| e.to_string())?;
+    let loaded: Project = serde_json::from_str(&saved).map_err(|e| e.to_string())?;
     loaded.validate().map_err(|e| e.to_string())?;
     assert_eq!(loaded.assumptions.len(), 1);
 
