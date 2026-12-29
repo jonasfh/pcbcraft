@@ -311,6 +311,28 @@ fn pad_shape_label(shape: &str) -> String {
         other => other.to_string(),
     }
 }
+
+/// Stored pad type id to catalog label for lists and combos.
+///
+/// Why: internal ids such as `thru_hole` read as debug output to a screen reader.
+///
+/// # Rules
+/// - Words come from the text catalog; unknown types show as stored.
+///
+/// # Dependencies
+/// - `crates/text/strings/en.json` keys `library.library_editor.front_smd`,
+///   `library.library_editor.plated_through_hole`, `library.library_editor.unplated_hole`.
+///
+/// # Do not
+/// - Change the stored type names; the library and the writers match them.
+fn pad_type_label(pad_type: &str) -> String {
+    match pad_type {
+        "smd" => t!("library.library_editor.front_smd"),
+        "thru_hole" => t!("library.library_editor.plated_through_hole"),
+        "unplated" => t!("library.library_editor.unplated_hole"),
+        _ => pad_type.to_string(),
+    }
+}
 /// Shape list for one pad, with extra controls per shape.
 ///
 /// Chamfered adds a quarter cut on the top left (pin 1). Custom starts from
@@ -1510,7 +1532,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/library_workspace/mod.rs (`Page::Edit`)
-    /// - crates/text/strings/en.json (library.library_workspaces string keys)
+    /// - crates/text/strings/en.json for library.library_workspaces string keys
     ///
     /// # Do not
     /// - Draw the editor here; the Edit page owns it.
@@ -1827,7 +1849,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/authoring.rs (library_editor_canvas, footprint_wizard)
-    /// - crates/text/strings/en.json (library.editor string keys)
+    /// - crates/text/strings/en.json for library.editor string keys
     ///
     /// # Do not
     /// - Change the save flow without updating the tool call names.
@@ -2094,14 +2116,20 @@ impl App {
                 let mut remove = None;
                 for (i, pad) in def.pads.iter_mut().enumerate().take(PAD_LIST_LIMIT) {
                     ui.push_id(("pad", i), |ui| {
-                        ui.collapsing(t!("library.library_editor.pad_number_pad_type", number = pad.number, pad_type = pad.pad_type), |ui| {
+                        ui.collapsing(
+                            t!(
+                                "library.library_editor.pad_number_pad_type",
+                                number = pad.number,
+                                pad_type = pad_type_label(&pad.pad_type),
+                            ),
+                            |ui| {
                             text(ui, &t!("library.library_editor.number"), &mut pad.number);
                             point(ui, &t!("library.library_editor.position"), &mut pad.position);
                             point(ui, &t!("library.library_editor.copper_size"), &mut pad.size);
                             number(ui, &t!("library.library_editor.angle"), &mut pad.rotation);
                             let before = pad.pad_type.clone();
                             egui::ComboBox::from_id_salt("pad-type")
-                                .selected_text(&pad.pad_type)
+                                .selected_text(pad_type_label(&pad.pad_type))
                                 .show_ui(ui, |ui| {
                                     ui.selectable_value(
                                         &mut pad.pad_type,
