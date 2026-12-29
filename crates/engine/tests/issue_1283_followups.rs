@@ -1,6 +1,5 @@
 //! Regression checks from issue #1283 (moving placed items follow-ups).
 
-use pcbcraft_doc::Layer;
 use pcbcraft_engine::{Error, Session};
 use pcbcraft_geom::Point;
 use serde_json::{Value, json};
@@ -64,7 +63,15 @@ fn a_failed_copper_follow_shows_unrouted_in_findings() -> Result<(), Error> {
     let mut cover = s.project.board.tracks.first().ok_or_else(missing)?.clone();
     cover.id = 9000;
     cover.net = led;
-    cover.layer = Layer::Back;
+    // Copper of another net on the routed layer leaves no way back to the pad.
+    cover.layer = s
+        .project
+        .board
+        .tracks
+        .iter()
+        .find(|t| t.net == vcc)
+        .map(|t| t.layer)
+        .ok_or_else(missing)?;
     cover.width = 12.0;
     cover.start = Point::new(at.x - 6.0, at.y);
     cover.end = Point::new(at.x + 6.0, at.y);

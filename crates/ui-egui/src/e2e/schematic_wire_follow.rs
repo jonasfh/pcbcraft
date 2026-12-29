@@ -443,6 +443,52 @@ fn a_newcomer_group_move_slides_both_wired_parts_when_a_junction_in_the_selectio
 }
 
 #[test]
+fn a_newcomer_group_move_leaves_behind_only_the_parts_that_are_refused() -> Result<(), String> {
+    let (mut app, _ctx) = sample(Tab::Schematic);
+    let (a, _) = resistor(&mut app, 0.0, 0.0)?;
+    let (b, _) = resistor(&mut app, 50.0, 18.0)?;
+    // Parts at the edge of the coordinate range, which a nudge right leaves.
+    let mut stuck = Vec::new();
+    for y in [0.0, 20.0] {
+        let (id, _) = resistor(&mut app, 0.0, 40.0 + y)?;
+        app.run(
+            "component.move",
+            json!({"id": id, "position": {"x": 99_999.0, "y": y}}),
+        );
+        stuck.push(id);
+    }
+    let at = |app: &App, id: Id| -> Result<Point, String> {
+        Ok(app.project.component(id).ok_or("part")?.position)
+    };
+    for count in [1, 2] {
+        let mut picked = vec![a];
+        picked.extend(&stuck[..count]);
+        picked.push(b);
+        let before: Vec<Point> = picked
+            .iter()
+            .map(|id| at(&app, *id))
+            .collect::<Result<_, _>>()?;
+        app.set_selection(picked.clone());
+        app.move_selection(10.0, 0.0);
+        for (id, was) in picked.iter().zip(before) {
+            let moved = at(&app, *id)?.x - was.x;
+            let expected = if stuck.contains(id) { 0.0 } else { 10.0 };
+            assert!(
+                (moved - expected).abs() < 1e-6,
+                "part {id} of {count} refused moved {moved}: {}",
+                app.message
+            );
+        }
+        assert!(
+            app.message.contains("stayed") || app.message.contains("invalid component"),
+            "the status says why parts stayed: {}",
+            app.message
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_group_moves_two_parts_and_the_z_wire_slides() -> Result<(), String> {
     let (mut app, _ctx) = sample(Tab::Schematic);
     let (a, _) = resistor(&mut app, 0.0, 0.0)?;

@@ -97,6 +97,43 @@ fn reach_of(points: &[Point]) -> f64 {
         .fold(1.0_f64, f64::max)
 }
 
+/// The most of `set` that previews as one batch, and why the rest was left
+/// out. Members that can only move as a group stay together.
+fn accepted_together(
+    session: &pcbcraft_engine::Session,
+    mut set: Vec<pcbcraft_engine::Command>,
+) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
+    let mut dropped = Vec::new();
+    let mut why = None;
+    while let Err(err) = session.preview(&set) {
+        why.get_or_insert_with(|| err.to_string());
+        let fits_without = |k: usize| {
+            let mut trial = set.clone();
+            trial.remove(k);
+            session.preview(&trial).is_ok()
+        };
+        // With several refusing members no single removal is enough, so the one
+        // that ends the first refused prefix goes.
+        let Some(at) = (0..set.len())
+            .find(|&k| fits_without(k))
+            .or_else(|| (0..set.len()).find(|&k| session.preview(&set[..=k]).is_err()))
+        else {
+            break;
+        };
+        dropped.push(set.remove(at));
+    }
+    // A prefix may have ended on a member whose partner had not been added.
+    if dropped.len() > 1 {
+        for command in dropped {
+            set.push(command);
+            if session.preview(&set).is_err() {
+                set.pop();
+            }
+        }
+    }
+    (set, why)
+}
+
 impl App {
     /// Every selected object, the primary one first, at most `MAX_SELECTED`.
     pub(super) fn selection(&self) -> Vec<Id> {
@@ -482,18 +519,8 @@ impl App {
             let (components, rest): (Vec<_>, Vec<_>) = candidates
                 .into_iter()
                 .partition(|c| c.command.as_str() == "component.move");
-            let mut commands = Vec::new();
-            if !components.is_empty() {
-                match session.preview(&components) {
-                    Ok(_) => commands = components.clone(),
-                    Err(err) => {
-                        commands = components;
-                        if refused.is_none() {
-                            refused = Some(err.to_string());
-                        }
-                    }
-                }
-            }
+            let (commands, err) = accepted_together(&session, components);
+            refused = refused.or(err);
             (commands, rest)
         } else {
             (Vec::new(), candidates)
