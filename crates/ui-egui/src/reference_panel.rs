@@ -256,7 +256,7 @@ impl App {
                     }
                 })
                 .response
-                .on_hover_text(t!("board.reference_panel.target_combo.tip"));
+                .on_hover_text(t!("board.reference_panel.target.combo.tip"));
             match TARGETS[form.target].1 {
                 "layer" => {
                     let layers: Vec<(Id, String)> = self

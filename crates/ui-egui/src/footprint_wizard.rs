@@ -116,7 +116,7 @@ fn field(ui: &mut egui::Ui, label_key: &str, tip_key: &str, value: &mut f64) {
     ui.horizontal(|ui| {
         ui.label(&label);
         ui.add(egui::DragValue::new(value).speed(0.05).suffix(" mm"))
-            .named(label)
+            .named(&label)
             .on_hover_text(tip);
     });
 }
@@ -127,7 +127,7 @@ fn count(ui: &mut egui::Ui, label_key: &str, tip_key: &str, value: &mut u32, max
     ui.horizontal(|ui| {
         ui.label(&label);
         ui.add(egui::DragValue::new(value).range(1..=max))
-            .named(label)
+            .named(&label)
             .on_hover_text(tip);
     });
 }

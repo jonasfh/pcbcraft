@@ -46,7 +46,7 @@ impl App {
     }
 
     pub(crate) fn impedance_section(&mut self, ui: &mut egui::Ui, track: Id, net: Id) {
-        let unit = self.project.unit.as_str();
+        let unit = self.project.unit.clone();
         ui.add_space(12.0);
         ui.label(crate::fonts::section_caption(t!("board.impedance.section")).color(self.muted()));
         ui.add_space(4.0);
@@ -74,14 +74,14 @@ impl App {
                 ui.label(t!(
                     "board.impedance.now_reading",
                     ohms = format!("{ohms:.1}"),
-                    width = format_length_mm(width, unit)
+                    width = format_length_mm(width, unit.as_str())
                 ))
                 .on_hover_text(t!("board.impedance.now_reading.tip"));
                 match num("recommended_width") {
                     Some(w) => {
                         ui.label(crate::fonts::strong(t!(
                             "board.impedance.suggested_width",
-                            width = format_length_mm(w, unit)
+                            width = format_length_mm(w, unit.as_str())
                         )))
                         .on_hover_text(t!("board.impedance.suggested_width.tip"));
                         let (lo, hi) = (target * 0.9, target * 1.1);
@@ -112,9 +112,9 @@ impl App {
                 }
                 let inputs = t!(
                     "board.impedance.inputs_line",
-                    thickness = format_length_mm(self.project.board.thickness, unit),
+                    thickness = format_length_mm(self.project.board.thickness, unit.as_str()),
                     er = format!("{:.2}", self.project.board.er),
-                    copper = format_length_mm(num("copper_mm").unwrap_or(0.0), unit),
+                    copper = format_length_mm(num("copper_mm").unwrap_or(0.0), unit.as_str()),
                     copper_source = r
                         .get("copper_source")
                         .and_then(Value::as_str)
@@ -145,7 +145,7 @@ impl App {
     }
 
     pub(crate) fn tune_section(&mut self, ui: &mut egui::Ui, track: Id, net: Id) {
-        let unit = self.project.unit.as_str();
+        let unit = self.project.unit.clone();
         ui.add_space(12.0);
         ui.label(
             crate::fonts::section_caption(t!("board.impedance.tune_section")).color(self.muted()),
@@ -157,7 +157,7 @@ impl App {
         }
         ui.label(t!(
             "board.impedance.connection_length",
-            length = format_length_mm(now, unit)
+            length = format_length_mm(now, unit.as_str())
         ))
         .on_hover_text(t!("board.impedance.connection_length.tip"));
         ui.horizontal(|ui| {
@@ -247,9 +247,9 @@ impl App {
             ui.add_space(4.0);
             ui.label(t!(
                 "board.impedance.tune_result",
-                before = format_length_mm(rep.before, unit),
-                after = format_length_mm(rep.after, unit),
-                target = format_length_mm(rep.target, unit)
+                before = format_length_mm(rep.before, unit.as_str()),
+                after = format_length_mm(rep.after, unit.as_str()),
+                target = format_length_mm(rep.target, unit.as_str())
             ));
             if let (Some(a), Some(b)) = (rep.delay_before, rep.delay_after) {
                 ui.label(

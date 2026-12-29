@@ -6135,7 +6135,7 @@
   "library.footprint_wizard.density.most": "Most",
   "library.footprint_wizard.density.most.tip": "Largest pads, easiest to hand solder.",
   "library.footprint_wizard.density.nominal": "Nominal",
-  "library.footprint_wizard.density.nominal.tip": "The usual choice.",
+  "library.footprint_wizard.density.nominal.tip": "Standard pad size, a good default for most parts.",
   "library.footprint_wizard.err_pick_density": "pick a density",
   "library.footprint_wizard.err_pitch_range": "pitch must be between 0.1 and 25.4 millimetres",
   "library.footprint_wizard.family.axial": "Axial leads",
