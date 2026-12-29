@@ -702,12 +702,8 @@ fn a_newcomer_draws_a_schematic_box_and_a_heading() -> Result<(), String> {
     }
     tap_strip(&ctx, &mut app, "icon:tool-text")?;
     let note_at = Point::new(22.0, 28.0);
-    click(
-        &ctx,
-        &mut app,
-        screen_of(&app, note_at),
-        egui::Modifiers::NONE,
-    );
+    let at = screen_of(&app, note_at);
+    click(&ctx, &mut app, at, egui::Modifiers::NONE);
     type_into(&ctx, &mut app, "textinput:Sheet text", "Block title")?;
     let text = app
         .project
