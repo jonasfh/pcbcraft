@@ -929,6 +929,7 @@ fn is_character_shortcut_key(key: egui::Key) -> bool {
             | egui::Key::Plus
             | egui::Key::Equals
             | egui::Key::Backslash
+            | egui::Key::IntlBackslash
             | egui::Key::Questionmark
             | egui::Key::Colon
             | egui::Key::Pipe
@@ -11511,7 +11512,6 @@ mod tests {
             egui::Key::AltRight,
             egui::Key::SuperLeft,
             egui::Key::SuperRight,
-            egui::Key::IntlBackslash,
         ];
         for key in egui::Key::ALL {
             let covered = is_character_shortcut_key(*key) || NON_CHARACTER.contains(key);
