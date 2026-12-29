@@ -1175,8 +1175,10 @@ mod tests {
         use pcbcraft_geom::Point;
         use std::collections::BTreeMap;
 
-        let mut p = Project::default();
-        p.name = "project".into();
+        let mut p = Project {
+            name: "project".into(),
+            ..Default::default()
+        };
         let at = Point::new(10.0, 20.0);
         let pad = pcbcraft_doc::Pad {
             number: "1".into(),
