@@ -2406,7 +2406,7 @@ fn the_exemption_file_has_no_entry_for_a_control_that_is_now_named() -> Result<(
 /// - A screen that exposes no nodes at all is an error, not an empty list.
 ///
 /// # Dependencies
-/// - `named_walk_nodes` in this file lists every screen.
+/// - crates/ui-egui/src/e2e/shell.rs (`named_walk_nodes`)
 ///
 /// # Do not
 /// - Add a screen that only appears after typing.
