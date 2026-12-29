@@ -255,6 +255,79 @@ mod tests {
     }
 
     #[test]
+    fn a_capacitor_on_a_floating_net_does_not_break_dc_solve() -> Result<(), Error> {
+        let mut s = Session::default();
+        s.execute("net.create", json!({"name":"GND"}), None)?;
+        s.execute("net.create", json!({"name":"VCC"}), None)?;
+        s.execute("net.create", json!({"name":"MID"}), None)?;
+        s.execute("net.create", json!({"name":"FLOAT"}), None)?;
+        s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"V1","position":{"x":0.0,"y":0.0}}),
+            None,
+        )?;
+        s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"R1","value":"1k","position":{"x":5.0,"y":0.0}}),
+            None,
+        )?;
+        s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"R2","value":"1k","position":{"x":10.0,"y":0.0}}),
+            None,
+        )?;
+        s.execute(
+            "component.add",
+            json!({"kind":"capacitor","reference":"C1","value":"100n","position":{"x":15.0,"y":0.0}}),
+            None,
+        )?;
+        s.execute(
+            "netlist.import",
+            json!({"nets":[
+                {"name":"GND","pins":[{"reference":"V1","pin":"2"},{"reference":"R2","pin":"2"},{"reference":"C1","pin":"2"}]},
+                {"name":"VCC","pins":[{"reference":"V1","pin":"1"},{"reference":"R1","pin":"1"}]},
+                {"name":"MID","pins":[{"reference":"R1","pin":"2"},{"reference":"R2","pin":"1"}]},
+                {"name":"FLOAT","pins":[{"reference":"C1","pin":"1"}]},
+            ]}),
+            None,
+        )?;
+        for (reference, model, value) in [
+            ("V1", "V", "10"),
+            ("R1", "R", "1k"),
+            ("R2", "R", "1k"),
+            ("C1", "C", "100n"),
+        ] {
+            stamp(
+                &mut s,
+                reference,
+                model,
+                if model == "V" || model == "C" {
+                    value
+                } else {
+                    ""
+                },
+            )?;
+        }
+        let out = s.execute("sim.dc", json!({}), None)?;
+        let nets = out["result"]["nets"].as_array().ok_or_else(missing)?;
+        let mid = nets
+            .iter()
+            .find(|n| n["name"] == "MID")
+            .ok_or_else(missing)?;
+        let volts = mid["volts"].as_f64().ok_or_else(missing)?;
+        if (volts - 5.0).abs() > 1e-9 {
+            return Err(Error::Invalid(format!("MID was {volts} V, wanted 5 V")));
+        }
+        let spice = pcbcraft_io::spice_netlist(&s.project).map_err(Error::Invalid)?;
+        if spice.contains("C1") {
+            return Err(Error::Invalid(
+                "floating capacitor must not appear in the DC netlist export".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn sim_pins_makes_a_part_with_more_pins_a_source() -> Result<(), Error> {
         let mut s = Session::default();
         s.execute(
