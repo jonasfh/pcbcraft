@@ -319,7 +319,6 @@ fn ui_kit_icon_button_states() -> Result<(), String> {
             let r = button::icon_button(ui, icons::PLUS, "Add", "Add a layer", Size::Normal, true);
             side = r.rect.width();
             rect = r.rect;
-            r
         });
         assert!(
             (side - 28.0).abs() < 0.1,
