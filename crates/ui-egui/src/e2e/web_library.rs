@@ -123,6 +123,43 @@ impl Web {
         self.frames(4);
         Ok(())
     }
+
+    fn keyword_search_dispatches(&self) -> Result<usize, String> {
+        let asked = self.asked.lock().map_err(|e| e.to_string())?;
+        Ok(asked
+            .iter()
+            .filter(|r| r.url.ends_with("/search/keyword"))
+            .count())
+    }
+
+    /// Play back every request the page asked for so far, like the browser would.
+    fn answer_pending(&mut self) -> Result<(), String> {
+        let asked: Vec<HttpRequest> = self
+            .asked
+            .lock()
+            .map(|mut a| std::mem::take(&mut *a))
+            .map_err(|e| e.to_string())?;
+        for request in asked {
+            let body = if request.url.ends_with("/oauth2/token") {
+                include_str!("../../../library/tests/fixtures/sources/digikey_token.json")
+            } else if request.url.ends_with("/search/keyword") {
+                include_str!("../../../library/tests/fixtures/sources/digikey_search.json")
+            } else if request.url.starts_with("https://api.mouser.com/") {
+                self.mouser
+            } else {
+                return Err(format!("not recorded: {}", request.url));
+            };
+            self.sent.push(request.url.clone());
+            self.route.answer(&request, Ok(response(200, body)));
+        }
+        Ok(())
+    }
+
+    fn push_search_char(&mut self, ch: char) -> Result<(), String> {
+        self.app.part_search.push(ch);
+        frame(&self.ctx, &mut self.app, vec![], egui::Modifiers::NONE);
+        Ok(())
+    }
 }
 
 fn stored(pairs: &[(&str, &str)]) -> Result<Arc<MemoryKeyStore>, String> {
@@ -191,6 +228,42 @@ fn a_newcomer_on_the_web_opens_the_digikey_key_card_when_wanted() -> Result<(), 
     assert!(
         paints_text_tall(&web.ctx, &mut web.app, steps)?,
         "a click on the title opens the card"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_on_the_web_waits_while_typing_after_a_partial_search() -> Result<(), String> {
+    let mut web = web(stored(&[
+        (keys::DIGIKEY_CLIENT_ID, "fake-id"),
+        (keys::DIGIKEY_CLIENT_SECRET, "fake-secret"),
+    ])?);
+    web.frames(4);
+    for ch in "RC".chars() {
+        web.push_search_char(ch)?;
+    }
+    web.frames(30);
+    let first = web.keyword_search_dispatches()?;
+    assert!(
+        first >= 1,
+        "the prefix search is dispatched after the pause: {first}"
+    );
+    for (i, ch) in "0603FR".chars().enumerate() {
+        web.push_search_char(ch)?;
+        if i == 2 {
+            web.answer_pending()?;
+        }
+        let mid = web.keyword_search_dispatches()?;
+        assert_eq!(
+            mid, first,
+            "no new keyword search while the part number is still being typed"
+        );
+    }
+    web.frames(30);
+    let after = web.keyword_search_dispatches()?;
+    assert!(
+        after > first,
+        "another search goes out after typing stops and pauses"
     );
     Ok(())
 }

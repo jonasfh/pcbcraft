@@ -265,7 +265,7 @@ pub(super) struct Distributors {
     search_wanted: String,
     /// `egui` time when `search_wanted` last changed.
     search_changed_at: f64,
-    /// Set when a partial answer must be asked again without waiting.
+    /// Set when a partial answer for the current query must be asked again without waiting.
     search_retry: bool,
     /// One per entry of `VENDORS`.
     cards: Vec<Card>,
@@ -463,11 +463,12 @@ impl App {
         if self.distributors.search_wanted != query {
             self.distributors.search_wanted = query.clone();
             self.distributors.search_changed_at = now;
+            self.distributors.search_retry = false;
         }
         if let Some(asked) = self.distributors.asked.take() {
             match asked.rx.try_recv() {
                 // Part of the answer is still on its way; ask again when it is in.
-                Ok(Ok(done)) if done["partial"] == true => {
+                Ok(Ok(done)) if done["partial"] == true && asked.query == query => {
                     self.distributors.search_retry = true;
                 }
                 Ok(done) => {
