@@ -24,6 +24,7 @@ use crate::ui_kit::select::select;
 use pcbcraft_library::distributor_place::{
     PartShape, Suggestion, pad_numbers, place_name, place_symbol, suggest,
 };
+use pcbcraft_library::part_draft::DraftedPart;
 use pcbcraft_library::sources::PartResult;
 use pcbcraft_library::{FootprintDefinition, SymbolDefinition};
 use std::collections::BTreeSet;
@@ -45,6 +46,8 @@ pub(crate) enum SymbolPick {
     #[default]
     Choose,
     Shape(PartShape),
+    /// The one the person made from the datasheet.
+    Drafted,
     Project(String),
     Installed(String),
 }
@@ -58,6 +61,8 @@ pub(crate) enum FootPick {
     Installed(String),
     /// Made here from typed numbers.
     Make,
+    /// The one the person made from the datasheet.
+    Drafted,
     /// The symbol alone.
     Without,
 }
@@ -85,6 +90,8 @@ pub(crate) struct Draft {
     footprint_search: Option<Reply>,
     note: String,
     error: String,
+    /// The part made from the datasheet, when the person has one.
+    pub(crate) drafted: Option<DraftedPart>,
 }
 
 #[derive(Default)]
@@ -175,7 +182,16 @@ impl Draft {
             footprint_search: None,
             note: String::new(),
             error: String::new(),
+            drafted: None,
         }
+    }
+
+    /// Offer a part made from the datasheet, picked for both the symbol and the footprint.
+    fn use_drafted(&mut self, made: DraftedPart) {
+        self.drafted = Some(made);
+        self.symbol = SymbolPick::Drafted;
+        self.footprint = FootPick::Drafted;
+        self.error.clear();
     }
 
     /// The picked footprint, `None` for a symbol alone.
@@ -197,6 +213,7 @@ impl Draft {
                 .find(|f| &f.name == name)
                 .cloned(),
             FootPick::Make => Some(self.wizard.build()?),
+            FootPick::Drafted => self.drafted.as_ref().map(|d| d.footprint.clone()),
             FootPick::Without => None,
         })
     }
@@ -204,6 +221,8 @@ impl Draft {
     /// True when the person must tick that they compared the pins.
     fn needs_check(&self) -> bool {
         match &self.symbol {
+            // Its pins were compared with the datasheet when it was made.
+            SymbolPick::Drafted => self.footprint != FootPick::Drafted,
             SymbolPick::Choose => false,
             SymbolPick::Shape(shape) => shape.needs_pin_check(),
             SymbolPick::Project(_) | SymbolPick::Installed(_) => true,
@@ -225,6 +244,11 @@ impl Draft {
         let pads = footprint.as_ref().map(pad_numbers);
         let symbol = match &self.symbol {
             SymbolPick::Choose => return Err(t!("library.place.need_symbol")),
+            SymbolPick::Drafted => self
+                .drafted
+                .as_ref()
+                .map(|d| d.symbol.clone())
+                .ok_or_else(|| t!("library.place.need_symbol"))?,
             SymbolPick::Project(name) => project
                 .library
                 .symbols
@@ -363,7 +387,20 @@ impl App {
                 .collect();
             Ok(Value::Array(found))
         }));
+        if let Some(saved) = self
+            .part_draft
+            .find(&draft.part.manufacturer, &draft.part.mpn)
+        {
+            draft.use_drafted(saved.made.clone());
+        }
         self.distributor_place.draft = Some(draft);
+    }
+
+    /// Pick the part just made from its datasheet in the open dialog.
+    pub(crate) fn distributor_place_drafted(&mut self, saved: &crate::part_draft::Saved) {
+        if let Some(draft) = &mut self.distributor_place.draft {
+            draft.use_drafted(saved.made.clone());
+        }
     }
 
     /// Look for an installed footprint by the typed name.
@@ -433,8 +470,8 @@ impl App {
 
     /// Draw the dialog while it is open.
     pub(crate) fn distributor_place_window(&mut self, ctx: &egui::Context) {
-        // The Import window sits alone; this one comes back when it closes.
-        if self.import_window_open() {
+        // These windows sit alone; this one comes back when they close.
+        if self.import_window_open() || self.part_draft.open.is_some() {
             return;
         }
         let Some(mut draft) = self.distributor_place.draft.take() else {
@@ -456,6 +493,7 @@ impl App {
         };
         let blocked = draft.ready(&self.project).err();
         let mut find = false;
+        let mut make = false;
         let mut tab = 0;
         let (outcome, import_pressed) = dialog::show_with_extra(
             ctx,
@@ -463,7 +501,10 @@ impl App {
             &mut tab,
             Some((&import.0, &import.1)),
             false,
-            |ui, _| find = self.distributor_place_body(ui, &mut draft, blocked.as_deref()),
+            |ui, _| {
+                make = draft_row(ui, &draft);
+                find = self.distributor_place_body(ui, &mut draft, blocked.as_deref());
+            },
         );
         let mut keep = true;
         match outcome {
@@ -472,6 +513,9 @@ impl App {
             Outcome::Open => {}
         }
         if keep {
+            if make {
+                self.part_draft_open(ctx, &draft.part);
+            }
             self.distributor_place.draft = Some(draft);
             if import_pressed {
                 self.open_dialog(Mode::Import, None, None, Vec::new());
@@ -505,6 +549,12 @@ impl App {
         );
         if let Some(footprint) = footprint {
             params["footprint"] = json!(footprint);
+        }
+        if draft.symbol == SymbolPick::Drafted
+            && draft.footprint == FootPick::Drafted
+            && let Some(made) = &draft.drafted
+        {
+            params["part"] = json!(made.part);
         }
         if let Some(price) = price_text(&draft.part) {
             params["fields"] = json!([{"key": "Price", "value": price}]);
@@ -573,6 +623,9 @@ impl App {
         ui.label(t!("library.place.symbol"));
         let mut symbols: Vec<(SymbolPick, String)> =
             vec![(SymbolPick::Choose, t!("library.place.symbol.choose"))];
+        if draft.drafted.is_some() {
+            symbols.push((SymbolPick::Drafted, t!("library.place.drafted")));
+        }
         symbols.extend(
             PartShape::ALL
                 .iter()
@@ -634,6 +687,9 @@ impl App {
         ui.add_space(4.0);
         ui.label(t!("library.place.footprint"));
         let mut feet: Vec<(FootPick, String)> = Vec::new();
+        if draft.drafted.is_some() {
+            feet.push((FootPick::Drafted, t!("library.place.drafted")));
+        }
         if let Some(f) = &draft.matched {
             feet.push((
                 FootPick::Matched,
@@ -716,6 +772,24 @@ impl App {
         }
         find
     }
+}
+
+/// The row that leads to the datasheet window. True when its button was pressed.
+fn draft_row(ui: &mut egui::Ui, draft: &Draft) -> bool {
+    let mut pressed = false;
+    ui.horizontal_wrapped(|ui| {
+        let label = if draft.drafted.is_some() {
+            t!("library.place.redraft")
+        } else {
+            t!("library.place.from_sheet")
+        };
+        pressed = ui
+            .button(label)
+            .on_hover_text(t!("library.place.from_sheet.tip"))
+            .clicked();
+    });
+    ui.add_space(6.0);
+    pressed
 }
 
 /// A drop-down over `(value, label)` pairs that keeps `picked` by value.

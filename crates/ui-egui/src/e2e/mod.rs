@@ -87,6 +87,7 @@ mod online;
 mod outline_arcs;
 mod pads;
 mod pairs;
+mod part_draft;
 mod part_listing;
 mod parts_table;
 mod passive_cards;

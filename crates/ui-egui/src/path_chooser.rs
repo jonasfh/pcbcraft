@@ -49,6 +49,8 @@ pub(crate) enum Purpose {
     RuleProfile,
     /// Pick the file the Import window reads, by its ending.
     ImportFile(&'static str),
+    /// Pick the datasheet a part is made from.
+    PartSheet,
 }
 
 /// What the chooser takes.
@@ -68,7 +70,7 @@ impl Purpose {
             Self::LoadLibrary | Self::ImportFile(_) => Kind::File,
             Self::SaveLibrary | Self::ExportSymbol => Kind::Save,
             Self::AddSource | Self::ExportFootprint => Kind::Folder,
-            Self::PreviousPackage | Self::RuleProfile => Kind::File,
+            Self::PreviousPackage | Self::RuleProfile | Self::PartSheet => Kind::File,
         }
     }
     /// The file name ending a file row must carry to be listed.
@@ -79,6 +81,7 @@ impl Purpose {
             Self::ExportFootprint => LIBRARY_EXTENSION,
             Self::RuleProfile => "toml",
             Self::ImportFile(ending) => ending,
+            Self::PartSheet => "pdf",
             _ => LIBRARY_EXTENSION,
         }
     }
@@ -92,6 +95,7 @@ impl Purpose {
             Self::PreviousPackage => t!("chooser.title.previous_package"),
             Self::RuleProfile => t!("chooser.title.rule_profile"),
             Self::ImportFile(_) => t!("chooser.title.import"),
+            Self::PartSheet => t!("chooser.title.part_sheet"),
         }
     }
     fn file_tip(self) -> String {
@@ -108,6 +112,7 @@ impl Purpose {
             Self::ExportFootprint => t!("chooser.export_footprint.empty"),
             Self::RuleProfile => t!("chooser.empty.profiles"),
             Self::ImportFile(_) => t!("chooser.empty.import"),
+            Self::PartSheet => t!("chooser.empty.part_sheet"),
             _ => t!("chooser.empty"),
         }
     }
@@ -272,11 +277,12 @@ impl App {
         let mut open = true;
         let mut confirm: Option<String> = None;
         let mut cancel = false;
-        let order = if self.prefs_ui.open || self.project_settings.open {
-            egui::Order::Tooltip
-        } else {
-            egui::Order::Foreground
-        };
+        let order =
+            if self.prefs_ui.open || self.project_settings.open || self.part_draft.open.is_some() {
+                egui::Order::Tooltip
+            } else {
+                egui::Order::Foreground
+            };
         egui::Window::new(purpose.title())
             .id(egui::Id::new("path-chooser"))
             .collapsible(false)

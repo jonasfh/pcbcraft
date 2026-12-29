@@ -48,6 +48,7 @@ pub mod open_pool;
 pub mod package_key;
 mod pad_kind;
 pub mod param_body;
+pub mod part_draft;
 pub mod part_import;
 mod part_record_validation;
 pub mod part_search;

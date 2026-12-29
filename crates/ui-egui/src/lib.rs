@@ -103,6 +103,7 @@ mod page_part;
 mod page_scope;
 mod pages;
 mod palette;
+mod part_draft;
 mod parts_table;
 mod parts_table_layout;
 mod parts_table_variant;
@@ -1632,6 +1633,7 @@ pub struct App {
     /// Apply protocol template for nets picked in the Layers tree.
     protocol_template: protocol_template_dialog::State,
     distributor_place: distributor_place::State,
+    part_draft: part_draft::State,
     setup_wizard: setup_wizard::State,
     /// Left edge of the central page, so tests can check text keeps its margin.
     page_left: f32,
@@ -2361,6 +2363,12 @@ impl App {
         }
         let show_home = capture.is_none();
         let mut app = Self::create(session, preferences, capture, tab);
+        if let Some(text) = cc
+            .storage
+            .and_then(|s| s.get_string(part_draft::STORAGE_KEY))
+        {
+            app.part_draft.load(&text);
+        }
         app.home_open = show_home && app.project.components.is_empty();
         app.recovery_open = app.capture.is_none() && !app.recovery_offer.is_empty();
         browser_recovery::apply_browser_recovery_banner(&mut app, cc.storage);
@@ -2609,6 +2617,7 @@ impl App {
             rules_dialog: rules_dialog::State::default(),
             protocol_template: protocol_template_dialog::State::default(),
             distributor_place: distributor_place::State::default(),
+            part_draft: part_draft::State::default(),
             setup_wizard: setup_wizard::State::default(),
             active_page: 0,
             main_view: std::sync::Mutex::new(page_scope::MainViewCache::default()),
@@ -2763,6 +2772,7 @@ impl App {
             || self.rules_dialog.open
             || self.protocol_template.open
             || self.distributor_place.draft.is_some()
+            || self.part_draft.open.is_some()
             || self.edit.dialog.open
             || self.edit.dialog.preview_open
     }
@@ -8480,6 +8490,7 @@ impl App {
         self.rules_dialog_window(&ctx);
         self.protocol_template_dialog_window(&ctx);
         self.distributor_place_window(&ctx);
+        self.part_draft_window(&ctx);
         self.online_update_dialog_window(&ctx);
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);
@@ -8532,6 +8543,7 @@ impl eframe::App for App {
     /// Persist preferences, assistant chat and browser recovery when applicable.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, "preferences", &self.preferences);
+        storage.set_string(part_draft::STORAGE_KEY, self.part_draft.store());
         self.assistant_save();
         if self.browser_recovery_forget {
             storage.remove_string("recovery");
