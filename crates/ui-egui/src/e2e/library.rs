@@ -1509,6 +1509,14 @@ fn a_newcomer_reaches_parts_and_sources_from_the_library_menu() -> Result<(), St
         app.tab == Tab::Library && app.libws.page == library_workspace::Page::Sources,
         "the command list opens Library sources too"
     );
+    for command in ["view.library_sources", "view.library_parts"] {
+        app.home_open = true;
+        app.run(command, json!({}));
+        assert!(
+            !app.home_open,
+            "{command} leaves the start screen, so its page is the one showing"
+        );
+    }
     Ok(())
 }
 

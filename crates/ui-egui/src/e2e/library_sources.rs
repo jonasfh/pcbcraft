@@ -276,6 +276,94 @@ fn a_newcomer_chooses_a_source_and_sees_its_parts() -> Result<(), String> {
     Ok(())
 }
 
+/// True when the browser lists at least one entry and every entry is from `folder`.
+fn lists_only_from(app: &App, folder: &str) -> bool {
+    app.library
+        .results
+        .as_ref()
+        .and_then(|found| found.get("entries"))
+        .and_then(Value::as_array)
+        .is_some_and(|entries| {
+            !entries.is_empty()
+                && entries.iter().all(|entry| {
+                    entry
+                        .get("path")
+                        .and_then(Value::as_str)
+                        .is_some_and(|path| path.starts_with(folder))
+                })
+        })
+}
+
+#[test]
+fn a_newcomer_tells_two_folders_of_the_same_name_apart() -> Result<(), String> {
+    let (folder, _config, mut app, ctx) = sources_open("twin-folders")?;
+    let root = std::fs::canonicalize(super::library::story_folder("twin-shelves")?)
+        .map_err(|e| e.to_string())?;
+    let part = format!("{}/lm358.kicad_sym", shelf()?);
+    let mut shelves = Vec::new();
+    for owner in ["first", "second"] {
+        let parts = root.join(owner).join("parts");
+        std::fs::create_dir_all(&parts).map_err(|e| e.to_string())?;
+        std::fs::copy(&part, parts.join("lm358.kicad_sym")).map_err(|e| e.to_string())?;
+        let path = parts.to_string_lossy().into_owned();
+        add_shelf(&ctx, &mut app, &path)?;
+        shelves.push(path);
+    }
+    for path in &shelves {
+        // Both rows read "parts", so the row is chosen by its key.
+        app.libws.sources_selected = Some(format!("folder:{path}"));
+        waits_for_library_read(&ctx, &mut app)?;
+        assert!(
+            lists_only_from(&app, path),
+            "choosing {path} lists the parts inside it: {:?}",
+            app.library.results
+        );
+    }
+    tap_id(&ctx, &mut app, "button:Update all")?;
+    waits_for_library_read(&ctx, &mut app)?;
+    assert!(
+        shelves
+            .last()
+            .is_some_and(|path| lists_only_from(&app, path)),
+        "after Update all the chosen folder lists its parts again: {:?}",
+        app.library.results
+    );
+    let _ = std::fs::remove_dir_all(root);
+    let _ = std::fs::remove_dir_all(folder);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sent_to_the_project_footprints_can_still_scroll_the_page() -> Result<(), String> {
+    let (folder, _config, mut app, ctx) = sources_open("assign-own")?;
+    app.tool_call(
+        "library.footprint.upsert",
+        json!({"definition": crate::authoring::new_footprint()}),
+    );
+    app.refresh();
+    assert!(
+        !app.project.library.footprints.is_empty(),
+        "the project has a footprint of its own: {}",
+        app.message
+    );
+    app.open_library_browse();
+    app.library.kind = true;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        app.libws.sources_selected.as_deref(),
+        Some("project"),
+        "the project's own footprints are the ones offered"
+    );
+    assert!(
+        app.libws.sources_scroll.is_none(),
+        "the page scrolls to the footprints once and then leaves scrolling to the person"
+    );
+    let _ = std::fs::remove_dir_all(folder);
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_finds_library_sources_in_preferences_not_on_project_pages() -> Result<(), String> {
     let (config, folder) = private_config("prefs-tab-not-on-pages")?;

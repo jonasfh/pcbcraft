@@ -5117,6 +5117,7 @@ impl App {
                 .on_hover_text(t!("menu.library.import.tip"))
                 .clicked()
             {
+                self.home_open = false;
                 self.change_tab(Tab::Library);
                 self.dock.drop.open = true;
                 ui.close();

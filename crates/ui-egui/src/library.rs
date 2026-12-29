@@ -178,7 +178,11 @@ impl App {
     ///
     /// # Rules
     /// - Polls first, then requests catalog and sources when those fields are empty.
-    /// - Lists only the libraries of `source`; another source starts with no choice made.
+    /// - `source` is the key of the row in the sources table; another source starts with no
+    ///   choice made.
+    /// - With a `folder`, lists the libraries inside it, so two folders of the same name stay
+    ///   apart; without one, lists the installed libraries.
+    /// - An answer for a library that is no longer chosen is dropped, not shown.
     /// - Assign and place go through engine commands or the place tool, not a direct edit.
     ///
     /// # Dependencies
@@ -187,7 +191,12 @@ impl App {
     ///
     /// # Do not
     /// - Mutate the project directly; send an engine command instead.
-    pub(super) fn collection_browser(&mut self, ui: &mut egui::Ui, source: &str) {
+    pub(super) fn collection_browser(
+        &mut self,
+        ui: &mut egui::Ui,
+        source: &str,
+        folder: Option<&str>,
+    ) {
         if self.library.source_filter != source {
             if !self.library.source_filter.is_empty() {
                 self.library.path.clear();
@@ -260,10 +269,20 @@ impl App {
             .cloned()
             .unwrap_or_default()
             .into_iter()
-            .filter(|item| entry_source(item) == source)
+            .filter(|item| match folder {
+                Some(folder) => item
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .is_some_and(|path| std::path::Path::new(path).starts_with(folder)),
+                None => entry_source(item) == "Installed collections",
+            })
             .collect::<Vec<_>>();
         let mut changed = false;
-        if self.library.path.is_empty() && !items.is_empty() {
+        // Wait for a read still under way: a search asked for now would be refused, and its
+        // answer belongs to the library chosen before.
+        if self.library.path.is_empty() && !busy {
+            self.library.results = None;
+            self.library.preview = None;
             let preferred = if self.library.kind {
                 "Resistor_SMD"
             } else {
@@ -347,12 +366,6 @@ impl App {
                 ui.spinner();
                 ui.label(t!("library.collection_browser.reading_library"));
             });
-        }
-        if !self.library.error.is_empty() {
-            ui.colored_label(Color32::from_rgb(237, 135, 113), &self.library.error);
-        }
-        if !self.library.notice.is_empty() {
-            ui.label(&self.library.notice);
         }
         let results = self.library.results.clone().unwrap_or(json!({}));
         if self

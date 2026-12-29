@@ -166,15 +166,23 @@ impl App {
     }
 
     /// Read every library folder again, so new files show up in the list.
+    ///
+    /// # Rules
+    /// - Drops the chosen library too, so the browser picks one and lists it after the read.
     pub(crate) fn library_sources_update(&mut self) {
         self.library.catalog = None;
         self.library.sources = None;
+        self.library.path.clear();
         self.library.results = None;
         self.library.preview = None;
     }
 
     /// Open the Library tab on its parts page.
+    ///
+    /// # Rules
+    /// - Leaves the start screen, which has the menu bar too.
     pub(crate) fn open_library_parts(&mut self) {
+        self.home_open = false;
         self.set_library_left_tab("library");
         self.libws.page = Page::Overview;
         if self.tab != Tab::Library {
@@ -185,9 +193,10 @@ impl App {
     /// Open the Library tab on its Sources page.
     ///
     /// # Rules
-    /// - Leaves the Machines view, so the page is the one showing.
-    /// - The menu bar item Library > Sources opens it too.
+    /// - Leaves the start screen and the Machines view, so the page is the one showing.
+    /// - The menu bar item Library > Library sources opens it too.
     pub(crate) fn open_library_sources(&mut self) {
+        self.home_open = false;
         self.set_library_left_tab("library");
         self.libws.page = Page::Sources;
         if self.tab != Tab::Library {
@@ -416,9 +425,11 @@ impl App {
     /// - crates/ui-egui/src/library.rs (`collection_browser`)
     fn library_source_parts(&mut self, ui: &mut egui::Ui, row: &SourceRow) {
         let t = theme::tokens(ui.ctx());
+        let browses = row.key == "installed" || row.folder.is_some();
         if self.libws.sources_scroll == Some(Section::Parts) {
             ui.scroll_to_cursor(Some(egui::Align::TOP));
-            if self.library.catalog.is_some() && self.library.pending.is_none() {
+            // Only the browser reads the catalog; the other sources are complete at once.
+            if self.library.pending.is_none() && (!browses || self.library.catalog.is_some()) {
                 self.libws.sources_scroll = None;
             }
         }
@@ -433,8 +444,7 @@ impl App {
                 self.project_library(ui);
             }
             "built_in" => self.library_starter_symbols(ui),
-            "installed" => self.collection_browser(ui, "Installed collections"),
-            _ if row.folder.is_some() => self.collection_browser(ui, &row.name),
+            _ if browses => self.collection_browser(ui, &row.key, row.folder.as_deref()),
             _ => {
                 ui.label(fonts::caption(t!("libws.sources.parts_search_only")).color(t.muted));
             }

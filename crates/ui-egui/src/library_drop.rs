@@ -87,12 +87,15 @@ impl App {
     }
 
     /// The import dialog: what happens, the licence note and Choose file.
+    ///
+    /// # Rules
+    /// - Escape, Cancel and the close button close it and keep the note.
     pub(crate) fn library_import_window(&mut self, ctx: &egui::Context) {
         if !self.dock.drop.open {
             return;
         }
         let mut open = true;
-        let (mut choose, mut cancel) = (false, false);
+        let (mut choose, mut cancel, mut escaped) = (false, false, false);
         egui::Window::new(t!("library.drop.title"))
             .id(egui::Id::new("library-file-import"))
             .collapsible(false)
@@ -101,6 +104,7 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .open(&mut open)
             .show(ctx, |ui| {
+                escaped = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
                 ui.set_width(400.0_f32.min(ui.ctx().content_rect().width() - 48.0));
                 ui.add(egui::Label::new(t!("library.drop.hint")).wrap());
                 ui.add_space(6.0);
@@ -154,7 +158,7 @@ impl App {
                 self.open_chooser(crate::path_chooser::Purpose::LibraryPart);
             }
         }
-        self.dock.drop.open = open && !choose && !cancel;
+        self.dock.drop.open = open && !choose && !cancel && !escaped;
     }
 
     /// True when a dropped symbol or footprint file is added to the library: anywhere on the

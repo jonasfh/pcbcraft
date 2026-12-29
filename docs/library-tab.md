@@ -242,3 +242,5 @@ footprint file. A file dropped anywhere on the Library tab, or beside a drawing 
 list shows, is added the same way with the same note. One undo removes it. This is the way in for
 sites that do not allow apps to fetch their files: download the file yourself, then import it.
 PCBCraft contacts no provider.
+
+From a command, `library.import_symbol_file` and `library.import_footprint_file` take `path` or `text` (the file contents, at most 8 MiB) and an optional `notice`.

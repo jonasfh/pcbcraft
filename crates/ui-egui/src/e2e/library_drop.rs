@@ -141,6 +141,10 @@ fn a_newcomer_imports_a_footprint_file_with_the_button() -> Result<(), String> {
     app.change_tab(Tab::Library);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_id(&ctx, &mut app, "button:Import symbol/footprint file")?;
+    assert!(app.dock.drop.open, "the button opens the import dialog");
+    key(&ctx, &mut app, egui::Key::Escape);
+    assert!(!app.dock.drop.open, "Escape closes the import dialog");
+    tap_id(&ctx, &mut app, "button:Import symbol/footprint file")?;
     tap_id(&ctx, &mut app, "button:Choose file")?;
     assert!(app.chooser_open(), "Choose file opens the chooser");
     chooser_goes_to(&ctx, &mut app, &folder)?;
