@@ -7776,19 +7776,6 @@ impl App {
                                     );
                                 }
                             }
-                            if self.tab == Tab::Pcb {
-                                ui.add_space(8.0);
-                                ui.label(crate::fonts::strong(t!(
-                                    "board.footer.keyboard_on_board_heading"
-                                )))
-                                .on_hover_text(t!("board.footer.keyboard_on_board_heading.tip"));
-                                ui.label(
-                                    crate::fonts::caption(t!(
-                                        "board.footer.keyboard_on_board_line"
-                                    ))
-                                    .color(self.muted()),
-                                );
-                            }
                             for (cmd, list_key) in self.tour.command_entries() {
                                 let label = pcbcraft_text::lookup(&list_key, &[]);
                                 if !query.is_empty()
