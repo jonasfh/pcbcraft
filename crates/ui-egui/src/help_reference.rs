@@ -6,7 +6,8 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/help_reference_calc.rs
-//! - crates/engine/src/lib.rs (`help.glossary`, `help.term`)
+//! - crates/engine/src/lib.rs for `help.glossary`
+//! - crates/engine/src/lib.rs for `help.term`
 
 use crate::a11y::Named;
 use crate::help_reference_calc::{evaluate, seed_inputs};
@@ -59,10 +60,10 @@ impl State {
     fn rebuild_list(&mut self, calc_filter: &str) {
         self.list.clear();
         for hit in &self.hits {
-            if hit["kind"].as_str() == Some("term") {
-                if let Some(id) = hit["id"].as_str() {
-                    self.list.push(ListKind::Term(id.to_string()));
-                }
+            if hit["kind"].as_str() == Some("term")
+                && let Some(id) = hit["id"].as_str()
+            {
+                self.list.push(ListKind::Term(id.to_string()));
             }
         }
         let q = calc_filter.to_ascii_lowercase();
@@ -459,14 +460,13 @@ fn render_term(app: &mut crate::App, ui: &mut egui::Ui, id: &str) {
     ui.label(crate::fonts::caption(t!("help.reference.related_heading")).color(app.accent()));
     if let Some(related) = term["related"].as_array() {
         for rel in related {
-            if let Some(rid) = rel.as_str() {
-                if ui
+            if let Some(rid) = rel.as_str()
+                && ui
                     .tap_button(rid)
                     .on_hover_text(t!("help.reference.related.tip"))
                     .clicked()
-                {
-                    app.open_term(rid);
-                }
+            {
+                app.open_term(rid);
             }
         }
     }
