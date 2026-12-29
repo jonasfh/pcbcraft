@@ -345,6 +345,9 @@ pub use solidcraft_format::{
     read_solidcraft, read_solidcraft_container, read_solidcraft_json, write_solidcraft_container,
     write_solidcraft_json,
 };
+/// SPICE netlist writer, transient card, and plain exponent number formatting.
+/// # Dependencies
+/// - crates/io/src/spice_netlist.rs
 pub use spice_netlist::{TranCard, spice_number, write_spice_netlist};
 /// SPICE raw plot limits, parsed plot types, and `read_spice_raw`.
 /// # Dependencies

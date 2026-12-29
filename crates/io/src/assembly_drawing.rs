@@ -41,6 +41,7 @@ pub fn page_bounds(p: &Project, view: &str) -> (Point, Point) {
     (min, max)
 }
 
+/// Draws an assembly view into any [`DrawPage`] implementation.
 pub fn draw(page: &mut impl DrawPage, p: &Project, view: &str) -> Result<(), String> {
     let options = match view {
         "assembly-top" => AssemblyOptions {
