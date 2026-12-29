@@ -250,10 +250,10 @@ fn stencil_cut_svg_centroid_matches_top_copper_for_pad_one() -> T {
         "stencil cut is drawn y down: {svg}"
     );
     let open = opening_centroid_near(&svg, one)?;
+    let flash = Point::new(flash_one.0, flash_one.1);
     assert!(
-        near(open, Point::new(flash_one.0, flash_one.1)),
-        "stencil opening at {open:?}, copper flash at {:?}",
-        Point::new(flash_one.0, flash_one.1)
+        open.distance(flash) < 0.2,
+        "stencil opening at {open:?}, copper flash at {flash:?}"
     );
     Ok(())
 }
@@ -310,8 +310,8 @@ fn laser_board_cut_svg_places_an_off_centre_cutout_by_pad_one_in_the_north_west(
     );
     let outline_svg = laser_path_centroid_svg(&svg, outline)?;
     assert!(
-        outline_svg.y > cut_svg.y,
-        "outline should sit lower on the page than the north west cutout: outline {outline_svg:?}, cutout {cut_svg:?}"
+        cut_svg.y < outline_svg.y,
+        "the north west cutout should sit higher on the page than the outline centre: cutout {cut_svg:?}, outline {outline_svg:?}"
     );
     assert!(
         pad_one_is_north_west_of_pad_two(one, two),

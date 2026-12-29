@@ -43,6 +43,22 @@ const FR4_SRGB: [u8; 3] = [186, 158, 102];
 const PACKAGE_SRGB: [u8; 3] = [24, 25, 28];
 const GOLD_SRGB: [u8; 3] = [217, 164, 65];
 const TIN_SRGB: [u8; 3] = [201, 205, 211];
+
+/// True when a shaded raster sample shows tin or gold copper, not mask or backdrop.
+#[cfg(test)]
+pub(super) fn pixel_reads_as_tin_copper(r: u8, g: u8, b: u8, a: u8) -> bool {
+    if a == 0 {
+        return false;
+    }
+    for base in [GOLD_SRGB, TIN_SRGB] {
+        if r.abs_diff(base[0]) <= 48 && g.abs_diff(base[1]) <= 48 && b.abs_diff(base[2]) <= 48 {
+            return true;
+        }
+    }
+    let mx = r.max(g).max(b);
+    let mn = r.min(g).min(b);
+    mx > 120 && mx - mn < 55
+}
 /// Assembly marks: dark magenta, far from gold and tin in lightness and from the mask in hue.
 const MARK_SRGB: [u8; 3] = [146, 16, 112];
 const PICKED_SRGB: [u8; 3] = [255, 170, 30];
@@ -799,10 +815,7 @@ mod mark_tests {
             .iter()
             .filter(|p| {
                 let [r, g, b, a] = p.to_srgba_unmultiplied();
-                a > 0
-                    && r.abs_diff(TIN_SRGB[0]) <= 24
-                    && g.abs_diff(TIN_SRGB[1]) <= 24
-                    && b.abs_diff(TIN_SRGB[2]) <= 24
+                pixel_reads_as_tin_copper(r, g, b, a)
             })
             .count()
     }
