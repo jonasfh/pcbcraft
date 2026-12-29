@@ -1677,6 +1677,8 @@
   "assistant.agents.add": "Add custom command",
   "assistant.agents.add.tip": "Run a program on this computer that speaks the Agent Client Protocol on stdin and stdout.",
   "assistant.agents.add.title": "Add coding agent",
+  "assistant.agents.add.save": "Add agent",
+  "assistant.agents.add.save.tip": "Save this command and use it for the assistant.",
   "assistant.agents.refresh": "Refresh",
   "assistant.agents.refresh.tip": "Search again for agents installed on this computer.",
   "assistant.agents.use": "Use",

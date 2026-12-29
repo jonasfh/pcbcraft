@@ -973,12 +973,12 @@ fn a_newcomer_connects_her_own_coding_agent_and_asks_for_a_part() -> Result<(), 
     authoring::tests::tap(&ctx, &mut app, "Add custom command")?;
     settle(&ctx, &mut app);
     let Some(dialog) = app.assistant.agent_dialog.as_mut() else {
-        return Err("the add-agent window did not open".into());
+        return Err("the add-agent form did not open".into());
     };
     dialog.name = "Test agent".into();
     dialog.command = agent.display().to_string();
     settle(&ctx, &mut app);
-    authoring::tests::tap(&ctx, &mut app, "Add")?;
+    authoring::tests::tap(&ctx, &mut app, "Add agent")?;
     settle(&ctx, &mut app);
     assert!(
         matches!(
@@ -987,6 +987,7 @@ fn a_newcomer_connects_her_own_coding_agent_and_asks_for_a_part() -> Result<(), 
         ),
         "the new agent should be saved as the backend"
     );
+    authoring::tests::tap(&ctx, &mut app, "Done")?;
     app.preferences.aside_lower_tab = 1;
     for _ in 0..400 {
         settle(&ctx, &mut app);

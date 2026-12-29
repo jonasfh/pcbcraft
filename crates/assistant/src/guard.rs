@@ -38,10 +38,10 @@ pub fn can_send(
 ) -> Result<(), Blocked> {
     if !enabled {
         Err(Blocked::Disabled)
-    } else if !has_target {
-        Err(Blocked::NoConnection)
     } else if !uses_agent && !host_has_http {
         Err(Blocked::NoHttp)
+    } else if !has_target {
+        Err(Blocked::NoConnection)
     } else {
         Ok(())
     }
@@ -78,5 +78,7 @@ mod tests {
         assert_eq!(can_send(true, true, false, false), Err(Blocked::NoHttp));
         assert!(can_send(true, true, true, false).is_ok());
         assert!(can_send(true, true, false, true).is_ok());
+        // A build that cannot send says so even before a connection exists.
+        assert_eq!(can_send(true, false, false, false), Err(Blocked::NoHttp));
     }
 }

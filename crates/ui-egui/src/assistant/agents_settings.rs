@@ -5,6 +5,7 @@
 //! Do not: store agent credentials in preferences.
 
 use super::agents;
+use super::settings::text_input;
 use super::text;
 use crate::ui_kit::button::{self, Size};
 use crate::ui_kit::card::card;
@@ -116,8 +117,8 @@ pub(crate) fn agents_card(app: &mut App, ui: &mut egui::Ui) {
             if let Some(d) = detection {
                 for (id, name, install) in agents::missing_installs(d) {
                     let line = format!("{name}: {install}");
-                    ui.horizontal(|ui| {
-                        ui.label(fonts::caption(&line).color(t.muted));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add(egui::Label::new(fonts::caption(&line).color(t.muted)).wrap());
                         if button::secondary_button(
                             ui,
                             None,
@@ -204,7 +205,6 @@ pub(crate) fn agents_card(app: &mut App, ui: &mut egui::Ui) {
             }
         },
     );
-    agent_add_dialog(app, ui.ctx());
 }
 
 fn login_label(login: pcbcraft_assistant::Login) -> String {
@@ -216,51 +216,84 @@ fn login_label(login: pcbcraft_assistant::Login) -> String {
     }
 }
 
+/// The form behind "Add custom command", a card in the page like "Add connection".
+///
+/// # Do not
+/// - Open it as a window: Preferences is modal, so a window below it takes no clicks.
 #[cfg(not(target_arch = "wasm32"))]
-fn agent_add_dialog(app: &mut App, ctx: &egui::Context) {
+pub(crate) fn agent_add_form(app: &mut App, ui: &mut egui::Ui) {
     let Some(mut dialog) = app.assistant.agent_dialog.take() else {
         return;
     };
-    let mut open = true;
+    let t = theme::tokens(ui.ctx());
     let mut save = false;
     let mut cancel = false;
-    egui::Window::new(text::add_agent_title())
-        .collapsible(false)
-        .resizable(true)
-        .open(&mut open)
-        .show(ctx, |ui| {
-            form_row(
-                ui,
-                FormWidth::Page,
-                &text::agent_name(),
-                Some(&text::agent_name_tip()),
-                None,
-                |ui| {
-                    ui.text_edit_singleline(&mut dialog.name);
-                },
-            );
+    card(
+        ui,
+        &text::add_agent_title(),
+        None,
+        |_| {},
+        |ui| {
+            form_row(ui, FormWidth::Page, &text::agent_name(), None, None, |ui| {
+                text_input(
+                    ui,
+                    "prefs-agent-name",
+                    &mut dialog.name,
+                    320.0,
+                    &text::agent_name(),
+                    &text::agent_name_tip(),
+                    false,
+                );
+            });
             form_row(
                 ui,
                 FormWidth::Page,
                 &text::agent_command(),
-                Some(&text::agent_command_tip()),
+                None,
                 None,
                 |ui| {
-                    ui.text_edit_singleline(&mut dialog.command);
+                    text_input(
+                        ui,
+                        "prefs-agent-command",
+                        &mut dialog.command,
+                        320.0,
+                        &text::agent_command(),
+                        &text::agent_command_tip(),
+                        false,
+                    );
                 },
             );
             if !dialog.error.is_empty() {
-                ui.colored_label(theme::tokens(ui.ctx()).red, &dialog.error);
+                ui.label(fonts::text(fonts::Role::Body, dialog.error.as_str()).color(t.red));
             }
             ui.horizontal(|ui| {
-                if ui.button(text::add()).clicked() {
+                if button::primary_button(
+                    ui,
+                    None,
+                    &text::add_agent_save(),
+                    &text::add_agent_save_tip(),
+                    Size::Normal,
+                    true,
+                )
+                .clicked()
+                {
                     save = true;
                 }
-                if ui.button(text::cancel()).clicked() {
+                if button::ghost_button(
+                    ui,
+                    None,
+                    &text::cancel(),
+                    &text::cancel_tip(),
+                    Size::Normal,
+                    true,
+                )
+                .clicked()
+                {
                     cancel = true;
                 }
             });
-        });
+        },
+    );
     if save {
         let command = dialog.command.trim();
         if command.is_empty() {
@@ -283,7 +316,7 @@ fn agent_add_dialog(app: &mut App, ctx: &egui::Context) {
         app.assistant.agent_prefs.backend = AssistantBackend::Agent { id };
         app.assistant_save_agent_prefs();
         app.assistant_reconnect();
-    } else if open && !cancel {
+    } else if !cancel {
         app.assistant.agent_dialog = Some(dialog);
     }
 }

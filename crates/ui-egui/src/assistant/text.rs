@@ -122,6 +122,15 @@ pub(super) fn add_agent_title() -> String {
     t!("assistant.agents.add.title")
 }
 
+/// The form's button, worded apart from the toolbar's "Add" behind the Preferences dialog.
+pub(super) fn add_agent_save() -> String {
+    t!("assistant.agents.add.save")
+}
+
+pub(super) fn add_agent_save_tip() -> String {
+    t!("assistant.agents.add.save.tip")
+}
+
 pub(super) fn refresh_agents() -> String {
     t!("assistant.agents.refresh")
 }
