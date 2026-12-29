@@ -26,6 +26,7 @@ mod connector_series_data;
 mod connector_series_generate;
 pub mod credentials;
 pub mod digikey;
+pub mod distributor_place;
 pub mod element14;
 mod footprint_check;
 mod footprint_generate;
@@ -986,18 +987,29 @@ mod pin_graphical_tests {
         assert!(!pin.decoration_paths().is_empty());
     }
 }
+pub mod bipolar_generator;
+pub mod bjt_pinout;
 pub mod bridge_generator;
 pub mod bridge_pinout;
 /// Generic pin header and socket strip generators.
 pub mod header_generator;
+pub mod inductor_generator;
 pub mod led_tvs_generator;
 pub mod passive_generator;
 pub mod passive_series;
 pub mod polarized_capacitor_generator;
 pub mod resistor_network_generator;
 pub mod resistor_network_pinout;
+pub mod timing_generator;
 #[cfg(feature = "vendor-integrations")]
 pub mod vendor_integrations;
+pub use bipolar_generator::{
+    BipolarRatings, GeneratedBipolar, bipolar_value_text, generate_bipolar,
+};
+pub use bjt_pinout::{
+    BipolarPackage, BipolarPolarity, BjtPinout, BjtTerminal, apply_terminal_names,
+    bjt_pinout_by_id, bjt_pinouts_for_package, symbol_matches_pinout, validate_bjt_geometry,
+};
 pub use bridge_generator::{BridgeRatings, GeneratedBridge, bridge_value_text, generate_bridge};
 pub use bridge_pinout::{
     BridgePackage, BridgePinout, BridgeTerminal,
@@ -1008,6 +1020,9 @@ pub use header_generator::{
     GeneratedHeader, HeaderConnectorKind, HeaderGeneratorInput, HeaderPinout, PITCHES_MM,
     POSITIONS_PER_ROW_MAX, POSITIONS_PER_ROW_MIN, generate_header, header_physical_pad_labels,
     pin_pad_preview_rows, swap_pin_pad_on_strip,
+};
+pub use inductor_generator::{
+    GeneratedInductor, INDUCTOR_PINOUTS, InductorPinout, generate_inductor,
 };
 pub use led_tvs_generator::{
     GeneratedLedTvs, LED_PACKAGES, LedTvsKind, POLAR_PINOUTS, PolarPinout, SYMMETRIC_PINOUT,
@@ -1027,4 +1042,8 @@ pub use resistor_network_pinout::{
     BussedPinout, BussedTerminal, IsolatedPinout, IsolatedTerminal, NetworkPackage, NetworkStyle,
     apply_bussed_names, apply_isolated_names, bussed_pinout_by_id, bussed_pinouts,
     isolated_pinout_by_id, isolated_pinouts, validate_bussed_geometry, validate_isolated_geometry,
+};
+pub use timing_generator::{
+    CRYSTAL_PINOUTS, CrystalPinout, GeneratedTimingPart, OSCILLATOR_PINOUTS, OscillatorPinout,
+    TimingKind, TimingPackage, frequencies_for_decade, generate_timing_part, pad_role_lines,
 };

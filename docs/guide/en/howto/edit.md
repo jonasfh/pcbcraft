@@ -1,18 +1,15 @@
 ---
-title: Edit a design
+title: Undo, copy and delete
 area: howto
 kind: howto
-shots:
-  - start-tabs
-since: "0.1"
 ---
 
-The {{ui:menu.edit}} menu changes the design. Entries that need a selection stay grey without one.
+The {{ui:menu.edit}} menu changes the design.
 
-## Step back and forward
+![The window with the worked example.](shot:window)
 
-- {{ui:menu.edit.undo}} steps back one action.
-- {{ui:menu.edit.redo}} repeats the action you undid.
+- {{ui:menu.edit.undo}} steps back one action. Press Ctrl+Z.
+- {{ui:menu.edit.redo}} repeats the action you undid. Press Ctrl+Shift+Z.
 
 ## Copy and remove
 
