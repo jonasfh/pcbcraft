@@ -14,8 +14,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::Finding;
 use crate::FindingMarkers;
 
-pub use pcbcraft_doc::component_is_test_point;
-
 /// Default minimum probe contact diameter when the project names no parameter.
 pub const DEFAULT_PROBE_MIN_PAD_MM: f64 = 0.8;
 /// Default minimum centre-to-centre spacing between probe sites on different nets.
