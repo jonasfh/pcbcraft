@@ -150,7 +150,7 @@ impl DocumentHub {
                     obj.insert("previous_path".into(), json!(previous));
                 }
                 let result = invoke_session(&session, "save", &save_args)?;
-                self.set_active_path(path)?;
+                self.set_active_path(path.to_string())?;
                 self.sync_active_saved()?;
                 Ok(result)
             }

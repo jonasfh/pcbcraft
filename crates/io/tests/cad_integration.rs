@@ -3,8 +3,8 @@ use pcbcraft_doc::{Component, Footprint, Layer, LibraryFootprint, Pad, Pin, Proj
 use pcbcraft_geom::Point;
 use pcbcraft_io::{
     ImportCache, MeshLayers, ModelLookup, SolidcraftLayers, board_mesh, companion_model_cache_key,
-    load_model_with_part, model_cache_key_solidcraft_path, model_reference, resolve_model_path,
-    solidcraft_board, source_digest, write_footprint_body,
+    load_model_with_part, model_cache_key_solidcraft_path, model_reference, solidcraft_board,
+    source_digest, write_footprint_body,
 };
 use pcbcraft_library::{FootprintDefinition, FootprintPad};
 use serde_json::Value;
