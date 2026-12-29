@@ -597,7 +597,7 @@ mod tests {
                 {"x":30.0,"y":10.0},
                 {"x":30.0,"y":22.0},
                 {"x":10.0,"y":22.0}
-            ]}),
+            ], "keep_position": true}),
         );
         assert!(
             app.try_pick_outline(Point::new(30.7, 16.0), 10.0),
