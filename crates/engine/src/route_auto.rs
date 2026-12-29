@@ -266,19 +266,23 @@ fn route_connection(
 ///
 /// # Do not
 /// - Remove tracks listed in `protected_tracks` or vias in `protected_vias`.
-fn improve_routed(
-    p: &mut Project,
-    next: &mut Id,
-    routed: &mut [RoutedConnection],
-    protected_tracks: &BTreeSet<Id>,
-    protected_vias: &BTreeSet<Id>,
-    before_errors: &BTreeSet<(&'static str, Vec<Id>)>,
+struct ImproveRoutedOpts<'a> {
+    protected_tracks: &'a BTreeSet<Id>,
+    protected_vias: &'a BTreeSet<Id>,
+    before_errors: &'a BTreeSet<(&'static str, Vec<Id>)>,
     layer: Layer,
     mode: Mode,
     seed: u64,
     max_attempts: u32,
+}
+
+fn improve_routed(
+    p: &mut Project,
+    next: &mut Id,
+    routed: &mut [RoutedConnection],
+    opts: &ImproveRoutedOpts<'_>,
 ) -> u32 {
-    if routed.len() < 2 || max_attempts == 0 {
+    if routed.len() < 2 || opts.max_attempts == 0 {
         return 0;
     }
     let mut candidates: Vec<(usize, usize)> = Vec::new();
@@ -292,10 +296,10 @@ fn improve_routed(
         return 0;
     }
 
-    let mut rng = Rng::new(seed.wrapping_add(0x524F_5545_4D50));
+    let mut rng = Rng::new(opts.seed.wrapping_add(0x524F_5545_4D50));
     let mut kept = 0u32;
     let mut best_cost = routed_copper_cost(p, routed);
-    let max_tries = max_attempts.min(candidates.len() as u32 * 16);
+    let max_tries = opts.max_attempts.min(candidates.len() as u32 * 16);
 
     for _ in 0..max_tries {
         let idx = rng.below(candidates.len());
@@ -309,8 +313,8 @@ fn improve_routed(
                 p,
                 &step.tracks,
                 &step.vias,
-                protected_tracks,
-                protected_vias,
+                opts.protected_tracks,
+                opts.protected_vias,
             );
         }
 
@@ -322,7 +326,15 @@ fn improve_routed(
         let mut failed = false;
         for &pos in &order {
             let conn = &routed[pos].conn;
-            match route_connection(p, next, conn, layer, mode, protected_tracks, protected_vias) {
+            match route_connection(
+                p,
+                next,
+                conn,
+                opts.layer,
+                opts.mode,
+                opts.protected_tracks,
+                opts.protected_vias,
+            ) {
                 Ok(updated) => routed[pos] = updated,
                 Err(_) => {
                     failed = true;
@@ -332,7 +344,7 @@ fn improve_routed(
         }
 
         let after_errors = crate::route::errors(p);
-        let regressed = first_new_error(before_errors, &after_errors).is_some();
+        let regressed = first_new_error(opts.before_errors, &after_errors).is_some();
         if failed || regressed {
             p.board = saved_board;
             *next = saved_next;
@@ -535,13 +547,15 @@ fn auto_route_body(
             p,
             next,
             &mut routed,
-            &protected_tracks,
-            &protected_vias,
-            &before,
-            on,
-            mode,
-            a.seed,
-            improve_cap,
+            &ImproveRoutedOpts {
+                protected_tracks: &protected_tracks,
+                protected_vias: &protected_vias,
+                before_errors: &before,
+                layer: on,
+                mode,
+                seed: a.seed,
+                max_attempts: improve_cap,
+            },
         )
     } else {
         0
@@ -603,18 +617,12 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
 
     let layer = match a.scope {
         ScopeKind::Net => match &a.layer {
-            Some(s) => match resolve_layer_param(p, s) {
-                Ok(layer) => Some(layer),
-                Err(e) => return Err(e),
-            },
+            Some(s) => Some(resolve_layer_param(p, s)?),
             None => None,
         },
         ScopeKind::Layer => {
             let resolved = match &a.layer {
-                Some(s) => match resolve_layer_param(p, s) {
-                    Ok(layer) => layer,
-                    Err(e) => return Err(e),
-                },
+                Some(s) => resolve_layer_param(p, s)?,
                 None => {
                     let top = p.copper_layers().into_iter().next();
                     match top {
