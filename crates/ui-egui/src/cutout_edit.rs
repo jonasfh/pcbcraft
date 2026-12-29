@@ -1000,6 +1000,7 @@ mod tests {
         ctx.input_mut(|i| {
             i.events.push(egui::Event::Key {
                 key,
+                physical_key: None,
                 pressed: true,
                 repeat: false,
                 modifiers: egui::Modifiers::NONE,
