@@ -95,7 +95,7 @@ async fn start() -> Result<(), wasm_bindgen::JsValue> {
             eframe::WebOptions::default(),
             Box::new(move |cc| {
                 let session = pcbcraft_mcp::shared(opening_session(cc.storage));
-                let app = pcbcraft_ui_egui::App::new(cc, session, None, None, false)
+                let app = pcbcraft_ui_egui::App::new(cc, session, None, None, false, None)
                     .with_web_transport(transport, offline)
                     .with_distributors(
                         distributors,

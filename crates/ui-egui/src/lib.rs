@@ -2333,6 +2333,7 @@ impl App {
         capture: Option<String>,
         tab: Option<&str>,
         light: bool,
+        language: Option<&str>,
     ) -> Self {
         let mut preferences: Preferences = cc
             .storage
@@ -2343,6 +2344,9 @@ impl App {
         workspace::migrate_layouts(&mut preferences.layouts);
         if light {
             preferences.dark = false;
+        }
+        if let Some(tag) = language {
+            preferences.language = tag.to_string();
         }
         #[cfg(target_arch = "wasm32")]
         if let Some(text) = cc
@@ -4278,24 +4282,6 @@ impl App {
                         egui::Layout::left_to_right(egui::Align::Center)
                     },
                     |ui| {
-                        ui.with_layout(end_layout, |ui| {
-                            self.cloud_title_bar(ui);
-                        });
-                        if self.library.editor.mode == 0 {
-                            if rtl {
-                                self.help_menu(ui);
-                                self.view_menu(ui);
-                                self.edit_menu(ui);
-                                self.file_menu(ui);
-                                ui.separator();
-                            } else {
-                                ui.separator();
-                                self.file_menu(ui);
-                                self.edit_menu(ui);
-                                self.view_menu(ui);
-                                self.help_menu(ui);
-                            }
-                        }
                         let label = crate::fonts::strong(t!("app.name")).color(self.ink());
                         let button = match brand::image(ui.ctx(), 20.0) {
                             Some(mark) => egui::Button::image_and_text(mark, label),
@@ -4307,6 +4293,16 @@ impl App {
                         if brand.on_hover_text(t!("app.brand.tip")).clicked() {
                             self.home_open = true;
                         }
+                        if self.library.editor.mode == 0 {
+                            ui.separator();
+                            self.file_menu(ui);
+                            self.edit_menu(ui);
+                            self.view_menu(ui);
+                            self.help_menu(ui);
+                        }
+                        ui.with_layout(end_layout, |ui| {
+                            self.cloud_title_bar(ui);
+                        });
                     },
                 );
             });

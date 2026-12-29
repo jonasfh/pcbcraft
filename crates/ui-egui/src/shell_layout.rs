@@ -55,11 +55,11 @@ pub(crate) fn shell_reads_rtl(catalog: &pcbcraft_text::Catalog) -> bool {
 
 /// Map a tab index between logical order and a bar that reversed its items for RTL.
 pub(crate) fn mirror_tab_index(rtl: bool, len: usize, index: usize) -> usize {
-    if rtl && len > 0 {
-        len - 1 - index
-    } else {
-        index
+    if len == 0 {
+        return 0;
     }
+    let index = index.min(len - 1);
+    if rtl { len - 1 - index } else { index }
 }
 
 #[cfg(test)]
@@ -80,6 +80,12 @@ mod tests {
     #[test]
     fn english_keeps_side_panels_unswapped() -> Result<(), String> {
         assert!(!shell_reads_rtl(&Catalog::english()));
+        Ok(())
+    }
+
+    #[test]
+    fn mirroring_clamps_a_saved_tab_index_when_only_one_tab_is_shown() -> Result<(), String> {
+        assert_eq!(mirror_tab_index(true, 1, 1), 0);
         Ok(())
     }
 }
