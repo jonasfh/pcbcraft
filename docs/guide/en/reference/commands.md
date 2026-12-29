@@ -51,7 +51,6 @@ The commands the engine accepts. The command line and the assistant server use t
 | `board.hole_set_size` | Resize the drill of an unplated hole in millimetres; for a slot this is its width | `diameter`, `id` |
 | `board.layer_add` | Add a layer the designer draws for their own machines: a named cut line, perforation, silk screen, solder mask or reference layer that a laser, mill or UV printer follows beside the copper | `dot_pitch` (optional), `dot_size` (optional), `kind` (optional), `name` |
 | `board.layer_circle_add` | Draw a circle outline on a drawn layer | `layer`, `radius`, `x`, `y` |
-| `board.layer_connection.set` | Set how the two board sides connect at vias: plated holes, hollow rivets or soldered wire | `method` (optional), `rivet` (optional), `rivet_clearance_mm` (optional), `rivet_flare_mm` (optional), `via_rivet` (optional) |
 | `board.layer_delete` | Delete a drawn layer and every figure on it | `layer` |
 | `board.layer_dotted_set` | Draw a drawn layer as evenly spaced dots, the look of a perforation a board snaps along, or as a solid line again | `layer`, `on` |
 | `board.layer_kind_set` | Change what a drawn layer tells a machine to do: cut, perforation, silk, mask, engrave, fabrication or other | `kind`, `layer` |
