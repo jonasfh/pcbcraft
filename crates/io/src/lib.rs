@@ -1023,6 +1023,7 @@ pub(crate) struct PdfPage {
 /// - crates/io/src/lib.rs
 /// - crates/io/src/drawing_frame.rs
 /// - crates/io/src/assembly_drawing.rs
+/// - crates/io/src/fab_drawing.rs
 pub trait DrawPage {
     fn path(&mut self, points: &[Point], rgb: [f64; 3], w: f64, fill: bool) -> Result<(), String>;
     fn circle(

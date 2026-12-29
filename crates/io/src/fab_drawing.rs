@@ -443,6 +443,7 @@ impl FabSvgPage {
     }
 }
 
+/// Contract: crates/io/src/lib.rs
 impl DrawPage for FabSvgPage {
     fn path(&mut self, points: &[Point], rgb: [f64; 3], w: f64, fill: bool) -> Result<(), String> {
         self.ops += 1;
