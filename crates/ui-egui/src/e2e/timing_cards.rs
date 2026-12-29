@@ -91,7 +91,7 @@ fn a_newcomer_makes_a_sixteen_megahertz_crystal_from_its_card_and_places_it_on_t
         scrolled_to(&ctx, &mut app, "Case on pads 1 and 3")?,
         "the alternate crystal pinout choice is scrolled into view"
     );
-    press(&ctx, &mut app, "Case on pads 1 and 3")?;
+    press(&ctx, &mut app, "Button Case on pads 1 and 3")?;
     let second = generate_timing_part(
         TimingKind::Crystal,
         16e6,
