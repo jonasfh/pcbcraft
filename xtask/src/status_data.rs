@@ -1637,18 +1637,24 @@ fn check_joins(root: &Path, doc: &Value) -> Result<(), String> {
 /// Build-time rules for the features list and the generated status document.
 ///
 /// # Rules
-/// - Explicit `issues:` numbers are checked for presence in the snapshot.
+/// - Issue references resolve like [`generate`], including old-tracker numbers from `migrated_from`.
 /// - `claim: available` needs delivery state built or released.
 /// - `maturity: beta` needs at least one linked non-epic issue; each must be built or released with `owner_tested`.
 /// - `maturity: stable` needs feature state `released`.
 /// - A built issue that no feature lists prints one warning line and does not fail.
 pub fn check_feature_rules(features_yaml: &str, doc: &Value) -> Result<Vec<String>, String> {
-    let known: BTreeSet<u64> = doc["issues"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|i| i["number"].as_u64())
-        .collect();
+    let mut resolver = Resolver {
+        migrated: HashMap::new(),
+        known: BTreeSet::new(),
+        ambiguous: BTreeSet::new(),
+    };
+    for issue in doc["issues"].as_array().into_iter().flatten() {
+        let n = issue["number"].as_u64().unwrap_or(0);
+        resolver.known.insert(n);
+        if let Some(old) = issue["migrated_from"].as_u64() {
+            resolver.migrated.insert(old, n);
+        }
+    }
     let by_id: BTreeMap<String, &Value> = doc["features"]
         .as_array()
         .into_iter()
@@ -1666,7 +1672,7 @@ pub fn check_feature_rules(features_yaml: &str, doc: &Value) -> Result<Vec<Strin
     for entry in parse_features(features_yaml) {
         let id = feature_id(&entry);
         for number in &entry.issues {
-            if !known.contains(number) {
+            if resolver.resolve(*number).is_none() {
                 errors.push(format!(
                     "feature `{id}` lists issue #{number} missing from snapshot"
                 ));
@@ -1682,17 +1688,27 @@ pub fn check_feature_rules(features_yaml: &str, doc: &Value) -> Result<Vec<Strin
             ));
         }
         if entry.maturity == "beta" {
-            let linked: Vec<u64> = listed_issue_numbers(&entry)
+            let ids = listed_issue_numbers(&entry);
+            let (resolved, missed) = resolver.resolve_all(&ids);
+            if missed > 0 {
+                errors.push(format!(
+                    "feature `{id}` lists {missed} issues that match no issue"
+                ));
+            }
+            let linked: Vec<u64> = resolved
                 .into_iter()
                 .filter(|n| issue_row(*n).is_none_or(|row| !is_epic_issue(row)))
                 .collect();
-            if linked.is_empty() {
+            if linked.is_empty() && missed == 0 {
                 errors.push(format!(
                     "feature `{id}` is beta but lists no linked non-epic issues"
                 ));
             }
             for number in linked {
                 let Some(row) = issue_row(number) else {
+                    errors.push(format!(
+                        "feature `{id}` lists issue #{number} missing from snapshot"
+                    ));
                     continue;
                 };
                 let state = row["state"].as_str().unwrap_or("");

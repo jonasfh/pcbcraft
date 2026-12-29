@@ -977,6 +977,15 @@ fn beta_needs_owner_tested() {
 }
 
 #[test]
+fn beta_issue_evidence_must_resolve() {
+    let doc = make(&snapshot());
+    let yaml = "- area: test\n  id: beta-evidence\n  name: Beta evidence\n  summary: x\n  status: browser\n  maturity: beta\n  issues: []\n  evidence: [issue:#99999]\n";
+    assert!(check_doc(yaml, &doc).is_err_and(|err| {
+        err.contains("feature `beta-evidence` lists 1 issues that match no issue")
+    }));
+}
+
+#[test]
 fn stable_needs_a_release() {
     let doc = make(&snapshot());
     let yaml = "- area: layout\n  id: layout-layer-record\n  name: Layer record\n  summary: x\n  status: browser\n  maturity: stable\n  issues: [642]\n  evidence: [command:layer.record]\n";
