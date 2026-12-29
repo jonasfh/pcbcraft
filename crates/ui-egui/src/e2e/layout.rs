@@ -321,15 +321,8 @@ fn spill_line(text: &str, end: f32) -> String {
 const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Findings sheet: \"40\" ends at 327",
     "Analyze dock: \"Cursors\" ends at 352",
-    "Compare dialog: \"Legend: green tint means added\" ends at 340",
-    "Compare dialog: \"Stop comparing\" ends at 359",
     "Rules and checks dialog: \"Show\" ends at 346",
-    "Project settings, Board: \"Title block\" ends at 367",
-    "Project settings, Design rules: \"mm\" ends at 327",
-    "Project settings, Net classes: \"Make one for power or fast sig\" ends at 418",
-    "Project settings, Electrical rules: \"Each cell is what happens when\" ends at 427",
-    "Project settings, Machines: \"A project keeps its own copy o\" ends at 408",
-    "Project settings, Machines: \"Add one from the library. The \" ends at 325",
+    "Preferences, Libraries: \"Searches look in every source \" ends at 370",
 ];
 
 fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
@@ -453,6 +446,18 @@ fn a_newcomer_reads_the_shortcuts_dialog_without_spills_at_320_points() -> Resul
     Ok(())
 }
 
+fn exact_label_visible_in_clip(output: &egui::FullOutput, word: &str) -> bool {
+    output.shapes.iter().any(|shape| {
+        if let egui::Shape::Text(text) = &shape.shape
+            && text.galley.text() == word
+        {
+            let center = text.pos + text.galley.size() / 2.0;
+            return shape.clip_rect.contains(center);
+        }
+        false
+    })
+}
+
 /// Appearance side-dock rows sit below the Look card; scroll there so spill checks see them.
 #[test]
 fn a_newcomer_scrolls_to_appearance_side_docks_without_spills_at_320_points() -> Result<(), String>
@@ -462,9 +467,24 @@ fn a_newcomer_scrolls_to_appearance_side_docks_without_spills_at_320_points() ->
     for _ in 0..3 {
         frame_at(&ctx, &mut app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
     }
+    let centre_x = REFLOW_SIZE.x / 2.0;
     assert!(
-        scrolled_to(&ctx, &mut app, "Narrower right")?,
+        scrolled_to_at_size(&ctx, &mut app, "Narrower right", centre_x, REFLOW_SIZE)?,
         "the side-dock step buttons should scroll into view in Appearance"
+    );
+    let out = settled_at(&ctx, &mut app);
+    assert!(
+        exact_label_visible_in_clip(&out, "Narrower right"),
+        "\"Narrower right\" should paint inside its clip at 320 points"
+    );
+    assert!(
+        scrolled_to_at_size(&ctx, &mut app, "Narrower left", centre_x, REFLOW_SIZE)?,
+        "the left side-dock step buttons should scroll into view in Appearance"
+    );
+    let out = settled_at(&ctx, &mut app);
+    assert!(
+        exact_label_visible_in_clip(&out, "Narrower left"),
+        "\"Narrower left\" should paint inside its clip at 320 points"
     );
     let spills = spill_at("Preferences, Appearance side docks", &ctx, &mut app);
     let dock_spills: Vec<_> = spills
