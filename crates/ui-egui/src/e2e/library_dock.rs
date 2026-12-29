@@ -679,6 +679,23 @@ fn a_newcomer_places_an_attiny85_from_the_builtin_catalog() -> Result<(), String
 }
 
 #[test]
+fn a_newcomer_places_esp32_c3_from_the_builtin_catalog() -> Result<(), String> {
+    let (ctx, mut app) = builtin_part_open(Tab::Library, "ESP32-C3", "button:ESP#-C#, Espressif")?;
+    let before = app.project.components.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(
+        app.project.components.len(),
+        before + 1,
+        "ESP32-C3 is placed: {}",
+        app.message
+    );
+    let placed = app.project.components.last().ok_or("a part was placed")?;
+    assert_eq!(placed.value, "ESP32-C3", "the part carries the MPN");
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_places_a_built_in_microcontroller_on_the_board() -> Result<(), String> {
     let (ctx, mut app) = builtin_part_open(
         Tab::Pcb,

@@ -1,0 +1,819 @@
+schema = 1
+
+[datasheet]
+url = "https://www.espressif.com/sites/default/files/documentation/esp32-s3-mini-1_mini-1u_datasheet_en.pdf"
+revision = "v1.7"
+retrieved = "2026-10-30"
+
+[part]
+id = "esp32-s3-mini-1"
+manufacturer = "Espressif"
+mpn = "ESP32-S3-MINI-1"
+description = "ESP32-S3-MINI module with PCB antenna"
+keywords = "ESP32 module Wi-Fi"
+dock_category = "ic_mcu"
+
+[[package]]
+id = "module"
+label = "ESP32-S3-MINI-1"
+pin_count = 65
+body_length_mm = 20.5
+body_width_mm = 15.8
+pinout = "Table 3-1 Pin Definitions, page 11"
+drawing = "Figure 11-1 Recommended PCB Land Pattern, page 45"
+
+[package.land]
+style = "explicit"
+pitch_mm = 1.27
+span_mm = 0.0
+pad_width_mm = 0.9
+pad_length_mm = 1.5
+basis = "maker"
+
+[package.antenna_keepout]
+drawing = "Figure 11-1 ESP32-S3-MINI-1 Recommended PCB Land Pattern, page 45"
+x_min_mm = -7.9
+x_max_mm = 7.9
+y_min_mm = -16.74
+y_max_mm = -10.25
+
+[[package.land_pad]]
+number = "1"
+x_mm = -7.9
+y_mm = -10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "2"
+x_mm = -7.9
+y_mm = -8.98
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "3"
+x_mm = -7.9
+y_mm = -7.71
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "4"
+x_mm = -7.9
+y_mm = -6.4399999999999995
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "5"
+x_mm = -7.9
+y_mm = -5.17
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "6"
+x_mm = -7.9
+y_mm = -3.9000000000000004
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "7"
+x_mm = -7.9
+y_mm = -2.63
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "8"
+x_mm = -7.9
+y_mm = -1.3599999999999994
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "9"
+x_mm = -7.9
+y_mm = -0.08999999999999986
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "10"
+x_mm = -7.9
+y_mm = 1.1799999999999997
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "11"
+x_mm = -7.9
+y_mm = 2.4499999999999993
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "12"
+x_mm = -7.9
+y_mm = 3.7200000000000006
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "13"
+x_mm = -7.9
+y_mm = 4.99
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "14"
+x_mm = -7.9
+y_mm = 6.260000000000002
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "15"
+x_mm = -7.9
+y_mm = 7.530000000000001
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "16"
+x_mm = -7.9
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "17"
+x_mm = -6.630000000000001
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "18"
+x_mm = -5.36
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "19"
+x_mm = -4.09
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "20"
+x_mm = -2.8200000000000003
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "21"
+x_mm = -1.5500000000000007
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "22"
+x_mm = -0.28000000000000025
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "23"
+x_mm = 0.9900000000000002
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "24"
+x_mm = 2.26
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "25"
+x_mm = 3.5299999999999994
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "26"
+x_mm = 4.799999999999999
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "27"
+x_mm = 6.07
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "28"
+x_mm = 7.34
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "29"
+x_mm = 8.610000000000001
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "30"
+x_mm = 9.88
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "31"
+x_mm = 7.9
+y_mm = 10.25
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "32"
+x_mm = 7.9
+y_mm = 8.98
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "33"
+x_mm = 7.9
+y_mm = 7.71
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "34"
+x_mm = 7.9
+y_mm = 6.4399999999999995
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "35"
+x_mm = 7.9
+y_mm = 5.17
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "36"
+x_mm = 7.9
+y_mm = 3.9000000000000004
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "37"
+x_mm = 7.9
+y_mm = 2.63
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "38"
+x_mm = 7.9
+y_mm = 1.3599999999999994
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "39"
+x_mm = 7.9
+y_mm = 0.08999999999999986
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "40"
+x_mm = 7.9
+y_mm = -1.1799999999999997
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "41"
+x_mm = 7.9
+y_mm = -2.4499999999999993
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "42"
+x_mm = 7.9
+y_mm = -3.7200000000000006
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "43"
+x_mm = 7.9
+y_mm = -4.99
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "44"
+x_mm = 7.9
+y_mm = -6.260000000000002
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "45"
+x_mm = 7.9
+y_mm = -7.530000000000001
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "46"
+x_mm = -8.89
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "47"
+x_mm = -7.620000000000001
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "48"
+x_mm = -6.3500000000000005
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "49"
+x_mm = -5.08
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "50"
+x_mm = -3.8100000000000005
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "51"
+x_mm = -2.540000000000001
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "52"
+x_mm = -1.2700000000000005
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "53"
+x_mm = 0.0
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "54"
+x_mm = 1.2699999999999996
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "55"
+x_mm = 2.539999999999999
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "56"
+x_mm = 3.8099999999999987
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "57"
+x_mm = 5.08
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "58"
+x_mm = 6.35
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "59"
+x_mm = 7.620000000000001
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "60"
+x_mm = 8.89
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "61"
+x_mm = 0.0
+y_mm = 0.0
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "62"
+x_mm = -9.17
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "63"
+x_mm = -9.17
+y_mm = 11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "64"
+x_mm = 9.17
+y_mm = 11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.land_pad]]
+number = "65"
+x_mm = 9.17
+y_mm = -11.52
+width_mm = 0.9
+length_mm = 1.5
+
+[[package.pin]]
+number = "1"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "2"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "3"
+name = "3V3"
+kind = "power_in"
+
+[[package.pin]]
+number = "4"
+name = "IO0/GPIO0"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "5"
+name = "IO1/GPIO1"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "6"
+name = "IO2/GPIO2"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "7"
+name = "IO3/GPIO3"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "8"
+name = "IO4/GPIO4"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "9"
+name = "IO5/GPIO5"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "10"
+name = "IO6/GPIO6"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "11"
+name = "IO7/GPIO7"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "12"
+name = "IO8/GPIO8"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "13"
+name = "IO9/GPIO9"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "14"
+name = "IO10/GPIO10"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "15"
+name = "IO11/GPIO11"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "16"
+name = "IO12/GPIO12"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "17"
+name = "IO13/GPIO13"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "18"
+name = "IO14/GPIO14"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "19"
+name = "IO15/GPIO15"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "20"
+name = "IO16/GPIO16"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "21"
+name = "IO17/GPIO17"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "22"
+name = "IO18/GPIO18"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "23"
+name = "IO19/GPIO19"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "24"
+name = "IO20/GPIO20"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "25"
+name = "IO21/GPIO21"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "26"
+name = "IO26/GPIO26"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "27"
+name = "IO47/GPIO47"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "28"
+name = "IO33/GPIO33"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "29"
+name = "IO34/GPIO34"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "30"
+name = "IO48/GPIO48"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "31"
+name = "IO35/GPIO35"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "32"
+name = "IO36/GPIO36"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "33"
+name = "IO37/GPIO37"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "34"
+name = "IO38/GPIO38"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "35"
+name = "IO39/GPIO39"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "36"
+name = "IO40/GPIO40"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "37"
+name = "IO41/GPIO41"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "38"
+name = "IO42/GPIO42"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "39"
+name = "TXD0/GPIO43"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "40"
+name = "RXD0/GPIO44"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "41"
+name = "IO45/GPIO45"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "42"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "43"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "44"
+name = "IO46/GPIO46"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "45"
+name = "EN"
+kind = "input"
+
+[[package.pin]]
+number = "46"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "47"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "48"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "49"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "50"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "51"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "52"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "53"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "54"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "55"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "56"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "57"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "58"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "59"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "60"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "61"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "62"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "63"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "64"
+name = "GND"
+kind = "power_in"
+
+[[package.pin]]
+number = "65"
+name = "GND"
+kind = "power_in"
+

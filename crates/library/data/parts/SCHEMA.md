@@ -16,7 +16,9 @@ Validation refuses a file when `url` or `revision` is empty.
 
 - `[part]`: `id`, `manufacturer`, `mpn`, optional `description`, `keywords`, and `dock_category` (`ic_mcu` when omitted; op amps use `ic_analog`)
 - `[[package]]`: one row per placeable package variant: `id`, `label`, `pin_count`, `body_length_mm` (x), `body_width_mm` (y), `pinout` (figure or table and page), `drawing` (package drawing and page)
-- `[package.land]`: `style` (`dip`, `dual`, `quad`, `single`, `sot223`, `sot25`), `pitch_mm`, `span_mm` (centre to centre of opposite rows), `pad_width_mm`, then `pad_length_mm` for surface mount or `drill_mm` for through-hole, `tab_width_mm` and `tab_length_mm` for a tab, and `basis`
+- `[package.land]`: `style` (`dip`, `dual`, `quad`, `single`, `sot223`, `sot25`, `module_u`, `explicit`), `pitch_mm`, `span_mm` (centre to centre of opposite rows), `pad_width_mm`, then `pad_length_mm` for surface mount or `drill_mm` for through-hole, `tab_width_mm` and `tab_length_mm` for a tab or exposed pad, and `basis`
+- `[[package.land_pad]]` when `style = explicit`: `number`, `x_mm`, `y_mm`, `width_mm`, `length_mm`
+- `[package.antenna_keepout]` on antenna modules: `drawing`, `x_min_mm`, `x_max_mm`, `y_min_mm`, `y_max_mm`
 - `[[package.pin]]`: pins for that package only (`number`, `name`, `kind` as `PinKind`). A `~` before a signal name stands for the bar the datasheet draws over it (`~RESET`, `~OC1B`)
 
 Optional `[limits]`: supply and logic fields the rule checks may read later (`vdd_min`, `vdd_max`, `vih_min`, `vil_max` as strings; empty when not cited).

@@ -104,6 +104,44 @@ pub struct PackageVariant {
     pub land: LandPattern,
     /// Pin names and kinds for this variant only.
     pub pin: Vec<PackagePin>,
+    /// Maker land pattern pad centres when `land.style` is `explicit`.
+    #[serde(default)]
+    pub land_pad: Vec<ExplicitLandPad>,
+    /// On-board antenna keep-out from the module datasheet drawing.
+    #[serde(default)]
+    pub antenna_keepout: Option<AntennaKeepout>,
+}
+
+/// One surface-mount pad position from a maker land pattern figure.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExplicitLandPad {
+    /// Pad number matching the pin list.
+    pub number: String,
+    /// Pad centre x in millimetres, footprint coordinates (y down).
+    pub x_mm: f64,
+    /// Pad centre y in millimetres.
+    pub y_mm: f64,
+    /// Pad width in millimetres.
+    pub width_mm: f64,
+    /// Pad length in millimetres.
+    pub length_mm: f64,
+}
+
+/// Rectangle keep-out over the module antenna area on the carrier board.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AntennaKeepout {
+    /// Datasheet figure and page for the keep-out outline.
+    pub drawing: String,
+    /// Minimum x of the keep-out rectangle in millimetres.
+    pub x_min_mm: f64,
+    /// Maximum x.
+    pub x_max_mm: f64,
+    /// Minimum y.
+    pub y_min_mm: f64,
+    /// Maximum y.
+    pub y_max_mm: f64,
 }
 
 /// Pad arrangement, seen from the top of the made board.
@@ -122,6 +160,10 @@ pub enum LandStyle {
     Sot223,
     /// Three leads on the left, two on the right; pin 4 sits across from pin 3.
     Sot25,
+    /// Module perimeter: left column, bottom row, right column, then optional thermal pad.
+    ModuleU,
+    /// Pad centres copied from the maker land pattern figure.
+    Explicit,
 }
 
 /// Where the pad sizes come from.
@@ -220,6 +262,16 @@ pub fn validate_part_file(file: &PartFile) -> Result<(), String> {
                 pkg.pin.len(),
                 pkg.pin_count
             )));
+        }
+        if matches!(pkg.land.style, LandStyle::Explicit) {
+            if pkg.land_pad.len() != pkg.pin_count as usize {
+                return Err(bad(format!(
+                    "package {} lists {} explicit pads but pin_count is {}",
+                    pkg.id,
+                    pkg.land_pad.len(),
+                    pkg.pin_count
+                )));
+            }
         }
         let mut numbers = std::collections::BTreeSet::new();
         for p in &pkg.pin {
