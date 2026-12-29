@@ -449,6 +449,17 @@ const WIDTH_FAMILIES: [&str; 3] = ["soic", "sop", "ssop"];
 /// Body width match tolerance for listing package keys, in millimetres.
 pub const LISTING_PACKAGE_WIDTH_TOLERANCE_MM: f64 = 0.2;
 
+/// Pad row coordinate merge tolerance for two row footprint keys, in millimetres.
+const ROW_COORD_TOLERANCE_MM: f64 = 0.05;
+
+/// Measured row pitch that keys as SOIC on listings, in millimetres.
+const SOIC_LISTING_PITCH_MM: f64 = 1.27;
+const SOIC_LISTING_PITCH_TOLERANCE_MM: f64 = 0.08;
+
+/// Measured row pitch that keys as SSOP on listings, in millimetres.
+const SSOP_LISTING_PITCH_MM: f64 = 0.635;
+const SSOP_LISTING_PITCH_TOLERANCE_MM: f64 = 0.06;
+
 /// How two listing package keys compare when width may be unknown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListingPackageKeyCompare {
@@ -679,7 +690,209 @@ fn parse_w_by_l_mm_token(token: &str) -> Option<(f64, f64)> {
 pub fn package_key_for_footprint(fp: &crate::FootprintDefinition) -> PackageKey {
     let from_name = package_key(&fp.name);
     if !from_name.key.is_empty() {
+        let (base, width) = split_listing_width_suffix(&from_name.key);
+        if width.is_none() {
+            if let Some(family) = base.split_once('-').map(|(f, _)| f) {
+                if WIDTH_FAMILIES.contains(&family) {
+                    if let Some(pin_count) = pin_count_from_listing_base(base) {
+                        if let Some(metrics) = two_row_pad_metrics(fp) {
+                            if metrics.pin_count == pin_count {
+                                if let Some(w) = crate::package_key::infer_soic_sop_body_width_mm(
+                                    metrics.row_distance_mm,
+                                ) {
+                                    let mut key = from_name.key.clone();
+                                    key.push_str(&format_listing_width_suffix(w));
+                                    return PackageKey {
+                                        key,
+                                        text: from_name.text,
+                                    };
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         return from_name;
+    }
+    listing_key_from_measured(fp)
+}
+
+/// Pin count from a listing key base such as `soic-8` or `qfn-32-ep`.
+fn pin_count_from_listing_base(base: &str) -> Option<u32> {
+    base.split('-').find_map(|part| {
+        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+            None
+        } else {
+            part.parse().ok()
+        }
+    })
+}
+
+/// Two row signal pad layout: pin count, row centre distance and pitch.
+struct TwoRowPadMetrics {
+    pin_count: u32,
+    row_distance_mm: f64,
+    pitch_mm: f64,
+}
+
+/// Read two row gull wing pads for listing width and pitch.
+///
+/// # Rules
+/// Ignores exposed and unplated pads. Requires an even signal pad count of at
+/// least four, one pad aspect ratio on every pad, exactly two row coordinates,
+/// and half the pads on each row.
+/// # Dependencies
+/// `crates/library/src/lib.rs` (`FootprintPad`, `FootprintDefinition`).
+/// # Do not
+/// Use `PackageKey::from_footprint` body fields for width families.
+fn two_row_pad_metrics(fp: &crate::FootprintDefinition) -> Option<TwoRowPadMetrics> {
+    let signal: Vec<&crate::FootprintPad> = fp
+        .pads
+        .iter()
+        .filter(|p| p.number != "EP" && p.pad_type != "unplated")
+        .collect();
+    let count = signal.len();
+    if count < 4 || !count.is_multiple_of(2) {
+        return None;
+    }
+    let mut longer_x = 0usize;
+    let mut longer_y = 0usize;
+    for pad in &signal {
+        let dx = pad.size.x;
+        let dy = pad.size.y;
+        if !dx.is_finite() || !dy.is_finite() || dx <= 0.0 || dy <= 0.0 {
+            return None;
+        }
+        if (dx - dy).abs() < ROW_COORD_TOLERANCE_MM {
+            return None;
+        }
+        if dx > dy {
+            longer_x += 1;
+        } else {
+            longer_y += 1;
+        }
+    }
+    if longer_x > 0 && longer_y > 0 {
+        return None;
+    }
+    let rows_along_x = longer_y > 0;
+    let row_coord = |pad: &crate::FootprintPad| {
+        if rows_along_x {
+            pad.position.x
+        } else {
+            pad.position.y
+        }
+    };
+    let along_coord = |pad: &crate::FootprintPad| {
+        if rows_along_x {
+            pad.position.y
+        } else {
+            pad.position.x
+        }
+    };
+    let coords: Vec<f64> = signal.iter().map(|p| row_coord(p)).collect();
+    let (row_a, row_b) = two_row_coords(&coords)?;
+    let half = count / 2;
+    let mut on_a = 0usize;
+    let mut on_b = 0usize;
+    for pad in &signal {
+        let c = row_coord(pad);
+        if (c - row_a).abs() <= ROW_COORD_TOLERANCE_MM {
+            on_a += 1;
+        } else if (c - row_b).abs() <= ROW_COORD_TOLERANCE_MM {
+            on_b += 1;
+        } else {
+            return None;
+        }
+    }
+    if on_a != half || on_b != half {
+        return None;
+    }
+    let row_distance_mm = (row_b - row_a).abs();
+    if !row_distance_mm.is_finite() || row_distance_mm <= 0.0 {
+        return None;
+    }
+    let pitch_mm = smallest_row_pitch(&signal, row_a, row_b, row_coord, along_coord)?;
+    Some(TwoRowPadMetrics {
+        pin_count: count as u32,
+        row_distance_mm,
+        pitch_mm,
+    })
+}
+
+fn two_row_coords(coords: &[f64]) -> Option<(f64, f64)> {
+    let mut sorted: Vec<f64> = coords.to_vec();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let mut clusters = vec![sorted[0]];
+    for &c in &sorted[1..] {
+        let last = *clusters.last()?;
+        if (c - last).abs() > ROW_COORD_TOLERANCE_MM {
+            clusters.push(c);
+        }
+    }
+    if clusters.len() != 2 {
+        return None;
+    }
+    Some((clusters[0], clusters[1]))
+}
+
+fn smallest_row_pitch(
+    signal: &[&crate::FootprintPad],
+    row_a: f64,
+    row_b: f64,
+    row_coord: impl Fn(&crate::FootprintPad) -> f64,
+    along_coord: impl Fn(&crate::FootprintPad) -> f64,
+) -> Option<f64> {
+    let mut pitches = Vec::new();
+    for &row in &[row_a, row_b] {
+        let mut along: Vec<f64> = signal
+            .iter()
+            .copied()
+            .filter(|pad| (row_coord(pad) - row).abs() <= ROW_COORD_TOLERANCE_MM)
+            .map(|pad| along_coord(pad))
+            .collect();
+        along.sort_by(|a, b| a.total_cmp(b));
+        for window in along.windows(2) {
+            let gap = (window[1] - window[0]).abs();
+            if gap > ROW_COORD_TOLERANCE_MM {
+                pitches.push(gap);
+            }
+        }
+    }
+    pitches.sort_by(|a, b| a.total_cmp(b));
+    pitches
+        .first()
+        .copied()
+        .filter(|p| p.is_finite() && *p > 0.0 && *p < 50.0)
+}
+
+fn listing_family_from_two_row_pitch(pitch_mm: f64) -> Option<&'static str> {
+    if (pitch_mm - SOIC_LISTING_PITCH_MM).abs() < SOIC_LISTING_PITCH_TOLERANCE_MM {
+        Some("soic")
+    } else if (pitch_mm - SSOP_LISTING_PITCH_MM).abs() < SSOP_LISTING_PITCH_TOLERANCE_MM {
+        Some("ssop")
+    } else {
+        None
+    }
+}
+
+fn listing_key_from_two_row_pads(fp: &crate::FootprintDefinition) -> Option<PackageKey> {
+    let metrics = two_row_pad_metrics(fp)?;
+    let family = listing_family_from_two_row_pitch(metrics.pitch_mm)?;
+    let mut key = format!("{family}-{}", metrics.pin_count);
+    if let Some(w) = crate::package_key::infer_soic_sop_body_width_mm(metrics.row_distance_mm) {
+        key.push_str(&format_listing_width_suffix(w));
+    }
+    Some(PackageKey {
+        key,
+        text: fp.name.clone(),
+    })
+}
+
+fn listing_key_from_measured(fp: &crate::FootprintDefinition) -> PackageKey {
+    if let Some(key) = listing_key_from_two_row_pads(fp) {
+        return key;
     }
     let Ok(measured) = crate::package_key::PackageKey::from_footprint(fp) else {
         return PackageKey {
@@ -687,24 +900,17 @@ pub fn package_key_for_footprint(fp: &crate::FootprintDefinition) -> PackageKey 
             text: fp.name.clone(),
         };
     };
-    listing_key_from_measured(&measured, &fp.name)
-}
-
-fn listing_key_from_measured(pk: &crate::package_key::PackageKey, text: &str) -> PackageKey {
-    let family = measured_listing_family(pk);
-    let mut key = format!("{family}-{}", pk.pin_count);
-    let listing_width_mm = if WIDTH_FAMILIES.contains(&family) {
-        crate::package_key::infer_soic_sop_body_width_mm(pk.body_length_mm)
-            .unwrap_or(pk.body_width_mm)
-    } else {
-        pk.body_width_mm
-    };
-    if listing_width_mm.is_finite() && listing_width_mm > 0.0 {
-        key.push_str(&format_listing_width_suffix(listing_width_mm));
+    let family = measured_listing_family(&measured);
+    let mut key = format!("{family}-{}", measured.pin_count);
+    if !WIDTH_FAMILIES.contains(&family)
+        && measured.body_width_mm.is_finite()
+        && measured.body_width_mm > 0.0
+    {
+        key.push_str(&format_listing_width_suffix(measured.body_width_mm));
     }
     PackageKey {
         key,
-        text: text.to_string(),
+        text: fp.name.clone(),
     }
 }
 

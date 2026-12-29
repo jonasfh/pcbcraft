@@ -2,8 +2,43 @@ use pcbcraft_library::listing::{
     ListingPackageKeyCompare, compare_listing_package_keys, package_key, package_key_for_footprint,
 };
 use pcbcraft_library::{
-    LandPatternDensity, LandPatternParams, PackageKey, ParamBody, generate_footprint,
+    FootprintDefinition, LandPatternDensity, LandPatternParams, PackageKey, ParamBody,
+    generate_footprint,
 };
+
+fn generated_soic(
+    name: &str,
+    pin_count: u32,
+    body_width: f64,
+    body_length: f64,
+) -> Result<FootprintDefinition, String> {
+    let p = LandPatternParams {
+        name: name.into(),
+        description: String::new(),
+        keywords: String::new(),
+        pitch: 1.27,
+        pin_count,
+        body_length,
+        body_width,
+        row_spacing: 0.0,
+        lead_width: 0.0,
+        pad_length: 0.0,
+        lead_diameter: 0.0,
+        grid_rows: 0,
+        grid_cols: 0,
+        thermal_size: 0.0,
+    };
+    generate_footprint("soic", LandPatternDensity::Nominal, &p)
+}
+
+fn distributor_soic_listing(pins: u32, width: f64) -> String {
+    match width {
+        3.9 => format!("{pins}-SOIC (0.154\", 3.90mm Width)"),
+        5.3 => format!("{pins}-SOIC (0.209\", 5.30mm Width)"),
+        7.5 => format!("{pins}-SOIC (0.295\", 7.50mm Width)"),
+        _ => String::new(),
+    }
+}
 
 #[test]
 fn soic8_package_key_from_generated_footprint() -> Result<(), String> {
@@ -113,6 +148,67 @@ fn each_footprint_width_matches_only_its_listing() -> Result<(), String> {
         compare_listing_package_keys(&narrow_listing.key, &measured.key),
         ListingPackageKeyCompare::Same
     );
+    Ok(())
+}
+
+#[test]
+fn soic_footprint_keys_cover_pins_and_body_widths() -> Result<(), String> {
+    let pins = [8u32, 14, 16, 20];
+    let widths = [3.9, 5.3, 7.5];
+    let lengths = [(8, 4.9), (14, 8.9), (16, 10.3), (20, 12.7)];
+    for &pin_count in &pins {
+        let body_length = lengths
+            .iter()
+            .find(|(p, _)| *p == pin_count)
+            .map(|(_, l)| *l)
+            .ok_or("length table")?;
+        for &width in &widths {
+            let fp = generated_soic("U_TEST", pin_count, width, body_length)?;
+            let key = package_key_for_footprint(&fp);
+            let rounded = (width * 10.0).round() / 10.0;
+            let want = format!("soic-{pin_count}-w{rounded:.1}");
+            assert_eq!(key.key, want, "pins {pin_count} width {width}");
+            for &other in &widths {
+                let listing = package_key(&distributor_soic_listing(pin_count, other));
+                let compare = compare_listing_package_keys(&key.key, &listing.key);
+                if (other - width).abs() < 0.01 {
+                    assert_eq!(compare, ListingPackageKeyCompare::Same);
+                } else {
+                    assert_eq!(compare, ListingPackageKeyCompare::Different);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn soic_name_without_width_uses_pad_row_spacing() -> Result<(), String> {
+    let fp = generated_soic("SOIC-8", 8, 5.3, 4.9)?;
+    assert_eq!(package_key_for_footprint(&fp).key, "soic-8-w5.3");
+    Ok(())
+}
+
+#[test]
+fn ssop_footprint_keys_from_pad_pitch_and_width() -> Result<(), String> {
+    let p = LandPatternParams {
+        name: "U_TEST".into(),
+        description: String::new(),
+        keywords: String::new(),
+        pitch: 0.635,
+        pin_count: 24,
+        body_length: 11.5,
+        body_width: 3.9,
+        row_spacing: 0.0,
+        lead_width: 0.0,
+        pad_length: 0.0,
+        lead_diameter: 0.0,
+        grid_rows: 0,
+        grid_cols: 0,
+        thermal_size: 0.0,
+    };
+    let fp = generate_footprint("ssop", LandPatternDensity::Nominal, &p)?;
+    assert_eq!(package_key_for_footprint(&fp).key, "ssop-24-w3.9");
     Ok(())
 }
 

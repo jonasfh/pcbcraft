@@ -1,6 +1,6 @@
 {
   "name": "Narrow and wide package samples",
-  "note": "Made-up rows with distributor style package text from issue research.",
+  "note": "Package strings in narrow-wide-attributes.json were captured from public distributor product pages on 2025-12-29 (LM358DR, SN74HC595DWR, SN74LV245ADBR). Listing rows stay synthetic; only attribute text is live.",
   "parts": [
     {
       "source": "Sample parts",
