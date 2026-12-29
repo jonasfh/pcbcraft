@@ -4984,24 +4984,8 @@ impl App {
             )
             .clicked()
             {
-                self.sheet_instances_ui.repeat_open = true;
-                if self.sheet_instances_ui.repeat_anchor.is_empty() {
-                    self.sheet_instances_ui.repeat_anchor = "R1".into();
-                }
-                let src = self
-                    .project
-                    .sheet_instances
-                    .first()
-                    .map(|i| i.id)
-                    .unwrap_or(0);
-                self.sheet_instances_ui.repeat_source = src;
-                self.sheet_instances_ui.repeat_targets = self
-                    .project
-                    .sheet_instances
-                    .iter()
-                    .filter(|i| i.id != src)
-                    .map(|i| i.id)
-                    .collect();
+                self.sheet_instances_ui
+                    .begin_repeat_layout(&self.project.sheet_instances);
                 ui.close();
             }
             ui.separator();

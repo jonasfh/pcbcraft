@@ -42,6 +42,40 @@ pub(crate) struct State {
     block_import_offset: u64,
 }
 
+impl State {
+    /// Opens the repeat-layout dialog with defaults from the current page copies.
+    pub(crate) fn begin_repeat_layout(&mut self, instances: &[pcbcraft_doc::SheetInstance]) {
+        self.repeat_open = true;
+        if self.repeat_anchor.is_empty() {
+            self.repeat_anchor = "R1".into();
+        }
+        let src = instances.first().map(|i| i.id).unwrap_or(0);
+        self.repeat_source = src;
+        self.repeat_targets = instances
+            .iter()
+            .filter(|i| i.id != src)
+            .map(|i| i.id)
+            .collect();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_place_copy_for_test(&mut self, name: &str, offset: u64) {
+        self.instance_name = name.to_owned();
+        self.reference_offset = offset;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_block_path_for_test(&mut self, path: String) {
+        self.block_path = path;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_block_insert_for_test(&mut self, path: String, import_name: &str) {
+        self.block_path = path;
+        self.block_import_name = import_name.into();
+    }
+}
+
 fn template_sheets(project: &Project) -> Vec<(Id, String)> {
     project
         .sheets

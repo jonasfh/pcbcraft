@@ -42,4 +42,11 @@ Added parts show in green and changed parts in amber. Removed items appear only 
 - It stays grey until you add outputs on the {{ui:docks.workbench_tabs.manufacture}} tab.
 - {{ui:menu.file.project_settings}} opens the settings that travel with this design.
 
+## Design blocks
+
+- {{ui:menu.file.design_block_save}} writes one template schematic page and the library it needs to a portable archive file.
+- {{ui:menu.file.design_block_insert}} reads a design block archive as a new template page and places the first copy on the open schematic page.
+
+<!-- guide-coverage: {{ui:menu.file.design_block_save.tip}} {{ui:menu.file.design_block_insert.tip}} -->
+
 ![](shot:start-tabs)

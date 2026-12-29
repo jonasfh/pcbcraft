@@ -64,8 +64,7 @@ fn channel_template(app: &mut App) -> Result<pcbcraft_doc::Id, String> {
 }
 
 fn place_copy(ctx: &egui::Context, app: &mut App, name: &str, offset: u64) -> Result<(), String> {
-    app.sheet_instances_ui.instance_name = name.to_owned();
-    app.sheet_instances_ui.reference_offset = offset;
+    app.sheet_instances_ui.set_place_copy_for_test(name, offset);
     frame(ctx, app, vec![], egui::Modifiers::NONE);
     authoring::tests::tap(ctx, app, &t!("schematic.instances.place"))?;
     frame(ctx, app, vec![], egui::Modifiers::NONE);
@@ -241,7 +240,8 @@ fn a_newcomer_saves_a_block_and_inserts_it_on_another_design() -> Result<(), Str
     channel_template(&mut app)?;
     authoring::tests::tap(&ctx, &mut app, "File")?;
     authoring::tests::tap(&ctx, &mut app, &t!("menu.file.design_block_save"))?;
-    app.sheet_instances_ui.block_path = block_str.clone();
+    app.sheet_instances_ui
+        .set_block_path_for_test(block_str.clone());
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, &t!("menu.file.design_block_save"))?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -262,8 +262,8 @@ fn a_newcomer_saves_a_block_and_inserts_it_on_another_design() -> Result<(), Str
     );
     authoring::tests::tap(&ctx, &mut app, "File")?;
     authoring::tests::tap(&ctx, &mut app, &t!("menu.file.design_block_insert"))?;
-    app.sheet_instances_ui.block_path = block_str;
-    app.sheet_instances_ui.block_import_name = "imported".into();
+    app.sheet_instances_ui
+        .set_block_insert_for_test(block_str, "imported");
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, &t!("menu.file.design_block_insert"))?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
