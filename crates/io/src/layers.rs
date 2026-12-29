@@ -45,6 +45,9 @@ pub enum ShapePolarity {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
     Polygon(Vec<Point>, ShapePolarity),
+    /// Outer ring first, then holes; raster export fills with even-odd so a hole
+    /// does not clear copper from another pour drawn earlier on the layer.
+    EvenOddRegion(Vec<Vec<Point>>),
     Disk(Point, f64, ShapePolarity),
     Stroke(Vec<Point>, f64, bool, ShapePolarity),
 }
@@ -163,17 +166,21 @@ fn footprint_pad_outline(f: &Footprint, pad: &pcbcraft_doc::Pad) -> Vec<Point> {
 
 fn push_pour_pieces(shapes: &mut Vec<Shape>, pieces: &[pcbcraft_geom::poly::Piece], p: &Project) {
     for piece in pieces {
-        for (ring_index, ring) in piece.iter().enumerate() {
-            let mapped: Vec<Point> = ring
-                .iter()
-                .map(|q| fabrication_point(p, Point::new(q.x, q.y)))
-                .collect();
-            let pol = if ring_index == 0 {
-                ShapePolarity::Positive
-            } else {
-                ShapePolarity::Negative
-            };
-            shapes.push(Shape::Polygon(mapped, pol));
+        let rings: Vec<Vec<Point>> = piece
+            .iter()
+            .map(|ring| {
+                ring.iter()
+                    .map(|q| fabrication_point(p, Point::new(q.x, q.y)))
+                    .collect()
+            })
+            .collect();
+        if rings.len() == 1 {
+            shapes.push(Shape::Polygon(
+                rings.into_iter().next().unwrap_or_default(),
+                ShapePolarity::Positive,
+            ));
+        } else {
+            shapes.push(Shape::EvenOddRegion(rings));
         }
     }
 }

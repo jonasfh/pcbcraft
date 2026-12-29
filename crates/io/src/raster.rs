@@ -263,6 +263,17 @@ fn draw_shape(img: &mut GrayImage, shape: &Shape, opts: &RasterOptions, p: &Proj
                 .collect();
             fill_polygon_grey(img, &pts, ink(*pol));
         }
+        Shape::EvenOddRegion(rings) => {
+            let rings_px: Vec<Vec<Point>> = rings
+                .iter()
+                .map(|ring| {
+                    ring.iter()
+                        .map(|fab| fab_to_px(*fab, opts, img.width(), opts.mirror))
+                        .collect()
+                })
+                .collect();
+            fill_even_odd_grey(img, &rings_px, ink(ShapePolarity::Positive));
+        }
         Shape::Disk(center, r, pol) => {
             let c = fab_to_px(*center, opts, img.width(), opts.mirror);
             let r_px = r * f64::from(opts.dpi) / 25.4;
@@ -409,6 +420,56 @@ fn line_grey(image: &mut GrayImage, a: Point, b: Point, r: f64, color: u8) {
         for y in top..=bottom {
             let pt = Point::new(x as f64 + 0.5, y as f64 + 0.5);
             if pcbcraft_geom::point_segment(pt, a, b) <= radius {
+                image.put_pixel(x, y, Luma([color]));
+            }
+        }
+    }
+}
+
+fn fill_even_odd_grey(image: &mut GrayImage, rings: &[Vec<Point>], color: u8) {
+    if rings.iter().all(|ring| ring.len() < 3) {
+        return;
+    }
+    let w = image.width();
+    let h = image.height();
+    let top = rings
+        .iter()
+        .flat_map(|ring| ring.iter())
+        .map(|p| p.y)
+        .fold(f64::INFINITY, f64::min)
+        .max(0.0) as u32;
+    let bottom = rings
+        .iter()
+        .flat_map(|ring| ring.iter())
+        .map(|p| p.y)
+        .fold(f64::NEG_INFINITY, f64::max)
+        .min(f64::from(h.saturating_sub(1))) as u32;
+    for y in top..=bottom {
+        let row = f64::from(y) + 0.5;
+        let mut crossings: Vec<f64> = vec![];
+        for points in rings {
+            if points.len() < 3 {
+                continue;
+            }
+            for (index, a) in points.iter().enumerate() {
+                let b = points[(index + 1) % points.len()];
+                let a = *a;
+                if (a.y > row) != (b.y > row) {
+                    let dx = b.x - a.x;
+                    if dx.abs() > 1e-12 || a.y != b.y {
+                        crossings.push(a.x + (row - a.y) * dx / (b.y - a.y));
+                    }
+                }
+            }
+        }
+        crossings.sort_by(f64::total_cmp);
+        for pair in crossings.chunks(2) {
+            if pair.len() < 2 {
+                continue;
+            }
+            let left = pair[0].max(0.0) as u32;
+            let right = pair[1].min(f64::from(w.saturating_sub(1))) as u32;
+            for x in left..=right {
                 image.put_pixel(x, y, Luma([color]));
             }
         }
@@ -618,6 +679,36 @@ pub fn raster_svg(p: &Project, opts: &RasterOptions) -> Result<String, String> {
                     };
                     out.push_str(&format!(
                         "<path d=\"{d} Z\" fill=\"{fill}\" stroke=\"none\"/>\n"
+                    ));
+                }
+            }
+            Shape::EvenOddRegion(rings) => {
+                let mut d = String::new();
+                for points in rings {
+                    if points.len() < 2 {
+                        continue;
+                    }
+                    let sub: String = points
+                        .iter()
+                        .enumerate()
+                        .map(|(i, pt)| {
+                            if i == 0 {
+                                format!("M {} {}", tx(*pt), pt.y + opts.margin_mm)
+                            } else {
+                                format!("L {} {}", tx(*pt), pt.y + opts.margin_mm)
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    if d.is_empty() {
+                        d = format!("{sub} Z");
+                    } else {
+                        d.push_str(&format!(" {sub} Z"));
+                    }
+                }
+                if !d.is_empty() {
+                    out.push_str(&format!(
+                        "<path d=\"{d}\" fill=\"black\" fill-rule=\"evenodd\" stroke=\"none\"/>\n"
                     ));
                 }
             }
