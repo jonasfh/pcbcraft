@@ -212,7 +212,8 @@ pub fn compact_renumber(exchange: Exchange, start: u32) -> Exchange {
 }
 
 /// Shift every entity id and in-body `#id` reference by `offset`.
-pub fn renumber(exchange: Exchange, offset: u32) -> Exchange {
+#[cfg(test)]
+fn renumber(exchange: Exchange, offset: u32) -> Exchange {
     if offset == 0 {
         return exchange;
     }
@@ -430,7 +431,7 @@ fn body_starts_with_type(body: &str, type_name: &str) -> bool {
     index < bytes.len() && bytes[index] == b'('
 }
 
-fn representation_entity<'a>(exchange: &'a Exchange) -> Option<(u32, &'a str)> {
+fn representation_entity(exchange: &Exchange) -> Option<(u32, &str)> {
     exchange.entities.iter().find_map(|(id, body)| {
         REPRESENTATION_TYPE_NAMES
             .iter()
