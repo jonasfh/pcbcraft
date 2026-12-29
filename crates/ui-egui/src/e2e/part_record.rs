@@ -1,7 +1,7 @@
 //! Stories for project-library part records: verification badge and Verify now.
 use super::super::*;
 use super::support::{frame, paints_text, scrolled_to};
-use super::workbench::{centre_of, fresh_with_datasheet_fixture, settled};
+use super::workbench::{centre_of, settled};
 use pcbcraft_library::{
     LandPatternDensity, LandPatternParams, Model3dRef, ParamBody, PinKind, PinSpec, Requirement,
     generate_footprint, part_from_library_bundle,

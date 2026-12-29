@@ -2255,16 +2255,16 @@ impl App {
         let hovered = ui.rect_contains_pointer(rect);
         let accent = self.accent();
         let thumb = self.paint_card_frame(ui, rect, facts.armed, hovered);
-        if let Card::Record(id) = card {
-            if let Some(part) = self.project_part_record(*id) {
-                Self::paint_part_record_badge(ui, rect, part);
-                if part.model3d.is_some() {
-                    let spot = egui::Rect::from_center_size(
-                        thumb.left_bottom() + egui::vec2(12.0, -10.0),
-                        egui::vec2(14.0, 14.0),
-                    );
-                    icons::icon_at(ui, spot, "view-3d", self.muted());
-                }
+        if let Card::Record(id) = card
+            && let Some(part) = self.project_part_record(*id)
+        {
+            Self::paint_part_record_badge(ui, rect, part);
+            if part.model3d.is_some() {
+                let spot = egui::Rect::from_center_size(
+                    thumb.left_bottom() + egui::vec2(12.0, -10.0),
+                    egui::vec2(14.0, 14.0),
+                );
+                icons::icon_at(ui, spot, "view-3d", self.muted());
             }
         }
         let painter = ui.painter_at(rect);

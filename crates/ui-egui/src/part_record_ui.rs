@@ -7,7 +7,7 @@
 //!
 //! # Dependencies
 //! - crates/library/src/part_types.rs (`Part`, `Verification`)
-//! - crates/engine/src/part.rs (`part.verify`)
+//! - crates/engine/src/part.rs
 //! - crates/ui-egui/src/properties.rs (`part_properties` calls `part_record_aside`)
 //!
 //! # Do not
@@ -112,7 +112,7 @@ impl App {
                 );
                 if !part.requirements.is_empty() {
                     ui.add_space(4.0);
-                    ui.label(fonts::caption(&t!("part.record.requirements")).color(tkn.muted))
+                    ui.label(fonts::caption(t!("part.record.requirements")).color(tkn.muted))
                         .on_hover_text(t!("part.record.requirements.tip"));
                     for req in &part.requirements {
                         let line = if req.detail.is_empty() {
@@ -142,7 +142,7 @@ impl App {
                     .data(|d| d.get_temp(verify_messages_id(part_id)).unwrap_or_default());
                 if !messages.is_empty() {
                     ui.add_space(4.0);
-                    ui.label(fonts::caption(&t!("part.record.failures")).color(tkn.muted))
+                    ui.label(fonts::caption(t!("part.record.failures")).color(tkn.muted))
                         .on_hover_text(t!("part.record.failures.tip"));
                     for msg in &messages {
                         ui.label(fonts::text(Role::Body, msg).color(tkn.text))

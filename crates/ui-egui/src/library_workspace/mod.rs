@@ -412,10 +412,10 @@ impl App {
                     f.manufacturer = part.manufacturer.clone();
                     f.mpn = part.mpn.clone();
                     f.description = part.manufacturer.clone();
-                    if let Some(ds) = &part.datasheet {
-                        if !ds.url.is_empty() {
-                            f.datasheet = Some(ds.url.clone());
-                        }
+                    if let Some(ds) = &part.datasheet
+                        && !ds.url.is_empty()
+                    {
+                        f.datasheet = Some(ds.url.clone());
                     }
                     f.package = Some(part.footprint.clone());
                 }
