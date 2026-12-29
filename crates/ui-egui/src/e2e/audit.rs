@@ -395,7 +395,7 @@ fn walk(path: &Path) {
     for (name, arg, tab) in pages {
         let mut app = sample_app(arg);
         if let Some(tab) = tab {
-            app.tab = tab;
+            app.change_tab(tab);
         }
         if let Some(entry) = analyze_entry(name) {
             app.analyze.entry = entry;
@@ -500,7 +500,7 @@ fn no_button_label_is_longer_than_three_words() -> Result<(), String> {
     for (name, arg, tab) in walk_page_specs() {
         let mut app = sample_app(arg);
         if let Some(tab) = tab {
-            app.tab = tab;
+            app.change_tab(tab);
         }
         if let Some(entry) = analyze_entry(name) {
             app.analyze.entry = entry;
@@ -607,7 +607,7 @@ fn footer_zoom_readout_has_a_stable_name_on_board_tabs() -> Result<(), String> {
     const ZOOM_ID: &str = "button:Zoom level";
     for (tab, page) in [(Tab::Pcb, "pcb"), (Tab::Schematic, "schematic")] {
         let mut app = sample_app(None);
-        app.tab = tab;
+        app.change_tab(tab);
         let named = listed_walk_controls(&ctx, &mut app, page)
             .into_iter()
             .any(|c| c.enabled && c.id.as_deref() == Some(ZOOM_ID));
