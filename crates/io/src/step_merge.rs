@@ -55,7 +55,10 @@ pub fn parse_exchange(text: &str) -> Result<Exchange, String> {
         let Some(rest) = entity_record_text(&record) else {
             continue;
         };
-        let (id_text, body) = rest
+        let Some(id_and_body) = rest.strip_prefix('#') else {
+            continue;
+        };
+        let (id_text, body) = id_and_body
             .split_once('=')
             .ok_or("the model file has a damaged entity record")?;
         let id: u32 = id_text
