@@ -22,10 +22,12 @@ of the Schematic and Layout tabs for finding and placing parts. Issues #695, #69
 | Page | Shows |
 | --- | --- |
 | Overview | Symbol, footprint and 3D previews, key parameters, lifecycle and compliance, description. A value no source gave reads "Not listed". |
-| Datasheet | The datasheet link (opens in your browser), the details known for the part, and the ratings and dimensions read from the datasheet when the project holds an extraction for it. Pressing one opens the datasheet window on its page and flashes the spot it came from; the window opens only a PDF saved on this computer. A value with no recorded place has its button off and says so in its tooltip. |
+| Datasheet | The datasheet link (opens in your browser on native builds), the details known for the part, and the ratings and dimensions read from the datasheet when the project holds an extraction for it. Pressing one opens the datasheet window on its page and flashes the spot it came from. On native builds the window opens only a local PDF file; in the browser build see the paragraph below for drops, link-out and cached copies. A value with no recorded place has its button off and says so in its tooltip. |
 | Vendors | Supplier, SKU, stock and price breaks from cached answers, each with the date it was taken, and the Sources card. |
 | 3D model | The part on a small board in the board renderer, the model file, offset, rotation and scale, and the pads drawn over the model's outline. |
 | Edit | The symbol and footprint editor of the Libraries page, a pin map that shows which footprint pad each symbol pin reaches, and a Pad assignments card with a pad picker for every pin and a role picker for every pad. |
+
+In the browser build, dropping a PDF opens the floating reader pane on page one. Dropping on a blocked http(s) link while the library datasheet reader shows link-out attaches the file to that link when page storage has room. Attached copies share page storage with design recovery (about 3 MiB of encoded blob budget, LRU eviction, and browser save may evict or clear them when recovery needs the space); **Clear saved copy** forgets the attachment and shows the link again. Saving a large design may clear saved copies so the design can still be recovered. If recovery still cannot be stored, saved copies are put back. PDFs over 25 MiB are refused before parsing on web open paths.
 
 ## Prices come from cached answers
 
@@ -50,9 +52,11 @@ differences are switches. The rule is `rows` in `crates/ui-egui/src/library_work
 ## 3D model
 
 The model is edited on the footprint in the project's library with `library.footprint.set_model`
-(offset in millimetres, rotation in degrees, scale), one undo step per change. A footprint that is
-not in the project's library shows its model read-only. A part with no model file shows the
-generated body.
+(offset in millimetres, rotation in degrees, scale), one undo step per change. Scale factors must
+be finite and non-zero. A negative scale on one axis mirrors the model; zero scale is rejected. A
+footprint that is not in the project's library shows its model read-only. A part with no model
+file shows the generated body. Saving the design to another folder copies the `companion-cad` tree
+beside the old file when needed so folder-relative companion model paths still resolve.
 
 ## Parts from the open library
 
@@ -77,7 +81,7 @@ Without one the part goes on Main.
 
 ## Your own distributor keys
 
-Below the part search the Library dock has one key card per distributor: Digi-Key, Mouser,
+Library > Sources has one key card per distributor: Digi-Key, Mouser,
 element14, LCSC and JLCPCB. A card
 lists the steps to make a developer key on that site and has the fields it needs: a client id and a
 client secret for Digi-Key, an API key for Mouser, an API key and a regional store id for element14,
@@ -85,7 +89,8 @@ an API key and secret for LCSC, and an app id, access key and secret key for JLC
 vendors review each application before they grant access, and these sources have been checked against
 recorded answers only. JLCPCB looks up its part codes (such as C1525), not keywords. Secret fields are masked. In the desktop app, with no key
 stored, the Digi-Key card starts open and the others wait for a click. In the web app every card starts
-closed, so the part list stays in view; click a card title to open it.
+closed; click a card title to open it. The Library dock has no key fields. With no key stored it has one
+button, Add distributor key, which opens that page.
 
 - Save key keeps the values on this computer through the key store in
   `crates/library/src/credentials.rs`: the system keychain, or a plain file in the settings folder
@@ -94,12 +99,15 @@ closed, so the part list stays in view; click a card title to open it.
 - Test key runs one search with the typed values and shows Connected, or the reason the key was
   rejected. It saves nothing.
 - Remove key deletes the values and returns the card to its first state.
+- A distributor with a stored key has a row in the sources table with an On switch and its state. A
+  distributor that is off is not asked. Saving or removing its key switches it on again.
+- Keys stored by an earlier version are read from the same place, so nothing is entered again.
 - The card is drawn by `crates/ui-egui/src/distributors.rs`. The desktop app gives the window its
   HTTPS client and key store in `apps/pcbcraft/src/distributor_http.rs`.
 
 ## Searching distributors
 
-With a key stored, the part search in the dock also asks that distributor. Its cards are listed first
+With a key stored and its switch on, the part search in the dock also asks that distributor after you pause typing. Its cards are listed first
 and name it as their source, with stock and the first price break. Every part in an answer has its
 own card.
 
@@ -115,7 +123,21 @@ own card.
   (Saved Digi-Key answer from 2026-11-11), or says no saved answer exists for a search never made.
   Prices are cached values and may have changed since their date.
 - The web app keeps answers in memory only, until the page is closed. See the next section.
-- A distributor card lists stock and price. It has no symbol or footprint, so clicking it places nothing.
+- A distributor card lists stock and price and has no drawing of its own. Placing one (click, drag,
+  double-click or the card menu) opens a dialog. It shows what was matched from the category and
+  description: a symbol shape, a package and a pin count, and the value. Each can be changed, and a
+  symbol or footprint from the project, from the installed libraries (by name), from an imported file
+  or from typed package dimensions can be used instead. A part with nothing matched opens the same
+  dialog with nothing chosen.
+- A pin order is never chosen for you. Diodes, LEDs, polarised capacitors and transistors wait for one,
+  and every part other than a resistor, unpolarised capacitor or inductor waits for the tick that the
+  pins were compared with the datasheet.
+- Place runs `library.place_online` once. The part carries the maker, the maker's part number, the
+  distributor's number and link, the datasheet link, stock, the value, and a Price field with the unit
+  price at the smallest quantity.
+- Matching is in `crates/library/src/distributor_place.rs`. Footprints are generated for chip sizes,
+  SOT-23, SOD-123, SOD-323, narrow SOIC up to 16 pins, TSSOP, MSOP, DIP and pin headers whose rows and
+  pitch are stated. Other packages are named and left to you.
 - The sources are built by `configured_sources` in `crates/ui-egui/src/distributors.rs`, which is
   where the other distributors join the list.
 
@@ -126,7 +148,7 @@ request straight to the distributor; no other server sees the key. The key is ke
 browser's storage for this site, where any script of the page can read it, and the key card says so.
 
 element14, LCSC and JLCPCB do not answer a web page, so the web app offers no search and no key
-card for them in the dock. The Sources page of the Library tab says so under each name.
+card for them. The Sources page of the Library tab says so under each name.
 
 The dock asks through one route (`HttpClient` in `crates/library/src/http_client.rs`). The desktop
 client is one route and the page's own fetch (`crates/library/src/web_http.rs`) is another, so a
@@ -136,10 +158,11 @@ The host of the page must send a content security policy that allows these calls
 `apps/pcbcraft-web/content-security-policy.txt`. The deploy step warns when the served page does
 not send every host in it.
 
-## Make a resistor or capacitor from a value
+## Make a resistor, capacitor or inductor from a value
 
-The part list of the Library dock holds the connector series, a Resistor generator entry and a
-Capacitor generator entry beside the other parts (issues #757 and #894). The search box, the kind
+The part list of the Library dock holds the connector series, a Resistor generator entry, a
+Capacitor generator entry and an Inductor generator entry beside the other parts (issues #757, #894
+and #972). The search box, the kind
 switches, the built in source switch and favourites apply to them as to any part. Each shows its
 maker or source as a line of the entry. Choosing a series opens its form under the row: rows,
 positions, lead or stack code and alignment posts, then the part number it makes. Choosing a
@@ -149,7 +172,10 @@ series. A line reads "Makes" followed by the part number and the value. Place on
 on board on the Layout tab, adds the part with its symbol and footprint to the project in one undo
 step. Only values of the chosen series can be picked, and the tolerance follows the series (E6 20,
 E12 10, E24 5, E96 1 percent). Resistors run from 1 ohm to just under 10 Mohm and capacitors from
-1 pF to just under 100 uF. The CLI and MCP do not have a command for this yet.
+1 pF to just under 100 uF. The inductor generator adds a current rating you type, a named pinout with
+a pin to pad line you can read before Place, and stores the rating in a component field. Inductors
+run from 1 nH to 1 mH. Generated inductors are generic and have no manufacturer part number. The
+CLI and MCP do not have a command for this yet.
 
 ## Generate a footprint from a package drawing
 

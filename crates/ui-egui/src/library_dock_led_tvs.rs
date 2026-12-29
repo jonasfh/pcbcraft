@@ -11,7 +11,7 @@
 //!
 //! # Dependencies
 //! - crates/library/src/led_tvs_generator.rs
-//! - crates/engine/src/authoring.rs (`part.place`)
+//! - crates/engine/src/authoring.rs for `part.place`
 //! - crates/ui-egui/src/library_dock.rs (`kind_allows`, `dock_sheet`, `with_sheet`)
 //!
 //! # Do not
@@ -64,7 +64,11 @@ pub(crate) fn led_tvs_cards(query: &str) -> Vec<LedTvsKind> {
     let q = query.trim().to_lowercase();
     let mut out = Vec::new();
     for (kind, words) in LED_TVS_SEARCH {
-        if q.is_empty() || words.iter().any(|w| q.contains(w)) {
+        if q.is_empty()
+            || words
+                .iter()
+                .any(|w| w.contains(q.as_str()) || q.contains(w))
+        {
             out.push(kind);
         }
     }
@@ -99,6 +103,10 @@ impl LedTvsState {
 
     pub(crate) fn is_open(&self, kind: LedTvsKind) -> bool {
         self.open == Some(kind)
+    }
+
+    pub(crate) fn close(&mut self) {
+        self.open = None;
     }
 
     pub(crate) fn start(&mut self, kind: LedTvsKind) {
@@ -146,8 +154,14 @@ impl App {
 
     pub(crate) fn dock_led_tvs_toggle(&mut self, kind: LedTvsKind) {
         if self.dock.led_tvs.is_open(kind) {
-            self.dock.led_tvs.open = None;
+            self.dock.led_tvs.close();
         } else {
+            self.dock.passive.close();
+            self.dock.series.close();
+            self.dock.network.close();
+            self.dock.inductor.close();
+            self.dock.header.close();
+            self.dock.polar_cap.close();
             self.dock.led_tvs.start(kind);
         }
     }

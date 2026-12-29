@@ -11,7 +11,7 @@
 //! # Dependencies
 //! - crates/library/src/resistor_network_generator.rs
 //! - crates/library/src/bridge_generator.rs
-//! - crates/engine/src/authoring.rs (`part.place`)
+//! - crates/engine/src/authoring.rs for `part.place`
 //! - crates/ui-egui/src/library_dock.rs
 //!
 //! # Do not
@@ -226,6 +226,13 @@ pub(crate) struct NetworkDockState {
     pub(crate) bridge: BridgeState,
 }
 
+impl NetworkDockState {
+    pub(crate) fn close(&mut self) {
+        self.resistor.open = false;
+        self.bridge.open = false;
+    }
+}
+
 pub(crate) fn network_cards_wanted(query: &str) -> Vec<NetworkCard> {
     let q = query.trim().to_lowercase();
     // Part of a word is enough, and so is a whole word inside a longer search.
@@ -245,7 +252,6 @@ pub(crate) fn network_cards_wanted(query: &str) -> Vec<NetworkCard> {
 fn preset_name(id: &str) -> String {
     match id {
         "iso-1-2-3-4" => t!("library.dock.network.preset.adjacent"),
-        "iso-1-8-2-7" => t!("library.dock.network.preset.opposite"),
         "bus-com-pin-1" => t!("library.dock.network.preset.common_first"),
         "bus-com-pin-5" => t!("library.dock.network.preset.common_last"),
         "plus-minus-ac-ac" => t!("library.dock.bridge.preset.dc_first"),
@@ -295,6 +301,13 @@ impl App {
         if self.dock.network.resistor.is_open() {
             self.dock.network.resistor.open = false;
         } else {
+            self.dock.inductor.close();
+            self.dock.header.close();
+            self.dock.polar_cap.close();
+            self.dock.led_tvs.close();
+            self.dock.passive.close();
+            self.dock.series.close();
+            self.dock.network.bridge.open = false;
             self.dock.network.resistor.start();
         }
     }
@@ -303,6 +316,13 @@ impl App {
         if self.dock.network.bridge.is_open() {
             self.dock.network.bridge.open = false;
         } else {
+            self.dock.inductor.close();
+            self.dock.header.close();
+            self.dock.polar_cap.close();
+            self.dock.led_tvs.close();
+            self.dock.passive.close();
+            self.dock.series.close();
+            self.dock.network.resistor.open = false;
             self.dock.network.bridge.start();
         }
     }
@@ -602,6 +622,7 @@ impl App {
                 "footprint": part.footprint,
                 "notice": t!("library.dock.network.notice", name = part.catalog_name),
                 "value": value,
+                "parameters": part.parameters,
             }),
             sheet,
         );
@@ -625,6 +646,7 @@ impl App {
                 "footprint": part.footprint,
                 "notice": t!("library.dock.bridge.notice", name = part.catalog_name),
                 "value": value,
+                "parameters": part.parameters,
             }),
             sheet,
         );

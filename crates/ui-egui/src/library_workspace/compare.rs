@@ -136,6 +136,18 @@ impl Compare3dSlots {
     pub(crate) fn span_ratio_for(&self, part_key: &str) -> Option<f64> {
         self.span_ratio.get(part_key).copied()
     }
+
+    /// Model load state for one compared part preview, for end-to-end tests.
+    #[cfg(test)]
+    pub(crate) fn model_status_for(
+        &self,
+        part_key: &str,
+        component_id: pcbcraft_doc::Id,
+    ) -> Option<pcbcraft_io::ModelStatus> {
+        self.views
+            .get(part_key)
+            .and_then(|view| view.model_status(component_id))
+    }
 }
 
 /// One row of the compare table.
@@ -223,7 +235,10 @@ impl App {
         }
         let spans: Vec<f32> = cards
             .iter()
-            .filter_map(|c| self.dock_card_footprint(c).map(|d| footprint_span_mm(&d)))
+            .filter_map(|c| {
+                self.library_effective_footprint(c)
+                    .map(|d| footprint_span_mm(&d))
+            })
             .collect();
         let scale = spans.iter().copied().fold(0.0_f32, f32::max).max(1.0);
         crate::ui_kit::card::card(
@@ -235,7 +250,7 @@ impl App {
                 ui.columns(cards.len(), |cols| {
                     for (col, card) in cols.iter_mut().zip(cards) {
                         let span = self
-                            .dock_card_footprint(card)
+                            .library_effective_footprint(card)
                             .map(|d| footprint_span_mm(&d))
                             .unwrap_or(scale);
                         let side = 140.0 * (span / scale);
@@ -262,7 +277,7 @@ impl App {
                         }
                         col.add_space(theme::SPACE[2]);
                         let model_h = side;
-                        if let Some(def) = self.dock_card_footprint(card) {
+                        if let Some(def) = self.library_effective_footprint(card) {
                             let (project, _centre) = part_project(&def);
                             let model_path =
                                 def.model.as_ref().map(|m| m.path.as_str()).unwrap_or("");

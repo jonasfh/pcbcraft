@@ -356,7 +356,7 @@ impl App {
             empty_state(ui, EMPTY_CHECKS, self.muted());
             ui.label(
                 egui::RichText::new(t!("checks.checks_view.no_problems"))
-                    .size(Self::BODY)
+                    .font(crate::fonts::Role::Body.font())
                     .color(self.accent()),
             );
         }
@@ -531,7 +531,7 @@ impl App {
             chip_ui
                 .label(
                     egui::RichText::new(net)
-                        .size(Self::CAPTION)
+                        .font(crate::fonts::Role::Caption.font())
                         .background_color(self.colours().icon_fill),
                 )
                 .on_hover_text(t!("sheet.net_chip.tip"));
@@ -657,13 +657,45 @@ impl App {
         }
     }
 
-    /// Asks the check to leave the box around this finding's objects alone.
-    pub(crate) fn mute_area(&mut self, row: &Row) {
-        let spots: Vec<Point> = row
+    /// Board points used to build the mute region for one finding row.
+    pub(crate) fn mute_spots_for_finding(&self, row: &Row) -> Vec<Point> {
+        let mut spots: Vec<Point> = row
             .objects
             .iter()
             .filter_map(|o| self.project.object_position(*o))
             .collect();
+        if let Some([x, y]) = row.markers.gap_mm {
+            spots.push(Point::new(x, y));
+        }
+        if let Some([x, y]) = row.markers.stitch_mm {
+            spots.push(Point::new(x, y));
+        }
+        if let Some([[ax, ay], [bx, by]]) = row.markers.parallel_mm {
+            spots.push(Point::new(ax, ay));
+            spots.push(Point::new(bx, by));
+        }
+        if spots.is_empty() {
+            for object in &row.objects {
+                if self.project.nets.iter().any(|n| n.id == *object) {
+                    spots.extend(self.project.board.tracks.iter().filter_map(|t| {
+                        if t.net == *object {
+                            Some(Point::new(
+                                (t.start.x + t.end.x) / 2.0,
+                                (t.start.y + t.end.y) / 2.0,
+                            ))
+                        } else {
+                            None
+                        }
+                    }));
+                }
+            }
+        }
+        spots
+    }
+
+    /// Asks the check to leave the box around this finding's objects alone.
+    pub(crate) fn mute_area(&mut self, row: &Row) {
+        let spots = self.mute_spots_for_finding(row);
         if spots.is_empty() {
             return;
         }

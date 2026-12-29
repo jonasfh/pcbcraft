@@ -1,7 +1,9 @@
 //! Stories for the left aside, the workspace layouts, the library dock, the datasheet action and the
 //! breathing room around every dock and tab body.
 use super::super::*;
-use super::support::{frame, paints_text, paints_text_tall, scrolled_to, waits_for_text};
+use super::support::{
+    frame, paints_text, paints_text_tall, scrolled_to, type_into, waits_for_text,
+};
 
 const SCREEN: Vec2 = Vec2::new(1440.0, 940.0);
 
@@ -432,7 +434,7 @@ fn tabbing_through_the_docks_never_leaves_focus_under_a_floating_window() -> Res
         (Tab::Schematic, false),
         (Tab::Pcb, false),
         (Tab::Pcb, true),
-        (Tab::Rules, false),
+        (Tab::Analyze, false),
         (Tab::Settings, false),
     ] {
         let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -440,6 +442,7 @@ fn tabbing_through_the_docks_never_leaves_focus_under_a_floating_window() -> Res
         app.refresh();
         app.tool_call("sample_design", json!({}));
         app.select(Some(app.project.components[0].id));
+        app.analyze.entry = analyze::Entry::RuleSets;
         app.change_tab(tab);
         app.command_open = palette;
         let ctx = egui::Context::default();
@@ -550,7 +553,17 @@ fn a_newcomer_sets_up_a_four_layer_board_with_the_wizard() -> Result<(), String>
         paints_text(&ctx, &mut app, "Design setup")?,
         "a new design opens the setup wizard"
     );
-    for _ in 0..5 {
+    type_into(&ctx, &mut app, "spinbutton:Width", "80")?;
+    type_into(&ctx, &mut app, "spinbutton:Height", "50")?;
+    authoring::tests::tap(&ctx, &mut app, "Next")?;
+    settled(&ctx, &mut app);
+    for _ in 0..2 {
+        authoring::tests::tap(&ctx, &mut app, "Next")?;
+        settled(&ctx, &mut app);
+    }
+    type_into(&ctx, &mut app, "spinbutton:Clearance", "0.33")?;
+    type_into(&ctx, &mut app, "spinbutton:Track width", "0.42")?;
+    for _ in 0..2 {
         authoring::tests::tap(&ctx, &mut app, "Next")?;
         settled(&ctx, &mut app);
     }
@@ -563,6 +576,18 @@ fn a_newcomer_sets_up_a_four_layer_board_with_the_wizard() -> Result<(), String>
         app.message
     );
     assert!(
+        (app.project.board.width - 80.0).abs() < 1e-6
+            && (app.project.board.height - 50.0).abs() < 1e-6,
+        "the board size matches what was typed: {}",
+        app.message
+    );
+    assert!(
+        (app.project.board.clearance - 0.33).abs() < 1e-6
+            && (app.project.board.track_width - 0.42).abs() < 1e-6,
+        "clearance and default track width match what was typed: {}",
+        app.message
+    );
+    assert!(
         app.project.net_classes.iter().any(|c| c.name == "Power")
             && app.project.net_classes.iter().any(|c| c.name == "Signal"),
         "Power and Signal classes exist"
@@ -571,7 +596,7 @@ fn a_newcomer_sets_up_a_four_layer_board_with_the_wizard() -> Result<(), String>
     settled(&ctx, &mut app);
     assert!(
         paints_text(&ctx, &mut app, "Min track 0.127 mm")?,
-        "the preset minimums show on the Rules tab"
+        "the preset minimums show in Rule sets Properties"
     );
     let layers_before = app.project.board.layer_records.len();
     let classes_before = app.project.net_classes.len();
@@ -586,6 +611,58 @@ fn a_newcomer_sets_up_a_four_layer_board_with_the_wizard() -> Result<(), String>
     assert!(
         app.project.board.rules.is_none(),
         "fabrication rules are cleared by undo"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_skips_the_design_setup_wizard_without_changing_the_board() -> Result<(), String> {
+    let mut app = fresh();
+    app.home_open = true;
+    app.preferences.setup_wizard_seen = false;
+    let ctx = egui::Context::default();
+    settled(&ctx, &mut app);
+    authoring::tests::tap(&ctx, &mut app, "New design")?;
+    settled(&ctx, &mut app);
+    let board_w = app.project.board.width;
+    let board_h = app.project.board.height;
+    let clearance = app.project.board.clearance;
+    let track_width = app.project.board.track_width;
+    let layers = app.project.board.layer_records.len();
+    let classes = app.project.net_classes.len();
+    authoring::tests::tap(&ctx, &mut app, "Skip")?;
+    settled(&ctx, &mut app);
+    assert!(
+        !app.setup_wizard.open,
+        "skip closes the wizard: {}",
+        app.message
+    );
+    assert!(
+        (app.project.board.width - board_w).abs() < 1e-6
+            && (app.project.board.height - board_h).abs() < 1e-6
+            && (app.project.board.clearance - clearance).abs() < 1e-6
+            && (app.project.board.track_width - track_width).abs() < 1e-6
+            && app.project.board.layer_records.len() == layers
+            && app.project.net_classes.len() == classes,
+        "skip leaves the design unchanged: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_opens_the_design_setup_wizard_from_the_start_page() -> Result<(), String> {
+    let mut app = fresh();
+    app.home_open = true;
+    app.preferences.setup_wizard_seen = true;
+    let ctx = egui::Context::default();
+    settled(&ctx, &mut app);
+    authoring::tests::tap(&ctx, &mut app, "Design setup wizard")?;
+    settled(&ctx, &mut app);
+    assert!(
+        app.setup_wizard.open,
+        "the start page tile opens the wizard: {}",
+        app.message
     );
     Ok(())
 }

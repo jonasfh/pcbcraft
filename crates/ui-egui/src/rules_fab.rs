@@ -1,6 +1,7 @@
-//! Fabrication limits in the Rules tab: the maker preset picker, one field
-//! per limit, the per-class via and pair numbers, and the class-to-class gap
-//! table. Every value is shown with a muted word saying where it came from.
+//! Fabrication limits of the Analyze rule pages: the maker preset picker, one
+//! field per limit, and the class-to-class gap table. Per-class decoupling
+//! distance is edited through `class_decoupling_limit` from the shared net
+//! class card. Every value is shown with a muted word saying where it came from.
 //!
 //! # Rules
 //! - Every change goes through an engine command; this file holds no rule data.
@@ -10,6 +11,7 @@
 //! # Dependencies
 //! - crates/doc/src/fab.rs
 //! - crates/engine/src/lib.rs#rules.preset_apply
+//! - crates/engine/src/lib.rs#rules.decoupling_set
 //! - crates/text/strings/en.json
 
 use super::*;
@@ -20,21 +22,21 @@ use pcbcraft_doc::{FabRules, fab_preset, fab_preset_list};
 enum Kind {
     /// Millimetres, 0.001 to 100.
     Mm,
-    /// Millimetres, 0.001 to 10 (a pair gap).
-    MmSmall,
     /// A plain ratio, 1 to 50.
     Ratio,
     /// Millimetres, 0 to 0.5 (plating allowance).
     Plating,
+    /// Decoupling pad-to-pad limit, 0.1 to 50 mm.
+    DecouplingDistance,
 }
 
 impl Kind {
     fn range(self) -> (f64, f64) {
         match self {
             Kind::Mm => (0.001, 100.0),
-            Kind::MmSmall => (0.001, 10.0),
             Kind::Ratio => (1.0, 50.0),
             Kind::Plating => (0.0, 0.5),
+            Kind::DecouplingDistance => (0.1, 50.0),
         }
     }
     fn unit(self) -> &'static str {
@@ -242,6 +244,48 @@ fn commit_field(
     None
 }
 
+/// A millimetre field for the class decoupling limit. It always shows a
+/// number: the class limit when set, otherwise the project default.
+fn commit_decoupling_limit(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    name: &str,
+    tip: &str,
+    shown_mm: f64,
+    stored_mm: Option<f64>,
+) -> Option<f64> {
+    let key = ui.id().with(salt);
+    let draft: Option<f64> = ui.data(|d| d.get_temp(key));
+    let mut v = draft.unwrap_or(shown_mm);
+    let kind = Kind::DecouplingDistance;
+    let (low, high) = kind.range();
+    let unit = kind.unit();
+    let field_w = ui.available_width().clamp(40.0, 160.0);
+    let response = ui
+        .add_sized(
+            egui::vec2(field_w, ui.spacing().interact_size.y),
+            egui::DragValue::new(&mut v)
+                .speed(0.01)
+                .range(0.0..=high)
+                .custom_formatter(move |n, _| format!("{n:.3}{unit}"))
+                .custom_parser(|s| s.trim().trim_end_matches("mm").trim().parse::<f64>().ok()),
+        )
+        .on_hover_text(tip);
+    name_field(&response, name);
+    if response.changed() {
+        ui.data_mut(|d| d.insert_temp(key, v));
+    }
+    if (response.drag_stopped() || response.lost_focus())
+        && ui.data(|d| d.get_temp::<f64>(key)).is_some()
+    {
+        ui.data_mut(|d| d.remove_temp::<f64>(key));
+        if v >= low && v <= high && stored_mm.is_none_or(|c| (c - v).abs() > 1e-9) {
+            return Some(v);
+        }
+    }
+    None
+}
+
 impl App {
     /// Preset picker, source line and one field per fabrication limit.
     ///
@@ -348,74 +392,61 @@ impl App {
         ui.add_space(8.0);
     }
 
-    /// Via and pair numbers for one class, each with its origin word.
+    /// The decoupling distance limit for one net class.
     ///
     /// # Rules
-    /// - A blank number says "default"; a set one says "class".
-    /// - Writes go through `netclass.set`, which keeps drill under the pad.
+    /// - Shows the project default when the class has no limit of its own.
+    /// - Each edit runs `rules.decoupling_set` once, so one undo takes it back.
     ///
     /// # Do not
-    /// - Edit the class in place; the engine owns validation.
-    pub(crate) fn class_fab_fields(&mut self, ui: &mut egui::Ui, class: &pcbcraft_doc::NetClass) {
-        let rows: [(&str, &str, &str, Option<f64>, Kind); 4] = [
-            (
-                "via_diameter",
-                "rules.fab.via_diameter",
-                "rules.fab.via_diameter.tip",
-                class.via_diameter,
-                Kind::Mm,
-            ),
-            (
-                "via_drill",
-                "rules.fab.via_drill",
-                "rules.fab.via_drill.tip",
-                class.via_drill,
-                Kind::Mm,
-            ),
-            (
-                "pair_width",
-                "rules.fab.pair_width",
-                "rules.fab.pair_width.tip",
-                class.pair_width,
-                Kind::Mm,
-            ),
-            (
-                "pair_gap",
-                "rules.fab.pair_gap",
-                "rules.fab.pair_gap.tip",
-                class.pair_gap,
-                Kind::MmSmall,
-            ),
-        ];
+    /// - Change `suggested_value` here; that stays a project-wide setting.
+    pub(crate) fn class_decoupling_limit(
+        &mut self,
+        ui: &mut egui::Ui,
+        class: &pcbcraft_doc::NetClass,
+    ) {
+        let project_mm = self.project.decoupling.max_distance_mm;
+        let class_mm = self.project.decoupling.class_max_mm.get(&class.id).copied();
+        let shown_mm = class_mm.unwrap_or(project_mm);
+        let label = pcbcraft_text::lookup("rules.fab.decoupling_limit", &[]);
+        let tip = pcbcraft_text::lookup("rules.fab.decoupling_limit.tip", &[]);
         let muted = self.muted();
-        let mut writes: Vec<(&str, f64)> = Vec::new();
-        ui.collapsing(t!("rules.fab.class_numbers"), |ui| {
-            for (key, label, tip, current, kind) in rows {
-                let name = pcbcraft_text::lookup(label, &[]);
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(&name);
-                    if let Some(v) = commit_field(
-                        ui,
-                        (class.id, key),
-                        &name,
-                        &pcbcraft_text::lookup(tip, &[]),
-                        current,
-                        kind,
-                    ) {
-                        writes.push((key, v));
-                    }
-                    let origin = if current.is_some() {
-                        t!("rules.fab.origin.class")
-                    } else {
-                        t!("rules.fab.origin.default")
-                    };
-                    ui.label(crate::fonts::caption(origin).color(muted));
-                });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(&label);
+            if let Some(v) = commit_decoupling_limit(
+                ui,
+                (class.id, "decoupling_limit"),
+                &label,
+                &tip,
+                shown_mm,
+                class_mm,
+            ) {
+                self.run(
+                    "rules.decoupling_set",
+                    json!({"class": class.id, "max_distance_mm": v}),
+                );
+            }
+            let origin = if class_mm.is_some() {
+                t!("rules.fab.origin.class")
+            } else {
+                t!(
+                    "rules.fab.decoupling_limit.origin_project",
+                    mm = format!("{project_mm:.3}")
+                )
+            };
+            ui.label(crate::fonts::caption(origin).color(muted));
+            if class_mm.is_some()
+                && ui
+                    .tap_button(t!("rules.fab.decoupling_limit.clear"))
+                    .on_hover_text(t!("rules.fab.decoupling_limit.clear.tip"))
+                    .clicked()
+            {
+                self.run(
+                    "rules.decoupling_set",
+                    json!({"class": class.id, "max_distance_mm": null}),
+                );
             }
         });
-        for (key, v) in writes {
-            self.run("netclass.set", json!({"class": class.id, key: v}));
-        }
     }
 
     /// The class-to-class gap table with Add and Remove.

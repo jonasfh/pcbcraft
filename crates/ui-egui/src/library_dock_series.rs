@@ -22,7 +22,7 @@
 //! - crates/library/src/connector_catalog.rs (`ConnectorCatalog`, one listing per series)
 //! - crates/library/src/connector_series_data.rs (`series_spec`: position and row limits, codes)
 //! - crates/library/src/connector_series_generate.rs (`generate_connector_part`)
-//! - crates/engine/src/authoring.rs (`part.place`)
+//! - crates/engine/src/authoring.rs for `part.place`
 //! - crates/ui-egui/src/library_dock.rs (lists the series and calls `dock_series_panel` under the open one)
 //!
 //! # Do not
@@ -58,6 +58,10 @@ impl SeriesState {
     #[cfg(test)]
     pub(crate) fn positions_for_test(&self) -> u32 {
         self.positions
+    }
+
+    pub(crate) fn close(&mut self) {
+        self.open = None;
     }
 
     /// True when the form of this series is open.
@@ -218,6 +222,11 @@ impl App {
         if self.dock.series.is_open(id) {
             self.dock.series.open = None;
         } else {
+            self.dock.inductor.close();
+            self.dock.header.close();
+            self.dock.polar_cap.close();
+            self.dock.led_tvs.close();
+            self.dock.network.close();
             self.dock.series.start(id);
         }
     }

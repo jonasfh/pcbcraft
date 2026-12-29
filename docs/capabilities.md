@@ -13,8 +13,9 @@ persistent accent and grid. Zoom about the cursor, middle-button pan. A drag
 held against an edge of the canvas scrolls the view that way. The speed rises
 with how far the pointer goes into the margin. A selection box, a part or a
 track end can therefore be taken past what is already on screen. Periodic
-project recovery, including on a normal close. The browser build says when
-recovery storage is off for the open design.
+project recovery, including on a normal close. The browser build shows a
+persistent warning when recovery storage is off for the open design, including
+when an older recovered copy may still load after a reload.
 
 ## Schematic
 
@@ -44,7 +45,7 @@ castellated pad flags.
 Net classes set default width, clearance, length targets and a maximum routed
 length that the design rule check enforces. Per-net length targets, width
 bounds, net-pair gaps, rectangular rule areas. Built-in interface rule profiles
-and profiles loaded from disk apply as one undo step from the Rules tab.
+and profiles loaded from disk apply as one undo step from Analyze > Rule sets.
 Assembly variants with do-not-populate sets and footprint swaps.
 
 ## Libraries

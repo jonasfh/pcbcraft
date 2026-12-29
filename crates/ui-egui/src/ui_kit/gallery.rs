@@ -142,7 +142,7 @@ pub fn swatches(ui: &mut egui::Ui, state: &GalleryState) {
     let t = &state.tokens;
     ui.label(fonts::title(format!("Colour roles, {:?}", t.theme)));
     ui.add_space(8.0);
-    let roles: [(&str, Color32); 18] = [
+    let roles: [(&str, Color32); 19] = [
         ("ground", t.ground),
         ("panel", t.panel),
         ("raised", t.raised),
@@ -161,6 +161,7 @@ pub fn swatches(ui: &mut egui::Ui, state: &GalleryState) {
         ("gold tint", t.gold_tint),
         ("red tint", t.red_tint),
         ("mask tint", t.mask_tint),
+        ("scrim", t.scrim),
     ];
     swatch_rows(ui, t, &roles);
     ui.add_space(16.0);
@@ -882,6 +883,7 @@ pub fn rows_page(ui: &mut egui::Ui, state: &mut GalleryState) {
                     chip: Some("VCC"),
                     selected: false,
                     compact: false,
+                    stack_actions: false,
                 };
                 rows::finding_row(ui, &base);
                 rows::finding_row(
@@ -969,7 +971,7 @@ pub fn dialog_page(ui: &mut egui::Ui, state: &mut GalleryState) {
     };
     let ctx = ui.ctx().clone();
     let mut tab = state.dialog_tab;
-    let outcome = dialog::show(&ctx, &spec, &mut tab, |ui| {
+    let outcome = dialog::show(&ctx, &spec, &mut tab, |ui, _| {
         let w = NumberSpec {
             unit: "mm",
             min: 0.05,

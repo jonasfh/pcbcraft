@@ -56,6 +56,7 @@ mod stencil_laser;
 pub use board_mesh::bench_project_600_parts;
 mod large_board_bench;
 pub use large_board_bench::bench_project_10k_pads;
+mod capture_import;
 mod compliance_list;
 mod datasheet_cache;
 mod diff;
@@ -64,6 +65,7 @@ mod drawn;
 mod export_validate;
 mod fab_drawing;
 mod fab_export;
+mod fab_layers;
 mod fiber_laser;
 mod generate;
 mod gerber;
@@ -94,11 +96,13 @@ mod raster;
 mod registry;
 mod schematic_import;
 mod schematic_sim;
+mod scope_export;
 mod si_export;
 mod spice_netlist;
 mod step_merge;
 mod step_read;
 pub use part_bodies::part_boxes;
+mod spice_raw;
 mod uv_print;
 mod vrml_read;
 mod wave_csv;
@@ -155,6 +159,7 @@ pub use cam_drill::{
     drill_gcode, drill_tools, outline_gcode,
 };
 pub use cam_shapes::{LayerShape, layer_shapes as cam_layer_shapes};
+pub use capture_import::{CaptureChannel, ImportedCapture, import_capture};
 pub use companion_cad::{
     COMPANION_FORMAT_STAMP, COMPANION_METADATA_KEY, COMPANION_SCHEMA, companion_cache_token,
     companion_integrity_hash, companion_step_sidecar_recheck_paths, content_sha256_hex,
@@ -317,9 +322,12 @@ pub use raster::{
 };
 pub use registry::{build_catalogue, generate_index_html, rebuild_site, verify_registry_manifest};
 pub use schematic_sim::{SchematicNetlist, build_schematic_netlist, sim_pins, spice_netlist};
+pub use scope_export::{ScopePngOptions, render_scope_png, write_scope_csv};
 pub use si_export::{impedance_table_csv, si_net_results_csv, touchstone_text};
 pub use snapmaker::{
-    SnapmakerSettings, snapmaker_cnc_profile, snapmaker_files, snapmaker_finalize,
+    ResolvedMillTool, SnapmakerSettings, drill_mill_tool, drill_tool_ids_from_settings,
+    mill_drill_cam_profile, mill_spindle_rpm, mill_tool_change_mode, resolve_mill_tool,
+    snapmaker_cnc_profile, snapmaker_drill_cam_profile, snapmaker_files, snapmaker_finalize,
     snapmaker_settings, spindle_percent, spindle_percent_for_tool,
 };
 /// SolidCraft board export and interchange test helpers.
@@ -344,7 +352,17 @@ pub use solidcraft_format::{
     read_solidcraft, read_solidcraft_container, read_solidcraft_json, write_solidcraft_container,
     write_solidcraft_json,
 };
+/// SPICE netlist writer, transient card, and plain exponent number formatting.
+/// # Dependencies
+/// - crates/io/src/spice_netlist.rs
 pub use spice_netlist::{TranCard, spice_number, write_spice_netlist};
+/// SPICE raw plot limits, parsed plot types, and `read_spice_raw`.
+/// # Dependencies
+/// - crates/io/src/spice_raw.rs
+pub use spice_raw::{
+    MAX_HEADER_LINES, MAX_POINTS, MAX_RAW_BYTES, MAX_VARIABLES, SpiceRawPlot, SpiceRawSample,
+    SpiceRawVariable, read_spice_raw,
+};
 pub use starter_models::{cache_subdir, materialize, resolve_path};
 pub use stencil::{
     AreaRatioWarning, StencilManifest, StencilOptions, area_ratio_warnings, paste_gerber_files,
@@ -458,11 +476,28 @@ pub fn atomic_write(_path: &Path, _bytes: &[u8]) -> Result<(), String> {
     Err("host filesystem writes are unavailable in the browser; download support is planned".into())
 }
 /// Save a project to a JSON file at the given path.
+///
+/// When `previous_path` names another file and the new path sits in a different folder, the
+/// `companion-cad` tree beside the old design is copied beside the new one so folder-relative
+/// companion model paths keep working.
 /// # Rules
 /// - Validates the project before saving
 /// - Uses atomic write to prevent corruption
-pub fn save(project: &Project, path: &Path) -> Result<(), String> {
+pub fn save_project(
+    project: &Project,
+    path: &Path,
+    previous_path: Option<&Path>,
+) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(previous) = previous_path {
+        companion_cad::copy_companion_folder_for_relocated_save(project, previous, path)?;
+    }
     atomic_write(path, &save_bytes(project)?)
+}
+
+/// Save a project without relocating companion CAD sidecars.
+pub fn save(project: &Project, path: &Path) -> Result<(), String> {
+    save_project(project, path, None)
 }
 
 /// Serialize a validated project to JSON bytes for upload and download round-trips.
@@ -1988,30 +2023,43 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
             Ok(())
         }
     }
-    let mut top = Feat::new();
-    let mut bottom = Feat::new();
+    let copper_layers = p.copper_layers();
+    let mut copper_feats: BTreeMap<String, Feat> = BTreeMap::new();
+    for layer in &copper_layers {
+        copper_feats.insert(fab_layers::odb_features_key(p, *layer), Feat::new());
+    }
+    fn copper_feat<'a>(
+        copper_feats: &'a mut BTreeMap<String, Feat>,
+        project: &Project,
+        layer: pcbcraft_doc::Layer,
+    ) -> Result<&'a mut Feat, String> {
+        let key = fab_layers::odb_features_key(project, layer);
+        copper_feats
+            .get_mut(&key)
+            .ok_or_else(|| format!("odb copper layer {key} is missing"))
+    }
     let mut misc = Feat::new();
     for z in &p.board.zones {
         if !z.filled {
             continue;
         }
-        let back = z.layer == pcbcraft_doc::Layer::Back;
-        let file = if back { &mut bottom } else { &mut top };
-        let outline: Vec<(f64, f64)> = z.outline.iter().map(|q| (mirror(q.x, back), q.y)).collect();
+        let flip = fab_layers::copper_mirror_for_fabrication(p, z.layer);
+        let file = copper_feat(&mut copper_feats, p, z.layer)?;
+        let outline: Vec<(f64, f64)> = z.outline.iter().map(|q| (mirror(q.x, flip), q.y)).collect();
         let holes: Vec<Vec<(f64, f64)>> = z
             .cutouts
             .iter()
-            .map(|ring| ring.iter().map(|q| (mirror(q.x, back), q.y)).collect())
+            .map(|ring| ring.iter().map(|q| (mirror(q.x, flip), q.y)).collect())
             .collect();
         file.surface(&outline, &holes)?;
     }
     for t in &p.board.tracks {
-        let back = t.layer == pcbcraft_doc::Layer::Back;
-        let file = if back { &mut bottom } else { &mut top };
-        let (x1, y1) = (mirror(t.start.x, back), t.start.y);
-        let (x2, y2) = (mirror(t.end.x, back), t.end.y);
+        let flip = fab_layers::copper_mirror_for_fabrication(p, t.layer);
+        let file = copper_feat(&mut copper_feats, p, t.layer)?;
+        let (x1, y1) = (mirror(t.start.x, flip), t.start.y);
+        let (x2, y2) = (mirror(t.end.x, flip), t.end.y);
         if let Some(arc) = t.curve() {
-            let cw = if back {
+            let cw = if flip {
                 arc.sweep > 0.0
             } else {
                 arc.sweep < 0.0
@@ -2020,7 +2068,7 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
                 t.width,
                 (x1, y1),
                 (x2, y2),
-                (mirror(arc.center.x, back), arc.center.y),
+                (mirror(arc.center.x, flip), arc.center.y),
                 cw,
             )?;
         } else {
@@ -2070,11 +2118,6 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
         side.push_str("\tEndComponent\n");
         for pad in &f.pads {
             let world = f.place(pad.offset);
-            let through = pad
-                .geometry
-                .as_ref()
-                .is_some_and(|g| g.drill.is_some() || g.pad_type.starts_with("thru_hole"));
-            let on_back = f.board_side() == pcbcraft_doc::Layer::Back;
             let name = match &pad.geometry {
                 Some(g) => {
                     let w = um(g.size.x);
@@ -2100,23 +2143,28 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
                     true,
                 )?,
             };
-            if through || !on_back {
-                top.symbol(&name, world.x, world.y, spin(f.rotation, false))?;
-            }
-            if through || on_back {
-                bottom.symbol(
+            for layer in &copper_layers {
+                if !fab_layers::pad_on_copper_layer(p, f, pad, *layer) {
+                    continue;
+                }
+                let flip = fab_layers::copper_mirror_for_fabrication(p, *layer);
+                let file = copper_feat(&mut copper_feats, p, *layer)?;
+                file.symbol(
                     &name,
-                    mirror(world.x, true),
+                    mirror(world.x, flip),
                     world.y,
-                    spin(f.rotation, true),
+                    spin(f.rotation, flip),
                 )?;
             }
         }
     }
     for v in &p.board.vias {
         let name = symbol(format!("C{}", um(v.diameter)), v.diameter, v.diameter, true)?;
-        top.symbol(&name, v.position.x, v.position.y, 0.0)?;
-        bottom.symbol(&name, mirror(v.position.x, true), v.position.y, 0.0)?;
+        for layer in p.via_span_layers(v) {
+            let flip = fab_layers::copper_mirror_for_fabrication(p, layer);
+            let file = copper_feat(&mut copper_feats, p, layer)?;
+            file.symbol(&name, mirror(v.position.x, flip), v.position.y, 0.0)?;
+        }
     }
     let edge = board_edge_points(p);
     if let Some(first) = edge.last().copied() {
@@ -2140,11 +2188,21 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
             misc.line(0.1, from.x, from.y, to.x, to.y)?;
         }
     }
+    let mut matrix_layers = String::new();
+    for (i, layer) in copper_layers.iter().enumerate() {
+        let row = i + 1;
+        let suffix = fab_layers::odb_layer_suffix(p, *layer);
+        matrix_layers.push_str(&format!(
+            "\t\t.Layer L{row} {suffix} {row} 0 0 Polarity\n\t\t.EndLayer\n"
+        ));
+    }
+    let misc_row = copper_layers.len() + 1;
+    matrix_layers.push_str(&format!(
+        "\t\t.Layer MISC GML {misc_row} 0 0 Polarity\n\t\t.EndLayer\n"
+    ));
     let matrix = format!(
         ".Extract 0\n.Header\n\t.Creator PCBCraft\n\t.Title {job}\n.EndHeader\n.Matrix\n\t.\
-         Job {job} 0 1\n\t.Step STEP1 0\n\t\t.Layer L1 GTL 1 0 0 Polarity\n\t\t.EndLayer\n\t\t.\
-         Layer L2 GBL 2 0 0 Polarity\n\t\t.EndLayer\n\t\t.Layer MISC GML 3 0 0 Polarity\n\t\t.\
-         EndLayer\n\t.EndStep\n.EndMatrix\n"
+         Job {job} 0 1\n\t.Step STEP1 0\n{matrix_layers}\t.EndStep\n.EndMatrix\n"
     );
     let mut symbols_text = String::from("UnitsType=MM\n");
     for (name, points) in &symbols {
@@ -2162,30 +2220,33 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
     };
     let components =
         |body: &str| -> String { format!("UnitsType=MM\n.Components\n{body}\t.EndComponents\n") };
-    let entries = vec![
+    let mut entries = vec![
         (format!("{job}/matrix/matrix"), matrix.into_bytes()),
         (format!("{job}/symbols/symbols"), symbols_text.into_bytes()),
-        (
-            format!("{job}/features/top"),
-            features("copper on the front side", &top).into_bytes(),
-        ),
-        (
-            format!("{job}/features/bottom"),
-            features("copper on the back side", &bottom).into_bytes(),
-        ),
-        (
-            format!("{job}/features/misc"),
-            features("board outline and cutouts", &misc).into_bytes(),
-        ),
-        (
-            format!("{job}/components/top"),
-            components(&comps_top).into_bytes(),
-        ),
-        (
-            format!("{job}/components/bottom"),
-            components(&comps_bottom).into_bytes(),
-        ),
     ];
+    for layer in copper_layers {
+        let key = fab_layers::odb_features_key(p, layer);
+        let feat = copper_feats
+            .get(&key)
+            .ok_or_else(|| format!("odb features for {key} are missing"))?;
+        let label = fab_layers::copper_fabrication_label(p, layer);
+        entries.push((
+            format!("{job}/features/{key}"),
+            features(&format!("copper on the {label} side"), feat).into_bytes(),
+        ));
+    }
+    entries.push((
+        format!("{job}/features/misc"),
+        features("board outline and cutouts", &misc).into_bytes(),
+    ));
+    entries.push((
+        format!("{job}/components/top"),
+        components(&comps_top).into_bytes(),
+    ));
+    entries.push((
+        format!("{job}/components/bottom"),
+        components(&comps_bottom).into_bytes(),
+    ));
     zip_entries(&entries)
 }
 
@@ -2195,8 +2256,15 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
 /// spans the board thickness. Written by hand, no dependency.
 const STEP_MAX_ENTITIES: u32 = 60_000;
 /// Polygon rings are thinned to at most this many corners so rounded pads
-/// stay affordable in one file. The board outline is never thinned.
+/// stay affordable in one file. Dense board outlines use
+/// [`thin_board_outline_for_step`].
 const STEP_MAX_RING: usize = 32;
+/// Board prism entities per outline vertex with shared edges between faces.
+const STEP_BOARD_PRISM_ENTITIES_PER_VERTEX: u32 = 29;
+/// Room in one file for headers, pads, parts, and merged vendor bodies.
+const STEP_BOARD_NON_OUTLINE_ENTITY_BUDGET: u32 = 25_000;
+/// Vertex cap for a board outline in [`Project::validate`].
+const STEP_BOARD_MAX_OUTLINE_VERTICES: usize = 64;
 
 type Coords = (f64, f64, f64);
 
@@ -2617,6 +2685,20 @@ fn thin_ring(points: &[Point]) -> Vec<Point> {
     ring
 }
 
+/// Halve a dense board outline until its prism fits the STEP entity budget.
+fn thin_board_outline_for_step(points: &[Point]) -> Vec<Point> {
+    let mut ring = prepare_ring(points);
+    let budget = STEP_MAX_ENTITIES.saturating_sub(STEP_BOARD_NON_OUTLINE_ENTITY_BUDGET);
+    while ring.len() > 3 {
+        let prism_entities = 16 + STEP_BOARD_PRISM_ENTITIES_PER_VERTEX * ring.len() as u32;
+        if prism_entities <= budget && ring.len() <= STEP_BOARD_MAX_OUTLINE_VERTICES {
+            break;
+        }
+        ring = ring.into_iter().step_by(2).collect();
+    }
+    ring
+}
+
 /// Result of a STEP export that may include vendor model bodies.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StepExport {
@@ -2688,12 +2770,12 @@ pub fn step_board_with_models(
 ) -> Result<StepExport, String> {
     let mut for_validate = p.clone();
     if let Some(outline) = for_validate.board.outline.as_mut() {
-        *outline = prepare_ring(outline);
+        *outline = thin_board_outline_for_step(outline);
     }
     for_validate.validate()?;
     let depth = p.board.thickness;
     let outline: Vec<Point> = match &p.board.outline {
-        Some(o) if o.len() >= 3 => prepare_ring(o),
+        Some(o) if o.len() >= 3 => thin_board_outline_for_step(o),
         _ => vec![
             Point::new(0.0, 0.0),
             Point::new(p.board.width, 0.0),
@@ -4345,22 +4427,21 @@ fn gerber_files_core(
     let drill_map = fab_export::drill_map_plot(p)?;
     let mut files = BTreeMap::new();
     for (index, file) in copper.iter().enumerate() {
-        let (side, comment) = if index == 0 {
-            ("Top", "front copper layer".to_owned())
+        let layer = pcbcraft_doc::Layer::from_index(index as u8)?;
+        let file_function = fab_layers::copper_gerber_file_function(p, layer);
+        let comment = if p.copper_layer_count() <= 2 && index == 0 {
+            "front copper layer".to_owned()
         } else if index == bottom {
-            ("Bot", "back copper layer".to_owned())
+            "back copper layer".to_owned()
         } else {
-            ("Inr", format!("inner copper layer {}", file.name))
+            format!(
+                "{} copper layer",
+                fab_layers::copper_fabrication_label(p, layer).to_ascii_lowercase()
+            )
         };
         files.insert(
             format!("pcb-{}.gbr", file.name),
-            file.finish(
-                creation,
-                &comment,
-                &format!("Copper,L{},{side}", index + 1),
-                "Positive",
-                true,
-            ),
+            file.finish(creation, &comment, &file_function, "Positive", true),
         );
     }
     // Mask and paste come from the one fabrication writer in `fab_export`
@@ -4474,7 +4555,7 @@ pub fn fab_readme_text(
 /// With no request, the columns the project defines print under their labels.
 /// # Rules
 /// - Same columns as the Export dialog default flavour.
-/// - Parts the variant marks DNP are skipped; use [`bom_csv_with_dnp`] to list them.
+/// - Parts the variant marks DNP are skipped; use [`bom_artifact_csv`] to list them.
 /// - Property keys must be 1 to 64 bytes. At most 16 keys.
 /// # Dependencies
 /// - crates/io/src/bom_sheet.rs (rows, columns, reference ranges)
@@ -4488,14 +4569,20 @@ pub fn bom_csv(p: &Project, fields: &[String], variant: Option<&str>) -> Result<
 ///
 /// # Rules
 /// - Same columns and grouping as [`bom_csv`].
-/// - `BomDnp::List` keeps parts the variant marks DNP on the sheet.
-/// - `BomDnp::Exclude` skips them.
+/// - Only [`BomDnp::Exclude`] is supported; [`BomDnp::List`] is refused.
+/// - To list DNP parts in their own section, use [`bom_artifact_csv`].
 pub fn bom_csv_with_dnp(
     p: &Project,
     fields: &[String],
     variant: Option<&str>,
     dnp: BomDnp,
 ) -> Result<String, String> {
+    if dnp == BomDnp::List {
+        return Err(
+            "dnp: list is not supported for the plain bill CSV; use bom_artifact_csv or a grouped package"
+                .into(),
+        );
+    }
     let keys: Vec<String> = if fields.is_empty() {
         p.bom_fields.iter().map(|f| f.key.clone()).collect()
     } else {
@@ -4530,7 +4617,7 @@ pub fn bom_csv_with_dnp(
 /// - No panic paths: all arithmetic is checked or saturating.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
 /// - Do not reformat references here; `bom_reference_ranges` does that.
@@ -4597,7 +4684,7 @@ pub enum BomDnp {
 /// - `part_count` is the sum of quantities over `lines`.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
 /// - Do not mutate this after construction; it is immutable by convention.
@@ -4708,8 +4795,8 @@ fn split_reference(r: &str) -> (String, u64) {
 /// - No panic paths: all arithmetic is checked or saturating.
 ///
 /// # Dependencies
-/// - `crates/io/src/bom_sheet.rs` for validation and variant resolution.
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - crates/io/src/bom_sheet.rs for validation and variant resolution
+/// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
 /// - Do not change the grouping rule; it is part of the API.
@@ -4736,8 +4823,8 @@ pub fn bom_rows(
 /// - When `group` is false, each component becomes its own line with quantity 1.
 ///
 /// # Dependencies
-/// - `crates/io/src/bom_sheet.rs` for validation and variant resolution.
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - crates/io/src/bom_sheet.rs for validation and variant resolution
+/// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
 /// - Do not change the grouped key rule when `group` is true.
@@ -4891,8 +4978,9 @@ fn split_reference_key(r: &str) -> (String, u64, String) {
 ///
 /// # Dependencies
 ///
-/// - crates/io/src/bom_sheet.rs for bom_rows and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 ///
@@ -4914,8 +5002,9 @@ pub fn bom_artifact_table(
 /// - Passes `group` through to `bom_rows_grouped`.
 ///
 /// # Dependencies
-/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 /// - Add formatting or escaping; callers do that per their format.
@@ -4991,8 +5080,9 @@ pub fn bom_artifact_table_grouped(
 ///
 /// # Dependencies
 ///
-/// - crates/io/src/bom_sheet.rs for bom_rows and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 ///
@@ -5013,8 +5103,9 @@ pub fn bom_artifact_csv(
 /// - Same quoting, DNP section and summary line as `bom_artifact_csv`.
 ///
 /// # Dependencies
-/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 /// - Add a BOM or change the line ending.
@@ -5060,8 +5151,9 @@ pub fn bom_artifact_csv_grouped(
 ///
 /// # Dependencies
 ///
-/// - crates/io/src/bom_sheet.rs for bom_rows and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 ///
@@ -5082,8 +5174,9 @@ pub fn bom_xlsx(
 /// - Same sheet limits, inline strings and zip entries as `bom_xlsx`.
 ///
 /// # Dependencies
-/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 /// - Add compression or change the zip entry order.
@@ -5829,6 +5922,16 @@ pub fn stackup_text(p: &Project) -> Result<String, String> {
         out.push_str("\nInner copper plane roles:\nLAYER,ROLE\n");
         for (name, role) in roles {
             out.push_str(&format!("{name},{role}\n"));
+        }
+    }
+    if !p.board.layer_records.is_empty() {
+        out.push_str("\nCopper layers for fabrication:\nPOSITION,LABEL,NAME,GERBER_FUNCTION\n");
+        for layer in p.copper_layers() {
+            let position = layer.index() as u32 + 1;
+            let label = fab_layers::copper_fabrication_label(p, layer);
+            let name = p.layer_name(layer);
+            let function = fab_layers::copper_gerber_file_function(p, layer);
+            out.push_str(&format!("{position},{label},{name},{function}\n"));
         }
     }
     if let Some(m) = &p.board.machining {
@@ -8455,6 +8558,20 @@ pub fn preview_png(p: &Project, view: &str) -> Result<Vec<u8>, String> {
             }
         }
         for g in p.graphics.iter().filter(|g| g.layer == "schematic") {
+            if g.shape == "text" && !g.text.is_empty() {
+                let anchor = g.points.first().copied().unwrap_or_default();
+                let size = g.width.max(0.5);
+                for (a, b) in silk_font::text_strokes(&g.text, anchor, size, 0.0) {
+                    line(
+                        &mut image,
+                        to_pixel(a),
+                        to_pixel(b),
+                        0.15 * scale,
+                        [90, 224, 188],
+                    );
+                }
+                continue;
+            }
             for pair in g.outline().unwrap_or_default().windows(2) {
                 if let (Some(a), Some(b)) = (pair.first(), pair.get(1)) {
                     line(&mut image, to_pixel(*a), to_pixel(*b), 1.0, [90, 224, 188]);
@@ -9768,6 +9885,24 @@ mod tests {
 
     use super::*;
     #[test]
+    fn examples_have_sound_schematic_wiring() -> Result<(), String> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.extension().is_some_and(|e| e == "pcbcraft") {
+                let project = load(&path)?;
+                let breaks = pcbcraft_doc::schematic_wiring_breaks(&project);
+                assert!(
+                    breaks.is_empty(),
+                    "{} should have no schematic wiring breaks: {breaks:?}",
+                    path.file_name().and_then(|n| n.to_str()).unwrap_or("?")
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn design_block_round_trip_preserves_template_sheet() -> Result<(), String> {
         let mut project = Project::default();
         let sheet = 3;
@@ -10691,6 +10826,146 @@ mod tests {
         Ok(())
     }
 
+    fn four_layer_sig_gnd_fixture() -> Result<Project, String> {
+        let mut project = Project::default();
+        project.board.layer_records = vec![
+            pcbcraft_doc::LayerRecord {
+                name: "F.Cu".into(),
+                kind: "copper".into(),
+                thickness: 0.035,
+                copper_role: Some("signal".into()),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "In1.Cu".into(),
+                kind: "copper".into(),
+                thickness: 0.0175,
+                copper_role: Some("plane".into()),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "In2.Cu".into(),
+                kind: "copper".into(),
+                thickness: 0.0175,
+                copper_role: None,
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "B.Cu".into(),
+                kind: "copper".into(),
+                thickness: 0.035,
+                copper_role: Some("signal".into()),
+                ..Default::default()
+            },
+        ];
+        project.nets.push(pcbcraft_doc::Net {
+            id: 1,
+            name: "SIG".into(),
+            ..Default::default()
+        });
+        project.board.tracks.push(pcbcraft_doc::Track {
+            id: 100,
+            net: 1,
+            start: Point::new(0.0, 0.0),
+            end: Point::new(10.0, 0.0),
+            width: 0.25,
+            layer: pcbcraft_doc::Layer::from_index(1)?,
+            arc: None,
+            preserved: Default::default(),
+        });
+        project.validate()?;
+        Ok(project)
+    }
+
+    #[test]
+    fn two_layer_gerber_keeps_pcb_f_cu_and_pcb_b_cu_filenames() -> Result<(), String> {
+        let project = Project::default();
+        project.validate()?;
+        let files = gerber_files(&project)?;
+        assert!(files.contains_key("pcb-F.Cu.gbr"));
+        assert!(files.contains_key("pcb-B.Cu.gbr"));
+        assert!(files.len() >= 2, "other fabrication layers still export");
+        Ok(())
+    }
+
+    #[test]
+    fn four_layer_gerber_emits_four_copper_files_with_file_function_attributes()
+    -> Result<(), String> {
+        let project = four_layer_sig_gnd_fixture()?;
+        let files = gerber_files(&project)?;
+        for key in [
+            "pcb-F.Cu.gbr",
+            "pcb-In1.Cu.gbr",
+            "pcb-In2.Cu.gbr",
+            "pcb-B.Cu.gbr",
+        ] {
+            assert!(files.contains_key(key), "missing copper plot {key}");
+        }
+        assert!(files["pcb-F.Cu.gbr"].contains("%TF.FileFunction,Copper,L1,Top*%"));
+        assert!(files["pcb-In1.Cu.gbr"].contains("%TF.FileFunction,Copper,L2,Inr,Plane*%"));
+        assert!(files["pcb-In2.Cu.gbr"].contains("%TF.FileFunction,Copper,L3,Inr,Signal*%"));
+        assert!(files["pcb-B.Cu.gbr"].contains("%TF.FileFunction,Copper,L4,Bot*%"));
+        assert!(
+            files["pcb-In1.Cu.gbr"].contains("D01*"),
+            "inner-layer track must land on its plot"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn four_layer_odb_matrix_lists_copper_layers_in_stack_order() -> Result<(), String> {
+        let project = four_layer_sig_gnd_fixture()?;
+        let package = odb_package(&project)?;
+        validate_odb_package(&package)?;
+        let text = String::from_utf8_lossy(&package);
+        assert!(
+            text.contains(".Layer L1 GTL")
+                && text.contains(".Layer L2 GP")
+                && text.contains(".Layer L3 GP")
+                && text.contains(".Layer L4 GBL"),
+            "the matrix lists every copper layer in order"
+        );
+        assert!(text.contains("untitled_circuit/features/in1_cu"));
+        assert!(text.contains(".Line 0.250000"), "inner track is exported");
+        Ok(())
+    }
+
+    #[test]
+    fn four_layer_ipc2581_lists_copper_layers_and_stackup_section() -> Result<(), String> {
+        let project = four_layer_sig_gnd_fixture()?;
+        let ipc = ipc2581_text(&project)?;
+        validate_ipc2581_document(&ipc)?;
+        for name in ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"] {
+            assert!(
+                ipc.contains(&format!("<LayerRef name=\"{name}\"/>")),
+                "content names copper layer {name}"
+            );
+        }
+        assert!(ipc.contains("<Stackup name=\"primary\""));
+        assert!(ipc.contains("<LayerFeature layerRef=\"In1.Cu\">"));
+        Ok(())
+    }
+
+    #[test]
+    fn stackup_text_includes_position_and_kind_for_each_copper_row() -> Result<(), String> {
+        let project = four_layer_sig_gnd_fixture()?;
+        let stackup = stackup_text(&project)?;
+        assert!(stackup.contains("POSITION,LABEL,NAME,GERBER_FUNCTION"));
+        assert!(stackup.contains("2,Inner 1,In1.Cu,Copper,L2,Inr,Plane"));
+        assert!(stackup.contains("4,Bottom,B.Cu,Copper,L4,Bot"));
+        Ok(())
+    }
+
+    #[test]
+    fn kicad_board_lists_inner_copper_in_layer_table() -> Result<(), String> {
+        let project = four_layer_sig_gnd_fixture()?;
+        let board = kicad_board(&project)?;
+        assert!(board.contains("(1 \"In1.Cu\" signal)"));
+        assert!(board.contains("(2 \"In2.Cu\" signal)"));
+        assert!(board.contains("(31 \"B.Cu\" signal)"));
+        Ok(())
+    }
+
     #[test]
     fn pdf_documents_render_both_views_with_valid_cross_references() -> Result<(), String> {
         let mut project = Project::default();
@@ -11604,6 +11879,75 @@ mod tests {
         assert_close3("vendor identity origin", vendor_origin_pt, [0.0, 0.0, 0.0])?;
         assert_close3("vendor identity z axis", vendor_z, [0.0, 0.0, 1.0])?;
         assert_close3("vendor identity x axis", vendor_x, [1.0, 0.0, 0.0])?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_places_an_advanced_brep_vendor_model() -> Result<(), String> {
+        let mut project = two_part_project(false, 0.0)?;
+        if let Some(lib) = project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_mut())
+            && let Some(model) = lib.definition.model.as_mut()
+        {
+            model.path = "absr_vendor.step".into();
+        }
+        let bytes = fixture_bytes("absr_vendor.step");
+        let export = step_board_with_models(&project, &|path| {
+            if path.ends_with("absr_vendor.step") {
+                Some(bytes.clone())
+            } else {
+                None
+            }
+        })?;
+        assert!(
+            export.text.contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE('R2'"),
+            "R2 is placed as an assembly occurrence"
+        );
+        assert!(
+            export.text.contains("ADVANCED_BREP_SHAPE_REPRESENTATION("),
+            "the vendor advanced brep representation stays in the export"
+        );
+        assert_eq!(
+            export.text.matches("MANIFOLD_SOLID_BREP('box',").count(),
+            1,
+            "the vendor brep solid must be embedded from the fixture"
+        );
+        assert!(
+            !export.notes.iter().any(|n| n.starts_with("R2:")),
+            "a loaded advanced brep vendor model must not fall back to a box: {:?}",
+            export.notes
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_exports_a_dense_outline_within_the_entity_limit() -> Result<(), String> {
+        let mut project = real_library_project()?;
+        let n = 4096usize;
+        let mut outline = Vec::with_capacity(n);
+        for i in 0..n {
+            let t = 2.0 * std::f64::consts::PI * (i as f64) / (n as f64);
+            outline.push(Point::new(50.0 + 40.0 * t.cos(), 50.0 + 40.0 * t.sin()));
+        }
+        project.board.width = 100.0;
+        project.board.height = 100.0;
+        project.board.outline = Some(outline);
+        let step = step_board(&project)?;
+        let entities = step_data_section(&step)?
+            .lines()
+            .filter(|line| line.starts_with('#'))
+            .count();
+        assert!(
+            entities as u32 <= STEP_MAX_ENTITIES,
+            "dense outline export used {entities} entities"
+        );
+        assert!(
+            step.contains("MANIFOLD_SOLID_BREP('BOARD',"),
+            "the thinned outline still closes a board solid"
+        );
         Ok(())
     }
 
@@ -15564,6 +15908,10 @@ mod tests {
             bom_csv(&project, &[], Some("")).is_ok(),
             "a blank variant name prints the plain bill"
         );
+        assert!(
+            bom_csv_with_dnp(&project, &[], None, BomDnp::List).is_err(),
+            "the plain bill CSV refuses dnp: list"
+        );
         Ok(())
     }
 
@@ -16552,6 +16900,45 @@ mod tests {
         );
         Ok(())
     }
+    #[test]
+    fn schematic_preview_png_draws_text_strokes_near_anchor() -> Result<(), String> {
+        const BACKGROUND: [u8; 3] = [19, 28, 41];
+        let mut project = Project::default();
+        project.graphics.push(pcbcraft_doc::Graphic {
+            id: 1,
+            layer: "schematic".into(),
+            shape: "text".into(),
+            points: vec![Point::new(50.0, 50.0)],
+            width: 2.5,
+            text: "A".into(),
+            sublayer: String::new(),
+            color: Default::default(),
+        });
+        project.validate()?;
+        let png = preview_png(&project, "schematic")?;
+        let image = image::load_from_memory(&png)
+            .map_err(|e| e.to_string())?
+            .to_rgb8();
+        let (mut min, mut max) = preview_bounds(&project, "schematic");
+        min = min.offset(Point::new(-4.0, -4.0));
+        max = max.offset(Point::new(4.0, 4.0));
+        let scale = (880.0 / (max.x - min.x).max(1.0)).min(560.0 / (max.y - min.y).max(1.0));
+        let anchor = project.graphics[0].points[0];
+        let strokes = silk_font::text_strokes("A", anchor, 2.5, 0.0);
+        let mid = strokes
+            .first()
+            .map(|(a, b)| Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0))
+            .ok_or("the letter A should stroke once")?;
+        let px = (60.0 + (mid.x - min.x) * scale).round() as u32;
+        let py = (60.0 + (mid.y - min.y) * scale).round() as u32;
+        let pixel = image.get_pixel(px.min(999), py.min(679)).0;
+        assert_ne!(
+            pixel, BACKGROUND,
+            "text strokes change pixels near the anchor in the schematic PNG preview"
+        );
+        Ok(())
+    }
+
     #[test]
     fn graphics_render_outlines_and_text_in_previews() -> Result<(), String> {
         let mut project = Project::default();

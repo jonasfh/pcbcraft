@@ -8,9 +8,11 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/e2e/support.rs
+use std::collections::BTreeSet;
+
 use super::super::*;
 use super::support::*;
-use crate::file_dialogs::Mode;
+use crate::file_dialogs::{FileDialogLayoutProbe, Mode, file_dialog_probe_key};
 use crate::preferences;
 use crate::project_settings;
 
@@ -258,24 +260,43 @@ fn a_newcomer_lengthens_a_wire_to_match_its_partner() -> Result<(), String> {
 }
 
 const REFLOW_SIZE: Vec2 = Vec2::new(320.0, 640.0);
+/// Wider than the dialog cap so side by side layout cannot grow toward screen width.
+const WIDE_REFLOW_SIZE: Vec2 = Vec2::new(1600.0, 640.0);
+const SHORT_REFLOW_SIZE: Vec2 = Vec2::new(320.0, 256.0);
 
-fn practice() -> (egui::Context, App) {
+/// Wheel lanes over the stacked dialog body scroll, not the window chrome.
+fn short_stacked_export_wheel_lanes(screen_height: f32) -> [(f32, f32); 3] {
+    let body = (screen_height - 100.0).max(96.0);
+    let y = (screen_height - body * 0.5).clamp(72.0, screen_height - 24.0);
+    [(160.0, y), (160.0, y + 20.0), (160.0, y + 40.0)]
+}
+
+fn practice_at(size: Vec2) -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     app.tool_call("sample_design", json!({}));
     let ctx = egui::Context::default();
-    frame_at(&ctx, &mut app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
+    frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
     (ctx, app)
+}
+
+fn practice() -> (egui::Context, App) {
+    practice_at(REFLOW_SIZE)
+}
+
+/// A few frames at the given size so layout settles before measuring.
+fn settled_at_size(ctx: &egui::Context, app: &mut App, size: Vec2) -> egui::FullOutput {
+    let mut out = frame_at(ctx, app, size, vec![], egui::Modifiers::NONE);
+    for _ in 0..2 {
+        out = frame_at(ctx, app, size, vec![], egui::Modifiers::NONE);
+    }
+    out
 }
 
 /// A few frames at `REFLOW_SIZE` so layout settles before measuring spill.
 fn settled_at(ctx: &egui::Context, app: &mut App) -> egui::FullOutput {
-    let mut out = frame_at(ctx, app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
-    for _ in 0..2 {
-        out = frame_at(ctx, app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
-    }
-    out
+    settled_at_size(ctx, app, REFLOW_SIZE)
 }
 
 /// Words painted this frame that spill past the window's right edge or past
@@ -320,12 +341,7 @@ fn spill_line(text: &str, end: f32) -> String {
 /// new spill and on a listed one that no longer happens, so the list shrinks as layouts are fixed.
 const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Findings sheet: \"40\" ends at 327",
-    "Analyze dock: \"Cursors\" ends at 352",
-    "Rules and checks dialog: \"Show\" ends at 346",
-    "Preferences, Libraries: \"Searches look in every source \" ends at 370",
-    "Preferences, Keys: \"Reset all\" ends at 357",
-    "Preferences, Keys: \"View\" ends at 348",
-    "Preferences, Assistant: \"Allow everything\" ends at 349",
+    "Preferences, Libraries: \"Searches look in every source \" ends at 366",
 ];
 
 fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
@@ -334,6 +350,48 @@ fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
         .into_iter()
         .map(|line| format!("{screen}: {line}"))
         .collect()
+}
+
+/// Project settings body clip (tabs through footer), for reflow rect checks.
+fn project_settings_body_rect(ctx: &egui::Context) -> Result<egui::Rect, String> {
+    use crate::theme::BAR_HEIGHT;
+    use crate::ui_kit::dialog::{self, BODY_PADDING, HEADER_HEIGHT};
+    let dialog_id = egui::Id::new(("pcbcraft-dialog", "project-settings"));
+    let dialog = ctx
+        .memory(|m| m.area_rect(dialog_id))
+        .ok_or("project settings should be open")?;
+    let footer = dialog::take_footer_control_rects();
+    let footer_top = footer
+        .primary
+        .ok_or("the save button should sit in the project settings footer")?
+        .min
+        .y;
+    let pad = f32::from(BODY_PADDING);
+    let top = dialog.min.y + HEADER_HEIGHT + BAR_HEIGHT;
+    Ok(egui::Rect::from_min_max(
+        egui::pos2(dialog.min.x + pad, top),
+        egui::pos2(dialog.max.x - pad, footer_top),
+    ))
+}
+
+fn control_rect(ctx: &egui::Context, app: &App, id: &str) -> Result<egui::Rect, String> {
+    super::audit::controls(ctx, app)
+        .into_iter()
+        .find(|c| c.id.as_deref() == Some(id))
+        .map(|c| c.rect)
+        .ok_or_else(|| format!("{id} should be on screen after scrolling to the picker"))
+}
+
+fn scrolled_to_at_reflow(
+    ctx: &egui::Context,
+    app: &mut App,
+    needle: &str,
+    x: f32,
+) -> Result<bool, String> {
+    REPLAY_SCREEN.with(|cell| cell.set(Some((REFLOW_SIZE.x, REFLOW_SIZE.y))));
+    let found = scrolled_to_at(ctx, app, needle, x)?;
+    REPLAY_SCREEN.with(|cell| cell.set(None));
+    Ok(found)
 }
 
 /// Visit every dock page and dialog at 320 points wide; `collect` gathers spill lines.
@@ -346,7 +404,6 @@ fn each_reflow_screen(
         Tab::Pcb,
         Tab::Board3d,
         Tab::Analyze,
-        Tab::Rules,
         Tab::Settings,
         Tab::PlotFiles,
         Tab::Library,
@@ -354,6 +411,15 @@ fn each_reflow_screen(
         let (ctx, mut app) = practice();
         app.change_tab(tab);
         collect(&format!("{tab:?} dock"), &ctx, &mut app);
+    }
+    for (name, entry) in [
+        ("Rule sets dock", analyze::Entry::RuleSets),
+        ("Net classes dock", analyze::Entry::NetClasses),
+    ] {
+        let (ctx, mut app) = practice();
+        app.analyze.entry = entry;
+        app.change_tab(Tab::Analyze);
+        collect(name, &ctx, &mut app);
     }
     let (ctx, mut app) = practice();
     app.change_tab(Tab::Pcb);
@@ -437,6 +503,164 @@ fn a_newcomer_keeps_the_reflow_baseline_when_commands_are_added() {
     assert_eq!(spill_line("Load", 340.0), "\"Load\" ends at 340");
 }
 
+/// Narrowest detail column that still fits the path field and wrapped tips.
+const FILE_DIALOG_MIN_DETAIL_WIDTH: f32 = 160.0;
+
+/// At 320 points wide the format list must sit above the detail so both columns
+/// stay wide enough for wrapped tips, the save path and the Save button.
+#[test]
+fn a_newcomer_uses_save_as_in_a_three_hundred_twenty_point_window() -> Result<(), String> {
+    let (ctx, mut app) = practice();
+    app.open_dialog(Mode::SaveAs, None, None, vec![]);
+    settled_at(&ctx, &mut app);
+    let screen = ctx.content_rect();
+    let probe: FileDialogLayoutProbe = ctx
+        .data(|d| d.get_temp(file_dialog_probe_key()))
+        .unwrap_or_default();
+    assert!(
+        probe.stacked,
+        "the format list stacks above the detail at 320 points wide"
+    );
+    assert!(
+        probe.detail_width + 0.5 >= FILE_DIALOG_MIN_DETAIL_WIDTH,
+        "the detail column is {:?} points wide; need at least {FILE_DIALOG_MIN_DETAIL_WIDTH}",
+        probe.detail_width
+    );
+    let path = probe.path.ok_or("the Save to path row is not on screen")?;
+    let save = probe.primary.ok_or("the Save button is not on screen")?;
+    assert!(
+        screen.contains_rect(path),
+        "the path field stays inside the window: {path:?} vs {screen:?}"
+    );
+    assert!(
+        screen.contains_rect(save),
+        "Save stays inside the window: {save:?} vs {screen:?}"
+    );
+    Ok(())
+}
+
+/// Side by side Save as must not widen the dialog every frame when the window is wide.
+#[test]
+fn a_newcomer_keeps_save_as_dialog_width_stable_on_a_wide_window() -> Result<(), String> {
+    let (ctx, mut app) = practice_at(WIDE_REFLOW_SIZE);
+    app.open_dialog(Mode::SaveAs, None, None, vec![]);
+    let mut widths = Vec::new();
+    let mut stacked = false;
+    for _ in 0..6 {
+        settled_at_size(&ctx, &mut app, WIDE_REFLOW_SIZE);
+        let probe: FileDialogLayoutProbe = ctx
+            .data(|d| d.get_temp(file_dialog_probe_key()))
+            .unwrap_or_default();
+        stacked = probe.stacked;
+        widths.push(probe.inner_width);
+    }
+    assert!(
+        !stacked,
+        "the format list stays beside the detail in a sixteen hundred point window"
+    );
+    let first = widths[0];
+    for (frame, width) in widths.iter().enumerate() {
+        assert!(
+            (width - first).abs() < 0.5,
+            "frame {frame} inner width {width} drifted from {first}"
+        );
+    }
+    Ok(())
+}
+
+/// At 320 by 256 the stacked Export body scrolls so Export stays reachable.
+#[test]
+fn a_newcomer_reaches_export_in_a_short_three_hundred_twenty_point_window() -> Result<(), String> {
+    let (ctx, mut app) = practice_at(SHORT_REFLOW_SIZE);
+    app.open_dialog(Mode::Export, Some("bom"), None, vec![]);
+    settled_at_size(&ctx, &mut app, SHORT_REFLOW_SIZE);
+    let screen = ctx.content_rect();
+    let probe: FileDialogLayoutProbe = ctx
+        .data(|d| d.get_temp(file_dialog_probe_key()))
+        .unwrap_or_default();
+    assert!(
+        probe.stacked,
+        "the format list stacks above the detail at 320 points wide"
+    );
+    let mut reached = false;
+    let lanes = short_stacked_export_wheel_lanes(screen.height());
+    for step in 0..240 {
+        let probe: FileDialogLayoutProbe = ctx
+            .data(|d| d.get_temp(file_dialog_probe_key()))
+            .unwrap_or_default();
+        if let Some(export) = probe.primary
+            && screen.contains_rect(export)
+        {
+            reached = true;
+            break;
+        }
+        let direction = if step < 120 { -48.0 } else { 48.0 };
+        let (lane_x, lane_y) = lanes[step % lanes.len()];
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, direction),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame_at(
+            &ctx,
+            &mut app,
+            SHORT_REFLOW_SIZE,
+            vec![egui::Event::PointerMoved(egui::pos2(lane_x, lane_y)), wheel],
+            egui::Modifiers::NONE,
+        );
+    }
+    assert!(
+        reached,
+        "scroll the detail pane until Export sits inside the window"
+    );
+    Ok(())
+}
+
+/// At 320 by 256 a picked package export button must scroll into reach like a format Export.
+#[test]
+fn a_newcomer_reaches_package_export_in_a_short_three_hundred_twenty_point_window()
+-> Result<(), String> {
+    let (ctx, mut app) = practice_at(SHORT_REFLOW_SIZE);
+    app.open_dialog(Mode::Export, None, None, vec![]);
+    app.edit.dialog.package_pick = "documentation".into();
+    settled_at_size(&ctx, &mut app, SHORT_REFLOW_SIZE);
+    let screen = ctx.content_rect();
+    let mut reached = false;
+    let lanes = short_stacked_export_wheel_lanes(screen.height());
+    for step in 0..240 {
+        let probe: FileDialogLayoutProbe = ctx
+            .data(|d| d.get_temp(file_dialog_probe_key()))
+            .unwrap_or_default();
+        if let Some(export) = probe.primary
+            && screen.contains_rect(export)
+        {
+            reached = true;
+            break;
+        }
+        let direction = if step < 120 { -48.0 } else { 48.0 };
+        let (lane_x, lane_y) = lanes[step % lanes.len()];
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, direction),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame_at(
+            &ctx,
+            &mut app,
+            SHORT_REFLOW_SIZE,
+            vec![egui::Event::PointerMoved(egui::pos2(lane_x, lane_y)), wheel],
+            egui::Modifiers::NONE,
+        );
+    }
+    assert!(
+        reached,
+        "scroll the detail pane until the package export button sits inside the window"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_reads_the_shortcuts_dialog_without_spills_at_320_points() -> Result<(), String> {
     let (ctx, mut app) = practice();
@@ -446,6 +670,111 @@ fn a_newcomer_reads_the_shortcuts_dialog_without_spills_at_320_points() -> Resul
         spills.is_empty(),
         "keyboard shortcut help should wrap inside the dialog: {spills:?}"
     );
+    Ok(())
+}
+
+fn exact_label_visible_in_clip(output: &egui::FullOutput, word: &str) -> bool {
+    output.shapes.iter().any(|shape| {
+        if let egui::Shape::Text(text) = &shape.shape
+            && text.galley.text() == word
+        {
+            let center = text.pos + text.galley.size() / 2.0;
+            return shape.clip_rect.contains(center);
+        }
+        false
+    })
+}
+
+/// Appearance side-dock rows sit below the Look card; scroll there so spill checks see them.
+#[test]
+fn a_newcomer_scrolls_to_appearance_side_docks_without_spills_at_320_points() -> Result<(), String>
+{
+    let (ctx, mut app) = practice();
+    app.open_preferences(preferences::TAB_APPEARANCE);
+    for _ in 0..3 {
+        frame_at(&ctx, &mut app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
+    }
+    let centre_x = REFLOW_SIZE.x / 2.0;
+    assert!(
+        scrolled_to_at_size(&ctx, &mut app, "Narrower right", centre_x, REFLOW_SIZE)?,
+        "the side-dock step buttons should scroll into view in Appearance"
+    );
+    let out = settled_at(&ctx, &mut app);
+    assert!(
+        exact_label_visible_in_clip(&out, "Narrower right"),
+        "\"Narrower right\" should paint inside its clip at 320 points"
+    );
+    assert!(
+        scrolled_to_at_size(&ctx, &mut app, "Narrower left", centre_x, REFLOW_SIZE)?,
+        "the left side-dock step buttons should scroll into view in Appearance"
+    );
+    let out = settled_at(&ctx, &mut app);
+    assert!(
+        exact_label_visible_in_clip(&out, "Narrower left"),
+        "\"Narrower left\" should paint inside its clip at 320 points"
+    );
+    let spills = spill_at("Preferences, Appearance side docks", &ctx, &mut app);
+    let dock_spills: Vec<_> = spills
+        .iter()
+        .filter(|line| {
+            line.contains("Narrower") || line.contains("Wider") || line.contains("aside width")
+        })
+        .collect();
+    assert!(
+        dock_spills.is_empty(),
+        "side-dock width controls should fit inside the dialog: {dock_spills:?}; all {spills:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reads_project_settings_without_spills_at_320_points() -> Result<(), String> {
+    let (ctx, mut app) = practice();
+    app.open_project_settings(project_settings::TAB_BOARD);
+    let spills = spill_at("Project settings", &ctx, &mut app);
+    assert!(
+        spills.is_empty(),
+        "the project settings footer note and body should fit a 320 point window: {spills:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reads_the_class_pair_picker_without_spills_at_320_points() -> Result<(), String> {
+    let (ctx, mut app) = practice();
+    app.tool_call(
+        "netclass.add",
+        json!({"name": "Signal", "clearance": 0.2, "width": 0.25}),
+    );
+    app.tool_call(
+        "netclass.add",
+        json!({"name": "Power", "clearance": 0.2, "width": 0.25}),
+    );
+    app.open_project_settings(project_settings::TAB_CLASSES);
+    assert!(
+        scrolled_to_at_reflow(&ctx, &mut app, "Add gap", REFLOW_SIZE.x * 0.5)?,
+        "the picker sits below two class cards and must be scrolled into view"
+    );
+    let out = settled_at(&ctx, &mut app);
+    let spills = spilled_text(&out, REFLOW_SIZE.x);
+    assert!(
+        spills.is_empty(),
+        "the class pair picker row should stay inside the dialog body: {spills:?}"
+    );
+    frame_at(&ctx, &mut app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
+    let body = project_settings_body_rect(&ctx)?;
+    for id in [
+        "combobox:First class",
+        "combobox:Second class",
+        "spinbutton:Gap",
+        "button:Add gap",
+    ] {
+        let rect = control_rect(&ctx, &app, id)?;
+        assert!(
+            body.contains_rect(rect),
+            "{id} should fit inside the scrolling body at 320 points (body {body:?}, control {rect:?})"
+        );
+    }
     Ok(())
 }
 
@@ -918,14 +1247,19 @@ fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String
             .map(|f| (f.id, f.position.x, f.position.y, f.rotation))
             .collect()
     };
-    let errors = |app: &App| -> usize {
+    let error_set = |app: &App| -> BTreeSet<(String, Vec<u64>)> {
         pcbcraft_rules::drc(&app.project)
-            .iter()
+            .into_iter()
             .filter(|f| f.severity == "error")
-            .count()
+            .map(|f| {
+                let mut o = f.objects;
+                o.sort_unstable();
+                (f.code.to_string(), o)
+            })
+            .collect()
     };
     let at = |list: &[(u64, f64, f64, f64)], id: u64| list.iter().copied().find(|p| p.0 == id);
-    let (before, errors_before) = (places(&app), errors(&app));
+    let (before, errors_before) = (places(&app), error_set(&app));
     tap_strip(&ctx, &mut app, "icon:tool-arrange")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.refresh();
@@ -935,11 +1269,12 @@ fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String
         "Arrange moved at least one resistor: {}",
         app.message
     );
+    let after_errors = error_set(&app);
     assert!(
-        errors(&app) <= errors_before,
-        "polishing must not add a new error: {} -> {}",
-        errors_before,
-        errors(&app)
+        after_errors.is_subset(&errors_before),
+        "polishing must not add a new error code or object: {:?} not subset of {:?}",
+        after_errors,
+        errors_before
     );
     assert_eq!(
         at(&before, ids[2]),

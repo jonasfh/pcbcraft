@@ -28,7 +28,7 @@ fn a_newcomer_visits_settings_and_comes_back_to_the_same_zoom() -> Result<(), St
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     app.pcb.zoom = 33.0;
-    for tab in [Tab::Settings, Tab::Rules, Tab::Pcb] {
+    for tab in [Tab::Settings, Tab::Analyze, Tab::Pcb] {
         app.change_tab(tab);
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
@@ -40,7 +40,8 @@ fn a_newcomer_visits_settings_and_comes_back_to_the_same_zoom() -> Result<(), St
 fn a_newcomer_reads_settings_with_room_around_the_text() -> Result<(), String> {
     let mut app = fresh();
     let ctx = egui::Context::default();
-    for tab in [Tab::Settings, Tab::Rules] {
+    for tab in [Tab::Settings, Tab::Analyze] {
+        app.analyze.entry = analyze::Entry::RuleSets;
         app.change_tab(tab);
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -152,12 +153,16 @@ fn a_newcomer_types_a_comma_decimal_into_the_impedance_panel_in_german() -> Resu
     );
     app.impedance_ui.tune_tolerance = 1.0;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    type_into(&ctx, &mut app, "spinbutton:Allowed miss", "0,2")?;
+    let allowed_miss_spin = format!(
+        "spinbutton:{}",
+        pcbcraft_text::lookup("a11y.allowed_miss", &[])
+    );
+    type_into(&ctx, &mut app, &allowed_miss_spin, "0,2")?;
     assert!(
         (app.impedance_ui.tune_tolerance - 0.2).abs() < 1e-9,
         "typing 0,2 stores 0.2"
     );
-    type_into(&ctx, &mut app, "spinbutton:Allowed miss", "abc")?;
+    type_into(&ctx, &mut app, &allowed_miss_spin, "abc")?;
     assert!(
         (app.impedance_ui.tune_tolerance - 0.2).abs() < 1e-9,
         "abc leaves the last good value"

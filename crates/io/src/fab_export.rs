@@ -39,7 +39,7 @@ pub fn via_mask_opening(v: &Via, board: &Board) -> bool {
 /// - `top` picks the face; the top face uses `Via::effective_covering`, the bottom face `Via::effective_covering_bottom`.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` `Via`, `Board`.
+/// - `crates/doc/src/lib.rs` (`Via`, `Board`).
 ///
 /// # Do not
 /// - Test whether the span reaches the face here; the caller knows the layer it plots.
@@ -663,7 +663,7 @@ fn drill_tolerance(p: &Project) -> Option<f64> {
 /// - A tool with no attribute writes no `TD` line.
 ///
 /// # Dependencies
-/// - `crates/io/src/fab_export.rs` `DrillHit`, `drill_tolerance`.
+/// - `crates/io/src/fab_export.rs` (`DrillHit`, `drill_tolerance`).
 ///
 /// # Do not
 /// - Write a comment line for the protection; the attribute carries it.
@@ -1222,13 +1222,20 @@ pub fn gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
     // fabricator finds the same set of files for every board.
     files.insert(
         "pcb-Plated.drl".into(),
-        write_excellon(&plated, "Plated,1,2,PTH", scale, origin, inch, tolerance)?,
+        write_excellon(
+            &plated,
+            &crate::fab_layers::through_plating_line(p),
+            scale,
+            origin,
+            inch,
+            tolerance,
+        )?,
     );
     files.insert(
         "pcb-NPTH.drl".into(),
         write_excellon(
             &unplated,
-            "NonPlated,1,2,NPTH",
+            &crate::fab_layers::npth_plating_line(p),
             scale,
             origin,
             inch,

@@ -246,6 +246,8 @@ fn net_class_and_rule_overrides() -> T {
     assert!(p.net_class(2).is_none());
     p.rule_severity.insert("short".into(), "warning".into());
     assert_eq!(p.rule_severity("short", "error"), "warning");
+    p.rule_severity.insert("note".into(), "info".into());
+    assert_eq!(p.rule_severity("note", "warning"), "info");
     assert_eq!(p.rule_severity("open", "error"), "error");
     p.rule_severity.insert("quiet".into(), "off".into());
     assert!(p.rule_disabled("quiet"));
@@ -274,6 +276,26 @@ fn net_class_and_rule_overrides() -> T {
         preserved: Default::default(),
     });
     assert!(p.rule_region_excluded("short", &[7]));
+    let net = 99;
+    p.nets.push(Net {
+        id: net,
+        name: "LONG".into(),
+        ..Default::default()
+    });
+    p.board.tracks.push(Track {
+        id: 8,
+        net,
+        start: Point::new(2.0, 2.0),
+        end: Point::new(4.0, 2.0),
+        width: 0.2,
+        layer: Layer::Front,
+        arc: None,
+        preserved: Default::default(),
+    });
+    assert!(
+        p.rule_region_excluded("short", &[net]),
+        "every track midpoint on the net must sit in the region"
+    );
     Ok(())
 }
 

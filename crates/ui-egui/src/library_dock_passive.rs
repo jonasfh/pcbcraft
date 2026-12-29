@@ -18,7 +18,7 @@
 //! # Dependencies
 //! - crates/library/src/passive_series.rs (`ESeries`, `PassiveKind`, `values_between`)
 //! - crates/library/src/passive_generator.rs (`generate_passive`)
-//! - crates/engine/src/authoring.rs (`part.place`)
+//! - crates/engine/src/authoring.rs for `part.place`
 //! - crates/ui-egui/src/library_dock.rs (`kind_allows`, `dock_sheet`, `with_sheet`)
 //!
 //! # Do not
@@ -33,7 +33,7 @@ use serde_json::json;
 pub(crate) const PACKAGES: [&str; 4] = ["0402", "0603", "0805", "1206"];
 
 /// The series the form offers, with the name shown on its chip.
-const SERIES: [(ESeries, &str); 4] = [
+pub(crate) const SERIES: [(ESeries, &str); 4] = [
     (ESeries::E6, "E6"),
     (ESeries::E12, "E12"),
     (ESeries::E24, "E24"),
@@ -156,6 +156,10 @@ impl PassiveState {
         self.value
     }
 
+    pub(crate) fn close(&mut self) {
+        self.open = None;
+    }
+
     /// True when the form of this generator is open.
     pub(crate) fn is_open(&self, kind: PassiveKind) -> bool {
         self.open == Some(kind)
@@ -214,6 +218,12 @@ impl App {
         if self.dock.passive.is_open(kind) {
             self.dock.passive.open = None;
         } else {
+            self.dock.inductor.close();
+            self.dock.bipolar.close();
+            self.dock.header.close();
+            self.dock.polar_cap.close();
+            self.dock.led_tvs.close();
+            self.dock.network.close();
             self.dock.passive.start(kind);
         }
     }
