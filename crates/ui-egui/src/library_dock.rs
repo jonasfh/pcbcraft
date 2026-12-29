@@ -2285,6 +2285,11 @@ impl App {
             child.add(egui::Spinner::new().size(12.0).color(self.muted()));
         }
         let used = t!("library.dock.used", count = self.card_used_count(card));
+        let meta = if facts.meta.is_empty() {
+            used
+        } else {
+            format!("{} \u{b7} {}", facts.meta, used)
+        };
         self.paint_card_text(
             ui,
             rect,
@@ -2294,9 +2299,7 @@ impl App {
             &facts.source,
             facts.outside,
             update_badge.as_deref(),
-            [facts.meta.clone(), used]
-                .into_iter()
-                .chain(facts.licence.clone()),
+            std::iter::once(meta).chain(facts.licence.clone()),
         );
         let mut action: Option<CardAction> = None;
         if (hovered || starred) && star_button(ui, rect, starred) {

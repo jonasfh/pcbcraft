@@ -868,7 +868,7 @@ fn a_newcomer_sees_how_often_a_part_is_already_on_the_design() -> Result<(), Str
             "name": "UseCount",
             "reference": "R",
             "value": "1k",
-            "description": "count me",
+            "description": "A deliberately long project part description so the library card wraps this text to two lines before the used count line",
             "keywords": "",
             "footprint": "",
             "set": "",
