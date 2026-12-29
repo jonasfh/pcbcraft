@@ -163,23 +163,15 @@ pub(crate) fn painted_text_at(
     Ok(None)
 }
 
-/// Center of the leftmost on-screen text shape whose label is exactly `word`.
-///
-/// Contract: crates/ui-egui/src/e2e/support.rs
-pub(crate) fn leftmost_painted_text_center(
-    ctx: &egui::Context,
-    app: &mut App,
-    word: &str,
-) -> Result<Option<egui::Pos2>, String> {
-    leftmost_painted_text_center_filtered(ctx, app, word, |_| true)
-}
-
 /// The egui area of an open modal dialog registered with `dialog::show`.
 pub(crate) fn dialog_area_rect(ctx: &egui::Context, id: &str) -> Option<egui::Rect> {
     ctx.memory(|m| m.area_rect(egui::Id::new(id)))
 }
 
-/// Like [`leftmost_painted_text_center`], but only shapes whose centre passes `keep`.
+/// Center of the leftmost on-screen text shape whose label is exactly `word`
+/// and whose centre passes `keep`.
+///
+/// Contract: crates/ui-egui/src/e2e/support.rs
 pub(crate) fn leftmost_painted_text_center_filtered(
     ctx: &egui::Context,
     app: &mut App,
@@ -207,7 +199,8 @@ pub(crate) fn leftmost_painted_text_center_filtered(
     Ok(best.map(|(_, center)| center))
 }
 
-/// Like [`leftmost_painted_text_center`], but only text painted inside `dialog_id`.
+/// Like [`leftmost_painted_text_center_filtered`], but `keep` requires the
+/// centre to lie inside `dialog_id`.
 pub(crate) fn leftmost_painted_text_center_in_dialog(
     ctx: &egui::Context,
     app: &mut App,
