@@ -585,9 +585,13 @@ fn a_newcomer_shows_the_wire_a_wiring_finding_names() -> Result<(), String> {
         .find(|m| m.contains("wire ends"))
         .ok_or("a loose wire finding should be listed")?;
     app.selected = None;
-    app.change_tab(Tab::Pcb);
-    app.open_sheet(crate::bottom_sheet::SheetTab::Findings);
-    tap_id(&ctx, &mut app, &format!("button:{message}"))?;
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    assert!(
+        scrolled_to_at(&ctx, &mut app, &message, 700.0)?,
+        "the Findings row names the loose wire: {message}"
+    );
+    authoring::tests::tap(&ctx, &mut app, &message)?;
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
     assert_eq!(app.tab, Tab::Schematic, "Show opens the schematic");
     assert_eq!(
         app.selected,
