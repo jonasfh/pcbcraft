@@ -18,7 +18,7 @@ use crate::route::Mode;
 use pcbcraft_rules::{airwires, layer_anchor};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One open (unrouted) connection that needs a track.
 ///
@@ -223,15 +223,8 @@ fn net_copper_cost(p: &Project, nets: &BTreeSet<Id>) -> f64 {
     copper_cost(p, &tracks, &vias)
 }
 
-fn tracks_share_endpoint(a: &Track, b: &Track) -> bool {
-    const TOL: f64 = 1e-6;
-    [a.start, a.end]
-        .iter()
-        .any(|p| [b.start, b.end].iter().any(|q| p.distance(*q) <= TOL))
-}
-
-/// Expand the selection to every track on the same net that touches it, so
-/// partial selection does not leave stubs beside a new path.
+/// Expand the selection to every track on each affected net, so partial
+/// selection and T junctions do not leave stubs beside a new path.
 fn connected_tracks_to_rip_up(p: &Project, selected: &BTreeSet<Id>) -> BTreeSet<Id> {
     let mut nets = BTreeSet::new();
     for id in selected {
@@ -239,35 +232,44 @@ fn connected_tracks_to_rip_up(p: &Project, selected: &BTreeSet<Id>) -> BTreeSet<
             nets.insert(t.net);
         }
     }
-    let mut rip = BTreeSet::new();
-    for net in nets {
-        let on_net: Vec<&Track> = p.board.tracks.iter().filter(|t| t.net == net).collect();
-        let mut component = BTreeSet::new();
-        for id in selected {
-            if on_net.iter().any(|t| t.id == *id) {
-                component.insert(*id);
-            }
+    p.board
+        .tracks
+        .iter()
+        .filter(|t| nets.contains(&t.net))
+        .map(|t| t.id)
+        .collect()
+}
+
+/// Track count per net that the current auto pass did not route.
+fn foreign_net_track_floor(p: &Project, routed_nets: &BTreeSet<Id>) -> BTreeMap<Id, usize> {
+    let mut floor = BTreeMap::new();
+    for t in &p.board.tracks {
+        if !routed_nets.contains(&t.net) {
+            *floor.entry(t.net).or_insert(0) += 1;
         }
-        loop {
-            let before = component.len();
-            for t in &on_net {
-                if component.contains(&t.id) {
-                    continue;
-                }
-                if on_net
-                    .iter()
-                    .any(|u| component.contains(&u.id) && tracks_share_endpoint(t, u))
-                {
-                    component.insert(t.id);
-                }
-            }
-            if component.len() == before {
-                break;
-            }
-        }
-        rip.extend(component);
     }
-    rip
+    floor
+}
+
+/// True when nets outside the pass still match their pre-improve connectivity.
+fn foreign_copper_intact(
+    p: &Project,
+    routed_nets: &BTreeSet<Id>,
+    track_floor: &BTreeMap<Id, usize>,
+) -> bool {
+    if airwires(p)
+        .into_iter()
+        .any(|w| !routed_nets.contains(&w.net))
+    {
+        return false;
+    }
+    for (net, &before) in track_floor {
+        let after = p.board.tracks.iter().filter(|t| t.net == *net).count();
+        if after < before.saturating_sub(1) {
+            return false;
+        }
+    }
+    true
 }
 
 fn routing_layer_for_tracks(p: &Project, track_ids: &BTreeSet<Id>) -> Layer {
@@ -370,6 +372,7 @@ fn route_connection(
 ///
 /// # Do not
 /// - Remove tracks listed in `protected_tracks` or vias in `protected_vias`.
+/// - Run shove trials; improvement walks around fixed copper instead.
 struct ImproveRoutedOpts<'a> {
     protected_tracks: &'a BTreeSet<Id>,
     protected_vias: &'a BTreeSet<Id>,
@@ -405,6 +408,12 @@ fn improve_routed(
     let mut best_cost = routed_copper_cost(p, routed);
     let mut best_track_length = routed_track_length(p, routed);
     let max_tries = opts.max_attempts.min(candidates.len() as u32 * 16);
+    let routed_nets: BTreeSet<Id> = routed.iter().map(|r| r.conn.net).collect();
+    let foreign_tracks = foreign_net_track_floor(p, &routed_nets);
+    let trial_mode = match opts.mode {
+        Mode::OctilinearShove => Mode::Octilinear,
+        m => m,
+    };
 
     for _ in 0..max_tries {
         let idx = rng.below(candidates.len());
@@ -436,7 +445,7 @@ fn improve_routed(
                 next,
                 conn,
                 opts.layer,
-                opts.mode,
+                trial_mode,
                 opts.protected_tracks,
                 opts.protected_vias,
             ) {
@@ -455,6 +464,9 @@ fn improve_routed(
                     break;
                 }
             }
+        }
+        if !failed && !foreign_copper_intact(p, &routed_nets, &foreign_tracks) {
+            failed = true;
         }
 
         let after_errors = crate::route::errors(p);
