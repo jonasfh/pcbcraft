@@ -80,31 +80,24 @@ impl App {
                 for net in &report.uncovered {
                     let name = self.project.net_name(*net).to_owned();
                     let net_id = *net;
-                    form_row(
-                        ui,
-                        ROW,
-                        &name,
-                        None,
-                        None,
-                        |ui| {
-                            let button = ghost_button(
-                                ui,
-                                None,
-                                &t!("props.testpoint_add_pad"),
-                                &t!("props.testpoint_add_pad.tip"),
-                                Size::Small,
-                                true,
-                            );
-                            // Every row paints the same word, so the name carries the net.
-                            let spoken = t!("props.testpoint_add_pad.name", name = &name);
-                            button.widget_info(|| {
-                                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &spoken)
-                            });
-                            if button.clicked() {
-                                self.begin_probe_pad_for_net(net_id);
-                            }
-                        },
-                    );
+                    form_row(ui, ROW, &name, None, None, |ui| {
+                        let button = ghost_button(
+                            ui,
+                            None,
+                            &t!("props.testpoint_add_pad"),
+                            &t!("props.testpoint_add_pad.tip"),
+                            Size::Small,
+                            true,
+                        );
+                        // Every row paints the same word, so the name carries the net.
+                        let spoken = t!("props.testpoint_add_pad.name", name = &name);
+                        button.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &spoken)
+                        });
+                        if button.clicked() {
+                            self.begin_probe_pad_for_net(net_id);
+                        }
+                    });
                 }
             },
         );
