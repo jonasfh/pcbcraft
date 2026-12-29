@@ -4104,7 +4104,7 @@ fn render_kind(
             }
             out.push(("board.step".into(), export.text.into_bytes()));
         }
-        "pdf" => out.push(("board.pdf".into(), pcbcraft_io::pdf_document(p, "pcb")?)),
+        "pdf" => out.push(("board.pdf".into(), pcbcraft_io::fab_drawing_pdf(p)?)),
         "svg" => out.push(("board.svg".into(), pcbcraft_io::svg(p, "pcb")?.into_bytes())),
         "ipc2581" => out.push((
             "board.xml".into(),
