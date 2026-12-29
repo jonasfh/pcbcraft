@@ -2403,6 +2403,7 @@ impl App {
         } else {
             tab
         };
+        let suppress_unprompted_tours = capture.is_some();
         let mut app = Self {
             session,
             assistant: assistant::State::default(),
@@ -2672,7 +2673,7 @@ impl App {
                 #[cfg(test)]
                 catalog.extend(tour::state::e2e_fixture_catalog());
                 let mut controller = tour::Controller::new(catalog);
-                if capture.is_some() {
+                if suppress_unprompted_tours {
                     controller.set_unprompted_offers(false);
                 }
                 #[cfg(test)]
