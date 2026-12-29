@@ -913,20 +913,31 @@ fn acp_debug_dir() -> std::path::PathBuf {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn acp_built_exe(env_key: &str, file_name: &str) -> Result<std::path::PathBuf, String> {
+    std::env::var_os(env_key)
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_file())
+        .or_else(|| {
+            let p = acp_debug_dir().join(file_name);
+            p.is_file().then_some(p)
+        })
+        .ok_or_else(|| format!("{file_name} was not built"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn acp_bin_fixture() -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     let agent_name = if cfg!(windows) {
         "acp_test_agent.exe"
     } else {
         "acp_test_agent"
     };
-    let agent = std::env::var_os("CARGO_BIN_EXE_acp_test_agent")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_file())
-        .or_else(|| {
-            let p = acp_debug_dir().join(agent_name);
-            p.is_file().then_some(p)
-        })
-        .ok_or("acp_test_agent was not built")?;
+    let cli_name = if cfg!(windows) {
+        "pcbcraft-cli.exe"
+    } else {
+        "pcbcraft-cli"
+    };
+    let agent = acp_built_exe("CARGO_BIN_EXE_acp_test_agent", agent_name)?;
+    let cli = acp_built_exe("CARGO_BIN_EXE_pcbcraft-cli", cli_name)?;
     let dir = std::env::temp_dir().join(format!("pcbcraft-acp-e2e-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -936,6 +947,7 @@ fn acp_bin_fixture() -> Result<(std::path::PathBuf, std::path::PathBuf), String>
         "pcbcraft"
     });
     std::fs::write(&app_exe, []).map_err(|e| e.to_string())?;
+    std::fs::copy(&cli, dir.join(cli_name)).map_err(|e| e.to_string())?;
     Ok((agent, app_exe))
 }
 

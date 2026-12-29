@@ -583,6 +583,24 @@ fn e2e(args: &[String]) -> Result<(), String> {
     }
 }
 
+/// Builds `pcbcraft-cli` and `acp_test_agent` for the assistant ACP newcomer story.
+fn e2e_build_acp_binaries() -> Result<(), String> {
+    run_env(
+        "cargo",
+        &[
+            "build",
+            "--locked",
+            "-p",
+            "pcbcraft-cli",
+            "-p",
+            "pcbcraft-ui-egui",
+            "--bin",
+            "acp_test_agent",
+        ],
+        &[],
+    )
+}
+
 /// Runs the stories of the plan, or the `k/n` part of them.
 fn e2e_stories(plan: &ci_select::Plan, shard: Option<&String>) -> Result<(), String> {
     let dir = root()?.join("target").join("e2e");
@@ -602,6 +620,9 @@ fn e2e_stories(plan: &ci_select::Plan, shard: Option<&String>) -> Result<(), Str
         println!("e2e: this change needs no story");
         return Ok(());
     };
+    if !filter.contains("e2e::(") || filter.contains("e2e::assistant::") {
+        e2e_build_acp_binaries()?;
+    }
     if !has_cargo_subcommand("nextest") {
         if shard.is_some() {
             return Err("--shard needs cargo-nextest".into());
