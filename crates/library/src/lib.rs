@@ -161,7 +161,7 @@ pub use part_validation::{
 };
 pub use part_verify::{VerifyContext, verify_part};
 use pcbcraft_geom::Point;
-pub use pin_kind::{PinKind, pin_kind_from_library_string};
+pub use pin_kind::{PinKind, pin_electrical_type_for_kind, pin_kind_from_library_string};
 pub use pin_pad_map::{
     PadRole, PinPadFinding, PinPadMap, PinPadRow, auto_fill, footprint_pad_labels, pad_label,
     validate_pin_pad_map,
@@ -988,6 +988,8 @@ mod pin_graphical_tests {
 }
 pub mod bridge_generator;
 pub mod bridge_pinout;
+/// Generic pin header and socket strip generators.
+pub mod header_generator;
 pub mod led_tvs_generator;
 pub mod passive_generator;
 pub mod passive_series;
@@ -1002,6 +1004,11 @@ pub use bridge_pinout::{
     BridgePackage, BridgePinout, BridgeTerminal,
     apply_terminal_names as apply_bridge_terminal_names, bridge_pinout_by_id, bridge_pinouts,
     validate_bridge_geometry,
+};
+pub use header_generator::{
+    GeneratedHeader, HeaderConnectorKind, HeaderGeneratorInput, HeaderPinout, PITCHES_MM,
+    POSITIONS_PER_ROW_MAX, POSITIONS_PER_ROW_MIN, generate_header, header_physical_pad_labels,
+    pin_pad_preview_rows, swap_pin_pad_on_strip,
 };
 pub use led_tvs_generator::{
     GeneratedLedTvs, LED_PACKAGES, LedTvsKind, POLAR_PINOUTS, PolarPinout, SYMMETRIC_PINOUT,

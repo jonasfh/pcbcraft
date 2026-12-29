@@ -283,7 +283,8 @@ first green CI run after each merge, and the tests that prove it; plus the `ROAD
 lines. The tracker is `wdunn001/pcbcraft`.
 
 - Offline by default. It reads a cached snapshot, `site/src/data/status-snapshot.json`
-  (not committed). `--refresh` rewrites the snapshot with about 10 GitHub API requests
+  (not committed). `--refresh` rewrites the snapshot with one GitHub API request per 100
+  issues and pulls on a cold cache, plus one request each for workflow runs and releases
   (`GITHUB_TOKEN` is used when set). `--no-network` refuses `--refresh` and reads git
   plus the cached snapshot only.
 - A warm cache in `site/src/data/status-cache.json` sends `If-None-Match`; a 304 does not

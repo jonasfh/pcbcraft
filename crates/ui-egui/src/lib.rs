@@ -69,6 +69,7 @@ mod library;
 mod library_builtin;
 mod library_collection_file;
 mod library_dock;
+mod library_dock_header;
 mod library_dock_led_tvs;
 mod library_dock_network;
 mod library_dock_part;
@@ -1751,6 +1752,8 @@ pub struct App {
     browser_recovery_forget: bool,
     /// After Discard, do not write recovery again until the session revision changes.
     browser_recovery_skip_store_at_revision: Option<u64>,
+    /// Browser build could not refresh recovery; show the top warning until storage works.
+    browser_recovery_store_warning: Option<browser_recovery::RecoveryStoreOutcome>,
     /// Stored position for the sheet text tool while waiting for text input.
     sheet_text_position: Option<Point>,
     /// The text the user is typing for the sheet text tool.
@@ -2399,6 +2402,27 @@ impl App {
         } else {
             tab
         };
+        let tour = {
+            let tours = tour::data::embedded_for_shell();
+            let mut catalog = Vec::new();
+            for t in tours.tour {
+                if let (Some(ws), Some(tr)) = (
+                    tour::state::WorkspaceId::parse(&t.workspace),
+                    tour::state::Trigger::parse(&t.trigger),
+                ) {
+                    catalog.push(tour::state::TourMeta {
+                        id: t.id,
+                        version: t.version,
+                        trigger: tr,
+                        workspace: ws,
+                        step_count: t.steps.len(),
+                    });
+                }
+            }
+            #[cfg(test)]
+            catalog.extend(tour::state::e2e_fixture_catalog());
+            tour::Controller::for_shell_at_app_create(catalog, capture.as_deref())
+        };
         let mut app = Self {
             session,
             assistant: assistant::State::default(),
@@ -2648,34 +2672,7 @@ impl App {
             compare_diff: None,
             compare_tint: std::collections::BTreeMap::new(),
             library,
-            tour: {
-                let tours = tour::data::embedded_for_shell();
-                let mut catalog = Vec::new();
-                for t in tours.tour {
-                    if let (Some(ws), Some(tr)) = (
-                        tour::state::WorkspaceId::parse(&t.workspace),
-                        tour::state::Trigger::parse(&t.trigger),
-                    ) {
-                        catalog.push(tour::state::TourMeta {
-                            id: t.id,
-                            version: t.version,
-                            trigger: tr,
-                            workspace: ws,
-                            step_count: t.steps.len(),
-                        });
-                    }
-                }
-                #[cfg(test)]
-                catalog.extend(tour::state::e2e_fixture_catalog());
-                let controller = tour::Controller::new(catalog);
-                #[cfg(test)]
-                let controller = {
-                    let mut quiet = controller;
-                    quiet.set_unprompted_offers(false);
-                    quiet
-                };
-                controller
-            },
+            tour,
             #[cfg(test)]
             icon_rects: BTreeMap::new(),
             autosave,
@@ -2693,6 +2690,7 @@ impl App {
             browser_recovery_banner: false,
             browser_recovery_forget: false,
             browser_recovery_skip_store_at_revision: None,
+            browser_recovery_store_warning: None,
             sheet_text_position: None,
             sheet_text_input: String::new(),
         };
@@ -9140,6 +9138,7 @@ impl App {
         self.edit_events(&ctx);
         self.header(ui);
         self.browser_recovery_banner(ui);
+        self.browser_recovery_store_warning_banner(ui);
         self.footer(ui);
         self.renumber_window(&ctx);
         self.rules_dialog_window(&ctx);
@@ -11572,6 +11571,27 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn create_with_capture_suppresses_unprompted_first_launch_tour_offer() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(
+            shared,
+            Preferences::default(),
+            Some("showcase-analyze".into()),
+            None,
+        );
+        if app.preferences.tour_first_launch_done {
+            return Err("expected default preferences to leave first launch open".into());
+        }
+        let ctx = egui::Context::default();
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let title = pcbcraft_text::lookup("tour.card.first_launch.title", &[]);
+        if e2e::support::paints_text(&ctx, &mut app, &title)? {
+            return Err("capture mode must not offer the first-launch tour card".into());
+        }
+        Ok(())
     }
 }
 
