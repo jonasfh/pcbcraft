@@ -122,11 +122,6 @@ fn has_copper_tab_bar(out: &egui::FullOutput, t: &Tokens) -> bool {
     })
 }
 
-fn has_raised_segment_track(out: &egui::FullOutput, t: &Tokens) -> bool {
-    let fills = rect_fills(out);
-    fills.contains(&t.raised) && fills.contains(&t.copper)
-}
-
 /// The tabs gallery page paints the segmented control demos in both themes.
 #[test]
 fn a_newcomer_sees_segmented_control_in_gallery() -> Result<(), String> {
