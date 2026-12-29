@@ -41,6 +41,7 @@ pub(crate) struct SimulationTabState {
 
 /// One row of the run list.
 #[derive(Clone, Debug)]
+#[expect(dead_code, reason = "wired in SIM-1-20, #487")]
 pub(crate) struct SimulationRunRow {
     /// Run title in the list.
     pub(crate) title: String,

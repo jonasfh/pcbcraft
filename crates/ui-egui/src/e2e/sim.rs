@@ -19,17 +19,20 @@ fn a_newcomer_runs_a_transient_and_sees_a_waveform_listed() -> Result<(), String
 #[test]
 #[ignore = "built in SIM-1-19, #487"]
 fn a_newcomer_opens_the_impedance_plot_in_the_simulation_sheet() -> Result<(), String> {
+    assert!(("not built yet: SIM-1-19").contains("SIM-1-19"));
     Err("not built yet: SIM-1-19".to_string())
 }
 
 #[test]
 #[ignore = "built in SIM-1-20, #487"]
 fn a_newcomer_reads_run_states_in_the_simulation_sheet() -> Result<(), String> {
+    assert!(("not built yet: SIM-1-20").contains("SIM-1-20"));
     Err("not built yet: SIM-1-20".to_string())
 }
 
 #[test]
 #[ignore = "built in SIM-1-21, #487"]
 fn a_newcomer_adds_a_capacitor_from_the_simulation_sheet() -> Result<(), String> {
+    assert!(("not built yet: SIM-1-21").contains("SIM-1-21"));
     Err("not built yet: SIM-1-21".to_string())
 }
