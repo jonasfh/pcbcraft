@@ -1762,6 +1762,8 @@ pub struct App {
 /// # Dependencies
 /// - crates/doc/src/lib.rs
 fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
+    let unit = project.unit.as_str();
+    let len = |mm: f64| pcbcraft_text::format_length_mm(mm, unit);
     let net = |id: Id| project.net_name(id).to_string();
     let layer = |value: &pcbcraft_doc::Layer| project.layer_name(*value);
     let clearance_rows = |net: Id, rows: &mut Vec<(String, String)>| {
@@ -1791,7 +1793,7 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             t!("schematic.object_detail_rows.clearance"),
             t!(
                 "schematic.object_detail_rows.value_mm_source",
-                value = format!("{:.3}", value),
+                value = len(value),
                 source = source
             ),
         ));
@@ -1804,7 +1806,7 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
                 let other = if r.a == net { r.b } else { r.a };
                 t!(
                     "schematic.object_detail_rows.clearance_mm_away_from_v1",
-                    clearance = format!("{:.3}", r.clearance),
+                    clearance = len(r.clearance),
                     v1 = project.net_name(other)
                 )
             })
@@ -1831,19 +1833,19 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             Some(c) if (t.width - c.width).abs() < 1e-6 => {
                 t!(
                     "schematic.object_detail_rows.width_mm_the_usual_width",
-                    width = format!("{:.3}", t.width),
+                    width = len(t.width),
                     name = c.name
                 )
             }
             Some(c) => t!(
                 "schematic.object_detail_rows.width_mm_chosen_for_this",
-                width = format!("{:.3}", t.width),
-                width2 = format!("{:.3}", c.width),
+                width = len(t.width),
+                width2 = len(c.width),
                 name = c.name
             ),
             None => t!(
                 "schematic.object_detail_rows.width_mm_chosen_for_this2",
-                width = format!("{:.3}", t.width)
+                width = len(t.width)
             ),
         };
         rows.push((t!("schematic.object_detail_rows.width"), width_note));
@@ -1853,16 +1855,16 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             t!("schematic.object_detail_rows.from"),
             t!(
                 "schematic.object_detail_rows.x_y_mm",
-                x = format!("{:.2}", t.start.x),
-                y = format!("{:.2}", t.start.y)
+                x = len(t.start.x),
+                y = len(t.start.y)
             ),
         ));
         rows.push((
             t!("schematic.object_detail_rows.to"),
             t!(
                 "schematic.object_detail_rows.x_y_mm",
-                x = format!("{:.2}", t.end.x),
-                y = format!("{:.2}", t.end.y)
+                x = len(t.end.x),
+                y = len(t.end.y)
             ),
         ));
         if t.arc.is_some() {
@@ -1883,14 +1885,14 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             t!("schematic.object_detail_rows.copper"),
             t!(
                 "schematic.object_detail_rows.diameter_mm",
-                diameter = format!("{:.2}", v.diameter)
+                diameter = len(v.diameter)
             ),
         ));
         rows.push((
             t!("schematic.object_detail_rows.drill"),
             t!(
                 "schematic.object_detail_rows.drill_mm",
-                drill = format!("{:.2}", v.drill)
+                drill = len(v.drill)
             ),
         ));
         rows.extend(via_span::via_span_rows(project, v));
@@ -1903,8 +1905,8 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             t!("schematic.object_detail_rows.position"),
             t!(
                 "schematic.object_detail_rows.x_y_mm",
-                x = format!("{:.2}", v.position.x),
-                y = format!("{:.2}", v.position.y)
+                x = len(v.position.x),
+                y = len(v.position.y)
             ),
         ));
     } else if let Some(z) = project.board.zones.iter().find(|z| z.id == id) {
@@ -1939,8 +1941,8 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             t!("schematic.object_detail_rows.position"),
             t!(
                 "schematic.object_detail_rows.x_y_mm",
-                x = format!("{:.2}", l.position.x),
-                y = format!("{:.2}", l.position.y)
+                x = len(l.position.x),
+                y = len(l.position.y)
             ),
         ));
     } else if let Some(w) = project.drawn_wires.iter().find(|w| w.id == id) {
@@ -1958,7 +1960,7 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             t!("schematic.object_detail_rows.size"),
             t!(
                 "schematic.object_detail_rows.size_mm",
-                size = format!("{:.2}", t.size)
+                size = len(t.size)
             ),
         ));
         rows.push((t!("schematic.object_detail_rows.layer"), layer(&t.layer)));
@@ -1979,7 +1981,7 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             t!("schematic.object_detail_rows.stroke"),
             t!(
                 "schematic.object_detail_rows.width_mm",
-                width = format!("{:.3}", g.width)
+                width = len(g.width)
             ),
         ));
         rows.push((

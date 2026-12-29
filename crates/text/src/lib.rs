@@ -818,6 +818,15 @@ pub fn lookup(key: &str, args: &[(&str, &str)]) -> String {
     })
 }
 
+/// Format a length stored in millimetres for display, using the active
+/// catalog's unit labels. `unit` is the project setting `mm`, `mil` or `inch`.
+pub fn format_length_mm(value_mm: f64, unit: &str) -> String {
+    ACTIVE.with(|slot| match slot.borrow().as_ref() {
+        Some(catalog) => catalog.format_length(value_mm, unit),
+        None => Catalog::english().format_length(value_mm, unit),
+    })
+}
+
 /// Like [`lookup`], but `None` for a key English does not define, and
 /// without reporting it. For keys that are optional by design.
 pub fn lookup_known(key: &str) -> Option<String> {
@@ -1356,7 +1365,8 @@ mod tests {
 /// Source scanning shared by `cargo xtask strings check` and the ui-egui
 /// guard test.
 pub mod scan {
-    /// Calls whose first argument is text a person reads.
+    /// Calls whose first argument is text a person reads (compact match for
+    /// converted function bodies).
     const TEXT_CALLS: [&str; 7] = [
         "button(",
         "on_hover_text(",
@@ -1366,6 +1376,79 @@ pub mod scan {
         "label(",
         "heading(",
     ];
+
+    /// Same set as the localization gate in `xtask/src/i18n.rs`.
+    const UI_TEXT_CALLS: [&str; 11] = [
+        ".button(",
+        ".small_button(",
+        ".label(",
+        ".heading(",
+        ".on_hover_text(",
+        ".on_disabled_hover_text(",
+        ".strong(",
+        ".weak(",
+        "RichText::new(",
+        "Label::new(",
+        "Button::new(",
+    ];
+
+    fn looks_like_words(text: &str) -> bool {
+        let chars: Vec<char> = text.chars().collect();
+        chars
+            .windows(2)
+            .any(|w| w[0].is_alphabetic() && w[1].is_alphabetic())
+    }
+
+    fn first_string_literal(after_call: &str) -> Option<String> {
+        let after = after_call.trim_start();
+        if !after.starts_with('"') {
+            return None;
+        }
+        let mut text = String::new();
+        let mut chars = after[1..].chars();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                if let Some(e) = chars.next() {
+                    text.push(e);
+                }
+                continue;
+            }
+            if c == '"' {
+                return Some(text);
+            }
+            text.push(c);
+        }
+        None
+    }
+
+    /// User-visible string literals in production code, for a whole file.
+    pub fn file_ui_literal_excerpts(source: &str) -> Vec<String> {
+        let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+        let mut found = Vec::new();
+        for call in UI_TEXT_CALLS {
+            let mut rest = code;
+            while let Some(at) = rest.find(call) {
+                let after = &rest[at + call.len()..];
+                if let Some(lit) = first_string_literal(after)
+                    && looks_like_words(&lit)
+                {
+                    let short: String = lit.chars().take(48).collect();
+                    found.push(format!("{call}\"{short}\""));
+                }
+                rest = &rest[at + call.len()..];
+            }
+        }
+        let mut rest = code;
+        const WINDOW: &str = "Window::new(";
+        while let Some(at) = rest.find(WINDOW) {
+            let after = &rest[at + WINDOW.len()..];
+            if first_string_literal(after).is_some() {
+                found.push("Window::new(\"…\")".to_string());
+            }
+            rest = &rest[at + WINDOW.len()..];
+        }
+        found
+    }
 
     /// The `file function` pairs listed in `strings/converted-fns.txt`.
     pub fn converted_fns() -> Vec<(String, String)> {
@@ -1499,8 +1582,8 @@ pub mod scan {
         keys
     }
 
-    /// Problems in the ui-egui sources, one line each: unknown keys, and
-    /// string literals inside converted functions. `files` is
+    /// Problems in the ui-egui sources, one line each: unknown keys, and any
+    /// user-visible string literal outside the catalog. `files` is
     /// `(file name, source)`.
     pub fn problems(files: &[(String, String)]) -> Vec<String> {
         let english: std::collections::BTreeSet<String> = super::parse_json(super::ENGLISH)
@@ -1510,27 +1593,16 @@ pub mod scan {
             .collect();
         let mut out = Vec::new();
         for (file, source) in files {
+            if file.starts_with("e2e/") {
+                continue;
+            }
             for key in referenced_keys(source) {
                 if !english.contains(&key) {
                     out.push(format!("{file}: key `{key}` is not in en.json"));
                 }
             }
-        }
-        for (file, function) in converted_fns() {
-            let Some((_, source)) = files.iter().find(|(name, _)| *name == file) else {
-                out.push(format!("converted-fns.txt names missing file {file}"));
-                continue;
-            };
-            let Some(body) = fn_body(source, &function) else {
-                out.push(format!(
-                    "converted-fns.txt names missing fn {file} {function}"
-                ));
-                continue;
-            };
-            for hit in literal_violations(body) {
-                out.push(format!(
-                    "{file} fn {function}: literal text outside the catalog near `{hit}`"
-                ));
+            for hit in file_ui_literal_excerpts(source) {
+                out.push(format!("{file}: literal text outside the catalog near `{hit}`"));
             }
         }
         out
@@ -1749,6 +1821,15 @@ mod area_tests {
             ("lib.rs", "custom_measure_line"),
             ("lib.rs", "empty_state"),
         ])
+    }
+
+    #[test]
+    fn file_ui_literal_excerpts_finds_a_sample_literal() {
+        let hits = scan::file_ui_literal_excerpts(r#"ui.label("Rows");"#);
+        assert!(
+            hits.iter().any(|h| h.contains("Rows")),
+            "expected a literal excerpt, got {hits:?}"
+        );
     }
 
     #[test]

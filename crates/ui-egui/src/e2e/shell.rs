@@ -2812,3 +2812,43 @@ fn a_newcomer_in_the_browser_is_told_when_export_is_not_available_yet() -> Resul
     }
     Ok(())
 }
+
+#[test]
+fn a_newcomer_sees_inspector_lengths_in_mils() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Files);
+    let ctx = egui::Context::default();
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    authoring::tests::tap(&ctx, &mut app, "mil")?;
+    assert_eq!(app.project.unit, "mil", "the units are stored");
+    let (track, width) = app
+        .project
+        .board
+        .tracks
+        .first()
+        .map(|t| (t.id, t.width))
+        .ok_or("the practice board should have a track to inspect")?;
+    app.select(Some(track));
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let width_note = t!(
+        "schematic.object_detail_rows.width_mm_chosen_for_this2",
+        width = pcbcraft_text::format_length_mm(width, "mil")
+    );
+    assert!(
+        width_note.contains("mil"),
+        "the formatted width should name mils: {width_note}"
+    );
+    assert!(
+        paints_text_tall(&ctx, &mut app, &width_note)?,
+        "the properties panel should show the track width in mils ({width_note}): {}",
+        app.message
+    );
+    Ok(())
+}

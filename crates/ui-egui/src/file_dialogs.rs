@@ -439,12 +439,12 @@ impl App {
     fn entries_submenu(&mut self, ui: &mut egui::Ui, mode: Mode) {
         let (label, tip) = match mode {
             Mode::Import => (
-                "Import",
-                "Bring a drawing, a part or a machine profile into this design.",
+                t!("file.dialogs.menu.import"),
+                t!("file.dialogs.menu.import.tip"),
             ),
             _ => (
-                "Export",
-                "Make something from this design, such as a bill of materials or the files a board maker needs.",
+                t!("file.dialogs.menu.export"),
+                t!("file.dialogs.menu.export.tip"),
             ),
         };
         let recent = match mode {
@@ -454,11 +454,11 @@ impl App {
         let mut picked: Option<Pick> = None;
         let button = ui.menu_button(label, |ui| {
             if !recent.is_empty() {
-                ui.label(crate::fonts::caption("Recent").color(self.muted()));
+                ui.label(crate::fonts::caption(t!("file.dialogs.recent")).color(self.muted()));
                 for r in &recent {
                     if ui
                         .button(&r.summary)
-                        .on_hover_text("Open the dialog with this format and the options you used.")
+                        .on_hover_text(t!("file.dialogs.recent_entry.tip"))
                         .clicked()
                     {
                         picked = Some((Some(r.format.clone()), Some(r.values.clone())));
@@ -467,7 +467,7 @@ impl App {
                 }
                 ui.separator();
             }
-            ui.label(crate::fonts::caption("Common").color(self.muted()));
+            ui.label(crate::fonts::caption(t!("file.dialogs.common")).color(self.muted()));
             for f in formats::listed(mode.direction(), mode.scope())
                 .into_iter()
                 .filter(|f| f.common)
@@ -664,8 +664,10 @@ impl App {
                                     } else {
                                         ui.label(
                                             egui::RichText::new(match d.mode {
-                                                Mode::Import => "Pick what you want to bring in.",
-                                                _ => "Pick a format on the left.",
+                                                Mode::Import => {
+                                                    t!("file.dialogs.pick_import_kind")
+                                                }
+                                                _ => t!("file.dialogs.pick_format"),
                                             })
                                             .color(muted),
                                         );
@@ -692,8 +694,8 @@ impl App {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui
-                        .button("Close")
-                        .on_hover_text("Close without writing anything.")
+                        .button(t!("file.dialogs.close"))
+                        .on_hover_text(t!("file.dialogs.close.tip"))
                         .clicked()
                     {
                         close = true;
@@ -1057,14 +1059,14 @@ impl App {
                 ui.horizontal(|ui| {
                     if ui
                         .button(t!("library.browser.preview"))
-                        .on_hover_text("Look at every row of the bill of materials before you write it.")
+                        .on_hover_text(t!("file.dialogs.bom_preview_all.tip"))
                         .clicked()
                     {
                         self.edit.dialog.preview_open = true;
                     }
                     if ui
-                        .button("Export…")
-                        .on_hover_text("Choose the file type, columns and build, then write the bill of materials.")
+                        .button(t!("file.dialogs.export_ellipsis"))
+                        .on_hover_text(t!("file.dialogs.export_bom_card.tip"))
                         .clicked()
                     {
                         self.open_dialog(Mode::Export, Some("bom"), None, vec![]);
@@ -1088,7 +1090,7 @@ impl App {
         });
         let mut open = true;
         let mut export = false;
-        egui::Window::new("Bill of materials preview")
+        egui::Window::new(t!("file.dialogs.bom_preview_window"))
             .id(egui::Id::new("bom-preview-window"))
             .open(&mut open)
             .collapsible(false)
@@ -1098,8 +1100,8 @@ impl App {
                 preview_grid(ui, &table, 200, "bom-preview-all");
                 ui.add_space(8.0);
                 if ui
-                    .button("Export…")
-                    .on_hover_text("Choose the file type, columns and build, then write it.")
+                    .button(t!("file.dialogs.export_ellipsis"))
+                    .on_hover_text(t!("file.dialogs.export_bom_window.tip"))
                     .clicked()
                 {
                     export = true;
@@ -1186,12 +1188,10 @@ fn format_list(ui: &mut egui::Ui, d: &mut DialogState, project: &Project, muted:
         ui.add_space(8.0);
     }
     if d.mode == Mode::Export {
-        ui.label(crate::fonts::caption("Packages").color(muted));
+        ui.label(crate::fonts::caption(t!("file.dialogs.packages")).color(muted));
         if packages(project).is_empty() {
-            ui.label(egui::RichText::new("No packages yet.").color(muted))
-                .on_hover_text(
-                    "A package is a named bundle of several formats, such as the files one board maker asks for.",
-                );
+            ui.label(egui::RichText::new(t!("file.dialogs.no_packages")).color(muted))
+                .on_hover_text(t!("file.dialogs.no_packages.tip"));
         }
         for p in packages(project) {
             let tip = if p.available {
@@ -1294,14 +1294,14 @@ fn detail(
     match d.mode {
         Mode::Export => {
             ui.label(crate::fonts::caption(format!("Saves into {make_dir}")).color(muted))
-                .on_hover_text("The make folder. Change it in Settings under Make files.");
+                .on_hover_text(t!("file.dialogs.make_folder.tip"));
         }
         Mode::SaveAs => {
             ui.horizontal(|ui| {
-                ui.label("Save to");
+                ui.label(t!("file.dialogs.save_to"));
                 let width = ui.available_width().min(340.0);
                 ui.add(crate::targets::text_field(&mut d.path).desired_width(width))
-                    .on_hover_text("Where to write the whole project.");
+                    .on_hover_text(t!("file.dialogs.save_to.tip"));
             });
         }
         Mode::Import => file_row(ui, d, f, project, muted, browser),
@@ -1325,15 +1325,22 @@ fn detail(
     }
     ui.add_space(10.0);
     let (label, tip) = match d.mode {
-        Mode::Export if f.id == "bom" && browser => {
-            ("Download", "Download the bill of materials as a file.")
-        }
-        Mode::Export => ("Export", "Write this file now."),
-        Mode::Import => (
-            "Import",
-            "Bring the file into this design. One undo takes it out.",
+        Mode::Export if f.id == "bom" && browser => (
+            t!("file.dialogs.download"),
+            t!("file.dialogs.download.tip"),
         ),
-        Mode::SaveAs => ("Save", "Write the whole project to this file."),
+        Mode::Export => (
+            t!("file.dialogs.export_action"),
+            t!("file.dialogs.export_action.tip"),
+        ),
+        Mode::Import => (
+            t!("file.dialogs.import_action"),
+            t!("file.dialogs.import_action.tip"),
+        ),
+        Mode::SaveAs => (
+            t!("file.dialogs.save_action"),
+            t!("file.dialogs.save_action.tip"),
+        ),
     };
     if ui.button(label).on_hover_text(tip).clicked() {
         *go = true;
@@ -1433,18 +1440,17 @@ fn bom_needs_ui(ui: &mut egui::Ui, table: &bom_export::Table, o: &bom_export::Op
         if more > 0 {
             text.push_str(&format!(" and {more} more"));
         }
-        ui.colored_label(ui.visuals().warn_fg_color, text).on_hover_text(
-            "The file is still written, with these cells blank. Add the field in the part's Properties first if the site needs it.",
-        );
+        ui.colored_label(ui.visuals().warn_fg_color, text)
+            .on_hover_text(t!("file.dialogs.bom_missing_field.tip"));
     }
     for note in bom_export::limit_notes(table, o) {
         ui.colored_label(ui.visuals().warn_fg_color, note)
-            .on_hover_text("The receiving site says it will refuse or cut a larger upload.");
+            .on_hover_text(t!("file.dialogs.upload_limit.tip"));
     }
 }
 
 fn preview_grid_limited(ui: &mut egui::Ui, table: &bom_export::Table) {
-    ui.label(egui::RichText::new("Preview").strong());
+    ui.label(egui::RichText::new(t!("file.dialogs.preview")).strong());
     let shown = bom_export::Table {
         headers: table.headers.clone(),
         rows: table.rows.iter().take(PREVIEW_ROWS).cloned().collect(),
@@ -1542,12 +1548,7 @@ fn option_row(
             ui.add_space(4.0);
             ui.label(egui::RichText::new(&current.tip).weak());
             if !current.header {
-                ui.label(
-                    egui::RichText::new(
-                        "This file has no header row. The preview names the columns for reading only.",
-                    )
-                    .weak(),
-                );
+                ui.label(egui::RichText::new(t!("file.dialogs.no_header_row")).weak());
             }
         }
         OptionKind::Variant => {
@@ -1558,7 +1559,7 @@ fn option_row(
             ui.horizontal_wrapped(|ui| {
                 ui.label(o.label);
                 if ui
-                    .selectable_label(current.is_empty(), "All parts")
+                    .selectable_label(current.is_empty(), t!("file.dialogs.all_parts"))
                     .on_hover_text(o.tip)
                     .clicked()
                 {
@@ -1761,7 +1762,7 @@ fn gerber_preview(ui: &mut egui::Ui, d: &DialogState, f: &FormatSpec, project: &
         .and_then(NamingPreset::from_id)
         .unwrap_or_default();
     let stem = pcbcraft_io::gerber_preset::file_stem(project);
-    ui.label("Preview");
+    ui.label(t!("file.dialogs.preview"));
     let merged = params["drill_files"].as_str() == Some("merged");
     let names = preview_names(preset, &stem, project.copper_layer_count(), merged);
     egui::Frame::new()
