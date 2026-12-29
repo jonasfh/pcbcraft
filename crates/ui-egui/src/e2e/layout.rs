@@ -8,6 +8,8 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/e2e/support.rs
+use std::collections::BTreeSet;
+
 use super::super::*;
 use super::support::*;
 use crate::file_dialogs::Mode;
@@ -320,12 +322,8 @@ fn spill_line(text: &str, end: f32) -> String {
 /// new spill and on a listed one that no longer happens, so the list shrinks as layouts are fixed.
 const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Findings sheet: \"40\" ends at 327",
-    "Analyze dock: \"Cursors\" ends at 352",
     "Rules and checks dialog: \"Show\" ends at 346",
-    "Preferences, Libraries: \"Searches look in every source \" ends at 370",
-    "Preferences, Keys: \"Reset all\" ends at 357",
-    "Preferences, Keys: \"View\" ends at 348",
-    "Preferences, Assistant: \"Allow everything\" ends at 349",
+    "Preferences, Libraries: \"Searches look in every source \" ends at 366",
 ];
 
 fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
@@ -487,6 +485,60 @@ fn a_newcomer_reads_the_shortcuts_dialog_without_spills_at_320_points() -> Resul
     assert!(
         spills.is_empty(),
         "keyboard shortcut help should wrap inside the dialog: {spills:?}"
+    );
+    Ok(())
+}
+
+fn exact_label_visible_in_clip(output: &egui::FullOutput, word: &str) -> bool {
+    output.shapes.iter().any(|shape| {
+        if let egui::Shape::Text(text) = &shape.shape
+            && text.galley.text() == word
+        {
+            let center = text.pos + text.galley.size() / 2.0;
+            return shape.clip_rect.contains(center);
+        }
+        false
+    })
+}
+
+/// Appearance side-dock rows sit below the Look card; scroll there so spill checks see them.
+#[test]
+fn a_newcomer_scrolls_to_appearance_side_docks_without_spills_at_320_points() -> Result<(), String>
+{
+    let (ctx, mut app) = practice();
+    app.open_preferences(preferences::TAB_APPEARANCE);
+    for _ in 0..3 {
+        frame_at(&ctx, &mut app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
+    }
+    let centre_x = REFLOW_SIZE.x / 2.0;
+    assert!(
+        scrolled_to_at_size(&ctx, &mut app, "Narrower right", centre_x, REFLOW_SIZE)?,
+        "the side-dock step buttons should scroll into view in Appearance"
+    );
+    let out = settled_at(&ctx, &mut app);
+    assert!(
+        exact_label_visible_in_clip(&out, "Narrower right"),
+        "\"Narrower right\" should paint inside its clip at 320 points"
+    );
+    assert!(
+        scrolled_to_at_size(&ctx, &mut app, "Narrower left", centre_x, REFLOW_SIZE)?,
+        "the left side-dock step buttons should scroll into view in Appearance"
+    );
+    let out = settled_at(&ctx, &mut app);
+    assert!(
+        exact_label_visible_in_clip(&out, "Narrower left"),
+        "\"Narrower left\" should paint inside its clip at 320 points"
+    );
+    let spills = spill_at("Preferences, Appearance side docks", &ctx, &mut app);
+    let dock_spills: Vec<_> = spills
+        .iter()
+        .filter(|line| {
+            line.contains("Narrower") || line.contains("Wider") || line.contains("aside width")
+        })
+        .collect();
+    assert!(
+        dock_spills.is_empty(),
+        "side-dock width controls should fit inside the dialog: {dock_spills:?}; all {spills:?}"
     );
     Ok(())
 }
@@ -1011,14 +1063,19 @@ fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String
             .map(|f| (f.id, f.position.x, f.position.y, f.rotation))
             .collect()
     };
-    let errors = |app: &App| -> usize {
+    let error_set = |app: &App| -> BTreeSet<(String, Vec<u64>)> {
         pcbcraft_rules::drc(&app.project)
-            .iter()
+            .into_iter()
             .filter(|f| f.severity == "error")
-            .count()
+            .map(|f| {
+                let mut o = f.objects;
+                o.sort_unstable();
+                (f.code.to_string(), o)
+            })
+            .collect()
     };
     let at = |list: &[(u64, f64, f64, f64)], id: u64| list.iter().copied().find(|p| p.0 == id);
-    let (before, errors_before) = (places(&app), errors(&app));
+    let (before, errors_before) = (places(&app), error_set(&app));
     tap_strip(&ctx, &mut app, "icon:tool-arrange")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.refresh();
@@ -1028,11 +1085,12 @@ fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String
         "Arrange moved at least one resistor: {}",
         app.message
     );
+    let after_errors = error_set(&app);
     assert!(
-        errors(&app) <= errors_before,
-        "polishing must not add a new error: {} -> {}",
-        errors_before,
-        errors(&app)
+        after_errors.is_subset(&errors_before),
+        "polishing must not add a new error code or object: {:?} not subset of {:?}",
+        after_errors,
+        errors_before
     );
     assert_eq!(
         at(&before, ids[2]),

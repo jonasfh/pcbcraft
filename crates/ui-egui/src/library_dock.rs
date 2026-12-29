@@ -16,6 +16,7 @@
 
 use super::*;
 use crate::library_builtin;
+use crate::library_dock_part::BuiltinPartRow;
 use crate::library_dock_series::SeriesRow;
 use crate::library_workspace::Active;
 use crate::targets::TapLink;
@@ -131,6 +132,8 @@ pub(crate) struct Dock {
     pub(crate) series: crate::library_dock_series::SeriesState,
     /// The resistor or capacitor generator being configured, if any.
     pub(crate) passive: crate::library_dock_passive::PassiveState,
+    /// The cited built-in part being configured, if any.
+    pub(crate) builtin_part: crate::library_dock_part::BuiltinPartState,
     /// The LED or TVS generator being configured, if any.
     pub(crate) led_tvs: crate::library_dock_led_tvs::LedTvsState,
     /// Resistor network and bridge rectifier generators.
@@ -237,6 +240,7 @@ impl Default for Dock {
             tag: None,
             series: Default::default(),
             passive: Default::default(),
+            builtin_part: Default::default(),
             led_tvs: Default::default(),
             network: Default::default(),
             reveal: 0,
@@ -310,6 +314,7 @@ enum Entry {
     Part(Card),
     Series(SeriesRow),
     Generator(PassiveKind),
+    BuiltinPart(BuiltinPartRow),
     LedTvsGenerator(LedTvsKind),
     ResistorNetworkGenerator,
     BridgeGenerator,
@@ -323,6 +328,7 @@ impl Entry {
             Entry::Series(row) => format!("series/{}", row.id),
             Entry::Generator(PassiveKind::Resistor) => "generator/resistor".into(),
             Entry::Generator(PassiveKind::Capacitor) => "generator/capacitor".into(),
+            Entry::BuiltinPart(row) => format!("builtin-part/{}", row.id),
             Entry::LedTvsGenerator(LedTvsKind::Led) => "generator/led".into(),
             Entry::LedTvsGenerator(LedTvsKind::Tvs) => "generator/tvs".into(),
             Entry::ResistorNetworkGenerator => "generator/resistor-network".into(),
@@ -335,6 +341,7 @@ impl Entry {
             Entry::Part(card) => card_has_footprint(card),
             Entry::Series(_)
             | Entry::Generator(_)
+            | Entry::BuiltinPart(_)
             | Entry::LedTvsGenerator(_)
             | Entry::ResistorNetworkGenerator
             | Entry::BridgeGenerator => true,
@@ -382,6 +389,18 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
                     None,
                 )
             }
+            Entry::BuiltinPart(row) => found_for(
+                &CardFacts {
+                    source: ListingSource::Generated,
+                    source_id: "builtin-part",
+                    source_ref: &row.id,
+                    mpn: &row.mpn,
+                    manufacturer: &row.maker,
+                    description: &row.summary,
+                    package: "",
+                },
+                None,
+            ),
             Entry::LedTvsGenerator(kind) => {
                 let (name, ..) = led_tvs_words(*kind);
                 found_for(
@@ -813,6 +832,7 @@ impl App {
         let open = cards.iter().position(|e| match e {
             Entry::Series(row) => self.dock.series.is_open(&row.id),
             Entry::Generator(kind) => self.dock.passive.is_open(*kind),
+            Entry::BuiltinPart(row) => self.dock.builtin_part.is_open(&row.id),
             Entry::LedTvsGenerator(kind) => self.dock.led_tvs.is_open(*kind),
             Entry::ResistorNetworkGenerator => self.dock.network.resistor.is_open(),
             Entry::BridgeGenerator => self.dock.network.bridge.is_open(),
@@ -826,6 +846,7 @@ impl App {
             match entry {
                 Entry::Series(row) => self.dock_series_panel(ui, &row.id),
                 Entry::Generator(kind) => self.dock_passive_panel(ui, *kind),
+                Entry::BuiltinPart(row) => self.dock_builtin_part_panel(ui, &row.id),
                 Entry::LedTvsGenerator(kind) => self.dock_led_tvs_panel(ui, *kind),
                 Entry::ResistorNetworkGenerator => self.dock_resistor_network_panel(ui),
                 Entry::BridgeGenerator => self.dock_bridge_panel(ui),
@@ -975,6 +996,11 @@ impl App {
                 self.dock_passive_wanted(query)
                     .into_iter()
                     .map(Entry::Generator),
+            );
+            cards.extend(
+                self.dock_builtin_part_wanted(query)
+                    .into_iter()
+                    .map(Entry::BuiltinPart),
             );
             cards.extend(
                 self.dock_led_tvs_wanted(query)
@@ -1424,6 +1450,7 @@ impl App {
                 Entry::Part(card) => self.dock_card(ui, card),
                 Entry::Series(_)
                 | Entry::Generator(_)
+                | Entry::BuiltinPart(_)
                 | Entry::LedTvsGenerator(_)
                 | Entry::ResistorNetworkGenerator
                 | Entry::BridgeGenerator => self.dock_form_card(ui, entry),
@@ -1462,6 +1489,20 @@ impl App {
                     self.dock.passive.is_open(*kind),
                 )
             }
+            Entry::BuiltinPart(row) => (
+                t!("library.dock.part.row", mpn = row.mpn, maker = row.maker),
+                t!(
+                    "library.dock.part.row.tip",
+                    mpn = row.mpn,
+                    maker = row.maker
+                ),
+                row.mpn.clone(),
+                row.summary.clone(),
+                row.maker.clone(),
+                row.detail.clone(),
+                "cpu",
+                self.dock.builtin_part.is_open(&row.id),
+            ),
             Entry::LedTvsGenerator(kind) => {
                 let (name, tip, summary, icon) = led_tvs_words(*kind);
                 (
@@ -1544,6 +1585,7 @@ impl App {
             match entry {
                 Entry::Series(row) => self.dock_series_toggle(&row.id),
                 Entry::Generator(kind) => self.dock_passive_toggle(*kind),
+                Entry::BuiltinPart(row) => self.dock_builtin_part_toggle(&row.id),
                 Entry::LedTvsGenerator(kind) => self.dock_led_tvs_toggle(*kind),
                 Entry::ResistorNetworkGenerator => self.dock_resistor_network_toggle(),
                 Entry::BridgeGenerator => self.dock_bridge_toggle(),
