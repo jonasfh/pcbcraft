@@ -396,6 +396,18 @@ mod tests {
         assert!(start.contains("web-loading"));
     }
 
+    #[test]
+    fn the_bundle_ships_every_font_the_browser_can_fetch() {
+        let html = include_str!("../index.html");
+        for tag in ["ja", "zh"] {
+            let file = pcbcraft_ui_egui::fonts::font_file_for(tag);
+            assert!(
+                file.is_some_and(|file| html.contains(&format!("assets/fonts/{file}\""))),
+                "index.html does not copy the font for {tag}"
+            );
+        }
+    }
+
     /// The trunk config gates the wasm on the page check and drops the preloads
     /// that would download it regardless.
     #[test]

@@ -357,10 +357,10 @@ pub fn font_files_for_shipped_and_active(active_tag: &str) -> Vec<&'static str> 
             .iter()
             .map(|language| language.tag.as_str()),
     ) {
-        if let Some(file) = font_file_for(tag) {
-            if seen.insert(file) {
-                out.push(file);
-            }
+        if let Some(file) = font_file_for(tag)
+            && seen.insert(file)
+        {
+            out.push(file);
         }
     }
     out

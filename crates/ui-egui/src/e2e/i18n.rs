@@ -246,6 +246,7 @@ fn i18n_every_character_of_every_locale_has_a_glyph() -> Result<(), String> {
         let ctx = egui::Context::default();
         crate::fonts::install(&ctx);
         add_fallback_for_tag(&ctx, &tag)?;
+        settle_fonts(&ctx);
         missing.extend(missing_glyphs_in_values(&ctx, &name, &values));
     }
     assert!(
