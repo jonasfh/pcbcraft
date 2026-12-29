@@ -342,14 +342,14 @@ fn board_camera(mirror: bool, turns: u8) -> Camera {
 }
 
 /// Pan, zoom and centre used by `crates/io/tests/footprint_handedness.rs`.
-const HANDEDNESS_LAYOUT_CENTER: pcbcraft_geom::Point = pcbcraft_geom::Point::new(28.0, 12.0);
+const HANDEDNESS_LAYOUT_CENTER: pcbcraft_geom::Point = pcbcraft_geom::Point { x: 28.0, y: 12.0 };
 const HANDEDNESS_LAYOUT_ZOOM: f32 = 10.0;
-const HANDEDNESS_RECT_CENTER: pcbcraft_geom::Point = pcbcraft_geom::Point::new(200.0, 150.0);
+const HANDEDNESS_RECT_CENTER: pcbcraft_geom::Point = pcbcraft_geom::Point { x: 200.0, y: 150.0 };
 
 #[test]
 fn footprint_handedness_layout_screen_matches_the_board_camera() {
     let rect = Rect::from_center_size(
-        Pos2::new(
+        egui::Pos2::new(
             HANDEDNESS_RECT_CENTER.x as f32,
             HANDEDNESS_RECT_CENTER.y as f32,
         ),
