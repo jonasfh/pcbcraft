@@ -354,7 +354,7 @@ impl App {
     }
 
     /// True when at least one distributor has every value of its key stored.
-    fn has_distributor_key(&self) -> bool {
+    pub(super) fn has_distributor_key(&self) -> bool {
         self.distributors.cards.iter().any(|c| c.stored)
     }
 

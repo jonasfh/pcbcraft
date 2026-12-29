@@ -11,6 +11,7 @@
 //! - crates/library/src/cad_cache.rs
 //! - crates/library/src/sources.rs
 //! - crates/library/src/web_transport.rs
+//! - crates/ui-egui/src/distributors.rs for `join_distributor_into_open_cards`
 use super::*;
 use pcbcraft_library::cad::CadSource;
 use pcbcraft_library::cad_cache::{CacheStats, CadCache};
@@ -257,22 +258,26 @@ impl App {
                 source.license().name,
                 CadSource::attribution(source.as_ref()).text
             );
-            match &self.part_sources.answer {
-                None => Vec::new(),
+            let open_cards = match self.part_sources.answer.as_ref() {
+                None => None,
                 Some((_, Err(e))) => {
                     note(ui, e);
-                    Vec::new()
+                    None
                 }
                 Some((q, Ok(parts))) if parts.is_empty() => {
                     note(ui, &format!("{name} has nothing for \"{q}\"."));
-                    Vec::new()
+                    None
                 }
-                Some((_, Ok(parts))) => {
-                    let parts = match self.join_distributor_into_open_cards(parts.clone()) {
+                Some((_, Ok(parts))) => Some(parts.clone()),
+            };
+            match open_cards {
+                None => Vec::new(),
+                Some(unjoined) => {
+                    let parts = match self.join_distributor_into_open_cards(unjoined.clone()) {
                         Ok(joined) => joined,
                         Err(e) => {
                             note(ui, &e.to_string());
-                            parts.clone()
+                            unjoined
                         }
                     };
                     parts.iter().map(|p| (p.clone(), credit.clone())).collect()
