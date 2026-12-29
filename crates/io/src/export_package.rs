@@ -1208,7 +1208,7 @@ mod tests {
             ..Default::default()
         };
         p.board.footprints = vec![smd_fp(3, 1, None), smd_fp(4, 2, Some(Layer::Back))];
-        let mut component = |id: u64, reference: &str| Component {
+        let component = |id: u64, reference: &str| Component {
             id,
             reference: reference.into(),
             value: "part".into(),
