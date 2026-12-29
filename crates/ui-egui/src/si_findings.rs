@@ -80,9 +80,7 @@ impl App {
             .findings()
             .visible(SeverityFilter::All)
             .find(|r| {
-                r.code == key
-                    && r.objects == objects
-                    && si_finding_message_stem(&r.message) == stem
+                r.code == key && r.objects == objects && si_finding_message_stem(&r.message) == stem
             })
             .cloned();
         match live {
@@ -635,8 +633,9 @@ mod tests {
             net: 2,
             object: 20,
             objects: vec![20],
-            message: "GND: track 20 changes the ground net of its reference plane near (8.0, 9.0) mm"
-                .into(),
+            message:
+                "GND: track 20 changes the ground net of its reference plane near (8.0, 9.0) mm"
+                    .into(),
             markers: FindingMarkers {
                 gap_mm: Some([8.0, 9.0]),
                 ..FindingMarkers::default()
