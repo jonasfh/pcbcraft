@@ -16,6 +16,7 @@ mod authoring;
 mod backdrill;
 mod bus_entry;
 mod calc;
+mod circuit;
 pub mod collab;
 pub mod compliance_lists;
 mod cutout;
@@ -3242,6 +3243,7 @@ pub fn commands() -> Vec<CommandSpec> {
         .chain(snapmaker::commands())
         .chain(authoring::commands())
         .chain(online::commands())
+        .chain(circuit::commands())
         .chain(images::commands())
         .chain(packages::commands())
         .chain(outline::commands())
@@ -12599,6 +12601,9 @@ fn run_command(
         return result;
     }
     if let Some(result) = authoring::run(p, next, command, params) {
+        return result;
+    }
+    if let Some(result) = circuit::run(p, next, command, params) {
         return result;
     }
     if let Some(result) = online::run(p, next, command, params) {

@@ -11,6 +11,7 @@
 //! - crates/library/src/sources.rs
 pub mod cad;
 pub mod cad_cache;
+pub mod circuit;
 pub mod component_kind;
 pub mod connector_config;
 pub mod connector_partnumber;
