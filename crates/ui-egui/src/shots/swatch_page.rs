@@ -9,7 +9,6 @@
 
 #[cfg(test)]
 mod tests {
-    use super::super::record_renderer_from_fresh_state;
     use crate::theme;
     use crate::ui_kit::gallery::{self, GalleryState, Page};
     use egui::{CentralPanel, Frame, Vec2};
@@ -17,9 +16,10 @@ mod tests {
     use image::RgbaImage;
 
     const SIZE: Vec2 = Vec2::new(920.0, 1400.0);
+    const FONT_WARMUP_ID: &str = "swatch-shot-fonts-installed";
 
     fn render_swatch_page(dark: bool) -> Result<RgbaImage, String> {
-        let renderer = record_renderer_from_fresh_state()?;
+        let renderer = super::record_renderer_from_fresh_state()?;
         let mut state = GalleryState::new(dark);
         state.page = Page::Swatches;
         let tokens = state.tokens;
@@ -31,7 +31,19 @@ mod tests {
             .with_os(egui::os::OperatingSystem::Nix)
             .build_ui(|ui| {
                 theme::apply(ui.ctx(), &tokens);
-                crate::fonts::install(ui.ctx());
+                let fonts_ready = ui.ctx().data(|d| {
+                    d.get_temp::<bool>(egui::Id::new(FONT_WARMUP_ID))
+                        .unwrap_or(false)
+                });
+                if !fonts_ready {
+                    crate::fonts::install(ui.ctx());
+                    ui.ctx().data_mut(|d| {
+                        d.insert_temp(egui::Id::new(FONT_WARMUP_ID), true);
+                    });
+                    // Font families bind on the next pass; title text needs Plex SemiBold now.
+                    ui.ctx().request_discard("fonts installed");
+                    return;
+                }
                 CentralPanel::default()
                     .frame(Frame::new().fill(tokens.ground).inner_margin(24.0))
                     .show(ui, |ui| gallery::show(ui, &mut state));
