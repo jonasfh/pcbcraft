@@ -1085,7 +1085,7 @@ mod tests {
     #[test]
     fn a_bare_rs_name_after_and_on_a_dependency_line_is_reported() {
         let text = fx(
-            "|//! # Dependencies\n|//! - crates/ui-egui/src/library.rs and authoring.rs (callers)\n",
+            "|//!\n|//! # Dependencies\n|//! - crates/ui-egui/src/library.rs and authoring.rs (callers)\n",
         );
         let bad = check_paths(
             "f.rs",
@@ -1105,7 +1105,7 @@ mod tests {
     #[test]
     fn paths_inside_parentheses_on_a_dependency_line_are_reported() {
         let text = fx(
-            "|//! # Dependencies\n|//! - crates/ui-egui/src/ui_kit/section.rs (also form_row.rs, button.rs)\n",
+            "|//!\n|//! # Dependencies\n|//! - crates/ui-egui/src/ui_kit/section.rs (also form_row.rs, button.rs)\n",
         );
         let bad = check_paths(
             "f.rs",
@@ -1125,7 +1125,8 @@ mod tests {
 
     #[test]
     fn two_directory_paths_joined_with_and_on_a_dependency_line_are_reported() {
-        let text = fx("|//! # Dependencies\n|//! - crates/doc (model) and crates/library (pads)\n");
+        let text =
+            fx("|//!\n|//! # Dependencies\n|//! - crates/doc (model) and crates/library (pads)\n");
         let bad = check_paths(
             "f.rs",
             &parse_blocks(&text),
