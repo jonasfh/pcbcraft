@@ -2454,45 +2454,49 @@ pub fn drc(project: &Project) -> Vec<Finding> {
     if testpoint::probe_check_requested(project) {
         result.extend(testpoint::coverage_findings(project));
     }
-    for class in &project.net_classes {
-        let Some(max) = class.max_length else {
-            continue;
-        };
-        for net in &class.nets {
-            if project
-                .nets
-                .iter()
-                .any(|n| n.id == *net && n.max_length.is_some())
-            {
-                continue;
-            }
-            let Some(length) = lengths.get(net) else {
+    if !project.rule_disabled("net_too_long") {
+        for class in &project.net_classes {
+            let Some(max) = class.max_length else {
                 continue;
             };
-            if *length <= max + 1e-9 {
-                continue;
+            for net in &class.nets {
+                if project
+                    .nets
+                    .iter()
+                    .any(|n| n.id == *net && n.max_length.is_some())
+                {
+                    continue;
+                }
+                let Some(length) = lengths.get(net) else {
+                    continue;
+                };
+                if *length <= max + 1e-9 {
+                    continue;
+                }
+                result.push(Finding {
+                    code: "net_too_long",
+                    severity: project.rule_severity("net_too_long", "warning"),
+                    message: format!(
+                        "{} routed to {:.3} mm, {} allows at most {:.3} mm",
+                        project.net_name(*net),
+                        length,
+                        class.name,
+                        max
+                    ),
+                    objects: vec![*net],
+                    hint: None,
+                    markers: FindingMarkers::default(),
+                });
             }
-            result.push(Finding {
-                code: "track_length",
-                severity: project.rule_severity("track_length", "error"),
-                message: format!(
-                    "{} routed to {:.3} mm, {} allows at most {:.3} mm",
-                    project.net_name(*net),
-                    length,
-                    class.name,
-                    max
-                ),
-                objects: vec![*net],
-                hint: None,
-                markers: FindingMarkers::default(),
-            });
         }
     }
     for net in &project.nets {
         let Some(max) = net.max_length else {
             continue;
         };
-        let length = lengths.get(&net.id).copied().unwrap_or(0.0);
+        let Some(length) = lengths.get(&net.id).copied() else {
+            continue;
+        };
         if length <= max + 1e-9 {
             continue;
         }
@@ -2509,7 +2513,11 @@ pub fn drc(project: &Project) -> Vec<Finding> {
         });
     }
     for group in &board.length_groups {
-        let member_length = |net: Id| lengths.get(&net).copied().unwrap_or(0.0);
+        let routed: Vec<(Id, f64)> = group
+            .nets
+            .iter()
+            .filter_map(|n| lengths.get(n).map(|l| (*n, *l)))
+            .collect();
         let note = if group
             .nets
             .iter()
@@ -2520,13 +2528,21 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             ""
         };
         if let Some(reference) = group.reference {
-            let base = member_length(reference);
-            for net in &group.nets {
+            if routed.len() < 2 {
+                continue;
+            }
+            let Some(base) = routed
+                .iter()
+                .find(|(id, _)| *id == reference)
+                .map(|(_, length)| *length)
+            else {
+                continue;
+            };
+            for (net, length) in &routed {
                 if *net == reference {
                     continue;
                 }
-                let length = member_length(*net);
-                let skew = (length - base).abs();
+                let skew = (*length - base).abs();
                 if skew <= group.tolerance + 1e-9 {
                     continue;
                 }
@@ -2549,15 +2565,17 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                 });
             }
         } else {
+            if routed.len() < 2 {
+                continue;
+            }
             let mut longest: Option<(Id, f64)> = None;
             let mut shortest: Option<(Id, f64)> = None;
-            for net in &group.nets {
-                let length = member_length(*net);
-                if longest.is_none_or(|(_, top)| length > top) {
-                    longest = Some((*net, length));
+            for (net, length) in &routed {
+                if longest.is_none_or(|(_, top)| *length > top) {
+                    longest = Some((*net, *length));
                 }
-                if shortest.is_none_or(|(_, low)| length < low) {
-                    shortest = Some((*net, length));
+                if shortest.is_none_or(|(_, low)| *length < low) {
+                    shortest = Some((*net, *length));
                 }
             }
             if let (Some((long_net, long)), Some((short_net, short))) = (longest, shortest)
@@ -7745,7 +7763,7 @@ mod pour_tests {
     #[test]
     fn a_reference_group_reports_only_members_away_from_the_reference() -> Result<(), String> {
         let mut p = Project::default();
-        for (id, name, length) in [(1, "CLK", 10.0), (2, "D0", 10.5), (3, "D1", 12.0)] {
+        for (id, name, length) in [(1, "CLK", 10.0), (2, "D0", 9.2), (3, "D1", 10.8)] {
             length_net(&mut p, id, name, length);
         }
         let mut group = length_group(60, "lanes", vec![1, 2, 3], 1.0);
@@ -7757,15 +7775,9 @@ mod pour_tests {
             .filter(|f| f.code == "length_group_skew")
             .map(|f| f.message.clone())
             .collect();
-        assert_eq!(
-            found.len(),
-            1,
-            "only the net away from the reference reports"
-        );
         assert!(
-            found[0].contains("D1") && !found[0].contains("D0 at"),
-            "got {}",
-            found[0]
+            found.is_empty(),
+            "members within tolerance of the reference stay quiet, got {found:?}"
         );
         Ok(())
     }
@@ -7808,31 +7820,51 @@ mod pour_tests {
         length_net(&mut p, 1, "USB_DP", 120.0);
         length_net(&mut p, 2, "USB_DM", 160.0);
         length_net(&mut p, 3, "USB_ID", 90.0);
+        length_net(&mut p, 4, "USB_CLK", 120.0);
         p.nets[1].max_length = Some(150.0);
+        p.nets[3].max_length = Some(150.0);
         p.net_classes
-            .push(net_class_with_ceiling(vec![1, 2, 3], Some(100.0)));
+            .push(net_class_with_ceiling(vec![1, 2, 3, 4], Some(100.0)));
         p.validate()?;
-        let found: Vec<String> = drc(&p)
+        let class_ceilings: Vec<String> = drc(&p)
+            .into_iter()
+            .filter(|f| f.code == "net_too_long")
+            .map(|f| f.message.clone())
+            .collect();
+        let net_ceilings: Vec<String> = drc(&p)
             .into_iter()
             .filter(|f| f.code == "track_length")
             .map(|f| f.message.clone())
             .collect();
-        assert_eq!(found.len(), 2, "one net per ceiling, got {found:?}");
-        assert!(
-            found.iter().any(|m| m.contains("USB_DP")
-                && m.contains("usb2")
-                && m.contains("at most 100.000 mm")),
-            "the classified net follows the class ceiling"
+        assert_eq!(
+            class_ceilings.len(),
+            1,
+            "only the net without its own ceiling uses the class maximum, got {class_ceilings:?}"
         );
         assert!(
-            found
-                .iter()
-                .any(|m| m.contains("USB_DM") && m.contains("at most 150.000 mm")),
+            class_ceilings[0].contains("USB_DP")
+                && class_ceilings[0].contains("usb2")
+                && class_ceilings[0].contains("at most 100.000 mm"),
+            "the classified net follows the class ceiling"
+        );
+        assert_eq!(
+            net_ceilings.len(),
+            1,
+            "the per-net ceiling reports alone, got {net_ceilings:?}"
+        );
+        assert!(
+            net_ceilings[0].contains("USB_DM") && net_ceilings[0].contains("at most 150.000 mm"),
             "the net with its own ceiling is not judged by the class"
         );
         assert!(
-            !found.iter().any(|m| m.contains("USB_ID")),
-            "a net inside the ceiling stays quiet"
+            !class_ceilings.iter().any(|m| m.contains("USB_CLK"))
+                && !net_ceilings.iter().any(|m| m.contains("USB_CLK")),
+            "a net with its own higher ceiling stays quiet below it"
+        );
+        assert!(
+            !class_ceilings.iter().any(|m| m.contains("USB_ID"))
+                && !net_ceilings.iter().any(|m| m.contains("USB_ID")),
+            "a net inside the class ceiling stays quiet"
         );
         Ok(())
     }

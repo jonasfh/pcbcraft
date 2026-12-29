@@ -35271,10 +35271,7 @@ mod tests {
         fn too_long(s: &Session) -> Vec<String> {
             s.checks()["drc"].as_array().map_or_else(Vec::new, |a| {
                 a.iter()
-                    .filter(|f| {
-                        f["code"] == "track_length"
-                            && f["message"].as_str().is_some_and(|m| m.contains("at most"))
-                    })
+                    .filter(|f| f["code"] == "net_too_long")
                     .map(|f| f["message"].as_str().unwrap_or("").to_string())
                     .collect()
             })
@@ -35304,6 +35301,27 @@ mod tests {
             messages[0].contains("10.000 mm") && messages[0].contains("at most 8.000 mm"),
             "the message names the routed length and the maximum"
         );
+        let finding = s.checks()["drc"]
+            .as_array()
+            .and_then(|a| a.iter().find(|f| f["code"] == "net_too_long").cloned())
+            .ok_or_else(missing)?;
+        assert_eq!(finding["severity"], "warning");
+        s.execute(
+            "rules.severity",
+            json!({"code":"net_too_long","severity":"off"}),
+            None,
+        )?;
+        assert!(too_long(&s).is_empty(), "an off check reports nothing");
+        s.execute(
+            "rules.severity",
+            json!({"code":"net_too_long","severity":"error"}),
+            None,
+        )?;
+        let finding = s.checks()["drc"]
+            .as_array()
+            .and_then(|a| a.iter().find(|f| f["code"] == "net_too_long").cloned())
+            .ok_or_else(missing)?;
+        assert_eq!(finding["severity"], "error");
         s.execute(
             "netclass.length_rules",
             json!({"class":class,"target_length":6.0}),
