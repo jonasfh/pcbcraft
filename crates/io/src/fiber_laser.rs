@@ -513,7 +513,14 @@ fn job_shape(path: &Path, layer: usize) -> Value {
 }
 
 /// One job layer. Without settings the power is 0, so nothing is marked.
-fn job_layer(index: usize, name: &str, fill: bool, settings: Option<&LaserOperation>) -> Value {
+/// `job_kerf_mm`, when set, is written instead of the profile kerf offset.
+fn job_layer(
+    index: usize,
+    name: &str,
+    fill: bool,
+    settings: Option<&LaserOperation>,
+    job_kerf_mm: Option<f64>,
+) -> Value {
     let (speed, power, passes, frequency, pulse) =
         settings.map_or((500.0, 0.0, 1, 30.0, 200.0), |s| {
             (
@@ -536,7 +543,7 @@ fn job_layer(index: usize, name: &str, fill: bool, settings: Option<&LaserOperat
         "interval": settings.and_then(|s| s.line_interval_mm).unwrap_or(0.05),
         "angle": settings.and_then(|s| s.hatch_angle_deg).unwrap_or(0.0),
         "angleInc": settings.and_then(|s| s.angle_increment_deg).unwrap_or(0.0),
-        "kerf": settings.and_then(|s| s.kerf_offset_mm).unwrap_or(0.0),
+        "kerf": job_kerf_mm.unwrap_or_else(|| settings.and_then(|s| s.kerf_offset_mm).unwrap_or(0.0)),
         "freq": frequency,
         "qpulse": pulse,
         "output": true,
@@ -646,6 +653,7 @@ fn grid_page(grid: &Grid<'_>, half_field: f64, base: Option<&LaserOperation>) ->
                 &format!("{speed} mm/s x {passes} passes"),
                 grid.fill,
                 Some(&settings),
+                None,
             ));
             shapes.extend((grid.cell)(at).iter().map(|path| job_shape(path, index)));
         }
@@ -1100,11 +1108,17 @@ pub fn fiber_laser_package(
             let mut shapes = Vec::new();
             let mut layers = Vec::new();
             for (index, op) in setup.operations.iter().enumerate() {
+                let job_kerf_mm = if op.setting == "stencil-cut" {
+                    Some(0.0)
+                } else {
+                    None
+                };
                 layers.push(job_layer(
                     index,
                     &layer_name(machine, op),
                     op.fill,
                     sourced(machine, op.setting),
+                    job_kerf_mm,
                 ));
                 shapes.extend(op.paths.iter().map(|path| job_shape(path, index)));
             }
@@ -1779,6 +1793,67 @@ mod tests {
         if (cut_delta - export_delta).abs() > 0.05 {
             return Err(format!(
                 "laser opening shrink {export_delta} should match stencil cut {cut_delta}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn sourced_stencil_cut_writes_zero_job_kerf_when_openings_are_precompensated(
+    ) -> Result<(), String> {
+        let p = two_sided_with_paste()?;
+        let mut machine = machine()?;
+        let kerf = machine
+            .laser
+            .operation
+            .iter()
+            .find(|op| op.name == "stencil-cut")
+            .and_then(|op| op.kerf_offset_mm)
+            .filter(|k| *k > 0.0)
+            .ok_or("fixture preset must carry a stencil kerf")?;
+        for op in &mut machine.laser.operation {
+            if op.name == "stencil-cut" {
+                op.source = "confirmed on test grid".into();
+            }
+        }
+        let options = FiberLaserOptions::default();
+        let package = fiber_laser_package(&p, &machine, &options)?;
+        let stencil_page = pages(&package)?
+            .into_iter()
+            .find(|page| {
+                page["name"]
+                    .as_str()
+                    .is_some_and(|name| name.contains("Paste stencil, top"))
+            })
+            .ok_or("no top stencil page")?;
+        let stencil_layer = layer(&stencil_page, "stencil-cut")?;
+        let layer_kerf = stencil_layer["kerf"]
+            .as_f64()
+            .ok_or("stencil-cut layer has no kerf")?;
+        if layer_kerf != 0.0 {
+            return Err(format!(
+                "precompensated stencil-cut must export job kerf 0, not {layer_kerf} (profile kerf {kerf})"
+            ));
+        }
+        let power = stencil_layer["power_max"]
+            .as_f64()
+            .ok_or("stencil-cut layer has no power_max")?;
+        if power == 0.0 {
+            return Err("sourced stencil-cut must export cut power".into());
+        }
+        let export_width = first_stencil_shape_width(&stencil_page)?;
+        let fp = p
+            .board
+            .footprints
+            .first()
+            .ok_or("fixture footprint missing")?;
+        let pad = fp.pads.first().ok_or("fixture pad missing")?;
+        let margin =
+            gerber::footprint_margin(&p, fp, false).unwrap_or(gerber::DEFAULT_PASTE_MARGIN);
+        let cut_width = opening_diameter(fp, pad, margin, options.stencil_reduction_pct, kerf)?;
+        if (export_width - cut_width).abs() > 0.05 {
+            return Err(format!(
+                "laser opening width {export_width} should match stencil cut {cut_width}"
             ));
         }
         Ok(())
