@@ -226,7 +226,6 @@ fn a_bottom_rotation_policy_changes_only_bottom_parts() -> Result<(), String> {
 }
 
 #[test]
-#[test]
 fn typed_sourcing_without_free_form_fields_reaches_component_layers() -> Result<(), String> {
     let mut p = two_side_board()?;
     let c = p
