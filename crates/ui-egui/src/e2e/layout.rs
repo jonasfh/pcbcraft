@@ -8,6 +8,8 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/e2e/support.rs
+use std::collections::BTreeSet;
+
 use super::super::*;
 use super::support::*;
 use crate::file_dialogs::Mode;
@@ -320,41 +322,7 @@ fn spill_line(text: &str, end: f32) -> String {
 /// new spill and on a listed one that no longer happens, so the list shrinks as layouts are fixed.
 const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Findings sheet: \"40\" ends at 327",
-    "Analyze dock: \"Cursors\" ends at 352",
-    "PlotFiles dock: \"Load a folder of plot files to\" ends at 370",
-    "PlotFiles dock: \"Load\" ends at 340",
-    "PlotFiles dock: \"middle-drag: pan · scroll: zoo\" ends at 436",
-    "Shortcuts dialog: \"Load the hovered or selected o\" ends at 433",
-    "Shortcuts dialog: \"Move tool: drop the selection \" ends at 365",
-    "Shortcuts dialog: \"Return to the select tool and \" ends at 402",
-    "Shortcuts dialog: \"Rotate the hovered or selected\" ends at 424",
-    "Shortcuts dialog: \"Route tool: click two pads to \" ends at 357",
-    "Shortcuts dialog: \"Step through copper on the sam\" ends at 381",
-    "Shortcuts dialog: \"Via tool: click to place a via\" ends at 353",
-    "Shortcuts dialog: \"Wire tool: click two pins to c\" ends at 356",
-    "Shortcuts dialog: \"Zoom the view so the whole des\" ends at 345",
-    "Shortcuts dialog: \"Zoom the view to the current s\" ends at 344",
-    "Compare dialog: \"Legend: green tint means added\" ends at 340",
-    "Compare dialog: \"Stop comparing\" ends at 359",
-    "Rules and checks dialog: \"Show\" ends at 346",
-    "Preferences, Appearance: \"Changes apply at once.\" ends at 393",
-    "Preferences, Language and units: \"Changes apply at once.\" ends at 393",
-    "Preferences, Language and units: \"English, Español, Deutsch, Fra\" ends at 424",
-    "Preferences, Keys: \"Changes apply at once.\" ends at 393",
-    "Preferences, Keys: \"View\" ends at 323",
-    "Preferences, Assistant: \"Auto-allow design edits\" ends at 326",
-    "Preferences, Assistant: \"Changes apply at once.\" ends at 378",
-    "Project settings, Board: \"60.0 × 40.0 mm\" ends at 406",
-    "Project settings, Board: \"Rectangle, 4 corners\" ends at 425",
-    "Project settings, Board: \"Title block\" ends at 367",
-    "Project settings, Design rules: \"0.250\" ends at 327",
-    "Project settings, Design rules: \"0.300\" ends at 327",
-    "Project settings, Design rules: \"0.500\" ends at 327",
-    "Project settings, Design rules: \"mm\" ends at 327",
-    "Project settings, Net classes: \"Make one for power or fast sig\" ends at 418",
-    "Project settings, Electrical rules: \"Each cell is what happens when\" ends at 427",
-    "Project settings, Machines: \"A project keeps its own copy o\" ends at 408",
-    "Project settings, Machines: \"Add one from the library. The \" ends at 325",
+    "Preferences, Libraries: \"Searches look in every source \" ends at 366",
 ];
 
 fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
@@ -363,6 +331,48 @@ fn spill_at(screen: &str, ctx: &egui::Context, app: &mut App) -> Vec<String> {
         .into_iter()
         .map(|line| format!("{screen}: {line}"))
         .collect()
+}
+
+/// Project settings body clip (tabs through footer), for reflow rect checks.
+fn project_settings_body_rect(ctx: &egui::Context) -> Result<egui::Rect, String> {
+    use crate::theme::BAR_HEIGHT;
+    use crate::ui_kit::dialog::{self, BODY_PADDING, HEADER_HEIGHT};
+    let dialog_id = egui::Id::new(("pcbcraft-dialog", "project-settings"));
+    let dialog = ctx
+        .memory(|m| m.area_rect(dialog_id))
+        .ok_or("project settings should be open")?;
+    let footer = dialog::take_footer_control_rects();
+    let footer_top = footer
+        .primary
+        .ok_or("the save button should sit in the project settings footer")?
+        .min
+        .y;
+    let pad = f32::from(BODY_PADDING);
+    let top = dialog.min.y + HEADER_HEIGHT + BAR_HEIGHT;
+    Ok(egui::Rect::from_min_max(
+        egui::pos2(dialog.min.x + pad, top),
+        egui::pos2(dialog.max.x - pad, footer_top),
+    ))
+}
+
+fn control_rect(ctx: &egui::Context, app: &App, id: &str) -> Result<egui::Rect, String> {
+    super::audit::controls(ctx, app)
+        .into_iter()
+        .find(|c| c.id.as_deref() == Some(id))
+        .map(|c| c.rect)
+        .ok_or_else(|| format!("{id} should be on screen after scrolling to the picker"))
+}
+
+fn scrolled_to_at_reflow(
+    ctx: &egui::Context,
+    app: &mut App,
+    needle: &str,
+    x: f32,
+) -> Result<bool, String> {
+    REPLAY_SCREEN.with(|cell| cell.set(Some((REFLOW_SIZE.x, REFLOW_SIZE.y))));
+    let found = scrolled_to_at(ctx, app, needle, x)?;
+    REPLAY_SCREEN.with(|cell| cell.set(None));
+    Ok(found)
 }
 
 /// Visit every dock page and dialog at 320 points wide; `collect` gathers spill lines.
@@ -416,6 +426,7 @@ fn each_reflow_screen(
     for (screen, tab) in [
         ("Preferences, Appearance", preferences::TAB_APPEARANCE),
         ("Preferences, Language and units", preferences::TAB_LANGUAGE),
+        ("Preferences, Libraries", preferences::TAB_LIBRARIES),
         ("Preferences, Keys", preferences::TAB_KEYS),
         ("Preferences, Assistant", preferences::TAB_ASSISTANT),
     ] {
@@ -463,6 +474,123 @@ fn a_newcomer_keeps_the_reflow_baseline_when_commands_are_added() {
     let later = spill_line("1201 of 1200 commands match; click one", 488.0);
     assert_eq!(now, later);
     assert_eq!(spill_line("Load", 340.0), "\"Load\" ends at 340");
+}
+
+#[test]
+fn a_newcomer_reads_the_shortcuts_dialog_without_spills_at_320_points() -> Result<(), String> {
+    let (ctx, mut app) = practice();
+    app.shortcuts_open = true;
+    let spills = spill_at("Shortcuts dialog", &ctx, &mut app);
+    assert!(
+        spills.is_empty(),
+        "keyboard shortcut help should wrap inside the dialog: {spills:?}"
+    );
+    Ok(())
+}
+
+fn exact_label_visible_in_clip(output: &egui::FullOutput, word: &str) -> bool {
+    output.shapes.iter().any(|shape| {
+        if let egui::Shape::Text(text) = &shape.shape
+            && text.galley.text() == word
+        {
+            let center = text.pos + text.galley.size() / 2.0;
+            return shape.clip_rect.contains(center);
+        }
+        false
+    })
+}
+
+/// Appearance side-dock rows sit below the Look card; scroll there so spill checks see them.
+#[test]
+fn a_newcomer_scrolls_to_appearance_side_docks_without_spills_at_320_points() -> Result<(), String>
+{
+    let (ctx, mut app) = practice();
+    app.open_preferences(preferences::TAB_APPEARANCE);
+    for _ in 0..3 {
+        frame_at(&ctx, &mut app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
+    }
+    let centre_x = REFLOW_SIZE.x / 2.0;
+    assert!(
+        scrolled_to_at_size(&ctx, &mut app, "Narrower right", centre_x, REFLOW_SIZE)?,
+        "the side-dock step buttons should scroll into view in Appearance"
+    );
+    let out = settled_at(&ctx, &mut app);
+    assert!(
+        exact_label_visible_in_clip(&out, "Narrower right"),
+        "\"Narrower right\" should paint inside its clip at 320 points"
+    );
+    assert!(
+        scrolled_to_at_size(&ctx, &mut app, "Narrower left", centre_x, REFLOW_SIZE)?,
+        "the left side-dock step buttons should scroll into view in Appearance"
+    );
+    let out = settled_at(&ctx, &mut app);
+    assert!(
+        exact_label_visible_in_clip(&out, "Narrower left"),
+        "\"Narrower left\" should paint inside its clip at 320 points"
+    );
+    let spills = spill_at("Preferences, Appearance side docks", &ctx, &mut app);
+    let dock_spills: Vec<_> = spills
+        .iter()
+        .filter(|line| {
+            line.contains("Narrower") || line.contains("Wider") || line.contains("aside width")
+        })
+        .collect();
+    assert!(
+        dock_spills.is_empty(),
+        "side-dock width controls should fit inside the dialog: {dock_spills:?}; all {spills:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reads_project_settings_without_spills_at_320_points() -> Result<(), String> {
+    let (ctx, mut app) = practice();
+    app.open_project_settings(project_settings::TAB_BOARD);
+    let spills = spill_at("Project settings", &ctx, &mut app);
+    assert!(
+        spills.is_empty(),
+        "the project settings footer note and body should fit a 320 point window: {spills:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reads_the_class_pair_picker_without_spills_at_320_points() -> Result<(), String> {
+    let (ctx, mut app) = practice();
+    app.tool_call(
+        "netclass.add",
+        json!({"name": "Signal", "clearance": 0.2, "width": 0.25}),
+    );
+    app.tool_call(
+        "netclass.add",
+        json!({"name": "Power", "clearance": 0.2, "width": 0.25}),
+    );
+    app.open_project_settings(project_settings::TAB_CLASSES);
+    assert!(
+        scrolled_to_at_reflow(&ctx, &mut app, "Add gap", REFLOW_SIZE.x * 0.5)?,
+        "the picker sits below two class cards and must be scrolled into view"
+    );
+    let out = settled_at(&ctx, &mut app);
+    let spills = spilled_text(&out, REFLOW_SIZE.x);
+    assert!(
+        spills.is_empty(),
+        "the class pair picker row should stay inside the dialog body: {spills:?}"
+    );
+    frame_at(&ctx, &mut app, REFLOW_SIZE, vec![], egui::Modifiers::NONE);
+    let body = project_settings_body_rect(&ctx)?;
+    for id in [
+        "combobox:First class",
+        "combobox:Second class",
+        "spinbutton:Gap",
+        "button:Add gap",
+    ] {
+        let rect = control_rect(&ctx, &app, id)?;
+        assert!(
+            body.contains_rect(rect),
+            "{id} should fit inside the scrolling body at 320 points (body {body:?}, control {rect:?})"
+        );
+    }
+    Ok(())
 }
 
 #[test]
@@ -790,6 +918,194 @@ fn a_newcomer_lets_the_app_arrange_the_unlocked_parts() -> Result<(), String> {
     Ok(())
 }
 
+fn decoupling_placement_session() -> Result<(pcbcraft_engine::Session, u64, u64), String> {
+    let mut s = pcbcraft_engine::Session::default();
+    s.project.auto_sync = false;
+    let id = |v: &serde_json::Value| -> Result<u64, String> {
+        v["result"]["id"]
+            .as_u64()
+            .ok_or_else(|| "command returned no id".into())
+    };
+    let u1 = id(&s
+        .execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"U1","value":"MCU","position":{"x":10,"y":10}}),
+            None,
+        )
+        .map_err(|e| e.to_string())?)?;
+    let c1 = id(&s
+        .execute(
+            "component.add",
+            json!({"kind":"capacitor","reference":"C1","value":"100n","position":{"x":40,"y":10}}),
+            None,
+        )
+        .map_err(|e| e.to_string())?)?;
+    let vcc = id(&s
+        .execute("net.create", json!({"name":"VCC"}), None)
+        .map_err(|e| e.to_string())?)?;
+    let gnd = id(&s
+        .execute("net.create", json!({"name":"GND"}), None)
+        .map_err(|e| e.to_string())?)?;
+    for (net, a, ap, b, bp) in [(vcc, u1, "1", c1, "1"), (gnd, c1, "2", u1, "2")] {
+        s.execute(
+            "wire.connect",
+            json!({"net":net,"from":{"component":a,"pin":ap},"to":{"component":b,"pin":bp}}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    for c in &mut s.project.components {
+        if c.id == u1 {
+            for p in &mut c.pins {
+                if p.number == "1" {
+                    p.electrical_type = "power_in".into();
+                }
+            }
+        }
+    }
+    s.execute("board.sync", json!({}), None)
+        .map_err(|e| e.to_string())?;
+    s.execute(
+        "rules.decoupling_set",
+        json!({"max_distance_mm": 5.0}),
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    let fp_c1 = s
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.component == c1)
+        .map(|f| f.id)
+        .ok_or("C1 has no footprint")?;
+    s.execute(
+        "footprint.move",
+        json!({"id":fp_c1,"position":{"x":40.0,"y":10.0}}),
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    let fp_u1 = s
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.component == u1)
+        .map(|f| f.id)
+        .ok_or("U1 has no footprint")?;
+    s.execute(
+        "footprint.move",
+        json!({"id":fp_u1,"position":{"x":10.0,"y":10.0}}),
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok((s, fp_c1, u1))
+}
+
+#[test]
+fn a_newcomer_lets_the_app_place_a_decoupling_capacitor_next_to_its_pin() -> Result<(), String> {
+    let (session, c1_fp, u1) = decoupling_placement_session()?;
+    let shared = pcbcraft_mcp::shared(session);
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.change_tab(Tab::Pcb);
+    app.select(Some(c1_fp));
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_properties(&ctx, &mut app, "button:Place by rule")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.refresh();
+    let u1_pad = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.component == u1)
+        .and_then(|f| f.pad_position("1"))
+        .ok_or("U1 has no power pad")?;
+    let c1_pad = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.id == c1_fp)
+        .and_then(|f| f.pad_position("1"))
+        .ok_or("C1 has no supply pad")?;
+    let dist = u1_pad.distance(c1_pad);
+    assert!(
+        dist <= app.project.decoupling.max_distance_mm + 1e-3,
+        "the capacitor should sit beside the power pin, not at {dist} mm: {}",
+        app.message
+    );
+    assert!(
+        app.message.contains("decoupling"),
+        "the status line names the rule: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String> {
+    let (session, ids) = arrange_session()?;
+    let shared = pcbcraft_mcp::shared(session);
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.change_tab(Tab::Pcb);
+    let ctx = egui::Context::default();
+    let places = |app: &App| -> Vec<(u64, f64, f64, f64)> {
+        app.project
+            .board
+            .footprints
+            .iter()
+            .map(|f| (f.id, f.position.x, f.position.y, f.rotation))
+            .collect()
+    };
+    let error_set = |app: &App| -> BTreeSet<(String, Vec<u64>)> {
+        pcbcraft_rules::drc(&app.project)
+            .into_iter()
+            .filter(|f| f.severity == "error")
+            .map(|f| {
+                let mut o = f.objects;
+                o.sort_unstable();
+                (f.code.to_string(), o)
+            })
+            .collect()
+    };
+    let at = |list: &[(u64, f64, f64, f64)], id: u64| list.iter().copied().find(|p| p.0 == id);
+    let (before, errors_before) = (places(&app), error_set(&app));
+    tap_strip(&ctx, &mut app, "icon:tool-arrange")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.refresh();
+    let after = places(&app);
+    assert!(
+        at(&before, ids[0]) != at(&after, ids[0]) || at(&before, ids[1]) != at(&after, ids[1]),
+        "Arrange moved at least one resistor: {}",
+        app.message
+    );
+    let after_errors = error_set(&app);
+    assert!(
+        after_errors.is_subset(&errors_before),
+        "polishing must not add a new error code or object: {:?} not subset of {:?}",
+        after_errors,
+        errors_before
+    );
+    assert_eq!(
+        at(&before, ids[2]),
+        at(&after, ids[2]),
+        "the locked connector stayed put: {}",
+        app.message
+    );
+    assert!(
+        app.tool_call("undo", json!({})),
+        "one undo is available: {}",
+        app.message
+    );
+    assert_eq!(places(&app), before, "one undo puts every part back");
+    Ok(())
+}
+
 #[test]
 fn a_latin_net_name_inside_a_pseudo_rtl_sentence_stays_in_order() -> Result<(), String> {
     use crate::mixed_line;
@@ -847,18 +1163,20 @@ fn a_latin_net_name_inside_a_pseudo_rtl_sentence_stays_in_order() -> Result<(), 
 }
 
 fn layout_key(ctx: &egui::Context, app: &mut App, key: egui::Key) {
-    frame(
-        ctx,
-        app,
-        vec![egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        egui::Modifiers::NONE,
-    );
+    for pressed in [true, false] {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+    }
 }
 
 fn walk_keyboard_cursor_to(

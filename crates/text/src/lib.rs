@@ -432,6 +432,22 @@ pub fn plural_category(tag: &str, count: u64) -> Category {
     }
 }
 
+/// User-visible text for a counted message: `{base}.{suffix}` with placeholders.
+///
+/// # Rules
+/// `suffix` comes from [`plural_category`] for `catalog.number_tag()` and
+/// `count`. Plot viewer, reference image and other screens build plurals
+/// through this helper so tests can drive counts 1 and 2 without naming
+/// `.one` or `.other` in the test.
+///
+/// # Dependencies
+/// - `crates/text/strings/en.json` supplies the one and other plural suffix keys.
+pub fn plural_format(catalog: &Catalog, base: &str, count: u64, args: &[(&str, &str)]) -> String {
+    let suffix = plural_category(catalog.number_tag(), count).suffix();
+    let key = format!("{base}.{suffix}");
+    catalog.format(&key, args)
+}
+
 /// The categories a language uses, so a file can be checked against them.
 /// Derived from [`plural_category`] over a spread of counts that reaches
 /// every branch. `other` is always included: CLDR keeps it for fractions.
@@ -484,11 +500,12 @@ thread_local! {
 }
 
 /// Remember the locale the `system` tag should follow. The browser entry point
-/// sets this from the navigator; stories may set it instead of environment
-/// variables. Stored per thread so parallel stories do not share a hint.
+/// sets this from the navigator; the desktop entry point sets it from the
+/// display language on Windows and macOS. Stories may set it instead of
+/// environment variables. Stored per thread so parallel stories do not share a hint.
 ///
 /// # Do not
-/// Call from production code except the browser entry point and tests.
+/// Call from production code except those entry points and tests.
 pub fn set_system_language_hint(locale: impl Into<String>) {
     SYSTEM_LANGUAGE_HINT.with(|slot| {
         *slot.borrow_mut() = Some(locale.into());
@@ -519,6 +536,16 @@ impl Drop for SystemLanguageHintGuard {
             *slot.borrow_mut() = self.previous.take();
         });
     }
+}
+
+/// Turn a platform locale answer into a hint for [`set_system_language_hint`].
+/// Empty and whitespace answers become `None` so callers can keep environment
+/// variables first when no display language is known.
+pub fn system_language_hint_from_platform(locale: Option<&str>) -> Option<String> {
+    locale
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(ToString::to_string)
 }
 
 /// Map a system locale such as `de_DE.UTF-8` or `de-DE` to a shipped tag, or `en`.
@@ -942,6 +969,37 @@ mod tests {
             french.missing_keys().is_empty(),
             "fr.txt defines every key, so nothing falls back"
         );
+    }
+
+    #[test]
+    fn place_by_rule_and_mixed_line_keys_ship_in_de_es_and_fr() {
+        let keys = [
+            "board.inspector.place_by_rule",
+            "board.inspector.place_by_rule.tip",
+            "board.inspector.place_by_rule.none",
+            "board.inspector.place_by_rule.done",
+            "mixed_line.net_sentence",
+            "library.collection_browser.choose_an_entry_to_preview.tip",
+        ];
+        let english = Catalog::english();
+        for (tag, body) in [("de", GERMAN_DE), ("es", SPANISH_ES), ("fr", FRENCH_FR)] {
+            let locale = Catalog::english().with_language(tag, body);
+            for key in keys {
+                locale.get(key);
+            }
+            let missing = locale.missing_keys();
+            for key in keys {
+                assert!(
+                    !missing.iter().any(|m| m == key),
+                    "{tag}.txt should define {key}"
+                );
+                assert_eq!(
+                    placeholders(&english.get(key)),
+                    placeholders(&locale.get(key)),
+                    "{tag} keeps placeholders for {key}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1510,20 +1568,11 @@ mod area_tests {
         Ok(())
     }
 
-    /// Hand-built plurals that already exist, as `file count` lines in
-    /// `strings/plural-known.txt`. The list may only shrink.
+    /// Inline `s` plurals and `(s)` markers are forbidden in ui-egui sources.
     #[test]
     fn the_ui_source_has_no_inline_plural_s() -> Result<(), String> {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui-egui/src");
-        let known: BTreeMap<String, usize> = include_str!("../strings/plural-known.txt")
-            .lines()
-            .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-            .filter_map(|l| {
-                let (file, n) = l.rsplit_once(' ')?;
-                Some((file.to_string(), n.parse().ok()?))
-            })
-            .collect();
-        let mut seen = BTreeMap::new();
+        let mut violations = Vec::new();
         let mut stack = vec![src.clone()];
         while let Some(dir) = stack.pop() {
             for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
@@ -1535,23 +1584,101 @@ mod area_tests {
                     let hits = scan::plural_s_violations(&text).len();
                     if hits > 0 {
                         let name = path.strip_prefix(&src).map_err(|e| e.to_string())?;
-                        seen.insert(name.to_string_lossy().replace('\\', "/"), hits);
+                        violations.push(format!(
+                            "{} {hits}",
+                            name.to_string_lossy().replace('\\', "/")
+                        ));
                     }
                 }
             }
         }
-        let over: Vec<String> = seen
-            .iter()
-            .filter(|(file, hits)| **hits > known.get(*file).copied().unwrap_or(0))
-            .map(|(file, hits)| format!("{file} {hits}"))
-            .collect();
-        if over.is_empty() {
+        if violations.is_empty() {
             Ok(())
         } else {
             Err(format!(
-                "hand-built plurals beyond plural-known.txt (use Catalog::plural): {over:?}"
+                "hand-built plurals in ui-egui (use Catalog::plural): {violations:?}"
             ))
         }
+    }
+
+    #[test]
+    fn converted_ui_plurals_show_one_and_two_items_in_english() -> Result<(), String> {
+        let english = Catalog::english();
+        assert_eq!(english.plural("library.browser.set_len.parts", 1), "1 part");
+        assert_eq!(
+            english.plural("library.browser.set_len.parts", 2),
+            "2 parts"
+        );
+        assert_eq!(
+            plural_format(
+                &english,
+                "manufacture.plot_viewer.loaded",
+                1,
+                &[("count", "1"), ("folder", "tmp")]
+            ),
+            "Loaded 1 layer file from tmp"
+        );
+        assert_eq!(
+            plural_format(
+                &english,
+                "manufacture.plot_viewer.loaded",
+                2,
+                &[("count", "2"), ("folder", "tmp")]
+            ),
+            "Loaded 2 layer files from tmp"
+        );
+        assert_eq!(
+            plural_format(
+                &english,
+                "manufacture.plot_viewer.drill_tool",
+                1,
+                &[("tool", "1"), ("diameter", "0.500"), ("count", "1"),]
+            ),
+            "T1 · 0.500 mm · 1 hit"
+        );
+        assert_eq!(
+            plural_format(
+                &english,
+                "manufacture.plot_viewer.drill_tool",
+                2,
+                &[("tool", "1"), ("diameter", "0.500"), ("count", "2"),]
+            ),
+            "T1 · 0.500 mm · 2 hits"
+        );
+        assert_eq!(
+            plural_format(
+                &english,
+                "settings.reference_image.traced",
+                1,
+                &[("count", "1"), ("target", "Front silk")]
+            ),
+            "Traced 1 outline to Front silk"
+        );
+        assert_eq!(
+            plural_format(
+                &english,
+                "settings.reference_image.traced",
+                2,
+                &[("count", "2"), ("target", "Front silk")]
+            ),
+            "Traced 2 outlines to Front silk"
+        );
+        let ui_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui-egui/src");
+        let plot =
+            std::fs::read_to_string(ui_src.join("plot_viewer.rs")).map_err(|e| e.to_string())?;
+        for hook in ["loaded_layers_message(", "drill_tool_message("] {
+            assert!(
+                plot.contains(hook),
+                "plot_viewer.rs must call {hook} for plural messages"
+            );
+        }
+        let reference = std::fs::read_to_string(ui_src.join("reference_panel.rs"))
+            .map_err(|e| e.to_string())?;
+        assert!(
+            reference.contains("traced_outline_message("),
+            "reference_panel.rs must call traced_outline_message for plural messages"
+        );
+        Ok(())
     }
 
     #[test]
@@ -1649,6 +1776,36 @@ mod area_tests {
             ("lib.rs", "shortcut_rows"),
             ("lib.rs", "command_tip"),
         ])
+    }
+
+    #[test]
+    fn build_report_docs_name_en_json_not_en_txt() -> Result<(), String> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../CONTRIBUTING.md");
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read CONTRIBUTING.md: {e}"))?;
+        if !text.contains("crates/text/strings/en.json") || !text.contains("not `en.txt`") {
+            return Err(
+                "CONTRIBUTING build report should name en.json and warn against en.txt".to_string(),
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn review_follow_ups_name_about_and_rules_done_destinations() -> Result<(), String> {
+        let about = lookup("about.close.tip", &[]);
+        if !about.contains("About window") || !about.contains("design") {
+            return Err(format!(
+                "about.close.tip should name the About window and the design: {about}"
+            ));
+        }
+        let done = lookup("rules.dialog.done.tip", &[]);
+        if !done.contains("design") {
+            return Err(format!(
+                "rules.dialog.done.tip should say where return goes: {done}"
+            ));
+        }
+        Ok(())
     }
 
     #[test]

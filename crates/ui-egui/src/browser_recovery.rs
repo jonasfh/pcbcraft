@@ -7,17 +7,89 @@
 //! # Rules
 //! - Shown only when `App::browser` is true and the open project came from a successful
 //!   read of the `recovery` entry at start, not merely because the key was non-empty.
-//! - Discard runs `new_design`, hides the banner, and removes `recovery` on the next save.
+//! - Discard runs `new_design`, hides the banner, removes `recovery` on the next save, and
+//!   skips writing recovery again until the person edits.
+//! - When recovery storage is off, a top warning stays until a save succeeds; the status line
+//!   speaks once per outcome kind.
 //!
 //! # Dependencies
-//! - crates/ui-egui/src/lib.rs (`store_recovery`, `App::save`)
+//! - crates/ui-egui/src/lib.rs (`App::save`)
 //! - apps/pcbcraft-web/src/main.rs (`opening_session`)
 //!
 //! # Do not
 //! - Reuse the desktop recovery window; that needs a folder on disk.
+//! - Skip a failed or oversized recovery write without telling the person on screen.
 use super::*;
 use crate::theme;
 use crate::ui_kit::button::{self, Size};
+
+/// What happened when the browser build tried to refresh the `recovery` copy.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RecoveryStoreOutcome {
+    Stored,
+    TooLarge,
+    NotStored,
+}
+
+/// Write the open project into page storage when it fits and the store accepts it.
+///
+/// When page storage is tight, cached datasheet PDFs are yielded first. If recovery still
+/// does not stick after clearing the cache and retrying, the prior cache snapshot is put back.
+pub(crate) fn store_recovery(
+    storage: &mut dyn eframe::Storage,
+    project: &pcbcraft_doc::Project,
+) -> RecoveryStoreOutcome {
+    let Ok(text) = serde_json::to_string(project) else {
+        return RecoveryStoreOutcome::NotStored;
+    };
+    if text.len() > crate::pcbcraft_io_limit() {
+        return RecoveryStoreOutcome::TooLarge;
+    }
+    let cache_snap = crate::browser::snapshot_datasheet_cache().ok();
+    let _ = crate::browser::yield_storage_for_recovery(text.len());
+    storage.set_string("recovery", text.clone());
+    if storage.get_string("recovery").as_deref() != Some(text.as_str()) {
+        let _ = crate::browser::clear_datasheet_cache();
+        let _ = crate::browser::yield_storage_for_recovery(text.len());
+        storage.set_string("recovery", text.clone());
+    }
+    match storage.get_string("recovery") {
+        Some(read) if read == text => RecoveryStoreOutcome::Stored,
+        _ => {
+            if let Some(snap) = cache_snap {
+                let _ = crate::browser::restore_datasheet_cache(&snap);
+            }
+            RecoveryStoreOutcome::NotStored
+        }
+    }
+}
+
+fn recovery_store_warning_message(outcome: RecoveryStoreOutcome) -> String {
+    match outcome {
+        RecoveryStoreOutcome::Stored => String::new(),
+        RecoveryStoreOutcome::TooLarge => t!("web.recovery.off.too_large"),
+        RecoveryStoreOutcome::NotStored => t!("web.recovery.off.failed"),
+    }
+}
+
+/// Remember recovery storage trouble for the top warning and speak once per outcome kind.
+pub(crate) fn note_recovery_store_outcome(app: &mut App, outcome: RecoveryStoreOutcome) {
+    if !app.browser {
+        return;
+    }
+    match outcome {
+        RecoveryStoreOutcome::Stored => {
+            app.browser_recovery_store_warning = None;
+        }
+        _ => {
+            if app.browser_recovery_store_warning == Some(outcome) {
+                return;
+            }
+            app.browser_recovery_store_warning = Some(outcome);
+            app.message = recovery_store_warning_message(outcome);
+        }
+    }
+}
 
 /// Read and validate the `recovery` blob when it is present and within the size limit.
 pub fn recovery_project_from_storage(
@@ -85,14 +157,195 @@ impl App {
             });
     }
 
+    /// Top strip: recovery storage is off until the design fits or the store accepts a write.
+    pub(crate) fn browser_recovery_store_warning_banner(&mut self, ui: &mut egui::Ui) {
+        let Some(outcome) = self.browser_recovery_store_warning else {
+            return;
+        };
+        let tokens = theme::Tokens::for_dark(self.preferences.dark);
+        let band = theme::composite(tokens.gold_tint, tokens.ground);
+        let text = recovery_store_warning_message(outcome);
+        egui::Panel::top("browser-recovery-warning")
+            .frame(
+                egui::Frame::NONE
+                    .fill(band)
+                    .inner_margin(egui::Margin::symmetric(
+                        theme::SPACE[2] as i8,
+                        theme::SPACE[1] as i8,
+                    )),
+            )
+            .show(ui, |ui| {
+                ui.label(egui::RichText::new(text).strong());
+            });
+    }
+
     /// Blank design, hide the banner, and drop the stored copy on the next save.
-    fn discard_browser_recovery(&mut self) {
+    pub(crate) fn discard_browser_recovery(&mut self) {
         self.tool_call("new_design", json!({}));
         self.select(None);
         self.path = files_home::DEFAULT_PROJECT_PATH.into();
         self.saved_revision = None;
         self.browser_recovery_banner = false;
+        self.browser_recovery_store_warning = None;
         self.browser_recovery_forget = true;
+        self.browser_recovery_skip_store_at_revision = Some(self.revision);
         self.message = t!("web.recovery.discarded");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::Storage as _;
+    use std::collections::BTreeMap;
+
+    #[derive(Default)]
+    struct MemoryStorage(BTreeMap<String, String>);
+
+    impl eframe::Storage for MemoryStorage {
+        fn get_string(&self, key: &str) -> Option<String> {
+            self.0.get(key).cloned()
+        }
+        fn set_string(&mut self, key: &str, value: String) {
+            self.0.insert(key.to_owned(), value);
+        }
+        fn remove_string(&mut self, key: &str) {
+            self.0.remove(key);
+        }
+        fn flush(&mut self) {}
+    }
+
+    fn browser_app() -> App {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.browser = true;
+        app.refresh();
+        app
+    }
+
+    #[test]
+    fn recovery_store_warning_is_announced_only_when_the_outcome_changes() -> Result<(), String> {
+        let mut app = browser_app();
+        note_recovery_store_outcome(&mut app, RecoveryStoreOutcome::NotStored);
+        let first = app.message.clone();
+        assert_eq!(
+            app.browser_recovery_store_warning,
+            Some(RecoveryStoreOutcome::NotStored)
+        );
+        note_recovery_store_outcome(&mut app, RecoveryStoreOutcome::NotStored);
+        assert_eq!(app.message, first);
+        note_recovery_store_outcome(&mut app, RecoveryStoreOutcome::TooLarge);
+        assert_ne!(app.message, first);
+        assert_eq!(
+            app.browser_recovery_store_warning,
+            Some(RecoveryStoreOutcome::TooLarge)
+        );
+        note_recovery_store_outcome(&mut app, RecoveryStoreOutcome::Stored);
+        assert!(app.browser_recovery_store_warning.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn store_recovery_reports_when_project_json_exceeds_the_limit() -> Result<(), String> {
+        let mut project = pcbcraft_doc::Project::default();
+        project.files.push(pcbcraft_doc::EmbeddedFile {
+            name: "pad".into(),
+            data: "x".repeat(crate::pcbcraft_io_limit() + 1),
+            encoding: String::new(),
+        });
+        let mut storage = MemoryStorage::default();
+        assert_eq!(
+            store_recovery(&mut storage, &project),
+            RecoveryStoreOutcome::TooLarge,
+            "a design over the IO limit must not be written to recovery storage"
+        );
+        assert!(
+            storage.get_string("recovery").is_none(),
+            "recovery storage stays empty for an oversized design"
+        );
+        Ok(())
+    }
+
+    fn browser_app_matching_recovery(storage: &MemoryStorage) -> Result<App, String> {
+        let project = recovery_project_from_storage(storage)
+            .ok_or("storage should hold a recovery copy to reopen")?;
+        let mut session = pcbcraft_engine::Session::default();
+        session
+            .replace(project)
+            .map_err(|e| format!("the recovery copy opens: {e}"))?;
+        let mut app = App::create(
+            pcbcraft_mcp::shared(session),
+            Preferences::default(),
+            None,
+            None,
+        );
+        app.browser = true;
+        apply_browser_recovery_banner(&mut app, Some(storage));
+        app.refresh();
+        Ok(app)
+    }
+
+    fn sample_with_marker_in_storage(storage: &mut MemoryStorage) -> Result<App, String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.browser = true;
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.tool_call(
+            "component.add",
+            json!({"kind":"resistor","position":{"x":40,"y":50}}),
+        );
+        eframe::App::save(&mut app, storage);
+        browser_app_matching_recovery(storage)
+    }
+
+    #[test]
+    fn discard_then_save_leaves_no_recovery_copy() -> Result<(), String> {
+        let mut storage = MemoryStorage::default();
+        let mut app = sample_with_marker_in_storage(&mut storage)?;
+        app.discard_browser_recovery();
+        eframe::App::save(&mut app, &mut storage);
+        assert!(
+            recovery_project_from_storage(&storage).is_none(),
+            "save after Discard with no edit must not put an empty design back into recovery"
+        );
+        assert!(
+            !browser_recovery_banner_at_start(Some(&storage), &app.project),
+            "a reload after Discard with no edit must not show the banner"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_edit_after_discard_is_recovered() -> Result<(), String> {
+        let mut storage = MemoryStorage::default();
+        let mut app = sample_with_marker_in_storage(&mut storage)?;
+        app.discard_browser_recovery();
+        eframe::App::save(&mut app, &mut storage);
+        assert!(
+            recovery_project_from_storage(&storage).is_none(),
+            "the first save after Discard should clear storage without writing the empty design"
+        );
+        app.tool_call(
+            "component.add",
+            json!({"kind":"resistor","position":{"x":12,"y":34}}),
+        );
+        eframe::App::save(&mut app, &mut storage);
+        let stored = recovery_project_from_storage(&storage)
+            .ok_or("an edit after Discard should be written to recovery storage on save")?;
+        assert!(
+            stored.components.iter().any(|c| {
+                (c.position.x - 12.0).abs() < 0.01 && (c.position.y - 34.0).abs() < 0.01
+            }),
+            "recovery storage should hold the post-discard edit"
+        );
+        assert!(
+            !stored
+                .components
+                .iter()
+                .any(|c| (c.position.x - 40.0).abs() < 0.01),
+            "recovery storage should not bring the discarded design back"
+        );
+        Ok(())
     }
 }

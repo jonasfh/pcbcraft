@@ -7,6 +7,8 @@
 //! - crates/engine/src/lib.rs
 //! - crates/mcp/src/lib.rs (`--control` bridge)
 //! - apps/pcbcraft/src/providers.rs
+//! - apps/pcbcraft/src/system_language.rs
+//! - crates/text/src/lib.rs
 
 // Release builds on Windows are a window program, so no console opens behind it.
 #![cfg_attr(
@@ -14,8 +16,10 @@
     windows_subsystem = "windows"
 )]
 
+mod collab_cloud;
 mod distributor_http;
 mod host;
+mod system_language;
 // The transport behind the Library tab's Online source. Its background read and
 // cache purge helpers are for the settings page and are not called yet.
 #[allow(dead_code)]
@@ -98,6 +102,7 @@ fn sheet_capture_flags(args: &[String]) -> (bool, Option<String>) {
 
 /// Parses the arguments, starts the control bridge when asked and runs the window.
 fn main() -> eframe::Result {
+    system_language::apply_display_language_hint();
     let args: Vec<_> = std::env::args().skip(1).collect();
     let option = |key: &str| {
         args.iter()
@@ -210,9 +215,10 @@ fn main() -> eframe::Result {
         args.iter().any(|a| a == "--offline"),
     ));
     let distributors_offline = offline.clone();
-    let keys_file = pcbcraft_engine::user_config::UserConfig::from_environment()
-        .file("part-source-keys.json")
-        .ok();
+    let user_config = pcbcraft_engine::user_config::UserConfig::from_environment();
+    let keys_file = user_config.file("part-source-keys.json").ok();
+    let collab_url = collab_cloud::service_url_from_env();
+    let collab_config = user_config.clone();
     let options = eframe::NativeOptions {
         viewport: egui_viewport(option("--size").as_deref()),
         wgpu_options: wgpu_options(),
@@ -260,6 +266,15 @@ fn main() -> eframe::Result {
             if !presence_roster.is_empty() {
                 app.set_room_presence(presence_roster);
             }
+            if let Some(url) = collab_url.clone() {
+                let (cloud, share) = collab_cloud::backends(&collab_config, &url);
+                let ctx = cc.egui_ctx.clone();
+                app = app
+                    .with_cloud_open_url(Box::new(move |url: &str| {
+                        ctx.open_url(eframe::egui::OpenUrl::new_tab(url));
+                    }))
+                    .with_cloud_service(cloud, share);
+            }
             Ok(Box::new(app.with_host(host::host())))
         }),
     )
@@ -275,7 +290,7 @@ fn main() -> eframe::Result {
 /// - Never raises a limit; capable adapters get exactly eframe's stock request.
 ///
 /// # Dependencies
-/// - `apps/pcbcraft/src/main.rs` builds the eframe `WgpuConfiguration` (egui-wgpu `setup.rs`).
+/// - apps/pcbcraft/src/main.rs builds the eframe `WgpuConfiguration` from adapter limits.
 ///
 /// # Do not
 /// - Hard-code limits here; they must come from the adapter.

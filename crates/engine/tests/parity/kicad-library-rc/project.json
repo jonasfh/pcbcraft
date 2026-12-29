@@ -1,6 +1,6 @@
 {
   "format": "pcbcraft",
-  "version": 1,
+  "version": 3,
   "layer_naming": "stackup",
   "name": "KiCad library RC filter",
   "unit": "mm",
@@ -635,12 +635,31 @@
     "height": 40.0,
     "thickness": 1.6,
     "clearance": 0.2,
+    "track_width": 0.35,
     "finish": "HASL",
     "er": 4.4,
     "drill_origin": {
       "x": 0.0,
       "y": 0.0
     },
+    "outline": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 60.0,
+        "y": 0.0
+      },
+      {
+        "x": 60.0,
+        "y": 40.0
+      },
+      {
+        "x": 0.0,
+        "y": 40.0
+      }
+    ],
     "footprints": [
       {
         "id": 4,
@@ -649,7 +668,7 @@
           "x": 12.0,
           "y": 20.0
         },
-        "rotation": 0.0,
+        "rotation": -0.0,
         "pads": [
           {
             "number": "1",
@@ -678,7 +697,7 @@
           "x": 28.0,
           "y": 12.0
         },
-        "rotation": 0.0,
+        "rotation": -0.0,
         "pads": [
           {
             "number": "1",
@@ -751,7 +770,7 @@
           "x": 44.0,
           "y": 20.0
         },
-        "rotation": 0.0,
+        "rotation": -0.0,
         "pads": [
           {
             "number": "1",

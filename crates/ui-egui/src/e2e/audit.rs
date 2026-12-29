@@ -101,6 +101,7 @@ fn control_kind(role: egui::accesskit::Role) -> Option<String> {
         | R::Group
         | R::Dialog
         | R::Tooltip => None,
+        R::TreeItem => Some("button".to_owned()),
         other => Some(format!("{other:?}").to_lowercase()),
     }
 }
@@ -279,7 +280,7 @@ fn shows_tooltip_on_tall_screen(ctx: &egui::Context, app: &mut App, control: &Co
 }
 
 /// The Analyze entry a walk page name stands for, so each of the ten pages is listed.
-fn analyze_entry(name: &str) -> Option<analyze::Entry> {
+pub(crate) fn analyze_entry(name: &str) -> Option<analyze::Entry> {
     use analyze::Entry;
     Some(match name {
         "analyze-scope" => Entry::Scope,
@@ -324,12 +325,13 @@ fn walk_page_specs() -> Vec<(&'static str, Option<&'static str>, Option<Tab>)> {
         ("library-editor", Some("symbol-editor"), None),
         ("preferences-appearance", None, Some(Tab::Pcb)),
         ("preferences-language", None, Some(Tab::Pcb)),
+        ("preferences-libraries", None, Some(Tab::Pcb)),
         ("preferences-keys", None, Some(Tab::Pcb)),
         ("preferences-assistant", None, Some(Tab::Pcb)),
     ]
 }
 
-fn walk_ctx() -> egui::Context {
+pub(crate) fn walk_ctx() -> egui::Context {
     let ctx = egui::Context::default();
     ctx.all_styles_mut(|style| {
         style.interaction.tooltip_delay = 0.0;
@@ -340,7 +342,7 @@ fn walk_ctx() -> egui::Context {
 }
 
 /// Lists the enabled interactive controls the audit walk paints on one page.
-fn listed_walk_controls(ctx: &egui::Context, app: &mut App, name: &str) -> Vec<Control> {
+pub(crate) fn listed_walk_controls(ctx: &egui::Context, app: &mut App, name: &str) -> Vec<Control> {
     if name == "checks" {
         app.open_sheet(crate::bottom_sheet::SheetTab::Findings);
     }
@@ -361,7 +363,7 @@ fn listed_walk_controls(ctx: &egui::Context, app: &mut App, name: &str) -> Vec<C
     }
     TALL_SCREEN.with(|tall| tall.set(true));
     settle(ctx, app);
-    if name == "library-sources" {
+    if name == "library-sources" || name == "preferences-libraries" {
         let _ = super::support::waits_until(ctx, app, |app| {
             app.library.sources.is_some() && app.library.pending.is_none()
         });
@@ -596,5 +598,23 @@ fn story_run_records_touched_ids() -> Result<(), String> {
         text.lines().any(|l| !l.is_empty()),
         "pressing {want} should log a control id"
     );
+    Ok(())
+}
+
+#[test]
+fn footer_zoom_readout_has_a_stable_name_on_board_tabs() -> Result<(), String> {
+    let ctx = walk_ctx();
+    const ZOOM_ID: &str = "button:Zoom level";
+    for (tab, page) in [(Tab::Pcb, "pcb"), (Tab::Schematic, "schematic")] {
+        let mut app = sample_app(None);
+        app.tab = tab;
+        let named = listed_walk_controls(&ctx, &mut app, page)
+            .into_iter()
+            .any(|c| c.enabled && c.id.as_deref() == Some(ZOOM_ID));
+        assert!(
+            named,
+            "the status bar zoom readout should be {ZOOM_ID} on the {page} walk page"
+        );
+    }
     Ok(())
 }

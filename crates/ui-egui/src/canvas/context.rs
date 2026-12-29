@@ -24,6 +24,7 @@ pub(crate) enum CanvasAct {
     FitView,
     Paste,
     ClearSelection,
+    RemoveCorner,
     Copy,
     StartWire,
     MarkNoConnect,
@@ -42,6 +43,8 @@ pub(crate) enum CanvasAct {
     ExportBomSelection,
     ToggleBomExclude,
     AddPad,
+    /// Pick one stacked object from the "Select what is here" submenu.
+    PickItem(Id),
     Align(&'static str),
 }
 
@@ -93,6 +96,15 @@ impl App {
         };
         let mut menu = Menu::new();
         match kind {
+            CanvasMenuKind::Corner => {
+                menu = menu.group([Item::new(
+                    CanvasAct::RemoveCorner,
+                    t!("cutout.remove_corner"),
+                    t!("cutout.remove_corner.tip"),
+                )
+                .icon(glyph::TRASH)
+                .into()]);
+            }
             CanvasMenuKind::Empty => {
                 let ready = self.edit.clip.is_some();
                 menu = menu
@@ -317,6 +329,34 @@ impl App {
             self.tool.kind(),
             crate::tool_modifiers::Platform::of(ctx),
         );
+        if let Some(at) = self.edit.menu_at {
+            let zoom = if self.tab == Tab::Pcb {
+                self.pcb.zoom
+            } else {
+                self.schematic.zoom
+            };
+            let here = self.items_under(at, zoom);
+            if here.len() > 1 {
+                let rows: Vec<Entry<CanvasAct>> = here
+                    .iter()
+                    .map(|id| {
+                        Item::new(
+                            CanvasAct::PickItem(*id),
+                            self.item_name(*id),
+                            t!("item.pick.tip"),
+                        )
+                        .checked(self.selected == Some(*id))
+                        .into()
+                    })
+                    .collect();
+                menu = menu.group([Entry::submenu(
+                    t!("item.here"),
+                    t!("item.here.tip"),
+                    Some(glyph::LAYERS),
+                    rows,
+                )]);
+            }
+        }
         menu.footer(hint, t!("modifier.menu.tip")).entries()
     }
 
@@ -420,6 +460,9 @@ impl App {
             _ => None,
         };
         match (act, kind) {
+            (CanvasAct::RemoveCorner, _) => {
+                self.remove_picked_corner();
+            }
             (CanvasAct::FitView, _) => self.needs_fit = true,
             (CanvasAct::Paste, _) => {
                 if let Some(at) = self.edit.menu_at {
@@ -427,6 +470,25 @@ impl App {
                 }
             }
             (CanvasAct::ClearSelection, _) => self.select(None),
+            (CanvasAct::PickItem(id), _) => {
+                self.select(Some(id));
+                if let Some(at) = self.edit.menu_at {
+                    let zoom = if self.tab == Tab::Pcb {
+                        self.pcb.zoom
+                    } else {
+                        self.schematic.zoom
+                    };
+                    let here = self.items_under(at, zoom);
+                    if let Some(place) = here.iter().position(|i| *i == id) {
+                        self.message = t!(
+                            "modifier.pick_under.message",
+                            number = place + 1,
+                            count = here.len()
+                        );
+                    }
+                    self.note_stack_click(at);
+                }
+            }
             (CanvasAct::Copy, _) => {
                 self.copy_selection(ctx);
             }
@@ -538,6 +600,7 @@ impl App {
             (CanvasAct::Align(mode), _) => self.align_selection(mode),
             (CanvasAct::Delete, _) => {
                 if let Some(id) = id {
+                    self.clear_wire_highlight_before_delete(&[id]);
                     self.run("object.delete", json!({"id": id}));
                     self.select(None);
                 }

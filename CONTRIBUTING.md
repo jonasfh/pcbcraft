@@ -204,7 +204,7 @@ A pull request that does not merge cleanly into `main` goes back to the worker.
 
 **Build and test**
 
-CI is GitHub Actions on wdunn001/pcbcraft. It runs on pull requests and on `main`, not on plain branch pushes. Open a draft pull request to get the cheap checks (Lint and the site checks); mark it ready for review to run the full gate. The green run is the proof of a build; link it in your report. Running the gate yourself before pushing is optional and saves round trips:
+CI is GitHub Actions on wdunn001/pcbcraft. It runs on pull requests and on `main`, not on plain branch pushes. Open a draft pull request to get Lint; mark it ready for review to run the full gate. The green run is the proof of a build; link it in your report. Running the gate yourself before pushing is optional and saves round trips:
 
 ```sh
 cargo xtask ci
@@ -242,7 +242,7 @@ Acceptance:
 
 Tests: first lines of the `cargo xtask ci` output, not the word green. CI run: <link>.
 
-Files touched: list, and "crates/ui-egui/src/lib.rs untouched" or the lane ticket number.
+Files touched: list, and "crates/ui-egui/src/lib.rs untouched" or the lane ticket number. English UI strings live in `crates/text/strings/en.json`; locale overrides are `de.txt`, `es.txt` and `fr.txt` beside it, not `en.txt`.
 
 Screenshots: before and after, in this body (UI changes only).
 
