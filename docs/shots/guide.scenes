@@ -178,7 +178,7 @@ click Sources
 hover Library
 click Library
 hover Library parts
-hover Library sources
+hover #1 Library sources
 hover Import symbol or footprint file…
 key Escape
 click Import symbol/footprint file
