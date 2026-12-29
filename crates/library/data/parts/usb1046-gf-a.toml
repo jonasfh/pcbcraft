@@ -29,52 +29,54 @@ basis = "maker"
 [[package.land.pad]]
 number = "1"
 pad_type = "smd"
-x_mm = -2.7
+x_mm = -3.50
 y_mm = 0.0
-width_mm = 0.6
-height_mm = 1.3
+width_mm = 0.60
+height_mm = 1.30
 
 [[package.land.pad]]
 number = "2"
 pad_type = "smd"
-x_mm = -0.9
+x_mm = -1.00
 y_mm = 0.0
-width_mm = 0.6
-height_mm = 1.3
+width_mm = 0.60
+height_mm = 1.30
 
 [[package.land.pad]]
 number = "3"
 pad_type = "smd"
-x_mm = 0.9
+x_mm = 1.00
 y_mm = 0.0
-width_mm = 0.6
-height_mm = 1.3
+width_mm = 0.60
+height_mm = 1.30
 
 [[package.land.pad]]
 number = "4"
 pad_type = "smd"
-x_mm = 2.7
+x_mm = 3.50
 y_mm = 0.0
-width_mm = 0.6
-height_mm = 1.3
+width_mm = 0.60
+height_mm = 1.30
 
 [[package.land.pad]]
 number = "5"
 pad_type = "tht"
-x_mm = -5.1
-y_mm = -3.2
-width_mm = 1.2
-height_mm = 1.2
-drill_mm = 0.8
+shape = "oval"
+x_mm = -6.40
+y_mm = 3.55
+width_mm = 1.20
+height_mm = 2.90
+drill_mm = 0.80
 
 [[package.land.pad]]
 number = "6"
 pad_type = "tht"
-x_mm = 5.1
-y_mm = -3.2
-width_mm = 1.2
-height_mm = 1.2
-drill_mm = 0.8
+shape = "oval"
+x_mm = 6.40
+y_mm = 3.55
+width_mm = 1.20
+height_mm = 2.90
+drill_mm = 0.80
 
 [[package.pin]]
 number = "1"

@@ -19,7 +19,7 @@ label = "SSOP-28"
 pin_count = 28
 body_length_mm = 10.2
 body_width_mm = 5.3
-pinout = "Figure 3.1 SSOP pinout, page 7"
+pinout = "Table 3.4 UART Interface and CBUS Group, page 8"
 drawing = "Figure 9.1 SSOP-28 package, page 31"
 
 [package.land]
@@ -77,27 +77,27 @@ kind = "input"
 
 [[package.pin]]
 number = "10"
-name = "GND"
-kind = "power_in"
-
-[[package.pin]]
-number = "11"
-name = "NC"
-kind = "no_connect"
-
-[[package.pin]]
-number = "12"
 name = "DCD#"
 kind = "input"
 
 [[package.pin]]
-number = "13"
+number = "11"
 name = "CTS#"
 kind = "input"
 
 [[package.pin]]
-number = "14"
+number = "12"
 name = "CBUS4"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "13"
+name = "CBUS2"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "14"
+name = "CBUS3"
 kind = "bidirectional"
 
 [[package.pin]]
@@ -112,60 +112,60 @@ kind = "bidirectional"
 
 [[package.pin]]
 number = "17"
-name = "OSCI"
-kind = "input"
+name = "3V3OUT"
+kind = "power_out"
 
 [[package.pin]]
 number = "18"
-name = "OSCO"
-kind = "output"
-
-[[package.pin]]
-number = "19"
-name = "TEST"
-kind = "input"
-
-[[package.pin]]
-number = "20"
-name = "AGND"
-kind = "power_in"
-
-[[package.pin]]
-number = "21"
-name = "NC"
-kind = "no_connect"
-
-[[package.pin]]
-number = "22"
-name = "CBUS0"
-kind = "bidirectional"
-
-[[package.pin]]
-number = "23"
-name = "CBUS1"
-kind = "bidirectional"
-
-[[package.pin]]
-number = "24"
 name = "GND"
 kind = "power_in"
 
 [[package.pin]]
-number = "25"
-name = "VCC"
-kind = "power_in"
-
-[[package.pin]]
-number = "26"
+number = "19"
 name = "RESET#"
 kind = "input"
 
 [[package.pin]]
-number = "27"
+number = "20"
+name = "VCC"
+kind = "power_in"
+
+[[package.pin]]
+number = "21"
 name = "GND"
 kind = "power_in"
 
 [[package.pin]]
+number = "22"
+name = "CBUS1"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "23"
+name = "CBUS0"
+kind = "bidirectional"
+
+[[package.pin]]
+number = "24"
+name = "NC"
+kind = "no_connect"
+
+[[package.pin]]
+number = "25"
+name = "AGND"
+kind = "power_in"
+
+[[package.pin]]
+number = "26"
+name = "TEST"
+kind = "input"
+
+[[package.pin]]
+number = "27"
+name = "OSCI"
+kind = "input"
+
+[[package.pin]]
 number = "28"
-name = "3V3OUT"
-kind = "power_out"
+name = "OSCO"
+kind = "output"

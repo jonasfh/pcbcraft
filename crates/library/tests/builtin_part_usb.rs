@@ -1,7 +1,7 @@
 //! Pin and pad checks for built-in USB connectors and serial bridge parts.
 use pcbcraft_library::{
-    GeneratedBuiltinPart, auto_fill, catalog_listings, generate_builtin_part, load_builtin,
-    parse_part_file, validate_pin_pad_map,
+    FindingSeverity, GeneratedBuiltinPart, auto_fill, catalog_listings, check_footprint,
+    generate_builtin_part, load_builtin, parse_part_file, validate_pin_pad_map,
 };
 
 fn make(id: &str, package: &str) -> Result<GeneratedBuiltinPart, String> {
@@ -57,6 +57,16 @@ fn usb_type_a_receptacle_pins_match_its_footprint_pads() -> Result<(), String> {
 #[test]
 fn cp2102n_qfn24_pins_match_its_footprint_pads() -> Result<(), String> {
     assert_pin_pad_map("cp2102n", "gqfn24")
+}
+
+#[test]
+fn cp2102n_qfn24_land_pads_do_not_overlap() -> Result<(), String> {
+    let part = make("cp2102n", "gqfn24")?;
+    let overlap = check_footprint(&part.footprint)
+        .into_iter()
+        .any(|f| f.code == "lib_pad_overlap" && f.severity == FindingSeverity::Error);
+    assert!(!overlap, "cp2102n gqfn24 pads must not share copper");
+    Ok(())
 }
 
 #[test]
