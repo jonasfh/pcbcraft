@@ -489,8 +489,10 @@ mod tests {
 
     #[test]
     fn finish_commands_record_default_track_width_on_the_board() -> Result<(), String> {
-        let mut state = State::default();
-        state.default_width = 0.42;
+        let state = State {
+            default_width: 0.42,
+            ..Default::default()
+        };
         let commands = state.finish_commands()?;
         let sends_track_width = commands.iter().any(|c| {
             c.command == "board.track_width.set"
