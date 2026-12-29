@@ -67,12 +67,24 @@ fn stroke_colors(out: &egui::FullOutput) -> Vec<Color32> {
         .collect()
 }
 
-fn painted_color(out: &egui::FullOutput, want: Color32) -> bool {
-    out.shapes.iter().any(|s| match &s.shape {
+fn shape_painted_color(shape: &egui::Shape, want: Color32) -> bool {
+    match shape {
+        egui::Shape::Vec(shapes) => shapes.iter().any(|s| shape_painted_color(s, want)),
         egui::Shape::Rect(r) => r.fill == want || r.stroke.color == want,
-        egui::Shape::Text(t) => t.color() == want,
+        egui::Shape::Text(t) => t.override_text_color.unwrap_or(t.fallback_color) == want,
+        egui::Shape::Path(p) => {
+            p.fill == want
+                || matches!(p.stroke.color, egui::epaint::ColorMode::Solid(c) if c == want)
+        }
+        egui::Shape::LineSegment { stroke, .. } => stroke.color == want,
         _ => false,
-    })
+    }
+}
+
+fn painted_color(out: &egui::FullOutput, want: Color32) -> bool {
+    out.shapes
+        .iter()
+        .any(|s| shape_painted_color(&s.shape, want))
 }
 
 fn accesskit_labels(out: &egui::FullOutput) -> Vec<String> {
