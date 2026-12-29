@@ -2527,6 +2527,32 @@ pub fn drc(project: &Project) -> Vec<Finding> {
         } else {
             ""
         };
+        if group.same_layer {
+            for net in &group.nets {
+                let front = board
+                    .tracks
+                    .iter()
+                    .any(|t| t.net == *net && t.layer == Layer::Front);
+                let back = board
+                    .tracks
+                    .iter()
+                    .any(|t| t.net == *net && t.layer == Layer::Back);
+                if front && back {
+                    result.push(Finding {
+                        code: "layer_change",
+                        severity: project.rule_severity("layer_change", "error"),
+                        message: format!(
+                            "{} runs on both copper layers, {} wants one layer",
+                            project.net_name(*net),
+                            group.name
+                        ),
+                        objects: vec![*net],
+                        hint: None,
+                        markers: FindingMarkers::default(),
+                    });
+                }
+            }
+        }
         if let Some(reference) = group.reference {
             if routed.len() < 2 {
                 continue;
@@ -2599,32 +2625,6 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     hint: None,
                     markers: FindingMarkers::default(),
                 });
-            }
-        }
-        if group.same_layer {
-            for net in &group.nets {
-                let front = board
-                    .tracks
-                    .iter()
-                    .any(|t| t.net == *net && t.layer == Layer::Front);
-                let back = board
-                    .tracks
-                    .iter()
-                    .any(|t| t.net == *net && t.layer == Layer::Back);
-                if front && back {
-                    result.push(Finding {
-                        code: "layer_change",
-                        severity: project.rule_severity("layer_change", "error"),
-                        message: format!(
-                            "{} runs on both copper layers, {} wants one layer",
-                            project.net_name(*net),
-                            group.name
-                        ),
-                        objects: vec![*net],
-                        hint: None,
-                        markers: FindingMarkers::default(),
-                    });
-                }
             }
         }
     }
@@ -7779,6 +7779,28 @@ mod pour_tests {
             found.is_empty(),
             "members within tolerance of the reference stay quiet, got {found:?}"
         );
+        let d1 = p
+            .board
+            .tracks
+            .iter_mut()
+            .find(|t| t.net == 3)
+            .ok_or("D1 track missing")?;
+        d1.end = Point::new(12.0, 20.0);
+        p.validate()?;
+        let skew: Vec<&Finding> = drc(&p)
+            .into_iter()
+            .filter(|f| f.code == "length_group_skew")
+            .collect();
+        assert_eq!(
+            skew.len(),
+            1,
+            "one member beyond tolerance of the reference should report"
+        );
+        assert!(
+            skew[0].message.contains("D1") && skew[0].message.contains("CLK"),
+            "finding names the long member and the reference, got {}",
+            skew[0].message
+        );
         Ok(())
     }
 
@@ -7811,6 +7833,43 @@ mod pour_tests {
             !found.iter().any(|f| f.code == "length_group_skew"),
             "a wide tolerance keeps the skew quiet"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_same_layer_group_reports_layer_change_when_a_member_is_still_unrouted()
+    -> Result<(), String> {
+        let mut p = Project::default();
+        length_net(&mut p, 1, "D0", 10.0);
+        p.board.tracks.push(Track {
+            id: 201,
+            net: 1,
+            start: Point::new(0.0, 22.0),
+            end: Point::new(2.0, 22.0),
+            width: 0.25,
+            layer: Layer::Back,
+            arc: None,
+            preserved: Default::default(),
+        });
+        p.nets.push(Net {
+            id: 2,
+            name: "D1".into(),
+            ..Default::default()
+        });
+        let mut group = length_group(60, "lanes", vec![1, 2], 20.0);
+        group.same_layer = true;
+        p.board.length_groups.push(group);
+        p.validate()?;
+        let layers: Vec<&Finding> = drc(&p)
+            .into_iter()
+            .filter(|f| f.code == "layer_change")
+            .collect();
+        assert_eq!(
+            layers.len(),
+            1,
+            "layer change is reported even when skew checks are skipped"
+        );
+        assert_eq!(layers[0].objects, vec![1]);
         Ok(())
     }
 
