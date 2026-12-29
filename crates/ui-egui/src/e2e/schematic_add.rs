@@ -29,6 +29,35 @@ fn modifiers_screen(app: &App, at: Point) -> egui::Pos2 {
     super::modifiers::screen_of(app, at)
 }
 
+/// Painted line or outline segments within `reach` pixels of a screen point.
+fn marks_near(output: &egui::FullOutput, at: egui::Pos2, reach: f32) -> usize {
+    fn walk(shape: &egui::Shape, at: egui::Pos2, reach: f32, n: &mut usize) {
+        let close = |p: &egui::Pos2| p.distance(at) <= reach;
+        match shape {
+            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, at, reach, n)),
+            egui::Shape::Path(path) if path.points.iter().any(close) => *n += 1,
+            egui::Shape::LineSegment { points, .. } if points.iter().any(close) => *n += 1,
+            _ => {}
+        }
+    }
+    let mut n = 0;
+    for clipped in &output.shapes {
+        walk(&clipped.shape, at, reach, &mut n);
+    }
+    n
+}
+
+fn schematic_preview_without(
+    project: &pcbcraft_doc::Project,
+    shape: &str,
+) -> Result<Vec<u8>, String> {
+    let mut clone = project.clone();
+    clone
+        .graphics
+        .retain(|g| g.layer != "schematic" || g.shape != shape);
+    pcbcraft_io::preview_png(&clone, "schematic").map_err(|e| format!("preview plot failed: {e}"))
+}
+
 /// Undo the last engine edit.
 fn undo(app: &mut App) -> Result<(), String> {
     app.session
@@ -691,15 +720,14 @@ fn a_newcomer_draws_a_schematic_box_and_a_heading() -> Result<(), String> {
     tap_strip(&ctx, &mut app, "icon:tool-box")?;
     app.canvas_click(Point::new(20.0, 30.0), 10.0);
     app.canvas_click(Point::new(50.0, 45.0), 10.0);
-    {
-        let rect = app
-            .project
-            .graphics
-            .iter()
-            .find(|g| g.layer == "schematic" && g.shape == "rect")
-            .ok_or_else(|| format!("a box is on the sheet: {}", app.message))?;
-        assert_eq!(rect.layer, "schematic");
-    }
+    let rect = app
+        .project
+        .graphics
+        .iter()
+        .find(|g| g.layer == "schematic" && g.shape == "rect")
+        .ok_or_else(|| format!("a box is on the sheet: {}", app.message))?;
+    assert_eq!(rect.layer, "schematic");
+    let box_corner = rect.points[0];
     tap_strip(&ctx, &mut app, "icon:tool-text")?;
     let note_at = Point::new(22.0, 28.0);
     let at = screen_of(&app, note_at);
@@ -712,18 +740,31 @@ fn a_newcomer_draws_a_schematic_box_and_a_heading() -> Result<(), String> {
         .find(|g| g.layer == "schematic" && g.shape == "text" && g.text == "Block title")
         .ok_or_else(|| format!("the heading is on the sheet: {}", app.message))?;
     assert_eq!(text.layer, "schematic");
-    let empty = {
-        let mut p = app.project.clone();
-        p.graphics
-            .retain(|g| g.layer != "schematic" || (g.shape != "rect" && g.shape != "text"));
-        pcbcraft_io::preview_png(&p, "schematic")
-            .map_err(|e| format!("baseline plot failed: {e}"))?
-    };
-    let drawn = pcbcraft_io::preview_png(&app.project, "schematic")
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let box_on_canvas = screen_of(&app, box_corner);
+    assert!(
+        marks_near(&output, box_on_canvas, 12.0) > 0,
+        "the canvas draws the box outline"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Block title")?,
+        "the canvas shows the heading text"
+    );
+    let full = pcbcraft_io::preview_png(&app.project, "schematic")
         .map_err(|e| format!("plot with shapes failed: {e}"))?;
+    let without_heading = schematic_preview_without(&app.project, "text")?;
+    let without_box = schematic_preview_without(&app.project, "rect")?;
     assert_ne!(
-        empty, drawn,
-        "the schematic preview picture includes the box and heading"
+        full, without_heading,
+        "the schematic preview draws the heading strokes"
+    );
+    assert_ne!(
+        full, without_box,
+        "the schematic preview draws the box outline"
+    );
+    assert_ne!(
+        without_heading, without_box,
+        "the box and heading change different parts of the preview"
     );
     Ok(())
 }
