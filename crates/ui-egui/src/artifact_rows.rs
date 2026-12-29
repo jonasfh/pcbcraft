@@ -640,52 +640,164 @@ impl App {
         }
     }
 
-    /// The Output files list in Manufacture: one row per artifact record.
+    /// The Outputs list in Manufacture: one row per artifact with stale state and actions.
     ///
     /// # Rules
     /// - Draws nothing when the design has no artifact records.
+    /// - Regenerate runs `artifact.export`; Remove runs `artifact.remove`.
     /// - The selected record is lit strongly; one from the selected layer weakly.
-    /// - Pressing a row selects the artifact, the same value the Layers tree sets.
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/workspace.rs (the Manufacture centre calls this)
     ///
     /// # Do not
-    /// - Make a file from here; the button lives in Properties.
+    /// - Preview files here; preview lives in `artifact_output_preview.rs`.
     pub(crate) fn artifact_outputs_section(&mut self, ui: &mut egui::Ui) {
-        if self.project.artifacts.is_empty() {
-            return;
-        }
+        let empty = self.project.artifacts.is_empty();
         let stale = self.tree.stale_ids(&self.project, self.revision);
         let accent = self.accent();
         let muted = self.muted();
         let heading = t!("artifact.outputs.title");
         let mut picked: Option<String> = None;
+        let mut regenerate_id: Option<Id> = None;
+        let mut export_id: Option<Id> = None;
+        let mut remove_id: Option<Id> = None;
         let header = egui::CollapsingHeader::new(heading.clone())
             .id_salt("artifact-outputs")
             .default_open(true)
             .show(ui, |ui| {
-                ui.add_space(4.0);
-                for a in &self.project.artifacts {
-                    let level = level_for(&self.project, &self.subject, a, None);
-                    let mut text = egui::RichText::new(a.name.clone());
-                    if level == Level::Weak {
-                        text = text.color(accent);
+                ui.horizontal_wrapped(|ui| {
+                    let regen_all = ui
+                        .button(t!("artifact.outputs.regenerate_all"))
+                        .on_hover_text(t!("artifact.outputs.regenerate_all.tip"));
+                    if regen_all.clicked() {
+                        self.generate_fabrication_files();
                     }
-                    ui.horizontal(|ui| {
-                        let resp = ui
-                            .selectable_label(level == Level::Strong, text)
-                            .on_hover_text(t!("artifact.outputs.row.tip"))
-                            .named(&format!("Output {}", a.name));
-                        if resp.clicked() {
-                            picked = Some(rest_of(a));
+                    ui.add_enabled_ui(!empty, |ui| {
+                        let kind_key = egui::Id::new("artifact-add-kind");
+                        let mut kind: String = ui
+                            .data(|d| d.get_temp(kind_key))
+                            .unwrap_or_else(|| "copper_plot".into());
+                        let combo = egui::ComboBox::from_id_salt("artifact-add-kind-box")
+                            .selected_text(kind_label(&kind))
+                            .width(ui.available_width().min(220.0))
+                            .show_ui(ui, |ui| {
+                                for k in pcbcraft_doc::ARTIFACT_KINDS {
+                                    let label = kind_label(k);
+                                    let tip_key = format!("artifact.kind.{k}.tip");
+                                    let tip = pcbcraft_text::lookup(&tip_key, &[]);
+                                    let tip = if tip == tip_key {
+                                        t!("artifact.kind.picker.fallback", kind = label)
+                                    } else {
+                                        tip
+                                    };
+                                    if ui
+                                        .selectable_label(kind == *k, label)
+                                        .on_hover_text(tip)
+                                        .clicked()
+                                    {
+                                        kind = (*k).into();
+                                    }
+                                }
+                            });
+                        combo
+                            .response
+                            .on_hover_text(t!("artifact.outputs.add_kind.tip"));
+                        ui.ctx().data_mut(|d| d.insert_temp(kind_key, kind.clone()));
+                        if ui
+                            .button(t!("artifact.outputs.add"))
+                            .on_hover_text(t!("artifact.outputs.add.tip"))
+                            .clicked()
+                        {
+                            self.add_artifact_from_kind(kind.as_str());
                         }
-                        let state = if stale.contains(&a.id) {
-                            t!("artifact.row.stale")
-                        } else {
-                            a.path.clone()
-                        };
-                        ui.label(egui::RichText::new(state).color(muted));
+                    });
+                });
+                if empty {
+                    ui.label(crate::fonts::caption(t!("artifact.outputs.empty")).color(muted));
+                    return;
+                }
+                ui.add_space(4.0);
+                for a in self.project.artifacts.clone() {
+                    let level = level_for(&self.project, &self.subject, &a, None);
+                    let mut name = egui::RichText::new(a.name.clone());
+                    if level == Level::Strong {
+                        name = name.strong();
+                    } else if level == Level::Weak {
+                        name = name.color(accent);
+                    }
+                    let badge = if stale.contains(&a.id) {
+                        t!("artifact.row.stale")
+                    } else {
+                        t!("artifact.state.current")
+                    };
+                    let layers = if a.layers.is_empty() {
+                        t!("artifact.layers.usual")
+                    } else {
+                        a.layers.join(", ")
+                    };
+                    let machine = a
+                        .machine
+                        .as_deref()
+                        .filter(|m| !m.is_empty())
+                        .unwrap_or("—")
+                        .to_owned();
+                    ui.vertical(|ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            let resp = ui
+                                .selectable_label(level == Level::Strong, name)
+                                .on_hover_text(t!("artifact.outputs.row.tip"))
+                                .named(&format!("Output {}", a.name));
+                            if resp.clicked() {
+                                picked = Some(rest_of(&a));
+                            }
+                            ui.label(egui::RichText::new(badge.clone()).color(
+                                if stale.contains(&a.id) {
+                                    theme::tokens(ui.ctx()).gold
+                                } else {
+                                    muted
+                                },
+                            ))
+                            .on_hover_text(t!("artifact.state.tip"));
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(crate::fonts::caption(format!(
+                                "{} · {} · {} · {}",
+                                kind_label(&a.kind),
+                                layers,
+                                machine,
+                                a.path
+                            )))
+                            .color(muted)
+                            .on_hover_text(t!("artifact.outputs.details.tip"));
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .button(t!("artifact.outputs.regenerate"))
+                                .on_hover_text(t!("artifact.outputs.regenerate.tip"))
+                                .named(&format!("Regenerate {}", a.name))
+                                .clicked()
+                            {
+                                regenerate_id = Some(a.id);
+                            }
+                            if ui
+                                .button(t!("artifact.outputs.export"))
+                                .on_hover_text(t!("artifact.outputs.export.tip"))
+                                .named(&format!("Export {}", a.name))
+                                .clicked()
+                            {
+                                export_id = Some(a.id);
+                            }
+                            if ui
+                                .button(t!("artifact.outputs.remove"))
+                                .on_hover_text(t!("artifact.outputs.remove.tip"))
+                                .named(&format!("Remove {}", a.name))
+                                .clicked()
+                            {
+                                remove_id = Some(a.id);
+                            }
+                        });
+                        ui.add_space(6.0);
                     });
                 }
                 ui.add_space(8.0);
@@ -697,5 +809,88 @@ impl App {
         if let Some(rest) = picked {
             self.select_subject(Selection::Artifact(rest));
         }
+        if let Some(id) = regenerate_id {
+            self.export_artifact_id(id);
+        }
+        if let Some(id) = export_id {
+            self.export_artifact_id(id);
+        }
+        if let Some(id) = remove_id {
+            self.run("artifact.remove", serde_json::json!({"id": id}));
+        }
+    }
+
+    fn export_artifact_id(&mut self, id: Id) {
+        let directory = self.make_directory();
+        if std::fs::create_dir_all(&directory).is_err() {
+            self.message = t!("status.write_make_files.that_folder_could_not_be");
+            return;
+        }
+        self.run(
+            "artifact.export",
+            serde_json::json!({"id": id, "directory": directory}),
+        );
+    }
+
+    fn add_artifact_from_kind(&mut self, kind: &str) {
+        let (path, layers, settings) = default_artifact_seed(kind);
+        let name = kind_label(kind);
+        let n = self
+            .project
+            .artifacts
+            .iter()
+            .filter(|a| a.kind == kind)
+            .count()
+            + 1;
+        let name = if n == 1 { name } else { format!("{name} {n}") };
+        self.run(
+            "artifact.add",
+            serde_json::json!({
+                "name": name,
+                "kind": kind,
+                "path": path,
+                "layers": layers,
+                "settings": settings,
+            }),
+        );
+    }
+}
+
+fn default_artifact_seed(kind: &str) -> (String, Vec<String>, serde_json::Value) {
+    match kind {
+        "copper_plot" => (
+            "pcb-F.Cu.gbr".into(),
+            vec!["F.Cu".into()],
+            serde_json::json!({}),
+        ),
+        "mask_plot" => (
+            "pcb-F.Mask.gbr".into(),
+            vec!["F.Mask".into()],
+            serde_json::json!({}),
+        ),
+        "silk_plot" => (
+            "pcb-F.SilkS.gbr".into(),
+            vec!["F.SilkS".into()],
+            serde_json::json!({}),
+        ),
+        "paste_plot" => (
+            "pcb-F.Paste.gbr".into(),
+            vec!["F.Paste".into()],
+            serde_json::json!({}),
+        ),
+        "profile_plot" => ("pcb-Edge.gbr".into(), vec![], serde_json::json!({})),
+        "drill_plated" | "drill_unplated" => ("board.drl".into(), vec![], serde_json::json!({})),
+        "drill_map" => (
+            "board-drill-tools.csv".into(),
+            vec![],
+            serde_json::json!({}),
+        ),
+        "placement" | "placement_job" | "placement_yy1" => (
+            "placement.txt".into(),
+            vec![],
+            serde_json::json!({ "side": "top" }),
+        ),
+        "bom" => ("bom.csv".into(), vec![], serde_json::json!({})),
+        other => (format!("{other}.out"), vec![], serde_json::json!({})),
     }
 }
