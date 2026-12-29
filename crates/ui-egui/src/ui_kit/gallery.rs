@@ -1178,7 +1178,7 @@ mod tests {
                 .shapes
                 .iter()
                 .filter_map(|s| match &s.shape {
-                    egui::Shape::Text(t) => Some(t.galley.text().as_str()),
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
                     _ => None,
                 })
                 .collect::<Vec<_>>()

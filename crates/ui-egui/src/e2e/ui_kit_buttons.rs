@@ -52,7 +52,7 @@ fn has_focus_stroke(out: &egui::FullOutput, ink: Color32) -> bool {
         let egui::Shape::Rect(r) = &s.shape else {
             return false;
         };
-        r.stroke.width() == FOCUS_STROKE && r.stroke.color == ink && r.fill == Color32::TRANSPARENT
+        r.stroke.width == FOCUS_STROKE && r.stroke.color == ink && r.fill == Color32::TRANSPARENT
     })
 }
 
@@ -75,7 +75,7 @@ fn paint_look(state: State, kind: Kind) -> egui::FullOutput {
 
 fn interactive_name<F>(draw: F, want: &str) -> Result<(), String>
 where
-    F: FnOnce(&mut egui::Ui),
+    F: FnMut(&mut egui::Ui),
 {
     let ctx = context(true);
     let out = frame(&ctx, vec![], draw);
@@ -284,7 +284,7 @@ fn ui_kit_focus_ring_visible() -> Result<(), String> {
             let egui::Shape::Rect(r) = &s.shape else {
                 return false;
             };
-            r.stroke.width() == FOCUS_STROKE && (r.rect.width() - expanded.width()).abs() < 1.0
+            r.stroke.width == FOCUS_STROKE && (r.rect.width() - expanded.width()).abs() < 1.0
         }),
         "focus ring rect should sit outside the button"
     );
@@ -294,22 +294,35 @@ fn ui_kit_focus_ring_visible() -> Result<(), String> {
 #[test]
 fn ui_kit_accessible_names_set() -> Result<(), String> {
     interactive_name(
-        |ui| button::primary_button(ui, None, "Save", "Save", Size::Normal, true),
+        |ui| {
+            button::primary_button(ui, None, "Save", "Save", Size::Normal, true);
+        },
         "Save",
     )?;
     interactive_name(
-        |ui| button::secondary_button(ui, None, "Cancel", "Cancel", Size::Normal, true),
+        |ui| {
+            button::secondary_button(ui, None, "Cancel", "Cancel", Size::Normal, true);
+        },
         "Cancel",
     )?;
     interactive_name(
-        |ui| button::ghost_button(ui, None, "Hide", "Hide", Size::Normal, true),
+        |ui| {
+            button::ghost_button(ui, None, "Hide", "Hide", Size::Normal, true);
+        },
         "Hide",
     )?;
     interactive_name(
-        |ui| button::icon_button(ui, icons::PLUS, "Add layer", "Add", Size::Normal, true),
+        |ui| {
+            button::icon_button(ui, icons::PLUS, "Add layer", "Add", Size::Normal, true);
+        },
         "Add layer",
     )?;
-    interactive_name(|ui| chip::chip(ui, "VCC", "Net VCC"), "VCC")?;
+    interactive_name(
+        |ui| {
+            chip::chip(ui, "VCC", "Net VCC");
+        },
+        "VCC",
+    )?;
     let ctx = context(true);
     let out = frame(&ctx, vec![], |ui| {
         chip::badge(ui, "3", BadgeKind::Neutral, "Count");
